@@ -1,4 +1,4 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -8,7 +8,7 @@ public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => GeneralSettingsHostNameMigration.Migrate(Path.Combine(_app.Root, "App"));
+    private Task<MigrationResult> Migrate() => AppSettingsMigrationTests.Apply(_app);
 
     [Fact]
     public async Task Removes_the_host_name_and_keeps_the_rest_of_the_file()
@@ -95,7 +95,7 @@ public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
         _app.Write("appsettings.Staging.json", "not json");
         _app.Write("appsettings.Test.json", """{ "AppSettings": { "A": 1 }, "AppSettings": { "A": 2 } }""");
 
-        Assert.Empty((await Migrate()).Messages);
+        Assert.Equal(["settings.unreadable"], (await Migrate()).Findings.Select(f => f.Code));
         Assert.Equal(content, _app.Read("appsettings.json"));
     }
 
@@ -105,7 +105,7 @@ public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
         byte[] content = [.. "{ \"GeneralSettings\": { \"HostName\": \""u8, 0xFF, .. "\" } }"u8];
         _app.WriteBytes("appsettings.json", content);
 
-        Assert.Empty((await Migrate()).Messages);
+        Assert.Equal(["settings.unreadable"], (await Migrate()).Findings.Select(f => f.Code));
         Assert.Equal(content, _app.ReadBytes("appsettings.json"));
     }
 }

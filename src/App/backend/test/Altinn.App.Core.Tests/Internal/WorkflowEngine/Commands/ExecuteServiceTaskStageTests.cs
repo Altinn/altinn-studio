@@ -52,7 +52,7 @@ public class ExecuteServiceTaskStageTests
         );
     }
 
-    private static WorkflowEngineCommandContext CreateContext()
+    private static UnitOfWorkCommandContext CreateContext()
     {
         var instance = new Instance
         {
@@ -65,7 +65,7 @@ public class ExecuteServiceTaskStageTests
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
@@ -226,7 +226,7 @@ public class ExecuteServiceTaskStageTests
     public async Task LastStage_Completed_WithAMailboxStillCarried_ClosesItBeforeTheNextTransition()
     {
         var mailboxId = Guid.NewGuid();
-        WorkflowEngineCommandContext context = CreateContext();
+        UnitOfWorkCommandContext context = CreateContext();
         context.StateCarry.RecordMailbox(0, mailboxId, DateTimeOffset.UtcNow.AddDays(1));
 
         var result = (await CreateCommand(new ShippingTask()).Execute(context, Payload(LastIndex))).AfterCommit();

@@ -17,22 +17,13 @@ internal sealed record MintMailboxPayload(string ServiceTaskType, int StageIndex
 internal sealed class MintMailbox(
     AppImplementationFactory appImplementationFactory,
     IWorkflowEngineClient workflowEngineClient
-) : WorkflowEngineCommandBase<MintMailboxPayload>
+) : ISnapshotCommand<MintMailboxPayload>
 {
     public static string Key => "MintMailbox";
 
-    public override string GetKey() => Key;
+    public string GetKey() => Key;
 
-    // Storage doesn't persist the mailbox address. Repeating the idempotent mint recovers it.
-    public override Task<WorkflowEngineCommandResult> FollowCommittedRun(
-        WorkflowEngineCommandContext context,
-        MintMailboxPayload payload
-    ) => Execute(context, payload);
-
-    public override async Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
-        MintMailboxPayload payload
-    )
+    public async Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context, MintMailboxPayload payload)
     {
         try
         {

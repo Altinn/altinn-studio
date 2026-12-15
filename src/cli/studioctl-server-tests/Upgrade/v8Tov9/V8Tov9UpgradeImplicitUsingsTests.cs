@@ -1,6 +1,3 @@
-using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
-
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 /// <summary>
@@ -13,33 +10,6 @@ public sealed class V8Tov9UpgradeImplicitUsingsTests : IDisposable
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
-
-    private async Task<string> RunUpgrade()
-    {
-        var report = new UpgradeReport();
-        var error = new StringWriter();
-
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: error,
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
-
-        var reported = report.Steps.SelectMany(step =>
-            step.Messages.Select(message => message.Text).Prepend(step.Name)
-        );
-        return string.Join(Environment.NewLine, reported) + error.ToString();
-    }
 
     [Fact]
     public async Task Upgrade_EnablesImplicitUsings_AndAddsFeaturesAsAGlobalUsing()
@@ -59,7 +29,7 @@ public sealed class V8Tov9UpgradeImplicitUsingsTests : IDisposable
             """
         );
 
-        var log = await RunUpgrade();
+        var log = await OfflineUpgrade.RenderedLog(_app.Root);
 
         Assert.Contains("ImplicitUsings enabled in the project file", log, StringComparison.Ordinal);
         Assert.Contains("Altinn.App.Core.Features added as a global using", log, StringComparison.Ordinal);
@@ -100,7 +70,7 @@ public sealed class V8Tov9UpgradeImplicitUsingsTests : IDisposable
             """
         );
 
-        var log = await RunUpgrade();
+        var log = await OfflineUpgrade.RenderedLog(_app.Root);
 
         Assert.Contains("Removed 4 redundant using directive(s)", log, StringComparison.Ordinal);
         Assert.Equal(
@@ -137,7 +107,7 @@ public sealed class V8Tov9UpgradeImplicitUsingsTests : IDisposable
         );
         var before = _app.Read("App.csproj");
 
-        var log = await RunUpgrade();
+        var log = await OfflineUpgrade.RenderedLog(_app.Root);
 
         Assert.Contains("Implicit usings already enabled", log, StringComparison.Ordinal);
         Assert.Equal(before, _app.Read("App.csproj"));

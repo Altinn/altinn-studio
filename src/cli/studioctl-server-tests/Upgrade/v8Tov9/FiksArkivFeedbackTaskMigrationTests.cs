@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
@@ -29,7 +30,8 @@ public sealed class FiksArkivFeedbackTaskMigrationTests : IDisposable
         Assert.Equal(expected.ReplaceLineEndings("\n"), actual);
     }
 
-    private Task<MigrationResult> Migrate() => FiksArkivFeedbackTaskMigration.Migrate(_app.Root);
+    private Task<MigrationResult> Migrate() =>
+        System.Threading.Tasks.Task.FromResult(TempAppFolder.Apply(FiksArkivFeedbackTaskMigration.Plan(_app.Root)));
 
     /// <summary>The shape of Altinn Studio's Fiks Arkiv template, with a second gateway after the feedback task.</summary>
     private static string TemplateProcess(string secondRejectTarget = "Task_Error", string fiksType = "fiksArkiv") =>

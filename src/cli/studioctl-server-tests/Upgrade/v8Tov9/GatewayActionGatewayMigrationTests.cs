@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessRewiring;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
@@ -28,7 +29,8 @@ public sealed class GatewayActionGatewayMigrationTests : IDisposable
         Assert.Equal(expected.ReplaceLineEndings("\n"), actual);
     }
 
-    private Task<MigrationResult> Migrate() => GatewayActionGatewayMigration.Migrate(_app.Root);
+    private Task<MigrationResult> Migrate() =>
+        System.Threading.Tasks.Task.FromResult(TempAppFolder.Apply(GatewayActionGatewayMigration.Plan(_app.Root)));
 
     [Theory]
     [InlineData("pdf")]

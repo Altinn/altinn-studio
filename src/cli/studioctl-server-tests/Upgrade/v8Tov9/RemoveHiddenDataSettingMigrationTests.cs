@@ -1,6 +1,7 @@
 using System.Text;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -28,8 +29,16 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() =>
-        RemoveHiddenDataSettingMigration.Migrate(_app.Root, Path.Combine(_app.Root, "App"));
+    private async Task<MigrationResult> Migrate()
+    {
+        var result = await RemoveHiddenDataSettingMigration.Plan(
+            _app.Root,
+            Path.Combine(_app.Root, AppPaths.App),
+            TestContext.Current.CancellationToken
+        );
+        UpgradeWorkspace.ApplyDirect(result.Edits);
+        return result;
+    }
 
     private void WriteLayout(string components, string pageProperties = "", string path = LayoutPath) =>
         _app.Write(path, $$"""{ "data": { {{pageProperties}} "layout": [ {{components}} ] } }""");
@@ -38,7 +47,7 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
     private static string Notice(MigrationResult result)
     {
         var message = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Info, message.Status);
+        Assert.Equal("INFO", message.Status);
         return message.Text;
     }
 
@@ -345,7 +354,13 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
             );
         WriteLayout(string.Join(",", components));
 
-        var notice = Notice(await Migrate());
+        var result = await Migrate();
+        var notice = Notice(result);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("hiddenData.keep", finding.Code);
+        Assert.Equal(8, finding.Evidence.Count);
+        Assert.Equal("AppSettings:RemoveHiddenData", finding.Evidence[0].Symbol);
+        Assert.Equal("field7", finding.Evidence[^1].Symbol);
 
         Assert.Contains("Page1.json: field5 (7 in total)", notice, StringComparison.Ordinal);
         Assert.DoesNotContain("field6", notice, StringComparison.Ordinal);

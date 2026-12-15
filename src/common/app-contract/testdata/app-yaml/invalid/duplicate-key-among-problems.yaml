@@ -1,0 +1,14 @@
+# expect: /spec/scaling/horizontal/autoscaling 9:9-10:15 MinAboveMax min=5 max=2
+# expect: /spec/secrets 13:3-13:10 DuplicateField name=secrets
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      autoscaling:
+        min: 5
+        max: 2
+  secrets:
+    all: true
+  secrets:
+    all: true

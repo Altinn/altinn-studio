@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -16,6 +17,17 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
     private static readonly Lazy<MetadataReference> _emptySdk = new(static () =>
         SemanticScannerFactory.EmitStubAssembly("Altinn.App.Core", "")
     );
+
+    private static async Task<TypeReferenceFinalizationResult> PlanAndApply(
+        CSharpSourceScanner scanner,
+        IReadOnlyList<Project> projects,
+        CancellationToken cancellationToken
+    )
+    {
+        var plan = await GeneratedTypeReferenceFinalizer.Plan(scanner, projects, cancellationToken);
+        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        return plan;
+    }
 
     public void Dispose()
     {
@@ -46,6 +58,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
             }
         }
 
+        UpgradeWorkspace.ApplyDirect(scanner.Complete().Edits);
         return scanner;
     }
 
@@ -108,15 +121,9 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         );
         var scanner = Rewrite("Library.Authentication");
 
-        var changed = (
-            await GeneratedTypeReferenceFinalizer.FinalizeAsync(
-                scanner,
-                [Project(sdk, "DEBUG"), Project(sdk)],
-                CancellationToken
-            )
-        ).ChangedFiles;
+        var changed = (await PlanAndApply(scanner, [Project(sdk, "DEBUG"), Project(sdk)], CancellationToken)).Edits;
 
-        Assert.Equal(1, changed);
+        Assert.Single(changed);
         var text = _app.Read("App.cs");
         Assert.StartsWith("// Application header\r\n", text);
         Assert.DoesNotContain("\n", text.Replace("\r\n", "", StringComparison.Ordinal));
@@ -124,12 +131,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         Assert.Contains("Authentication.Default()", text);
         Assert.Contains("global::Library.Authentication Existing()", text);
         AssertCompiles(sdk);
-        Assert.Equal(
-            0,
-            (
-                await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project(sdk)], CancellationToken)
-            ).ChangedFiles
-        );
+        Assert.Empty((await PlanAndApply(scanner, [Project(sdk)], CancellationToken)).Edits);
     }
 
     [Theory]
@@ -141,16 +143,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         var scanner = Rewrite("Library.Unavailable");
         var before = _app.Read("App.cs");
 
-        Assert.Equal(
-            0,
-            (
-                await GeneratedTypeReferenceFinalizer.FinalizeAsync(
-                    scanner,
-                    missingTarget ? [] : [Project()],
-                    CancellationToken
-                )
-            ).ChangedFiles
-        );
+        Assert.Empty((await PlanAndApply(scanner, missingTarget ? [] : [Project()], CancellationToken)).Edits);
         Assert.Equal(before, _app.Read("App.cs"));
     }
 
@@ -189,9 +182,9 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         _app.Write("App.cs", source);
         var scanner = Rewrite();
 
-        var result = await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project()], CancellationToken);
+        var result = await PlanAndApply(scanner, [Project()], CancellationToken);
 
-        Assert.Equal(1, result.ChangedFiles);
+        Assert.Single(result.Edits);
         AssertCompiles();
         var expected = source
             .Replace("Generated", "CancellationToken", StringComparison.Ordinal)
@@ -212,13 +205,16 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         _app.Write("Existing.cs", untouched);
         var scanner = Rewrite();
 
-        var result = await GeneratedTypeReferenceFinalizer.FinalizeAsync(
+        var before = _app.Read("First.cs");
+        var result = await GeneratedTypeReferenceFinalizer.Plan(
             scanner,
             [Project(null, "DEBUG"), Project()],
             CancellationToken
         );
 
-        Assert.Equal(2, result.ChangedFiles);
+        Assert.Equal(2, result.Edits.Count);
+        Assert.Equal(before, _app.Read("First.cs"));
+        UpgradeWorkspace.ApplyDirect(result.Edits);
         foreach (var file in new[] { "First.cs", "Second.cs" })
         {
             var text = _app.Read(file);
@@ -245,12 +241,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         var scanner = Rewrite("Library.Token");
         var before = _app.Read("App.cs");
 
-        Assert.Equal(
-            0,
-            (
-                await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project(sdk)], CancellationToken)
-            ).ChangedFiles
-        );
+        Assert.Empty((await PlanAndApply(scanner, [Project(sdk)], CancellationToken)).Edits);
         Assert.Equal(before, _app.Read("App.cs"));
     }
 
@@ -260,10 +251,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         _app.Write("App.cs", "class App { Unknown ManualFix; Generated Token() => default; }");
         var scanner = Rewrite();
 
-        Assert.Equal(
-            1,
-            (await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project()], CancellationToken)).ChangedFiles
-        );
+        Assert.Single((await PlanAndApply(scanner, [Project()], CancellationToken)).Edits);
         var compilation = SemanticScannerFactory.Compile(AppFolder, _emptySdk.Value);
         var error = Assert.Single(
             compilation
@@ -294,7 +282,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         );
         var scanner = Rewrite();
 
-        await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project()], CancellationToken);
+        await PlanAndApply(scanner, [Project()], CancellationToken);
 
         var compilation = AssertCompiles();
         var tree = compilation.SyntaxTrees.Single();
@@ -331,7 +319,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         var scanner = Rewrite();
         AssertCompiles();
 
-        await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project()], CancellationToken);
+        await PlanAndApply(scanner, [Project()], CancellationToken);
 
         AssertCompiles();
         Assert.Contains("using MyLock = Lock;", _app.Read("App.cs"));
@@ -358,7 +346,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         );
         var scanner = Rewrite();
 
-        await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project()], CancellationToken);
+        await PlanAndApply(scanner, [Project()], CancellationToken);
 
         var compilation = AssertCompiles();
         var tree = compilation.SyntaxTrees.Single(tree => tree.FilePath == path);
@@ -381,7 +369,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         _app.Write("App.cs", declaration + " { Generated Token() => default; }");
         var scanner = Rewrite();
 
-        await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project()], CancellationToken);
+        await PlanAndApply(scanner, [Project()], CancellationToken);
 
         var compilation = AssertCompiles();
         var tree = compilation.SyntaxTrees.Single();
@@ -413,16 +401,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         var scanner = Rewrite();
         var before = _app.Read("App.cs");
 
-        Assert.Equal(
-            0,
-            (
-                await GeneratedTypeReferenceFinalizer.FinalizeAsync(
-                    scanner,
-                    [Project(null, "DEBUG"), Project()],
-                    CancellationToken
-                )
-            ).ChangedFiles
-        );
+        Assert.Empty((await PlanAndApply(scanner, [Project(null, "DEBUG"), Project()], CancellationToken)).Edits);
         Assert.Equal(before, _app.Read("App.cs"));
         AssertCompiles(null, "DEBUG");
         AssertCompiles();
@@ -446,15 +425,8 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         var scanner = Rewrite("Library.Token");
         var before = _app.Read("App.cs");
 
-        Assert.Equal(
-            0,
-            (
-                await GeneratedTypeReferenceFinalizer.FinalizeAsync(
-                    scanner,
-                    [Project(debugSdk, "DEBUG"), Project(releaseSdk)],
-                    CancellationToken
-                )
-            ).ChangedFiles
+        Assert.Empty(
+            (await PlanAndApply(scanner, [Project(debugSdk, "DEBUG"), Project(releaseSdk)], CancellationToken)).Edits
         );
         Assert.Equal(before, _app.Read("App.cs"));
         AssertCompiles(debugSdk, "DEBUG");
@@ -473,10 +445,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         _app.Write("App.cs", changed);
         project ??= Project();
 
-        Assert.Equal(
-            0,
-            (await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [project], CancellationToken)).ChangedFiles
-        );
+        Assert.Empty((await PlanAndApply(scanner, [project], CancellationToken)).Edits);
         Assert.Equal(changed, _app.Read("App.cs"));
     }
 
@@ -490,12 +459,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         release = release.RemoveDocument(release.DocumentIds.Single());
         var before = _app.Read("App.cs");
 
-        Assert.Equal(
-            0,
-            (
-                await GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [debug, release], CancellationToken)
-            ).ChangedFiles
-        );
+        Assert.Empty((await PlanAndApply(scanner, [debug, release], CancellationToken)).Edits);
         Assert.Equal(before, _app.Read("App.cs"));
     }
 
@@ -508,7 +472,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            GeneratedTypeReferenceFinalizer.FinalizeAsync(scanner, [Project()], cancellation.Token)
+            PlanAndApply(scanner, [Project()], cancellation.Token)
         );
     }
 }

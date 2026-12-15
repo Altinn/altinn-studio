@@ -186,7 +186,9 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
 
     private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
-        new ServiceTaskExecuteMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        scanner.RunAndApply(source =>
+            new ServiceTaskExecuteMigration(source).Migrate(TestContext.Current.CancellationToken)
+        );
 
     /// <summary>
     /// The upgrade's other steps that a ported task relies on: the namespace move, and the rename of
@@ -194,9 +196,15 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
     /// </summary>
     private static void RunFollowingSteps(CSharpSourceScanner scanner)
     {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        new UsingNamespaceMigration(scanner).Migrate(V8Namespace, V9Namespace, new Regex(@"\.cs$"));
-        new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken);
+        scanner.RunAndApply(source =>
+        {
+            var builder = new MigrationResultBuilder();
+            new UsingNamespaceMigration(source, builder).Migrate(V8Namespace, V9Namespace, new Regex(@"\.cs$"));
+            return builder.Build();
+        });
+        scanner.RunAndApply(source =>
+            new PreviewPipelineMigration(source).Migrate(TestContext.Current.CancellationToken)
+        );
     }
 
     private void AssertCompilesAgainstV9()
@@ -206,7 +214,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
     }
 
     /// <summary>The texts of the messages with the status, with the file paths in them written with '/'.</summary>
-    private static IEnumerable<string> Texts(MigrationResult result, UpgradeMessageStatus status) =>
+    private static IEnumerable<string> Texts(MigrationResult result, string status) =>
         result
             .Messages.Where(message => message.Status == status)
             .Select(static message => message.Text.Replace('\\', '/'));
@@ -249,14 +257,14 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
             """,
             File.ReadAllText(path)
         );
-        Assert.Contains(Texts(result, UpgradeMessageStatus.Ok), text => text.Contains("FailServiceTask.Execute"));
+        Assert.Contains(Texts(result, "OK"), text => text.Contains("FailServiceTask.Execute"));
         Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Warning),
+            Texts(result, "WARN"),
             text =>
                 text.Contains("FailedAbortProcessNext", StringComparison.Ordinal)
                 && text.Contains("Code/FailServiceTask.cs:18", StringComparison.Ordinal)
         );
-        Assert.DoesNotContain(result.Messages, message => message.Status == UpgradeMessageStatus.Todo);
+        Assert.DoesNotContain(result.Messages, message => message.Status == "TODO");
 
         RunFollowingSteps(scanner);
         AssertCompilesAgainstV9();
@@ -362,10 +370,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         Assert.StartsWith($"using System.Threading.Tasks;\nusing {V9Namespace};\n", ported, StringComparison.Ordinal);
         Assert.Contains($"Execute({V9Namespace}.StageContext context)", ported, StringComparison.Ordinal);
         Assert.Contains("Run(StageContext context)", File.ReadAllText(helpers), StringComparison.Ordinal);
-        Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Ok),
-            text => text == "Code/Helpers.cs: ServiceTaskContext is StageContext"
-        );
+        Assert.Contains(Texts(result, "OK"), text => text == "Code/Helpers.cs: ServiceTaskContext is StageContext");
     }
 
     [Theory]
@@ -425,7 +430,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic));
 
-        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        var todo = Assert.Single(Texts(result, "TODO"));
         Assert.Contains("Code/BaseTask.cs:10: BaseTask.Execute was not ported", todo, StringComparison.Ordinal);
         Assert.Contains("override or inherit", todo, StringComparison.Ordinal);
         Assert.DoesNotContain("DefineExecute", File.ReadAllText(path), StringComparison.Ordinal);
@@ -457,7 +462,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic: true));
 
-        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        var todo = Assert.Single(Texts(result, "TODO"));
         Assert.Contains("DerivedTask implements IServiceTask.Execute through TaskBase.Execute", todo);
         Assert.DoesNotContain(result.Messages, message => message.Text.Contains("DefineExecute added"));
     }
@@ -491,7 +496,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(scanner);
 
-        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Empty(Texts(result, "TODO"));
         RunFollowingSteps(scanner);
         AssertCompilesAgainstV9();
     }
@@ -607,7 +612,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         Assert.Contains("=> ServiceTaskContext.CancellationToken;", text, StringComparison.Ordinal);
         Assert.StartsWith(
             "App/Code/Holder.cs:10: ServiceTaskContext here may be the v8 type",
-            Assert.Single(Texts(result, UpgradeMessageStatus.Todo)),
+            Assert.Single(Texts(result, "TODO")),
             StringComparison.Ordinal
         );
     }
@@ -636,7 +641,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic));
 
-        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        var todo = Assert.Single(Texts(result, "TODO"));
         Assert.StartsWith("App/Code/CompositeTask.cs:10: creates a ServiceTaskContext", todo, StringComparison.Ordinal);
     }
 
@@ -679,7 +684,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic));
 
-        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        var todo = Assert.Single(Texts(result, "TODO"));
         Assert.StartsWith(
             "App/Code/Composites.cs:13, App/Code/Composites.cs:23: creates a ServiceTaskContext",
             todo,
@@ -713,7 +718,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic: false));
 
-        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Empty(Texts(result, "TODO"));
     }
 
     [Theory]
@@ -738,7 +743,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic));
 
-        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        var todo = Assert.Single(Texts(result, "TODO"));
         Assert.StartsWith("App/Code/Starter.cs:8: creates a ServiceTaskContext", todo, StringComparison.Ordinal);
     }
 
@@ -775,7 +780,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = Migrate(Scanner(semantic));
 
         Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Todo),
+            Texts(result, "TODO"),
             todo => todo.Contains("more than one Execute with one parameter", StringComparison.Ordinal)
         );
         Assert.DoesNotContain("DefineExecute", File.ReadAllText(path), StringComparison.Ordinal);
@@ -882,7 +887,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
 
         Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Warning),
+            Texts(result, "WARN"),
             text => text.Contains("App/Code/Excluded.cs:5: ServiceTaskResult.Failed", StringComparison.Ordinal)
         );
     }
@@ -1007,7 +1012,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = Migrate(Scanner(semantic: false));
 
         Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Todo),
+            Texts(result, "TODO"),
             todo => todo.Contains("more than one Execute with one parameter", StringComparison.Ordinal)
         );
         Assert.DoesNotContain("DefineExecute", File.ReadAllText(second), StringComparison.Ordinal);
@@ -1039,7 +1044,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         Migrate(scanner);
         var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
 
-        var warnings = Texts(result, UpgradeMessageStatus.Warning)
+        var warnings = Texts(result, "WARN")
             .Where(text => text.Contains("Excluded.cs", StringComparison.Ordinal))
             .ToList();
         Assert.Contains(
@@ -1077,10 +1082,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         Migrate(scanner);
         var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
 
-        Assert.DoesNotContain(
-            Texts(result, UpgradeMessageStatus.Warning),
-            text => text.Contains("Results.cs", StringComparison.Ordinal)
-        );
+        Assert.DoesNotContain(Texts(result, "WARN"), text => text.Contains("Results.cs", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1232,7 +1234,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic));
 
-        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        var todo = Assert.Single(Texts(result, "TODO"));
         Assert.Contains("under #if", todo, StringComparison.Ordinal);
         Assert.DoesNotContain("DefineExecute", File.ReadAllText(path), StringComparison.Ordinal);
     }
@@ -1262,7 +1264,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = Migrate(Scanner(semantic));
 
         Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Todo),
+            Texts(result, "TODO"),
             todo => todo.StartsWith("App/Code/Helper.cs:8: code under #if", StringComparison.Ordinal)
         );
     }
@@ -1293,7 +1295,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
 
         Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Warning),
+            Texts(result, "WARN"),
             text => text.Contains("App/Code/Excluded.cs:8: FailedAbortProcessNext", StringComparison.Ordinal)
         );
     }
@@ -1321,7 +1323,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic: false));
 
-        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Empty(Texts(result, "TODO"));
         Assert.Contains("DefineExecute", File.ReadAllText(first), StringComparison.Ordinal);
         Assert.Contains("DefineExecute", File.ReadAllText(second), StringComparison.Ordinal);
     }
@@ -1398,7 +1400,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = Migrate(Scanner(semantic));
 
         Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Todo),
+            Texts(result, "TODO"),
             todo => todo.Contains("It declares a DefineExecute already.", StringComparison.Ordinal)
         );
         Assert.DoesNotContain("pipeline", File.ReadAllText(path), StringComparison.Ordinal);
@@ -1434,10 +1436,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic));
 
-        Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Todo),
-            todo => todo.Contains("under #if", StringComparison.Ordinal)
-        );
+        Assert.Contains(Texts(result, "TODO"), todo => todo.Contains("under #if", StringComparison.Ordinal));
         Assert.DoesNotContain("DefineExecute", File.ReadAllText(path), StringComparison.Ordinal);
     }
 
@@ -1470,7 +1469,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         Migrate(scanner);
         var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
 
-        var warnings = Texts(result, UpgradeMessageStatus.Warning).ToList();
+        var warnings = Texts(result, "WARN").ToList();
         Assert.Contains(
             warnings,
             text => text.EndsWith("App/Code/MixedTask.cs:16: FailedContinueProcessNext", StringComparison.Ordinal)
@@ -1502,7 +1501,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic: false));
 
-        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Empty(Texts(result, "TODO"));
     }
 
     [Theory]
@@ -1527,7 +1526,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
 
         var result = Migrate(Scanner(semantic));
 
-        var todo = Assert.Single(Texts(result, UpgradeMessageStatus.Todo));
+        var todo = Assert.Single(Texts(result, "TODO"));
         Assert.StartsWith("App/Code/Starter.cs:8: creates a ServiceTaskContext", todo, StringComparison.Ordinal);
     }
 
@@ -1586,7 +1585,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = new ServiceTaskResultApiDetector(scanner.PristineView, liveView: scanner).Detect();
 
         Assert.Contains(
-            Texts(result, UpgradeMessageStatus.Warning),
+            Texts(result, "WARN"),
             text =>
                 text.Contains("App/Code/Helper.cs:7: ", StringComparison.Ordinal)
                 && text.Contains("ServiceTaskFailedResult", StringComparison.Ordinal)
@@ -1625,7 +1624,7 @@ public sealed class ServiceTaskExecuteMigrationTests : IDisposable
         var result = Migrate(scanner);
         RunFollowingSteps(scanner);
 
-        Assert.Empty(Texts(result, UpgradeMessageStatus.Todo));
+        Assert.Empty(Texts(result, "TODO"));
         AssertCompilesAgainstV9();
     }
 }
