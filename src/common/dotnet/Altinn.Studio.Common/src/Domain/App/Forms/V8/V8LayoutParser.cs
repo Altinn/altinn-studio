@@ -25,6 +25,12 @@ sealed class V8LayoutParser
     internal const string SizeName = "size";
     internal const string TimeStampName = "timeStamp";
     internal const string FormatName = "format";
+    internal const string GridName = "grid";
+    internal const string XlName = "xl";
+
+    // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
+    // the last, which a page written for a later app frontend can have.
+    internal static readonly string[] InnerGridNames = ["labelGrid", "innerGrid", "validationGrid"];
 
     private readonly FormsLayoutDocument _document;
 
@@ -58,15 +64,15 @@ sealed class V8LayoutParser
         if (
             !TryReadText(component, IdName, required: true, out string? id, out problem)
             || !TryReadText(component, TypeName, required: true, out string? type, out problem)
+            || !TryReadGrid(component, out V8Grid? grid, out problem)
         )
         {
             return false;
         }
 
         // Required, so neither is null here.
-        id ??= string.Empty;
-        type ??= string.Empty;
-        switch (type)
+        var common = new V8LayoutComponent(id ?? string.Empty, type ?? string.Empty, grid);
+        switch (common.Type)
         {
             case V8Header.OldType or V8Header.NewType:
                 if (!TryReadText(component, SizeName, required: false, out string? size, out problem))
@@ -74,7 +80,7 @@ sealed class V8LayoutParser
                     return false;
                 }
 
-                value = new V8Header(id, type, size);
+                value = new V8Header(common, size);
                 break;
             case V8Datepicker.ComponentType:
                 if (
@@ -85,14 +91,111 @@ sealed class V8LayoutParser
                     return false;
                 }
 
-                value = new V8Datepicker(id, timeStamp, format);
+                value = new V8Datepicker(common, timeStamp, format);
                 break;
             default:
-                value = new V8LayoutComponent(id, type);
+                value = common;
                 break;
         }
 
         problem = null;
+        return true;
+    }
+
+    // The grid of a component, and whether it or a grid inside it has a width for the widest screens.
+    private bool TryReadGrid(
+        LayoutComponentEntry component,
+        out V8Grid? grid,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        grid = null;
+        string path = component.Path + "/" + GridName;
+        if (!TryReadMember(component.Node, GridName, path, NanoJsonType.Object, out NanoJsonValue outer, out problem))
+        {
+            return false;
+        }
+
+        if (outer.Type == NanoJsonType.Undefined)
+        {
+            return true;
+        }
+
+        if (!TryReadMember(outer, XlName, path + "/" + XlName, null, out NanoJsonValue xl, out problem))
+        {
+            return false;
+        }
+
+        bool hasXl = xl.Type != NanoJsonType.Undefined;
+        foreach (string name in InnerGridNames)
+        {
+            if (
+                !TryReadMember(
+                    outer,
+                    name,
+                    path + "/" + name,
+                    NanoJsonType.Object,
+                    out NanoJsonValue inner,
+                    out problem
+                )
+            )
+            {
+                return false;
+            }
+
+            if (
+                !TryReadMember(
+                    inner,
+                    XlName,
+                    path + "/" + name + "/" + XlName,
+                    null,
+                    out NanoJsonValue innerXl,
+                    out problem
+                )
+            )
+            {
+                return false;
+            }
+
+            hasXl |= innerXl.Type != NanoJsonType.Undefined;
+        }
+
+        grid = new V8Grid(hasXl);
+        return true;
+    }
+
+    // What a container has under a name, of a type or of any type when none is given. Undefined when it is not
+    // written, or written as null.
+    private bool TryReadMember(
+        NanoJsonValue container,
+        string name,
+        string path,
+        NanoJsonType? type,
+        out NanoJsonValue value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        value = default;
+        problem = null;
+        int count = AppFileJson.Find(container, name, out NanoJsonProperty written, exactCase: true);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, path, _document.Range(written.Value));
+            return false;
+        }
+
+        if (count == 0 || written.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (type is not null && written.Value.Type != type)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(written.Value));
+            return false;
+        }
+
+        value = written.Value;
         return true;
     }
 
@@ -104,50 +207,16 @@ sealed class V8LayoutParser
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
-        flag = null;
-        if (!TryReadValue(component, name, out NanoJsonValue written, out problem))
-        {
-            return false;
-        }
-
-        if (written.Type is NanoJsonType.Undefined or NanoJsonType.Null)
-        {
-            return true;
-        }
-
-        if (!written.TryGetBool(out bool read))
-        {
-            problem = new AppFileProblem(
-                AppFileProblemKind.WrongType,
-                component.Path + "/" + name,
-                _document.Range(written)
-            );
-            return false;
-        }
-
-        flag = read;
-        return true;
-    }
-
-    // What a component has under a name, when it is written at most once. Undefined when it is not written.
-    private bool TryReadValue(
-        LayoutComponentEntry component,
-        string name,
-        out NanoJsonValue value,
-        [NotNullWhen(false)] out AppFileProblem? problem
-    )
-    {
-        int count = AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true);
-        value = count == 1 ? written.Value : default;
-        problem =
-            count > 1
-                ? new AppFileProblem(
-                    AppFileProblemKind.Repeated,
-                    component.Path + "/" + name,
-                    _document.Range(written.Value)
-                )
-                : null;
-        return problem is null;
+        bool read = TryReadMember(
+            component.Node,
+            name,
+            component.Path + "/" + name,
+            NanoJsonType.Boolean,
+            out NanoJsonValue written,
+            out problem
+        );
+        flag = written.Type == NanoJsonType.Boolean ? written.GetBool() : null;
+        return read;
     }
 
     // The text a component has under a name. Null when it has none there and may be without it.
@@ -197,10 +266,11 @@ internal
 #endif
 record V8LayoutComponent
 {
-    internal V8LayoutComponent(string id, string type)
+    internal V8LayoutComponent(string id, string type, V8Grid? grid)
     {
         Id = id;
         Type = type;
+        Grid = grid;
     }
 
     /// <summary>The id of the component, which other components and expressions refer to it by.</summary>
@@ -208,6 +278,31 @@ record V8LayoutComponent
 
     /// <summary>The type of the component, which says what the app frontend shows it as.</summary>
     public string Type { get; }
+
+    /// <summary>How wide the component is on screens of each size, or <c>null</c> when that is not written.</summary>
+    public V8Grid? Grid { get; }
+}
+
+/// <summary>
+/// How wide a component, its label and its input are on screens of each size, in twelfths of the width of the page.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8Grid
+{
+    internal V8Grid(bool hasXl)
+    {
+        HasXl = hasXl;
+    }
+
+    /// <summary>
+    /// Whether the grid, or a grid inside it, gives a width for the widest screens (<c>xl</c>). v9 has no such size:
+    /// its widest is that of large screens (<c>lg</c>), and it gives that width to the widest screens too.
+    /// </summary>
+    public bool HasXl { get; }
 }
 
 /// <summary>
@@ -230,8 +325,8 @@ sealed record V8Header : V8LayoutComponent
     /// <summary>The size a heading without a size is shown at.</summary>
     public const string DefaultSize = "S";
 
-    internal V8Header(string id, string type, string? size)
-        : base(id, type)
+    internal V8Header(V8LayoutComponent component, string? size)
+        : base(component)
     {
         Size = size;
     }
@@ -254,8 +349,8 @@ sealed record V8Datepicker : V8LayoutComponent
     /// <summary>The type of a date picker.</summary>
     public const string ComponentType = "Datepicker";
 
-    internal V8Datepicker(string id, bool? timeStamp, string? format)
-        : base(id, ComponentType)
+    internal V8Datepicker(V8LayoutComponent component, bool? timeStamp, string? format)
+        : base(component)
     {
         TimeStamp = timeStamp;
         Format = format;

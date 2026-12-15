@@ -115,6 +115,27 @@ public sealed class LayoutDocumentTests
     [InlineData("""{"id":"a"}""", nameof(AppFileProblemKind.Missing), "/data/layout/0/type")]
     [InlineData("""{"id":"a","Type":"Input"}""", nameof(AppFileProblemKind.Missing), "/data/layout/0/type")]
     [InlineData("""{"id":"a","type":"Header","size":2}""", nameof(AppFileProblemKind.WrongType), "/data/layout/0/size")]
+    [InlineData("""{"id":"a","type":"Input","grid":7}""", nameof(AppFileProblemKind.WrongType), "/data/layout/0/grid")]
+    [InlineData(
+        """{"id":"a","type":"Input","grid":{},"grid":{}}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/grid"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Input","grid":{"xl":2,"xl":3}}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/grid/xl"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Input","grid":{"innerGrid":12}}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/grid/innerGrid"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Input","grid":{"labelGrid":{"xl":2,"xl":3}}}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/grid/labelGrid/xl"
+    )]
     [InlineData(
         """{"id":"a","type":"Datepicker","timeStamp":"yes"}""",
         nameof(AppFileProblemKind.WrongType),
@@ -142,6 +163,91 @@ public sealed class LayoutDocumentTests
         Assert.False(parser.TryParse(document.Components[0], out _, out var problem));
         Assert.Equal((kind, path), (problem.Kind.ToString(), problem.Path));
         Assert.True(parser.TryParse(document.Components[1], out _, out _));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Input"}""", null)]
+    [InlineData("""{"id":"a","type":"Input","grid":null}""", null)]
+    [InlineData("""{"id":"a","type":"Input","grid":{"xs":12,"lg":6}}""", false)]
+    [InlineData("""{"id":"a","type":"Input","grid":{"XL":6,"innerGrid":null}}""", false)]
+    [InlineData("""{"id":"a","type":"Input","grid":{"xl":6}}""", true)]
+    [InlineData("""{"id":"a","type":"Header","grid":{"innerGrid":{"xl":"auto"}}}""", true)]
+    [InlineData("""{"id":"a","type":"Datepicker","grid":{"labelGrid":{"xl":4}}}""", true)]
+    [InlineData("""{"id":"a","type":"Custom","grid":{"validationGrid":{"xl":4}}}""", true)]
+    public void EveryComponentHasItsGridAndWhetherItHasAWidthForTheWidestScreens(string component, bool? hasXl)
+    {
+        var document = Page(component);
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        Assert.Equal(hasXl, read.Grid?.HasXl);
+    }
+
+    [Fact]
+    public void AV8WriterRemovesTheWidthForTheWidestScreensFromAGridAndTheGridsInsideIt()
+    {
+        var document = Document(
+            """
+            {
+              "data": {
+                "layout": [
+                  {
+                    "id": "a",
+                    "type": "Input",
+                    "grid": {
+                      "xs": 12,
+                      "xl": 6,
+                      "innerGrid": { "md": 6, "xl": 4 },
+                      "labelGrid": { "xl": 3 },
+                      "validationGrid": { "xs": 12, "xl": 10 }
+                    }
+                  },
+                  { "id": "b", "type": "Input", "grid": { "xl": 8, "Xl": 2 }, "xl": 1 }
+                ]
+              }
+            }
+            """
+        );
+        var edit = document.Edit();
+        var writer = new V8LayoutWriter(edit);
+
+        writer.RemoveGridXl(document.Components[0]);
+        writer.RemoveGridXl(document.Components[1]);
+
+        Assert.Equal(
+            """
+            {
+              "data": {
+                "layout": [
+                  {
+                    "id": "a",
+                    "type": "Input",
+                    "grid": {
+                      "xs": 12,
+                      "innerGrid": { "md": 6 },
+                      "labelGrid": { },
+                      "validationGrid": { "xs": 12 }
+                    }
+                  },
+                  { "id": "b", "type": "Input", "grid": { "Xl": 2 }, "xl": 1 }
+                ]
+              }
+            }
+            """,
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void AV8WriterDoesNotChooseBetweenTwoOfTheSameAndWritesOnlyIntoItsOwnDocument()
+    {
+        var document = Page("""{"id":"a","type":"Input","grid":{"xl":1,"xl":2}}""");
+        var writer = new V8LayoutWriter(document.Edit());
+        var other = Page("""{"id":"a","type":"Input","grid":{"xl":1}}""");
+
+        Assert.Throws<InvalidOperationException>(() => writer.RemoveGridXl(document.Components[0]));
+        Assert.Throws<ArgumentException>(() => writer.RemoveGridXl(other.Components[0]));
     }
 
     [Fact]
