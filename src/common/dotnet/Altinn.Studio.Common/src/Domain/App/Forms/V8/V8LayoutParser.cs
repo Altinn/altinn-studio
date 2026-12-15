@@ -27,6 +27,7 @@ sealed class V8LayoutParser
     internal const string FormatName = "format";
     internal const string GridName = "grid";
     internal const string XlName = "xl";
+    internal const string ShowBackButtonName = "showBackButton";
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
@@ -92,6 +93,14 @@ sealed class V8LayoutParser
                 }
 
                 value = new V8Datepicker(common, timeStamp, format);
+                break;
+            case V8NavigationButtons.ComponentType:
+                if (!TryReadBool(component, ShowBackButtonName, out bool? showBackButton, out problem))
+                {
+                    return false;
+                }
+
+                value = new V8NavigationButtons(common, showBackButton);
                 break;
             default:
                 value = common;
@@ -363,4 +372,25 @@ sealed record V8Datepicker : V8LayoutComponent
 
     /// <summary>The format the date is shown and typed in, or <c>null</c> for that of the person's language.</summary>
     public string? Format { get; }
+}
+
+/// <summary>The buttons that go to the next page and the one before. v8 shows the back button only when told to.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8NavigationButtons : V8LayoutComponent
+{
+    /// <summary>The type of navigation buttons.</summary>
+    public const string ComponentType = "NavigationButtons";
+
+    internal V8NavigationButtons(V8LayoutComponent component, bool? showBackButton)
+        : base(component)
+    {
+        ShowBackButton = showBackButton;
+    }
+
+    /// <summary>Whether the back button is shown, or <c>null</c> when that is not written, and it is not.</summary>
+    public bool? ShowBackButton { get; }
 }

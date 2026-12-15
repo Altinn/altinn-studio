@@ -45,20 +45,34 @@ sealed class V9LayoutWriter
     public void SetFormat(LayoutComponentEntry component, string format) =>
         SetText(component, V8LayoutParser.FormatName, format);
 
+    /// <summary>Makes navigation buttons show the back button, which v9 does when nothing else is written.</summary>
+    /// <exception cref="InvalidOperationException">Whether it is shown is written more than once.</exception>
+    public void ShowBackButton(LayoutComponentEntry component) => Remove(component, V8LayoutParser.ShowBackButtonName);
+
     private void SetText(LayoutComponentEntry component, string name, string text)
     {
         SerializationCompat.ThrowIfNull(text, nameof(text));
         Set(component, name, NanoJsonEdit.Quote(text));
     }
 
+    private void Remove(LayoutComponentEntry component, string name)
+    {
+        CheckDocument(component);
+        switch (AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true))
+        {
+            case 0:
+                break;
+            case 1:
+                _edit.Json.Remove(component.Node, written);
+                break;
+            default:
+                throw new InvalidOperationException($"'{name}' is written more than once.");
+        }
+    }
+
     private void Set(LayoutComponentEntry component, string name, string json)
     {
-        SerializationCompat.ThrowIfNull(component, nameof(component));
-        if (!ReferenceEquals(component.Document, _edit.Document))
-        {
-            throw new ArgumentException("The component is not from the document being changed.", nameof(component));
-        }
-
+        CheckDocument(component);
         switch (AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true))
         {
             case 0:
@@ -69,6 +83,15 @@ sealed class V9LayoutWriter
                 break;
             default:
                 throw new InvalidOperationException($"'{name}' is written more than once.");
+        }
+    }
+
+    private void CheckDocument(LayoutComponentEntry component)
+    {
+        SerializationCompat.ThrowIfNull(component, nameof(component));
+        if (!ReferenceEquals(component.Document, _edit.Document))
+        {
+            throw new ArgumentException("The component is not from the document being changed.", nameof(component));
         }
     }
 }

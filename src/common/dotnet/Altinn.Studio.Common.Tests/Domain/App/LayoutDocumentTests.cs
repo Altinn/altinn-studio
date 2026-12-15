@@ -147,6 +147,11 @@ public sealed class LayoutDocumentTests
         "/data/layout/0/timeStamp"
     )]
     [InlineData(
+        """{"id":"a","type":"NavigationButtons","showBackButton":"true"}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/showBackButton"
+    )]
+    [InlineData(
         """{"id":"a","type":"Datepicker","format":1}""",
         nameof(AppFileProblemKind.WrongType),
         "/data/layout/0/format"
@@ -290,6 +295,47 @@ public sealed class LayoutDocumentTests
 
         Assert.Equal(
             """{"data":{"layout":[{"id":"a","type":"Datepicker","format":"dd.MM.yyyy","timeStamp":true},{"id":"b","type":"Datepicker","timeStamp":true}]}}""",
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void NavigationButtonsHaveWhetherTheyShowTheBackButton()
+    {
+        var document = Page(
+            """{"id":"a","type":"NavigationButtons"}""",
+            """{"id":"b","type":"NavigationButtons","showBackButton":true}""",
+            """{"id":"c","type":"NavigationButtons","showBackButton":false}""",
+            """{"id":"d","type":"Input","showBackButton":"yes"}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        var read = document.Components.Select(component =>
+            parser.TryParse(component, out var value, out _) ? value : throw new InvalidOperationException()
+        );
+
+        Assert.Equal(
+            [null, true, false],
+            read.Take(3).Select(component => Assert.IsType<V8NavigationButtons>(component).ShowBackButton)
+        );
+        Assert.IsNotType<V8NavigationButtons>(read.Last());
+    }
+
+    [Fact]
+    public void AWriterMakesNavigationButtonsShowTheBackButtonAsV9DoesWhenNothingIsWritten()
+    {
+        var document = Page(
+            """{"id":"a","type":"NavigationButtons","showBackButton":true,"showPrevious":1}""",
+            """{"id":"b","type":"NavigationButtons"}"""
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.ShowBackButton(document.Components[0]);
+        writer.ShowBackButton(document.Components[1]);
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"a","type":"NavigationButtons","showPrevious":1},{"id":"b","type":"NavigationButtons"}]}}""",
             edit.ToContent().Value
         );
     }
