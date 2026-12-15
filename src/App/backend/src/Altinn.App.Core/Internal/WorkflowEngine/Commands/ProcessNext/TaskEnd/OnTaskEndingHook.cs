@@ -34,9 +34,10 @@ internal sealed class OnTaskEndingHook : IUnitOfWorkCommand
             StepId = parameters.Payload.StepId,
         };
 
-        try
+        foreach (IOnTaskEndingHandler hook in applicableHooks)
         {
-            foreach (IOnTaskEndingHandler hook in applicableHooks)
+            string name = hook.GetType().Name;
+            try
             {
                 HandlerResult result = await hook.Execute(hookParameters);
                 switch (result)
@@ -45,20 +46,20 @@ internal sealed class OnTaskEndingHook : IUnitOfWorkCommand
                         continue;
                     case FailedHandlerResult failed:
                         return failed.Kind == FailureKind.Permanent
-                            ? FailedWorkflowEngineCommandResult.Permanent(failed.ErrorMessage)
-                            : FailedWorkflowEngineCommandResult.Retryable(failed.ErrorMessage);
+                            ? FailedWorkflowEngineCommandResult.Permanent($"{name}: {failed.ErrorMessage}")
+                            : FailedWorkflowEngineCommandResult.Retryable($"{name}: {failed.ErrorMessage}");
                     default:
                         throw new InvalidOperationException(
                             $"Unexpected {nameof(HandlerResult)} type: {result.GetType().Name}"
                         );
                 }
             }
+            catch (Exception ex)
+            {
+                return FailedWorkflowEngineCommandResult.Retryable(ex, $"{name}: {ex.Message}");
+            }
+        }
 
-            return new SuccessfulWorkflowEngineCommandResult();
-        }
-        catch (Exception ex)
-        {
-            return FailedWorkflowEngineCommandResult.Retryable(ex);
-        }
+        return new SuccessfulWorkflowEngineCommandResult();
     }
 }

@@ -137,17 +137,15 @@ public class OnTaskStartingHookTests
     }
 
     [Fact]
-    public async Task Execute_WhenAHandlerFails_ReturnsItsFailureWithoutRunningTheHandlersAfterIt()
+    public async Task Execute_WhenAHandlerFails_NamesItInTheFailureAndDoesNotRunTheHandlersAfterIt()
     {
         // Arrange
-        var failing = new Mock<IOnTaskStartingHandler>();
-        failing.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        failing
-            .Setup(x => x.Execute(It.IsAny<OnTaskStartingContext>()))
-            .ReturnsAsync(HandlerResult.FailedPermanent("First failed"));
+        var passing = new Mock<IOnTaskStartingHandler>();
+        passing.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        passing.Setup(x => x.Execute(It.IsAny<OnTaskStartingContext>())).ReturnsAsync(HandlerResult.Success());
         var next = new Mock<IOnTaskStartingHandler>();
         next.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        var command = CreateCommand(failing.Object, next.Object);
+        var command = CreateCommand(passing.Object, new FailingHandler(), next.Object);
         var context = CreateContext(CreateInstance());
 
         // Act
@@ -155,12 +153,12 @@ public class OnTaskStartingHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.Equal("First failed", failed.ErrorMessage);
+        Assert.Equal("FailingHandler: Second failed", failed.ErrorMessage);
         next.Verify(x => x.Execute(It.IsAny<OnTaskStartingContext>()), Times.Never);
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerReturnsPermanentFailure_ReturnsNonRetryableFailedResult()
+    public async Task Execute_WhenHandlerReturnsPermanentFailure_NamesTheHandlerAndDoesNotRetry()
     {
         // Arrange
         var handler = new Mock<IOnTaskStartingHandler>();
@@ -176,12 +174,12 @@ public class OnTaskStartingHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.Equal("Hook failed", failed.ErrorMessage);
+        Assert.Equal($"{handler.Object.GetType().Name}: Hook failed", failed.ErrorMessage);
         Assert.True(failed.NonRetryable);
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerReturnsRetryableFailure_ReturnsRetryableFailedResult()
+    public async Task Execute_WhenHandlerReturnsRetryableFailure_NamesTheHandlerAndAllowsRetry()
     {
         // Arrange
         var handler = new Mock<IOnTaskStartingHandler>();
@@ -197,19 +195,18 @@ public class OnTaskStartingHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.Equal("Transient error", failed.ErrorMessage);
+        Assert.Equal($"{handler.Object.GetType().Name}: Transient error", failed.ErrorMessage);
         Assert.False(failed.NonRetryable);
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerThrows_ReturnsFailedResult()
+    public async Task Execute_WhenHandlerThrows_NamesTheHandlerAndPreservesTheException()
     {
         // Arrange
+        var exception = new InvalidOperationException("Handler exploded");
         var handler = new Mock<IOnTaskStartingHandler>();
         handler.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        handler
-            .Setup(x => x.Execute(It.IsAny<OnTaskStartingContext>()))
-            .ThrowsAsync(new InvalidOperationException("Handler exploded"));
+        handler.Setup(x => x.Execute(It.IsAny<OnTaskStartingContext>())).ThrowsAsync(exception);
         var command = CreateCommand(handler.Object);
         var context = CreateContext(CreateInstance());
 
@@ -218,7 +215,17 @@ public class OnTaskStartingHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.Equal("Handler exploded", failed.ErrorMessage);
-        Assert.Equal("InvalidOperationException", failed.ExceptionType);
+        Assert.Equal($"{handler.Object.GetType().Name}: Handler exploded", failed.ErrorMessage);
+        Assert.Equal(nameof(InvalidOperationException), failed.ExceptionType);
+        Assert.Same(exception, failed.Exception);
+        Assert.False(failed.NonRetryable);
+    }
+
+    private sealed class FailingHandler : IOnTaskStartingHandler
+    {
+        public bool ShouldRunForTask(string taskId) => true;
+
+        public Task<HandlerResult> Execute(OnTaskStartingContext context) =>
+            Task.FromResult(HandlerResult.FailedPermanent("Second failed"));
     }
 }

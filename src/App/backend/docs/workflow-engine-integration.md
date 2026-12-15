@@ -31,9 +31,9 @@ these rules:
   task generated.
 - A process hook gets a step only when one of the app's handlers runs for the task, or for the process end, so a
   transition carries no steps that have nothing to run. When more than one runs for it, the one step runs them in
-  registration order under its step ID and saves once, after the last. A failure stops the step before the handlers
-  after it, and a retry runs all of them again. The `StepOptions` of the first handler that declares any apply to
-  the step, so to all of them together, and what the others declare is ignored.
+  registration order under its step ID and saves once, after the last. If a handler fails, the step stops and the
+  error names that handler. A retry runs all of them again. The `StepOptions` of the first handler that declares
+  any apply to the step, so to all of them together, and what the others declare is ignored.
 - `StartTask`, `EndTask` and `AbandonTask` each run one stage of the task type's lifecycle pipeline
   (`IProcessTask.DefineStart`, `DefineEnd` and `DefineAbandon`), as `StartTask: 0`, `StartTask: 1`, …, so a failed
   stage retries without the ones before it. The default composes no stages, so a task type with nothing to do at a
