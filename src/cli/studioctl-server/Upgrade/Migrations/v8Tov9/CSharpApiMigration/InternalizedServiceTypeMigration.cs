@@ -27,7 +27,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// libraries do, and the app has to choose what replaces it.</p>
 /// <p>The libraries give each of their HTTP client classes a client named after its interface. An app that registers
 /// such a class with <c>AddTransient</c> gives it the client without a name instead, so that registration stays when
-/// the app registers an HTTP client of its own or gives the client without a name settings.</p>
+/// the app registers an HTTP client of its own or gives either of the two clients settings.</p>
 /// <p>Every value of the class must also be used as the interface allows: only members that implement the interface
 /// with the same parameter names and defaults, and handed on only where the interface is accepted and no type
 /// parameter is inferred from it. The rewritten source must then bind against the v8 packages without a new error,
@@ -327,7 +327,9 @@ internal sealed partial class InternalizedServiceTypeMigration
             if (
                 AppProvidesContract(root, model, contract, removedStatements, cancellationToken)
                 || !UsesOnlyContract(root, model, service, contract, cancellationToken)
-                || (takesTheUnnamedHttpClient && SetsUpTheUnnamedHttpClient(root, model, cancellationToken))
+                || (
+                    takesTheUnnamedHttpClient && SetsUpTheHttpClient(root, model, type.InterfaceName, cancellationToken)
+                )
             )
             {
                 return null;
@@ -686,13 +688,15 @@ internal sealed partial class InternalizedServiceTypeMigration
     }
 
     /// <summary>
-    /// Whether the file decides which HTTP client a class gets when the app registers the class itself: it puts an
-    /// HTTP client of its own in the container, or gives settings to the client that has no name. The libraries give
-    /// each of their classes a client named after its interface, which neither reaches.
+    /// Whether the file gives the class another HTTP client when the app registers the class itself than when the
+    /// libraries do. The app's registration gives it the client in the container, which is the one without a name
+    /// unless the app registers its own. The libraries' gives it the client named after the interface. They differ
+    /// when the app registers an HTTP client, or gives either of the two names settings.
     /// </summary>
-    private static bool SetsUpTheUnnamedHttpClient(
+    private static bool SetsUpTheHttpClient(
         SyntaxNode root,
         SemanticModel model,
+        string interfaceName,
         CancellationToken cancellationToken
     )
     {
@@ -709,7 +713,7 @@ internal sealed partial class InternalizedServiceTypeMigration
                             (method.TypeArguments.Any(IsHttpClient) && !_resolutionMethods.Contains(method.Name))
                             || (
                                 method.Name == "AddHttpClient"
-                                && MayNameTheUnnamedClient(model, invocation, cancellationToken)
+                                && MayNameTheClient(model, invocation, interfaceName, cancellationToken)
                             )
                         ):
                     return true;
@@ -723,17 +727,22 @@ internal sealed partial class InternalizedServiceTypeMigration
         type is { Name: "HttpClient" } && type.ContainingNamespace?.ToDisplayString() == "System.Net.Http";
 
     /// <summary>
-    /// Whether the call takes a client name that is not known to be a name: an empty one is the client without a name.
+    /// Whether the call takes a client name that can be one of the two the class gets: the empty name, the
+    /// interface's name, or a name that is not a constant.
     /// </summary>
-    private static bool MayNameTheUnnamedClient(
+    private static bool MayNameTheClient(
         SemanticModel model,
         InvocationExpressionSyntax invocation,
+        string interfaceName,
         CancellationToken cancellationToken
     ) =>
         model.GetOperation(invocation, cancellationToken) is IInvocationOperation operation
-        && operation.Arguments.Any(static argument =>
+        && operation.Arguments.Any(argument =>
             argument.Parameter is { Name: "name", Type.SpecialType: SpecialType.System_String }
-            && argument.Value.ConstantValue is not { HasValue: true, Value: string { Length: > 0 } }
+            && (
+                argument.Value.ConstantValue is not { HasValue: true, Value: string { Length: > 0 } name }
+                || name == interfaceName
+            )
         );
 
     /// <summary>

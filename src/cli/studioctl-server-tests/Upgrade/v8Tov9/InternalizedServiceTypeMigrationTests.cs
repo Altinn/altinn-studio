@@ -517,6 +517,7 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
         "services.AddTransient<IDataClient, DataClient>();\nservices.AddSingleton(new System.Net.Http.HttpClient());"
     )]
     [InlineData("services.AddTransient<IDataClient, DataClient>();\nservices.AddHttpClient(string.Empty);")]
+    [InlineData("services.AddTransient<IDataClient, DataClient>();\nservices.AddHttpClient(\"IDataClient\");")]
     public void RegistrationThatDoesMoreThanRepeatTheLibrary_IsLeftAlone(string registration)
     {
         var source =
