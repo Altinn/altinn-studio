@@ -124,6 +124,7 @@ public class ProcessController : ControllerBase
     /// Change the instance's process state to next process element in accordance with process definition.
     /// Send <c>If-Instance-Version-Match</c> to require the observed instance version through action execution and submission.
     /// An initial mismatch returns HTTP 412. A concurrent change during the action returns HTTP 409.
+    /// Signing writes to Storage outside the action's save, so a sign action with the header returns HTTP 409.
     /// </summary>
     /// <returns>new process state, or the full enriched instance when <paramref name="returnInstance"/> is true</returns>
     /// <param name="org">unique identifier of the organization responsible for the app</param>

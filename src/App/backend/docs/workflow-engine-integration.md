@@ -88,7 +88,8 @@ in those workflows rely on this path because the instance may have moved on or b
 
 A Nets notification can finish a paid task after the payer closes the form. To enable automatic confirmation, grant
 the service owner (the app's `urn:altinn:org`) the `confirm` action on that payment task in `policy.xml`. The app
-checks the payment ID and provider status, saves the payment and calls `process/next` as the service owner.
+checks the payment ID and provider status, saves the payment and calls `process/next` as the service owner
+([`PaymentService.HandlePaymentCompletedWebhook`](../src/Altinn.App.Core/Features/Payment/Services/PaymentService.cs)).
 Only the task visit that created the checkout can be confirmed automatically. An older checkout without a stored
 visit number can still be paid and confirmed by the payer.
 A 403 leaves the payment recorded for the payer to confirm. The app logs the refusal and acknowledges the notification.
@@ -96,7 +97,9 @@ A 403 leaves the payment recorded for the payer to confirm. The app logs the ref
 The call includes `If-Instance-Version-Match` with the version after saving payment. A mismatched version returns 412
 before running an action. The action's own writes may advance that version. An intervening write by another
 request causes a conflict instead of letting the action continue on the newer data. During a rolling deployment
-an older pod can ignore the header.
+an older pod can ignore the header. Signing writes to Storage outside the action's save, so the header cannot fence
+it, and `process/next` answers a sign action that sends it with a 409.
+[`ProcessController.NextElement`](../src/Altinn.App.Api/Controllers/ProcessController.cs) reads the header.
 
 ## Processing status
 

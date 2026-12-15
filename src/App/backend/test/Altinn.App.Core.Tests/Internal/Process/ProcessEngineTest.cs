@@ -7,6 +7,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
@@ -15,6 +16,7 @@ using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
@@ -519,6 +521,36 @@ public sealed partial class ProcessEngineTest
         await Assert.ThrowsAsync<InstanceDataStaleException>(() =>
             fixture.ProcessEngine.Next(ConfirmRequest() with { RequireInstanceVersion = true })
         );
+        fixture.Mock<IProcessNavigator>().VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Next_WithVersionPrecondition_RefusesSigningBeforeItRuns()
+    {
+        var signingServices = new ServiceCollection();
+        signingServices.AddSingleton(new Mock<ISigningService>(MockBehavior.Strict).Object);
+        await using var signingProvider = signingServices.BuildServiceProvider();
+        var signing = new SigningUserAction(
+            signingProvider,
+            new Mock<IProcessReader>(MockBehavior.Strict).Object,
+            new Mock<ISignClient>(MockBehavior.Strict).Object,
+            new Mock<IAppMetadata>(MockBehavior.Strict).Object,
+            new Mock<ISigningReceiptService>(MockBehavior.Strict).Object,
+            new Mock<IInstanceClient>(MockBehavior.Strict).Object,
+            NullLogger<SigningUserAction>.Instance
+        );
+        await using var fixture = Fixture.Create(userActions: [signing]);
+
+        var result = await fixture.ProcessEngine.Next(
+            ConfirmRequest() with
+            {
+                Action = "sign",
+                RequireInstanceVersion = true,
+            }
+        );
+
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
+        Assert.Equal("Signing does not support a required instance version", result.ErrorTitle);
         fixture.Mock<IProcessNavigator>().VerifyNoOtherCalls();
     }
 

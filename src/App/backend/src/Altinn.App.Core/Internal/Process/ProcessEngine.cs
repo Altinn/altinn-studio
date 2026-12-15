@@ -458,6 +458,24 @@ internal class ProcessEngine : IProcessEngine
         {
             if (request.Action is not null)
             {
+                // Signing writes to Storage outside the action's unit of work, so the caller's version cannot fence it.
+                if (
+                    request.RequireInstanceVersion
+                    && _userActionService.GetActionHandler(request.Action) is SigningUserAction
+                )
+                {
+                    var unsupported = new ProcessChangeResult
+                    {
+                        Success = false,
+                        ErrorType = ProcessErrorType.Conflict,
+                        ErrorTitle = "Signing does not support a required instance version",
+                        ErrorMessage =
+                            $"Send a signing request without {StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName}.",
+                    };
+                    activity?.SetProcessChangeResult(unsupported);
+                    return unsupported;
+                }
+
                 (UserActionResult userActionResult, InstanceWithStorageMetadata? refreshedInstance) =
                     await HandleUserAction(instance, currentTaskId, request, versions, cancellationToken);
 
