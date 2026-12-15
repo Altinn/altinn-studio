@@ -39,21 +39,11 @@ internal sealed class AppSpecParser
         _text = text;
     }
 
-    private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-
     public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content)
     {
-        string text;
-        try
-        {
-            text = _utf8.GetString(content.ToArray());
-        }
-        catch (DecoderFallbackException)
-        {
-            return AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/", null));
-        }
-
-        return Read(text);
+        return AppFileText.TryDecodeRaw(content, out var text)
+            ? Read(text)
+            : AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/", null));
     }
 
     public static AppSpecFile.Present Read(string text)
