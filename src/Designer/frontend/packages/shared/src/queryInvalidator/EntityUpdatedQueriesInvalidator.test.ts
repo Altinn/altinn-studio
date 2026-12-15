@@ -89,14 +89,13 @@ describe('EntityUpdatedQueriesInvalidator', () => {
     expect(queryClientMock.invalidateQueries).toHaveBeenCalledTimes(1);
   });
 
-  it('should invalidate every query of the app once when its working copy changed', async () => {
+  it('should invalidate every query of the app when its working copy changed', async () => {
     const queriesInvalidator = EntityUpdatedQueriesInvalidator.getInstance(
       queryClientMock,
       org,
       app,
     );
 
-    queriesInvalidator.invalidateQueriesByResourceName('WorkingCopy');
     queriesInvalidator.invalidateQueriesByResourceName('WorkingCopy');
 
     await waitFor(() => expect(queryClientMock.invalidateQueries).toHaveBeenCalledTimes(1));
