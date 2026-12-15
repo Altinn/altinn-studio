@@ -2,7 +2,6 @@ import type { Locator } from '@playwright/test';
 
 import { differences } from '../domain/form-data.ts';
 import type { Failure, Scenario, Step } from '../domain/scenario.ts';
-import { appFrontend } from './app-frontend.ts';
 import type { AppSession } from './app-session.ts';
 
 export interface StepResult {
@@ -55,11 +54,18 @@ async function checks(session: AppSession, step: Step, index: number): Promise<F
     }
   }
   for (const [component, shown] of Object.entries(step.components ?? {})) {
-    if (!(await rendersAs(session.page.locator(appFrontend.component(component)), shown))) {
+    if (!(await rendersAs(session.componentLocator(component), shown))) {
+      const rejected = shown ? await session.configErrors(component) : undefined;
+      const whose =
+        rejected?.componentId === component.replace(/(-\d+)+$/, '')
+          ? 'its configuration'
+          : `the configuration of ${rejected?.componentId}, which it is inside`;
       failures.push({
         step: index,
         component,
-        message: `${component} should be ${shownOrHidden(shown)}`,
+        message: rejected
+          ? `${component} should be shown, but app-frontend rejects ${whose}: ${rejected.errors.join('; ')}`
+          : `${component} should be ${shownOrHidden(shown)}`,
       });
     }
   }
@@ -95,8 +101,15 @@ async function runStep(session: AppSession, step: Step, index: number): Promise<
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message.split('\nCall log:')[0].trim() : String(error);
 
-/** Runs the steps in order on a started session. Stops at the first step that cannot be carried out. */
-export async function runSteps(session: AppSession, steps: Step[]): Promise<StepsResult> {
+/**
+ * Runs the steps in order on a started session. Stops at the first step that cannot be carried out. `afterStep` runs
+ * after each step that was carried out, before the next, such as to take a screenshot of what the step checked.
+ */
+export async function runSteps(
+  session: AppSession,
+  steps: Step[],
+  afterStep?: (result: StepResult) => Promise<void>,
+): Promise<StepsResult> {
   const results: StepResult[] = [];
   for (const [index, step] of steps.entries()) {
     const problemsBefore = session.problems.length;
@@ -104,6 +117,7 @@ export async function runSteps(session: AppSession, steps: Step[]): Promise<Step
     results.push(result);
     try {
       result.failures = await runStep(session, step, index);
+      await afterStep?.(result);
     } catch (error) {
       return { steps: results, fatal: { step: index, message: messageOf(error) } };
     } finally {

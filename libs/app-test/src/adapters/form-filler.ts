@@ -17,10 +17,13 @@ const DEFAULT_DATE_FORMAT = 'dd.MM.yyyy';
 const valuesOf = (value: FieldValue) =>
   (Array.isArray(value) ? value : String(value).split(',')).map((item) => item.trim());
 
-/** `2024-03-01` as the user types it in a datepicker with the format `dd.MM.yyyy`: `01.03.2024`. */
+/**
+ * `2024-03-01` as the user types it in a datepicker with the format `dd.MM.yyyy`: `01.03.2024`. Apps also write the
+ * format as `DD.MM.YYYY`, so year and day are matched in either case.
+ */
 export function asTypedDate(isoDate: string, format = DEFAULT_DATE_FORMAT): string {
   const [year, month, day] = isoDate.slice(0, 10).split('-');
-  return format.replace(/y+/, year).replace(/M+/, month).replace(/d+/, day);
+  return format.replace(/y+/i, year).replace(/M+/, month).replace(/d+/i, day);
 }
 
 async function fillText({ root, value }: FillContext, selector: string) {

@@ -21,6 +21,17 @@ const [set] = buildAppMap({
             ],
           },
         },
+        literal: {
+          data: {
+            layout: [
+              {
+                id: 'nav2',
+                type: 'NavigationButtons',
+                textResourceBindings: { next: 'Fyll ut melding' },
+              },
+            ],
+          },
+        },
         summary: {
           data: {
             layout: [
@@ -57,7 +68,10 @@ describe('user actions', () => {
       component: { id: 'nav' },
       text: 'Videre',
     });
+    expect(nextButton(set, factsOn('literal')).text).toBe('Fyll ut melding');
     expect(submitButton(set, factsOn('summary')).id).toBe('send');
-    expect(() => submitButton(set, factsOn('start'))).toThrow('Page start has no Button');
+    expect(() => submitButton(set, factsOn('start'))).toThrow(
+      'Page start has no Button or ActionButton',
+    );
   });
 });

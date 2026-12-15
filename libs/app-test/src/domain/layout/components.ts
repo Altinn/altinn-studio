@@ -29,7 +29,7 @@ export const components: Record<string, ComponentRules> = {
   Audio: {},
   BrokerFileTransfer: { displayValue: true },
   Button: {},
-  ButtonGroup: {},
+  ButtonGroup: { rendersAllChildren: true },
   Cards: {},
   Checkboxes: { fill: 'checkboxes', displayValue: true },
   Custom: { displayValue: true },

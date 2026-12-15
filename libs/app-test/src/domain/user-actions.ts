@@ -38,16 +38,36 @@ export function appText(key: string | undefined, facts: Facts): string | undefin
   return typeof text === 'string' && text !== key ? text : undefined;
 }
 
-/** The NavigationButtons on the page, and the text on its Next button when the app sets one. */
+/** The text on the Back button of NavigationButtons, so the Next button can be told from it. */
+export function backButtonText(component: LayoutComponent, facts: Facts): string | undefined {
+  const key = (component.textResourceBindings as { back?: string } | undefined)?.back;
+  const literal = key !== undefined && /\s/.test(key.trim()) ? key.trim() : undefined;
+  return appText(key, facts) ?? literal;
+}
+
+/**
+ * The NavigationButtons on the page, and the text on its Next button when the app sets one: the text resource the
+ * binding names, or the binding itself when it is text rather than a key, as app-frontend shows it.
+ */
 export function nextButton(
   set: LayoutSetMap,
   facts: Facts,
 ): { component: LayoutComponent; text?: string } {
   const component = firstOnPage(set, facts.currentPage, 'NavigationButtons');
   const key = (component.textResourceBindings as { next?: string } | undefined)?.next;
-  return { component, text: appText(key, facts) };
+  const literal = key !== undefined && /\s/.test(key.trim()) ? key.trim() : undefined;
+  return { component, text: appText(key, facts) ?? literal };
 }
 
-/** The Button on the page, which submits the task. */
-export const submitButton = (set: LayoutSetMap, facts: Facts): LayoutComponent =>
-  firstOnPage(set, facts.currentPage, 'Button');
+/** The Button on the page, which submits the task, or else the ActionButton, which carries out a process action. */
+export function submitButton(set: LayoutSetMap, facts: Facts): LayoutComponent {
+  try {
+    return firstOnPage(set, facts.currentPage, 'Button');
+  } catch {
+    try {
+      return firstOnPage(set, facts.currentPage, 'ActionButton');
+    } catch {
+      throw new Error(`Page ${facts.currentPage} has no Button or ActionButton`);
+    }
+  }
+}

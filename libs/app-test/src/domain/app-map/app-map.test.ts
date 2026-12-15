@@ -42,6 +42,25 @@ describe('app map', () => {
     expect(set.layout.component('name')!.type).toBe('Input');
   });
 
+  it('keeps a component id that two pages use on the page app-frontend gets first', () => {
+    const map = buildAppMap(
+      appWith({
+        settings: { pages: { order: ['Side3', '2'] } },
+        layouts: {
+          Side3_old: page({ id: 'heading', type: 'Header' }, { id: 'old', type: 'Paragraph' }),
+          Side3: page({ id: 'heading', type: 'Header' }),
+          '10': page({ id: 'nav', type: 'NavigationButtons' }),
+          '2': page({ id: 'nav', type: 'NavigationButtons' }),
+        },
+      }),
+    );
+    const { layout } = map.layoutSets[0];
+    expect(layout.pages.map((p) => p.name)).toEqual(['2', '10', 'Side3', 'Side3_old']);
+    expect(layout.pageOf('heading')?.name).toBe('Side3');
+    expect(layout.pageOf('nav')?.name).toBe('2');
+    expect(layout.page('Side3_old')?.components.map((c) => c.id)).toEqual(['old']);
+  });
+
   it('reports a summary of a page that does not exist as a finding in the app', () => {
     const map = buildAppMap(
       appWith({

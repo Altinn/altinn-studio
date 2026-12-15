@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 
 import type { AppFiles, RawLayoutSet } from '../domain/app-map/app-files.ts';
 import { type AppMap, buildAppMap } from '../domain/app-map/app-map.ts';
+import { businessRegisterIn } from '../domain/test-data/registers.ts';
 import { parseJsonWithComments } from './jsonc.ts';
 import type { Option, TextResource } from '../domain/expressions/facts.ts';
 
@@ -87,14 +88,61 @@ function textResourcesIn(folder: string): Record<string, TextResource[]> {
   );
 }
 
+/** The C# files of the app, without build output. */
+function codeIn(folder: string): string[] {
+  if (!existsSync(folder)) {
+    return [];
+  }
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) {
+      return ['bin', 'obj', 'node_modules'].includes(entry.name) ? [] : codeIn(path);
+    }
+    return entry.name.endsWith('.cs') ? [readFileSync(path, 'utf8')] : [];
+  });
+}
+
+/**
+ * The Business Register the app calls when it runs locally, as studioctl runs it, in Development: the address in
+ * appsettings.Development.json, else in appsettings.json, else one written in the code.
+ */
+const businessRegisterOf = (app: string, code: string[]) =>
+  businessRegisterIn([
+    readOptionalText(join(app, 'appsettings.Development.json')),
+    readOptionalText(join(app, 'appsettings.json')),
+    code.join('\n'),
+  ]);
+
+/** The major version of the Altinn.App packages in App.csproj. */
+function altinnAppMajorOf(app: string): number | undefined {
+  const csproj = readOptionalText(join(app, 'App.csproj')) ?? '';
+  const major = /Altinn\.App\.(?:Core|Api)"\s+Version="\[?(\d+)/.exec(csproj)?.[1];
+  return major ? Number(major) : undefined;
+}
+
 export function readAppFiles(appDir: string): AppFiles {
   const app = join(appDir, 'App');
+  const code = codeIn(app);
   return {
     metadata: readJson(join(app, 'config', 'applicationmetadata.json')),
     layoutSets: layoutSetsIn(join(app, 'ui')),
     policyXml: readOptionalText(join(app, 'config', 'authorization', 'policy.xml')),
     textResources: textResourcesIn(join(app, 'config', 'texts')),
     codeLists: jsonFilesByName(join(app, 'options')) as Record<string, Option[]>,
+    dataModelSchemas: Object.fromEntries(
+      Object.entries(
+        jsonFilesByName(join(app, 'models'), (name) => name.endsWith('.schema.json')),
+      ).map(([name, schema]) => [name.replace(/\.schema$/, ''), schema]),
+    ),
+    businessRegister: businessRegisterOf(app, code),
+    code,
+    processXml: readOptionalText(join(app, 'config', 'process', 'process.bpmn')),
+    altinnAppMajor: altinnAppMajorOf(app),
+    expressionValidations: Object.fromEntries(
+      Object.entries(
+        jsonFilesByName(join(app, 'models'), (name) => name.endsWith('.validation.json')),
+      ).map(([name, config]) => [name.replace(/\.validation$/, ''), config]),
+    ),
   };
 }
 

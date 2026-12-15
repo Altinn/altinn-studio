@@ -1,15 +1,8 @@
 import type { APIRequestContext } from '@playwright/test';
 
-import type { TestParty } from '../domain/parties.ts';
+import { type LocalTestUsers, type TestParty, testPartiesOf } from '../domain/parties.ts';
 
 export const DEFAULT_LOCALTEST_URL = 'http://local.altinn.cloud:8000';
-
-const AUTHENTICATION_LEVEL = '2';
-
-interface LocalTestUsers {
-  persons: { userId: number; partyId: number; partyRoles?: Record<string, { value: string }[]> }[];
-  orgs: { partyId: number }[];
-}
 
 /** Every user and party localtest has test data for in the app, with the user's roles for the party. */
 export async function testParties(
@@ -25,30 +18,22 @@ export async function testParties(
       `localtest did not list its test users: ${response.status()} ${response.url()}`,
     );
   }
-  const { persons, orgs } = (await response.json()) as LocalTestUsers;
-  const orgPartyIds = new Set(orgs.map((org) => String(org.partyId)));
-  return persons.flatMap((person) =>
-    Object.entries(person.partyRoles ?? {}).map(([partyId, roles]) => ({
-      userId: String(person.userId),
-      partyId,
-      kind: orgPartyIds.has(partyId) ? ('org' as const) : ('person' as const),
-      roles: roles.map((role) => role.value),
-    })),
-  );
+  return testPartiesOf((await response.json()) as LocalTestUsers);
 }
 
-/** Logs in as a test user acting for a party, the way localtest's own login page does. */
+/** Logs in as a test user acting for a party at an authentication level, the way localtest's own login page does. */
 export async function logIn(
   request: APIRequestContext,
   localtestUrl: string,
   party: TestParty,
   appId: string,
+  authenticationLevel: number,
 ): Promise<void> {
   const response = await request.post(`${localtestUrl}/Home/LogInTestUser`, {
     form: {
       action: 'reauthenticate',
       UserSelect: `${party.userId}.${party.partyId}`,
-      AuthenticationLevel: AUTHENTICATION_LEVEL,
+      AuthenticationLevel: String(authenticationLevel),
       AppPathSelection: appId,
     },
   });
@@ -57,4 +42,22 @@ export async function logIn(
       `localtest refused to log in user ${party.userId} for party ${party.partyId}: ${response.status()}`,
     );
   }
+}
+
+// The scopes a service owner's system has to create and change instances.
+const SERVICE_OWNER_SCOPES =
+  'altinn:serviceowner/instances.read altinn:serviceowner/instances.write';
+
+/**
+ * A token for the service owner, as localtest makes one for tests, to call the app as the service owner does. It names
+ * the app, as a user's login does, so the app's calls with it see the app's own test data.
+ */
+export async function serviceOwnerToken(localtestUrl: string, appId: string): Promise<string> {
+  const [org] = appId.split('/');
+  const query = new URLSearchParams({ app: appId, scopes: SERVICE_OWNER_SCOPES });
+  const response = await fetch(`${localtestUrl}/Home/GetTestOrgToken/${org}?${query}`);
+  if (!response.ok) {
+    throw new Error(`localtest gave no token for the service owner ${org}: ${response.status}`);
+  }
+  return (await response.text()).trim().replace(/^"|"$/g, '');
 }

@@ -4,6 +4,7 @@ export { parseScenario, type Scenario, type Step } from './domain/scenario.ts';
 export { AppSession, type StartOptions } from './adapters/app-session.ts';
 export { appMap, readAppFiles } from './adapters/app-directory.ts';
 export { runSmoke, type SmokeReport } from './adapters/smoke-runner.ts';
+export { runFillThrough, type FillReport } from './adapters/fill-runner.ts';
 export { buildAppMap, type AppMap, type LayoutSetMap } from './domain/app-map/app-map.ts';
 export { appMapToMarkdown } from './domain/app-map/markdown.ts';
 export { describeExpression } from './domain/app-map/describe.ts';

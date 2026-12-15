@@ -12,6 +12,8 @@ const sourceNames = {
   tableColumn: 'the table column settings of',
   legacyRule: 'a legacy rule (RuleHandler.js) on',
   pageOrder: 'the page order, which leaves out',
+  summaryTarget: 'the hidden component summarized:',
+  summaryEmpty: 'hideEmptyFields, and no value in',
 };
 
 /** The components bound to a data model field, such as `Person.Name`. */
@@ -27,6 +29,42 @@ export function componentsBoundTo(
       }),
     ),
   );
+}
+
+/** One rule that can hide a component, what it evaluated to and the values it read, as data. */
+export interface RuleResult {
+  /** What the rule is on: the page, the component itself, a group around it, a legacy rule or the page order. */
+  kind: Reason['source']['kind'];
+  /** The id of the page or component the rule is on. */
+  on: string;
+  /** The rule in words, such as `Person.Status ≠ "gift"`. Left out for a rule that is not an expression. */
+  rule?: string;
+  /** The data model values the rule read, by field. */
+  values?: Record<string, unknown>;
+  outcome: 'hides' | 'does not hide' | 'unknown';
+  /** Why the rule cannot be decided, or the error the app would fail on and show the component. */
+  why?: string;
+}
+
+/** A rule that can hide a component, as data a report or a person can read. */
+export function ruleResult(oracle: Oracle, { source, outcome, error }: Reason): RuleResult {
+  const data = oracle.facts.data?.models[oracle.set.dataType];
+  const expression = 'expression' in source ? source.expression : undefined;
+  const fields = expression === undefined ? [] : fieldsReadBy(expression);
+  return {
+    kind: source.kind,
+    on: source.ownerId,
+    ...(expression === undefined ? {} : { rule: describeExpression(expression) }),
+    ...(fields.length > 0
+      ? {
+          values: Object.fromEntries(
+            fields.map((field) => [field, readField(data, field) ?? null]),
+          ),
+        }
+      : {}),
+    outcome: isUnknown(outcome) ? 'unknown' : outcome === true ? 'hides' : 'does not hide',
+    ...(isUnknown(outcome) ? { why: outcome.reason } : error ? { why: error } : {}),
+  };
 }
 
 function valuesRead(oracle: Oracle, expression: unknown): string {

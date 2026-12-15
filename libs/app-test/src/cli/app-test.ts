@@ -6,8 +6,9 @@ import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
 
 import { appMap } from '../adapters/app-directory.ts';
-import { AppSession } from '../adapters/app-session.ts';
+import { AppSession, type SessionOptions } from '../adapters/app-session.ts';
 import { DEFAULT_LOCALTEST_URL } from '../adapters/localtest.ts';
+import { type FillReport, runFillThrough } from '../adapters/fill-runner.ts';
 import { failureLines, runScenario, type ScenarioResult } from '../adapters/scenario-runner.ts';
 import { runSmoke, type SmokeReport } from '../adapters/smoke-runner.ts';
 import type { AppMap } from '../domain/app-map/app-map.ts';
@@ -17,9 +18,12 @@ import { parseScenario, type Scenario } from '../domain/scenario.ts';
 const usage = `Usage:
   app-test map <appDir> [--json]
       The app's pages, components, data bindings and the rules that show or hide them.
-  app-test smoke <appDir...> [--parallel <n>] [--json <file>] [--localtest <url>] [--headed]
-      Starts each app against localtest and checks every page it shows against the oracle.
-  app-test run <appDir> [<test.json>...] [--json <file>] [--localtest <url>] [--headed]
+  app-test smoke <appDir...> [--fill] [--parallel <n>] [--json <file>] [--screenshots <dir>] [--localtest <url>] [--timeout <s>] [--headed]
+      Starts each app against localtest and checks every page it shows against the oracle. With --fill, fills in each
+      page with values made from the options and the data model, and goes on with Next and submit to the end. With
+      --screenshots, saves each checked page with what was checked outlined, in a folder per app. --timeout is how
+      long to wait for a page or the app, 30 seconds by default.
+  app-test run <appDir> [<test.json>...] [--json <file>] [--localtest <url>] [--timeout <s>] [--headed]
       Runs tests written as JSON against the app on localtest, by default every file in <appDir>/app-test.`;
 
 /** The folder in an app's repository that holds its tests written as JSON. */
@@ -83,21 +87,77 @@ function describeReport(report: SmokeReport): string {
   return lines.join('\n');
 }
 
+const shortValue = (value: unknown) => {
+  const text = Array.isArray(value) ? value.join(', ') : String(value);
+  return text.length > 40 ? `${text.slice(0, 39)}…` : text;
+};
+
+function describeFill(report: FillReport): string {
+  const lines = [
+    `${report.app}: ${report.ok ? 'ok' : 'FAILED'} (${report.outcome}${report.endedIn ? ` in ${report.endedIn}` : ''}) in ${report.seconds}s${report.party ? ` as ${report.party}` : ''}`,
+  ];
+  if (report.fatal) {
+    lines.push(`  ${report.fatal}`);
+  }
+  for (const page of report.pages) {
+    const wrong = page.components.filter((component) => component.ok === false);
+    lines.push(
+      `  ${wrong.length || page.problems.length || !page.move.ok ? '✗' : '·'} ${page.label ?? page.page}`,
+    );
+    for (const event of page.filled) {
+      const changes = [
+        ...event.appeared.map((ref) => `+${ref.label ?? ref.id}`),
+        ...event.disappeared.map((ref) => `-${ref.label ?? ref.id}`),
+      ];
+      lines.push(
+        `      ${event.label ?? event.field} = ${event.error ? `(${event.error})` : event.via === 'api' ? `${shortValue(Object.values(event.values ?? {}).join(' / '))} (API)` : shortValue(event.value)}${changes.length ? `  ${changes.join(' ')}` : ''}`,
+      );
+    }
+    lines.push(
+      ...wrong.map((component) => `      ${component.id} should be ${component.expected}`),
+    );
+    lines.push(...page.problems.map((problem) => `      ${problem}`));
+    lines.push(
+      `      → ${page.move.action}${page.move.ok ? ` to ${page.move.to ?? '?'}` : `: ${page.move.messages?.join(' / ') ?? page.move.error ?? 'failed'}`}`,
+    );
+  }
+  return lines.join('\n');
+}
+
 async function smoke(
   appDirs: string[],
-  values: { parallel?: string; json?: string; localtest?: string; headed?: boolean },
+  values: {
+    fill?: boolean;
+    parallel?: string;
+    json?: string;
+    screenshots?: string;
+    localtest?: string;
+    timeout?: string;
+    headed?: boolean;
+  },
 ) {
   const browser = await chromium.launch({ headless: !values.headed });
   const started = Date.now();
-  const options = { localtestUrl: values.localtest ?? DEFAULT_LOCALTEST_URL };
-  const reports = await inParallel(
+  const options = sessionOptions(values);
+  const reports = await inParallel<string, SmokeReport | FillReport>(
     appDirs.map((dir) => resolve(dir)),
     Number(values.parallel ?? DEFAULT_PARALLEL),
-    (dir) => runSmoke(browser, dir, options),
+    (dir) => {
+      const evidence = values.screenshots
+        ? { screenshotDir: join(resolve(values.screenshots), basename(dir)) }
+        : undefined;
+      return values.fill
+        ? runFillThrough(browser, dir, options, evidence)
+        : runSmoke(browser, dir, options, evidence);
+    },
   );
   await browser.close();
   const seconds = Math.round((Date.now() - started) / 100) / 10;
-  console.log(reports.map(describeReport).join('\n\n'));
+  console.log(
+    reports
+      .map((report) => ('kind' in report ? describeFill(report) : describeReport(report)))
+      .join('\n\n'),
+  );
   console.log(
     `\n${reports.filter((report) => report.ok).length} of ${reports.length} apps passed in ${seconds}s`,
   );
@@ -136,14 +196,14 @@ function describeResult(result: ScenarioResult): string {
 async function run(
   appDir: string,
   files: string[],
-  values: { json?: string; localtest?: string; headed?: boolean },
+  values: { json?: string; localtest?: string; timeout?: string; headed?: boolean },
 ) {
   const map = appMap(appDir);
   const scenarios: Scenario[] = testFiles(appDir, files).map((file) =>
     parseScenario(JSON.parse(readFileSync(file, 'utf8')), file, basename(file, '.json')),
   );
   const browser = await chromium.launch({ headless: !values.headed });
-  const options = { localtestUrl: values.localtest ?? DEFAULT_LOCALTEST_URL };
+  const options = sessionOptions(values);
   const results: ScenarioResult[] = [];
   for (const scenario of scenarios) {
     const context = await browser.newContext();
@@ -165,13 +225,24 @@ async function run(
   return results.every((result) => result.ok);
 }
 
+function sessionOptions(values: { localtest?: string; timeout?: string }): SessionOptions {
+  const timeout = values.timeout === undefined ? undefined : Number(values.timeout) * 1000;
+  if (timeout !== undefined && !(timeout > 0)) {
+    throw new Error(`--timeout takes a number of seconds, not ${values.timeout}`);
+  }
+  return { localtestUrl: values.localtest ?? DEFAULT_LOCALTEST_URL, timeout };
+}
+
 async function main(): Promise<boolean> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
       json: { type: 'string' },
+      screenshots: { type: 'string' },
+      fill: { type: 'boolean' },
       parallel: { type: 'string' },
       localtest: { type: 'string' },
+      timeout: { type: 'string' },
       headed: { type: 'boolean' },
     },
     strict: false,

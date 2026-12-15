@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deepMerge, differences, isSavedAs } from './form-data.ts';
+import { deepMerge, differences, isSavedAs, withField } from './form-data.ts';
 
 describe('form data', () => {
   it('merges objects key by key and replaces lists', () => {
@@ -23,5 +23,12 @@ describe('form data', () => {
     expect(isSavedAs('2026-01-15T00:00:00Z', '2026-01-15', 'Datepicker')).toBe(true);
     expect(isSavedAs(1, '1', 'Input')).toBe(true);
     expect(isSavedAs('', 'x', 'Input')).toBe(false);
+  });
+
+  it('sets a field in a row, creating the rows before it', () => {
+    expect(withField({ Barn: [{ Navn: 'Ola' }] }, 'Barn[0].Alder', 4)).toEqual({
+      Barn: [{ Navn: 'Ola', Alder: 4 }],
+    });
+    expect(withField({}, 'Barn[1].Navn', 'Kari')).toEqual({ Barn: [{}, { Navn: 'Kari' }] });
   });
 });

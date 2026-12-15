@@ -37,6 +37,10 @@ function readReference(facts: Facts, { dataType, field }: DataReference): Outcom
     return unknownWithout('The data');
   }
   if (!Object.hasOwn(facts.data.models, dataType)) {
+    // The instance has the data type, but the test has not loaded its data, such as when it has several elements.
+    if (facts.instance?.dataTypes.includes(dataType)) {
+      return new Unknown(`The data of ${dataType} is not known`);
+    }
     throw new ExpressionError(`Data model with type ${dataType} not found`);
   }
   const value = readField(facts.data.models[dataType], field);

@@ -16,6 +16,30 @@ export function deepMerge(
   return merged;
 }
 
+/**
+ * The data with one field set, such as `Person.Adresse.Postnr` or `Barn[0].Navn`, creating the objects and the rows on
+ * the way.
+ */
+export function withField(data: unknown, field: string, value: unknown): Record<string, unknown> {
+  const [head, ...rest] = field.split('.');
+  const record = isRecord(data) ? { ...data } : {};
+  const set = (current: unknown) =>
+    rest.length === 0 ? value : withField(current, rest.join('.'), value);
+  const row = /^(.+)\[(\d+)\]$/.exec(head);
+  if (!row) {
+    record[head] = set(record[head]);
+    return record;
+  }
+  const [, name, index] = row;
+  const rows: unknown[] = Array.isArray(record[name]) ? [...(record[name] as unknown[])] : [];
+  for (let earlier = rows.length; earlier < Number(index); earlier += 1) {
+    rows[earlier] = {};
+  }
+  rows[Number(index)] = set(rows[Number(index)]);
+  record[name] = rows;
+  return record;
+}
+
 const sortedList = (value: unknown) =>
   String(value ?? '')
     .split(',')

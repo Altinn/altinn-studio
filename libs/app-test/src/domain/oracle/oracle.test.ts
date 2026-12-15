@@ -45,6 +45,18 @@ const map = buildAppMap({
               },
               { id: 'income', type: 'Input', hidden: ['externalApi', 'tax', 'income'] },
               { id: 'legacy', type: 'Input' },
+              { id: 'spouseSummary', type: 'Summary', componentRef: 'spouseName' },
+              {
+                id: 'incomeSummary',
+                type: 'Summary2',
+                target: { type: 'component', id: 'income' },
+              },
+              {
+                id: 'statusSummary',
+                type: 'Summary2',
+                hideEmptyFields: true,
+                target: { type: 'component', id: 'status' },
+              },
             ],
           },
         },
@@ -111,13 +123,111 @@ describe('the oracle', () => {
       children: true,
       income: 'unknown',
       legacy: true,
+      spouseSummary: true,
+      incomeSummary: 'unknown',
+      statusSummary: true,
     });
     expect(smokeSteps(plan)).toEqual([
       {
         page: 'person',
-        components: { status: true, spouse: true, spouseName: true, children: true, legacy: true },
+        components: {
+          status: true,
+          spouse: true,
+          spouseName: true,
+          children: true,
+          legacy: true,
+          spouseSummary: true,
+          statusSummary: true,
+        },
       },
     ]);
+  });
+
+  it('says in the plan which rule hides a component and why another cannot be decided', () => {
+    const plan = planSmoke(set, factsWith({ Person: { Status: 'ugift' } }), isMarried);
+    const because = Object.fromEntries(
+      plan[0].components.map((check) => [check.renderedId, check.because]),
+    );
+    expect(because.spouse).toBe('hidden on spouse: Person.Status ≠ "gift"');
+    expect(because.spouseName).toBe('hidden on spouse: Person.Status ≠ "gift"');
+    expect(because.status).toBeUndefined();
+    expect(because.income).toMatch(/cannot be decided/);
+  });
+
+  it('hides a Summary or Summary2 when the component it summarises is hidden', () => {
+    const unmarried = { set, facts: factsWith({ Person: { Status: 'ugift' } }) };
+    const married = { set, facts: factsWith({ Person: { Status: 'gift' } }) };
+    expect(visibilityOf(unmarried, 'spouseSummary').visible).toBe(false);
+    expect(visibilityOf(married, 'spouseSummary').visible).toBe(true);
+    expect(visibilityOf(married, 'incomeSummary').visible).toBe('unknown');
+  });
+
+  it('hides a Summary2 with hideEmptyFields when the component it summarises has no value and is not required', () => {
+    const withRequired = (required: unknown) => {
+      const status = set.layout.component('status')!;
+      return {
+        ...set,
+        layout: {
+          ...set.layout,
+          component: (id: string) =>
+            id === 'status' ? { ...status, required } : set.layout.component(id),
+        },
+      };
+    };
+    expect(visibilityOf({ set, facts: factsWith({}) }, 'statusSummary').visible).toBe(false);
+    expect(
+      visibilityOf({ set, facts: factsWith({ Person: { Status: '' } }) }, 'statusSummary').visible,
+    ).toBe(false);
+    expect(
+      visibilityOf({ set, facts: factsWith({ Person: { Status: 'gift' } }) }, 'statusSummary')
+        .visible,
+    ).toBe(true);
+    expect(
+      visibilityOf({ set: withRequired(true), facts: factsWith({}) }, 'statusSummary').visible,
+    ).toBe(true);
+    expect(
+      visibilityOf(
+        { set: withRequired(['externalApi', 'a', 'b']), facts: factsWith({}) },
+        'statusSummary',
+      ).visible,
+    ).toBe('unknown');
+  });
+
+  it('hides a Summary2 of a page that is hidden or left out of the page order', () => {
+    const pages = buildAppMap({
+      metadata: { id: 'ttd/app' },
+      layoutSets: [
+        {
+          id: 'form',
+          dataType: 'model',
+          tasks: ['Task_1'],
+          settings: { pages: { order: ['spouse', 'summary'] } },
+          layouts: {
+            spouse: { data: { hidden: notMarried, layout: [{ id: 'name', type: 'Input' }] } },
+            unused: { data: { layout: [{ id: 'other', type: 'Input' }] } },
+            summary: {
+              data: {
+                layout: [
+                  { id: 'spouseSummary', type: 'Summary2', target: { type: 'page', id: 'spouse' } },
+                  { id: 'unusedSummary', type: 'Summary2', target: { type: 'page', id: 'unused' } },
+                ],
+              },
+            },
+          },
+        },
+      ],
+      textResources: {},
+      codeLists: {},
+    }).layoutSets[0];
+    const facts = (status: string): Facts => ({
+      data: { defaultDataType: 'model', models: { model: { Person: { Status: status } } } },
+      layout: pages.layout,
+    });
+    expect(visibilityOf({ set: pages, facts: facts('ugift') }, 'spouseSummary').visible).toBe(
+      false,
+    );
+    expect(visibilityOf({ set: pages, facts: facts('gift') }, 'spouseSummary').visible).toBe(true);
+    expect(visibilityOf({ set: pages, facts: facts('gift') }, 'unusedSummary').visible).toBe(false);
   });
 
   it('says it cannot decide instead of guessing', () => {
