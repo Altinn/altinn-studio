@@ -8,8 +8,8 @@ The engine that `studioctl app upgrade` is moving to, and the migrations that ha
 - **A migration declares the files it reads and edits**, and reaches them only through what it declared. It gets a file as its document from the [domain model](../../../common/dotnet/Altinn.Studio.Common/src/Domain/App), reads it with the parser of a version of the app library, and writes with the writer of a version.
 - **An upgrade lists its migrations in one order, and the order is the meaning.** The result is what running them one at a time in that order gives. The engine runs at the same time those that share no file that one of them edits.
 - **The engine runs every migration again on the result**, and one that would change something fails the upgrade. So a migration cannot undo another, and an upgrade can be run again on an app that is partly upgraded.
-- **What takes long to work out from the app is worked out once**, as a step of its own, before the migrations that need it. The app's project is such a value. Without it they do without, and when working it out fails they are blocked.
-- **A tool, such as a restore, runs in a private folder** that the engine writes the app into. The folder a person has the app in is never given to a tool.
+- **What takes long to work out from the app is a derived value**, worked out as a step of its own before the migrations that need it. The app's project is one, worked out once from the app before the upgrade. One that depends on files migrations edit is worked out for the app as the migration that needs it sees it, and again only when those files have changed. Without a value the migrations do without, and when working it out fails they are blocked.
+- **Only derived values run tools**, such as a restore, in a private folder that the engine writes the app into. A migration never does: it asks for the value (`Needs`) and writes what the value says through writers. The folder a person has the app in is never given to a tool.
 - **Nothing is written to the app's folder until a plan is applied.**
 
 ## Write a migration

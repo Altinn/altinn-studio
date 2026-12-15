@@ -32,6 +32,7 @@ internal interface IMigration
 /// later migration may remove, and it never makes this migration wait for another.
 /// </item>
 /// <item><c>Edits</c>: the files as the migrations before this one left them, to change through writers.</item>
+/// <item><c>Needs</c>: a value the engine works out from the app, such as what a restore of its packages gives.</item>
 /// </list>
 /// </summary>
 internal sealed class MigrationBuilder
@@ -77,6 +78,17 @@ internal sealed class MigrationBuilder
     public RawEdit Edits(RawFiles files) => new(Declare(_edits, files));
 
     /// <summary>
+    /// Declares a derived value the migration needs, which is worked out before it runs. A value worked out from
+    /// files that migrations edit is the one for the app as this migration sees it.
+    /// </summary>
+    public Needed<T> Needs<T>(Derived<T> value)
+        where T : class
+    {
+        Need(value);
+        return new Needed<T>(this, value);
+    }
+
+    /// <summary>
     /// Names a migration that must have completed. When it has not, this one is blocked: it still runs, to say what
     /// it found, and its changes are not kept.
     /// </summary>
@@ -112,11 +124,18 @@ internal sealed class MigrationBuilder
     {
         if (files.Project is { } project)
         {
-            _needs.Add(project);
+            Need(project);
             if (!ReferenceEquals(files.Compiled, files))
                 reads.Add(files.Compiled);
         }
         return files;
+    }
+
+    // A migration that needs a value reads the files the value is worked out from.
+    private void Need(IDerived derived)
+    {
+        _needs.Add(derived);
+        _reads.AddRange(derived.From);
     }
 
     private Declared<TKind> Declare<TKind>(List<AppFileKind> declared, TKind kind)

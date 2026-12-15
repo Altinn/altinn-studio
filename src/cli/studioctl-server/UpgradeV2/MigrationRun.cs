@@ -16,7 +16,7 @@ internal sealed class MigrationRun
     private readonly MigrationDefinition _definition;
     private readonly AppSnapshot _app;
     private readonly AppSnapshot _source;
-    private readonly DerivedValues _derived;
+    private readonly Derivations _derived;
     private readonly List<Finding> _findings = [];
 
     // By the handle that opened them, so that a file opened twice is one file with one set of changes.
@@ -27,7 +27,7 @@ internal sealed class MigrationRun
         MigrationDefinition definition,
         AppSnapshot app,
         AppSnapshot source,
-        DerivedValues derived,
+        Derivations derived,
         CancellationToken token
     )
     {
@@ -164,7 +164,7 @@ internal sealed class MigrationRun
         Free(kind, path);
         var created = new AppFileContent(TextContent.From(code));
         var document = CSharp(kind, created);
-        var options = Project(kind)?.ParseOptions ?? CSharpDocument.WithoutProject;
+        var options = Project(_app, kind)?.ParseOptions ?? CSharpDocument.WithoutProject;
         var file = new CSharpFile(path, kind, document, Root(document.Tree(options, path)), null);
         _created.Add(new Opened(file, kind, null) { Created = created });
         return file;
@@ -194,6 +194,14 @@ internal sealed class MigrationRun
         var opened = Find(file);
         Free(opened.Kind, to);
         opened.Target = to;
+    }
+
+    /// <summary>The derived value, or <c>null</c> when it turned out to have none.</summary>
+    public T? Get<T>(Needed<T> needed)
+        where T : class
+    {
+        Declared(needed.By);
+        return _derived.Get(needed.Derived, _app);
     }
 
     public void Report(Finding finding) => _findings.Add(finding);
@@ -309,9 +317,10 @@ internal sealed class MigrationRun
     private static CSharpDocument CSharp(CSharpFiles kind, AppFileContent content) =>
         content.Open(kind) as CSharpDocument ?? throw new InvalidOperationException("The content is not C# source.");
 
-    private CSharpProject? Project(CSharpFiles kind) => kind.Project is { } project ? _derived.Get(project) : null;
+    private CSharpProject? Project(AppSnapshot app, CSharpFiles kind) =>
+        kind.Project is { } project ? _derived.Get(project, app) : null;
 
-    private CompiledCode Compiled(AppSnapshot app, CSharpFiles kind) => CompiledCode.Of(app, kind, Project(kind));
+    private CompiledCode Compiled(AppSnapshot app, CSharpFiles kind) => CompiledCode.Of(app, kind, Project(app, kind));
 
     private static CompilationUnitSyntax Root(SyntaxTree tree) =>
         tree.GetRoot() as CompilationUnitSyntax ?? throw new InvalidOperationException("The tree is not of a C# file.");
