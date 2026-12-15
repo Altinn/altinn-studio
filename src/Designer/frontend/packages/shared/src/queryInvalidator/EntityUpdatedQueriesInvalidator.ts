@@ -1,10 +1,6 @@
 import { QueryKey } from 'app-shared/types/QueryKey';
 import type { QueryClient } from '@tanstack/react-query';
 import { Queue } from 'app-shared/queue/Queue';
-import { isAppSpecificQuery } from 'app-shared/utils/tanstackQueryUtils';
-
-// The assistant changed files of the app in the developer's working copy.
-const APP_FILES_RESOURCE_NAME = 'AppFiles';
 
 /**
  * Singleton class used to invalidate queries when specific entities are updated.
@@ -74,11 +70,6 @@ export class EntityUpdatedQueriesInvalidator extends Queue {
    * @param {string} resourceName - The name of the resource (e.g., 'Deployment') whose related queries should be invalidated.
    */
   public invalidateQueriesByResourceName(resourceName: string): void {
-    if (resourceName === APP_FILES_RESOURCE_NAME) {
-      this.addTaskToQueue({ id: resourceName, callback: () => this.invalidateAppQueries() });
-      return;
-    }
-
     const cacheKeys = this.getCacheKeysByResourceName(resourceName);
     if (!cacheKeys) return;
 
@@ -90,13 +81,6 @@ export class EntityUpdatedQueriesInvalidator extends Queue {
           this._queryClient.invalidateQueries({ queryKey: cacheKey });
         });
       },
-    });
-  }
-
-  // Any file can change, so every query of the app reads again, the repo status among them.
-  private invalidateAppQueries(): void {
-    this._queryClient.invalidateQueries({
-      predicate: (query) => isAppSpecificQuery(query, this._org, this._app),
     });
   }
 

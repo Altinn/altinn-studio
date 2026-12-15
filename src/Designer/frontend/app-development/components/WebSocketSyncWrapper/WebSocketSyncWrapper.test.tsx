@@ -97,12 +97,28 @@ describe('WebSocketSyncWrapper', () => {
       );
     });
   });
+
+  it('should invalidate every query when the assistant changed the files of the app', async () => {
+    const entityUpdateMock: EntityUpdated = { resourceName: 'AppFiles' };
+    const queryClient = createQueryClientMock();
+    queryClient.invalidateQueries = vi.fn();
+    const invalidator = EntityUpdatedQueriesInvalidator.getInstance(queryClient, org, app);
+    invalidator.invalidateQueriesByResourceName = vi.fn();
+
+    (useWebSocket as Mock).mockImplementation(({ onWSMessageReceived }) => {
+      onWSMessageReceived(entityUpdateMock);
+    });
+
+    renderWebSocketSyncWrapper(queryClient);
+
+    await waitFor(() => expect(queryClient.invalidateQueries).toHaveBeenCalledWith());
+    expect(invalidator.invalidateQueriesByResourceName).not.toHaveBeenCalled();
+  });
 });
 
 const mockChildren: ReactNode = <div></div>;
 
-const renderWebSocketSyncWrapper = () => {
-  const queryClient = createQueryClientMock();
+const renderWebSocketSyncWrapper = (queryClient = createQueryClientMock()) => {
   return renderWithProviders(<WebSocketSyncWrapper>{mockChildren}</WebSocketSyncWrapper>, {
     queryClient,
     startUrl: `${APP_DEVELOPMENT_BASENAME}/${org}/${app}`,

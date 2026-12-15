@@ -22,6 +22,8 @@ enum SyncEntityClientName {
   EntityUpdated = 'EntityUpdated',
 }
 
+const ASSISTANT_APP_FILES_RESOURCE_NAME = 'AppFiles';
+
 type WebSocketSyncWrapperProps = {
   children: React.ReactNode;
 };
@@ -53,6 +55,11 @@ export const WebSocketSyncWrapper = ({
     webSocketConnector: WSConnector,
     onWSMessageReceived: (message: SyncError | SyncSuccess | EntityUpdated): void => {
       if ('resourceName' in message) {
+        // The assistant can change any file of the app, so every query reads again.
+        if (message.resourceName === ASSISTANT_APP_FILES_RESOURCE_NAME) {
+          void queryClient.invalidateQueries();
+          return;
+        }
         entityUpdateInvalidator.invalidateQueriesByResourceName(message.resourceName as string);
         return;
       }
