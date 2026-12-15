@@ -390,8 +390,8 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
             string dependency;
             if (ExistingDependency(model, type, declaration) is { } existing)
             {
-                dependency = existing.Name;
-                if (reads.Any(read => !Binds(model, read.Expression, dependency, existing)))
+                dependency = Identifier(existing.Name);
+                if (reads.Any(read => !Binds(model, read.Expression, existing.Name, existing)))
                 {
                     return null;
                 }
@@ -542,6 +542,16 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                     .Symbol,
                 symbol
             );
+
+        /// <summary>
+        /// <paramref name="name"/> as it is written in code: with <c>@</c> when it is a keyword, as in <c>@event</c>,
+        /// or a contextual one, such as <c>await</c>, which an async method would read as the keyword.
+        /// </summary>
+        private static string Identifier(string name) =>
+            SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None
+            && SyntaxFacts.GetContextualKeywordKind(name) is SyntaxKind.None
+                ? name
+                : "@" + name;
 
         /// <summary>
         /// Whether the accessor is a field declared together with others, as in <c>IHttpContextAccessor _a, _b;</c>,

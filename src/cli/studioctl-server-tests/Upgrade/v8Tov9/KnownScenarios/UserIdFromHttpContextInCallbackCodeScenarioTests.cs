@@ -912,6 +912,29 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         );
     }
 
+    [Theory]
+    [InlineData("@event", "@event")]
+    [InlineData("await", "@await")]
+    public void AnExistingAuthenticationContextNamedAsAKeyword_IsUsedWithItsNameEscaped(string name, string escaped)
+    {
+        const string constructor = """
+                        _httpContextAccessor = httpContextAccessor;
+                    }
+            """;
+        var source = Replace(
+            Replace(WithAuthenticationContext, constructor, constructor + "\n" + TraceMethod),
+            "_auth",
+            name
+        );
+
+        AssertRewritten(
+            Sdk.V8WithAuthenticationContext,
+            source,
+            Replace(source, Read, Replace(Switch, "_authenticationContext", escaped)),
+            Warning(source, Read)
+        );
+    }
+
     [Fact]
     public void AnExistingAuthenticationContextInAPrimaryConstructor_IsUsed_AndTheAccessorRemoved()
     {
