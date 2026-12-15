@@ -1855,7 +1855,7 @@ public class InstancesController : ControllerBase
                 recommendedAction: deleted
                     ? WorkflowRecommendedAction.RetryInstanceCreation
                     : WorkflowRecommendedAction.InspectInstance,
-                instanceDeleted: deleted,
+                instanceDeleted: deleted ? true : null,
                 workflowFailure: exception.WorkflowFailure with
                 {
                     RetryAction = null,
@@ -1898,16 +1898,16 @@ public class InstancesController : ControllerBase
         Kept,
         Deleted,
 
-        // Released but not deleted, so the instance is idle and its workflow cannot save to it.
-        ReleasedNotDeleted,
+        // The release or the delete may or may not have been carried out, so a resume may not be possible.
+        Unconfirmed,
     }
 
     /// <summary>
     /// Deletes an instance whose creation failed, as v8 did, so that the caller can create it again. Storage deletes
     /// only an idle instance, so the instance that the failed workflow holds is first released, as the workflow's own
     /// release step does, at the versions read once the workflow had failed. If anyone has changed the instance since,
-    /// the release fails and the instance is kept. The instance is deleted as the caller, whose <c>delete</c> right is
-    /// checked before the release.
+    /// Storage rejects the release and the instance is kept. The instance is deleted as the caller, whose
+    /// <c>delete</c> right is checked before the release.
     /// </summary>
     private async Task<FailedCreationCleanup> TryDeleteFailedCreation(
         string org,
@@ -1922,6 +1922,7 @@ public class InstancesController : ControllerBase
         }
 
         var instanceIdentifier = new InstanceIdentifier(instance);
+        bool releaseSent = false;
         try
         {
             if (
@@ -1940,6 +1941,7 @@ public class InstancesController : ControllerBase
 
             ProcessState released = instance.Process.Copy();
             released.Status = ProcessStatus.Idle;
+            releaseSent = true;
             await _instanceMutationClient.CommitInstanceMutationWithStorageMetadata(
                 instanceIdentifier.InstanceOwnerPartyId,
                 instanceIdentifier.InstanceGuid,
@@ -1966,12 +1968,14 @@ public class InstancesController : ControllerBase
                 instance.Id,
                 (cleanupException as PlatformHttpException)?.StatusCode
             );
-            return FailedCreationCleanup.Kept;
+            bool rejected =
+                cleanupException is PlatformHttpException { StatusCode: var status } && (int)status is >= 400 and < 500;
+            return releaseSent && !rejected ? FailedCreationCleanup.Unconfirmed : FailedCreationCleanup.Kept;
         }
 
         return await TryHardDeleteCreatedInstance(instance, "its initial workflow failed")
             ? FailedCreationCleanup.Deleted
-            : FailedCreationCleanup.ReleasedNotDeleted;
+            : FailedCreationCleanup.Unconfirmed;
     }
 
     private async Task<bool> TryHardDeleteCreatedInstance(Instance instance, string reason)

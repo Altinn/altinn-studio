@@ -15,7 +15,9 @@ namespace Altinn.App.Api.Tests.Mocks;
 
 internal sealed class InstanceClientMockSi : IInstanceClient, IInstanceClientWithStorageMetadata
 {
-    /// <summary>A request with this header fails to delete an instance.</summary>
+    /// <summary>
+    /// A request with this header fails to delete an instance.
+    /// </summary>
     public const string FailDeleteHeader = "X-Test-Fail-Instance-Delete";
 
     private readonly ILogger _logger;

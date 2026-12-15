@@ -677,7 +677,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             .Should()
             .Be("Simulated workflow callback failure.");
 
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         storedInstance.Status?.IsHardDeleted.Should().BeTrue();
@@ -712,23 +713,41 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     [Fact]
     public async Task PostNewInstance_Simplified_KeepsTheInstanceWhenTheDeleteRightCannotBeChecked()
     {
+        var progress = new AuthorizerProgress();
+
         await AssertTheInstanceIsKept(
             new FailingWorkflow("StartTask"),
-            services => services.AddTransientUserActionAuthorizerForActionInAllTasks<UnavailableAuthorizer>("delete")
+            services =>
+                services
+                    .AddSingleton(progress)
+                    .AddTransientUserActionAuthorizerForActionInAllTasks<UnavailableAuthorizer>("delete")
         );
+
+        Assert.True(progress.Completed);
     }
 
     [Fact]
     public async Task PostNewInstance_Simplified_KeepsAnInstanceThatChangedAfterItsWorkflowFailed()
     {
+        var progress = new AuthorizerProgress();
+
         await AssertTheInstanceIsKept(
             new FailingWorkflow("StartTask"),
-            services => services.AddTransientUserActionAuthorizerForActionInAllTasks<ReleaseAndClaimAgain>("delete")
+            services =>
+                services
+                    .AddSingleton(progress)
+                    .AddTransientUserActionAuthorizerForActionInAllTasks<ReleaseAndClaimAgain>("delete")
         );
+
+        Assert.True(progress.Completed);
     }
 
-    [Fact]
-    public async Task PostNewInstance_Simplified_PointsToTheInstanceWhenItIsReleasedButNotDeleted()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostNewInstance_Simplified_PointsToTheInstanceWhenItsDeletionIsUnconfirmed(
+        bool releaseAnswerIsLost
+    )
     {
         string org = "tdd";
         string app = "permissive-app";
@@ -737,9 +756,21 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             org,
             app,
             instanceOwnerPartyId,
-            new FailingWorkflow("StartTask")
+            new FailingWorkflow("StartTask"),
+            services =>
+            {
+                if (releaseAnswerIsLost)
+                {
+                    services.AddTransient<IInstanceMutationClient>(sp => new LostAnswerMutationClient(
+                        (IInstanceMutationClient)sp.GetRequiredService<IDataClient>()
+                    ));
+                }
+            }
         );
-        client.DefaultRequestHeaders.Add(InstanceClientMockSi.FailDeleteHeader, "true");
+        if (!releaseAnswerIsLost)
+        {
+            client.DefaultRequestHeaders.Add(InstanceClientMockSi.FailDeleteHeader, "true");
+        }
 
         using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
@@ -748,7 +779,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         Instance storedInstance = await TestData.GetInstance(
             org,
             app,
@@ -758,9 +790,9 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         TestData.DeleteInstanceAndData(org, app, instanceId);
 
         root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
-        root.GetProperty("instanceDeleted").GetBoolean().Should().BeFalse();
+        root.TryGetProperty("instanceDeleted", out _).Should().BeFalse();
         root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
-        root.GetProperty("detail").GetString().Should().Contain("could not delete it");
+        root.GetProperty("detail").GetString().Should().Contain("could not confirm that it did");
         storedInstance.Process.Status.Should().Be(ProcessStatus.Idle);
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
     }
@@ -788,7 +820,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        string instanceId = root.GetProperty("instanceId").GetString()!;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         TestData.DeleteInstanceAndData(org, app, instanceId);
@@ -824,7 +857,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     /// <summary>
     /// Another request releases the instance and claims it again while its delete right is checked.
     /// </summary>
-    private sealed class ReleaseAndClaimAgain(IInstanceClientWithStorageMetadata storage) : IUserActionAuthorizer
+    private sealed class ReleaseAndClaimAgain(IInstanceClientWithStorageMetadata storage, AuthorizerProgress progress)
+        : IUserActionAuthorizer
     {
         public async Task<bool> AuthorizeAction(UserActionAuthorizerContext context)
         {
@@ -838,14 +872,59 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             await storage.UpdateProcessAndEventsWithStorageMetadata(held.Instance, []);
             held.Instance.Process.Status = ProcessStatus.Processing;
             await storage.UpdateProcessAndEventsWithStorageMetadata(held.Instance, []);
+            progress.Completed = true;
             return true;
         }
     }
 
-    private sealed class UnavailableAuthorizer : IUserActionAuthorizer
+    private sealed class UnavailableAuthorizer(AuthorizerProgress progress) : IUserActionAuthorizer
     {
-        public Task<bool> AuthorizeAction(UserActionAuthorizerContext context) =>
+        public Task<bool> AuthorizeAction(UserActionAuthorizerContext context)
+        {
+            progress.Completed = true;
             throw new HttpRequestException("The authorization dependency is unavailable.");
+        }
+    }
+
+    private sealed class AuthorizerProgress
+    {
+        public bool Completed { get; set; }
+    }
+
+    /// <summary>
+    /// Storage commits the mutation, but its answer never arrives.
+    /// </summary>
+    private sealed class LostAnswerMutationClient(IInstanceMutationClient storage) : IInstanceMutationClient
+    {
+        public async Task<InstanceMutationWithStorageMetadata> CommitInstanceMutationWithStorageMetadata(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageInstanceMutationRequest mutation,
+            IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            StorageWritePreconditions? preconditions = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await storage.CommitInstanceMutationWithStorageMetadata(
+                instanceOwnerPartyId,
+                instanceGuid,
+                mutation,
+                contentParts,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
+            throw new HttpRequestException("The answer from Storage was lost.");
+        }
+
+        public Task<InstanceMutationWithStorageMetadata?> LookUpCommittedInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageAuthenticationMethod authenticationMethod,
+            StorageWritePreconditions preconditions,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
     }
 
     private HttpClient CreateClientWithFailingWorkflow(

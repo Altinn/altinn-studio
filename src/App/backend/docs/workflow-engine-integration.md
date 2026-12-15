@@ -337,13 +337,14 @@ with a 500 when the engine does not answer within a few seconds, since an app ca
 
 ## Creating an instance
 
-The request that creates an instance answers within about a minute when the workflow that creates it fails, and
-deletes the instance, so that the caller can create it again, as in v8.
+When the workflow that creates an instance fails, the request usually answers within about a minute and deletes the
+instance, so that the caller can create it again, as in v8.
 
 - Each step of that workflow is retried for at most 30 seconds, and an attempt is cut off after 20 seconds. A step
-  that asks for less keeps its own limits. A step that keeps failing or hangs therefore fails the workflow while the
-  request waits, and the answer names the step and its last error. A service task that is the first task keeps its
-  own retries, since it may take longer.
+  that asks for less keeps its own limits. A step that keeps failing or hangs therefore usually fails the workflow
+  while the request waits, and the answer names the step and its last error. If the steps together take longer than
+  the request waits, the answer is a timeout that names no step, and the instance is kept. A service task that is the
+  first task keeps its own retries, since it may take longer.
 - When the workflow the request enqueued failed before the instance was created, the request releases the instance as
   the service owner, at the versions read once the workflow failed, and then deletes it as the caller. Storage deletes
   only an `idle` instance. The caller needs the `delete` right, which the default policy gives end users but not the
@@ -356,10 +357,10 @@ deletes the instance, so that the caller can create it again, as in v8.
 
 ## Recovering from failures
 
-Every failure after the acquire step stays resumable, except the creation of an instance that the request deleted,
-and the app never abandons a workflow. If an operator abandoned
-the newest one, the request reports that the action never ran. The engine deletes terminal workflows after its
-retention period, which bounds how long a resume is possible.
+Every failure after the acquire step stays resumable, except the creation of an instance that the request deleted, or
+released without confirming that it was deleted. The app never abandons a workflow. If an operator abandoned the
+newest one, the request reports that the action never ran. The engine deletes terminal workflows after its retention
+period, which bounds how long a resume is possible.
 
 - A failed primary workflow leaves the instance stuck until someone calls `process/resume`. It resumes the failed
   workflow with cascade, so the condemned workflows run too, and waits like `process/next`. The frontend offers the
@@ -444,9 +445,9 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
-- The workflow of an instance that was deleted because its creation failed stays as a failed workflow. When the
-  delete fails after the release, the instance is left `idle` and half-created, its workflow cannot be resumed, and
-  the answer recommends `inspectInstance`.
+- The workflow of an instance that was deleted because its creation failed stays as a failed workflow. When Storage
+  does not confirm the release or the delete, the answer recommends `inspectInstance`. The instance may then be left
+  `idle` and half-created, and its workflow cannot be resumed.
 - A resume of that failed workflow, for example from the admin panel, that starts while the create request cleans up
   can lose the instance: the request releases and deletes it under the running resume. Closing this needs an engine
   operation that claims a failed workflow, so that the cleanup and a resume cannot both win.
