@@ -43,7 +43,11 @@ type distOptions struct {
 	OutputDir    string
 	ManifestPath string
 	PlatformMode string
-	Release      bool
+	// ToSignDir, for a release, stops before packing and copies the Windows files that need a signature there.
+	ToSignDir string
+	// SignedDir, for a release staged with ToSignDir, holds the signed files to pack instead of building.
+	SignedDir string
+	Release   bool
 }
 
 type distResult struct {
@@ -62,6 +66,8 @@ var (
 	errNotRunningInWSL             = errors.New("windows-host install requires WSL")
 	errUnexpectedBinaryName        = errors.New("unexpected binary name")
 	errUnsupportedPlatformMode     = errors.New("unsupported platform mode")
+	errSigningNeedsRelease         = errors.New("-to-sign and -signed require -release")
+	errSigningDirsExclusive        = errors.New("-to-sign and -signed cannot be combined")
 	errWindowsVariableEmpty        = errors.New("windows variable is empty")
 )
 
@@ -115,6 +121,8 @@ func runDist(args []string) error {
 	platform := fs.String("platform", "host", "Platform set: host or all")
 	manifestPath := fs.String("manifest", "", "Write JSON artifact manifest to file")
 	release := fs.Bool("release", false, "Finalize release artifacts")
+	toSignDir := fs.String("to-sign", "", "With -release, stage without packing and copy files to sign to DIR")
+	signedDir := fs.String("signed", "", "With -release, pack a staged release with the signed files in DIR")
 	fs.Usage = func() {
 		fmt.Print(`Usage: go run ./cmd/dev dist [options]
 
@@ -126,6 +134,10 @@ Options:
   -platform host|all          Build host platform or release platform set
   -manifest FILE              Write JSON artifact manifest to file
   -release                    Add release install scripts and SHA256SUMS
+  -to-sign DIR                With -release, build and stage without packing, and copy
+                              the Windows files that need a signature to DIR
+  -signed DIR                 With -release, pack the release staged with -to-sign in
+                              -output, with the signed files from DIR
 `)
 	}
 	if err := fs.Parse(args); err != nil {
@@ -137,12 +149,17 @@ Options:
 		OutputDir:    *outputDir,
 		ManifestPath: *manifestPath,
 		PlatformMode: *platform,
+		ToSignDir:    *toSignDir,
+		SignedDir:    *signedDir,
 		Release:      *release,
 	})
 	return err
 }
 
 func buildDist(opts distOptions) (distResult, error) {
+	if err := validateSigningOptions(opts); err != nil {
+		return distResult{}, err
+	}
 	if opts.ManifestPath != "" {
 		if err := os.Remove(opts.ManifestPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return distResult{}, fmt.Errorf("remove stale dist manifest: %w", err)
@@ -154,6 +171,28 @@ func buildDist(opts distOptions) (distResult, error) {
 		return distResult{}, err
 	}
 
+	var result distResult
+	switch {
+	case opts.ToSignDir != "":
+		return distResult{}, stageDistForSigning(opts, platforms)
+	case opts.SignedDir != "":
+		result, err = packSignedDist(opts, platforms)
+	default:
+		result, err = buildPackedDist(opts, platforms)
+	}
+	if err != nil {
+		return distResult{}, err
+	}
+
+	if opts.ManifestPath != "" {
+		if err := writeDistManifest(opts.ManifestPath, result); err != nil {
+			return distResult{}, err
+		}
+	}
+	return result, nil
+}
+
+func buildPackedDist(opts distOptions, platforms []distPlatform) (distResult, error) {
 	var result distResult
 	for _, platform := range platforms {
 		binaryName := distStudioctlName(platform, opts.PlatformMode)
@@ -181,21 +220,135 @@ func buildDist(opts distOptions) (distResult, error) {
 		}
 	}
 
-	if opts.Release {
-		releaseArtifacts, err := installpkg.CreateReleaseArtifacts(opts.OutputDir, opts.Version)
-		if err != nil {
-			return distResult{}, fmt.Errorf("finalize release artifacts: %w", err)
-		}
-		result.Artifacts = append(result.Artifacts, releaseArtifacts...)
+	if !opts.Release {
+		return result, nil
 	}
-
-	if opts.ManifestPath != "" {
-		if err := writeDistManifest(opts.ManifestPath, result); err != nil {
-			return distResult{}, err
-		}
+	scripts, err := installpkg.WriteReleaseInstallScripts(opts.OutputDir, opts.Version)
+	if err != nil {
+		return distResult{}, fmt.Errorf("write release install scripts: %w", err)
 	}
-
+	checksums, err := installpkg.WriteReleaseChecksums(opts.OutputDir)
+	if err != nil {
+		return distResult{}, fmt.Errorf("write release checksums: %w", err)
+	}
+	result.Artifacts = append(result.Artifacts, scripts...)
+	result.Artifacts = append(result.Artifacts, checksums)
 	return result, nil
+}
+
+func validateSigningOptions(opts distOptions) error {
+	if opts.ToSignDir == "" && opts.SignedDir == "" {
+		return nil
+	}
+	if !opts.Release {
+		return errSigningNeedsRelease
+	}
+	if opts.ToSignDir != "" && opts.SignedDir != "" {
+		return errSigningDirsExclusive
+	}
+	return nil
+}
+
+// stageDistForSigning builds a release without packing it, and copies the Windows files that need a signature to
+// opts.ToSignDir.
+func stageDistForSigning(opts distOptions, platforms []distPlatform) error {
+	for _, platform := range platforms {
+		binaryName := distStudioctlName(platform, opts.PlatformMode)
+		if _, err := buildStudioctlFor(
+			platform.GOOS, platform.GOARCH, opts.OutputDir, binaryName, opts.Version,
+		); err != nil {
+			return err
+		}
+		if err := stagePlatformResources(platform, opts.OutputDir, opts.Version); err != nil {
+			return err
+		}
+	}
+	if _, err := installpkg.WriteReleaseInstallScripts(opts.OutputDir, opts.Version); err != nil {
+		return fmt.Errorf("write release install scripts: %w", err)
+	}
+
+	files, err := installpkg.UnsignedWindowsFiles(opts.OutputDir, windowsSigningPaths(platforms, opts.PlatformMode))
+	if err != nil {
+		return fmt.Errorf("find files to sign: %w", err)
+	}
+	if err := installpkg.CopyFilesForSigning(opts.OutputDir, opts.ToSignDir, files); err != nil {
+		return fmt.Errorf("copy files to sign: %w", err)
+	}
+	fmt.Printf("Copied %d files to sign to %s\n", len(files), opts.ToSignDir)
+	return nil
+}
+
+// packSignedDist replaces the files of a release staged with -to-sign with their signed copies, then packs the
+// resources archives and writes the checksums.
+func packSignedDist(opts distOptions, platforms []distPlatform) (distResult, error) {
+	files, err := installpkg.UnsignedWindowsFiles(opts.OutputDir, windowsSigningPaths(platforms, opts.PlatformMode))
+	if err != nil {
+		return distResult{}, fmt.Errorf("find files to sign: %w", err)
+	}
+	if replaceErr := installpkg.ReplaceWithSignedFiles(opts.OutputDir, opts.SignedDir, files); replaceErr != nil {
+		return distResult{}, fmt.Errorf("use signed files: %w", replaceErr)
+	}
+	fmt.Printf("Replaced %d files with signed files from %s\n", len(files), opts.SignedDir)
+
+	var result distResult
+	for _, platform := range platforms {
+		artifacts, packErr := packStagedPlatform(platform, opts)
+		if packErr != nil {
+			return distResult{}, packErr
+		}
+		result.Artifacts = append(result.Artifacts, artifacts...)
+	}
+
+	for _, script := range installpkg.ReleaseInstallScriptNames() {
+		result.Artifacts = append(result.Artifacts, filepath.Join(opts.OutputDir, script))
+	}
+	checksums, err := installpkg.WriteReleaseChecksums(opts.OutputDir)
+	if err != nil {
+		return distResult{}, fmt.Errorf("write release checksums: %w", err)
+	}
+	result.Artifacts = append(result.Artifacts, checksums)
+	return result, nil
+}
+
+// packStagedPlatform packs a platform's staged resources and returns its binary and resources archive.
+func packStagedPlatform(platform distPlatform, opts distOptions) ([]string, error) {
+	binaryPath := filepath.Join(opts.OutputDir, distStudioctlName(platform, opts.PlatformMode))
+	if _, err := os.Stat(binaryPath); err != nil {
+		return nil, fmt.Errorf("staged studioctl binary: %w", err)
+	}
+
+	stagedDir := stagedResourcesDir(platform, opts.OutputDir)
+	archivePath, err := installpkg.ArchiveStagedResources(platform.GOOS, platform.GOARCH, stagedDir, opts.OutputDir)
+	if err != nil {
+		return nil, fmt.Errorf("pack staged resources: %w", err)
+	}
+	if err := os.RemoveAll(stagedDir); err != nil {
+		return nil, fmt.Errorf("remove staged resources: %w", err)
+	}
+	fmt.Printf("Created %s\n", archivePath)
+	return []string{binaryPath, archivePath}, nil
+}
+
+// windowsSigningPaths names the parts of a staged release, relative to the output directory, that run on Windows.
+func windowsSigningPaths(platforms []distPlatform, mode string) []string {
+	paths := installpkg.ReleaseInstallScriptNames()
+	for _, platform := range platforms {
+		if platform.GOOS != osutil.OSWindows {
+			continue
+		}
+		paths = append(paths,
+			distStudioctlName(platform, mode),
+			filepath.Base(stagedResourcesDir(platform, "")),
+		)
+	}
+	return paths
+}
+
+// stagedResourcesDir is where a release staged with -to-sign keeps a platform's resources until they are packed.
+// The name has no leading dot, since the release workflow passes these files between jobs as artifacts, which leave
+// out hidden files.
+func stagedResourcesDir(platform distPlatform, outputDir string) string {
+	return filepath.Join(outputDir, "staged-resources-"+platform.GOOS+"-"+platform.GOARCH)
 }
 
 func writeDistManifest(path string, result distResult) error {
@@ -273,6 +426,8 @@ Options:
 		OutputDir:    buildDir,
 		ManifestPath: "",
 		PlatformMode: "host",
+		ToSignDir:    "",
+		SignedDir:    "",
 		Release:      false,
 	})
 	if err != nil {
@@ -313,12 +468,53 @@ func buildStudioctlFor(goos, goarch, outputDir, binaryName, buildVersion string)
 	return binaryPath, nil
 }
 
-func buildPlatformResources(
+func buildPlatformResources(goos, goarch, outputDir, buildVersion string) (archivePath string, err error) {
+	err = withPublishedServer(goos, goarch, outputDir, buildVersion, func(sources installpkg.ResourcesSources) error {
+		fmt.Println("Creating resources archive...")
+		var archiveErr error
+		archivePath, archiveErr = installpkg.CreateResourcesArchive(installpkg.ResourcesArchiveOptions{
+			GOOS:      goos,
+			GOARCH:    goarch,
+			OutputDir: outputDir,
+			Sources:   sources,
+		})
+		if archiveErr != nil {
+			return fmt.Errorf("create resources archive: %w", archiveErr)
+		}
+		fmt.Printf("Created %s\n", archivePath)
+		return nil
+	})
+	return archivePath, err
+}
+
+func stagePlatformResources(platform distPlatform, outputDir, buildVersion string) error {
+	stagedDir := stagedResourcesDir(platform, outputDir)
+	if err := os.RemoveAll(stagedDir); err != nil {
+		return fmt.Errorf("clean staged resources: %w", err)
+	}
+	return withPublishedServer(
+		platform.GOOS,
+		platform.GOARCH,
+		outputDir,
+		buildVersion,
+		func(sources installpkg.ResourcesSources) error {
+			if err := installpkg.StageResources(sources, stagedDir); err != nil {
+				return fmt.Errorf("stage resources: %w", err)
+			}
+			fmt.Printf("Staged %s\n", stagedDir)
+			return nil
+		},
+	)
+}
+
+// withPublishedServer publishes studioctl-server for a platform and calls use with the sources of its resources.
+func withPublishedServer(
 	goos, goarch, outputDir, buildVersion string,
-) (archivePath string, err error) {
+	use func(installpkg.ResourcesSources) error,
+) (err error) {
 	serverDir := filepath.Join(outputDir, "."+config.StudioctlServerName+"-"+goos+"-"+goarch)
 	if removeErr := os.RemoveAll(serverDir); removeErr != nil {
-		return "", fmt.Errorf("clean %s staging dir: %w", config.StudioctlServerName, removeErr)
+		return fmt.Errorf("clean %s staging dir: %w", config.StudioctlServerName, removeErr)
 	}
 	defer func() {
 		if removeErr := os.RemoveAll(serverDir); removeErr != nil && err == nil {
@@ -327,24 +523,13 @@ func buildPlatformResources(
 	}()
 
 	if _, publishErr := publishStudioctlServerToDir(goos, goarch, serverDir, buildVersion); publishErr != nil {
-		return "", publishErr
+		return publishErr
 	}
-
-	fmt.Println("Creating resources archive...")
-	archivePath, err = installpkg.CreateResourcesArchive(installpkg.ResourcesArchiveOptions{
-		GOOS:           goos,
-		GOARCH:         goarch,
-		OutputDir:      outputDir,
+	return use(installpkg.ResourcesSources{
 		ServerDir:      serverDir,
 		LocaltestDir:   localtestDir,
 		AgentSkillDirs: []string{appDevelopmentSkillDir},
 	})
-	if err != nil {
-		return "", fmt.Errorf("create resources archive: %w", err)
-	}
-	fmt.Printf("Created %s\n", archivePath)
-
-	return archivePath, nil
 }
 
 func validateInstallMode(userInstall, windowsHost, runningInWSL bool) error {

@@ -16,6 +16,12 @@ const (
 
 var errUnexpectedReleaseInstallScript = errors.New("unexpected release install script")
 
+//nolint:gochecknoglobals // Fixed list of the install scripts a release ships.
+var releaseInstallScripts = []string{
+	filepath.FromSlash(releaseInstallScriptShell),
+	filepath.FromSlash(releaseInstallScriptPowerShell),
+}
+
 func studioctlReleaseTag(buildVersion string) (string, error) {
 	releaseTag, err := normalizeReleaseVersion(buildVersion)
 	if err != nil {
