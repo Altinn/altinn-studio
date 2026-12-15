@@ -29,7 +29,8 @@ public sealed class DataTypesTests
             {"dataTypes":[
               {"taskId":"Task_1"},
               {"id":"a","taskId":7},
-              {"id":"b","taskIds":"Task_1"}
+              {"id":"b","taskIds":"Task_1"},
+              {"id":"c","allowedContributers":"app:owned"}
             ]}
             """
         );
@@ -40,10 +41,10 @@ public sealed class DataTypesTests
             finding => Assert.Equal(("file.unreadablePart", FindingKind.Manual), (finding.Code, finding.Kind))
         );
         Assert.Equal(
-            ["/dataTypes/0/id", "/dataTypes/1/taskId", "/dataTypes/2/taskIds"],
+            ["/dataTypes/0/id", "/dataTypes/1/taskId", "/dataTypes/2/taskIds", "/dataTypes/3/allowedContributers"],
             step.Findings.Select(finding => finding.Evidence[0].Symbol)
         );
-        Assert.Equal([2, 3, 4], step.Findings.Select(finding => finding.Evidence[0].Line));
+        Assert.Equal([2, 3, 4, 5], step.Findings.Select(finding => finding.Evidence[0].Line));
     }
 
     [Fact]
