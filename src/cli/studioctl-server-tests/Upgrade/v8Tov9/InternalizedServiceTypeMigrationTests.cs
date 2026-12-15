@@ -160,6 +160,9 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                         services.AddHttpClient("reports");
                     }
                 }
+                #if LEGACY
+                // An escape that is no character: \UFFFFFFFF
+                #endif
                 """
         );
 
@@ -309,6 +312,7 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
     [InlineData("Register(_dataClient);", "a type parameter inferred from the class")]
     [InlineData("object boxed = (DataClient)_dataClient;", "a cast to the class")]
     [InlineData("Func<DataClient> same = () => _dataClient;", "a use the rule does not know")]
+    [InlineData("Pick(_dataClient);", "an overload the interface would not pick")]
     public async Task ClassUsedAsMoreThanItsInterface_IsLeftAlone(string statement, string reason)
     {
         Write("Program.cs", ProgramWithBothRegistrations);
@@ -329,6 +333,10 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     }
 
                     private static void Register<T>(T service) { }
+
+                    private static void Pick(DataClient client, int mode = 0) { }
+
+                    private static void Pick(IDataClient client) { }
                 }
                 """
         );
@@ -398,6 +406,31 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     {
                         {{other}}
                         services.AddTransient<IDataClient, DataClient>();
+                    }
+                }
+                """;
+        Write("Program.cs", source);
+
+        var result = Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+    }
+
+    [Fact]
+    public void InterfaceUnderAnotherName_KeepsTheClass()
+    {
+        // The alias hides that the app removes what the libraries register.
+        var source =
+            "using Contract = Altinn.App.Core.Internal.Data.IDataClient;\n"
+            + Usings
+            + """
+                public static class Program
+                {
+                    public static void RegisterCustomAppServices(IServiceCollection services)
+                    {
+                        services.AddTransient<IDataClient, DataClient>();
+                        services.RemoveAll<Contract>();
                     }
                 }
                 """;
@@ -517,6 +550,9 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
         "services.AddTransient<IDataClient, DataClient>();\nservices.AddSingleton(new System.Net.Http.HttpClient());"
     )]
     [InlineData("services.AddTransient<IDataClient, DataClient>();\nservices.AddHttpClient(string.Empty);")]
+    [InlineData(
+        "services.AddSingleton<Altinn.App.Core.Internal.App.IAppResources, Altinn.App.Core.Implementation.AppResourcesSI>();\n#if LEGACY\nservices.RemoveAll<Altinn.App.Core.Internal.App.IAppResources>();\n#endif"
+    )]
     [InlineData("services.AddTransient<IDataClient, DataClient>();\nservices.AddHttpClient(\"IDataClient\");")]
     public void RegistrationThatDoesMoreThanRepeatTheLibrary_IsLeftAlone(string registration)
     {

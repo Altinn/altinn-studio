@@ -29,9 +29,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// such a class with <c>AddTransient</c> gives it the client without a name instead, so that registration stays when
 /// the app registers an HTTP client of its own or gives either of the two clients settings.</p>
 /// <p>Every value of the class must also be used as the interface allows: only members that implement the interface
-/// with the same parameter names and defaults, and handed on only where the interface is accepted and no type
-/// parameter is inferred from it. The rewritten source must then bind against the v8 packages without a new error,
-/// which catches what the rules above do not foresee.</p>
+/// with the same parameter names and defaults, and handed on only where the interface is accepted, no type
+/// parameter is inferred from it and no other overload could take it. The rewritten source must then bind against
+/// the v8 packages without a new error, which catches what the rules above do not foresee.</p>
 /// <p>The app must not provide the interface itself. If one of its types implements the interface, or it registers
 /// the interface in any other way, the interface may resolve to something other than the class, and a wrapper that
 /// took the class would be handed itself. Such an app keeps the report.</p>
@@ -233,7 +233,7 @@ internal sealed partial class InternalizedServiceTypeMigration
         if (
             naming.Count == 0
             || naming.Any(static file => file.SemanticModel is null)
-            || files.Any(file => NamesInDisabledCode(file.Root, type.ClassName))
+            || files.Any(file => NamesInDisabledCode(file.Root, type))
         )
         {
             return null;
@@ -251,7 +251,7 @@ internal sealed partial class InternalizedServiceTypeMigration
         }
 
         var outside = RootsOutsideTheScannedFiles(compilation, cancellationToken);
-        if (outside.Any(root => Names(root, type.ClassName) || NamesInDisabledCode(root, type.ClassName)))
+        if (outside.Any(root => Names(root, type.ClassName) || NamesInDisabledCode(root, type)))
         {
             return null;
         }
@@ -455,14 +455,17 @@ internal sealed partial class InternalizedServiceTypeMigration
         token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == className;
 
     /// <summary>
-    /// Whether the class is named in code a preprocessor directive leaves out, which the compilation cannot check.
-    /// The text is searched as it stands, because a name inside an interpolated string is no token of its own there.
+    /// Whether the class or its interface is named in code a preprocessor directive leaves out, which the
+    /// compilation cannot check. The text is searched as it stands, because a name inside an interpolated string is
+    /// no token of its own there.
     /// </summary>
-    private static bool NamesInDisabledCode(SyntaxNode root, string className) =>
+    private static bool NamesInDisabledCode(SyntaxNode root, ServiceType type) =>
         root.DescendantTrivia(descendIntoTrivia: true)
-            .Any(trivia =>
-                trivia.IsKind(SyntaxKind.DisabledTextTrivia)
-                && UnicodeEscape().Replace(trivia.ToString(), Unescaped).Contains(className, StringComparison.Ordinal)
+            .Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+            .Select(static trivia => UnicodeEscape().Replace(trivia.ToString(), Unescaped))
+            .Any(text =>
+                text.Contains(type.ClassName, StringComparison.Ordinal)
+                || text.Contains(type.InterfaceName, StringComparison.Ordinal)
             );
 
     [GeneratedRegex(@"\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})")]
@@ -470,8 +473,8 @@ internal sealed partial class InternalizedServiceTypeMigration
 
     private static string Unescaped(Match escape)
     {
-        var code = int.Parse(escape.ValueSpan[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-        return code is > 0x10FFFF or (>= 0xD800 and <= 0xDFFF) ? escape.Value : char.ConvertFromUtf32(code);
+        var code = uint.Parse(escape.ValueSpan[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return code is > 0x10FFFF or (>= 0xD800 and <= 0xDFFF) ? escape.Value : char.ConvertFromUtf32((int)code);
     }
 
     /// <summary>
@@ -637,6 +640,7 @@ internal sealed partial class InternalizedServiceTypeMigration
     /// Whether the app can make the interface resolve to something other than the class: a type of its own that
     /// implements the interface, or a registration of the interface other than the ones being removed. Code that
     /// enumerates the interface's registrations counts too: it gets every registration, not only the one that wins.
+    /// So does another name the app gives the interface, which the uses under that name are not followed through.
     /// </summary>
     private static bool AppProvidesContract(
         SyntaxNode root,
@@ -668,7 +672,7 @@ internal sealed partial class InternalizedServiceTypeMigration
             }
 
             var node = OutermostName(name);
-            if (node.Parent is TypeOfExpressionSyntax)
+            if (node.Parent is TypeOfExpressionSyntax or UsingDirectiveSyntax { Alias: not null })
             {
                 return true;
             }
@@ -869,9 +873,22 @@ internal sealed partial class InternalizedServiceTypeMigration
         }
 
         return SymbolEqualityComparer.Default.Equals(declared, service)
-            ? !parameter.DeclaringSyntaxReferences.IsEmpty
+            ? !parameter.DeclaringSyntaxReferences.IsEmpty && HasNoOverload(parameter.ContainingSymbol)
             : compilation.ClassifyConversion(contract, declared).IsImplicit;
     }
+
+    /// <summary>
+    /// Whether the method is the only one of its name where it is declared. With overloads, the interface in place
+    /// of the class can make the call pick another one without an error.
+    /// </summary>
+    private static bool HasNoOverload(ISymbol callee) =>
+        callee is IMethodSymbol method
+        && (
+            method.MethodKind == MethodKind.LocalFunction
+            || method
+                .OriginalDefinition.ContainingType.GetMembers(method.Name)
+                .Count(static member => !member.IsImplicitlyDeclared) == 1
+        );
 
     /// <summary>
     /// Whether the member reached through the class is there through the interface too, and is called the same way.
