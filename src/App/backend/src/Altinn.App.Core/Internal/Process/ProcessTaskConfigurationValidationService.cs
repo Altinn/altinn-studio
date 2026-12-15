@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace Altinn.App.Core.Internal.Process;
 
 /// <summary>
-/// Validates the process definition and the task and gateway registrations at startup.
+/// Validates the process definition and the task, gateway and process hook registrations at startup.
 /// </summary>
 /// <remarks>
 /// Creates a dependency injection scope so task and gateway implementations can use scoped services.
@@ -22,6 +22,7 @@ namespace Altinn.App.Core.Internal.Process;
 /// </remarks>
 internal sealed class ProcessTaskConfigurationValidationService(
     IServiceScopeFactory scopeFactory,
+    IServiceCollection registrations,
     ILogger<ProcessTaskConfigurationValidationService> logger
 ) : IHostedService
 {
@@ -164,6 +165,7 @@ internal sealed class ProcessTaskConfigurationValidationService(
             );
         }
         findings.AddRange(ValidateExclusiveGateways(processReader, gatewaysWithCode));
+        findings.AddRange(ValidateProcessHookRegistrations());
 
         WarnAboutUnreferencedServiceTasks(bpmnTasks, serviceTasks);
 
@@ -193,6 +195,33 @@ internal sealed class ProcessTaskConfigurationValidationService(
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// Reports a handler class registered more than once by type for one hook, which the step would run once for each
+    /// registration. Instance and factory registrations are not counted: they can configure one class differently.
+    /// </summary>
+    private IEnumerable<string> ValidateProcessHookRegistrations()
+    {
+        Type[] hookTypes =
+        [
+            typeof(IOnTaskStartingHandler),
+            typeof(IOnTaskEndingHandler),
+            typeof(IOnTaskAbandoningHandler),
+            typeof(IOnProcessEndedHandler),
+        ];
+        var counts = registrations
+            .Where(r => !r.IsKeyedService && hookTypes.Contains(r.ServiceType))
+            .CountBy(r => (r.ServiceType, r.ImplementationType));
+
+        foreach (var ((hook, implementation), count) in counts)
+        {
+            if (implementation is not null && count > 1)
+            {
+                yield return $"{implementation.FullName} is registered {count} times for {hook.Name}, so it would "
+                    + $"run {count} times in one step. Register it once.";
+            }
+        }
+    }
 
     /// <summary>
     /// Reports a condition on an exclusive gateway's default flow, and outgoing flows that have no condition and are

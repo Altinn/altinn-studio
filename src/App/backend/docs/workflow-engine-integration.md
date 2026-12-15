@@ -34,6 +34,8 @@ these rules:
   registration order under its step ID and saves once, after the last. If a handler fails, the step stops and the
   error names that handler. A retry runs all of them again. The `StepOptions` of the first handler that declares
   any apply to the step, so to all of them together, and what the others declare is ignored.
+  The app refuses to start when a handler class is registered twice by type for the same hook, since the step
+  would run it twice.
 - `StartTask`, `EndTask` and `AbandonTask` each run one stage of the task type's lifecycle pipeline
   (`IProcessTask.DefineStart`, `DefineEnd` and `DefineAbandon`), as `StartTask: 0`, `StartTask: 1`, …, so a failed
   stage retries without the ones before it. The default composes no stages, so a task type with nothing to do at a

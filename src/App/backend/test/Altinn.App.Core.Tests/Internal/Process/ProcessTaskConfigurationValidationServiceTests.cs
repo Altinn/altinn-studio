@@ -43,6 +43,7 @@ public class ProcessTaskConfigurationValidationServiceTests
         );
         var service = new ProcessTaskConfigurationValidationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
+            services,
             NullLogger<ProcessTaskConfigurationValidationService>.Instance
         );
 
@@ -716,6 +717,108 @@ public class ProcessTaskConfigurationValidationServiceTests
     }
 
     [Theory]
+    [InlineData(typeof(IOnTaskStartingHandler))]
+    [InlineData(typeof(IOnTaskEndingHandler))]
+    [InlineData(typeof(IOnTaskAbandoningHandler))]
+    [InlineData(typeof(IOnProcessEndedHandler))]
+    public async Task StartAsync_SameHandlerTypeRegisteredTwiceForOneHook_FailsValidation(Type hookType)
+    {
+        var exception = await Validate(
+            s =>
+            {
+                s.AddTransient(hookType, typeof(Hook));
+                s.AddScoped(hookType, typeof(Hook));
+            },
+            EmptyProcess()
+        );
+
+        Assert.NotNull(exception);
+        Assert.Contains(
+            $"  - {typeof(Hook).FullName} is registered 2 times for {hookType.Name}, so it would run 2 times in one "
+                + "step. Register it once.",
+            exception.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task StartAsync_SeveralDuplicatedHandlerTypes_ReportsEachWithItsCount()
+    {
+        var exception = await Validate(
+            s =>
+            {
+                s.AddTransient<IOnTaskEndingHandler, Hook>();
+                s.AddTransient<IOnTaskEndingHandler, Hook>();
+                s.AddTransient<IOnTaskEndingHandler, Hook>();
+                s.AddTransient<IOnProcessEndedHandler, Hook>();
+                s.AddTransient<IOnProcessEndedHandler, Hook>();
+            },
+            EmptyProcess()
+        );
+
+        Assert.NotNull(exception);
+        Assert.Contains(
+            $"{typeof(Hook).FullName} is registered 3 times for {nameof(IOnTaskEndingHandler)}",
+            exception.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            $"{typeof(Hook).FullName} is registered 2 times for {nameof(IOnProcessEndedHandler)}",
+            exception.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task StartAsync_MultipleHookInstancesAndFactories_PassValidation()
+    {
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IOnTaskEndingHandler>(new Hook());
+                s.AddSingleton<IOnTaskEndingHandler>(new Hook());
+                s.AddTransient<IOnTaskEndingHandler>(_ => new Hook());
+                s.AddTransient<IOnTaskEndingHandler>(_ => new Hook());
+            },
+            EmptyProcess()
+        );
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task StartAsync_SameHandlerTypeRegisteredForDifferentHooks_PassesValidation()
+    {
+        var exception = await Validate(
+            s =>
+            {
+                s.AddTransient<IOnTaskStartingHandler, Hook>();
+                s.AddTransient<IOnTaskEndingHandler, Hook>();
+            },
+            EmptyProcess()
+        );
+
+        Assert.Null(exception);
+    }
+
+    private sealed class Hook
+        : IOnTaskStartingHandler,
+            IOnTaskEndingHandler,
+            IOnTaskAbandoningHandler,
+            IOnProcessEndedHandler
+    {
+        public bool ShouldRunForTask(string taskId) => throw new InvalidOperationException();
+
+        public Task<HandlerResult> Execute(OnTaskStartingContext context) => throw new InvalidOperationException();
+
+        public Task<HandlerResult> Execute(OnTaskEndingContext context) => throw new InvalidOperationException();
+
+        public Task<HandlerResult> Execute(OnTaskAbandoningContext context) => throw new InvalidOperationException();
+
+        public Task<HandlerResult> Execute(OnProcessEndedContext context) => throw new InvalidOperationException();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task StartAsync_AppServiceTaskWithABuiltInServiceTaskType_FailsValidation(bool registeredBeforeBuiltIn)
@@ -813,6 +916,7 @@ public class ProcessTaskConfigurationValidationServiceTests
         await using ServiceProvider provider = services.BuildServiceProvider();
         var service = new ProcessTaskConfigurationValidationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
+            services,
             NullLogger<ProcessTaskConfigurationValidationService>.Instance
         );
 
@@ -954,6 +1058,7 @@ public class ProcessTaskConfigurationValidationServiceTests
         );
         var service = new ProcessTaskConfigurationValidationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
+            services,
             logger ?? NullLogger<ProcessTaskConfigurationValidationService>.Instance
         );
         return (ApplicationConfigException?)

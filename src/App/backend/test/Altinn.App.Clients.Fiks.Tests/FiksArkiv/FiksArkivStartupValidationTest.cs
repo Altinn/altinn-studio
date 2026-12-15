@@ -80,6 +80,7 @@ public class FiksArkivStartupValidationTest
         await using ServiceProvider provider = services.BuildServiceProvider();
         var service = new ProcessTaskConfigurationValidationService(
             provider.GetRequiredService<IServiceScopeFactory>(),
+            services,
             logger
         );
 
