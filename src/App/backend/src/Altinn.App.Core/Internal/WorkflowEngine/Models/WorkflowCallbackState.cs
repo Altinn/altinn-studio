@@ -14,6 +14,11 @@ internal sealed record WorkflowCallbackState
     [JsonPropertyName("instance")]
     public required Instance Instance { get; init; }
 
+    // Snapshot commands can mutate nested instance fields. Keep the verified original for the next step.
+    public Instance CopyInstance() =>
+        JsonSerializer.Deserialize<Instance>(JsonSerializer.SerializeToUtf8Bytes(Instance))
+        ?? throw new InvalidOperationException("Failed to copy the workflow instance.");
+
     [JsonPropertyName("instanceVersion")]
     public required int InstanceVersion { get; init; }
 

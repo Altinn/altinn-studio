@@ -190,13 +190,7 @@ public sealed partial class ProcessEngineTest
         fixture
             .Mock<IValidationService>()
             .Setup(v =>
-                v.ValidateInstanceAtTask(
-                    It.IsAny<IInstanceDataAccessor>(),
-                    "Task2",
-                    It.IsAny<List<string>>(),
-                    null,
-                    null
-                )
+                v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task2", It.IsAny<List<string>>(), null)
             )
             .ReturnsAsync([
                 new ValidationIssueWithSource

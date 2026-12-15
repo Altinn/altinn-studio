@@ -150,7 +150,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
                     public static class LayoutEvaluator
                     {
                         public static System.Threading.Tasks.Task RemoveHiddenData(
-                            LayoutEvaluatorState state, Altinn.App.Core.Helpers.RowRemovalOption option, bool evaluateRemoveWhenHidden) => null!;
+                            LayoutEvaluatorState state, bool evaluateRemoveWhenHidden) => null!;
                     }
                 }
                 """
@@ -494,6 +494,57 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
         Assert.DoesNotContain("RemoveHiddenDataAsync", migrated);
         var todo = Assert.Single(result.Todos);
         Assert.Contains("HiddenData.cs:17", todo);
+    }
+
+    [Fact]
+    public void RemoveHiddenData_SyncCallInLockOrUnsafeContext_ReportedNotAwaited()
+    {
+        const string source = """
+            using Altinn.App.Core.Helpers;
+            using Altinn.App.Core.Internal.Expressions;
+
+            public class HiddenData
+            {
+                private readonly object _gate = new();
+
+                public async Task Locked(LayoutEvaluatorState state)
+                {
+                    await Task.Yield();
+                    lock (_gate)
+                    {
+                        LayoutEvaluator.RemoveHiddenData(state, RowRemovalOption.DeleteRow);
+                    }
+                }
+
+                public async Task UnsafeBlock(LayoutEvaluatorState state)
+                {
+                    await Task.Yield();
+                    unsafe
+                    {
+                        LayoutEvaluator.RemoveHiddenData(state, RowRemovalOption.DeleteRow);
+                    }
+                }
+
+                public async unsafe Task UnsafeMethod(LayoutEvaluatorState state)
+                {
+                    await Task.Yield();
+                    LayoutEvaluator.RemoveHiddenData(state, RowRemovalOption.DeleteRow);
+                }
+            }
+            """;
+        var processor = _app.Write("logic/HiddenData.cs", source);
+
+        // The test compilation does not allow unsafe code, and the check does not need a semantic model
+        var result = new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+
+        // await does not compile in a lock statement or an unsafe context
+        Assert.Equal(source, File.ReadAllText(processor));
+        Assert.Collection(
+            result.Todos,
+            todo => Assert.StartsWith(Path.Join("logic", "HiddenData.cs") + ":13: the synchronous", todo),
+            todo => Assert.StartsWith(Path.Join("logic", "HiddenData.cs") + ":22: the synchronous", todo),
+            todo => Assert.StartsWith(Path.Join("logic", "HiddenData.cs") + ":29: the synchronous", todo)
+        );
     }
 
     [Fact]

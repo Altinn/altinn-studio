@@ -16,7 +16,7 @@ internal sealed class ExecuteServiceTask(
     AppImplementationFactory appImplementationFactory,
     MailboxDeliveryEnvelope deliveryEnvelope,
     Telemetry? telemetry = null
-) : WorkflowEngineCommandBase<ExecuteServiceTaskPayload>
+) : UnitOfWorkCommandBase<ExecuteServiceTaskPayload>
 {
     public static string Key => "ExecuteServiceTask";
 
@@ -28,17 +28,17 @@ internal sealed class ExecuteServiceTask(
         new() { MaxExecutionTime = DefaultServiceTaskTimeout };
 
     public override Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ExecuteServiceTaskPayload payload
     ) => Run(context, payload, followCommitted: false);
 
     public override Task<WorkflowEngineCommandResult> FollowCommittedRun(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ExecuteServiceTaskPayload payload
     ) => Run(context, payload, followCommitted: true);
 
     private async Task<WorkflowEngineCommandResult> Run(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ExecuteServiceTaskPayload payload,
         bool followCommitted
     )
@@ -94,7 +94,7 @@ internal sealed class ExecuteServiceTask(
     }
 
     private static WorkflowEngineCommandResult FollowCommittedStep(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         int itemIndex,
         ResolvedItem.Step step
     )
@@ -124,7 +124,7 @@ internal sealed class ExecuteServiceTask(
     }
 
     private ResolvedItem ResolveItem(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ServiceTaskPipeline pipeline,
         int itemIndex,
         string serviceTaskType
@@ -170,7 +170,7 @@ internal sealed class ExecuteServiceTask(
     }
 
     private static ResolvedItem ResolveSend(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ServiceTaskItem.ExternalStage stage,
         int stageIndex,
         string serviceTaskType,
@@ -199,7 +199,7 @@ internal sealed class ExecuteServiceTask(
     }
 
     private ResolvedItem ResolveReply(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ServiceTaskItem.ExternalStage stage,
         AppCallbackMailbox receipt,
         int stageIndex,

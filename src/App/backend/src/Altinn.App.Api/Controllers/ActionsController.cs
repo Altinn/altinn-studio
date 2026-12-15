@@ -239,12 +239,7 @@ public class ActionsController : ControllerBase
 
         await dataMutator.SaveChanges(changes);
 
-        var validationIssues = await GetIncrementalValidations(
-            dataMutator,
-            changes,
-            actionRequest.IgnoredValidators,
-            language
-        );
+        var validationIssues = await GetIncrementalValidations(dataMutator, changes, actionRequest.IgnoredValidators);
 
         var updatedDataModels = changes
             .FormDataChanges.Where(c => c.Type != ChangeType.Deleted)
@@ -270,8 +265,7 @@ public class ActionsController : ControllerBase
     >?> GetIncrementalValidations(
         InstanceDataUnitOfWork dataAccessor,
         DataElementChanges changes,
-        List<string>? ignoredValidators,
-        string? language
+        List<string>? ignoredValidators
     )
     {
         var taskId =
@@ -281,8 +275,7 @@ public class ActionsController : ControllerBase
             dataAccessor,
             taskId,
             changes,
-            ignoredValidators,
-            language
+            ignoredValidators
         );
 
         // For historical reasons the validation issues from actions controller is separated per data element

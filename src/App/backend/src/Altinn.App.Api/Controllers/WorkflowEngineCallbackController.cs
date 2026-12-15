@@ -161,6 +161,40 @@ public class WorkflowEngineCallbackController : ControllerBase
             );
         }
 
+        if (command is ISnapshotCommand snapshot)
+        {
+            WorkflowCallbackState state;
+            try
+            {
+                state = _workflowCallbackStateService.ReadState(instanceId, payload.State);
+            }
+            catch (WorkflowCallbackUnreadableException e)
+            {
+                return DeferUnreadable(payload, e.Message, e, commandKey, instanceId, activity);
+            }
+            catch (WorkflowCallbackStateException e)
+            {
+                return InvalidState(e, command.GetKey(), instanceId, activity);
+            }
+
+            var context = new SnapshotCommandContext
+            {
+                Instance = state.CopyInstance(),
+                StateCarry = new WorkflowCallbackStateCarry(state),
+                AppId = appId,
+                InstanceId = instanceId,
+                Actor = actor,
+                Payload = payload,
+                CancellationToken = cancellationToken,
+            };
+            return await ExecuteSnapshot(snapshot, context, state, activity);
+        }
+
+        if (command is not IUnitOfWorkCommand unitOfWorkCommand)
+        {
+            throw new UnreachableException($"Command '{commandKey}' has unsupported type {command.GetType().Name}.");
+        }
+
         InstanceDataUnitOfWork instanceDataUnitOfWork;
         WorkflowCallbackStateCarry stateCarry;
         try
@@ -177,22 +211,11 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
         catch (WorkflowCallbackStateException e)
         {
-            _logger.LogError(
-                e,
-                "Failed to restore workflow callback state. CommandKey: {CommandKey}, Instance: {InstanceId}.",
-                commandKey,
-                instanceId
-            );
-            activity?.SetStatus(ActivityStatusCode.Error, "Invalid callback state");
-            return NonRetryableProblem(
-                "Invalid State",
-                "Workflow callback state could not be restored for this instance.",
-                StatusCodes.Status422UnprocessableEntity
-            );
+            return InvalidState(e, command.GetKey(), instanceId, activity);
         }
 
         var run = new StepRun(
-            command,
+            unitOfWorkCommand,
             appId,
             instanceId,
             instanceDataUnitOfWork,
@@ -216,6 +239,53 @@ public class WorkflowEngineCallbackController : ControllerBase
         return outcome is StepOutcome.Done done
             ? await Answer(done.Result, run, activity)
             : OutcomeProblem(outcome, run, activity);
+    }
+
+    private async Task<IActionResult> ExecuteSnapshot(
+        ISnapshotCommand command,
+        SnapshotCommandContext context,
+        WorkflowCallbackState state,
+        Activity? activity
+    )
+    {
+        WorkflowEngineCommandResult result = await command.Execute(context);
+        switch (result)
+        {
+            case SuccessfulWorkflowEngineCommandResult { ProcessNextContinuation: null, ServiceTaskContinuation: null }:
+                string? signedState = context.StateCarry.HasChanges
+                    ? _workflowCallbackStateService.SealState(state with { Mailboxes = context.StateCarry.Mailboxes })
+                    : context.Payload.State;
+                activity?.SetStatus(ActivityStatusCode.Ok);
+                return Ok(new AppCallbackResponse { State = signedState });
+            case DeferredWorkflowEngineCommandResult deferred:
+                _logger.LogInformation(
+                    "Callback handler deferred. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Delay: {Delay}",
+                    command.GetKey(),
+                    context.InstanceId,
+                    context.Instance.Process?.CurrentTask?.ElementId,
+                    deferred.Delay
+                );
+                activity?.SetStatus(ActivityStatusCode.Ok);
+                return Ok(
+                    new AppCallbackResponse
+                    {
+                        State = context.Payload.State,
+                        Defer = new AppCallbackDeferral { Delay = deferred.Delay, Reason = deferred.Reason },
+                    }
+                );
+            case FailedWorkflowEngineCommandResult failed:
+                return CommandFailure(
+                    failed,
+                    command.GetKey(),
+                    context.InstanceId,
+                    context.Instance.Process?.CurrentTask?.ElementId,
+                    activity
+                );
+            default:
+                throw new UnreachableException(
+                    $"Snapshot command '{command.GetKey()}' returned an unsupported result: {result.GetType().Name}."
+                );
+        }
     }
 
     private async Task<IActionResult> Answer(WorkflowEngineCommandResult result, StepRun run, Activity? activity)
@@ -310,42 +380,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
             case FailedWorkflowEngineCommandResult failed:
-                if (failed.Exception is DataElementContentConflictException contentConflict)
-                {
-                    activity?.SetStatus(ActivityStatusCode.Error, "Data element content conflict");
-                    return Conflict(InstanceStateConflictResult.Create(contentConflict));
-                }
-
-                _logger.LogError(
-                    "Callback handler failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Error: {ErrorMessage}, ExceptionType: {ExceptionType}",
-                    run.CommandKey,
-                    run.InstanceId,
-                    run.TaskId,
-                    failed.ErrorMessage,
-                    failed.ExceptionType
-                );
-
-                if (failed.ServiceOwnerAuthorizationDenied)
-                {
-                    ReportServiceOwnerDenial(run.CommandKey, run.InstanceId, activity);
-                }
-
-                activity?.SetStatus(ActivityStatusCode.Error, "Workflow command failed");
-
-                if (failed.NonRetryable)
-                {
-                    return NonRetryableProblem(
-                        failed.ExceptionType,
-                        failed.ErrorMessage,
-                        StatusCodes.Status422UnprocessableEntity
-                    );
-                }
-
-                return Problem(
-                    title: failed.ExceptionType,
-                    detail: failed.ErrorMessage,
-                    statusCode: StatusCodes.Status500InternalServerError
-                );
+                return CommandFailure(failed, run.CommandKey, run.InstanceId, run.TaskId, activity);
 
             default:
                 _logger.LogError(
@@ -356,6 +391,73 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
                 throw new InvalidOperationException($"Unexpected result type: {result.GetType().Name}");
         }
+    }
+
+    private IActionResult CommandFailure(
+        FailedWorkflowEngineCommandResult failed,
+        string commandKey,
+        InstanceIdentifier instanceId,
+        string? taskId,
+        Activity? activity
+    )
+    {
+        if (failed.Exception is DataElementContentConflictException contentConflict)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, "Data element content conflict");
+            return Conflict(InstanceStateConflictResult.Create(contentConflict));
+        }
+
+        _logger.LogError(
+            "Callback handler failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Error: {ErrorMessage}, ExceptionType: {ExceptionType}",
+            commandKey,
+            instanceId,
+            taskId,
+            failed.ErrorMessage,
+            failed.ExceptionType
+        );
+
+        if (failed.ServiceOwnerAuthorizationDenied)
+        {
+            ReportServiceOwnerDenial(commandKey, instanceId, activity);
+        }
+
+        activity?.SetStatus(ActivityStatusCode.Error, "Workflow command failed");
+
+        if (failed.NonRetryable)
+        {
+            return NonRetryableProblem(
+                failed.ExceptionType,
+                failed.ErrorMessage,
+                StatusCodes.Status422UnprocessableEntity
+            );
+        }
+
+        return Problem(
+            title: failed.ExceptionType,
+            detail: failed.ErrorMessage,
+            statusCode: StatusCodes.Status500InternalServerError
+        );
+    }
+
+    private IActionResult InvalidState(
+        WorkflowCallbackStateException e,
+        string commandKey,
+        InstanceIdentifier instanceId,
+        Activity? activity
+    )
+    {
+        _logger.LogError(
+            e,
+            "Failed to restore workflow callback state. CommandKey: {CommandKey}, Instance: {InstanceId}.",
+            commandKey,
+            instanceId
+        );
+        activity?.SetStatus(ActivityStatusCode.Error, "Invalid callback state");
+        return NonRetryableProblem(
+            "Invalid State",
+            "Workflow callback state could not be restored for this instance.",
+            StatusCodes.Status422UnprocessableEntity
+        );
     }
 
     private IActionResult OutcomeProblem(StepOutcome outcome, StepRun run, Activity? activity)
@@ -522,18 +624,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
         catch (WorkflowCallbackStateException e)
         {
-            _logger.LogError(
-                e,
-                "Failed to restore workflow callback state. CommandKey: {CommandKey}, Instance: {InstanceId}.",
-                ProcessingStatusAcquirer.Key,
-                instanceId
-            );
-            activity?.SetStatus(ActivityStatusCode.Error, "Invalid callback state");
-            return NonRetryableProblem(
-                "Invalid State",
-                "Workflow callback state could not be restored for this instance.",
-                StatusCodes.Status422UnprocessableEntity
-            );
+            return InvalidState(e, ProcessingStatusAcquirer.Key, instanceId, activity);
         }
         // The acquire also saves to Storage as the service owner, so a 403 on it gets the same diagnosis before it
         // reaches the engine as a retryable 500.

@@ -208,6 +208,10 @@ internal sealed class ProjectFileRewriter
             .Contains(ns, StringComparer.Ordinal)
         ?? false;
 
+    /// <summary>The version of each <c>PackageReference</c> to <paramref name="packageName"/>, as the project writes it.</summary>
+    public IReadOnlyList<string?> PackageReferenceVersions(string packageName) =>
+        GetPackageReferenceElement(packageName)?.Select(e => e.Attribute("Version")?.Value).ToList() ?? [];
+
     /// <summary>
     /// Sets the <c>Version</c> attribute of existing <c>PackageReference</c> elements. Used to raise
     /// explicit package versions to the floors a newer Altinn.App version requires (NU1605 downgrades).

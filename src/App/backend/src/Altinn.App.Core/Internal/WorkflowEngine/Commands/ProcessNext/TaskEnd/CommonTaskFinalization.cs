@@ -13,7 +13,7 @@ using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
 
-internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
+internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
 {
     public static string Key => "CommonTaskFinalization";
 
@@ -40,7 +40,7 @@ internal sealed class CommonTaskFinalization : IWorkflowEngineCommand
         _taskFormDataCleaner = taskFormDataCleaner;
     }
 
-    public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext parameters)
+    public async Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext parameters)
     {
         IInstanceDataMutator dataMutator = parameters.InstanceDataMutator;
         Instance instance = dataMutator.Instance;

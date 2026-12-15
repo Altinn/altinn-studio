@@ -167,7 +167,7 @@ public class ExecuteServiceTaskReplyTests
         return carry;
     }
 
-    private static WorkflowEngineCommandContext CreateContext(
+    private static UnitOfWorkCommandContext CreateContext(
         AppCallbackMailbox? mailbox = null,
         WorkflowCallbackStateCarry? carry = null
     )
@@ -183,7 +183,7 @@ public class ExecuteServiceTaskReplyTests
         var mutator = new Mock<IInstanceDataMutator>();
         mutator.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
@@ -244,7 +244,7 @@ public class ExecuteServiceTaskReplyTests
     public async Task Reply_DeliveredAndSealed_ReachesOnReplyVerbatim()
     {
         var task = new ArchivingTask();
-        WorkflowEngineCommandContext context = CreateContext(Delivered(seq: 3));
+        UnitOfWorkCommandContext context = CreateContext(Delivered(seq: 3));
 
         WorkflowEngineCommandResult result = (await CreateCommand(task).Execute(context, Step())).AfterCommit();
 

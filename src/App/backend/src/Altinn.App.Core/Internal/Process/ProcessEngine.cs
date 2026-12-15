@@ -723,8 +723,7 @@ internal class ProcessEngine : IProcessEngine
             dataAccessor,
             currentTaskId,
             ignoredValidators: null,
-            onlyIncrementalValidators: null,
-            language: language
+            onlyIncrementalValidators: null
         );
 
         int errorCount = validationIssues.Count(v => v.Severity == ValidationIssueSeverity.Error);

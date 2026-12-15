@@ -19,7 +19,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart
 internal sealed record CommonTaskInitializationPayload(Dictionary<string, string>? Prefill = null)
     : CommandRequestPayload;
 
-internal sealed class CommonTaskInitialization : WorkflowEngineCommandBase<CommonTaskInitializationPayload>
+internal sealed class CommonTaskInitialization : UnitOfWorkCommandBase<CommonTaskInitializationPayload>
 {
     public static string Key => "CommonTaskInitialization";
 
@@ -46,7 +46,7 @@ internal sealed class CommonTaskInitialization : WorkflowEngineCommandBase<Commo
     }
 
     public override async Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         CommonTaskInitializationPayload payload
     )
     {

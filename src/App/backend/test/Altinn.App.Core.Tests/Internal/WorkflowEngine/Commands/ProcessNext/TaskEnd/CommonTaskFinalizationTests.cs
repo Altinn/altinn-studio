@@ -31,16 +31,16 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.Tas
 
 public class CommonTaskFinalizationTests
 {
-    private static (
-        WorkflowEngineCommandContext Context,
-        Mock<IInstanceDataMutator> MutatorMock
-    ) CreateContextWithMutator(Instance instance, List<DataType>? dataTypes = null)
+    private static (UnitOfWorkCommandContext Context, Mock<IInstanceDataMutator> MutatorMock) CreateContextWithMutator(
+        Instance instance,
+        List<DataType>? dataTypes = null
+    )
     {
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
         mutatorMock.Setup(x => x.DataTypes).Returns(dataTypes ?? []);
 
-        var context = new WorkflowEngineCommandContext
+        var context = new UnitOfWorkCommandContext
         {
             StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),

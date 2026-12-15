@@ -147,11 +147,7 @@ public sealed class PatchServiceTests : IDisposable
 
         _serviceProvider = services.BuildStrictServiceProvider();
         var validatorFactory = _serviceProvider.GetRequiredService<IValidatorFactory>();
-        var validationService = new ValidationService(
-            validatorFactory,
-            _translationServiceMock.Object,
-            _vLoggerMock.Object
-        );
+        var validationService = new ValidationService(validatorFactory, _vLoggerMock.Object);
 
         _patchService = new InternalPatchService(
             validationService,

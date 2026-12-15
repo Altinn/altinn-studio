@@ -77,14 +77,12 @@ The app sends messages to the Altinn inbox through the built-in `ICorrespondence
 
 - `INotificationOrderClient.Order` orders an email or SMS from Altinn Notifications. It is built in. The app
   authenticates with its own platform token, so it needs no Maskinporten scope and no settings.
-- Do not use `IEmailNotificationClient` or `ISmsNotificationClient`. They call order endpoints that Altinn
-  Notifications is removing, and v9 does not have them. Move code that uses them to `INotificationOrderClient`.
+- Do not use `IEmailNotificationClient` or `ISmsNotificationClient`. Altinn Notifications is removing their
+  endpoints, and v9 does not have them.
 - Order the notification after everything else in the code has succeeded. Give each order its own `IdempotencyId`,
-  the same each time the code runs again, so a hook that fails and runs again does not order it twice. Altinn
-  Notifications answers a repeated id with the first order, so two orders that share an id send once. The version
-  files say what to build the id from.
-- Set `RequestedSendTime` to `DateTime.UtcNow.AddMinutes(1)`. Altinn Notifications refuses a time earlier than when
-  the order arrives, which the app's own `DateTime.UtcNow` always is. An order without it is refused too.
+  the same each time the code runs again. The version files say what to build it from.
+- Set `RequestedSendTime` to `DateTime.UtcNow.AddMinutes(1)`. Altinn Notifications refuses the default value and any
+  time before the order arrives.
 - A system that creates an instance through the API can ask the app to notify the instance owner, with the
   `notification` field of the instantiation request.
 - A correspondence carries its own notification. Use `WithNotification` on the request instead.
