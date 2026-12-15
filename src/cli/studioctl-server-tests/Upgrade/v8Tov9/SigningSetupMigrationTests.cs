@@ -1586,6 +1586,51 @@ public sealed class SigningSetupMigrationTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData("Task_1", "Task_2", "\"minCount\": 1", true)]
+    [InlineData("Task_1", "Task_2", "\"minCount\": 1, \"taskIds\": [\"Task_1\", \"Task_2\"]", true)]
+    [InlineData("Task_1", "Task_2", "\"minCount\": 1, \"taskIds\": [\"Task_2\"]", false)]
+    [InlineData("Task_2", "Task_1", "\"minCount\": 1", false)]
+    public async Task ASigningTaskThatRequiresASignature_GetsAToDo_WhenAnEarlierTaskOfAnotherTypeKeepsSignaturesInItsDataType(
+        string first,
+        string second,
+        string properties,
+        bool shares
+    )
+    {
+        var process = Process(
+            SigningTask("Task_1", "", signeeStates: null, taskType: "data"),
+            SigningTask("Task_2", RunDefaultValidator, signeeStates: null),
+            StartEvent("StartEvent_1"),
+            Flow("Flow_1", "StartEvent_1", first),
+            Flow("Flow_2", first, second)
+        );
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(Configured("signatures", properties));
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+        Assert.Equal(process, _app.Read(ProcessPath));
+        if (!shares)
+        {
+            Assert.Empty(result.Messages);
+            return;
+        }
+
+        var todo = Assert.Single(result.Messages);
+        Assert.Equal("TODO", todo.Status);
+        Assert.Equal(
+            "Signing task 'Task_2' names the data type 'signatures' in <altinn:signatureDataType>, as task 'Task_1', "
+                + "of another type than signing, does, and the upgrade leaves it as it is. Each signing task needs a "
+                + "signature data type of its own, which lists the task in its taskIds and has a minCount of at "
+                + "least 1, unless a validator of the app's own requires the signatures of 'Task_2'.",
+            todo.Text
+        );
+    }
+
     [Fact]
     public async Task LeavesATaskThatDoesNotListSign_WhenATaskOfAnotherTypeKeepsSignaturesInTheSameDataType()
     {
@@ -1633,6 +1678,38 @@ public sealed class SigningSetupMigrationTests : IDisposable
                 + "lists the task in its taskIds and has a minCount of the number of signatures the task needs. Or, "
                 + "if no other task uses the data type 'signatures', replace what its taskIds list with the task, "
                 + "and set its minCount, unless a validator of the app's own requires the signatures.",
+            todo.Text
+        );
+    }
+
+    [Fact]
+    public async Task LeavesATaskWithASigneeProvider_WhenItsDataTypeListsOtherTasksOnly()
+    {
+        var process = Process(Task("Task_1", "data"), SigningTask("Task_2", SigneeProvider));
+        _app.Write(ProcessPath, process);
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(
+            Configured("signatures", "\"minCount\": 1, \"taskIds\": [\"Task_1\"]"),
+            Configured("signeeStates", "")
+        );
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Equal(process, _app.Read(ProcessPath));
+        Assert.Equal(metadata, _app.Read(MetadataPath));
+        var todo = Assert.Single(result.Messages);
+        Assert.Equal("TODO", todo.Status);
+        Assert.Equal(
+            "Nothing in the configuration of signing task 'Task_2' requires a signature: the minCount of the data "
+                + "type 'signatures' applies in a task only when the data type's taskIds lists the task or "
+                + "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig> is true. The upgrade does not "
+                + "change that, since the taskIds of the data type 'signatures' do not list the task, and list 'Task_1', "
+                + "where a minCount on the data type applies. A data type's data can change only in the tasks that "
+                + "its taskIds lists. Give the task a signature data type of its own, which lists the task in its "
+                + "taskIds. Or, if no other task uses the data type 'signatures', replace what its taskIds list with "
+                + "the task. Then set <altinn:runDefaultValidator> in the task's <altinn:signatureConfig> to true, "
+                + "which requires every signee to sign, unless a validator of the app's own requires the signatures.",
             todo.Text
         );
     }

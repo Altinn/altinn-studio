@@ -183,6 +183,7 @@ internal static class SigningSetupMigration
 
         var sharing = FindSharing(process, dataTypes);
         var unsigned = tasks.Select(task => FindUnenforced(task, dataTypes)).OfType<Unenforced>().ToList();
+        var sharingWithOtherTasks = FindSharingWithOtherTasks(process, dataTypes, sharing);
         var updatedProcess = PlanRequiredSignatures(processText, process, dataTypes, unsigned, sharing, edits);
 
         foreach (var dataType in dataTypes)
@@ -298,6 +299,18 @@ internal static class SigningSetupMigration
                             ? $", unless a validator of the app's own requires the signatures of '{task.Id}'."
                             : $". '{task.Id}' does not list the sign action. {NotForSigning}"
                     )
+            );
+        }
+
+        foreach (var (task, earlier) in sharingWithOtherTasks)
+        {
+            messages.Todo(
+                "sharedSignatureDataType",
+                $"Signing task '{task.Id}' names the data type '{task.SignatureDataType}' in "
+                    + $"<altinn:signatureDataType>, as task '{earlier.Id}', of another type than signing, does, and "
+                    + "the upgrade leaves it as it is. Each signing task needs a signature data type of its own, "
+                    + "which lists the task in its taskIds and has a minCount of at least 1, unless a validator of "
+                    + $"the app's own requires the signatures of '{task.Id}'."
             );
         }
 
@@ -510,6 +523,41 @@ internal static class SigningSetupMigration
     }
 
     /// <summary>
+    /// The signing tasks that require a signature and name the signature data type of an earlier task of another
+    /// type, each with the first such task. A task of another type keeps its signatures however an instance leaves
+    /// it, so it is earlier whenever an instance can reach it and move on from it to the signing task, and it has
+    /// signatures in the data type unless the data type's <c>taskIds</c> leaves it out. A signing task that
+    /// requires no signature, or is in <paramref name="sharing"/>, has a to-do already. This is the shared data
+    /// type case of SigningTaskUtils for a task of another type.
+    /// </summary>
+    private static List<(SigningTask Task, OtherTask Earlier)> FindSharingWithOtherTasks(
+        ProcessContent process,
+        List<DataType> dataTypes,
+        Dictionary<SigningTask, SigningTask> sharing
+    )
+    {
+        var sharingWithOtherTasks = new List<(SigningTask Task, OtherTask Earlier)>();
+        foreach (var task in process.SigningTasks)
+        {
+            if (sharing.ContainsKey(task) || !RequiresSignature(task, dataTypes))
+                continue;
+
+            var earlier = process.OtherTasksWithSignatures.Find(other =>
+                other.SignatureDataType == task.SignatureDataType
+                && dataTypes.Exists(dataType =>
+                    dataType.Id == task.SignatureDataType
+                    && (dataType.TaskIds is not { Count: > 0 } taskIds || taskIds.Contains(other.Id))
+                )
+                && process.Graph.LeadsTo(other.Id, task.Id)
+            );
+            if (earlier is not null)
+                sharingWithOtherTasks.Add((task, earlier));
+        }
+
+        return sharingWithOtherTasks;
+    }
+
+    /// <summary>
     /// Decides, for each task that requires no signature, whether the upgrade makes it require one, and adds the
     /// edits to applicationmetadata.json that do. Returns the text of process.bpmn with the validator added to the
     /// tasks that need it, or null when process.bpmn stays as it is.
@@ -561,17 +609,31 @@ internal static class SigningSetupMigration
                     + "and has a minCount of the number of signatures the task needs, unless a validator of the "
                     + "app's own requires the signatures.";
             }
-            else if (task.NeedsListing && task.Signatures.TaskIds is { Count: > 0 } listed)
+            else if (
+                (task.NeedsListing || task.AddsValidator)
+                && task.Signatures.TaskIds is { Count: > 0 } listed
+                && !listed.Contains(task.Task.Id)
+            )
             {
                 var listedTasks = string.Join(", ", listed.Select(id => $"'{id}'"));
                 task.LeftBecause =
                     $"the taskIds of the data type '{task.Signatures.Id}' do not list the task, and list "
                     + $"{listedTasks}, where a minCount on the data type applies";
-                task.FixInstead = _ =>
-                    "Give the task a signature data type of its own, which lists the task in its taskIds and has "
-                    + "a minCount of the number of signatures the task needs. Or, if no other task uses the data "
-                    + $"type '{task.Signatures.Id}', replace what its taskIds list with the task, and set its "
-                    + "minCount, unless a validator of the app's own requires the signatures.";
+
+                // The signing validator requires signatures that the task can only keep in a data type that lists
+                // it, so the data type comes first.
+                task.FixInstead = task.AddsValidator
+                    ? fix =>
+                        "A data type's data can change only in the tasks that its taskIds lists. Give the task a "
+                        + "signature data type of its own, which lists the task in its taskIds. Or, if no other "
+                        + $"task uses the data type '{task.Signatures.Id}', replace what its taskIds list with the "
+                        + $"task. Then {char.ToLowerInvariant(fix[0])}{fix[1..]}, unless a validator of the app's "
+                        + "own requires the signatures."
+                    : _ =>
+                        "Give the task a signature data type of its own, which lists the task in its taskIds and "
+                        + "has a minCount of the number of signatures the task needs. Or, if no other task uses "
+                        + $"the data type '{task.Signatures.Id}', replace what its taskIds list with the task, and "
+                        + "set its minCount, unless a validator of the app's own requires the signatures.";
             }
         }
 
@@ -972,10 +1034,7 @@ internal static class SigningSetupMigration
             return null;
         }
 
-        var minCountAppliesInTask = dataTypes.Exists(dataType =>
-            dataType.Id == signatureDataTypeId && dataType.MinCount > 0 && dataType.TaskIds?.Contains(task.Id) is true
-        );
-        if (minCountAppliesInTask || (runDefaultValidator && minCount > 0))
+        if (RequiresSignature(task, dataTypes))
             return null;
 
         return new Unenforced(
@@ -988,6 +1047,22 @@ internal static class SigningSetupMigration
                 && signatureDataType.TaskIds?.Contains(task.Id) is not true
         );
     }
+
+    /// <summary>
+    /// Whether the signature data type has a <c>minCount</c> above 0 that applies in the task, in a configuration
+    /// the app can read.
+    /// </summary>
+    private static bool RequiresSignature(SigningTask task, List<DataType> dataTypes) =>
+        task is { SignatureDataType: { } signatureDataTypeId, RunDefaultValidator: { } runDefaultValidator }
+        && dataTypes.Find(dataType => dataType.Id == signatureDataTypeId) is { MinCount: { } minCount }
+        && (
+            (runDefaultValidator && minCount > 0)
+            || dataTypes.Exists(dataType =>
+                dataType.Id == signatureDataTypeId
+                && dataType.MinCount > 0
+                && dataType.TaskIds?.Contains(task.Id) is true
+            )
+        );
 
     /// <summary>
     /// The tasks of the first process, the <c>task</c> and <c>serviceTask</c> elements directly in it, and those
@@ -1382,6 +1457,20 @@ internal static class SigningSetupMigration
             }
 
             Follow(reached, pending, notThrough: taskId);
+            return reached.Contains(laterId);
+        }
+
+        /// <summary>
+        /// Whether an instance can reach the task, and can move on from it to <paramref name="laterId"/> in any way.
+        /// </summary>
+        public bool LeadsTo(string taskId, string laterId)
+        {
+            if (taskId == laterId || !_fromStart.Contains(taskId))
+                return false;
+
+            var reached = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new Stack<string>([taskId]);
+            Follow(reached, pending, notThrough: null);
             return reached.Contains(laterId);
         }
 
