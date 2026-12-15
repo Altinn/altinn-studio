@@ -229,6 +229,97 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         AssertUnchanged(props);
     }
 
+    private Dictionary<string, string?> PackageVersions() =>
+        XDocument
+            .Load(Path.Combine(_app.Root, "App", "App.csproj"))
+            .Descendants("PackageReference")
+            .ToDictionary(
+                reference => reference.Attribute("Include")?.Value ?? "",
+                reference => reference.Attribute("Version")?.Value
+            );
+
+    [Fact]
+    public async Task DefaultUpgrade_MovesPullRequestBuildsToTheReleasedPackages()
+    {
+        const string prBuild = "8.12.17-pr.6845.fiks.e2930d84";
+        _app.Write(
+            "App.csproj",
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="{prBuild}" />
+                <PackageReference Include="Altinn.App.Core.Experimental" Version="{prBuild}" />
+                <PackageReference Include="Altinn.App.Clients.Fiks.Experimental" Version="{prBuild}" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        WriteOfflineSource();
+        WriteDockerfile("8.0-alpine");
+        foreach (var package in new[] { "Altinn.App.Api", "Altinn.App.Core", "Altinn.App.Clients.Fiks" })
+            WritePackage(package, "9.0.0-preview.11");
+
+        var result = await RunDefault();
+
+        Assert.True(result.ExitCode == 0, Report(result));
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["Altinn.App.Api"] = "9.0.0-preview.11",
+                ["Altinn.App.Core"] = "9.0.0-preview.11",
+                ["Altinn.App.Clients.Fiks"] = "9.0.0-preview.11",
+            },
+            PackageVersions()
+        );
+        Assert.Equal("net11.0", Framework());
+        Assert.Contains(
+            $"Altinn.App.Clients.Fiks.Experimental {prBuild} is a pull request build. Replaced it with the released "
+                + "Altinn.App.Clients.Fiks 9.0.0-preview.11",
+            Report(result),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task DefaultUpgrade_MovesAFiksClientLeftOnV8WithApiAndCore()
+    {
+        _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.10" />
+                <PackageReference Include="Altinn.App.Core" Version="9.0.0-preview.10" />
+                <PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.19" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        WriteOfflineSource();
+        WriteDockerfile("11.0-alpine");
+        WritePackageVersion("9.0.0-preview.10");
+        WritePackage("Altinn.App.Clients.Fiks", "8.12.19");
+        foreach (var package in new[] { "Altinn.App.Api", "Altinn.App.Core", "Altinn.App.Clients.Fiks" })
+            WritePackage(package, "9.0.0-preview.11");
+        // A later Api and Core without a Fiks client of the same version is not a target.
+        WritePackageVersion("9.0.0-preview.12");
+
+        var result = await RunDefault();
+
+        Assert.True(result.ExitCode == 0, Report(result));
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["Altinn.App.Api"] = "9.0.0-preview.11",
+                ["Altinn.App.Core"] = "9.0.0-preview.11",
+                ["Altinn.App.Clients.Fiks"] = "9.0.0-preview.11",
+            },
+            PackageVersions()
+        );
+    }
+
     [Theory]
     [InlineData("net8.0", "8.11.3")]
     [InlineData("net10.0", "9.0.0-preview.10")]
