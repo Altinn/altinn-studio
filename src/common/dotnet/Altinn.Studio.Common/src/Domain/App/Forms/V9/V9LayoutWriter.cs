@@ -181,6 +181,44 @@ sealed class V9LayoutWriter
     public void RemoveDataModelBindings(LayoutComponentEntry component) =>
         Remove(component, V8LayoutParser.DataModelBindingsName);
 
+    /// <summary>
+    /// Leaves whether a component shows that a field is optional to <c>hideOptionalIndicator</c> in the settings of
+    /// the task and the app, which show it unless they say not to. Label settings with nothing else are removed.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The label settings or the indicator are written more than once.</exception>
+    public void FollowOptionalIndicatorSettings(LayoutComponentEntry component)
+    {
+        CheckDocument(component);
+        switch (
+            AppFileJson.Find(
+                component.Node,
+                V8LayoutParser.LabelSettingsName,
+                out NanoJsonProperty settings,
+                exactCase: true
+            )
+        )
+        {
+            case 0:
+                return;
+            case 1:
+                break;
+            default:
+                throw new InvalidOperationException($"'{V8LayoutParser.LabelSettingsName}' is written more than once.");
+        }
+
+        if (
+            settings.Value.Type == NanoJsonType.Object
+            && settings.Value.Count == 1
+            && AppFileJson.Find(settings.Value, V8LayoutParser.OptionalIndicatorName, out _, exactCase: true) == 1
+        )
+        {
+            _edit.Json.Remove(component.Node, settings);
+            return;
+        }
+
+        RemoveMember(settings.Value, V8LayoutParser.OptionalIndicatorName);
+    }
+
     private void RemoveMember(NanoJsonValue container, string name)
     {
         switch (AppFileJson.Find(container, name, out NanoJsonProperty written, exactCase: true))

@@ -53,10 +53,40 @@ sealed class V8LayoutParser
     internal const string MaxCountName = "maxCount";
     internal const string OverridesName = "overrides";
     internal const string IsCompactName = "isCompact";
+    internal const string LabelSettingsName = "labelSettings";
+    internal const string OptionalIndicatorName = "optionalIndicator";
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
     internal static readonly string[] InnerGridNames = ["labelGrid", "innerGrid", "validationGrid"];
+
+    // The types of component with a label, which the app frontend reads labelSettings on. v8 knows two of them by an
+    // older name.
+    private static readonly HashSet<string> _labeledTypes = new(StringComparer.Ordinal)
+    {
+        "Address",
+        "ButtonGroup",
+        "Checkboxes",
+        "Datepicker",
+        "Dropdown",
+        "FileUpload",
+        "FileUploadWithTag",
+        "Grid",
+        "Input",
+        "InstanceInformation",
+        "Likert",
+        "LikertItem",
+        "List",
+        "Map",
+        "MultipleSelect",
+        "OrganisationLookup",
+        "OrganizationLookup",
+        "PersonLookup",
+        "RadioButtons",
+        "RepeatingGroup",
+        "SimpleTable",
+        "TextArea",
+    };
 
     private readonly FormsLayoutDocument _document;
 
@@ -94,6 +124,7 @@ sealed class V8LayoutParser
             || !TryReadShown(component.Node, ShowValidationsName, component.Path, out var showValidations, out problem)
             || !TryReadCanBeHidden(component.Node, component.Path, out bool canBeHidden, out problem)
             || !TryReadChildren(component, type ?? string.Empty, out ValueList<string> children, out problem)
+            || !TryReadOptionalIndicator(component, type ?? string.Empty, out bool? optionalIndicator, out problem)
         )
         {
             return false;
@@ -106,7 +137,8 @@ sealed class V8LayoutParser
             grid,
             showValidations,
             canBeHidden,
-            children
+            children,
+            optionalIndicator
         );
         switch (common.Type)
         {
@@ -317,6 +349,41 @@ sealed class V8LayoutParser
             secure,
             autocomplete.Type != NanoJsonType.Undefined
         );
+        return true;
+    }
+
+    // Whether a component with a label says to show that a field is optional, which it says in its label settings.
+    private bool TryReadOptionalIndicator(
+        LayoutComponentEntry component,
+        string type,
+        out bool? optionalIndicator,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        optionalIndicator = null;
+        problem = null;
+        if (!_labeledTypes.Contains(type))
+        {
+            return true;
+        }
+
+        string path = component.Path + "/" + LabelSettingsName;
+        if (
+            !TryReadMember(component.Node, LabelSettingsName, path, NanoJsonType.Object, out var settings, out problem)
+            || !TryReadMember(
+                settings,
+                OptionalIndicatorName,
+                path + "/" + OptionalIndicatorName,
+                NanoJsonType.Boolean,
+                out var written,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
+        optionalIndicator = written.Type == NanoJsonType.Boolean ? written.GetBool() : null;
         return true;
     }
 
@@ -928,9 +995,11 @@ record V8LayoutComponent
         V8Grid? grid,
         V8ShownValidations? showValidations,
         bool canBeHidden,
-        ValueList<string> children
+        ValueList<string> children,
+        bool? optionalIndicator
     )
     {
+        OptionalIndicator = optionalIndicator;
         Id = id;
         Type = type;
         Grid = grid;
@@ -949,6 +1018,13 @@ record V8LayoutComponent
     /// or a grid. Empty for any other.
     /// </summary>
     public ValueList<string> Children { get; }
+
+    /// <summary>
+    /// Whether a component with a label shows that a field is optional, or <c>null</c> when that is not written or the
+    /// component has no label. v8 shows it only when told to. v9 shows it unless told not to, by the component or by
+    /// <c>hideOptionalIndicator</c> in the settings of the task or the app.
+    /// </summary>
+    public bool? OptionalIndicator { get; }
 
     /// <summary>The id of the component, which other components and expressions refer to it by.</summary>
     public string Id { get; }

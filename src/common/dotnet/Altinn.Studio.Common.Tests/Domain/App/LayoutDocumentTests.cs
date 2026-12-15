@@ -261,6 +261,16 @@ public sealed class LayoutDocumentTests
         nameof(AppFileProblemKind.WrongType),
         "/data/layout/0/overrides/0"
     )]
+    [InlineData(
+        """{"id":"a","type":"Input","labelSettings":true}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/labelSettings"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Dropdown","labelSettings":{"optionalIndicator":"yes"}}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/labelSettings/optionalIndicator"
+    )]
     public void AComponentThatCannotBeReadIsAProblemAndDoesNotKeepTheOthersFromBeingParsed(
         string component,
         string kind,
@@ -828,6 +838,48 @@ public sealed class LayoutDocumentTests
         Assert.False(Assert.IsType<V8Summary2>(read[1]).OverridesSayCompact);
         Assert.True(Assert.IsType<V8OptionsComponent>(read[2]).HasAutocomplete);
         Assert.False(Assert.IsType<V8OptionsComponent>(read[3]).HasAutocomplete);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Input","labelSettings":{"optionalIndicator":true}}""", "True")]
+    [InlineData(
+        """{"id":"a","type":"RepeatingGroup","children":[],"labelSettings":{"optionalIndicator":false}}""",
+        "False"
+    )]
+    [InlineData("""{"id":"a","type":"Input","labelSettings":{}}""", "")]
+    [InlineData("""{"id":"a","type":"Input"}""", "")]
+    [InlineData("""{"id":"a","type":"Paragraph","labelSettings":{"optionalIndicator":true}}""", "")]
+    [InlineData("""{"id":"a","type":"Paragraph","labelSettings":7}""", "")]
+    public void AComponentWithALabelSaysWhetherItShowsThatItIsOptional(string component, string indicator)
+    {
+        var document = Page(component);
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        Assert.Equal(indicator, read.OptionalIndicator?.ToString() ?? "");
+    }
+
+    [Fact]
+    public void AWriterLeavesWhetherAComponentShowsThatItIsOptionalToTheSettings()
+    {
+        var document = Page(
+            """{"id":"a","type":"Input","labelSettings":{"optionalIndicator":true}}""",
+            """{"id":"b","type":"Input","labelSettings":{"optionalIndicator":true,"other":1}}""",
+            """{"id":"c","type":"Input"}"""
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        foreach (var component in document.Components)
+        {
+            writer.FollowOptionalIndicatorSettings(component);
+        }
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"a","type":"Input"},{"id":"b","type":"Input","labelSettings":{"other":1}},{"id":"c","type":"Input"}]}}""",
+            edit.ToContent().Value
+        );
     }
 
     [Fact]
