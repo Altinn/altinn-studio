@@ -10,6 +10,13 @@
   overflow-y: auto;
 }
 
+/* The input field covers the bottom of the scroll area. This keeps focused elements above it. */
+@media (min-height: 30rem) {
+  .messageColumn {
+    scroll-padding-bottom: var(--input-height);
+  }
+}
+
 .messagesWrapper {
   box-sizing: border-box;
   width: 100%;

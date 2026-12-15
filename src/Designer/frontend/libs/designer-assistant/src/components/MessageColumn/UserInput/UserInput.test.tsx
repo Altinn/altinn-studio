@@ -70,6 +70,12 @@ describe('UserInput', () => {
     expect(getTextarea()).toHaveValue('Test message');
   });
 
+  it('should say that the connection is lost', () => {
+    renderUserInput({ connectionLost: true });
+
+    expect(screen.getByText(mockTexts.connectionLost)).toBeInTheDocument();
+  });
+
   it('should disable send button when textarea is empty', () => {
     renderUserInput();
     expect(getSendButton()).toBeDisabled();

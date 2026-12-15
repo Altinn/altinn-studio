@@ -28,6 +28,7 @@ export const useAssistantTexts = (): AssistantTexts => {
     },
     addAttachment: t('ai_assistant.add_attachment'),
     attachmentsTooLarge: t('ai_assistant.attachments_too_large'),
+    connectionLost: t('ai_assistant.connection_lost'),
     privacyNotice: t('ai_assistant.privacy_notice'),
     allowAppChangesSwitch: t('ai_assistant.allow_app_changes'),
     send: t('ai_assistant.send'),

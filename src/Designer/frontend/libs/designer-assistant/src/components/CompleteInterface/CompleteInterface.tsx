@@ -100,8 +100,10 @@ export function CompleteInterface({
             onMessageFeedback={onMessageFeedback}
             onClearMessageFeedback={onClearMessageFeedback}
             onPermissionResponse={onPermissionResponse}
+            threadId={activeThreadId}
             workflowStatus={currentThreadWorkflowStatus}
             canSubmit={canSubmit}
+            connectionLost={connectionStatus === 'error'}
             enableCompactInterface={false}
             currentUser={currentUser}
           />

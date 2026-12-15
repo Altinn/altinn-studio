@@ -5,6 +5,7 @@ import { PlaceholderMessage } from './PlaceholderMessage';
 import type { UserFeedback } from '../../types/UserFeedback';
 import { UserInput } from './UserInput/UserInput';
 import { useScrollToBottom } from './useScrollToBottom';
+import { useInputHeightProperty } from './useInputHeightProperty';
 import classes from './MessageColumn.module.css';
 import type { Message } from '../../types/ChatThread';
 import type { AssistantTexts } from '../../types/AssistantTexts';
@@ -13,6 +14,7 @@ import type { WorkflowStatus } from '../../types/WorkflowStatus';
 
 export type MessageColumnProps = {
   texts: AssistantTexts;
+  threadId?: string;
   messages: Message[];
   onSubmitMessage: (message: Message) => void;
   onCancelWorkflow?: () => void;
@@ -23,12 +25,14 @@ export type MessageColumnProps = {
   onPermissionResponse?: (requestId: string, granted: boolean) => void;
   workflowStatus?: WorkflowStatus;
   canSubmit?: boolean;
+  connectionLost?: boolean;
   enableCompactInterface: boolean;
   currentUser?: User;
 };
 
 export function MessageColumn({
   texts,
+  threadId,
   messages,
   onSubmitMessage,
   onCancelWorkflow,
@@ -39,12 +43,14 @@ export function MessageColumn({
   onPermissionResponse,
   workflowStatus,
   canSubmit,
+  connectionLost,
   enableCompactInterface,
   currentUser,
 }: MessageColumnProps): ReactElement {
   const workflowIsActive = workflowStatus?.isActive === true;
   const hasMessages = messages.length > 0;
-  const { scrollRef, onScroll } = useScrollToBottom(messages, workflowStatus);
+  const { scrollRef, onScroll } = useScrollToBottom(threadId, messages, workflowStatus);
+  const inputRef = useInputHeightProperty(scrollRef);
 
   return (
     <div ref={scrollRef} className={classes.messageColumn} onScroll={onScroll}>
@@ -64,6 +70,7 @@ export function MessageColumn({
         )}
       </div>
       <UserInput
+        ref={inputRef}
         texts={texts}
         onSubmitMessage={onSubmitMessage}
         onCancelWorkflow={onCancelWorkflow}
@@ -71,6 +78,7 @@ export function MessageColumn({
         onCancelledMessageConsumed={onCancelledMessageConsumed}
         workflowIsActive={workflowIsActive}
         canSubmit={canSubmit}
+        connectionLost={connectionLost}
         enableCompactInterface={enableCompactInterface}
       />
     </div>

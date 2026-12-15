@@ -10,13 +10,15 @@ type ScrollToBottomResult = {
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
 };
 
-/** Keeps the chat at the bottom when it gets new content, unless the user has scrolled up. */
+/** Keeps the chat at the bottom when it gets new content or another thread, unless the user has scrolled up. */
 export function useScrollToBottom(
+  threadId: string | undefined,
   messages: Message[],
   workflowStatus: WorkflowStatus | undefined,
 ): ScrollToBottomResult {
   const scrollRef = useRef<HTMLDivElement>(null);
   const isAtBottomRef = useRef(true);
+  const threadIdRef = useRef(threadId);
 
   const onScroll = (event: UIEvent<HTMLDivElement>): void => {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
@@ -24,9 +26,13 @@ export function useScrollToBottom(
   };
 
   useLayoutEffect(() => {
+    if (threadIdRef.current !== threadId) {
+      threadIdRef.current = threadId;
+      isAtBottomRef.current = true;
+    }
     const element = scrollRef.current;
     if (element && isAtBottomRef.current) element.scrollTop = element.scrollHeight;
-  }, [messages, workflowStatus]);
+  }, [threadId, messages, workflowStatus]);
 
   return { scrollRef, onScroll };
 }

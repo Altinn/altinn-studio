@@ -14,6 +14,7 @@ export type AssistantTexts = {
   textarea: TextAreaTexts;
   addAttachment: string;
   attachmentsTooLarge: string;
+  connectionLost: string;
   privacyNotice: string;
   allowAppChangesSwitch: string;
   send: string;

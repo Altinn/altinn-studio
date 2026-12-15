@@ -13,6 +13,12 @@ describe('MessageRow', () => {
     expect(screen.getByRole('heading', { level: 3, name: label })).toBeInTheDocument();
   });
 
+  it('renders no heading when there is no sender label', () => {
+    renderMessageRow({ label: '' });
+
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  });
+
   it('renders the children', () => {
     renderMessageRow();
 

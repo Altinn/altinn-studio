@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { ReactElement, Ref } from 'react';
 import {
   StudioButton,
   StudioChip,
@@ -21,6 +21,7 @@ const maxAttachmentBytes = 20 * 1024 * 1024;
 const maxTotalAttachmentBytes = 45 * 1024 * 1024;
 
 export type UserInputProps = {
+  ref?: Ref<HTMLDivElement>;
   texts: AssistantTexts;
   onSubmitMessage: (message: UserMessage) => void;
   onCancelWorkflow?: () => void;
@@ -28,10 +29,12 @@ export type UserInputProps = {
   onCancelledMessageConsumed?: () => void;
   workflowIsActive?: boolean;
   canSubmit?: boolean;
+  connectionLost?: boolean;
   enableCompactInterface: boolean;
 };
 
 export function UserInput({
+  ref,
   texts,
   onSubmitMessage,
   onCancelWorkflow,
@@ -39,6 +42,7 @@ export function UserInput({
   onCancelledMessageConsumed,
   workflowIsActive = false,
   canSubmit = true,
+  connectionLost = false,
   enableCompactInterface,
 }: UserInputProps): ReactElement {
   const [messageContent, setMessageContent] = useState<string>('');
@@ -129,7 +133,7 @@ export function UserInput({
   };
 
   return (
-    <div className={classes.inputContainer}>
+    <div ref={ref} className={classes.inputContainer}>
       <div className={classes.inputContent}>
         <StudioTextarea
           ref={textareaRef}
@@ -181,6 +185,9 @@ export function UserInput({
             </StudioButton>
           )}
         </div>
+        {connectionLost && (
+          <StudioValidationMessage>{texts.connectionLost}</StudioValidationMessage>
+        )}
         {attachmentsTooLarge && (
           <StudioValidationMessage>{texts.attachmentsTooLarge}</StudioValidationMessage>
         )}

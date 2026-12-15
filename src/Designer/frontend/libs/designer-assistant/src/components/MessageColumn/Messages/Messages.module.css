@@ -9,8 +9,3 @@
   max-width: var(--message-column-content-max-width);
   margin-inline: auto;
 }
-
-/* The input field covers the bottom of the scroll area. This keeps focused elements above it. */
-.messages :is(a, button) {
-  scroll-margin-bottom: 12rem;
-}

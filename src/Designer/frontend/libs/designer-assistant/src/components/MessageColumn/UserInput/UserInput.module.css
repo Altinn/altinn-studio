@@ -50,12 +50,15 @@
   color: var(--ds-color-neutral-text-subtle);
 }
 
+/* Many attachments would push the text field out of view. The padding keeps the focus outline visible. */
 .attachmentList {
   display: flex;
   flex-wrap: wrap;
   gap: var(--ds-size-2);
-  margin: 0;
-  padding: 0;
+  max-height: calc(2 * var(--ds-size-8) + var(--ds-size-2));
+  overflow-y: auto;
+  margin: calc(-1 * var(--ds-size-1));
+  padding: var(--ds-size-1);
   list-style: none;
 }
 

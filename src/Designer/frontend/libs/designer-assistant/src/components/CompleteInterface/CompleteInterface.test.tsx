@@ -122,6 +122,21 @@ describe('CompleteInterface', () => {
     },
   );
 
+  it('should say that the connection is lost when the connection status is error', () => {
+    renderCompleteInterface({ connectionStatus: 'error' });
+
+    expect(screen.getByText(mockTexts.connectionLost)).toBeInTheDocument();
+  });
+
+  it.each(['connected', 'connecting', 'disconnected'] as const)(
+    'should not say that the connection is lost when the connection status is %s',
+    (connectionStatus) => {
+      renderCompleteInterface({ connectionStatus });
+
+      expect(screen.queryByText(mockTexts.connectionLost)).not.toBeInTheDocument();
+    },
+  );
+
   it('should render tool column with preview placeholder', () => {
     renderCompleteInterface();
     const previewPlaceholder = screen.getByText('Preview placeholder');

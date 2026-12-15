@@ -66,6 +66,7 @@ export const mockTexts: AssistantTexts = {
   textarea: textAreaTexts,
   addAttachment: 'addAttachment',
   attachmentsTooLarge: 'attachmentsTooLarge',
+  connectionLost: 'connectionLost',
   privacyNotice: 'privacyNotice',
   allowAppChangesSwitch: 'allowAppChangesSwitch',
   send: 'send',
