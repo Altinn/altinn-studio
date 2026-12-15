@@ -10,7 +10,7 @@ public sealed class CorrespondenceApisTests
 {
     private const string Id = "csharp.correspondenceApis";
     private const string Path = "App/logic/Send.cs";
-    private const string Authentication = "global::Altinn.App.Core.Features.CorrespondenceAuthenticationMethod";
+    private const string Authentication = "CorrespondenceAuthenticationMethod";
 
     // The Correspondence API as v8 and v9 have it, with what the tests use. Early versions of v8 do not have the
     // authentication method.
@@ -187,14 +187,17 @@ public sealed class CorrespondenceApisTests
 
     private static void CompilesAgainstV9(UpgradeRun run, string path = Path)
     {
-        var errors = _v9
-            .Value.WithoutCode.AddSyntaxTrees(
-                CSharpSyntaxTree.ParseText(
-                    run.Text(path),
-                    CSharpDocument.WithoutProject,
-                    path,
-                    cancellationToken: TestContext.Current.CancellationToken
-                )
+        var errors = UpgradedApp
+            .Compile(
+                _v9.Value.WithoutCode,
+                [
+                    CSharpSyntaxTree.ParseText(
+                        run.Text(path),
+                        CSharpDocument.WithoutProject,
+                        path,
+                        cancellationToken: TestContext.Current.CancellationToken
+                    ),
+                ]
             )
             .GetDiagnostics(TestContext.Current.CancellationToken)
             .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
@@ -517,7 +520,7 @@ public sealed class CorrespondenceApisTests
     }
 
     [Fact]
-    public async Task WithAnEarlyV8ProjectNamesTheAuthenticationMethodByItsFullName()
+    public async Task WithAnEarlyV8ProjectThatLacksTheAuthenticationMethodNamesItAsV9HasIt()
     {
         var run = await Run(
             Usings
@@ -633,7 +636,7 @@ public sealed class CorrespondenceApisTests
     }
 
     [Fact]
-    public async Task NamesTheStreamByItsFullNameWhereTheFileDoesNotImportIt()
+    public async Task NamesTheStreamByItsNameAlsoWhereTheFileDoesNotImportItsNamespace()
     {
         var run = await Run(
             """
@@ -647,7 +650,7 @@ public sealed class CorrespondenceApisTests
             compiled: false
         );
 
-        Assert.Contains("WithData(new global::System.IO.MemoryStream(raw))", run.Text(Path), StringComparison.Ordinal);
+        Assert.Contains("WithData(new MemoryStream(raw))", run.Text(Path), StringComparison.Ordinal);
         CompilesAgainstV9(run);
     }
 

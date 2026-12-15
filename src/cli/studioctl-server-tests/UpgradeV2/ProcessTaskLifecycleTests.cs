@@ -198,11 +198,7 @@ public sealed class ProcessTaskLifecycleTests
             text,
             StringComparison.Ordinal
         );
-        Assert.Contains(
-            "        throw new global::System.NotImplementedException(\"Port Start",
-            text,
-            StringComparison.Ordinal
-        );
+        Assert.Contains("        throw new NotImplementedException(\"Port Start", text, StringComparison.Ordinal);
     }
 
     [Theory]

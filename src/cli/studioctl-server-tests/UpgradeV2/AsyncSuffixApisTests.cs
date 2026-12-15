@@ -160,7 +160,8 @@ public sealed class AsyncSuffixApisTests
     private static void CompilesAgainstV9(UpgradeRun run, TestApp app)
     {
         var token = TestContext.Current.CancellationToken;
-        var compilation = _v9.Value.WithoutCode.AddSyntaxTrees(
+        var compilation = UpgradedApp.Compile(
+            _v9.Value.WithoutCode,
             app.Paths.Select(path => CSharpSyntaxTree.ParseText(run.Text(path), cancellationToken: token))
         );
         Assert.Empty(

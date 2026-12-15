@@ -132,7 +132,7 @@ public sealed class ExclusiveGatewaySignatureTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WritesTheAccessorByItsFullNameWhereTheCodeDoesNotImportIt(bool compiled)
+    public async Task WritesTheAccessorByItsNameAlsoWhereTheCodeDoesNotImportItsNamespace(bool compiled)
     {
         const string code = """
             using System.Collections.Generic;
@@ -154,7 +154,7 @@ public sealed class ExclusiveGatewaySignatureTests
 
         Assert.Contains(
             "(List<SequenceFlow> outgoingFlows, Instance instance, "
-                + "global::Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, "
+                + "IInstanceDataAccessor dataAccessor, "
                 + "ProcessGatewayInformation processGatewayInformation) =>",
             run.Text(Path),
             StringComparison.Ordinal

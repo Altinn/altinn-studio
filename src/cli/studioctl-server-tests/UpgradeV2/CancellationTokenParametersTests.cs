@@ -106,7 +106,7 @@ public sealed class CancellationTokenParametersTests
         }
         """;
 
-    private const string Token = "global::System.Threading.CancellationToken cancellationToken";
+    private const string Token = "CancellationToken cancellationToken";
 
     private static Task<UpgradeRun> Run(TestApp app, bool compiled)
     {
@@ -410,8 +410,16 @@ public sealed class CancellationTokenParametersTests
     {
         var run = await Run(Hierarchy(), compiled: false);
 
-        Assert.Contains("string? language, global::", run.Text(Path), StringComparison.Ordinal);
-        Assert.DoesNotContain("global::", run.Text("App/logic/MyPaymentProcessor.cs"), StringComparison.Ordinal);
+        Assert.Contains(
+            "string? language, CancellationToken cancellationToken",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(
+            "cancellationToken",
+            run.Text("App/logic/MyPaymentProcessor.cs"),
+            StringComparison.Ordinal
+        );
         var manual = Assert.Single(run.Step(Id).Findings, finding => finding.Kind == FindingKind.Manual);
         Assert.Equal("csharp.rewrite.cancellation.overrides", manual.Code);
         Assert.Contains("PaymentProcessorBase.StartPayment", manual.Message, StringComparison.Ordinal);

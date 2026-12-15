@@ -190,8 +190,8 @@ public sealed class NotificationClientsTests
             );
         return
         [
-            .. _v9
-                .Value.WithoutCode.AddSyntaxTrees(trees)
+            .. UpgradedApp
+                .Compile(_v9.Value.WithoutCode, trees)
                 .GetDiagnostics(TestContext.Current.CancellationToken)
                 .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
         ];
@@ -424,12 +424,8 @@ public sealed class NotificationClientsTests
 
         var text = run.Text(Path);
         Assert.Contains("ContentType = EmailContentType.Html,", text, StringComparison.Ordinal);
-        Assert.Contains(
-            "RequestedSendTime = global::System.DateTime.UtcNow.AddMinutes(1),",
-            text,
-            StringComparison.Ordinal
-        );
-        Assert.Contains("IdempotencyId = global::System.Guid.NewGuid().ToString(),", text, StringComparison.Ordinal);
+        Assert.Contains("RequestedSendTime = DateTime.UtcNow.AddMinutes(1),", text, StringComparison.Ordinal);
+        Assert.Contains("IdempotencyId = Guid.NewGuid().ToString(),", text, StringComparison.Ordinal);
         Assert.Contains("catch (NotificationOrderException e)", text, StringComparison.Ordinal);
         AssertCompilesAgainstV9(run);
     }

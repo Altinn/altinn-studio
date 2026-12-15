@@ -10,7 +10,7 @@ public sealed class EFormidlingHookSignaturesTests
 {
     private const string Id = "csharp.eFormidlingHookSignatures";
     private const string Path = "App/logic/EFormidling.cs";
-    private const string Accessor = "global::Altinn.App.Core.Features.IInstanceDataAccessor";
+    private const string Accessor = "IInstanceDataAccessor";
 
     // The eFormidling hooks as v8 and v9 declare them. Instance and Receiver are in other packages, which does not
     // matter to the migration.
@@ -126,7 +126,8 @@ public sealed class EFormidlingHookSignaturesTests
 
     private static void CompilesAgainstV9(UpgradeRun run, params string[] paths)
     {
-        var compilation = _v9.Value.WithoutCode.AddSyntaxTrees(
+        var compilation = UpgradedApp.Compile(
+            _v9.Value.WithoutCode,
             paths.Select(path =>
                 CSharpSyntaxTree.ParseText(
                     run.Text(path),

@@ -10,7 +10,7 @@ internal static class TypeNames
     // The namespaces every file of the app has at hand once the upgrade has run. The upgrade turns on implicit
     // usings, with which the SDK imports the first seven everywhere, and adds the last as a global using. So a type of
     // one of them is written as a person would write it, by its name alone, also in a file that does not import it.
-    private static readonly HashSet<string> _atHandAfterTheUpgrade = new(StringComparer.Ordinal)
+    internal static readonly IReadOnlySet<string> AtHandAfterTheUpgrade = new HashSet<string>(StringComparer.Ordinal)
     {
         "System",
         "System.Collections.Generic",
@@ -38,7 +38,7 @@ internal static class TypeNames
         int dot = fullName.LastIndexOf('.');
         string @namespace = fullName[..dot];
         string simple = fullName[(dot + 1)..];
-        bool atHand = _atHandAfterTheUpgrade.Contains(@namespace) || names.Imports(at, @namespace);
+        bool atHand = AtHandAfterTheUpgrade.Contains(@namespace) || names.Imports(at, @namespace);
         bool alone = semantics?.LookupNamespacesAndTypes(at.SpanStart, name: simple) switch
         {
             // The compiler finds one type by the name. It is the one, or the name is taken.
