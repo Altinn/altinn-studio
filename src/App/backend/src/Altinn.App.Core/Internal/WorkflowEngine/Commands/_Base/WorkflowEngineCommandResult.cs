@@ -40,6 +40,12 @@ internal sealed class DeferredWorkflowEngineCommandResult : WorkflowEngineComman
     /// Optional description of what is being waited for, forwarded to the engine log.
     /// </summary>
     public string? Reason { get; init; }
+
+    /// <summary>
+    /// The pod could not read the callback, so no handler ran. The instance can then hold data types this pod does not
+    /// have, so do not look for changes in it.
+    /// </summary>
+    public bool CallbackUnreadable { get; init; }
 }
 
 internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandResult
@@ -53,6 +59,9 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
 
     public static FailedWorkflowEngineCommandResult Retryable(Exception exception) =>
         new(exception.Message, exception.GetType().Name, nonRetryable: false, exception);
+
+    public static FailedWorkflowEngineCommandResult Retryable(Exception exception, string errorMessage) =>
+        new(errorMessage, exception.GetType().Name, nonRetryable: false, exception);
 
     public static FailedWorkflowEngineCommandResult Retryable(string errorMessage, string? exceptionType = null) =>
         new(errorMessage, exceptionType, nonRetryable: false);

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 
@@ -22,11 +23,17 @@ internal abstract class UnitOfWorkCommandBase<TRequestPayload> : IUnitOfWorkComm
     public virtual ProcessStepOptions? DefaultStepOptions => null;
 
     Task<WorkflowEngineCommandResult> IUnitOfWorkCommand.Execute(UnitOfWorkCommandContext context) =>
-        CommandExecution.WithPayload(GetKey(), () => ResolvePayload(context), payload => Execute(context, payload));
+        CommandExecution.WithPayload(
+            GetKey(),
+            context.Payload,
+            () => ResolvePayload(context),
+            payload => Execute(context, payload)
+        );
 
     Task<WorkflowEngineCommandResult> IUnitOfWorkCommand.FollowCommittedRun(UnitOfWorkCommandContext context) =>
         CommandExecution.WithPayload(
             GetKey(),
+            context.Payload,
             () => ResolvePayload(context),
             payload => FollowCommittedRun(context, payload)
         );
@@ -52,6 +59,7 @@ internal static class CommandExecution
 {
     public static Task<WorkflowEngineCommandResult> WithPayload<TPayload>(
         string commandKey,
+        AppCallbackPayload callback,
         Func<TPayload?> resolve,
         Func<TPayload, Task<WorkflowEngineCommandResult>> run
     )
@@ -62,13 +70,11 @@ internal static class CommandExecution
         {
             payload = resolve();
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            payload = null;
-        }
-        catch (NotSupportedException)
-        {
-            payload = null;
+            return Task.FromResult<WorkflowEngineCommandResult>(
+                UnreadableCallback.Defer(callback, $"This pod cannot read the {commandKey} payload: {ex.Message}")
+            );
         }
 
         if (payload is null)

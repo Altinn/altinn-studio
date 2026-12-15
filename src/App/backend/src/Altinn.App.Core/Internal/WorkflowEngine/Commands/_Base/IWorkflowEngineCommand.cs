@@ -38,7 +38,8 @@ internal interface IUnitOfWorkCommand : IWorkflowEngineCommand
 
 /// <summary>
 /// Runs from verified callback state without a unit of work or Storage access.
-/// Return plain success or failure. Only changes to the carry survive a successful run.
+/// Return plain success or failure, or defer a callback this pod cannot read. Only changes to the carry survive a
+/// successful run.
 /// </summary>
 internal interface ISnapshotCommand : IWorkflowEngineCommand
 {
@@ -53,6 +54,7 @@ internal interface ISnapshotCommand<TPayload> : ISnapshotCommand
     Task<WorkflowEngineCommandResult> ISnapshotCommand.Execute(SnapshotCommandContext context) =>
         CommandExecution.WithPayload(
             GetKey(),
+            context.Payload,
             () => CommandPayloadSerializer.Deserialize<CommandRequestPayload>(context.Payload.Payload) as TPayload,
             payload => Execute(context, payload)
         );

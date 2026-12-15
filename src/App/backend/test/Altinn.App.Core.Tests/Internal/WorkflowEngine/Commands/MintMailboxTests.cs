@@ -387,7 +387,7 @@ public class MintMailboxTests
     }
 
     [Fact]
-    public async Task Execute_WhenNoServiceTaskIsRegisteredForTheType_FailsRetryably()
+    public async Task Execute_WhenNoServiceTaskIsRegisteredForTheType_DefersWithoutMinting()
     {
         var minter = new RecordingMailboxMinter();
         var services = new ServiceCollection();
@@ -397,8 +397,8 @@ public class MintMailboxTests
 
         WorkflowEngineCommandResult result = await command.Execute(CreateContext(), Payload());
 
-        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.False(failed.NonRetryable);
+        DeferredWorkflowEngineCommandResult deferred = Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
+        Assert.Contains("has no service task", deferred.Reason);
         Assert.Empty(minter.Mints);
     }
 

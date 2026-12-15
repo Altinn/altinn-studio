@@ -343,10 +343,6 @@ public class CommitProcessStateTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("{")]
-    [InlineData("{\"processStateChange\":{}}")]
-    [InlineData("{\"$type\":\"processStateChange\"}")]
-    [InlineData("{\"$type\":\"unknown\"}")]
     [InlineData("{\"$type\":\"executeServiceTask\",\"serviceTaskType\":\"test\"}")]
     public async Task Execute_WithInvalidPayload_ReturnsPermanentInvalidPayloadWithoutSideEffects(
         string? serializedPayload
@@ -363,6 +359,33 @@ public class CommitProcessStateTests
         Assert.True(failed.NonRetryable);
         Assert.Equal("CommitProcessState payload is missing or invalid", failed.ErrorMessage);
         Assert.Equal("InvalidPayloadException", failed.ExceptionType);
+        mutatorMock.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// A payload this pod cannot read: not JSON, a type, a field or a missing field a newer version may have written.
+    /// </summary>
+    [Theory]
+    [InlineData("{")]
+    [InlineData("{\"processStateChange\":{}}")]
+    [InlineData("{\"$type\":\"processStateChange\"}")]
+    [InlineData("{\"$type\":\"unknown\"}")]
+    [InlineData("{\"$type\":\"processStateChange\",\"processStateChange\":{},\"fromANewerVersion\":1}")]
+    public async Task Execute_WithAPayloadThisPodCannotRead_DefersWithoutSideEffects(string serializedPayload)
+    {
+        var mutatorMock = new Mock<IInstanceDataMutator>(MockBehavior.Strict);
+        CommitProcessState command = CreateCommand();
+
+        WorkflowEngineCommandResult result = await ((IUnitOfWorkCommand)command).Execute(
+            CreateContext(mutatorMock.Object, serializedPayload)
+        );
+
+        var deferred = Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
+        Assert.StartsWith(
+            "This pod cannot read the CommitProcessState payload",
+            deferred.Reason,
+            StringComparison.Ordinal
+        );
         mutatorMock.VerifyNoOtherCalls();
     }
 
