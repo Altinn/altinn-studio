@@ -1,0 +1,211 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+
+/// <summary>
+/// What a name in the app's code refers to, as far as the syntax of all its files tells. A name refers to a type of
+/// the app library when the code imports the library's namespace where the name is written, or writes the namespace
+/// in front of it, and the app declares no type of that name itself. The compiler would say the same for code that
+/// compiles, unless another library the app uses has a type of that name too.
+/// </summary>
+/// <remarks>
+/// Global using directives in the project file are not seen, so a name the app imports only there refers to nothing
+/// here. A migration then leaves that code, and the compiler reports it.
+/// </remarks>
+internal sealed class CSharpNames
+{
+    private readonly HashSet<string> _globalUsings;
+    private readonly HashSet<string> _declared;
+
+    private CSharpNames(HashSet<string> globalUsings, HashSet<string> declared)
+    {
+        _globalUsings = globalUsings;
+        _declared = declared;
+    }
+
+    /// <summary>The names of the code of an app, from every file of it.</summary>
+    public static CSharpNames Of(IEnumerable<CompilationUnitSyntax> files)
+    {
+        var globalUsings = new HashSet<string>(StringComparer.Ordinal);
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var root in files)
+        {
+            foreach (var directive in root.Usings)
+            {
+                if (IsNamespaceImport(directive) && directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+                    globalUsings.Add(Dotted(directive.Name));
+            }
+            foreach (var node in root.DescendantNodes())
+            {
+                var name = node switch
+                {
+                    BaseTypeDeclarationSyntax type => type.Identifier.Text,
+                    DelegateDeclarationSyntax type => type.Identifier.Text,
+                    TypeParameterSyntax type => type.Identifier.Text,
+                    _ => null,
+                };
+                if (name is not null)
+                    declared.Add(name);
+            }
+        }
+        return new CSharpNames(globalUsings, declared);
+    }
+
+    /// <summary>Whether the app declares a type of this name.</summary>
+    public bool Declares(string name) => _declared.Contains(name);
+
+    /// <summary>
+    /// Whether the types and extension methods of a namespace can be named without it where the node is: the code
+    /// imports it there, or is in it.
+    /// </summary>
+    public bool Imports(SyntaxNode at, string @namespace)
+    {
+        if (_globalUsings.Contains(@namespace))
+            return true;
+        foreach (var scope in at.AncestorsAndSelf())
+        {
+            var usings = scope switch
+            {
+                CompilationUnitSyntax unit => unit.Usings,
+                BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
+                _ => default,
+            };
+            if (usings.Any(directive => IsNamespaceImport(directive) && Dotted(directive.Name) == @namespace))
+                return true;
+        }
+        return Enclosing(at).Any(declared => declared == @namespace);
+    }
+
+    /// <summary>
+    /// Whether a type or a type written in an expression refers to the library type of this full name. A name with a
+    /// type argument, an alias or anything else that is not a plain name refers to none.
+    /// </summary>
+    public bool Refers(SyntaxNode name, string fullName)
+    {
+        int dot = fullName.LastIndexOf('.');
+        string @namespace = fullName[..dot];
+        string simple = fullName[(dot + 1)..];
+        if (_declared.Contains(simple))
+            return false;
+
+        switch (name)
+        {
+            case NullableTypeSyntax nullable:
+                return Refers(nullable.ElementType, fullName);
+            case IdentifierNameSyntax identifier:
+                return identifier.Identifier.Text == simple && Imports(name, @namespace);
+        }
+
+        // A namespace written in front is looked up in the namespaces the code is in. A using directive imports the
+        // types of a namespace and not the namespaces in it.
+        if (Written(name) is not { } written || !written.EndsWith("." + simple, StringComparison.Ordinal))
+            return false;
+        if (written.StartsWith("global::", StringComparison.Ordinal))
+            return written["global::".Length..] == fullName;
+        return written == fullName || Enclosing(name).Any(declared => declared + "." + written == fullName);
+    }
+
+    /// <summary>
+    /// The types a name is declared with where it is used: by every declaration of it in the member it is used in, or
+    /// else by the members of the type the member is in. A declaration without a type written gives null. A name that
+    /// is not declared there is inherited or not found, and gives none.
+    /// </summary>
+    /// <param name="use">Where the name is used.</param>
+    /// <param name="name">The name.</param>
+    /// <param name="inMember">False for a name written after <c>this.</c>, which only a member of the type declares.</param>
+    public static List<TypeSyntax?> Declarations(SyntaxNode use, string name, bool inMember)
+    {
+        var member = use.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+        if (inMember && member is not null and not BaseTypeDeclarationSyntax)
+        {
+            var locals = member
+                .DescendantNodesAndSelf()
+                .Select(node => DeclaredBy(node, name))
+                .Where(declared => declared.Declares)
+                .Select(declared => declared.Type)
+                .ToList();
+            if (locals.Count > 0)
+                return locals;
+        }
+
+        var type = use.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+        if (type is null)
+            return [];
+        var members = type.Members.SelectMany(declaration =>
+            declaration switch
+            {
+                BaseFieldDeclarationSyntax field => field
+                    .Declaration.Variables.Where(variable => variable.Identifier.Text == name)
+                    .Select(_ => (TypeSyntax?)field.Declaration.Type),
+                PropertyDeclarationSyntax property when property.Identifier.Text == name => [property.Type],
+                MethodDeclarationSyntax method when method.Identifier.Text == name => [null],
+                BaseTypeDeclarationSyntax nested when nested.Identifier.Text == name => [null],
+                _ => [],
+            }
+        );
+        var parameters =
+            type.ParameterList?.Parameters.Where(parameter => parameter.Identifier.Text == name)
+                .Select(parameter => parameter.Type)
+            ?? [];
+        return [.. members, .. parameters];
+    }
+
+    private static (bool Declares, TypeSyntax? Type) DeclaredBy(SyntaxNode node, string name) =>
+        node switch
+        {
+            VariableDeclaratorSyntax variable when variable.Identifier.Text == name => (
+                true,
+                variable.Parent is VariableDeclarationSyntax { Type: { IsVar: false } type } ? type : null
+            ),
+            ParameterSyntax parameter when parameter.Identifier.Text == name => (true, parameter.Type),
+            SingleVariableDesignationSyntax designation when designation.Identifier.Text == name => (true, null),
+            ForEachStatementSyntax loop when loop.Identifier.Text == name => (true, null),
+            CatchDeclarationSyntax caught when caught.Identifier.Text == name => (true, null),
+            LocalFunctionStatementSyntax function when function.Identifier.Text == name => (true, null),
+            QueryClauseSyntax
+            or QueryContinuationSyntax
+                when node.ChildTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.Text == name) =>
+                (true, null),
+            _ => (false, null),
+        };
+
+    // The namespaces the node is in, from the innermost, with each namespace a namespace is in.
+    private static IEnumerable<string> Enclosing(SyntaxNode at)
+    {
+        var parts = at.Ancestors()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .Reverse()
+            .SelectMany(declaration => Dotted(declaration.Name).Split('.'))
+            .ToList();
+        for (int count = parts.Count; count > 0; count--)
+            yield return string.Join('.', parts.Take(count));
+    }
+
+    private static bool IsNamespaceImport(UsingDirectiveSyntax directive) =>
+        directive.Alias is null && directive.StaticKeyword.IsKind(SyntaxKind.None) && directive.Name is not null;
+
+    // A name as dots between identifiers, however it is spaced.
+    private static string Dotted(NameSyntax? name) => Written(name) ?? "";
+
+    private static string? Written(SyntaxNode? name) =>
+        name switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.Text,
+            QualifiedNameSyntax qualified => Join(Written(qualified.Left), Written(qualified.Right)),
+            MemberAccessExpressionSyntax { RawKind: (int)SyntaxKind.SimpleMemberAccessExpression } access => Join(
+                Written(access.Expression),
+                Written(access.Name)
+            ),
+            AliasQualifiedNameSyntax { Alias.Identifier.Text: "global" } global => Written(global.Name) is { } rest
+                ? "global::" + rest
+                : null,
+            _ => null,
+        };
+
+    private static string? Join(string? left, string? right) =>
+        left is null || right is null || right.StartsWith("global::", StringComparison.Ordinal)
+            ? null
+            : left + "." + right;
+}
