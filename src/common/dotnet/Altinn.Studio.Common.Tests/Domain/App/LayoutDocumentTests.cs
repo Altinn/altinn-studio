@@ -262,6 +262,11 @@ public sealed class LayoutDocumentTests
         "/data/layout/0/overrides/0"
     )]
     [InlineData(
+        """{"id":"a","type":"Panel","required":true,"required":true}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/required"
+    )]
+    [InlineData(
         """{"id":"a","type":"Input","labelSettings":true}""",
         nameof(AppFileProblemKind.WrongType),
         "/data/layout/0/labelSettings"
@@ -858,6 +863,48 @@ public sealed class LayoutDocumentTests
         Assert.True(parser.TryParse(document.Components[0], out var read, out _));
 
         Assert.Equal(indicator, read.OptionalIndicator?.ToString() ?? "");
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Input","required":true,"readOnly":true}""", "none")]
+    [InlineData("""{"id":"a","type":"Paragraph"}""", " False ")]
+    [InlineData("""{"id":"a","type":"Paragraph","required":true}""", "True False ")]
+    [InlineData("""{"id":"a","type":"Paragraph","required":null}""", "Other False ")]
+    [InlineData("""{"id":"a","type":"Group","required":["equals",1,1]}""", "Expression False ")]
+    [InlineData("""{"id":"a","type":"List","required":true,"readOnly":null}""", " True ")]
+    [InlineData("""{"id":"a","type":"Subform","required":false,"readOnly":false}""", "False True ")]
+    [InlineData("""{"id":"a","type":"FileUpload","required":false}""", "False False minNumberOfAttachments=0")]
+    [InlineData("""{"id":"a","type":"FileUpload","minNumberOfAttachments":2}""", " False minNumberOfAttachments=2")]
+    [InlineData("""{"id":"a","type":"FileUpload","minNumberOfAttachments":["x"]}""", " False minNumberOfAttachments=")]
+    [InlineData("""{"id":"a","type":"RepeatingGroup","children":[],"minCount":1.5}""", " False minCount=")]
+    public void AComponentSaysWhatV9DoesNotTakeOfWhetherItIsRequiredOrReadOnly(string component, string expected)
+    {
+        var document = Page(component);
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        var properties = read.FormProperties;
+        Assert.Equal(
+            expected,
+            properties is null
+                ? "none"
+                : $"{properties.Required} {properties.HasReadOnly} "
+                    + (properties.MinimumCount is { } count ? $"{count.Name}={count.Value}" : "")
+        );
+    }
+
+    [Fact]
+    public void AWriterRemovesRequiredAndReadOnly()
+    {
+        var document = Page("""{"id":"a","type":"Subform","required":true,"readOnly":null}""");
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.RemoveRequired(document.Components[0]);
+        writer.RemoveReadOnly(document.Components[0]);
+
+        Assert.Equal("""{"data":{"layout":[{"id":"a","type":"Subform"}]}}""", edit.ToContent().Value);
     }
 
     [Fact]

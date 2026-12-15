@@ -182,6 +182,20 @@ sealed class V9LayoutWriter
         Remove(component, V8LayoutParser.DataModelBindingsName);
 
     /// <summary>
+    /// Removes whether a person must fill in a component. v9 takes it only on a component a person fills in, and on one
+    /// that a person adds items in, it takes the least number of items in its place.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveRequired(LayoutComponentEntry component) => Remove(component, V8LayoutParser.RequiredName);
+
+    /// <summary>
+    /// Removes whether a person may change what a component holds, which v9 does not take on a component that holds
+    /// nothing a person changes in place.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveReadOnly(LayoutComponentEntry component) => Remove(component, V8LayoutParser.ReadOnlyName);
+
+    /// <summary>
     /// Leaves whether a component shows that a field is optional to <c>hideOptionalIndicator</c> in the settings of
     /// the task and the app, which show it unless they say not to. Label settings with nothing else are removed.
     /// </summary>

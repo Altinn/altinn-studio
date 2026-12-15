@@ -55,6 +55,10 @@ sealed class V8LayoutParser
     internal const string IsCompactName = "isCompact";
     internal const string LabelSettingsName = "labelSettings";
     internal const string OptionalIndicatorName = "optionalIndicator";
+    internal const string RequiredName = "required";
+    internal const string ReadOnlyName = "readOnly";
+    internal const string MinNumberOfAttachmentsName = "minNumberOfAttachments";
+    internal const string MinCountName = "minCount";
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
@@ -86,6 +90,66 @@ sealed class V8LayoutParser
         "RepeatingGroup",
         "SimpleTable",
         "TextArea",
+    };
+
+    // The types of component that v9 does not take required on: they have nothing a person fills in, or they say how
+    // many items a person must add with a count of their own.
+    private static readonly HashSet<string> _typesWithoutRequired = new(StringComparer.Ordinal)
+    {
+        "Accordion",
+        "AccordionGroup",
+        "ActionButton",
+        "AddToList",
+        "Alert",
+        "AttachmentList",
+        "Audio",
+        "Button",
+        "ButtonGroup",
+        "Cards",
+        "CustomButton",
+        "Date",
+        "Divider",
+        "FileUpload",
+        "FileUploadWithTag",
+        "Grid",
+        "Group",
+        "Header",
+        "Heading",
+        "IFrame",
+        "Image",
+        "InstanceInformation",
+        "InstantiationButton",
+        "Link",
+        "NavigationBar",
+        "NavigationButtons",
+        "Number",
+        "Option",
+        "Panel",
+        "Paragraph",
+        "Payment",
+        "PaymentDetails",
+        "PDFPreviewButton",
+        "PrintButton",
+        "RepeatingGroup",
+        "SigneeList",
+        "SimpleTable",
+        "SigningActions",
+        "SigningDocumentList",
+        "Subform",
+        "Summary",
+        "Summary2",
+        "Tabs",
+        "Text",
+        "Video",
+    };
+
+    // The types of component that v9 does not take readOnly on, since a person changes nothing in them in place.
+    private static readonly HashSet<string> _typesWithoutReadOnly = new(StringComparer.Ordinal)
+    {
+        "AddToList",
+        "List",
+        "SimpleTable",
+        "Subform",
     };
 
     private readonly FormsLayoutDocument _document;
@@ -125,6 +189,7 @@ sealed class V8LayoutParser
             || !TryReadCanBeHidden(component.Node, component.Path, out bool canBeHidden, out problem)
             || !TryReadChildren(component, type ?? string.Empty, out ValueList<string> children, out problem)
             || !TryReadOptionalIndicator(component, type ?? string.Empty, out bool? optionalIndicator, out problem)
+            || !TryReadFormProperties(component, type ?? string.Empty, out var formProperties, out problem)
         )
         {
             return false;
@@ -138,7 +203,8 @@ sealed class V8LayoutParser
             showValidations,
             canBeHidden,
             children,
-            optionalIndicator
+            optionalIndicator,
+            formProperties
         );
         switch (common.Type)
         {
@@ -351,6 +417,74 @@ sealed class V8LayoutParser
         );
         return true;
     }
+
+    // What a component says of whether a person must fill it in or may change it, on a type that v9 does not take it on,
+    // and the least number of items it says a person must add.
+    private bool TryReadFormProperties(
+        LayoutComponentEntry component,
+        string type,
+        out V8FormProperties? properties,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        properties = null;
+        problem = null;
+        bool required = _typesWithoutRequired.Contains(type);
+        bool readOnly = _typesWithoutReadOnly.Contains(type);
+        if (!required && !readOnly)
+        {
+            return true;
+        }
+
+        string path = component.Path + "/";
+        string? minimumName = type switch
+        {
+            "FileUpload" or "FileUploadWithTag" => MinNumberOfAttachmentsName,
+            V8RepeatingGroup.ComponentType => MinCountName,
+            _ => null,
+        };
+        NanoJsonValue writtenRequired = default;
+        NanoJsonValue minimum = default;
+        if (
+            required
+                && !TryReadMember(
+                    component.Node,
+                    RequiredName,
+                    path + RequiredName,
+                    null,
+                    out writtenRequired,
+                    out problem
+                )
+            || readOnly && !TryReadMember(component.Node, ReadOnlyName, path + ReadOnlyName, null, out _, out problem)
+            || minimumName is not null
+                && !TryReadMember(component.Node, minimumName, path + minimumName, null, out minimum, out problem)
+        )
+        {
+            return false;
+        }
+
+        // Written as null, it is still written, and v9 does not take it.
+        V8Required? read = writtenRequired.Type switch
+        {
+            NanoJsonType.Undefined when !required || !IsWritten(component, RequiredName) => null,
+            NanoJsonType.Boolean => writtenRequired.GetBool() ? V8Required.True : V8Required.False,
+            NanoJsonType.Array => V8Required.Expression,
+            _ => V8Required.Other,
+        };
+        V8MinimumCount? count = minimumName is null
+            ? null
+            : new V8MinimumCount(
+                minimumName,
+                minimum.Type == NanoJsonType.Undefined ? 0
+                    : minimum.Type == NanoJsonType.Number && minimum.TryGetInt32(out int number) ? number
+                    : null
+            );
+        properties = new V8FormProperties(read, readOnly && IsWritten(component, ReadOnlyName), count);
+        return true;
+    }
+
+    private static bool IsWritten(LayoutComponentEntry component, string name) =>
+        AppFileJson.Find(component.Node, name, out _, exactCase: true) > 0;
 
     // Whether a component with a label says to show that a field is optional, which it says in its label settings.
     private bool TryReadOptionalIndicator(
@@ -996,10 +1130,12 @@ record V8LayoutComponent
         V8ShownValidations? showValidations,
         bool canBeHidden,
         ValueList<string> children,
-        bool? optionalIndicator
+        bool? optionalIndicator,
+        V8FormProperties? formProperties
     )
     {
         OptionalIndicator = optionalIndicator;
+        FormProperties = formProperties;
         Id = id;
         Type = type;
         Grid = grid;
@@ -1025,6 +1161,12 @@ record V8LayoutComponent
     /// <c>hideOptionalIndicator</c> in the settings of the task or the app.
     /// </summary>
     public bool? OptionalIndicator { get; }
+
+    /// <summary>
+    /// What the component says of whether a person must fill it in or may change it, on a type of component that v9
+    /// does not take that on, or <c>null</c> for a type that takes both.
+    /// </summary>
+    public V8FormProperties? FormProperties { get; }
 
     /// <summary>The id of the component, which other components and expressions refer to it by.</summary>
     public string Id { get; }
@@ -1543,4 +1685,83 @@ sealed record V8RepeatingGroup : V8LayoutComponent
     /// The validations shown when a person saves and closes an item, or <c>null</c> when none are listed.
     /// </summary>
     public V8ShownValidations? ValidateOnSaveRow { get; }
+}
+
+/// <summary>
+/// What a component says of whether a person must fill it in (<c>required</c>) or may change it (<c>readOnly</c>), on a
+/// type of component that v9 does not take one of them on. A component that says how many items a person must add says
+/// it with a count of its own in v9.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8FormProperties
+{
+    internal V8FormProperties(V8Required? required, bool hasReadOnly, V8MinimumCount? minimumCount)
+    {
+        Required = required;
+        HasReadOnly = hasReadOnly;
+        MinimumCount = minimumCount;
+    }
+
+    /// <summary>
+    /// What it says under <c>required</c>, on a type that v9 does not take it on, or <c>null</c> when nothing is
+    /// written there or the type takes it.
+    /// </summary>
+    public V8Required? Required { get; }
+
+    /// <summary>Whether it says whether it can be changed, on a type that v9 does not take that on.</summary>
+    public bool HasReadOnly { get; }
+
+    /// <summary>
+    /// The least number of items a person must add, for a file upload or a repeating group, or <c>null</c> for any
+    /// other component.
+    /// </summary>
+    public V8MinimumCount? MinimumCount { get; }
+}
+
+/// <summary>What a component says under <c>required</c>.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum V8Required
+{
+    /// <summary><c>false</c>.</summary>
+    False,
+
+    /// <summary><c>true</c>.</summary>
+    True,
+
+    /// <summary>An expression, which says it while the form is filled in.</summary>
+    Expression,
+
+    /// <summary>Anything else, which the app frontend does not read.</summary>
+    Other,
+}
+
+/// <summary>The least number of items a component says a person must add, and the name it says it under.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8MinimumCount
+{
+    internal V8MinimumCount(string name, int? value)
+    {
+        Name = name;
+        Value = value;
+    }
+
+    /// <summary>The name of the count, such as <c>minNumberOfAttachments</c>.</summary>
+    public string Name { get; }
+
+    /// <summary>
+    /// The count, 0 when it is not written, or <c>null</c> when it is not a whole number, such as an expression.
+    /// </summary>
+    public int? Value { get; }
 }
