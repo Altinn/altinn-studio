@@ -92,6 +92,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new Datepickers(),
             new Headings(),
             new FileUploadsWithTags(),
+            new OptionSources(),
             new GridXl(),
             new SaveWhileTyping(),
             new BackButtons(),
