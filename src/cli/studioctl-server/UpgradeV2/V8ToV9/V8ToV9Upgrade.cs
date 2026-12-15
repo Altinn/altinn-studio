@@ -95,6 +95,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new GridXl(),
             new SaveWhileTyping(),
             new BackButtons(),
+            new InvalidValidations(),
             new CalculationLists(),
             new DataTypeTaskIds(),
             new ServiceOwnerPolicy(),
