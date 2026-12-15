@@ -6,7 +6,7 @@ public static class EntityConstants
     public const string Deployment = nameof(Deployment);
 
     /// <summary>
-    /// The assistant changed files of the app in the developer's working copy.
+    /// Files of the app changed in the developer's working copy.
     /// </summary>
-    public const string AppFiles = nameof(AppFiles);
+    public const string WorkingCopy = nameof(WorkingCopy);
 }

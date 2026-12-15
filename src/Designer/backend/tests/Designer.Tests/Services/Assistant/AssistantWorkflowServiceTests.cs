@@ -251,7 +251,10 @@ public class AssistantWorkflowServiceTests
                 ),
             Times.Once
         );
-        _entityUpdateClientMock.Verify(c => c.EntityUpdated(new EntityUpdated(EntityConstants.AppFiles)), Times.Once);
+        _entityUpdateClientMock.Verify(
+            c => c.EntityUpdated(new EntityUpdated(EntityConstants.WorkingCopy)),
+            Times.Once
+        );
         // The change set comes when the run has ended, so no events of the run are left to get.
         _webSocketServiceMock.VerifyNoOtherCalls();
     }
