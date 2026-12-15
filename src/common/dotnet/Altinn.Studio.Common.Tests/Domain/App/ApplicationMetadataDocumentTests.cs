@@ -204,6 +204,32 @@ public sealed class ApplicationMetadataDocumentTests
         );
     }
 
+    [Theory]
+    [InlineData("""{"id":"ttd/myapp"}""", "ttd/myapp", false)]
+    [InlineData("""{"ID":"ttd/myapp","autoDeleteOnProcessEnd":true}""", "ttd/myapp", true)]
+    [InlineData("""{"id":"ttd/myapp","AutoDeleteOnProcessEnd":null}""", "ttd/myapp", false)]
+    public void V9ParsesWhoTheAppIsAndWhetherItDeletesItsInstancesAtProcessEnd(string text, string id, bool autoDelete)
+    {
+        Assert.True(new V9ApplicationMetadataParser(Parse(text)).TryParseApplication(out var application, out _));
+        Assert.Equal((id, autoDelete), (application.Id.ToString(), application.AutoDeleteOnProcessEnd));
+    }
+
+    [Theory]
+    [InlineData("""{"org":"ttd"}""", "Missing /id")]
+    [InlineData("""{"id":"myapp"}""", "WrongType /id")]
+    [InlineData("""{"id":5}""", "WrongType /id")]
+    [InlineData("""{"id":"ttd/a","Id":"ttd/b"}""", "Repeated /id")]
+    [InlineData("""{"id":"ttd/myapp","autoDeleteOnProcessEnd":"true"}""", "WrongType /autoDeleteOnProcessEnd")]
+    [InlineData(
+        """{"id":"ttd/myapp","autoDeleteOnProcessEnd":true,"AutoDeleteOnProcessEnd":false}""",
+        "Repeated /autoDeleteOnProcessEnd"
+    )]
+    public void AnAppThatDoesNotSayWhoItIsOrSaysItWronglyGivesAProblem(string text, string problem)
+    {
+        Assert.False(new V9ApplicationMetadataParser(Parse(text)).TryParseApplication(out _, out var found));
+        Assert.Equal(problem, $"{found.Kind} {found.Path}");
+    }
+
     private static FormsApplicationMetadataDocument Items(string items) => Parse($$"""{"dataTypes":[{{items}}]}""");
 
     private static FormsApplicationMetadataDocument Parse(string text)

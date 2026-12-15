@@ -44,6 +44,33 @@ public sealed class ProcessDocumentTests
         Assert.Equal([4, 5], document.Tasks.Select(task => task.Range.Start.Line));
     }
 
+    [Fact]
+    public void ADocumentGivesTheEndEventsOfTheProcessAndV9ParsesTheirIds()
+    {
+        var document = Process(
+            Typed("Task_1", "data"),
+            "<bpmn:endEvent id=\"End_1\" />",
+            "<bpmn:endEvent />",
+            "<bpmn:endEvent id=\"End_2\" />"
+        );
+        var v9 = new V9ProcessParser(document);
+
+        Assert.Equal([0, 1, 2], document.EndEvents.Select(endEvent => endEvent.Index));
+        Assert.Equal([5, 6, 7], document.EndEvents.Select(endEvent => endEvent.Range.Start.Line));
+        Assert.True(v9.TryParse(document.EndEvents[0], out var first, out _));
+        Assert.Equal("End_1", first.Id);
+        Assert.False(v9.TryParse(document.EndEvents[1], out _, out var problem));
+        Assert.Equal(
+            (nameof(AppFileProblemKind.Missing), "/definitions/process/endEvent[2]/@id"),
+            (problem.Kind.ToString(), problem.Path)
+        );
+        Assert.True(v9.TryParse(document.EndEvents[2], out var last, out _));
+        Assert.Equal("End_2", last.Id);
+        Assert.Throws<ArgumentException>(() =>
+            new V9ProcessParser(Process()).TryParse(document.EndEvents[0], out _, out _)
+        );
+    }
+
     [Theory]
     [InlineData("<root />", nameof(AppFileProblemKind.WrongType), "/")]
     [InlineData(

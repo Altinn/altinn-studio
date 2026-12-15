@@ -173,6 +173,53 @@ sealed class V9ProcessParser
         string? text = configuration?.Child(FormsProcess.AltinnNamespace, name)?.Text;
         return text is null || text.Length == 0 ? null : text;
     }
+
+    /// <summary>Parses one end event, or says what is wrong with it and where.</summary>
+    public bool TryParse(
+        ProcessEndEventEntry endEvent,
+        [NotNullWhen(true)] out V9ProcessEndEvent? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        SerializationCompat.ThrowIfNull(endEvent, nameof(endEvent));
+        if (!ReferenceEquals(endEvent.Document, _document))
+        {
+            throw new ArgumentException("The end event is not from the document this parser reads.", nameof(endEvent));
+        }
+
+        string? id = endEvent.Node.Attribute(string.Empty, "id")?.Value;
+        if (id is null || id.Length == 0)
+        {
+            value = null;
+            problem = new AppFileProblem(
+                AppFileProblemKind.Missing,
+                "/definitions/process/endEvent[" + (endEvent.Index + 1) + "]/@id",
+                endEvent.Range
+            );
+            return false;
+        }
+
+        value = new V9ProcessEndEvent(id);
+        problem = null;
+        return true;
+    }
+}
+
+/// <summary>An end event of the process as v9 of the app library reads it. Only the parser creates one.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9ProcessEndEvent
+{
+    internal V9ProcessEndEvent(string id)
+    {
+        Id = id;
+    }
+
+    /// <summary>The id of the end event, which a request made after the process ended there has.</summary>
+    public string Id { get; }
 }
 
 /// <summary>A task of the process as v9 of the app library reads it. Only the parser creates one.</summary>

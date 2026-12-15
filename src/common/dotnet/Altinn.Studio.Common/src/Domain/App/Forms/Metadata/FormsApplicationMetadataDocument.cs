@@ -77,6 +77,9 @@ sealed class FormsApplicationMetadataDocument : IAppDocument
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content);
 
+    // The object of the file, for what parsers read of the app as a whole.
+    internal NanoJsonValue Root => _file.Root;
+
     // Where a value is written. Parsers ask when they have a problem to report.
     internal TextRange Range(NanoJsonValue value) => _file.Range(value);
 }

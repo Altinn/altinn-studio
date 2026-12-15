@@ -19,6 +19,8 @@ sealed class V9ApplicationMetadataParser
     internal const string TaskIdsName = "taskIds";
     internal const string AllowedContributorsName = "allowedContributors";
     internal const string AllowedContentTypesName = "allowedContentTypes";
+    internal const string IdName = "id";
+    internal const string AutoDeleteOnProcessEndName = "autoDeleteOnProcessEnd";
 
     private readonly FormsApplicationMetadataDocument _document;
 
@@ -77,6 +79,77 @@ sealed class V9ApplicationMetadataParser
         value = new V9DataType(id, taskIds, contributors, contentTypes);
         return true;
     }
+
+    /// <summary>Parses what a v9 app reads of itself as a whole, or says what is wrong with it and where.</summary>
+    public bool TryParseApplication(
+        [NotNullWhen(true)] out V9Application? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        value = null;
+        NanoJsonValue root = _document.Root;
+        if (
+            !AppFileJson.TryReadString(root, IdName, out string? id, out AppFileProblemKind wrong, out NanoJsonValue at)
+        )
+        {
+            problem = new AppFileProblem(wrong, "/" + IdName, _document.Range(at));
+            return false;
+        }
+
+        // A v9 app does not start without an id that is its org and its name.
+        if (id is null || !AppIdentifier.TryParse(id, out AppIdentifier identifier))
+        {
+            problem = id is null
+                ? new AppFileProblem(AppFileProblemKind.Missing, "/" + IdName, _document.Range(root))
+                : new AppFileProblem(AppFileProblemKind.WrongType, "/" + IdName, _document.Range(at));
+            return false;
+        }
+
+        bool autoDelete = false;
+        int count = AppFileJson.Find(root, AutoDeleteOnProcessEndName, out NanoJsonProperty property);
+        if (count > 1)
+        {
+            problem = Problem(AppFileProblemKind.Repeated, property.Value);
+            return false;
+        }
+
+        if (count == 1 && property.Value.Type != NanoJsonType.Null && !property.Value.TryGetBool(out autoDelete))
+        {
+            problem = Problem(AppFileProblemKind.WrongType, property.Value);
+            return false;
+        }
+
+        value = new V9Application(identifier, autoDelete);
+        problem = null;
+        return true;
+
+        AppFileProblem Problem(AppFileProblemKind kind, NanoJsonValue where) =>
+            new(kind, "/" + AutoDeleteOnProcessEndName, _document.Range(where));
+    }
+}
+
+/// <summary>What a v9 app reads of itself as a whole: valid, as <see cref="V9ApplicationMetadataParser"/> gave it.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9Application
+{
+    internal V9Application(AppIdentifier id, bool autoDeleteOnProcessEnd)
+    {
+        Id = id;
+        AutoDeleteOnProcessEnd = autoDeleteOnProcessEnd;
+    }
+
+    /// <summary>The org and the name of the app.</summary>
+    public AppIdentifier Id { get; }
+
+    /// <summary>
+    /// Whether the app deletes an instance when its process ends. It does so as the service owner, after the process
+    /// has ended.
+    /// </summary>
+    public bool AutoDeleteOnProcessEnd { get; }
 }
 
 /// <summary>A data type of a v9 app: valid, as <see cref="V9ApplicationMetadataParser"/> gave it.</summary>

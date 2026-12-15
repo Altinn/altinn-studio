@@ -30,6 +30,7 @@ sealed class FormsProcessDocument : IAppDocument
         var tasks = new List<ProcessTaskEntry>();
         var flows = new List<SequenceFlowEntry>();
         var gateways = new List<ExclusiveGatewayEntry>();
+        var endEvents = new List<ProcessEndEventEntry>();
         if (!xml.Root.Is(FormsProcess.BpmnNamespace, Definitions))
         {
             problems.Add(new AppFileProblem(AppFileProblemKind.WrongType, "/", Range(xml.Root)));
@@ -77,12 +78,17 @@ sealed class FormsProcessDocument : IAppDocument
                 {
                     gateways.Add(new ExclusiveGatewayEntry(this, child, gateways.Count, Range(child)));
                 }
+                else if (child.Is(FormsProcess.BpmnNamespace, "endEvent"))
+                {
+                    endEvents.Add(new ProcessEndEventEntry(this, child, endEvents.Count, Range(child)));
+                }
             }
         }
 
         Tasks = [.. tasks];
         SequenceFlows = [.. flows];
         ExclusiveGateways = [.. gateways];
+        EndEvents = [.. endEvents];
         Problems = [.. problems];
     }
 
@@ -106,6 +112,12 @@ sealed class FormsProcessDocument : IAppDocument
     /// gateway. Empty when <see cref="Problems"/> says why the process could not be found.
     /// </summary>
     public ValueList<ExclusiveGatewayEntry> ExclusiveGateways { get; }
+
+    /// <summary>
+    /// The end events of the process, each a place to read from, in the order they are written. Empty when
+    /// <see cref="Problems"/> says why the process could not be found.
+    /// </summary>
+    public ValueList<ProcessEndEventEntry> EndEvents { get; }
 
     /// <summary>
     /// What kept the document from finding its parts: a file that is not a process definition, or one with no process
@@ -275,6 +287,36 @@ sealed class ExclusiveGatewayEntry
     public int Index { get; }
 
     /// <summary>Where the gateway is written.</summary>
+    public TextRange Range { get; }
+
+    internal FormsProcessDocument Document { get; }
+
+    internal XmlSourceElement Node { get; }
+}
+
+/// <summary>
+/// One end event of the process in a process file: a place to read from. What the end event says is for the parser of
+/// a version to give.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class ProcessEndEventEntry
+{
+    internal ProcessEndEventEntry(FormsProcessDocument document, XmlSourceElement node, int index, TextRange range)
+    {
+        Document = document;
+        Node = node;
+        Index = index;
+        Range = range;
+    }
+
+    /// <summary>The position among the end events, from 0.</summary>
+    public int Index { get; }
+
+    /// <summary>Where the end event is written.</summary>
     public TextRange Range { get; }
 
     internal FormsProcessDocument Document { get; }
