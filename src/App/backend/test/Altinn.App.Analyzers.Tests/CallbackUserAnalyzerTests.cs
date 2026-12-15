@@ -724,6 +724,114 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
+    public async Task Follows_Both_Accessors_Of_A_Property_That_Is_Read_And_Written()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class Hook : IOnTaskStartingHandler
+                {
+                    private string Label
+                    {
+                        get => "";
+                        set => _ = new HttpContextAccessor().HttpContext?.User;
+                    }
+
+                    private int Count
+                    {
+                        get => 0;
+                        set => _ = new HttpContextAccessor().HttpContext?.User;
+                    }
+
+                    private string? Name
+                    {
+                        get => null;
+                        set => _ = new HttpContextAccessor().HttpContext?.User;
+                    }
+
+                    public Task<HandlerResult> Execute(OnTaskStartingContext context)
+                    {
+                        Label += "x";
+                        Count++;
+                        Name ??= "x";
+                        return Task.FromResult(HandlerResult.Success());
+                    }
+
+                    public bool ShouldRunForTask(string taskId) => true;
+                }
+                """
+        );
+
+        Assert.Equal(
+            [(_callbackRead, "'Hook.Label'"), (_callbackRead, "'Hook.Count'"), (_callbackRead, "'Hook.Name'")],
+            diagnostics.Select(d => (d.Id, d.GetMessage().Substring(0, d.GetMessage().IndexOf(' ')))).ToList()
+        );
+    }
+
+    [Fact]
+    public async Task Leaves_ValidateConfiguration_To_The_Warning_Since_It_Runs_At_Startup()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class Hook(IHttpContextAccessor accessor, IAuthenticationContext auth) : IServiceTask
+                {
+                    public string Type => "custom";
+
+                    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+                        pipeline.Stage(context => Task.FromResult(ServiceTaskResult.Completed()));
+
+                    public IEnumerable<string> ValidateConfiguration(ProcessTaskValidationContext context)
+                    {
+                        var isUser = auth.Current is Authenticated.User;
+                        var user = accessor.HttpContext?.User;
+                        return [];
+                    }
+                }
+                """
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(_read, diagnostic.Id);
+        Assert.StartsWith("'Hook.ValidateConfiguration' reads HttpContext.User.", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public async Task Reports_Reads_While_A_Type_That_Inherits_Its_Callback_Members_Is_Built()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public abstract class BaseHook : IOnTaskStartingHandler
+                {
+                    public Task<HandlerResult> Execute(OnTaskStartingContext context) =>
+                        Task.FromResult(HandlerResult.Success());
+
+                    public bool ShouldRunForTask(string taskId) => true;
+                }
+
+                public sealed class Hook : BaseHook
+                {
+                    private readonly ClaimsPrincipal? _user;
+
+                    public Hook(IHttpContextAccessor accessor)
+                    {
+                        _user = accessor.HttpContext?.User;
+                    }
+                }
+                """
+        );
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(_callbackRead, diagnostic.Id);
+        Assert.StartsWith(
+            "'Hook.Hook' reads HttpContext.User, and v9 runs it in a workflow-engine callback for "
+                + "IOnTaskStartingHandler.",
+            diagnostic.GetMessage()
+        );
+    }
+
+    [Fact]
     public async Task Leaves_Nested_Types_And_Base_Classes_To_Themselves()
     {
         var diagnostics = await Analyze(

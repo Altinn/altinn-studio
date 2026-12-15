@@ -61,7 +61,14 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     )
     {
         var type = (INamedTypeSymbol)context.Symbol;
-        var analysis = new TypeAnalysis(type, entryPoints.Find(type), pipeline.Contains(type), reads, callers);
+        var analysis = new TypeAnalysis(
+            type,
+            entryPoints.Find(type),
+            entryPoints.Implemented(type),
+            pipeline.Contains(type),
+            reads,
+            callers
+        );
         context.RegisterOperationAction(
             analysis.Record,
             OperationKind.Invocation,
@@ -134,6 +141,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     private sealed class TypeAnalysis(
         INamedTypeSymbol type,
         List<(IMethodSymbol Method, string EntryPoint)> entryPoints,
+        string? implemented,
         bool inPipeline,
         UserReads reads,
         Callers callers
@@ -170,8 +178,14 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 _reads.Add((node, member, operation.Syntax.GetLocation(), read));
 
             var deferred = IsConstruction(node) && operation is IMethodReferenceOperation;
-            if (!deferred && Callee(operation) is { } callee && IsIn(callee, type))
-                _calls.Add((node, callee));
+            if (!deferred)
+            {
+                foreach (var callee in Callees(operation))
+                {
+                    if (IsIn(callee, type))
+                        _calls.Add((node, callee));
+                }
+            }
 
             // The exemption for testing for Authenticated.App too is per member, whichever code in it runs when.
             if (callers.TestForOtherCaller(operation) is { } description)
@@ -253,7 +267,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         /// </summary>
         private Dictionary<ISymbol, string> CallbackCode()
         {
-            if (entryPoints.Count == 0)
+            if (entryPoints.Count == 0 && implemented is null)
                 return new Dictionary<ISymbol, string>(_comparer);
 
             var calls = _calls.ToLookup(call => call.From, call => call.To, _comparer);
@@ -262,7 +276,8 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 .OrderBy(entry => entry.Member.Locations.FirstOrDefault()?.SourceTree?.FilePath, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Member.Locations.FirstOrDefault()?.SourceSpan.Start)
                 .ToList();
-            var first = ordered[0].EntryPoint;
+            // A type that inherits every callback member it has is still built in the callback.
+            var first = ordered.Count > 0 ? ordered[0].EntryPoint : implemented ?? "";
             ordered.AddRange(type.GetMembers().Where(IsConstruction).Select(member => (member, first)));
 
             var callbackCode = new Dictionary<ISymbol, string>(_comparer);
@@ -296,28 +311,50 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             && IsIn(member, type)
             && member is IMethodSymbol { MethodKind: MethodKind.Constructor } or IFieldSymbol or IPropertySymbol;
 
-        // The member that an invocation, method group or property reference runs; a property's setter only when it
-        // is assigned.
-        private static ISymbol? Callee(IOperation operation)
+        // The members that an invocation, method group or property reference runs.
+        private static IEnumerable<ISymbol> Callees(IOperation operation)
         {
-            var method = operation switch
+            IEnumerable<IMethodSymbol?> methods = operation switch
             {
-                IInvocationOperation invocation => invocation.TargetMethod,
-                IMethodReferenceOperation reference => reference.Method,
-                IPropertyReferenceOperation reference => IsWritten(reference)
-                    ? reference.Property.SetMethod
-                    : reference.Property.GetMethod,
-                _ => null,
+                IInvocationOperation invocation => [invocation.TargetMethod],
+                IMethodReferenceOperation reference => [reference.Method],
+                IPropertyReferenceOperation reference => Accessors(reference),
+                _ => [],
             };
-            if (method is null || method.MethodKind is MethodKind.AnonymousFunction)
-                return null;
 
-            // A local function is part of the member it is in, except in a constructor or initializer, where it is
-            // code of its own that runs when called.
-            if (method.MethodKind is MethodKind.LocalFunction)
-                return operation is IInvocationOperation ? method.OriginalDefinition : null;
+            foreach (var method in methods)
+            {
+                if (method is null || method.MethodKind is MethodKind.AnonymousFunction)
+                    continue;
 
-            return Member(method.ReducedFrom ?? method);
+                // A local function is part of the member it is in, except in a constructor or initializer, where it
+                // is code of its own that runs when called.
+                if (method.MethodKind is MethodKind.LocalFunction)
+                {
+                    if (operation is IInvocationOperation)
+                        yield return method.OriginalDefinition;
+                    continue;
+                }
+
+                yield return Member(method.ReducedFrom ?? method);
+            }
+        }
+
+        // A property's getter when it is read, its setter when it is assigned, and both when it is read and written,
+        // as in P += x, P++ and P ??= x.
+        private static IEnumerable<IMethodSymbol?> Accessors(IPropertyReferenceOperation reference)
+        {
+            var parent = reference.Parent;
+            var assigned = parent is ISimpleAssignmentOperation simple && simple.Target == reference;
+            var readAndWritten =
+                parent is ICompoundAssignmentOperation compound && compound.Target == reference
+                || parent is ICoalesceAssignmentOperation coalesce && coalesce.Target == reference
+                || parent is IIncrementOrDecrementOperation increment && increment.Target == reference;
+
+            if (!assigned)
+                yield return reference.Property.GetMethod;
+            if (assigned || readAndWritten)
+                yield return reference.Property.SetMethod;
         }
     }
 

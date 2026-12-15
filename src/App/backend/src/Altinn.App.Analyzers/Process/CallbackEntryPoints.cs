@@ -28,6 +28,9 @@ internal sealed class CallbackEntryPoints
         ("Altinn.App.Clients.Fiks.FiksArkiv.IFiksArkivMessageHandler", null),
     ];
 
+    // Members of the listed interfaces that run at app startup, not in a callback.
+    private static readonly string[] _startupOnly = ["ValidateConfiguration"];
+
     private const string StageContext = "Altinn.App.Core.Features.Process.StageContext";
 
     /// <summary>
@@ -61,7 +64,11 @@ internal sealed class CallbackEntryPoints
             var methods = (members is null ? type.AllInterfaces.Add(type) : ImmutableArray.Create(type))
                 .SelectMany(declaringType => declaringType.GetMembers())
                 .OfType<IMethodSymbol>()
-                .Where(method => !method.IsStatic && (members is null || members.Contains(method.Name)))
+                .Where(method =>
+                    !method.IsStatic
+                    && (members is null || members.Contains(method.Name))
+                    && !_startupOnly.Contains(method.Name)
+                )
                 .ToList();
             interfaceMembers.Add((type, methods));
         }
@@ -109,6 +116,20 @@ internal sealed class CallbackEntryPoints
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// The name of the first listed interface <paramref name="type"/> implements, declared or inherited, or null.
+    /// </summary>
+    internal string? Implemented(INamedTypeSymbol type)
+    {
+        foreach (var (@interface, _) in _interfaceMembers)
+        {
+            if (type.AllInterfaces.Contains(@interface, _comparer))
+                return @interface.Name;
+        }
+
+        return null;
     }
 
     // The method is the implementation, or overrides it: an override of a base class method that implements the
