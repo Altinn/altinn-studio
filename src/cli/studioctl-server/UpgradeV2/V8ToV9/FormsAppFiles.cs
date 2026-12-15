@@ -9,4 +9,10 @@ internal static class FormsAppFiles
         AppPaths.Metadata,
         FormsApplicationMetadataDocument.TryParse
     );
+
+    /// <summary>The texts of the app, one file for each language.</summary>
+    public static readonly AppFileSet<FormsTextResourcesDocument> TextResources = new(
+        AppPaths.Texts + "/" + AppPaths.TextResourceFilePattern,
+        FormsTextResourcesDocument.TryParse
+    );
 }

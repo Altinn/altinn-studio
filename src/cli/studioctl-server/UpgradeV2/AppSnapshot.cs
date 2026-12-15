@@ -14,7 +14,7 @@ internal sealed class AppFileContent
 {
     private readonly Lazy<byte[]> _bytes;
     private readonly Lazy<string> _hash;
-    private readonly ConcurrentDictionary<AppFile, object> _opened = new();
+    private readonly ConcurrentDictionary<AppFileKind, object> _opened = new();
 
     /// <summary>Content that is read when it is first asked for, and then kept.</summary>
     public AppFileContent(Func<byte[]> read)
@@ -32,7 +32,7 @@ internal sealed class AppFileContent
     public string Hash => _hash.Value;
 
     // The document of that kind, or the AppFileError that says why there is none.
-    internal object Open(AppFile file) =>
+    internal object Open(AppFileKind file) =>
         _opened.GetOrAdd(file, static (kind, bytes) => kind.Open(bytes), _bytes.Value);
 }
 
@@ -47,10 +47,12 @@ internal sealed class AppSnapshot
 {
     private readonly ImmutableDictionary<string, SnapshotFile> _files;
     private readonly Lazy<AppDescription> _description;
+    private readonly bool _ignoreCase;
 
     private AppSnapshot(ImmutableDictionary<string, SnapshotFile> files)
     {
         _files = files;
+        _ignoreCase = ReferenceEquals(files.KeyComparer, StringComparer.OrdinalIgnoreCase);
         _description = new Lazy<AppDescription>(Describe);
     }
 
@@ -75,6 +77,16 @@ internal sealed class AppSnapshot
 
     /// <summary>The file at a path, or <c>null</c> when the app has none.</summary>
     public SnapshotFile? Find(AppPath path) => _files.GetValueOrDefault(path.Value);
+
+    /// <summary>The files at the paths of a pattern, in the order of their paths.</summary>
+    public ValueList<SnapshotFile> Find(FilePattern pattern)
+    {
+        if (!pattern.Value.Contains('*'))
+            return _files.TryGetValue(pattern.Value, out var file) ? [file] : [];
+
+        var ignoreCase = _ignoreCase;
+        return [.. _files.Values.Where(file => pattern.Matches(file.Path, ignoreCase)).OrderBy(file => file.Path)];
+    }
 
     /// <summary>The snapshot with one file written. A file that is there keeps the path it has.</summary>
     public AppSnapshot With(AppPath path, AppFileContent content) =>

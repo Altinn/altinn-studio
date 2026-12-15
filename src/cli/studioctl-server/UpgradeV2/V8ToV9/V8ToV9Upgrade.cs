@@ -7,7 +7,14 @@ internal sealed class V8ToV9Upgrade : IUpgrade
 {
     public Task<Finding?> Preflight(string appFolder, CancellationToken token) => Task.FromResult<Finding?>(null);
 
-    public IReadOnlyList<IMigration> Migrations(AppDescription source) => [new DataTypes(), new DataTypeTaskIds()];
+    public IReadOnlyList<IMigration> Migrations(AppDescription source) =>
+        [
+            new DataTypes(),
+            new TextResources(),
+            new TextResourceKeys(),
+            new RequiredIndicatorTexts(),
+            new DataTypeTaskIds(),
+        ];
 
     public Finding? Verify(AppDescription before, AppDescription after) => null;
 }

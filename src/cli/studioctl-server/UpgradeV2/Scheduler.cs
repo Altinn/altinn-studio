@@ -137,13 +137,12 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
     private HashSet<AppFileContent> Read()
     {
         report.Started(ReadingId, ReadingName);
-        var declared = new List<(AppFile File, SnapshotFile Found)>();
-        foreach (var file in graph.Migrations.SelectMany(m => m.Reads.Concat(m.SourceReads).Concat(m.Edits)).Distinct())
-        {
-            if (_source.Find(file.Path) is { } found)
-                declared.Add((file, found));
-        }
-        declared.Sort((left, right) => left.Found.Path.CompareTo(right.Found.Path));
+        var declared = graph
+            .Migrations.SelectMany(m => m.Reads.Concat(m.SourceReads).Concat(m.Edits))
+            .Distinct()
+            .SelectMany(kind => _source.Find(kind.Pattern).Select(found => (File: kind, Found: found)))
+            .OrderBy(file => file.Found.Path)
+            .ToList();
         Parallel.ForEach(
             declared,
             new ParallelOptions { CancellationToken = token },
@@ -190,17 +189,19 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
                 blockedBy.AddRange(earlier.BlockedBy);
             else if (!kept || (wait.Required && earlier.Status != StepStatus.Completed))
                 blockedBy.Add(earlier.Id);
-            if (wait.SharedFile is not null && !kept)
+            if (wait.SharedFiles is not null && !kept)
                 canRun = false;
         }
 
         var files = migration
             .Reads.Concat(migration.Edits)
-            .Select(file => (file, _current.Find(file.Path)))
-            .Concat(migration.SourceReads.Select(file => (file, _source.Find(file.Path))));
-        foreach (var (file, found) in files)
+            .SelectMany(kind => _current.Find(kind.Pattern).Select(found => (kind, found)))
+            .Concat(
+                migration.SourceReads.SelectMany(kind => _source.Find(kind.Pattern).Select(found => (kind, found)))
+            );
+        foreach (var (kind, there) in files)
         {
-            if (found is not { } there || Problems(there.Path, there.Content.Open(file)).Count == 0)
+            if (Problems(there.Path, there.Content.Open(kind)).Count == 0)
                 continue;
             if (!unreadable.Contains(there.Content))
                 throw new InvalidOperationException(

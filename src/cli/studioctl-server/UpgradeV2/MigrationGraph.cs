@@ -1,12 +1,11 @@
 using Altinn.Studio.Common.Domain;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.UpgradeV2;
 
 /// <summary>
 /// Which migrations of an upgrade wait for which. The upgrade lists its migrations in one order, and the result of the
 /// upgrade is what running them one at a time in that order gives. A migration waits for an earlier one when either
-/// reads or edits a file the other edits, or when it requires it. Migrations that do not wait for each other can run
+/// reads or edits files the other edits, or when it requires it. Migrations that do not wait for each other can run
 /// at the same time and give that same result.
 /// </summary>
 internal sealed class MigrationGraph
@@ -53,25 +52,25 @@ internal sealed class MigrationGraph
         return new MigrationGraph([.. defined], waits);
     }
 
-    // A file that one of the two edits and the other reads or edits.
-    private static AppPath? Shared(MigrationDefinition earlier, MigrationDefinition later)
+    // Files that one of the two edits and the other reads or edits.
+    private static FilePattern? Shared(MigrationDefinition earlier, MigrationDefinition later)
     {
         foreach (var edited in earlier.Edits)
         {
-            if (later.Reads.Concat(later.Edits).Any(edited.Overlaps))
-                return edited.Path;
+            if (later.Reads.Concat(later.Edits).Any(used => used.Pattern.Overlaps(edited.Pattern)))
+                return edited.Pattern;
         }
         foreach (var edited in later.Edits)
         {
-            if (earlier.Reads.Any(edited.Overlaps))
-                return edited.Path;
+            if (earlier.Reads.Any(read => read.Pattern.Overlaps(edited.Pattern)))
+                return edited.Pattern;
         }
         return null;
     }
 }
 
 /// <summary>
-/// An earlier migration that a migration waits for: because it requires it, because they share a file that one of
+/// An earlier migration that a migration waits for: because it requires it, because they share files that one of
 /// them edits, or both.
 /// </summary>
-internal sealed record Wait(int Migration, bool Required, AppPath? SharedFile);
+internal sealed record Wait(int Migration, bool Required, FilePattern? SharedFiles);

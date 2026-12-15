@@ -29,7 +29,7 @@ public sealed class MigrationGraphTests
         ]);
 
         Assert.Empty(graph.WaitsFor(0));
-        Assert.Equal([new Wait(0, Required: false, AppPath.Parse("a.json"))], graph.WaitsFor(1));
+        Assert.Equal([new Wait(0, Required: false, new FilePattern("a.json"))], graph.WaitsFor(1));
         Assert.Equal([0, 1], WaitsFor(graph, 2));
     }
 
@@ -83,7 +83,7 @@ public sealed class MigrationGraphTests
         var graph = MigrationGraph.Build([Reads("first"), Names.Adds("edits", Names.B), requires]);
 
         Assert.Equal(
-            [new Wait(0, Required: true, null), new Wait(1, Required: false, AppPath.Parse("b.json"))],
+            [new Wait(0, Required: true, null), new Wait(1, Required: false, new FilePattern("b.json"))],
             graph.WaitsFor(2)
         );
     }

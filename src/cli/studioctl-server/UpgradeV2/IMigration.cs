@@ -22,43 +22,45 @@ internal interface IMigration
     void Define(MigrationBuilder migration);
 }
 
-/// <summary>Where a migration declares its inputs. Each declaration gives the handle that reaches the input.</summary>
+/// <summary>
+/// Where a migration declares its inputs. Each declaration gives the handle that reaches the input when the
+/// migration runs.
+/// <list type="bullet">
+/// <item><c>Reads</c>: the files as the migrations before this one left them.</item>
+/// <item>
+/// <c>ReadsSource</c>: the files as they were before the upgrade. It is for what the version being left said, which a
+/// later migration may remove, and it never makes this migration wait for another.
+/// </item>
+/// <item><c>Edits</c>: the files as the migrations before this one left them, to change through writers.</item>
+/// </list>
+/// </summary>
 internal sealed class MigrationBuilder
 {
-    private readonly List<AppFile> _reads = [];
-    private readonly List<AppFile> _sourceReads = [];
-    private readonly List<AppFile> _edits = [];
+    private readonly List<AppFileKind> _reads = [];
+    private readonly List<AppFileKind> _sourceReads = [];
+    private readonly List<AppFileKind> _edits = [];
     private readonly List<string> _requires = [];
     private Action<MigrationRun>? _run;
 
     private MigrationBuilder() { }
 
-    /// <summary>Reads a file as the migrations before this one left it.</summary>
     public FileInput<T> Reads<T>(AppFile<T> file)
-        where T : class, IAppDocument
-    {
-        _reads.Add(file);
-        return new FileInput<T>(this, file, fromSource: false);
-    }
+        where T : class, IAppDocument => new(Declare(_reads, file), fromSource: false);
 
-    /// <summary>
-    /// Reads a file as it was before the upgrade. It is for what the version being left said, which a later migration
-    /// may remove, and it never makes this migration wait for another.
-    /// </summary>
+    public FileSetInput<T> Reads<T>(AppFileSet<T> files)
+        where T : class, IAppDocument => new(Declare(_reads, files), fromSource: false);
+
     public FileInput<T> ReadsSource<T>(AppFile<T> file)
-        where T : class, IAppDocument
-    {
-        _sourceReads.Add(file);
-        return new FileInput<T>(this, file, fromSource: true);
-    }
+        where T : class, IAppDocument => new(Declare(_sourceReads, file), fromSource: true);
 
-    /// <summary>Reads a file as the migrations before this one left it, and changes it through writers.</summary>
+    public FileSetInput<T> ReadsSource<T>(AppFileSet<T> files)
+        where T : class, IAppDocument => new(Declare(_sourceReads, files), fromSource: true);
+
     public FileEdit<T> Edits<T>(AppFile<T> file)
-        where T : class, IAppDocument
-    {
-        _edits.Add(file);
-        return new FileEdit<T>(this, file);
-    }
+        where T : class, IAppDocument => new(Declare(_edits, file));
+
+    public FileSetEdit<T> Edits<T>(AppFileSet<T> files)
+        where T : class, IAppDocument => new(Declare(_edits, files));
 
     /// <summary>
     /// Names a migration that must have completed. When it has not, this one is blocked: it still runs, to say what
@@ -88,21 +90,38 @@ internal sealed class MigrationBuilder
             builder._run ?? throw new InvalidOperationException($"Migration '{migration.Id}' runs nothing.")
         );
     }
+
+    private Declared<TKind> Declare<TKind>(List<AppFileKind> declared, TKind kind)
+        where TKind : AppFileKind
+    {
+        declared.Add(kind);
+        return new Declared<TKind>(this, kind);
+    }
 }
+
+/// <summary>A kind of file, and the declaration of the migration that declared it.</summary>
+internal readonly record struct Declared<TKind>(MigrationBuilder By, TKind Kind)
+    where TKind : AppFileKind;
 
 /// <summary>Reaches a file a migration declared to read.</summary>
 internal sealed class FileInput<T>
     where T : class, IAppDocument
 {
-    internal FileInput(MigrationBuilder owner, AppFile<T> file, bool fromSource)
-    {
-        Owner = owner;
-        File = file;
-        FromSource = fromSource;
-    }
+    internal FileInput(Declared<AppFile<T>> declared, bool fromSource) =>
+        (Declared, FromSource) = (declared, fromSource);
 
-    internal MigrationBuilder Owner { get; }
-    internal AppFile<T> File { get; }
+    internal Declared<AppFile<T>> Declared { get; }
+    internal bool FromSource { get; }
+}
+
+/// <summary>Reaches the files of a set a migration declared to read.</summary>
+internal sealed class FileSetInput<T>
+    where T : class, IAppDocument
+{
+    internal FileSetInput(Declared<AppFileSet<T>> declared, bool fromSource) =>
+        (Declared, FromSource) = (declared, fromSource);
+
+    internal Declared<AppFileSet<T>> Declared { get; }
     internal bool FromSource { get; }
 }
 
@@ -110,23 +129,27 @@ internal sealed class FileInput<T>
 internal sealed class FileEdit<T>
     where T : class, IAppDocument
 {
-    internal FileEdit(MigrationBuilder owner, AppFile<T> file)
-    {
-        Owner = owner;
-        File = file;
-    }
+    internal FileEdit(Declared<AppFile<T>> declared) => Declared = declared;
 
-    internal MigrationBuilder Owner { get; }
-    internal AppFile<T> File { get; }
+    internal Declared<AppFile<T>> Declared { get; }
+}
+
+/// <summary>Reaches the files of a set a migration declared to edit.</summary>
+internal sealed class FileSetEdit<T>
+    where T : class, IAppDocument
+{
+    internal FileSetEdit(Declared<AppFileSet<T>> declared) => Declared = declared;
+
+    internal Declared<AppFileSet<T>> Declared { get; }
 }
 
 /// <summary>What a migration declared.</summary>
 internal sealed record MigrationDefinition(
-    MigrationBuilder Builder,
+    MigrationBuilder DeclaredIn,
     IMigration Migration,
-    ValueList<AppFile> Reads,
-    ValueList<AppFile> SourceReads,
-    ValueList<AppFile> Edits,
+    ValueList<AppFileKind> Reads,
+    ValueList<AppFileKind> SourceReads,
+    ValueList<AppFileKind> Edits,
     ValueList<string> Requires,
     Action<MigrationRun> Run
 )
