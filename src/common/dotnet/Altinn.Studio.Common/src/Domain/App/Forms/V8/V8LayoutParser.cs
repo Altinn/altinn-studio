@@ -475,6 +475,7 @@ sealed class V8LayoutParser
             )
             || !TryReadText(component, OptionsIdName, required: false, out string? optionsId, out problem)
             || !TryReadOptionList(component, out ValueList<V8Option>? list, out problem)
+            || !TryReadQueryParameters(component, out ValueList<string>? queryParameters, out problem)
             || !TryReadBool(component, SecureName, out bool? secure, out problem)
             || !TryReadMember(
                 component.Node,
@@ -494,9 +495,48 @@ sealed class V8LayoutParser
             source.Type != NanoJsonType.Undefined,
             optionsId,
             list,
+            queryParameters,
             secure,
             autocomplete.Type != NanoJsonType.Undefined
         );
+        return true;
+    }
+
+    // The names of the query parameters a component fetches its options with. Null when none is written, empty when
+    // written as an empty object.
+    private bool TryReadQueryParameters(
+        LayoutComponentEntry component,
+        out ValueList<string>? parameters,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        parameters = null;
+        string path = component.Path + "/" + QueryParametersName;
+        if (
+            !TryReadMember(
+                component.Node,
+                QueryParametersName,
+                path,
+                NanoJsonType.Object,
+                out NanoJsonValue written,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
+        if (written.Type == NanoJsonType.Undefined)
+        {
+            return true;
+        }
+
+        if (!TryReadNames(component, QueryParametersName, out ValueList<string> names, out problem))
+        {
+            return false;
+        }
+
+        parameters = names;
         return true;
     }
 
@@ -1710,6 +1750,7 @@ sealed record V8OptionsComponent : V8LayoutComponent
         bool hasSource,
         string? optionsId,
         ValueList<V8Option>? options,
+        ValueList<string>? queryParameters,
         bool? secure,
         bool hasAutocomplete
     )
@@ -1718,6 +1759,7 @@ sealed record V8OptionsComponent : V8LayoutComponent
         HasSource = hasSource;
         OptionsId = optionsId;
         Options = options;
+        QueryParameters = queryParameters;
         Secure = secure;
         HasAutocomplete = hasAutocomplete;
     }
@@ -1739,6 +1781,12 @@ sealed record V8OptionsComponent : V8LayoutComponent
 
     /// <summary>The options listed on it, or <c>null</c> when no list is written.</summary>
     public ValueList<V8Option>? Options { get; }
+
+    /// <summary>
+    /// The names of the query parameters sent when fetching options, or <c>null</c> when <c>queryParameters</c> is not
+    /// written. Empty when it is written as an empty object.
+    /// </summary>
+    public ValueList<string>? QueryParameters { get; }
 
     /// <summary>Whether the options are fetched as the person's own, or <c>null</c> when that is not written.</summary>
     public bool? Secure { get; }

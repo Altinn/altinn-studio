@@ -1242,6 +1242,32 @@ public sealed class LayoutDocumentTests
     }
 
     [Fact]
+    public void AnOptionsComponentReportsWhetherQueryParametersAreAbsentEmptyOrSupplied()
+    {
+        var document = Page(
+            """{"id":"a","type":"Dropdown","optionsId":"list"}""",
+            """{"id":"b","type":"Dropdown","optionsId":"list","queryParameters":null}""",
+            """{"id":"c","type":"Dropdown","optionsId":"list","queryParameters":{}}""",
+            """{"id":"d","type":"Dropdown","optionsId":"list","queryParameters":{"k":"v"}}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        var read = document
+            .Components.Select(component =>
+                parser.TryParse(component, out var value, out _)
+                    ? Assert.IsType<V8OptionsComponent>(value)
+                    : throw new InvalidOperationException()
+            )
+            .ToArray();
+
+        Assert.Null(read[0].QueryParameters);
+        Assert.Null(read[1].QueryParameters);
+        Assert.NotNull(read[2].QueryParameters);
+        Assert.Empty(read[2].QueryParameters!);
+        Assert.Equal(["k"], read[3].QueryParameters);
+    }
+
+    [Fact]
     public void AWriterDoesNotChooseBetweenTwoOfTheSameAndWritesOnlyIntoItsOwnDocument()
     {
         var document = Page("""{"id":"a","type":"Header","type":"Header"}""");
