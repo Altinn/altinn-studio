@@ -15,4 +15,7 @@ internal static class FormsAppFiles
         AppPaths.Texts + "/" + AppPaths.TextResourceFilePattern,
         FormsTextResourcesDocument.TryParse
     );
+
+    /// <summary>The process: the tasks an instance goes through, and the order it goes through them in.</summary>
+    public static readonly AppFile<FormsProcessDocument> Process = new(AppPaths.Process, FormsProcessDocument.TryParse);
 }
