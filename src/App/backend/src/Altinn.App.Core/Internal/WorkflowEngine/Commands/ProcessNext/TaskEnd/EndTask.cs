@@ -9,7 +9,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
 /// is composed again when the step runs and the stage is picked by position, as for service task items. A step
 /// enqueued before the task composed stages carries no index and runs every stage, as that version did.
 /// </summary>
-internal sealed class EndTask : WorkflowEngineCommandBase<ProcessTaskStagePayload>
+internal sealed class EndTask : UnitOfWorkCommandBase<ProcessTaskStagePayload>
 {
     public static string Key => "EndTask";
 
@@ -22,11 +22,11 @@ internal sealed class EndTask : WorkflowEngineCommandBase<ProcessTaskStagePayloa
 
     public override string GetKey() => Key;
 
-    protected override ProcessTaskStagePayload? ResolvePayload(WorkflowEngineCommandContext context) =>
+    protected override ProcessTaskStagePayload? ResolvePayload(UnitOfWorkCommandContext context) =>
         StageExecution.ResolvePayload(context);
 
     public override async Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ProcessTaskStagePayload payload
     )
     {

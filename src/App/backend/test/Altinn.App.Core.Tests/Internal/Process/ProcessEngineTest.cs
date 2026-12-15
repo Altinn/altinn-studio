@@ -424,12 +424,11 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<IInstanceDataAccessor>(),
                     It.IsAny<string>(),
                     It.IsAny<List<string>>(),
-                    null,
                     null
                 )
             )
-            .Callback<IInstanceDataAccessor, string, List<string>?, bool?, string?>(
-                (dataAccessor, _, _, _, _) => dataAccessor.Instance.Should().BeSameAs(postActionInstance)
+            .Callback<IInstanceDataAccessor, string, List<string>?, bool?>(
+                (dataAccessor, _, _, _) => dataAccessor.Instance.Should().BeSameAs(postActionInstance)
             )
             .ReturnsAsync([]);
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
@@ -552,12 +551,11 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<IInstanceDataAccessor>(),
                     It.IsAny<string>(),
                     It.IsAny<List<string>>(),
-                    null,
-                    It.IsAny<string?>()
+                    null
                 )
             )
-            .Callback<IInstanceDataAccessor, string, List<string>?, bool?, string?>(
-                (dataAccessor, _, _, _, _) =>
+            .Callback<IInstanceDataAccessor, string, List<string>?, bool?>(
+                (dataAccessor, _, _, _) =>
                 {
                     handlerRan.Should().BeTrue();
                     dataAccessor.Instance.Should().BeSameAs(authoritativePostSignInstance);
@@ -1402,13 +1400,7 @@ public sealed partial class ProcessEngineTest
         fixture
             .Mock<IValidationService>()
             .Setup(v =>
-                v.ValidateInstanceAtTask(
-                    It.IsAny<IInstanceDataAccessor>(),
-                    "Task_1",
-                    It.IsAny<List<string>>(),
-                    null,
-                    language
-                )
+                v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", It.IsAny<List<string>>(), null)
             )
             .ReturnsAsync([]);
 
@@ -1859,7 +1851,6 @@ public sealed partial class ProcessEngineTest
                         It.IsAny<IInstanceDataAccessor>(),
                         It.IsAny<string>(),
                         It.IsAny<List<string>>(),
-                        null,
                         null
                     )
                 )

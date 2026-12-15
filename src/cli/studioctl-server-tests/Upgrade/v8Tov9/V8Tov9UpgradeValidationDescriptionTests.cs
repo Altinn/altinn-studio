@@ -54,28 +54,51 @@ public sealed class V8Tov9UpgradeValidationDescriptionTests : IDisposable
         );
 
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
         Assert.Contains("\"date_picker.min_date_exceeded\"", _app.Read("config/texts/resource.nb.json"));
         Assert.Contains(
             "new ValidationIssue { CustomTextKey = \"date_picker.min_date_exceeded\" }",
             _app.Read("logic/Validator.cs")
         );
-        var step = Assert.Single(report.Steps, step => step.Name == "Validation issue text keys");
+        var step = Assert.Single(report.RenderedSteps, step => step.Name == "Validation issue text keys");
         Assert.Contains(step.Messages, message => message.Text.Contains("-> CustomTextKey"));
+    }
+
+    [Fact]
+    public async Task Upgrade_RemovesDuplicateDescriptionEvenWhenATextFileIsUnreadable()
+    {
+        _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.6.5" />
+                <PackageReference Include="Altinn.App.Core" Version="8.6.5" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        _app.Write("config/texts/resource.nb.json", "{ malformed");
+        _app.Write(
+            "logic/Validator.cs",
+            """
+            using Altinn.App.Core.Models.Validation;
+            public class Validator
+            {
+                public ValidationIssue Run() => new ValidationIssue { Description = "msg", CustomTextKey = "msg" };
+            }
+            """
+        );
+
+        var report = new UpgradeReport();
+        await OfflineUpgrade.Run(_app.Root, report);
+
+        Assert.DoesNotContain("Description =", _app.Read("logic/Validator.cs"), StringComparison.Ordinal);
+        Assert.Contains("CustomTextKey = \"msg\"", _app.Read("logic/Validator.cs"), StringComparison.Ordinal);
+        Assert.Contains(report.Findings, finding => finding.Code == "texts.incompleteCatalog");
     }
 }

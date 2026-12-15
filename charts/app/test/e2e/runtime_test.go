@@ -355,6 +355,7 @@ func TestZeroReplicas(t *testing.T) {
 // Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key. The app spec
 // gives limits, which the kernel enforces on the container.
 func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"alpine", "chiseled"} {
 		t.Run(kind, func(t *testing.T) {
 			c, chart := alongside(t, kind)

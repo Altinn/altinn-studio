@@ -1,3 +1,5 @@
+using System;
+using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
 
@@ -30,5 +32,16 @@ public sealed class AppFilePathTests
         Assert.Equal(fileName is not null, TestAppSource.TryPath(value, out AppFilePath? path));
         Assert.Equal(fileName, path?.FileName);
         Assert.Equal(directory, path?.Directory);
+
+        // The same fixture must work in memory and when a test writes it to a temporary checkout.
+        var app = TestApp.Empty();
+        if (path is null)
+        {
+            Assert.ThrowsAny<ArgumentException>(() => app.WithFile(value, "content"));
+        }
+        else
+        {
+            Assert.Equal(value, Assert.Single(app.WithFile(value, "content").Paths));
+        }
     }
 }

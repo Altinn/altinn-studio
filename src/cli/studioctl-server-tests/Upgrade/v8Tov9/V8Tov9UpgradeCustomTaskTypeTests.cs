@@ -1,5 +1,5 @@
 using Altinn.Studio.Cli.Upgrade;
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -29,25 +29,12 @@ public sealed class V8Tov9UpgradeCustomTaskTypeTests : IDisposable
         _app.Write("config/process/process.bpmn", Process(Task("Task_1", "data"), Task("Task_Sftp", "sftp")));
 
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
         var step = Assert.Single(report.Steps, step => step.Name == "Custom task types");
-        var message = Assert.Single(step.Messages);
-        Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
+        var finding = Assert.Single(report.Findings, item => item.RuleId == step.RuleId);
+        var message = Endpoints.ToMessageResponse(finding);
+        Assert.Equal("WARN", message.Status);
         Assert.StartsWith(
             "The process uses the custom task type(s) 'sftp' (Task_Sftp).",
             message.Text,

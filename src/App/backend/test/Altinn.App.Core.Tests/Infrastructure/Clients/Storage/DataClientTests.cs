@@ -354,6 +354,58 @@ public class DataClientTests
     }
 
     [Fact]
+    public async Task LookUpCommittedInstanceMutation_SendsAMutationWithoutOperations_AndReadsNoContentAsNothingCommitted()
+    {
+        Guid instanceGuid = Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346");
+        HttpRequestMessage? platformRequest = null;
+        string? requestBody = null;
+        await using var fixture = Fixture.Create(
+            async (request, cancellationToken) =>
+            {
+                platformRequest = request;
+                requestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage { StatusCode = HttpStatusCode.NoContent };
+            }
+        );
+
+        InstanceMutationWithStorageMetadata? committed = await (
+            (IInstanceMutationClient)fixture.DataClient
+        ).LookUpCommittedInstanceMutation(
+            123,
+            instanceGuid,
+            StorageAuthenticationMethod.ServiceOwner(),
+            new StorageWritePreconditions(ProcessStateVersion: 3, InstanceVersion: 7, IdempotencyKey: "step-key")
+        );
+
+        Assert.Null(committed);
+        AssertHttpRequest(
+            platformRequest,
+            new Uri($"{ApiStorageEndpoint}instances/123/{instanceGuid}/mutations", UriKind.RelativeOrAbsolute),
+            HttpMethod.Post,
+            expectedAuth: _testTokens.ServiceOwnerToken
+        );
+        Assert.Equal(
+            "step-key",
+            platformRequest!.Headers.GetValues(StoragePreconditionHeaders.IdempotencyKeyHeaderName).Single()
+        );
+        Assert.Equal(
+            "7",
+            platformRequest.Headers.GetValues(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName).Single()
+        );
+        var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody!);
+        Assert.All(
+            requestJson.Properties(),
+            property =>
+                Assert.True(
+                    property.Value.Type == Newtonsoft.Json.Linq.JTokenType.Null
+                        || property.Value is Newtonsoft.Json.Linq.JContainer { Count: 0 }
+                        || property.Value.Type == Newtonsoft.Json.Linq.JTokenType.Boolean && !(bool)property.Value!,
+                    $"The lookup sends {property.Name}: {property.Value}"
+                )
+        );
+    }
+
+    [Fact]
     public async Task CommitInstanceMutationWithStorageMetadata_SerializesProcessStatusTransitionFields()
     {
         Guid instanceGuid = Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346");
@@ -819,86 +871,6 @@ public class DataClientTests
 
         Assert.NotNull(platformRequest);
         Assert.Empty(platformRequest.Headers.IfMatch);
-    }
-
-    [Fact]
-    public async Task GetBlobVersionBytes_ReadsTheVersionOfTheDataElement()
-    {
-        byte[] expectedBytes = "captured"u8.ToArray();
-        HttpRequestMessage? platformRequest = null;
-        await using var fixture = Fixture.Create(
-            async (request, _) =>
-            {
-                platformRequest = request;
-                await Task.CompletedTask;
-                return new HttpResponseMessage
-                {
-                    StatusCode = HttpStatusCode.OK,
-                    Content = new ByteArrayContent(expectedBytes),
-                };
-            }
-        );
-
-        byte[]? result = await ((IDataClientWithStorageMetadata)fixture.DataClient).GetBlobVersionBytes(
-            123,
-            Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346"),
-            Guid.Parse("d4fd982c-47a6-4040-8f61-a9f56c827b28"),
-            "blob-version-captured"
-        );
-
-        Assert.Equal(expectedBytes, result);
-        Assert.NotNull(platformRequest);
-        Assert.Equal(HttpMethod.Get, platformRequest.Method);
-        Assert.EndsWith(
-            "/instances/123/3fbf6371-f8ba-4c09-a292-f732d6bf2346/data/d4fd982c-47a6-4040-8f61-a9f56c827b28/versions/blob-version-captured",
-            platformRequest.RequestUri?.AbsolutePath,
-            StringComparison.Ordinal
-        );
-        Assert.Empty(platformRequest.Headers.IfMatch);
-    }
-
-    [Fact]
-    public async Task GetBlobVersionBytes_WhenStorageDoesNotHaveTheVersion_ReturnsNull()
-    {
-        await using var fixture = Fixture.Create(
-            async (_, _) =>
-            {
-                await Task.CompletedTask;
-                return new HttpResponseMessage { StatusCode = HttpStatusCode.NotFound };
-            }
-        );
-
-        byte[]? result = await ((IDataClientWithStorageMetadata)fixture.DataClient).GetBlobVersionBytes(
-            123,
-            Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346"),
-            Guid.Parse("d4fd982c-47a6-4040-8f61-a9f56c827b28"),
-            "blob-version-captured"
-        );
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task GetBlobVersionBytes_WhenStorageRefuses_Throws()
-    {
-        await using var fixture = Fixture.Create(
-            async (_, _) =>
-            {
-                await Task.CompletedTask;
-                return new HttpResponseMessage { StatusCode = HttpStatusCode.Forbidden };
-            }
-        );
-
-        PlatformHttpException exception = await Assert.ThrowsAsync<PlatformHttpException>(() =>
-            ((IDataClientWithStorageMetadata)fixture.DataClient).GetBlobVersionBytes(
-                123,
-                Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346"),
-                Guid.Parse("d4fd982c-47a6-4040-8f61-a9f56c827b28"),
-                "blob-version-captured"
-            )
-        );
-
-        Assert.Equal(HttpStatusCode.Forbidden, exception.Response.StatusCode);
     }
 
     [Theory]

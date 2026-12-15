@@ -1,20 +1,27 @@
 using System.Text;
 using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class GeneratedFileContentTypesMigrationTests : IDisposable
 {
-    private const string MetadataPath = "config/applicationmetadata.json";
-    private const string ProcessPath = "config/process/process.bpmn";
+    private static string MetadataPath => AppPaths.ProjectRelative(AppPaths.Metadata);
+    private static string ProcessPath => AppPaths.ProjectRelative(AppPaths.Process);
 
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> Migrate() => await GeneratedFileContentTypesMigration.Migrate(_app.Root);
+    private async Task<MigrationResult> Migrate()
+    {
+        var plan = await GeneratedFileContentTypesMigration.Plan(_app.App, TestContext.Current.CancellationToken);
+        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        return plan;
+    }
 
     [Fact]
     public async Task AddsPdfToAPaymentReceiptTypeThatAllowsOnlyJson()
@@ -79,6 +86,55 @@ public sealed class GeneratedFileContentTypesMigrationTests : IDisposable
         Assert.Contains("'paymentReceiptPdf-1234'", warning);
         Assert.Contains("payment task 'Task_2'", warning);
         Assert.False(result.RequiresManualFollowUp);
+    }
+
+    [Fact]
+    public async Task OneAdditionRetainsTheTwoProducersAndProtectsExistingValues()
+    {
+        const string json = """{"dataTypes":[{"id":"out","allowedContentTypes":["text/plain"]}]}""";
+        _app.Write(ProcessPath, Process(PaymentTask("First", "out"), PaymentTask("Second", "out")));
+        _app.Write(MetadataPath, json);
+
+        var plan = await GeneratedFileContentTypesMigration.Plan(_app.App, TestContext.Current.CancellationToken);
+
+        Assert.Equal(json, _app.Read(MetadataPath));
+        var decision = Assert.Single(plan.Findings);
+        Assert.Equal("metadata.addedContentType", decision.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, decision.Kind);
+        Assert.Equal([AppPaths.Metadata, AppPaths.Process], decision.Evidence.Select(e => e.Path));
+        Assert.Contains("'out'", decision.Message, StringComparison.Ordinal);
+        Assert.Contains("payment task 'First'", decision.Message, StringComparison.Ordinal);
+        Assert.Contains("payment task 'Second'", decision.Message, StringComparison.Ordinal);
+        var verify = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(plan.Edits)).AcceptsLaterRevision;
+        Assert.NotNull(verify);
+        Assert.True(
+            verify("""{"dataTypes":[{"id":"out","allowedContentTypes":["text/plain","application/pdf"]}]}"""u8)
+        );
+        Assert.False(verify("""{"dataTypes":[{"id":"out","allowedContentTypes":["application/pdf"]}]}"""u8));
+        Assert.False(verify("""{"dataTypes":[{"id":"out","allowedContentTypes":["text/plain"]}]}"""u8));
+    }
+
+    [Fact]
+    public async Task ReportsAnInvalidRestrictionAndStillExtendsAnUnrelatedOne()
+    {
+        const string json = """
+            {"dataTypes":[{"id":"a","allowedContentTypes":[false]},{"id":"b","allowedContentTypes":["text/plain"]}]}
+            """;
+        _app.Write(ProcessPath, Process(PaymentTask("First", "a"), PaymentTask("Second", "b")));
+        _app.Write(MetadataPath, json);
+
+        var result = await Migrate();
+
+        Assert.Equal(MigrationStatus.Manual, result.Status);
+        var invalid = Assert.Single(result.Findings, f => f.RequiresManualWork);
+        Assert.Equal("metadata.invalidContentTypes", invalid.Code);
+        Assert.Contains("'a'", invalid.Message, StringComparison.Ordinal);
+        Assert.Equal("dataTypes[0].allowedContentTypes", Assert.Single(invalid.Evidence).Symbol);
+        Assert.Equal(
+            json.Replace("\"text/plain\"", "\"text/plain\", \"application/pdf\"", StringComparison.Ordinal),
+            _app.Read(MetadataPath)
+        );
+        Assert.Equal("metadata.invalidContentTypes", Assert.Single((await Migrate()).Findings).Code);
     }
 
     [Fact]

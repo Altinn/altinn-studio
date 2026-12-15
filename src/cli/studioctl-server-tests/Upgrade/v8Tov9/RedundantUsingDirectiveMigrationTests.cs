@@ -24,20 +24,13 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private (int ChangedFiles, string Log) Migrate()
+    private (int ChangedFiles, MigrationResult Result) Migrate()
     {
         var csproj = _app.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>");
-        var report = new UpgradeReport();
-        using var scope = UpgradeConsole.Use(report, new StringWriter());
-        UpgradeConsole.BeginStep("test");
-
-        var changedFiles = new RedundantUsingDirectiveMigration(
-            CSharpSourceScanner.ForProject(csproj),
-            _globalNamespaces
-        ).Migrate();
-
-        var log = string.Join(Environment.NewLine, report.Steps.SelectMany(s => s.Messages.Select(m => m.Text)));
-        return (changedFiles, log);
+        var result = CSharpSourceScanner
+            .ForProject(csproj)
+            .RunAndApply(scanner => RedundantUsingDirectiveMigration.Run(scanner, _globalNamespaces));
+        return (result.Findings.Count(f => f.Kind == UpgradeFindingKind.Changed), result);
     }
 
     [Fact]
@@ -57,10 +50,18 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
             """
         );
 
-        var (changedFiles, log) = Migrate();
+        var (changedFiles, result) = Migrate();
 
         Assert.Equal(1, changedFiles);
-        Assert.Contains("Removed 4 redundant using directive(s)", log, StringComparison.Ordinal);
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("v9.csharp.redundantUsings", finding.Code);
+        Assert.Equal(UpgradeFindingKind.Changed, finding.Kind);
+        Assert.Equal(new UpgradeEvidence("App/Program.cs"), Assert.Single(finding.Evidence));
+        Assert.Contains(
+            "Removed 4 redundant using directive(s)",
+            Assert.Single(result.Messages).Text,
+            StringComparison.Ordinal
+        );
         Assert.Equal(
             """
             using Altinn.App.Api.Extensions;
@@ -69,6 +70,32 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
 
             """,
             _app.Read("Program.cs")
+        );
+    }
+
+    [Fact]
+    public void GroupsCleanupsAndLeavesCalculationProcessorsAlone()
+    {
+        const string contents = "using System;\nclass Example {}";
+        const string processor = "logic/ConvertedLegacyRules/FormDataProcessor.cs";
+        _app.Write("B.cs", contents);
+        _app.Write("A.cs", contents);
+        _app.Write(processor, contents);
+        var (count, result) = Migrate();
+
+        Assert.Equal(2, count);
+        Assert.Equal(contents, _app.Read(processor));
+        Assert.Equal(2, result.Messages.Count);
+        Assert.All(result.Messages, message => Assert.Equal("OK", message.Status));
+        Assert.Equal(2, result.Findings.Count);
+        Assert.Equal(["App/A.cs", "App/B.cs"], result.Findings.Select(finding => Assert.Single(finding.Evidence).Path));
+        Assert.All(
+            result.Findings,
+            finding =>
+            {
+                Assert.Equal("v9.csharp.redundantUsings", finding.Code);
+                Assert.Contains("Removed 1 redundant using directive(s)", finding.Message, StringComparison.Ordinal);
+            }
         );
     }
 

@@ -182,6 +182,9 @@ internal sealed class WorkflowCallbackStateService
     /// same instance.
     /// </param>
     /// <param name="state">The opaque state blob captured at enqueue time.</param>
+    /// <exception cref="WorkflowCallbackUnreadableException">
+    /// The state has a field this pod does not know, lacks one it needs, or is not JSON.
+    /// </exception>
     public WorkflowCallbackState ReadState(InstanceIdentifier expectedInstance, string state)
     {
         // The callback token alone must not authorize a forged state blob.
@@ -201,10 +204,7 @@ internal sealed class WorkflowCallbackStateService
         }
         catch (JsonException exception)
         {
-            throw new WorkflowCallbackStateException(
-                "Failed to deserialize complete workflow callback state from callback payload.",
-                exception
-            );
+            throw new WorkflowCallbackUnreadableException("This pod cannot read the callback state.", exception);
         }
 
         ValidateInstanceIdentity(callbackState.Instance, expectedInstance, "Workflow callback state");
