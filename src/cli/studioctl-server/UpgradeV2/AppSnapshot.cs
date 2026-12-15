@@ -30,7 +30,7 @@ internal sealed class AppFileContent
     public AppFileContent(byte[] bytes, AppFileKind kind, object document)
         : this(() => bytes)
     {
-        _opened[kind] = document;
+        _opened[kind.OpenedAs] = document;
     }
 
     public ReadOnlyMemory<byte> Bytes => _bytes.Value;
@@ -40,7 +40,7 @@ internal sealed class AppFileContent
 
     // The document of that kind, or the AppFileError that says why there is none.
     internal object Open(AppFileKind file) =>
-        _opened.GetOrAdd(file, static (kind, bytes) => kind.Open(bytes), _bytes.Value);
+        _opened.GetOrAdd(file.OpenedAs, static (kind, bytes) => kind.Open(bytes), _bytes.Value);
 }
 
 /// <summary>A file of a snapshot: its path as the app spells it, and its content.</summary>
@@ -53,12 +53,18 @@ internal sealed record SnapshotFile(AppPath Path, AppFileContent Content);
 internal sealed class AppSnapshot
 {
     private readonly ImmutableDictionary<string, SnapshotFile> _files;
+    private readonly ImmutableDictionary<IDerived, object?> _given;
+    private readonly ConcurrentDictionary<object, Lazy<object>> _views = new();
     private readonly Lazy<AppDescription> _description;
     private readonly bool _ignoreCase;
 
-    private AppSnapshot(ImmutableDictionary<string, SnapshotFile> files)
+    private AppSnapshot(
+        ImmutableDictionary<string, SnapshotFile> files,
+        ImmutableDictionary<IDerived, object?>? given = null
+    )
     {
         _files = files;
+        _given = given ?? ImmutableDictionary<IDerived, object?>.Empty;
         _ignoreCase = ReferenceEquals(files.KeyComparer, StringComparer.OrdinalIgnoreCase);
         _description = new Lazy<AppDescription>(Describe);
     }
@@ -97,10 +103,31 @@ internal sealed class AppSnapshot
 
     /// <summary>The snapshot with one file written. A file that is there keeps the path it has.</summary>
     public AppSnapshot With(AppPath path, AppFileContent content) =>
-        new(_files.SetItem(path.Value, new SnapshotFile(Find(path)?.Path ?? path, content)));
+        new(_files.SetItem(path.Value, new SnapshotFile(Find(path)?.Path ?? path, content)), _given);
 
     /// <summary>The snapshot without the file at a path.</summary>
-    public AppSnapshot Without(AppPath path) => new(_files.Remove(path.Value));
+    public AppSnapshot Without(AppPath path) => new(_files.Remove(path.Value), _given);
+
+    /// <summary>
+    /// The snapshot with a derived value at hand, so that it is not worked out from the app. An app that exists only
+    /// in memory has no project to restore, for one.
+    /// </summary>
+    public AppSnapshot Given<T>(Derived<T> derived, T? value)
+        where T : class => new(_files, _given.SetItem(derived, value));
+
+    /// <summary>Whether a derived value is at hand, and the value.</summary>
+    internal bool TryGiven(IDerived derived, out object? value) => _given.TryGetValue(derived, out value);
+
+    /// <summary>
+    /// What is made of the files of this snapshot under a key, made the first time it is asked for and kept with the
+    /// snapshot.
+    /// </summary>
+    internal T View<T>(object key, Func<AppSnapshot, T> make)
+        where T : class =>
+        (T)
+            _views
+                .GetOrAdd(key, static (_, state) => new Lazy<object>(() => state.make(state.app)), (make, app: this))
+                .Value;
 
     private AppDescription Describe()
     {

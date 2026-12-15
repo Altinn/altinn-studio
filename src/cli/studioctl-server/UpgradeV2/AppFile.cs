@@ -26,6 +26,9 @@ internal abstract class AppFileKind
     /// <summary>The paths files of this kind have.</summary>
     public FilePattern Pattern { get; }
 
+    // The kind whose document a file of this kind is opened as. Kinds that give the same share the document of a file.
+    internal virtual AppFileKind OpenedAs => this;
+
     // The document, or the AppFileError that says why there is none.
     internal abstract object Open(ReadOnlySpan<byte> utf8);
 }

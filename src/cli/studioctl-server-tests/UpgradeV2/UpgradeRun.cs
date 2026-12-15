@@ -32,8 +32,14 @@ internal sealed class UpgradeRun
 
     public static Task<UpgradeRun> Of(TestApp app, params IMigration[] migrations) => Of(app, null, migrations);
 
+    public static Task<UpgradeRun> Of(TestApp app, Action<UpgradeProgress>? observe, params IMigration[] migrations) =>
+        Of(Snapshot(app), observe, migrations);
+
+    /// <summary>Runs on a snapshot, which can have derived values at hand that an app in memory cannot give.</summary>
+    public static Task<UpgradeRun> Of(AppSnapshot app, params IMigration[] migrations) => Of(app, null, migrations);
+
     public static async Task<UpgradeRun> Of(
-        TestApp app,
+        AppSnapshot app,
         Action<UpgradeProgress>? observe,
         params IMigration[] migrations
     )
@@ -46,7 +52,7 @@ internal sealed class UpgradeRun
         });
         var scheduler = new Scheduler(
             MigrationGraph.Build(migrations),
-            Snapshot(app),
+            app,
             report,
             TestContext.Current.CancellationToken
         );

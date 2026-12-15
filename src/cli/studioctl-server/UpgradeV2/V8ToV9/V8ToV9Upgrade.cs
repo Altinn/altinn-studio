@@ -38,6 +38,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
                 FormsAppFiles.Code,
                 ("Altinn.App.Core.Features.FileAnalyzis", "Altinn.App.Core.Features.FileAnalysis")
             ),
+            new AppResourcesParameterNames(),
             new DataTypes(),
             new TextResources(),
             new ProcessTasks(),

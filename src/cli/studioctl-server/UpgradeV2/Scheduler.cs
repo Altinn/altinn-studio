@@ -4,8 +4,9 @@ using Altinn.Studio.Common.Domain.App;
 namespace Altinn.Studio.Cli.UpgradeV2;
 
 /// <summary>
-/// Runs the migrations of an upgrade. A migration starts when every migration it waits for has ended, on the snapshot
-/// as it is then, and its changes are folded into the next snapshot when it ends. What runs beside it cannot touch
+/// Runs the migrations of an upgrade. A migration starts when every migration it waits for has ended and every
+/// derived value it needs is worked out, on the snapshot as it is then, and its changes are folded into the next
+/// snapshot when it ends. What runs beside it cannot touch
 /// what it declared, so the result is the one that running the migrations one at a time in their order gives.
 /// </summary>
 internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report report, CancellationToken token)
@@ -16,6 +17,10 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
 
     private readonly Dictionary<int, UpgradeStep> _ended = [];
     private readonly Dictionary<Task<Ran>, (int Index, ValueList<string> BlockedBy)> _running = [];
+    private readonly List<IDerived> _needed = [.. graph.Migrations.SelectMany(m => m.Needs).Distinct()];
+    private readonly Dictionary<Task<Worked>, IDerived> _working = [];
+    private readonly DerivedValues _derived = new();
+    private readonly HashSet<IDerived> _notDerived = [];
     private readonly Dictionary<AppPath, List<string>> _changedBy = [];
     private readonly AppSnapshot _source = source;
     private AppSnapshot _current = source;
@@ -23,6 +28,8 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
     public async Task<Schedule> Run()
     {
         var unreadable = Read();
+        foreach (var derived in _needed)
+            Derive(derived);
         var waiting = Enumerable.Range(0, graph.Migrations.Count).ToList();
         try
         {
@@ -30,7 +37,10 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
             {
                 token.ThrowIfCancellationRequested();
                 var ready = waiting
-                    .Where(i => graph.WaitsFor(i).All(wait => _ended.ContainsKey(wait.Migration)))
+                    .Where(i =>
+                        graph.WaitsFor(i).All(wait => _ended.ContainsKey(wait.Migration))
+                        && graph.Migrations[i].Needs.All(derived => !_working.ContainsValue(derived))
+                    )
                     .ToList();
                 foreach (var index in ready)
                 {
@@ -39,16 +49,21 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
                 }
 
                 // A migration that is blocked ends without running, and may be all that another one waited for. So
-                // wait for one that runs only when nothing more can start.
-                if (ready.Count == 0)
-                    Fold(await Task.WhenAny(_running.Keys));
+                // wait for something that runs only when nothing more can start.
+                if (ready.Count > 0)
+                    continue;
+                var ended = await Task.WhenAny(_running.Keys.Concat<Task>(_working.Keys));
+                if (ended is Task<Ran> ran)
+                    Fold(ran);
+                else if (ended is Task<Worked> worked)
+                    Derived(worked);
             }
         }
         finally
         {
             try
             {
-                await Task.WhenAll(_running.Keys);
+                await Task.WhenAll(_running.Keys.Concat<Task>(_working.Keys));
             }
             catch (OperationCanceledException)
             {
@@ -106,7 +121,67 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
     private void End(int index, UpgradeStep step)
     {
         _ended.Add(index, step);
-        report.Ended(index + 1, step);
+        report.Ended(1 + _needed.Count + index, step);
+    }
+
+    // Starts working out a derived value, unless the app before the upgrade has it at hand.
+    private void Derive(IDerived derived)
+    {
+        report.Started(derived.Id, derived.Name);
+        if (_source.TryGiven(derived, out var given))
+        {
+            _derived.Set(derived, given);
+            report.Ended(derived.Id, derived.Name, UpgradeProgressState.Completed);
+            return;
+        }
+
+        _working.Add(Task.Run(() => Work(derived), token), derived);
+    }
+
+    private async Task<Worked> Work(IDerived derived)
+    {
+        var run = new DerivedRun(token);
+        try
+        {
+            var value = await derived.Work(run);
+            token.ThrowIfCancellationRequested();
+            return new Worked(value, run.Findings, null);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return new Worked(null, run.Findings, error);
+        }
+    }
+
+    // Ends the working out of a derived value. It is a step when it has something to say.
+    private void Derived(Task<Worked> task)
+    {
+        var derived = _working[task];
+        _working.Remove(task);
+        var worked = task.GetAwaiter().GetResult();
+        List<Finding> findings = [.. worked.Findings];
+        if (worked.Error is not null)
+            findings.Add(Finding.Failed("derived.failed", worked.Error.Message));
+
+        var failed = findings.Any(f => f.Kind == FindingKind.Failed);
+        if (failed)
+            _notDerived.Add(derived);
+        else
+            _derived.Set(derived, worked.Value);
+
+        if (findings.Count == 0)
+        {
+            report.Ended(derived.Id, derived.Name, UpgradeProgressState.Completed);
+            return;
+        }
+
+        var status = (failed, findings.Any(f => f.Kind == FindingKind.Manual)) switch
+        {
+            (true, _) => StepStatus.Failed,
+            (_, true) => StepStatus.Manual,
+            _ => StepStatus.Completed,
+        };
+        report.Ended(1 + _needed.IndexOf(derived), new UpgradeStep(derived.Id, derived.Name, status, [.. findings]));
     }
 
     /// <summary>
@@ -193,6 +268,12 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
                 canRun = false;
         }
 
+        foreach (var derived in migration.Needs.Where(_notDerived.Contains))
+        {
+            blockedBy.Add(derived.Id);
+            canRun = false;
+        }
+
         var files = migration
             .Reads.Concat(migration.Edits)
             .SelectMany(kind => _current.Find(kind.Pattern).Select(found => (kind, found)))
@@ -216,7 +297,7 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
 
     private Ran Execute(MigrationDefinition migration, AppSnapshot app)
     {
-        var run = new MigrationRun(migration, app, _source, token);
+        var run = new MigrationRun(migration, app, _source, _derived, token);
         try
         {
             migration.Run(run);
@@ -275,6 +356,8 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
     ) => new(migration.Id, migration.Name, status, findings, changed, blockedBy, migration.Migration.CleanMessage);
 
     private sealed record Ran(IReadOnlyList<Finding> Findings, ValueList<FileWrite> Writes, Exception? Error);
+
+    private sealed record Worked(object? Value, IReadOnlyList<Finding> Findings, Exception? Error);
 }
 
 /// <summary>What running the migrations gave: the app after them, and which migrations changed each file, in order.</summary>

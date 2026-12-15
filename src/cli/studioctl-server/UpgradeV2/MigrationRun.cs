@@ -1,5 +1,7 @@
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.UpgradeV2;
 
@@ -14,17 +16,25 @@ internal sealed class MigrationRun
     private readonly MigrationDefinition _definition;
     private readonly AppSnapshot _app;
     private readonly AppSnapshot _source;
+    private readonly DerivedValues _derived;
     private readonly List<Finding> _findings = [];
 
     // By the handle that opened them, so that a file opened twice is one file with one set of changes.
     private readonly Dictionary<object, ValueList<Opened>> _opened = [];
     private readonly List<Opened> _created = [];
 
-    internal MigrationRun(MigrationDefinition definition, AppSnapshot app, AppSnapshot source, CancellationToken token)
+    internal MigrationRun(
+        MigrationDefinition definition,
+        AppSnapshot app,
+        AppSnapshot source,
+        DerivedValues derived,
+        CancellationToken token
+    )
     {
         _definition = definition;
         _app = app;
         _source = source;
+        _derived = derived;
         Token = token;
     }
 
@@ -47,7 +57,16 @@ internal sealed class MigrationRun
         Declared(input.Declared.By);
         var kind = input.Declared.Kind;
         var app = input.FromSource ? _source : _app;
-        return [.. app.Find(kind.Pattern).Select(file => new CSharpSource(file.Path, CSharp(kind, file.Content).Root))];
+        var code = Compiled(app, kind);
+        return
+        [
+            .. app.Find(kind.Pattern)
+                .Select(file =>
+                {
+                    var tree = code.Tree(file);
+                    return new CSharpSource(file.Path, Root(tree), code.Semantics(tree));
+                }),
+        ];
     }
 
     /// <summary>The file, with the changes made to it in this run, or <c>null</c> when the app has none.</summary>
@@ -72,14 +91,22 @@ internal sealed class MigrationRun
         var kind = edit.Declared.Kind;
         if (!_opened.TryGetValue(edit, out var opened))
         {
+            var code = Compiled(_app, kind);
             opened =
             [
                 .. _app.Find(kind.Pattern)
-                    .Select(file => new Opened(
-                        new CSharpFile(file.Path, kind, CSharp(kind, file.Content)),
-                        kind,
-                        file.Content
-                    )),
+                    .Select(file =>
+                    {
+                        var tree = code.Tree(file);
+                        var open = new CSharpFile(
+                            file.Path,
+                            kind,
+                            CSharp(kind, file.Content),
+                            Root(tree),
+                            code.Semantics(tree)
+                        );
+                        return new Opened(open, kind, file.Content);
+                    }),
             ];
             _opened.Add(edit, opened);
         }
@@ -98,14 +125,19 @@ internal sealed class MigrationRun
     public OpenFile<T> Create<T>(FileSetEdit<T> edit, AppPath path, TextContent content)
         where T : class, IAppDocument => Create<T>(edit.Declared.By, edit.Declared.Kind, path, content);
 
-    /// <summary>Creates a C# file of the set at a path, which the app must have no file at.</summary>
+    /// <summary>
+    /// Creates a C# file of the set at a path, which the app must have no file at. It is not compiled in this run, so
+    /// it has no semantics here.
+    /// </summary>
     public CSharpFile Create(CSharpEdit edit, AppPath path, string code)
     {
         Declared(edit.Declared.By);
         var kind = edit.Declared.Kind;
         Free(kind, path);
         var created = new AppFileContent(TextContent.From(code));
-        var file = new CSharpFile(path, kind, CSharp(kind, created));
+        var document = CSharp(kind, created);
+        var options = Project(kind)?.ParseOptions ?? CSharpDocument.WithoutProject;
+        var file = new CSharpFile(path, kind, document, Root(document.Tree(options, path)), null);
         _created.Add(new Opened(file, kind, null) { Created = created });
         return file;
     }
@@ -241,6 +273,13 @@ internal sealed class MigrationRun
 
     private static CSharpDocument CSharp(CSharpFiles kind, AppFileContent content) =>
         content.Open(kind) as CSharpDocument ?? throw new InvalidOperationException("The content is not C# source.");
+
+    private CSharpProject? Project(CSharpFiles kind) => kind.Project is { } project ? _derived.Get(project) : null;
+
+    private CompiledCode Compiled(AppSnapshot app, CSharpFiles kind) => CompiledCode.Of(app, kind, Project(kind));
+
+    private static CompilationUnitSyntax Root(SyntaxTree tree) =>
+        tree.GetRoot() as CompilationUnitSyntax ?? throw new InvalidOperationException("The tree is not of a C# file.");
 
     // A file of the run: as it was opened or created, and what the run asked to become of it.
     private sealed class Opened(IOpenFile file, AppFileKind kind, AppFileContent? before)

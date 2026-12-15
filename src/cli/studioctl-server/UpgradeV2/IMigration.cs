@@ -39,6 +39,7 @@ internal sealed class MigrationBuilder
     private readonly List<AppFileKind> _reads = [];
     private readonly List<AppFileKind> _sourceReads = [];
     private readonly List<AppFileKind> _edits = [];
+    private readonly List<IDerived> _needs = [];
     private readonly List<string> _requires = [];
     private Action<MigrationRun>? _run;
 
@@ -50,7 +51,7 @@ internal sealed class MigrationBuilder
     public FileSetInput<T> Reads<T>(AppFileSet<T> files)
         where T : class, IAppDocument => new(Declare(_reads, files), fromSource: false);
 
-    public CSharpInput Reads(CSharpFiles files) => new(Declare(_reads, files), fromSource: false);
+    public CSharpInput Reads(CSharpFiles files) => new(Declare(_reads, Compiled(_reads, files)), fromSource: false);
 
     public FileInput<T> ReadsSource<T>(AppFile<T> file)
         where T : class, IAppDocument => new(Declare(_sourceReads, file), fromSource: true);
@@ -58,7 +59,8 @@ internal sealed class MigrationBuilder
     public FileSetInput<T> ReadsSource<T>(AppFileSet<T> files)
         where T : class, IAppDocument => new(Declare(_sourceReads, files), fromSource: true);
 
-    public CSharpInput ReadsSource(CSharpFiles files) => new(Declare(_sourceReads, files), fromSource: true);
+    public CSharpInput ReadsSource(CSharpFiles files) =>
+        new(Declare(_sourceReads, Compiled(_sourceReads, files)), fromSource: true);
 
     public FileEdit<T> Edits<T>(AppFile<T> file)
         where T : class, IAppDocument => new(Declare(_edits, file));
@@ -66,7 +68,7 @@ internal sealed class MigrationBuilder
     public FileSetEdit<T> Edits<T>(AppFileSet<T> files)
         where T : class, IAppDocument => new(Declare(_edits, files));
 
-    public CSharpEdit Edits(CSharpFiles files) => new(Declare(_edits, files));
+    public CSharpEdit Edits(CSharpFiles files) => new(Declare(_edits, Compiled(_reads, files)));
 
     /// <summary>
     /// Names a migration that must have completed. When it has not, this one is blocked: it still runs, to say what
@@ -92,9 +94,23 @@ internal sealed class MigrationBuilder
             [.. builder._reads],
             [.. builder._sourceReads],
             [.. builder._edits],
+            [.. builder._needs.Distinct()],
             [.. builder._requires],
             builder._run ?? throw new InvalidOperationException($"Migration '{migration.Id}' runs nothing.")
         );
+    }
+
+    // What a name in a file means depends on every file it is compiled with. So a migration that declares some files
+    // of a project reads all of them, and needs the project.
+    private CSharpFiles Compiled(List<AppFileKind> reads, CSharpFiles files)
+    {
+        if (files.Project is { } project)
+        {
+            _needs.Add(project);
+            if (!ReferenceEquals(files.Compiled, files))
+                reads.Add(files.Compiled);
+        }
+        return files;
     }
 
     private Declared<TKind> Declare<TKind>(List<AppFileKind> declared, TKind kind)
@@ -156,6 +172,7 @@ internal sealed record MigrationDefinition(
     ValueList<AppFileKind> Reads,
     ValueList<AppFileKind> SourceReads,
     ValueList<AppFileKind> Edits,
+    ValueList<IDerived> Needs,
     ValueList<string> Requires,
     Action<MigrationRun> Run
 )
