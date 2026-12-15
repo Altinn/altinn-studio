@@ -50,6 +50,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new EFormidlingRegistration(),
             new PlatformHttpExceptionApis(),
             new RemovedArguments(),
+            new AsyncSuffixApis(),
             new MisspelledApis(),
             new MovedNamespaces(
                 "csharp.fileAnalysisNamespace",
