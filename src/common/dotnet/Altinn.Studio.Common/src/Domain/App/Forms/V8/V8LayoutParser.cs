@@ -23,6 +23,8 @@ sealed class V8LayoutParser
     internal const string IdName = "id";
     internal const string TypeName = "type";
     internal const string SizeName = "size";
+    internal const string TimeStampName = "timeStamp";
+    internal const string FormatName = "format";
 
     private readonly FormsLayoutDocument _document;
 
@@ -64,22 +66,88 @@ sealed class V8LayoutParser
         // Required, so neither is null here.
         id ??= string.Empty;
         type ??= string.Empty;
-        if (type is V8Header.OldType or V8Header.NewType)
+        switch (type)
         {
-            if (!TryReadText(component, SizeName, required: false, out string? size, out problem))
-            {
-                return false;
-            }
+            case V8Header.OldType or V8Header.NewType:
+                if (!TryReadText(component, SizeName, required: false, out string? size, out problem))
+                {
+                    return false;
+                }
 
-            value = new V8Header(id, type, size);
-        }
-        else
-        {
-            value = new V8LayoutComponent(id, type);
+                value = new V8Header(id, type, size);
+                break;
+            case V8Datepicker.ComponentType:
+                if (
+                    !TryReadBool(component, TimeStampName, out bool? timeStamp, out problem)
+                    || !TryReadText(component, FormatName, required: false, out string? format, out problem)
+                )
+                {
+                    return false;
+                }
+
+                value = new V8Datepicker(id, timeStamp, format);
+                break;
+            default:
+                value = new V8LayoutComponent(id, type);
+                break;
         }
 
         problem = null;
         return true;
+    }
+
+    // The true or false a component has under a name. Null when it has none there.
+    private bool TryReadBool(
+        LayoutComponentEntry component,
+        string name,
+        out bool? flag,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        flag = null;
+        if (!TryReadValue(component, name, out NanoJsonValue written, out problem))
+        {
+            return false;
+        }
+
+        if (written.Type is NanoJsonType.Undefined or NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (!written.TryGetBool(out bool read))
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.WrongType,
+                component.Path + "/" + name,
+                _document.Range(written)
+            );
+            return false;
+        }
+
+        flag = read;
+        return true;
+    }
+
+    // What a component has under a name, when it is written at most once. Undefined when it is not written.
+    private bool TryReadValue(
+        LayoutComponentEntry component,
+        string name,
+        out NanoJsonValue value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        int count = AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true);
+        value = count == 1 ? written.Value : default;
+        problem =
+            count > 1
+                ? new AppFileProblem(
+                    AppFileProblemKind.Repeated,
+                    component.Path + "/" + name,
+                    _document.Range(written.Value)
+                )
+                : null;
+        return problem is null;
     }
 
     // The text a component has under a name. Null when it has none there and may be without it.
@@ -170,4 +238,34 @@ sealed record V8Header : V8LayoutComponent
 
     /// <summary>The size the heading is shown at, or <c>null</c> for <see cref="DefaultSize"/>.</summary>
     public string? Size { get; }
+}
+
+/// <summary>
+/// A date picker. v8 stores the time with the date unless it is told not to, and reads a format written with the
+/// tokens of Moment.js as well as with those of Unicode.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8Datepicker : V8LayoutComponent
+{
+    /// <summary>The type of a date picker.</summary>
+    public const string ComponentType = "Datepicker";
+
+    internal V8Datepicker(string id, bool? timeStamp, string? format)
+        : base(id, ComponentType)
+    {
+        TimeStamp = timeStamp;
+        Format = format;
+    }
+
+    /// <summary>
+    /// Whether the time is stored with the date, or <c>null</c> when that is not written, and the time is stored.
+    /// </summary>
+    public bool? TimeStamp { get; }
+
+    /// <summary>The format the date is shown and typed in, or <c>null</c> for that of the person's language.</summary>
+    public string? Format { get; }
 }

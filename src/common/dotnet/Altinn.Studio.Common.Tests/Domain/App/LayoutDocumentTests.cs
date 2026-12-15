@@ -115,6 +115,21 @@ public sealed class LayoutDocumentTests
     [InlineData("""{"id":"a"}""", nameof(AppFileProblemKind.Missing), "/data/layout/0/type")]
     [InlineData("""{"id":"a","Type":"Input"}""", nameof(AppFileProblemKind.Missing), "/data/layout/0/type")]
     [InlineData("""{"id":"a","type":"Header","size":2}""", nameof(AppFileProblemKind.WrongType), "/data/layout/0/size")]
+    [InlineData(
+        """{"id":"a","type":"Datepicker","timeStamp":"yes"}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/timeStamp"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Datepicker","timeStamp":true,"timeStamp":false}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/timeStamp"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Datepicker","format":1}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/format"
+    )]
     public void AComponentThatCannotBeReadIsAProblemAndDoesNotKeepTheOthersFromBeingParsed(
         string component,
         string kind,
@@ -127,6 +142,50 @@ public sealed class LayoutDocumentTests
         Assert.False(parser.TryParse(document.Components[0], out _, out var problem));
         Assert.Equal((kind, path), (problem.Kind.ToString(), problem.Path));
         Assert.True(parser.TryParse(document.Components[1], out _, out _));
+    }
+
+    [Fact]
+    public void ADatepickerHasWhetherItStoresTheTimeAndItsFormat()
+    {
+        var document = Page(
+            """{"id":"plain","type":"Datepicker"}""",
+            """{"id":"set","type":"Datepicker","timeStamp":false,"format":"DD.MM.YYYY"}""",
+            """{"id":"name","type":"Input","timeStamp":"no","format":7}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var plain, out _));
+        Assert.True(parser.TryParse(document.Components[1], out var set, out _));
+        Assert.True(parser.TryParse(document.Components[2], out var input, out _));
+
+        Assert.Equal(("plain", "Datepicker", null, null), Datepicker(plain));
+        Assert.Equal(("set", "Datepicker", false, "DD.MM.YYYY"), Datepicker(set));
+        Assert.IsNotType<V8Datepicker>(input);
+
+        static (string, string, bool?, string?) Datepicker(V8LayoutComponent component) =>
+            component is V8Datepicker datepicker
+                ? (datepicker.Id, datepicker.Type, datepicker.TimeStamp, datepicker.Format)
+                : throw new InvalidOperationException("Not a date picker.");
+    }
+
+    [Fact]
+    public void AWriterGivesADatepickerWhetherItStoresTheTimeAndItsFormat()
+    {
+        var document = Page(
+            """{"id":"a","type":"Datepicker","format":"DD.MM.YYYY"}""",
+            """{"id":"b","type":"Datepicker","timeStamp":false}"""
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.SetTimeStamp(document.Components[0], true);
+        writer.SetFormat(document.Components[0], "dd.MM.yyyy");
+        writer.SetTimeStamp(document.Components[1], true);
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"a","type":"Datepicker","format":"dd.MM.yyyy","timeStamp":true},{"id":"b","type":"Datepicker","timeStamp":true}]}}""",
+            edit.ToContent().Value
+        );
     }
 
     [Fact]

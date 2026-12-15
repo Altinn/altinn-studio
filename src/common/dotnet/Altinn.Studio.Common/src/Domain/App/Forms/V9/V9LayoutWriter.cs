@@ -33,10 +33,27 @@ sealed class V9LayoutWriter
     public void SetSize(LayoutComponentEntry component, string size) =>
         SetText(component, V8LayoutParser.SizeName, size);
 
+    /// <summary>
+    /// Says whether a date picker stores the time with the date. v9 stores only the date when nothing is written.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void SetTimeStamp(LayoutComponentEntry component, bool timeStamp) =>
+        Set(component, V8LayoutParser.TimeStampName, timeStamp ? "true" : "false");
+
+    /// <summary>Gives a date picker the format it shows dates in, written with the tokens of Unicode.</summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void SetFormat(LayoutComponentEntry component, string format) =>
+        SetText(component, V8LayoutParser.FormatName, format);
+
     private void SetText(LayoutComponentEntry component, string name, string text)
     {
-        SerializationCompat.ThrowIfNull(component, nameof(component));
         SerializationCompat.ThrowIfNull(text, nameof(text));
+        Set(component, name, NanoJsonEdit.Quote(text));
+    }
+
+    private void Set(LayoutComponentEntry component, string name, string json)
+    {
+        SerializationCompat.ThrowIfNull(component, nameof(component));
         if (!ReferenceEquals(component.Document, _edit.Document))
         {
             throw new ArgumentException("The component is not from the document being changed.", nameof(component));
@@ -45,10 +62,10 @@ sealed class V9LayoutWriter
         switch (AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true))
         {
             case 0:
-                _edit.Json.Add(component.Node, name, NanoJsonEdit.Quote(text));
+                _edit.Json.Add(component.Node, name, json);
                 break;
             case 1:
-                _edit.Json.Replace(written.Value, NanoJsonEdit.Quote(text));
+                _edit.Json.Replace(written.Value, json);
                 break;
             default:
                 throw new InvalidOperationException($"'{name}' is written more than once.");
