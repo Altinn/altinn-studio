@@ -1,7 +1,7 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
-using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 
@@ -11,34 +11,30 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Request payload for the MintMailbox command: the service task type and the item index of the external stage
 /// whose mailbox this step opens, fixed at enqueue time and never re-derived.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record MintMailboxPayload(string ServiceTaskType, int StageIndex) : CommandRequestPayload;
 
 // A separate step starts the deadline just before the send and keeps the address stable across send retries.
 internal sealed class MintMailbox(
     AppImplementationFactory appImplementationFactory,
     IWorkflowEngineClient workflowEngineClient
-) : WorkflowEngineCommandBase<MintMailboxPayload>
+) : ISnapshotCommand<MintMailboxPayload>
 {
     public static string Key => "MintMailbox";
 
-    public override string GetKey() => Key;
+    public string GetKey() => Key;
 
-    // Storage doesn't persist the mailbox address. Repeating the idempotent mint recovers it.
-    public override Task<WorkflowEngineCommandResult> FollowCommittedRun(
-        WorkflowEngineCommandContext context,
-        MintMailboxPayload payload
-    ) => Execute(context, payload);
-
-    public override async Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
-        MintMailboxPayload payload
-    )
+    public async Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context, MintMailboxPayload payload)
     {
         try
         {
-            IServiceTask serviceTask =
-                appImplementationFactory.FindServiceTask(payload.ServiceTaskType)
-                ?? throw new ProcessException($"No service task found for type {payload.ServiceTaskType}");
+            if (appImplementationFactory.FindServiceTask(payload.ServiceTaskType) is not { } serviceTask)
+            {
+                return UnreadableCallback.Defer(
+                    context.Payload,
+                    ExecuteServiceTask.NoServiceTask(payload.ServiceTaskType)
+                );
+            }
 
             ServiceTaskPipeline pipeline = serviceTask.ResolvePipeline();
 

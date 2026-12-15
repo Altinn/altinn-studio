@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
@@ -39,7 +40,7 @@ public sealed class CreateValidationIssueDescriptionMigrationTests : IDisposable
             ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value)
             : new CSharpSourceScanner(appFolder);
 
-        var result = new CreateValidationIssueDescriptionMigration(scanner).Migrate();
+        var result = scanner.RunAndApply(scan => new CreateValidationIssueDescriptionMigration(scan).Migrate());
         return (_app.Read("logic/Validator.cs"), result);
     }
 

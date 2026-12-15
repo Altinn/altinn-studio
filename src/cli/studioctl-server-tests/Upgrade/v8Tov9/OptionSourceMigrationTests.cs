@@ -14,7 +14,7 @@ public sealed class OptionSourceMigrationTests : IDisposable
     private async Task<OptionSourceMigrationResult> Migrate(string component)
     {
         _app.Write(LayoutPath, $$"""{ "data": { "layout": [{{component}}] } }""");
-        return await OptionSourceMigration.Migrate(_app.Root);
+        return await _app.ApplyLayouts(OptionSourceMigration.Apply);
     }
 
     private string Component() => JsonNode.Parse(_app.Read(LayoutPath))?["data"]?["layout"]?[0]?.ToJsonString() ?? "";
@@ -41,7 +41,7 @@ public sealed class OptionSourceMigrationTests : IDisposable
         var result = await Migrate(before);
 
         Assert.Equal(after, Component());
-        Assert.Empty(result.Messages.Messages);
+        Assert.Empty(result.Report.Findings);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class OptionSourceMigrationTests : IDisposable
             """{"id":"jobs","type":"Checkboxes","source":{"group":"g","label":"l","value":"g[{0}].v"}}""",
             Component()
         );
-        var warning = Assert.Single(result.Messages.Warnings);
+        var warning = Assert.Single(result.Report.Warnings);
         Assert.Contains("jobs", warning, StringComparison.Ordinal);
         Assert.Contains("used source", warning, StringComparison.Ordinal);
         Assert.Contains("removed optionsId", warning, StringComparison.Ordinal);
@@ -69,7 +69,7 @@ public sealed class OptionSourceMigrationTests : IDisposable
         );
 
         Assert.Equal("""{"id":"a","type":"Dropdown","optionsId":"list"}""", Component());
-        Assert.Contains("removed options", Assert.Single(result.Messages.Warnings), StringComparison.Ordinal);
+        Assert.Contains("removed options", Assert.Single(result.Report.Warnings), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -89,7 +89,7 @@ public sealed class OptionSourceMigrationTests : IDisposable
     public async Task ChangesNothingTheSecondTime()
     {
         await Migrate("""{"id":"a","type":"RadioButtons","optionsId":"yesNo","options":[]}""");
-        var second = await OptionSourceMigration.Migrate(_app.Root);
+        var second = await _app.ApplyLayouts(OptionSourceMigration.Apply);
 
         Assert.Equal(0, second.FilesChanged);
     }

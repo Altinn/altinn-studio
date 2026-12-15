@@ -13,6 +13,8 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"altinn.studio/devenv/pkg/runtimecluster"
 )
 
 const (
@@ -33,12 +35,10 @@ func BuildBaseInfrastructure(caCrt, issuerCrt, issuerKey []byte, includeLinkerd 
 		// HelmRepositories
 		buildHelmRepository("metrics-server", "https://kubernetes-sigs.github.io/metrics-server/"),
 		buildHelmRepository("traefik", "https://traefik.github.io/charts"),
-		buildHelmRepository("traefik-crds", "https://traefik.github.io/charts"),
 		buildHelmRepository("altinn-studio", "https://charts.altinn.studio"),
 
 		// HelmReleases
 		buildMetricsServerRelease(),
-		buildTraefikCRDsRelease(),
 		buildTraefikRelease(includeLinkerd),
 	}
 
@@ -144,39 +144,6 @@ func buildMetricsServerRelease() *helmv2.HelmRelease {
 	}
 }
 
-func buildTraefikCRDsRelease() *helmv2.HelmRelease {
-	return &helmv2.HelmRelease{
-		TypeMeta: metav1.TypeMeta{
-			APIVersion: "helm.toolkit.fluxcd.io/v2",
-			Kind:       "HelmRelease",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "traefik-crds",
-			Namespace: "traefik",
-		},
-		Spec: helmv2.HelmReleaseSpec{
-			Interval: metav1.Duration{Duration: interval1h},
-			Chart: &helmv2.HelmChartTemplate{
-				Spec: helmv2.HelmChartTemplateSpec{
-					Chart:   "traefik-crds",
-					Version: "1.13.1",
-					SourceRef: helmv2.CrossNamespaceObjectReference{
-						Kind:      "HelmRepository",
-						Name:      "traefik-crds",
-						Namespace: fluxSystemNamespace,
-					},
-				},
-			},
-		},
-	}
-}
-
-// linkerdChartVersion is the linkerd-crds and linkerd-control-plane chart version. Keep it, and
-// the control-plane values below that change behavior, in step with the runtime clusters' Linkerd
-// (dis-way/gitops-manifests, oci/linkerd). From 2026.7.2 the chart injects the proxy as a native
-// sidecar by default.
-const linkerdChartVersion = "2026.7.2"
-
 func buildLinkerdCRDsRelease() *helmv2.HelmRelease {
 	values := map[string]any{
 		"installGatewayAPI": true,
@@ -196,7 +163,7 @@ func buildLinkerdCRDsRelease() *helmv2.HelmRelease {
 			Chart: &helmv2.HelmChartTemplate{
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   "linkerd-crds",
-					Version: linkerdChartVersion,
+					Version: runtimecluster.Current().Packages.Linkerd.Chart,
 					SourceRef: helmv2.CrossNamespaceObjectReference{
 						Kind:      "HelmRepository",
 						Name:      "linkerd-edge",
@@ -209,6 +176,8 @@ func buildLinkerdCRDsRelease() *helmv2.HelmRelease {
 	}
 }
 
+// buildLinkerdControlPlaneRelease keeps the values that change behavior in step with the runtime clusters' Linkerd
+// (dis-way/gitops-manifests, oci/linkerd). From 2026.7.2 the chart injects the proxy as a native sidecar by default.
 func buildLinkerdControlPlaneRelease() *helmv2.HelmRelease {
 	values := map[string]any{
 		"policyController": map[string]any{
@@ -261,7 +230,7 @@ func buildLinkerdControlPlaneRelease() *helmv2.HelmRelease {
 			Chart: &helmv2.HelmChartTemplate{
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   "linkerd-control-plane",
-					Version: linkerdChartVersion,
+					Version: runtimecluster.Current().Packages.Linkerd.Chart,
 					SourceRef: helmv2.CrossNamespaceObjectReference{
 						Kind:      "HelmRepository",
 						Name:      "linkerd-edge",
@@ -341,18 +310,18 @@ func buildTraefikRelease(includeLinkerd bool) *helmv2.HelmRelease {
 			},
 		},
 		"service": map[string]any{
-			"type": "NodePort",
+			"spec": map[string]any{
+				"type": "NodePort",
+			},
 		},
 	}
 
-	dependsOn := []helmv2.DependencyReference{
-		{Name: "traefik-crds", Namespace: "traefik"},
-	}
+	var dependsOn []helmv2.DependencyReference
 	if includeLinkerd {
-		dependsOn = append(dependsOn,
-			helmv2.DependencyReference{Name: "linkerd-crds", Namespace: "linkerd"},
-			helmv2.DependencyReference{Name: "linkerd-control-plane", Namespace: "linkerd"},
-		)
+		dependsOn = []helmv2.DependencyReference{
+			{Name: "linkerd-crds", Namespace: "linkerd"},
+			{Name: "linkerd-control-plane", Namespace: "linkerd"},
+		}
 	}
 
 	return &helmv2.HelmRelease{
@@ -367,22 +336,23 @@ func buildTraefikRelease(includeLinkerd bool) *helmv2.HelmRelease {
 		Spec: helmv2.HelmReleaseSpec{
 			Interval: metav1.Duration{Duration: interval1h},
 			// Traefik's Service goes through Linkerd's injector, which can refuse connections for a moment after
-			// Linkerd's release is ready. Flux tries again, as it does in the runtime clusters.
+			// Linkerd's release is ready. Flux tries again, as it does in the runtime clusters. The CRDs come from
+			// the chart, as they do there.
 			Install: &helmv2.Install{
 				DisableWait: true,
-				CRDs:        helmv2.Skip,
+				CRDs:        helmv2.CreateReplace,
 				Remediation: &helmv2.InstallRemediation{Retries: traefikInstallRetries},
 			},
 			Upgrade: &helmv2.Upgrade{
 				DisableWait: true,
-				CRDs:        helmv2.Skip,
+				CRDs:        helmv2.CreateReplace,
 				Remediation: &helmv2.UpgradeRemediation{Retries: traefikInstallRetries},
 			},
 			DependsOn: dependsOn,
 			Chart: &helmv2.HelmChartTemplate{
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   "traefik",
-					Version: "39.0.8",
+					Version: runtimecluster.Current().Packages.Traefik.Chart,
 					SourceRef: helmv2.CrossNamespaceObjectReference{
 						Kind:      "HelmRepository",
 						Name:      "traefik",

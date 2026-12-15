@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
@@ -100,7 +101,9 @@ public sealed class NotificationClientMigrationTests : IDisposable
     private (MigrationResult Result, string Migrated) Migrate(string relativePath, string source)
     {
         _app.Write(relativePath, source);
-        var result = new NotificationClientMigration(new CSharpSourceScanner(AppFolder)).Migrate();
+        var result = new CSharpSourceScanner(AppFolder).RunAndApply(scanner =>
+            new NotificationClientMigration(scanner).Migrate()
+        );
         return (result, _app.Read(relativePath));
     }
 
@@ -456,6 +459,21 @@ public sealed class NotificationClientMigrationTests : IDisposable
         var (result, migrated) = Migrate("logic/EmailOnSend.cs", source);
 
         Assert.Equal(source, migrated);
+        Assert.Equal(2, result.Findings.Count);
+        var summary = Assert.Single(result.Findings, f => f.RequiresManualWork);
+        Assert.Equal("csharp.rewrite.notifications.portOrders", summary.Code);
+        Assert.Equal(UpgradeFindingKind.Manual, summary.Kind);
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/EmailOnSend.cs", 16, "IEmailNotificationClient.Order"),
+            Assert.Single(summary.Evidence)
+        );
+        var site = Assert.Single(result.Findings, f => !f.RequiresManualWork);
+        Assert.Equal("csharp.rewrite.notifications.portOrders", site.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, site.Kind);
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/EmailOnSend.cs", 16, "IEmailNotificationClient.Order"),
+            Assert.Single(site.Evidence)
+        );
         Assert.Contains(Locations(result), w => w.Contains("EmailOnSend.cs:16") && w.Contains("2 recipients"));
         Assert.DoesNotContain(Locations(result), w => w.Contains("EmailOnSend.cs:25"));
     }
@@ -1028,12 +1046,15 @@ public sealed class NotificationClientMigrationTests : IDisposable
     /// <summary>
     /// The app already orders SMS through the new client, so the renamed email catch may also catch those failures.
     /// </summary>
-    [Fact]
-    public void Migration_ListsChannelCatchesInAnAppThatAlreadyUsesTheNewClient()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Migration_ListsChannelCatchesInAnAppThatAlreadyUsesTheNewClient(bool checksMessage)
     {
-        var (result, _) = Migrate(
+        var filter = checksMessage ? " when (error.Message.Contains(\"NotFound\"))" : "";
+        var (result, migrated) = Migrate(
             "logic/Notifier.cs",
-            """
+            $$"""
             using System.Threading.Tasks;
             using Altinn.App.Core.Features;
             using Altinn.App.Core.Models.Notifications.Email;
@@ -1055,7 +1076,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
                         await email.Order(mail, default);
                         await orders.Order(text, default);
                     }
-                    catch (EmailNotificationException)
+                    catch (EmailNotificationException error){{filter}}
                     {
                     }
                 }
@@ -1063,7 +1084,29 @@ public sealed class NotificationClientMigrationTests : IDisposable
             """
         );
 
-        Assert.Contains(Locations(result), w => w.Contains("was catch (EmailNotificationException)"));
+        var channel = Assert.Single(
+            result.Findings,
+            static action => action.Code == "csharp.rewrite.notifications.checkChannels" && action.RequiresManualWork
+        );
+        if (checksMessage)
+        {
+            var message = Assert.Single(
+                result.Findings,
+                static action => action.Code == "csharp.rewrite.notifications.checkMessage" && action.RequiresManualWork
+            );
+            Assert.Equal(channel.Evidence, message.Evidence);
+        }
+        Assert.Equal(
+            checksMessage ? 2 : 1,
+            Locations(result).Count(w => w.Contains("was catch (EmailNotificationException)"))
+        );
+        Assert.DoesNotContain("EmailNotificationException", migrated);
+        Assert.Contains($"catch (NotificationOrderException error){filter}", migrated);
+        var repeated = new CSharpSourceScanner(AppFolder).RunAndApply(scanner =>
+            new NotificationClientMigration(scanner).Migrate()
+        );
+        Assert.Empty(repeated.Findings);
+        Assert.Equal(migrated, _app.Read("logic/Notifier.cs"));
         AssertCompilesAgainstV9();
     }
 
@@ -1298,6 +1341,22 @@ public sealed class NotificationClientMigrationTests : IDisposable
         var line = int.Parse(check.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture);
         var lines = migrated.Split('\n');
         Assert.Contains("catch (", lines[line - 1]);
+        var review = Assert.Single(
+            result.Findings,
+            static action => action.Code == "csharp.rewrite.notifications.checkMessage" && action.RequiresManualWork
+        );
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/Mailer.cs", 20, "EmailNotificationException"),
+            Assert.Single(review.Evidence)
+        );
+        var site = Assert.Single(
+            result.Findings,
+            static action => action.Code == "csharp.rewrite.notifications.checkMessage" && !action.RequiresManualWork
+        );
+        Assert.Equal(
+            new UpgradeEvidence("App/logic/Mailer.cs", 20, "EmailNotificationException"),
+            Assert.Single(site.Evidence)
+        );
     }
 
     /// <summary>

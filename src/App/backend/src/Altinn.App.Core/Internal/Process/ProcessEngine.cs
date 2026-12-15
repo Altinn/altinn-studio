@@ -219,7 +219,9 @@ internal class ProcessEngine : IProcessEngine
             result.Instance,
             failure.WorkflowFailure,
             failure.ProcessStateCommitted,
-            CreateWorkflowFailureMessage(failure.WorkflowFailure)
+            CreateWorkflowFailureMessage(failure.WorkflowFailure),
+            result.EnqueuedWorkflowId,
+            result.InstanceVersions
         );
     }
 

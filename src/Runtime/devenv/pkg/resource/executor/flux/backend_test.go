@@ -24,6 +24,7 @@ func TestApplyFluxInstallationInstallsAndWaitsForControllers(t *testing.T) {
 	backend := newTestBackend(kube, fluxClient)
 	cluster := &resource.KindCluster{Name: "cluster"}
 	installation := &resource.FluxInstallation{
+		Version:    "v2.0.0",
 		Cluster:    resource.Ref(cluster),
 		Components: []string{"source-controller"},
 	}
@@ -32,6 +33,9 @@ func TestApplyFluxInstallationInstallsAndWaitsForControllers(t *testing.T) {
 		t.Fatalf("Apply() error = %v", err)
 	}
 
+	if fluxClient.version != "v2.0.0" {
+		t.Fatalf("installed version = %q", fluxClient.version)
+	}
 	if got := strings.Join(fluxClient.installed, ","); got != "source-controller" {
 		t.Fatalf("installed components = %q", got)
 	}
@@ -91,10 +95,12 @@ func (f *fakeKube) RolloutStatus(
 }
 
 type fakeFlux struct {
+	version   string
 	installed []string
 }
 
-func (f *fakeFlux) Install(_ context.Context, components []string, _ flux.InstallOptions) error {
+func (f *fakeFlux) Install(_ context.Context, version string, components []string, _ flux.InstallOptions) error {
+	f.version = version
 	f.installed = append(f.installed, components...)
 	return nil
 }
