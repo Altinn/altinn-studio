@@ -52,7 +52,7 @@ public class WorkflowEngineInstantiationFailureTests(ITestOutputHelper output, A
         Assert.Equal("stepFailed", workflowFailure.GetProperty("kind").GetString());
         Assert.Equal("OnTaskStartingHook", workflowFailure.GetProperty("stepOperationId").GetString());
         Assert.Contains(
-            "Scenario task start failed permanently.",
+            "FailingTaskStartHandler: Scenario task start failed permanently.",
             workflowFailure.GetProperty("lastError").GetProperty("message").GetString()
         );
 

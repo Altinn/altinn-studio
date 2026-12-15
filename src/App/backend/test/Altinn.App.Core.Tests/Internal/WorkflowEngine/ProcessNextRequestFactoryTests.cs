@@ -1444,19 +1444,33 @@ public class ProcessNextRequestFactoryTests
         Assert.Equal(planned, ExtractCommandKeys(bundle).Contains(hookKey));
     }
 
-    [Theory]
-    [MemberData(nameof(HookHandlerTypes))]
-    public async Task Create_TwoHandlersOfAKindRunForTheTask_PlansTheHookStepToRefuseThem(Type handlerType)
+    public static TheoryData<Type, bool> HookHandlerTypesWithAndWithoutOptionsOnTheFirstHandler()
     {
+        var data = new TheoryData<Type, bool>();
+        foreach (Type handlerType in _hookHandlerTypes)
+        {
+            data.Add(handlerType, true);
+            data.Add(handlerType, false);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(HookHandlerTypesWithAndWithoutOptionsOnTheFirstHandler))]
+    public async Task Create_TwoHandlersOfAKindRunForTheTask_PlansOneHookStepWithTheFirstDeclaredOptions(
+        Type handlerType,
+        bool firstHandlerDeclaresOptions
+    )
+    {
+        var firstOptions = new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(2) };
+        var secondOptions = new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(3) };
         var factory = CreateFactory(configureServices: services =>
         {
-            AddHookHandler(services, handlerType);
-            AddHookHandler(services, handlerType);
+            AddHookHandler(services, handlerType, stepOptions: firstHandlerDeclaresOptions ? firstOptions : null);
+            AddHookHandler(services, handlerType, stepOptions: secondOptions);
         });
         (ProcessStateChange stateChange, string hookKey) = TransitionPlanning(handlerType);
 
-        // Planning succeeds: the step fails permanently when it runs, where refusing here would fail the callback
-        // that plans the transition, which the engine retries.
         var bundle = await factory.CreateChainInitiating(
             TestInstance,
             stateChange,
@@ -1464,7 +1478,39 @@ public class ProcessNextRequestFactoryTests
             SignedTestState
         );
 
-        Assert.Single(ExtractCommandKeys(bundle), key => key == hookKey);
+        Assert.Equal(
+            (firstHandlerDeclaresOptions ? firstOptions : secondOptions).MaxExecutionTime,
+            GetStep(bundle, hookKey).Command.MaxExecutionTime
+        );
+    }
+
+    [Theory]
+    [InlineData(typeof(IOnTaskStartingHandler))]
+    [InlineData(typeof(IOnTaskEndingHandler))]
+    [InlineData(typeof(IOnTaskAbandoningHandler))]
+    public async Task Create_HandlerThatDoesNotRunForTheTask_DoesNotGiveTheHookStepItsOptions(Type handlerType)
+    {
+        var options = new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(3) };
+        var factory = CreateFactory(configureServices: services =>
+        {
+            AddHookHandler(
+                services,
+                handlerType,
+                runsForTask: _ => false,
+                stepOptions: new ProcessStepOptions { MaxExecutionTime = TimeSpan.FromMinutes(2) }
+            );
+            AddHookHandler(services, handlerType, stepOptions: options);
+        });
+        (ProcessStateChange stateChange, string hookKey) = TransitionPlanning(handlerType);
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            stateChange,
+            "test-process-next-idempotency-key",
+            SignedTestState
+        );
+
+        Assert.Equal(options.MaxExecutionTime, GetStep(bundle, hookKey).Command.MaxExecutionTime);
     }
 
     [Fact]
