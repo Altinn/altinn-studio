@@ -45,4 +45,7 @@ internal static class FormsAppFiles
         AppPaths.App + "/" + AppPaths.LaunchSettingsInProject,
         LaunchSettingsDocument.TryParse
     );
+
+    /// <summary>The authorization policy: who may do what with the instances of the app, and when.</summary>
+    public static readonly AppFile<FormsPolicyDocument> Policy = new(AppPaths.Policy, FormsPolicyDocument.TryParse);
 }
