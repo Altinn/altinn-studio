@@ -39,9 +39,9 @@ sealed class V9UiBindings
     private readonly Dictionary<string, string?>? _tasks;
 
     private V9UiBindings(
-        AppFilePath? metadata,
+        AppPath? metadata,
         DataTypeDeclarations? dataTypes,
-        AppFilePath? process,
+        AppPath? process,
         Dictionary<string, string?>? tasks
     )
     {
@@ -56,9 +56,9 @@ sealed class V9UiBindings
     /// Pass a non-null path with a null document when a file existed but could not be read unambiguously.
     /// </summary>
     public static V9UiBindings From(
-        AppFilePath? metadataPath,
+        AppPath? metadataPath,
         FormsApplicationMetadata? metadata,
-        AppFilePath? processPath,
+        AppPath? processPath,
         FormsProcess? process
     )
     {
@@ -102,10 +102,10 @@ sealed class V9UiBindings
     }
 
     /// <summary>The observed application metadata, including when it could not be read.</summary>
-    public AppFilePath? Metadata { get; }
+    public AppPath? Metadata { get; }
 
     /// <summary>The observed process definition, including when it could not be read.</summary>
-    public AppFilePath? Process { get; }
+    public AppPath? Process { get; }
 
     /// <summary>Returns the type exactly as declared, or <c>null</c> when no declaration is available.</summary>
     public string? TaskType(string taskId) =>

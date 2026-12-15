@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using Altinn.Studio.Common.Domain.App;
@@ -10,7 +9,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// revision-checked edits, ownership tracking, integrity verification, and publication back
 /// to the user's checkout. Disposing discards an unapplied workspace.
 /// </summary>
-internal sealed class UpgradeWorkspace : AppSource, IDisposable
+internal sealed class UpgradeWorkspace : IDisposable
 {
     private sealed record Requirement(string Owner, Func<ReadOnlySpan<byte>, bool> Accepts);
 
@@ -389,9 +388,6 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             DeleteEmptyDirectoryOnDisk(directory.Path, directory.Recursive);
     }
 
-    internal static bool TryCreateAppPath(string relative, [NotNullWhen(true)] out AppFilePath? path) =>
-        TryCreatePath(relative, out path);
-
     internal static string ResolvePath(string root, string relative)
     {
         var path = root;
@@ -462,7 +458,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         foreach (var file in Enumerate(root, null, CancellationToken.None))
         {
             var relative = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
-            if (TryCreatePath(relative, out var path) && reader.Needs(path))
+            if (AppPath.TryParse(relative, out var path) && reader.Needs(path))
                 reader.Read(path, File.ReadAllBytes(file));
         }
         return reader.Build();
@@ -611,7 +607,7 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         foreach (var file in Enumerate(root, destination, cancellationToken))
         {
             var relative = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/');
-            if (!TryCreatePath(relative, out var path))
+            if (!AppPath.TryParse(relative, out var path))
                 throw new IOException($"Unsupported app path: {relative}");
             var readFrom = file;
             if (destination is not null)

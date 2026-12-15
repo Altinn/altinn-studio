@@ -265,9 +265,9 @@ public sealed class LayoutSetMigrationTests
             """
         );
         var bindings = V9UiBindings.From(
-            TestAppSource.Path(AppPaths.Metadata),
+            AppPath.Parse(AppPaths.Metadata),
             metadata,
-            TestAppSource.Path(AppPaths.Process),
+            AppPath.Parse(AppPaths.Process),
             process
         );
         var layoutSets = """{"sets":[{"id":"form","tasks":["Task_1"]}]}"""u8.ToArray();
@@ -308,7 +308,7 @@ public sealed class LayoutSetMigrationTests
         var metadata = FormsApplicationMetadata.Parse(
             """{"dataTypes":[{"id":"subform-model","appLogic":{"classRef":"App.Subform"}}]}"""
         );
-        var bindings = V9UiBindings.From(TestAppSource.Path(AppPaths.Metadata), metadata, null, null);
+        var bindings = V9UiBindings.From(AppPath.Parse(AppPaths.Metadata), metadata, null, null);
         var layoutSets = """{"sets":[{"id":"sub","type":"subform"}]}"""u8.ToArray();
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {

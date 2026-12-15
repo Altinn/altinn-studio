@@ -63,7 +63,7 @@ internal sealed class UpgradeApp
 
     internal V9UiBindings ReadBindings()
     {
-        AppFilePath? metadataPath = null;
+        AppPath? metadataPath = null;
         FormsApplicationMetadata? metadata = null;
         if (Read(AppPaths.Metadata) is { } metadataFile)
         {
@@ -72,7 +72,7 @@ internal sealed class UpgradeApp
                 metadata = FormsApplicationMetadata.Parse(text.Text);
         }
 
-        AppFilePath? processPath = null;
+        AppPath? processPath = null;
         FormsProcess? process = null;
         if (Read(AppPaths.Process) is { } processFile)
         {
@@ -283,8 +283,8 @@ internal sealed class UpgradeApp
         return $"dotnet restore exited with {exitCode}{(diagnostic is null ? "" : $": {diagnostic}")}";
     }
 
-    private static AppFilePath ObservedPath(string relative) =>
-        UpgradeWorkspace.TryCreateAppPath(relative, out var path)
+    private static AppPath ObservedPath(string relative) =>
+        AppPath.TryParse(relative, out var path)
             ? path
             : throw new InvalidDataException($"Invalid app document path: {relative}");
 

@@ -16,11 +16,11 @@ internal
 interface IAppSourceReader
 {
     /// <summary>Whether the reader needs the content of a file.</summary>
-    bool Needs(AppFilePath path);
+    bool Needs(AppPath path);
 
     /// <summary>Reads a file that it <see cref="Needs"/>, as UTF-8 bytes that are valid only during the call.</summary>
-    void Read(AppFilePath path, ReadOnlyMemory<byte> content);
+    void Read(AppPath path, ReadOnlyMemory<byte> content);
 
     /// <summary>Reads a file that it <see cref="Needs"/>, as text.</summary>
-    void Read(AppFilePath path, string content);
+    void Read(AppPath path, string content);
 }

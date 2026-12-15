@@ -69,7 +69,7 @@ internal sealed class LayoutSetsToTaskUiMigrator(UpgradeApp app)
             var relative = Path.GetRelativePath(ui, file).Replace(Path.DirectorySeparatorChar, '/');
             if (relative == AppPaths.LayoutSetsFileName)
                 continue;
-            if (!UpgradeWorkspace.TryCreateAppPath($"{AppPaths.Ui}/{relative}", out _))
+            if (!AppPath.TryParse($"{AppPaths.Ui}/{relative}", out _))
                 throw new IOException($"Invalid layout document path: {relative}");
             files.Add(relative, File.ReadAllBytes(file));
         }
