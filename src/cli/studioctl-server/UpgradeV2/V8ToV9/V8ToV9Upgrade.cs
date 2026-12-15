@@ -88,6 +88,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new TextResourceKeys(),
             new RequiredIndicatorTexts(),
             new Headings(),
+            new FileUploadsWithTags(),
             new CalculationLists(),
             new DataTypeTaskIds(),
             new ServiceOwnerPolicy(),
