@@ -989,6 +989,54 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     }
 
     [Theory]
+    [InlineData("private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _auth;")]
+    [InlineData("private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _auth = null;")]
+    [InlineData("private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _auth = null!;")]
+    [InlineData("private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _auth = default;")]
+    [InlineData("public global::Altinn.App.Core.Features.Auth.IAuthenticationContext Auth { get; set; }")]
+    public void AnAuthenticationContextNotSetOnConstruction_IsNotUsed(string member)
+    {
+        const string profileClient = "private readonly IProfileClient _profileClient;";
+        var source = Replace(Prefill, profileClient, profileClient + "\n        " + member);
+
+        AssertRewritten(
+            Sdk.V8WithAuthenticationContext,
+            source,
+            Replace(Prefilled, profileClient, profileClient + "\n        " + member),
+            Warning(source, Read, Replaced)
+        );
+    }
+
+    [Fact]
+    public void AnAuthenticationContextFieldInitializedFromAPrimaryConstructorParameter_IsUsed()
+    {
+        var source = Replace(
+            Replace(
+                Replace(
+                    PrimaryPrefill,
+                    "using Altinn.App.Core.Features;",
+                    "using Altinn.App.Core.Features;\nusing Altinn.App.Core.Features.Auth;"
+                ),
+                PrimaryParameters,
+                "(IHttpContextAccessor httpContextAccessor, IProfileClient profileClient, IAuthenticationContext auth)"
+            ),
+            "{\n    public async Task",
+            "{\n    private readonly IAuthenticationContext _auth = auth;\n\n    public async Task"
+        );
+
+        AssertRewritten(
+            Sdk.V8WithAuthenticationContext,
+            source,
+            Replace(
+                Replace(source, PrimaryRead, Replace(PrimarySwitch, "authenticationContext.Current", "_auth.Current")),
+                "(IHttpContextAccessor httpContextAccessor, ",
+                "("
+            ),
+            Warning(source, PrimaryRead, Removed)
+        );
+    }
+
+    [Theory]
     [InlineData("_httpContextAccessor.HttpContext.User.GetUserIdAsInt()")]
     [InlineData("_httpContextAccessor.HttpContext!.User.GetUserIdAsInt()")]
     [InlineData("_httpContextAccessor?.HttpContext?.User?.GetUserIdAsInt()")]

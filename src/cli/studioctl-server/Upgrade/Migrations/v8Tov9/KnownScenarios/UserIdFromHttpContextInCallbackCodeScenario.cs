@@ -27,12 +27,14 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 /// back to 0, and in place of the claim it gives the id's digits, so each read keeps its type.
 /// </para>
 /// <para>
-/// The switch uses the class's own <c>IAuthenticationContext</c> field, property or primary constructor parameter, as
-/// an app on 8.6 or later may have. Otherwise it adds one next to the accessor: a parameter after it in the primary
-/// constructor, or in the one constructor that assigns it, as <c>_accessor = accessor</c> or
-/// <c>this._accessor = accessor</c>, with a <c>private readonly</c> field and its assignment. When nothing else uses
-/// the accessor afterwards, it is removed, or replaced where the new one is added. The constructor changes only when
-/// the app neither constructs the class, with <c>new</c> or through <c>ActivatorUtilities</c>, nor derives from it.
+/// The switch uses the class's own <c>IAuthenticationContext</c>, as an app on 8.6 or later may have, when it is set
+/// once the class is constructed: a primary constructor parameter, or a field or property that the constructor assigns
+/// a parameter to, or that its declaration initializes with something other than <c>null</c>. Otherwise it adds one
+/// next to the accessor: a parameter after it in the primary constructor, or in the one constructor that assigns it, as
+/// <c>_accessor = accessor</c> or <c>this._accessor = accessor</c>, with a <c>private readonly</c> field and its
+/// assignment. When nothing else uses the accessor afterwards, it is removed, or replaced where the new one is added.
+/// The constructor changes only when the app neither constructs the class, with <c>new</c> or through
+/// <c>ActivatorUtilities</c>, nor derives from it.
 /// </para>
 /// <para>
 /// Left alone, without a message: a class that implements none of these, such as a gateway or a payment processor,
@@ -389,7 +391,7 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
             var wiring = constructed.Value.Contains(type) ? null : Wiring.Of(model, declaration, constructor, accessor);
             var plan = new Plan(file, runs, reads);
             string dependency;
-            if (ExistingDependency(model, type, declaration) is { } existing)
+            if (ExistingDependency(model, type, declaration, constructor) is { } existing)
             {
                 dependency = Identifier(existing.Name);
                 if (reads.Any(read => !Binds(model, read.Expression, existing.Name, existing)))
@@ -487,13 +489,14 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
         }
 
         /// <summary>
-        /// The class's own <c>IAuthenticationContext</c>: an instance field or readable property it declares, or a
-        /// primary constructor parameter.
+        /// The class's own <c>IAuthenticationContext</c>: an instance field or readable property it declares that is
+        /// set once the class is constructed, or a primary constructor parameter.
         /// </summary>
         private static ISymbol? ExistingDependency(
             SemanticModel model,
             INamedTypeSymbol type,
-            ClassDeclarationSyntax declaration
+            ClassDeclarationSyntax declaration,
+            ConstructorDeclarationSyntax? constructor
         )
         {
             var members = type.GetMembers()
@@ -508,13 +511,25 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                         ),
                         _ => false,
                     }
-                );
+                )
+                .Where(member => IsSet(model, member, constructor));
             var parameters = (declaration.ParameterList?.Parameters ?? [])
                 .Select(parameter => model.GetDeclaredSymbol(parameter))
                 .OfType<IParameterSymbol>()
                 .Where(static parameter => Is(parameter.Type, AuthenticationContextName));
             return members.Concat(parameters).FirstOrDefault();
         }
+
+        /// <summary>
+        /// Whether the field or property has a value once the class is constructed: its declaration initializes it
+        /// with something other than <c>null</c>, or the constructor assigns it one of its parameters.
+        /// </summary>
+        private static bool IsSet(SemanticModel model, ISymbol member, ConstructorDeclarationSyntax? constructor) =>
+            (Initializer(member) is { } initializer && !model.GetConstantValue(initializer.Value).HasValue)
+            || (
+                constructor is not null
+                && Wiring.AssignmentOf(model, constructor, member, AuthenticationContextName) is not null
+            );
 
         /// <summary>
         /// Whether the names of the new field and parameter are free: nothing in the class is spelled like them, and it
@@ -698,33 +713,42 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
 
             if (declaration.ParameterList is { } parameters)
             {
-                var initializer = Declaration(accessor) switch
-                {
-                    VariableDeclaratorSyntax declarator => declarator.Initializer,
-                    PropertyDeclarationSyntax property => property.Initializer,
-                    _ => null,
-                };
-                return initializer is not null && ParameterOf(model, initializer.Value, parameters) is { } captured
+                return
+                    Initializer(accessor) is { } initializer
+                    && ParameterOf(model, initializer.Value, parameters, AccessorTypeName) is { } captured
                     ? new Wiring(parameters, captured, member, Assignment: null)
                     : null;
             }
 
-            if (constructor?.Body is not { } body)
-            {
-                return null;
-            }
+            return
+                constructor is not null && AssignmentOf(model, constructor, accessor, AccessorTypeName) is { } assigned
+                ? new Wiring(constructor.ParameterList, assigned.Parameter, member, assigned.Statement)
+                : null;
+        }
 
-            foreach (var statement in body.Statements.OfType<ExpressionStatementSyntax>())
+        /// <summary>
+        /// The statement of <paramref name="constructor"/> that assigns <paramref name="member"/> one of its parameters
+        /// of the type <paramref name="typeName"/>, as <c>_member = parameter</c> or <c>this._member = parameter</c>,
+        /// and that parameter.
+        /// </summary>
+        public static (StatementSyntax Statement, ParameterSyntax Parameter)? AssignmentOf(
+            SemanticModel model,
+            ConstructorDeclarationSyntax constructor,
+            ISymbol member,
+            string typeName
+        )
+        {
+            foreach (var statement in constructor.Body?.Statements.OfType<ExpressionStatementSyntax>() ?? [])
             {
                 if (
                     statement.Expression is AssignmentExpressionSyntax assignment
                     && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
                     && IsOwnMember(assignment.Left)
-                    && Equal(model.GetSymbolInfo(assignment.Left).Symbol, accessor)
-                    && ParameterOf(model, assignment.Right, constructor.ParameterList) is { } assigned
+                    && Equal(model.GetSymbolInfo(assignment.Left).Symbol, member)
+                    && ParameterOf(model, assignment.Right, constructor.ParameterList, typeName) is { } assigned
                 )
                 {
-                    return new Wiring(constructor.ParameterList, assigned, member, statement);
+                    return (statement, assigned);
                 }
             }
 
@@ -762,12 +786,14 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
             member is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
 
         /// <summary>
-        /// The parameter of <paramref name="parameters"/> the value is, possibly guarded with <c>?? throw</c>.
+        /// The parameter of <paramref name="parameters"/> of the type <paramref name="typeName"/> the value is,
+        /// possibly guarded with <c>?? throw</c>.
         /// </summary>
         private static ParameterSyntax? ParameterOf(
             SemanticModel model,
             ExpressionSyntax value,
-            ParameterListSyntax parameters
+            ParameterListSyntax parameters,
+            string typeName
         )
         {
             if (
@@ -784,7 +810,7 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
             return
                 value is IdentifierNameSyntax
                 && model.GetSymbolInfo(value).Symbol is IParameterSymbol symbol
-                && Is(symbol.Type, AccessorTypeName)
+                && Is(symbol.Type, typeName)
                 && Declaration(symbol) is ParameterSyntax parameter
                 && parameters.Parameters.Contains(parameter)
                 ? parameter
@@ -1202,6 +1228,17 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
     /// </summary>
     private static SyntaxNode? Declaration(ISymbol symbol) =>
         symbol.DeclaringSyntaxReferences is [var reference] ? reference.GetSyntax() : null;
+
+    /// <summary>
+    /// The initializer in the declaration of the field or property <paramref name="member"/>, if it has one.
+    /// </summary>
+    private static EqualsValueClauseSyntax? Initializer(ISymbol member) =>
+        Declaration(member) switch
+        {
+            VariableDeclaratorSyntax declarator => declarator.Initializer,
+            PropertyDeclarationSyntax property => property.Initializer,
+            _ => null,
+        };
 
     private static bool Is(ITypeSymbol type, string name) =>
         type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() == name;
