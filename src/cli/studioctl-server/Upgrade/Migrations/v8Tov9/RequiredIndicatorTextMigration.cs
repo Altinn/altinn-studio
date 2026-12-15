@@ -82,32 +82,33 @@ internal static class RequiredIndicatorTextMigration
             if (resourcesNode is not JsonArray resources)
                 continue;
 
-            var hasDuplicateId = false;
+            string? duplicateProperty = null;
             var labelOverrides = new List<(JsonObject Entry, string? Value)>();
             foreach (var entry in resources.OfType<JsonObject>())
             {
                 if (!TryGetUniqueProperty(entry, "id", out var idNode))
                 {
-                    hasDuplicateId = true;
+                    duplicateProperty = "id";
                     break;
                 }
                 if (idNode is JsonValue idValue && idValue.TryGetValue<string>(out var id) && id == RequiredLabelKey)
                 {
+                    if (!TryGetUniqueProperty(entry, "value", out var valueNode))
+                    {
+                        duplicateProperty = "value";
+                        break;
+                    }
                     var value =
-                        TryGetUniqueProperty(entry, "value", out var valueNode)
-                        && valueNode is JsonValue textNode
-                        && textNode.TryGetValue<string>(out var text)
-                            ? text
-                            : null;
+                        valueNode is JsonValue textNode && textNode.TryGetValue<string>(out var text) ? text : null;
                     labelOverrides.Add((entry, value));
                 }
             }
-            if (hasDuplicateId)
+            if (duplicateProperty is not null)
             {
                 findings.Add(
                     UpgradeFinding.Warning(
                         "layouts.textInvalid",
-                        $"{fileName}: left untouched because a resource entry repeats the 'id' property with different casing.",
+                        $"{fileName}: left untouched because a resource entry repeats the '{duplicateProperty}' property with different casing.",
                         [UpgradeEvidence.File(path)]
                     )
                 );

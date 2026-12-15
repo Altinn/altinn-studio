@@ -240,6 +240,22 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         Assert.Equal(content, _app.Read(path));
     }
 
+    [Fact]
+    public async Task WarnsAndSkipsWhenValueRepeatsWithDifferentCasing()
+    {
+        const string path = "config/texts/resource.nb.json";
+        const string content = """{"Resources":[{"Id":"form_filler.required_label","Value":"*","value":"Required"}]}""";
+        _app.Write(path, content);
+
+        var result = await Migrate();
+
+        Assert.Empty(Removals(result));
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("layouts.textInvalid", finding.Code);
+        Assert.Contains("'value'", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(content, _app.Read(path));
+    }
+
     private static List<string> ReadResourceIds(string content)
     {
         using var _ = JsonDocument.Parse(content);
