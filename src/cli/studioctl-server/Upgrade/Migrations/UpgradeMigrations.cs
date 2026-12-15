@@ -1,5 +1,5 @@
-using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.BackendUpgrade;
-using Altinn.Studio.Cli.Upgrade.Frontend.Fev3Tov4.FrontendUpgrade;
+using Altinn.Studio.Cli.Upgrade.Legacy.Backend.v7Tov8.BackendUpgrade;
+using Altinn.Studio.Cli.Upgrade.Legacy.Frontend.Fev3Tov4.FrontendUpgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Common.Domain.App;
 

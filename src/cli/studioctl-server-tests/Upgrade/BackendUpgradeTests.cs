@@ -1,4 +1,4 @@
-using Altinn.Studio.Cli.Upgrade.Backend.v7Tov8.BackendUpgrade;
+using Altinn.Studio.Cli.Upgrade.Legacy.Backend.v7Tov8.BackendUpgrade;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;

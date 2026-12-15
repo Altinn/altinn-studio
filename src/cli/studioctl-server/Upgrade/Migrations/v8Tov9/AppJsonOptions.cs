@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>
-/// Adapts the app file grammar to System.Text.Json for rules still using its document or token APIs.
-/// A later pass over the same metadata must accept the same comments and trailing commas.
+/// Transitional helper adapting the app file JSON grammar to <c>System.Text.Json</c> for v8-to-v9
+/// rules not yet migrated onto <c>Altinn.Studio.Common</c> domain readers and writers.
 /// </summary>
 internal static class AppJsonOptions
 {

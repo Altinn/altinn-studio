@@ -4,9 +4,10 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
-/// A serializer can expand hundreds of untouched lines for one changed field. Reuse the
-/// working file's spacing between corresponding tokens. Values and comments always come
-/// from the proposal, including changes to whitespace inside a string.
+/// Transitional helper for v8-to-v9 rules that still re-serialize JSON with <c>System.Text.Json</c>.
+/// A serializer can expand hundreds of untouched lines for one changed field; this reuses the working
+/// file's spacing between corresponding tokens. New and refactored rules should use domain writers in
+/// <c>Altinn.Studio.Common</c> instead, and this class will be removed once all callers migrate.
 /// </summary>
 internal static class JsonFormatting
 {
