@@ -21,9 +21,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// statement and passes no factory or instance: the class for its own interface, or the class by itself. Anything
 /// else names the class in a way an interface cannot stand in for, such as <c>new</c>, a base list, a cast or
 /// <c>typeof</c>.</p>
-/// <p>A registration is removed only when it gives the class the lifetime the libraries give it. An app registers
-/// its services before the libraries register theirs, so one with another lifetime can decide how long the service
-/// lives, and the app has to choose what replaces it.</p>
+/// <p>A registration is removed only when it gives the class the lifetime the libraries give it. With another
+/// lifetime it can be the one that decides how long the service lives, as it is when the app registers before the
+/// libraries do, and the app has to choose what replaces it.</p>
 /// <p>Every value of the class must also be used as the interface allows: only members that implement the interface
 /// with the same parameter names and defaults, and handed on only where the interface is accepted and no type
 /// parameter is inferred from it. The rewritten source must then bind against the v8 packages without a new error,
@@ -154,7 +154,22 @@ internal sealed class InternalizedServiceTypeMigration
         "GetRequiredService",
     };
 
-    private const string DependencyInjectionNamespace = "Microsoft.Extensions.DependencyInjection";
+    /// <summary>
+    /// The classes that declare the registration and resolution methods the rule knows.
+    /// </summary>
+    private static readonly IReadOnlySet<string> _dependencyInjectionTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions",
+        "Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions",
+        "Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions",
+        "Microsoft.Extensions.DependencyInjection.HttpClientFactoryServiceCollectionExtensions",
+    };
+
+    private sealed record ServiceCall(
+        string Method,
+        TypeArgumentListSyntax TypeArguments,
+        InvocationExpressionSyntax Invocation
+    );
 
     private sealed record Plan(
         ServiceType Type,
@@ -204,7 +219,7 @@ internal sealed class InternalizedServiceTypeMigration
     private Plan? PlanFor(ServiceType type, CancellationToken cancellationToken)
     {
         var files = _scanner.Files;
-        var naming = files.Where(file => Names(file, type.ClassName)).ToList();
+        var naming = files.Where(file => Names(file.Root, type.ClassName)).ToList();
         if (
             naming.Count == 0
             || naming.Any(static file => file.SemanticModel is null)
@@ -221,6 +236,11 @@ internal sealed class InternalizedServiceTypeMigration
             || service.AllInterfaces.FirstOrDefault(candidate => candidate.ToDisplayString() == type.Interface)
                 is not { } contract
         )
+        {
+            return null;
+        }
+
+        if (IsNamedOutsideTheScannedFiles(compilation, type.ClassName, cancellationToken))
         {
             return null;
         }
@@ -254,37 +274,14 @@ internal sealed class InternalizedServiceTypeMigration
                 }
 
                 var node = OutermostName(name);
-                if (IsDeclaredType(node))
+                var call = ServiceCallOf(node, model, cancellationToken);
+                if (IsDeclaredType(node) || IsResolvedService(call))
                 {
                     retypes.Add((file, node));
                 }
-                else if (
-                    node.Parent is TypeArgumentListSyntax { Parent: GenericNameSyntax generic } arguments
-                    && InvocationOf(generic) is { } invocation
-                    && IsDependencyInjectionCall(model, invocation, cancellationToken)
-                )
+                else if (RemovableRegistration(call, node, type, model, contract, cancellationToken) is { } statement)
                 {
-                    var method = generic.Identifier.ValueText;
-                    if (_resolutionMethods.Contains(method) && arguments.Arguments.Count == 1)
-                    {
-                        retypes.Add((file, node));
-                    }
-                    else if (
-                        _registersSingleton.TryGetValue(method, out var singleton)
-                        && singleton == type.Singleton
-                        && invocation.ArgumentList.Arguments.Count == 0
-                        && IsCalledOnTheCollection(invocation)
-                        && invocation.Parent
-                            is ExpressionStatementSyntax { Parent: BlockSyntax or GlobalStatementSyntax } statement
-                        && RegistersOnlyTheService(arguments, node, model, contract, cancellationToken)
-                    )
-                    {
-                        removals.Add((file, statement));
-                    }
-                    else
-                    {
-                        return null;
-                    }
+                    removals.Add((file, statement));
                 }
                 else
                 {
@@ -429,10 +426,10 @@ internal sealed class InternalizedServiceTypeMigration
             .GroupBy(static diagnostic => (diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture)))
             .ToDictionary(static group => group.Key, static group => group.Count());
 
-    private static bool Names(ScannedCSharpFile file, string className) =>
-        file
-            .Root.DescendantTokens()
-            .Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == className);
+    private static bool Names(SyntaxNode root, string className) => root.DescendantTokens().Any(IsNamed(className));
+
+    private static Func<SyntaxToken, bool> IsNamed(string className) =>
+        token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == className;
 
     /// <summary>
     /// Whether the class is named in code a preprocessor directive leaves out, which the compilation cannot check.
@@ -440,10 +437,28 @@ internal sealed class InternalizedServiceTypeMigration
     private static bool NamesInDisabledCode(ScannedCSharpFile file, string className) =>
         file
             .Root.DescendantTrivia(descendIntoTrivia: true)
-            .Any(trivia =>
-                trivia.IsKind(SyntaxKind.DisabledTextTrivia)
-                && trivia.ToString().Contains(className, StringComparison.Ordinal)
-            );
+            .Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+            .SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
+            .Any(IsNamed(className));
+
+    /// <summary>
+    /// Whether the app compiles a file that names the class and that the scanner does not hold, such as one linked
+    /// in from outside the app folder. The rule could not rewrite it.
+    /// </summary>
+    private bool IsNamedOutsideTheScannedFiles(
+        Compilation compilation,
+        string className,
+        CancellationToken cancellationToken
+    )
+    {
+        var scanned = _scanner
+            .Files.Select(static file => file.SemanticModel?.SyntaxTree)
+            .OfType<SyntaxTree>()
+            .ToHashSet();
+        return compilation.SyntaxTrees.Any(tree =>
+            !scanned.Contains(tree) && Names(tree.GetRoot(cancellationToken), className)
+        );
+    }
 
     /// <summary>
     /// Whether the symbol is the class or one of its constructors, which is what the name in a <c>new</c> expression
@@ -500,48 +515,107 @@ internal sealed class InternalizedServiceTypeMigration
             : null;
     }
 
-    private static bool IsDependencyInjectionCall(
-        SemanticModel model,
-        InvocationExpressionSyntax invocation,
-        CancellationToken cancellationToken
-    ) =>
-        model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol method
-        && (method.ReducedFrom ?? method).ContainingNamespace?.ToDisplayString() is { } ns
-        && ns.StartsWith(DependencyInjectionNamespace, StringComparison.Ordinal);
+    /// <summary>
+    /// The dependency injection call the type is a type argument of, if it is one.
+    /// </summary>
+    private static ServiceCall? ServiceCallOf(TypeSyntax node, SemanticModel model, CancellationToken cancellationToken)
+    {
+        if (
+            node.Parent is not TypeArgumentListSyntax { Parent: GenericNameSyntax generic } arguments
+            || InvocationOf(generic) is not { } invocation
+            || model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol method
+            || !_dependencyInjectionTypes.Contains((method.ReducedFrom ?? method).ContainingType.ToDisplayString())
+        )
+        {
+            return null;
+        }
+
+        return new ServiceCall(generic.Identifier.ValueText, arguments, invocation);
+    }
+
+    private static bool IsResolvedService(ServiceCall? call) =>
+        call is { TypeArguments.Arguments.Count: 1 } && _resolutionMethods.Contains(call.Method);
 
     /// <summary>
-    /// Whether the registration is called on the service collection itself. One that continues a chain of calls
-    /// shares its statement with them, and removing the statement would remove the app's own registrations too.
+    /// The statement to remove, if the call registers only what the libraries register and nothing else rides on it.
     /// </summary>
-    private static bool IsCalledOnTheCollection(InvocationExpressionSyntax invocation) =>
-        invocation.Expression is MemberAccessExpressionSyntax access
-        && !access.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any();
-
-    /// <summary>
-    /// Whether the registration is the class by itself or the class for its own interface, which is what the
-    /// libraries register.
-    /// </summary>
-    private static bool RegistersOnlyTheService(
-        TypeArgumentListSyntax arguments,
+    private static ExpressionStatementSyntax? RemovableRegistration(
+        ServiceCall? call,
         TypeSyntax service,
+        ServiceType type,
         SemanticModel model,
         INamedTypeSymbol contract,
         CancellationToken cancellationToken
     ) =>
-        arguments.Arguments.Count switch
+        call is not null
+        && _registersSingleton.TryGetValue(call.Method, out var singleton)
+        && singleton == type.Singleton
+        && call.Invocation.ArgumentList.Arguments.Count == 0
+        && call.Invocation.Parent
+            is ExpressionStatementSyntax { Parent: BlockSyntax or GlobalStatementSyntax } statement
+        && IsCalledOnTheLibrariesCollection(call.Invocation, model, cancellationToken)
+        && RegistersOnlyTheService(call, service, model, contract, cancellationToken)
+            ? statement
+            : null;
+
+    /// <summary>
+    /// Whether the registration is called on the service collection itself, and the app did not create that
+    /// collection. One that continues a chain of calls shares its statement with them, and removing the statement
+    /// would remove the app's own registrations too. A collection the app creates is not the one the libraries
+    /// register on, so the registration is the only one there.
+    /// </summary>
+    private static bool IsCalledOnTheLibrariesCollection(
+        InvocationExpressionSyntax invocation,
+        SemanticModel model,
+        CancellationToken cancellationToken
+    )
+    {
+        if (
+            invocation.Expression is not MemberAccessExpressionSyntax { Expression: var collection }
+            || collection.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any()
+        )
         {
-            1 => true,
-            2 => arguments.Arguments[1] == service
+            return false;
+        }
+
+        var variable = model.GetSymbolInfo(collection, cancellationToken).Symbol;
+        return variable is not (ILocalSymbol or IFieldSymbol)
+            || !variable.DeclaringSyntaxReferences.Any(reference =>
+                reference.GetSyntax(cancellationToken)
+                    is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax }
+            );
+    }
+
+    /// <summary>
+    /// Whether the registration is the class by itself or the class for its own interface, which is what the
+    /// libraries register. A typed HTTP client registered by itself is neither: it is named after the class, where
+    /// the libraries name theirs after the interface, so settings the app gives the class's name would stop applying.
+    /// </summary>
+    private static bool RegistersOnlyTheService(
+        ServiceCall call,
+        TypeSyntax service,
+        SemanticModel model,
+        INamedTypeSymbol contract,
+        CancellationToken cancellationToken
+    )
+    {
+        var arguments = call.TypeArguments.Arguments;
+        return arguments.Count switch
+        {
+            1 => call.Method != "AddHttpClient",
+            2 => arguments[1] == service
                 && SymbolEqualityComparer.Default.Equals(
-                    model.GetSymbolInfo(arguments.Arguments[0], cancellationToken).Symbol,
+                    model.GetSymbolInfo(arguments[0], cancellationToken).Symbol,
                     contract
                 ),
             _ => false,
         };
+    }
 
     /// <summary>
     /// Whether the app can make the interface resolve to something other than the class: a type of its own that
-    /// implements the interface, or a registration of the interface other than the ones being removed.
+    /// implements the interface, or a registration of the interface other than the ones being removed. Code that
+    /// enumerates the interface's registrations counts too: it gets every registration, not only the one that wins.
     /// </summary>
     private static bool AppProvidesContract(
         ScannedCSharpFile file,
@@ -581,7 +655,7 @@ internal sealed class InternalizedServiceTypeMigration
             if (
                 node.Parent is TypeArgumentListSyntax { Parent: GenericNameSyntax generic }
                 && InvocationOf(generic) is { } invocation
-                && generic.Identifier.ValueText is not ("GetService" or "GetRequiredService" or "GetServices")
+                && !_resolutionMethods.Contains(generic.Identifier.ValueText)
                 && !(invocation.Parent is ExpressionStatementSyntax statement && removedStatements.Contains(statement))
             )
             {

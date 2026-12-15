@@ -55,12 +55,12 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
             {
                 public interface IPdfService
                 {
-                    Task GenerateAndStorePdf(string taskId);
+                    Task<byte[]> GeneratePdf(string taskId);
                 }
 
                 {{visibility}} class PdfService : IPdfService
                 {
-                    public Task GenerateAndStorePdf(string taskId) => Task.CompletedTask;
+                    public Task<byte[]> GeneratePdf(string taskId) => Task.FromResult(Array.Empty<byte>());
                 }
             }
 
@@ -268,7 +268,7 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     public async Task<object> Run(Guid instance)
                     {
                         if (_pdf is not null)
-                            await _pdf.GenerateAndStorePdf("Task_1");
+                            await _pdf.GeneratePdf("Task_1");
                         return await Read(Client, instance);
                     }
 
@@ -408,19 +408,11 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
         Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
     }
 
-    [Fact]
-    public void RegistrationAmongTopLevelStatements_IsRemoved()
+    /// <summary>
+    /// The app compiled as the given kind of output, with files it links in from outside its folder.
+    /// </summary>
+    private CSharpCompilation CompileApp(OutputKind kind, params SyntaxTree[] linked)
     {
-        Write(
-            "Program.cs",
-            Usings
-                + """
-                var services = new ServiceCollection();
-                services.AddTransient<IDataClient, DataClient>();
-                Console.WriteLine(services.Count);
-                """
-        );
-        // Top-level statements need an executable, which the shared factory does not build.
         var trees = Directory
             .EnumerateFiles(AppFolder, "*.cs", SearchOption.AllDirectories)
             .Select(static path =>
@@ -432,14 +424,40 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
             );
         var compilation = CSharpCompilation.Create(
             "Altinn.Application",
-            trees,
+            trees.Concat(linked),
             SemanticScannerFactory.RuntimeReferences.Append(_v8Sdk.Value),
-            new CSharpCompilationOptions(OutputKind.ConsoleApplication)
+            new CSharpCompilationOptions(kind)
         );
         Assert.DoesNotContain(
             compilation.GetDiagnostics(TestContext.Current.CancellationToken),
             static d => d.Severity == DiagnosticSeverity.Error
         );
+        return compilation;
+    }
+
+    private const string AppBuilder = """
+
+        public sealed class AppBuilder
+        {
+            public IServiceCollection Services { get; } = new ServiceCollection();
+        }
+        """;
+
+    [Fact]
+    public void RegistrationAmongTopLevelStatements_IsRemoved()
+    {
+        Write(
+            "Program.cs",
+            Usings
+                + """
+                var builder = new AppBuilder();
+                builder.Services.AddTransient<IDataClient, DataClient>();
+                Console.WriteLine(builder.Services.Count);
+                """
+                + AppBuilder
+        );
+        // Top-level statements need an executable, which the shared factory does not build.
+        var compilation = CompileApp(OutputKind.ConsoleApplication);
 
         Migrate(new CSharpSourceScanner(AppFolder, compilation));
 
@@ -447,12 +465,32 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
             (
                 Usings
                 + """
-                var services = new ServiceCollection();
-                Console.WriteLine(services.Count);
+                var builder = new AppBuilder();
+                Console.WriteLine(builder.Services.Count);
                 """
+                + AppBuilder
             ).ReplaceLineEndings("\n"),
             _app.Read("Program.cs")
         );
+    }
+
+    [Fact]
+    public void ClassNamedInAFileOutsideTheAppFolder_IsLeftAlone()
+    {
+        // The app compiles the linked file, but the upgrade cannot rewrite it.
+        Write("Program.cs", ProgramWithBothRegistrations);
+        Write("logic/Handler.cs", "public class Handler { }");
+        var linked = CSharpSyntaxTree.ParseText(
+            Usings + "public class Shared(DataClient dataClient) { public DataClient Client => dataClient; }",
+            path: Path.Combine(_app.Root, "Shared", "Shared.cs"),
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+        var compilation = CompileApp(OutputKind.DynamicallyLinkedLibrary, linked);
+
+        var result = Migrate(new CSharpSourceScanner(AppFolder, compilation));
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(ProgramWithBothRegistrations.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
     }
 
     [Theory]
@@ -466,6 +504,15 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
     [InlineData("services.AddTransient<IDataClient, DataClient>(_ => null!);")]
     [InlineData("services.AddTransient<object, DataClient>();")]
     [InlineData("var builder = services.AddHttpClient<IDataClient, DataClient>();")]
+    [InlineData("services.AddHttpClient<DataClient>();")]
+    [InlineData("var own = new ServiceCollection();\nown.AddTransient<IDataClient, DataClient>();")]
+    [InlineData(
+        "services.AddTransient<IDataClient, DataClient>();\n_ = ((IServiceProvider)null!).GetServices<IDataClient>();"
+    )]
+    [InlineData(
+        "services.AddTransient<IDataClient, DataClient>();\n#if LEGACY\nservices.AddTransient<D\\u0061taClient>();\n#endif"
+    )]
+    [InlineData("services.AddTransient<IDataClient, DataClient>();\nRegistry.Default.AddTransient<DataClient>();")]
     public void RegistrationThatDoesMoreThanRepeatTheLibrary_IsLeftAlone(string registration)
     {
         var source =
@@ -476,6 +523,19 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     public static void RegisterCustomAppServices(IServiceCollection services)
                     {
                         {{registration}}
+                    }
+                }
+
+                namespace Microsoft.Extensions.DependencyInjection
+                {
+                    public sealed class Registry
+                    {
+                        public static Registry Default { get; } = new();
+                    }
+
+                    public static class RegistryExtensions
+                    {
+                        public static void AddTransient<T>(this Registry registry) { }
                     }
                 }
                 """;
