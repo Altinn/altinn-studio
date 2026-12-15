@@ -1,4 +1,5 @@
 using System.Text;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
@@ -33,8 +34,8 @@ internal sealed class DataProcessorFile(string appBasePath)
             var same =
                 existing.AsSpan().SequenceEqual(content)
                 || (
-                    AppFileText.TryDecode(existing, out var existingText, out _)
-                    && existingText.ReplaceLineEndings("\n") == code.ReplaceLineEndings("\n")
+                    TextContent.TryDecode(existing, out var existingText)
+                    && existingText.Equals(TextContent.From(code), TextComparisonOptions.IgnoreBomAndLineEndings)
                 );
             return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, relativePath, null);
         }

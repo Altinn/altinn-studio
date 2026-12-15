@@ -2,6 +2,7 @@ using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
@@ -22,8 +23,8 @@ internal sealed class LegacyRuleInputs(UpgradeApp files)
     private static V8LayoutSets? ReadLayoutSets(string root)
     {
         var file = Path.Combine(UpgradeApp.UiDirectory(root), AppPaths.LayoutSetsFileName);
-        return File.Exists(file) && AppFileText.TryDecode(File.ReadAllBytes(file), out var text, out _)
-            ? V8LayoutSets.Parse(text, out _)
+        return File.Exists(file) && TextContent.TryDecode(File.ReadAllBytes(file), out var decoded)
+            ? V8LayoutSets.Parse(decoded.Value, out _)
             : null;
     }
 

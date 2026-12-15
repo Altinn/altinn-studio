@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -68,7 +69,7 @@ internal static class DockerfileMigration
                         [.. changed]
                     ),
                 ],
-                edits: [file.Replace(AppFileText.Encode(proposed.ToString()))]
+                edits: [file.Replace(TextContent.From(proposed.ToString()).Encode())]
             );
         }
 

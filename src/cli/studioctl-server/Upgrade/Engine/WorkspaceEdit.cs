@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
@@ -60,7 +61,7 @@ internal abstract record WorkspaceEdit
     internal static WriteFile Create(string path, byte[] content) => new(path, null, content);
 
     internal static WriteFile CreateText(string path, string text, bool withBom = false) =>
-        new(path, null, AppFileText.Encode(text, withBom));
+        new(path, null, TextContent.From(text, withBom).Encode());
 
     internal static WriteFile Replace(
         string path,

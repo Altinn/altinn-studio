@@ -347,7 +347,7 @@ internal static class MetadataEditor
     }
 
     internal static FormsApplicationMetadata? ParseMetadata(ReadOnlySpan<byte> bytes) =>
-        AppFileText.TryDecode(bytes, out var text, out _) ? FormsApplicationMetadata.Parse(text) : null;
+        TextContent.TryDecode(bytes, out var decoded) ? FormsApplicationMetadata.Parse(decoded.Value) : null;
 
     /// <summary>
     /// Compares task declarations across every unchanged data type in a single parse of both documents.

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.Build.Evaluation;
@@ -558,8 +559,8 @@ internal static class DependentProjectsMigration
     {
         if (bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble))
         {
-            return AppFileText.TryDecode(bytes, out var text, out _)
-                ? new DecodedProject(text, static updated => AppFileText.Encode(updated, withBom: true))
+            return TextContent.TryDecode(bytes, out var decoded)
+                ? new DecodedProject(decoded.Value, static updated => TextContent.From(updated, hasBom: true).Encode())
                 : null;
         }
 
@@ -582,8 +583,8 @@ internal static class DependentProjectsMigration
         var declaration = _xmlEncodingPattern.Match(Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 200)));
         if (!declaration.Success)
         {
-            return AppFileText.TryDecode(bytes, out var text, out _)
-                ? new DecodedProject(text, static updated => AppFileText.Encode(updated, withBom: false))
+            return TextContent.TryDecode(bytes, out var decoded)
+                ? new DecodedProject(decoded.Value, static updated => TextContent.From(updated, hasBom: false).Encode())
                 : null;
         }
 

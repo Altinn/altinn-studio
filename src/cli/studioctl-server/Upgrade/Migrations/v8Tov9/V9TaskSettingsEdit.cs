@@ -1,4 +1,4 @@
-using System.Text;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Common.Serialization;
 
@@ -87,14 +87,20 @@ internal sealed class V9TaskSettingsDocument
     private const string DataTypeKey = "defaultDataType";
     private const string LayoutTypeKey = "type";
 
-    private readonly string _text;
+    private readonly TextContent _content;
     private readonly int _insertAt;
     private readonly string _separatorBefore = "";
     private readonly string _separatorAfter = "";
 
-    private V9TaskSettingsDocument(string text, NanoJsonValue root, NanoJsonValue dataType, NanoJsonValue layoutType)
+    private V9TaskSettingsDocument(
+        TextContent content,
+        NanoJsonValue root,
+        NanoJsonValue dataType,
+        NanoJsonValue layoutType
+    )
     {
-        _text = text;
+        _content = content;
+        var text = content.Value;
         _insertAt = root.Start + 1;
         if (root.Count > 0)
         {
@@ -128,21 +134,24 @@ internal sealed class V9TaskSettingsDocument
     internal string? LayoutType { get; }
 
     internal static V9TaskSettingsDocument? Parse(ReadOnlyMemory<byte> content) =>
-        AppFileText.TryDecodeRaw(content, out var text) ? Parse(text) : null;
+        TextContent.TryDecode(content.Span, out var decoded) ? Parse(decoded) : null;
 
-    internal static V9TaskSettingsDocument? Parse(string text)
+    internal static V9TaskSettingsDocument? Parse(string text) =>
+        TextContent.TryFrom(text, out var decoded) ? Parse(decoded) : null;
+
+    private static V9TaskSettingsDocument? Parse(TextContent content)
     {
         using var reader = new NanoJsonReader(
             allowTrailingCommas: true,
             allowComments: true,
             allowDuplicateKeys: false
         );
-        if (!reader.TryRead(text, out var root, out _) || root.Type != NanoJsonType.Object)
+        if (!reader.TryRead(content.Value, out var root, out _) || root.Type != NanoJsonType.Object)
             return null;
 
         var (model, repeatedModel) = ReadProperty(root, DataTypeKey);
         var (type, repeatedType) = ReadProperty(root, LayoutTypeKey);
-        return repeatedModel || repeatedType ? null : new V9TaskSettingsDocument(text, root, model, type);
+        return repeatedModel || repeatedType ? null : new V9TaskSettingsDocument(content, root, model, type);
     }
 
     private static (NanoJsonValue Value, bool IsRepeated) ReadProperty(NanoJsonValue parent, string name)
@@ -175,16 +184,11 @@ internal sealed class V9TaskSettingsDocument
         if (additions is null)
             return new V9TaskSettingsEdit.Unchanged();
 
-        var indent = _text.AsSpan().Contains("\r\n".AsSpan(), StringComparison.Ordinal) ? "\r\n  " : "\n  ";
+        var indent = _content.Format.NewLine + "  ";
         var insertion = _separatorBefore + indent + string.Join("," + indent, additions) + _separatorAfter;
-        try
-        {
-            return new V9TaskSettingsEdit.Changed(AppFileText.Encode(_text.Insert(_insertAt, insertion)));
-        }
-        catch (EncoderFallbackException)
-        {
-            return new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.InvalidSettings);
-        }
+        return _content.TryWithText(_content.Value.Insert(_insertAt, insertion), out var updated)
+            ? new V9TaskSettingsEdit.Changed(updated.Encode())
+            : new V9TaskSettingsEdit.Conflict(V9TaskSettingsIssue.InvalidSettings);
 
         bool EnsureField(string name, string? value, bool present, string? existing)
         {

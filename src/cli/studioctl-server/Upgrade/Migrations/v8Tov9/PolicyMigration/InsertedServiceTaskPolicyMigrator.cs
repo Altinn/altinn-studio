@@ -1,6 +1,7 @@
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
@@ -100,8 +101,10 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                 ]
             );
 
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(policyFile), out var text, out var hadBom))
+        if (!TextContent.TryDecode(await File.ReadAllBytesAsync(policyFile), out var decoded))
             return UnreadablePolicy();
+        var text = decoded.Value;
+        var hadBom = decoded.HasBom;
 
         XElement? root;
         try
@@ -218,8 +221,9 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         if (processFile is null)
             return result;
 
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var processText, out _))
+        if (!TextContent.TryDecode(File.ReadAllBytes(processFile), out var processDecoded))
             return result;
+        var processText = processDecoded.Value;
 
         XDocument processDoc;
         try

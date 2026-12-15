@@ -1,5 +1,6 @@
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
@@ -35,8 +36,9 @@ internal static class CustomTaskTypeAdvisor
                 ]
             );
 
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(processFile), out var text, out _))
+        if (!TextContent.TryDecode(await File.ReadAllBytesAsync(processFile), out var decoded))
             return UnreadableProcess("invalid UTF-8");
+        var text = decoded.Value;
 
         XDocument doc;
         try

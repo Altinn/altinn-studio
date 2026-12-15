@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Xml;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -113,12 +114,8 @@ internal static class ServiceTaskPageMigration
         var hasLayoutSets = File.Exists(layoutSetsFile);
         if (hasLayoutSets)
         {
-            var document = AppFileText.TryDecode(
-                await File.ReadAllBytesAsync(layoutSetsFile),
-                out var layoutText,
-                out _
-            )
-                ? V8LayoutSets.Parse(layoutText, out _)
+            var document = TextContent.TryDecode(await File.ReadAllBytesAsync(layoutSetsFile), out var layoutText)
+                ? V8LayoutSets.Parse(layoutText.Value, out _)
                 : null;
             if (
                 document is null

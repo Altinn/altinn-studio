@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
@@ -46,9 +47,9 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
 
         // Strict decode, same as the process rewriters: refuse non-UTF-8 rather than misread it,
         // and strip the BOM XDocument.Parse rejects.
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var text, out _))
+        if (!TextContent.TryDecode(File.ReadAllBytes(processFile), out var decoded))
             throw new InvalidDataException($"Save {processFile} as UTF-8 before upgrading.");
-        var doc = XDocument.Parse(text);
+        var doc = XDocument.Parse(decoded.Value);
 
         foreach (var process in doc.Root?.Elements().Where(e => e.Name.LocalName == "process") ?? [])
         {

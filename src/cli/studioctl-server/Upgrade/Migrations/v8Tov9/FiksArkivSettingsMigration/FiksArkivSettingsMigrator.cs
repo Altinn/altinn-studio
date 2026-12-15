@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.FiksArkivSettingsMigration;
@@ -69,8 +70,10 @@ internal sealed class FiksArkivSettingsMigrator
         List<WorkspaceEdit> edits
     )
     {
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(file), out var original, out var hadBom))
+        if (!TextContent.TryDecode(await File.ReadAllBytesAsync(file), out var decoded))
             throw new InvalidDataException($"Save {file} as UTF-8 before upgrading.");
+        var original = decoded.Value;
+        var hadBom = decoded.HasBom;
         if (!_settingNames.Any(name => original.Contains(name, StringComparison.OrdinalIgnoreCase)))
             return;
 
@@ -224,8 +227,9 @@ internal sealed class FiksArkivSettingsMigrator
 
         // Strict decode, same as the process rewriters: refuse non-UTF-8 rather than misread it, and strip
         // the BOM XDocument.Parse rejects.
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var text, out _))
+        if (!TextContent.TryDecode(File.ReadAllBytes(processFile), out var decoded))
             throw new InvalidDataException($"Save {processFile} as UTF-8 before upgrading.");
+        var text = decoded.Value;
         XDocument doc;
         try
         {

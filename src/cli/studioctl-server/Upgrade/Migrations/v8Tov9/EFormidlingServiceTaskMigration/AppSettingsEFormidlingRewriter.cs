@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
@@ -98,8 +99,8 @@ internal sealed class AppSettingsEFormidlingRewriter
     }
 
     private static bool MentionsGate(byte[] source) =>
-        AppFileText.TryDecode(source, out var text, out _)
-        && text.Contains("EnableEFormidling", StringComparison.OrdinalIgnoreCase);
+        TextContent.TryDecode(source, out var text)
+        && text.Value.Contains("EnableEFormidling", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Computes the effective enablement per hosting environment: an environment-specific

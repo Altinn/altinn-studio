@@ -74,7 +74,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
         }
 
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(policyFile), out var text, out var hadBom))
+        if (!TextContent.TryDecode(await File.ReadAllBytesAsync(policyFile), out var decoded))
         {
             return new MigrationResult(
                 findings:
@@ -89,6 +89,8 @@ internal sealed class ServiceOwnerPolicyMigrator
                 ]
             );
         }
+        var text = decoded.Value;
+        var hadBom = decoded.HasBom;
 
         XElement root;
         try
@@ -520,8 +522,9 @@ internal sealed class ServiceOwnerPolicyMigrator
         if (processFile is null)
             return null;
 
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var processText, out _))
+        if (!TextContent.TryDecode(File.ReadAllBytes(processFile), out var processDecoded))
             return null;
+        var processText = processDecoded.Value;
 
         XDocument processDoc;
         try

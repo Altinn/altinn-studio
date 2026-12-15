@@ -58,8 +58,8 @@ internal sealed class LayoutSetMigration
         if (layoutSets is null)
             return new LayoutSetPlan();
         if (
-            !AppFileText.TryDecode(layoutSets, out var text, out _)
-            || V8LayoutSets.Parse(text, out _) is not { } document
+            !TextContent.TryDecode(layoutSets, out var decoded)
+            || V8LayoutSets.Parse(decoded.Value, out _) is not { } document
         )
             return LayoutSetPlan.Blocked([LayoutFindings.InvalidMapping()]);
 

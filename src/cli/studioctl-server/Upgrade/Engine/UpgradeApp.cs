@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.CodeAnalysis;
@@ -59,7 +60,7 @@ internal sealed class UpgradeApp
         WorkspaceEdit.Create(UpgradeWorkspace.ResolvePath(Root, relativePath), content);
 
     internal WorkspaceEdit.WriteFile Create(string relativePath, string content) =>
-        Create(relativePath, AppFileText.Encode(content));
+        Create(relativePath, TextContent.From(content).Encode());
 
     internal V9UiBindings ReadBindings()
     {
@@ -347,9 +348,9 @@ internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes
 
     internal static bool TryDecodeUtf8(ReadOnlySpan<byte> content, out Utf8Text decoded)
     {
-        if (AppFileText.TryDecode(content, out var text, out var hadBom))
+        if (TextContent.TryDecode(content, out var text))
         {
-            decoded = new Utf8Text(text, hadBom);
+            decoded = new Utf8Text(text.Value, text.HasBom);
             return true;
         }
         decoded = default;
@@ -370,11 +371,19 @@ internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes
             text = text.Replace("\n", newline, StringComparison.Ordinal);
         if (original.EndsWith('\n'))
             text += newline;
-        return WorkspaceEdit.Replace(path, AppFileText.Encode(original, hadBom), AppFileText.Encode(text, hadBom));
+        return WorkspaceEdit.Replace(
+            path,
+            TextContent.From(original, hadBom).Encode(),
+            TextContent.From(text, hadBom).Encode()
+        );
     }
 
     internal static WorkspaceEdit.WriteFile ReplaceText(string path, string original, string updated, bool hadBom) =>
-        WorkspaceEdit.Replace(path, AppFileText.Encode(original, hadBom), AppFileText.Encode(updated, hadBom));
+        WorkspaceEdit.Replace(
+            path,
+            TextContent.From(original, hadBom).Encode(),
+            TextContent.From(updated, hadBom).Encode()
+        );
 
     internal static WorkspaceEdit.WriteFile ReplaceSource(string path, byte[] original, string updated) =>
         ReplaceEncoded(path, original, updated, original.AsSpan().StartsWith(Encoding.UTF8.Preamble));
@@ -386,8 +395,8 @@ internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes
 
     private static WorkspaceEdit.WriteFile ReplaceEncoded(string path, byte[] original, string updated, bool withBom)
     {
-        if (!AppFileText.IsValidUtf8(original))
+        if (!TextContent.IsValidUtf8(original))
             throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.");
-        return WorkspaceEdit.Replace(path, original, AppFileText.Encode(updated, withBom));
+        return WorkspaceEdit.Replace(path, original, TextContent.From(updated, withBom).Encode());
     }
 }

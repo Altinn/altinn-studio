@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -59,8 +60,10 @@ internal static class OnProcessEndConfirmMigration
             return builder.Build();
         }
 
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(metadataFile), out var text, out var hadBom))
+        if (!TextContent.TryDecode(await File.ReadAllBytesAsync(metadataFile), out var decoded))
             return Unreadable("invalid UTF-8");
+        var text = decoded.Value;
+        var hadBom = decoded.HasBom;
 
         byte[] json;
         MetadataObject? root;
@@ -147,14 +150,11 @@ internal static class OnProcessEndConfirmMigration
     private static async Task<bool> AlreadyConfirms(string projectFolder)
     {
         var metadataFile = UpgradeApp.Find(projectFolder, AppPaths.Metadata);
-        if (
-            metadataFile is null
-            || !AppFileText.TryDecode(await File.ReadAllBytesAsync(metadataFile), out var text, out _)
-        )
+        if (metadataFile is null || !TextContent.TryDecode(await File.ReadAllBytesAsync(metadataFile), out var decoded))
             return false;
         try
         {
-            var root = ReadRoot(Encoding.UTF8.GetBytes(text), out _);
+            var root = ReadRoot(Encoding.UTF8.GetBytes(decoded.Value), out _);
             return root?.Find(PropertyName)?.Object?.Find(ConfirmName)?.Kind == JsonTokenType.True;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
@@ -183,11 +183,12 @@ internal static class OnProcessEndConfirmMigration
                 )
             );
 
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var processText, out _))
+        if (!TextContent.TryDecode(File.ReadAllBytes(processFile), out var processDecoded))
         {
             ReportUnreadableProcess(builder, "invalid UTF-8");
             return null;
         }
+        var processText = processDecoded.Value;
 
         XDocument doc;
         try
@@ -329,8 +330,9 @@ internal static class OnProcessEndConfirmMigration
                 .Order(StringComparer.Ordinal)
         )
         {
-            if (!AppFileText.TryDecode(File.ReadAllBytes(file), out var settingsText, out _))
+            if (!TextContent.TryDecode(File.ReadAllBytes(file), out var settingsDecoded))
                 continue;
+            var settingsText = settingsDecoded.Value;
 
             JsonDocument doc;
             try

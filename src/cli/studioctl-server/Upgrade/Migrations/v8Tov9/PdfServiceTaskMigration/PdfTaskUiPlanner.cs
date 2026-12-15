@@ -329,7 +329,7 @@ internal static class PdfTaskUiPlanner
             if (Text.EndsWith('\n'))
                 text += LineEnding;
 
-            return AppFileText.Encode(text, HadBom);
+            return TextContent.From(text, HadBom).Encode();
         }
     }
 }
