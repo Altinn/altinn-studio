@@ -13,7 +13,9 @@ namespace Altinn.Studio.Common.Serialization;
 /// with another changes one line. A property added otherwise goes last, written as the property before it is written,
 /// and so does an item added to a list.
 /// A property or an item that is removed takes its comma with it, and its line when it has one to itself. A value
-/// that is replaced by what it already says stays as it is written, with its spacing and comments.
+/// that is replaced by what it already says stays as it is written, with its spacing and comments. A value given on
+/// several lines is indented as the line it is put on, with the line endings of the text, and an empty object that
+/// is given one is written on lines of its own.
 /// </remarks>
 internal sealed class NanoJsonEdit
 {
@@ -37,8 +39,33 @@ internal sealed class NanoJsonEdit
         SerializationCompat.ThrowIfNull(json, nameof(json));
         if (!SaysTheSame(value.Start, value.End, json))
         {
-            _replacements.Add(new Splice(value.Start, value.End, json));
+            _replacements.Add(new Splice(value.Start, value.End, Indent(json, IndentationAt(value.Start))));
         }
+    }
+
+    /// <summary>Gives a property of an object another name, and leaves its value as it is written.</summary>
+    public void Rename(NanoJsonValue container, NanoJsonProperty property, string name)
+    {
+        SerializationCompat.ThrowIfNull(name, nameof(name));
+        if (container.Type != NanoJsonType.Object)
+        {
+            throw new ArgumentException("The value is not a JSON object.", nameof(container));
+        }
+
+        foreach (NanoJsonProperty member in container.EnumerateObject())
+        {
+            if (member.Key.Start == property.Key.Start)
+            {
+                if (!property.IsPropertyName(name.AsSpan()))
+                {
+                    _replacements.Add(new Splice(property.Key.Start, property.Key.End, Quote(name)));
+                }
+
+                return;
+            }
+        }
+
+        throw new ArgumentException("The property is not written in the object.", nameof(property));
     }
 
     /// <summary>Removes a property from the object it is written in.</summary>
@@ -180,7 +207,9 @@ internal sealed class NanoJsonEdit
                 else
                 {
                     string between = _source.Substring(old.NameEnd, old.ValueStart - old.NameEnd);
-                    splices.Add(new Splice(old.Start, old.End, name + between + json));
+                    splices.Add(
+                        new Splice(old.Start, old.End, name + between + Indent(json, IndentationAt(old.Start)))
+                    );
                 }
             }
             else
@@ -291,6 +320,33 @@ internal sealed class NanoJsonEdit
         var text = new StringBuilder();
         if (members.Count == 0)
         {
+            int close = changes.Container.End - 1;
+            bool onLines = false;
+            for (int i = from; i < changes.Added.Count; i++)
+            {
+                onLines |= changes.Added[i].Json.AsSpan().IndexOf('\n') >= 0;
+            }
+
+            // Spacing between the braces gives way to the lines, and a comment keeps the object on one line.
+            if (onLines && SkipTrivia(open) == close && _source.AsSpan(open, close - open).IndexOf('/') < 0)
+            {
+                string outer = IndentationAt(changes.Container.Start);
+                string inner = outer + Unit;
+                for (int i = from; i < changes.Added.Count; i++)
+                {
+                    (string name, string json) = changes.Added[i];
+                    text.Append(i > from ? "," : string.Empty)
+                        .Append(NewLine)
+                        .Append(inner)
+                        .Append(name)
+                        .Append(": ")
+                        .Append(Indent(json, inner));
+                }
+
+                splices.Add(new Splice(open, close, text.Append(NewLine).Append(outer).ToString()));
+                return;
+            }
+
             for (int i = from; i < changes.Added.Count; i++)
             {
                 (string name, string json) = changes.Added[i];
@@ -317,6 +373,7 @@ internal sealed class NanoJsonEdit
             leadStart--;
         }
 
+        string indentation = IndentationAt(last.Start);
         for (int i = from; i < changes.Added.Count; i++)
         {
             (string name, string json) = changes.Added[i];
@@ -324,10 +381,90 @@ internal sealed class NanoJsonEdit
                 .Append(_source, leadStart, last.Start - leadStart)
                 .Append(name)
                 .Append(between)
-                .Append(json);
+                .Append(Indent(json, indentation));
         }
 
         splices.Add(new Splice(last.End, last.End, text.ToString()));
+    }
+
+    // The line ending of the text: the first one it has, or a line feed when it is on one line.
+    private string NewLine
+    {
+        get
+        {
+            int feed = _source.AsSpan().IndexOf('\n');
+            return feed > 0 && _source[feed - 1] == '\r' ? "\r\n" : "\n";
+        }
+    }
+
+    // One level of indentation in the text: the spacing of its first indented line, or two spaces.
+    private string Unit
+    {
+        get
+        {
+            int feed = _source.AsSpan().IndexOf('\n');
+            while (feed >= 0)
+            {
+                int end = feed + 1;
+                while (end < _source.Length && _source[end] is ' ' or '\t')
+                {
+                    end++;
+                }
+
+                if (end > feed + 1 && end < _source.Length && _source[end] is not ('\r' or '\n'))
+                {
+                    return _source.Substring(feed + 1, end - feed - 1);
+                }
+
+                int next = _source.AsSpan(feed + 1).IndexOf('\n');
+                feed = next < 0 ? -1 : feed + 1 + next;
+            }
+
+            return "  ";
+        }
+    }
+
+    // The spacing that the line with the offset on it starts with.
+    private string IndentationAt(int offset)
+    {
+        int start = offset;
+        while (start > 0 && _source[start - 1] is not ('\r' or '\n'))
+        {
+            start--;
+        }
+
+        int end = start;
+        while (end < offset && _source[end] is ' ' or '\t')
+        {
+            end++;
+        }
+
+        return _source.Substring(start, end - start);
+    }
+
+    // A JSON text given on several lines, with each line after the first indented and ended as the text is.
+    private string Indent(string json, string indentation)
+    {
+        if (json.AsSpan().IndexOf('\n') < 0)
+        {
+            return json;
+        }
+
+        string newLine = NewLine;
+        var text = new StringBuilder(json.Length + 64);
+        foreach (char c in json)
+        {
+            if (c == '\n')
+            {
+                text.Append(newLine).Append(indentation);
+            }
+            else if (c != '\r')
+            {
+                text.Append(c);
+            }
+        }
+
+        return text.ToString();
     }
 
     // Whether a value as it is written says what a JSON text says: the same characters, apart from spacing and

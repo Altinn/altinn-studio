@@ -92,6 +92,77 @@ public sealed class NanoJsonEditTests
         );
     }
 
+    [Theory]
+    [InlineData("""{"x":{"k":1}}""", """{"y":{"k":1}}""")]
+    [InlineData("""{ "a": 1, /* x */ "x" : [ 1 ] }""", """{ "a": 1, /* x */ "y" : [ 1 ] }""")]
+    public void ARenamedPropertyKeepsItsValueAndItsPlace(string original, string expected) =>
+        Assert.Equal(expected, Change(original, (edit, root) => edit.Rename(root, Property(root, "x"), "y")));
+
+    [Fact]
+    public void ARenamedPropertyIsChangedInsideAndBesideItsSiblingsBeingRemoved()
+    {
+        const string original = "{\n  \"i\": {},\n  \"x\": {\n    \"u\": 1,\n    \"k\": 2\n  }\n}";
+
+        string updated = Change(
+            original,
+            (edit, root) =>
+            {
+                NanoJsonValue x = root.GetProperty("x");
+                edit.Remove(root, Property(root, "i"));
+                edit.Rename(root, Property(root, "x"), "y");
+                edit.Remove(x, Property(x, "u"));
+                edit.Add(x, "v", "true");
+            }
+        );
+
+        Assert.Equal("{\n  \"y\": {\n    \"v\": true,\n    \"k\": 2\n  }\n}", updated);
+    }
+
+    [Fact]
+    public void RenamingAPropertyToItsNameChangesNothing()
+    {
+        const string original = """{"y":1}""";
+        using NanoJsonReader reader = Reader();
+        Assert.True(reader.TryRead(original, out NanoJsonValue root, out _));
+        var edit = new NanoJsonEdit(original);
+
+        edit.Rename(root, Property(root, "y"), "y");
+
+        Assert.True(edit.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData("{\n  \"a\": 1\n}", "{\n  \"a\": 1,\n  \"y\": {\n    \"k\": [\n      1\n    ]\n  }\n}")]
+    [InlineData(
+        "{\r\n\t\"a\": 1\r\n}",
+        "{\r\n\t\"a\": 1,\r\n\t\"y\": {\r\n\t  \"k\": [\r\n\t    1\r\n\t  ]\r\n\t}\r\n}"
+    )]
+    [InlineData("{}", "{\n  \"y\": {\n    \"k\": [\n      1\n    ]\n  }\n}")]
+    [InlineData("{ }\n", "{\n  \"y\": {\n    \"k\": [\n      1\n    ]\n  }\n}\n")]
+    [InlineData("{ /* c */ }", "{\"y\": {\n  \"k\": [\n    1\n  ]\n} /* c */ }")]
+    public void AValueGivenOnSeveralLinesIsIndentedAsTheLineItIsPutOn(string original, string expected) =>
+        Assert.Equal(expected, Change(original, (edit, root) => edit.Add(root, "y", "{\n  \"k\": [\n    1\n  ]\n}")));
+
+    [Fact]
+    public void AnEmptyObjectGivenAValueOnSeveralLinesIsWrittenOnLinesOfItsOwn()
+    {
+        const string original = "{\n    \"p\": {},\n    \"q\": null\n}";
+
+        string updated = Change(
+            original,
+            (edit, root) =>
+            {
+                edit.Add(root.GetProperty("p"), "y", "{\n  \"k\": 1\n}");
+                edit.Replace(root.GetProperty("q"), "{\n  \"k\": 2\n}");
+            }
+        );
+
+        Assert.Equal(
+            "{\n    \"p\": {\n        \"y\": {\n          \"k\": 1\n        }\n    },\n    \"q\": {\n      \"k\": 2\n    }\n}",
+            updated
+        );
+    }
+
     [Fact]
     public void ChangesToDifferentPlacesAreMadeTogether()
     {
