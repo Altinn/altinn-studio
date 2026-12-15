@@ -9,6 +9,7 @@ The engine that `studioctl app upgrade` is moving to, and the migrations that ha
 - **An upgrade lists its migrations in one order, and the order is the meaning.** The result is what running them one at a time in that order gives. The engine runs at the same time those that share no file that one of them edits.
 - **The engine runs every migration again on the result**, and one that would change something fails the upgrade. So a migration cannot undo another, and an upgrade can be run again on an app that is partly upgraded.
 - **What takes long to work out from the app is worked out once**, as a step of its own, before the migrations that need it. The app's project is such a value. Without it they do without, and when working it out fails they are blocked.
+- **A tool, such as a restore, runs in a private folder** that the engine writes the app into. The folder a person has the app in is never given to a tool.
 - **Nothing is written to the app's folder until a plan is applied.**
 
 ## Write a migration
