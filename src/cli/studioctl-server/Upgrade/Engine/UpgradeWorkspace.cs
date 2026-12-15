@@ -300,9 +300,11 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var path = ResolvePath(_sourceRoot, change.Path);
-            EnsureWritable(path);
             if (Directory.Exists(path))
                 throw new IOException($"Cannot replace directory with file: {change.Path}");
+            if (Hash(path) != change.BeforeHash)
+                throw new IOException($"File changed since the upgrade was planned: {change.Path}");
+            EnsureWritable(path);
         }
 
         foreach (var change in candidate.Changes.OrderBy(change => change.AfterHash is null))

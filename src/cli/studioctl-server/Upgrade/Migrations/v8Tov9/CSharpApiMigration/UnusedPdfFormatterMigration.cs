@@ -40,53 +40,93 @@ internal sealed class UnusedPdfFormatterMigration
         }
 
         var removals = _scanner.Files.Select(FindRemoval).OfType<Removal>().ToList();
-        if (removals.Count == 0)
+        while (removals.Count > 0)
         {
-            return new MigrationResult();
-        }
-
-        var removedFiles = removals.Select(static r => r.File).ToHashSet();
-        var removedTypes = removals.Select(static r => (ISymbol)r.Type).ToHashSet(SymbolEqualityComparer.Default);
-        var lines = removals
-            .SelectMany(static r => r.Registrations)
-            .Concat(
-                _scanner.Files.Where(f => !removedFiles.Contains(f)).SelectMany(f => EmptiedImports(f, removedTypes))
-            )
-            .ToList();
-
-        var findings = new List<UpgradeFinding>();
-        foreach (var removal in removals)
-        {
-            var registrations = removal.Registrations.Select(static r => r.File.At(r.Node)).ToArray();
-            var message =
-                registrations.Length == 0
-                    ? $"Deleted {removal.File.RelativePath}: {removal.Type.Name} was never registered, so it never ran"
-                    : $"Deleted {removal.File.RelativePath}: {removal.Type.Name} returned the layout settings unchanged. "
-                        + "Also removed its registration in "
-                        + string.Join(", ", registrations.Select(static r => r.Format()));
-            findings.Add(
-                UpgradeFinding.Changed(
-                    "csharp.rewrite.removeUnusedFormatter",
-                    message,
-                    [
-                        UpgradeEvidence.InApp(removal.File.RelativePath, 0, removal.Type.Name),
-                        .. registrations.Select(at => at.Evidence(removal.Type.Name)),
-                    ]
+            var removedFiles = removals.Select(static r => r.File).ToHashSet();
+            var removedTypes = removals.Select(static r => (ISymbol)r.Type).ToHashSet(SymbolEqualityComparer.Default);
+            var planned = removals
+                .SelectMany(static r => r.Registrations)
+                .Concat(
+                    _scanner
+                        .Files.Where(f => !removedFiles.Contains(f))
+                        .SelectMany(f => EmptiedImports(f, removedTypes))
                 )
-            );
+                .GroupBy(static line => line.File)
+                .Select(group =>
+                    (
+                        File: group.Key,
+                        Root: RemoveLines(group.Key.Root, group.Select(static line => line.Node).ToList())
+                    )
+                )
+                .ToList();
+
+            var blocked = planned
+                .Where(edit => !edit.File.IsUtf8 && !AsciiSourceEdits.TryRewrite(edit.File, edit.Root, out _))
+                .ToList();
+            if (blocked.Count > 0)
+            {
+                foreach (var edit in blocked)
+                {
+                    // Records the deduplicated v9.csharp.encoding finding without modifying the file.
+                    _scanner.Update(edit.File, edit.Root);
+                }
+
+                var blockedFiles = blocked.Select(static edit => edit.File).ToHashSet();
+                var blockedNamespaces = blockedFiles
+                    .SelectMany(file =>
+                        file.Root.DescendantNodes().OfType<UsingDirectiveSyntax>().Select(u => u.Name?.ToString())
+                    )
+                    .OfType<string>()
+                    .ToHashSet(StringComparer.Ordinal);
+                var before = removals.Count;
+                removals.RemoveAll(removal =>
+                    removal.Registrations.Any(reg => blockedFiles.Contains(reg.File))
+                    || blockedNamespaces.Contains(removal.Type.ContainingNamespace.ToDisplayString())
+                );
+                if (removals.Count == before)
+                {
+                    return new MigrationResult();
+                }
+
+                continue;
+            }
+
+            var findings = new List<UpgradeFinding>();
+            foreach (var removal in removals)
+            {
+                var registrations = removal.Registrations.Select(static r => r.File.At(r.Node)).ToArray();
+                var message =
+                    registrations.Length == 0
+                        ? $"Deleted {removal.File.RelativePath}: {removal.Type.Name} was never registered, so it never ran"
+                        : $"Deleted {removal.File.RelativePath}: {removal.Type.Name} returned the layout settings unchanged. "
+                            + "Also removed its registration in "
+                            + string.Join(", ", registrations.Select(static r => r.Format()));
+                findings.Add(
+                    UpgradeFinding.Changed(
+                        "csharp.rewrite.removeUnusedFormatter",
+                        message,
+                        [
+                            UpgradeEvidence.InApp(removal.File.RelativePath, 0, removal.Type.Name),
+                            .. registrations.Select(at => at.Evidence(removal.Type.Name)),
+                        ]
+                    )
+                );
+            }
+
+            foreach (var edit in planned)
+            {
+                _scanner.Update(edit.File, edit.Root);
+            }
+
+            foreach (var removal in removals)
+            {
+                _scanner.Remove(removal.File);
+            }
+
+            return new MigrationResult(findings: findings);
         }
 
-        foreach (var file in lines.GroupBy(static line => line.File))
-        {
-            _scanner.Update(file.Key, RemoveLines(file.Key.Root, file.Select(static line => line.Node).ToList()));
-        }
-
-        foreach (var removal in removals)
-        {
-            _scanner.Remove(removal.File);
-        }
-
-        return new MigrationResult(findings: findings);
+        return new MigrationResult();
     }
 
     private Removal? FindRemoval(ScannedCSharpFile file)

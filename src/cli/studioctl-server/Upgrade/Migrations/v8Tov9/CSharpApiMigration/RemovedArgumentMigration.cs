@@ -98,6 +98,9 @@ internal sealed class RemovedArgumentMigration
             implementations.AddRange(ValidationServiceImplementations(file, semanticModel));
             var removed = new List<ArgumentSyntax>();
             var reported = new HashSet<SyntaxNode>();
+            var fileLanguageRewrites = new List<(CSharpLocation Location, string Symbol, string Message)>();
+            var fileRewrites = new List<(CSharpLocation Location, string Symbol, string Message)>();
+            var fileRowsKept = new List<UpgradeFinding>();
             foreach (var invocation in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 if (CSharpSemanticQueries.InvokedName(invocation)?.Identifier.ValueText is not { } name)
@@ -126,7 +129,7 @@ internal sealed class RemovedArgumentMigration
                     else if (LanguageArgument(invocation, semanticModel) is { } languageArgument)
                     {
                         removed.Add(languageArgument);
-                        languageRewrites.Add(
+                        fileLanguageRewrites.Add(
                             (site, name, $"{site.Format()}: removed {languageArgument.Expression} from {name}")
                         );
                     }
@@ -205,11 +208,11 @@ internal sealed class RemovedArgumentMigration
                     var rewrite = $"{site.Format()}: removed {argument.Expression} from {name}";
                     if (IsDeleteRow(argument, semanticModel))
                     {
-                        rewrites.Add((site, name, rewrite));
+                        fileRewrites.Add((site, name, rewrite));
                     }
                     else
                     {
-                        rowsKept.Add(
+                        fileRowsKept.Add(
                             UpgradeFinding.Manual(
                                 "csharp.rewrite.rowRemovalOptionRowsKept",
                                 $"{rewrite} - {RowsKeptAdvice}",
@@ -228,6 +231,12 @@ internal sealed class RemovedArgumentMigration
                     (original, rewritten) => WithoutArguments(original, rewritten, removed)
                 );
                 current = _scanner.Update(file, updated);
+                if (current != file)
+                {
+                    languageRewrites.AddRange(fileLanguageRewrites);
+                    rewrites.AddRange(fileRewrites);
+                    rowsKept.AddRange(fileRowsKept);
+                }
             }
 
             foreach (var reference in References(current))

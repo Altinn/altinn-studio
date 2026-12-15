@@ -81,4 +81,33 @@ public sealed class NuGetLockFileTests
         capture.Collect((file, before, after) => workspace.RecordExternalWrite("restore", file, before, after));
         Assert.Throws<InvalidDataException>(() => workspace.InspectCandidate(token));
     }
+
+    [Fact]
+    public void CapturesAndPublishesSiblingProjectLockFiles()
+    {
+        using var app = new TempAppFolder();
+        app.Write("App.csproj", "<Project />");
+        app.Write("../Shared/Shared.csproj", "<Project />");
+        app.Write("../Shared/" + AppPaths.PackagesLockFileName, OldLock);
+        var token = TestContext.Current.CancellationToken;
+        using var workspace = UpgradeWorkspace.Create(app.Root, token);
+        var siblingLock = Path.Join(workspace.Root, "Shared", AppPaths.PackagesLockFileName);
+
+        var analysis = NuGetLockFile.Capture(workspace.Root, AppPaths.Project);
+        File.WriteAllText(siblingLock, NewLock);
+        analysis.Collect(null);
+        Assert.Empty(workspace.InspectCandidate(token).Changes);
+        Assert.Equal(OldLock, File.ReadAllText(siblingLock));
+
+        var repair = NuGetLockFile.Capture(workspace.Root, AppPaths.Project);
+        File.WriteAllText(siblingLock, NewLock);
+        repair.Collect(
+            (file, before, after) => workspace.RecordExternalWrite("project.dependencies", file, before, after)
+        );
+        var candidate = workspace.InspectCandidate(token);
+        var change = Assert.Single(candidate.Changes);
+        Assert.Equal("Shared/" + AppPaths.PackagesLockFileName, change.Path);
+        workspace.Apply(candidate, token);
+        Assert.Equal(NewLock, app.Read("../Shared/" + AppPaths.PackagesLockFileName));
+    }
 }

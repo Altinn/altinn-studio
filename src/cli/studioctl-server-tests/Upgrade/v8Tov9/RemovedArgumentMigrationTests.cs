@@ -750,4 +750,34 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
 
         Assert.Empty(rerun.Findings);
     }
+
+    [Fact]
+    public void WithSemantics_LegacyEncodedCallWithNonAsciiLanguageExpression_DoesNotReportRemoval()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Internal.Validation;
+
+            public class ValidationCaller
+            {
+                private static string GetLanguage(string label) => label;
+
+                public Task Run(IValidationService validation, IInstanceDataAccessor accessor) =>
+                    validation.ValidateInstanceAtTask(accessor, "Task_1", null, null, GetLanguage("mål"));
+            }
+            """;
+        var bytes = System.Text.Encoding.Latin1.GetBytes(source);
+        var file = _app.WriteBytes("logic/Validation.cs", bytes);
+
+        var result = Migrate(SemanticScanner());
+
+        Assert.Equal(bytes, File.ReadAllBytes(file));
+        Assert.DoesNotContain(
+            result.Findings,
+            f => f.Message.Contains("removed GetLanguage", StringComparison.Ordinal)
+        );
+        var manual = Assert.Single(result.Findings, f => f.RequiresManualWork);
+        Assert.Equal("v9.csharp.encoding", manual.Code);
+    }
 }

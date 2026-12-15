@@ -324,6 +324,33 @@ public sealed class UpgradeWorkspaceTests
         Assert.False(Directory.Exists(scratchRoot));
     }
 
+    [Fact]
+    public void RefusesToApplyWhenADestinationChangedAfterPlanning()
+    {
+        using var app = new TempAppFolder();
+        app.Write("a.txt", "before");
+        app.Write("b.txt", "keep");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        WriteText(workspace, "rule", Path.Join(workspace.Root, "App", "a.txt"), "upgraded-a");
+        WriteText(workspace, "rule", Path.Join(workspace.Root, "App", "b.txt"), "upgraded-b");
+        WriteText(workspace, "rule", Path.Join(workspace.Root, "App", "new.txt"), "created");
+        var candidate = workspace.InspectCandidate(CancellationToken.None);
+
+        // Developer saves b.txt while the upgrade was planning.
+        app.Write("b.txt", "developer-edit");
+        Assert.Throws<IOException>(() => workspace.Apply(candidate, CancellationToken.None));
+        Assert.Equal("before", app.Read("a.txt"));
+        Assert.Equal("developer-edit", app.Read("b.txt"));
+        Assert.False(File.Exists(Path.Join(app.Root, "App", "new.txt")));
+
+        // Restore b.txt, then create an unexpected file at a planned creation path.
+        app.Write("b.txt", "keep");
+        app.Write("new.txt", "developer-new");
+        Assert.Throws<IOException>(() => workspace.Apply(candidate, CancellationToken.None));
+        Assert.Equal("before", app.Read("a.txt"));
+        Assert.Equal("developer-new", app.Read("new.txt"));
+    }
+
     private static void WriteText(UpgradeWorkspace workspace, string owner, string path, string text) =>
         workspace.ApplyEdits(
             owner,

@@ -1,3 +1,5 @@
+using System.Xml;
+using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -15,11 +17,12 @@ internal sealed class ProjectChecks
     private readonly ProjectReferenceItems.Item[] _inheritedPackages;
     private readonly FormsAppLibrary[] _editable;
 
-    public ProjectChecks(AppDescription source)
+    public ProjectChecks(AppDescription source, ProjectReferenceItems? inheritedBuildProps = null)
     {
         if (source.AppProject is not ProjectDescription.WellFormed project)
             throw new InvalidDataException("Cannot read the app project.");
 
+        var buildProps = project.BuildPropsReferences ?? inheritedBuildProps;
         DeclaredLibrary = source switch
         {
             AppDescription.FormsApp.LibraryV8OrEarlier v8 => v8.Library,
@@ -28,11 +31,8 @@ internal sealed class ProjectChecks
             _ => null,
         };
         _packages = [.. project.Declarations.Packages.Where(IsAppPackage)];
-        _inheritedPackages = [.. (project.BuildPropsReferences?.Packages ?? []).Where(IsAppPackage)];
-        _projects =
-        [
-            .. project.Declarations.Projects.Concat(project.BuildPropsReferences?.Projects ?? []).Where(IsAppProject),
-        ];
+        _inheritedPackages = [.. (buildProps?.Packages ?? []).Where(IsAppPackage)];
+        _projects = [.. project.Declarations.Projects.Concat(buildProps?.Projects ?? []).Where(IsAppProject)];
         _editable = [.. _packages.Select(EditableVersion).OfType<FormsAppLibrary>()];
         if (
             DeclaredLibrary is { Name: FormsAppLibrary.ApiPackageName, Major: 8, SemanticVersion: not null }
@@ -143,6 +143,150 @@ internal sealed class ProjectChecks
         && FormsAppLibrary.TryParse(new PackageReference(item.Name, item.Version), out var package)
             ? package
             : null;
+
+    /// <summary>
+    /// Creates checks for an upgrade workspace, also reading a parent <c>Directory.Build.props</c>
+    /// within the enclosing repository or Studio root when the app folder itself has none (such as
+    /// in-repo Studio test apps under <c>src/test/apps/</c>).
+    /// </summary>
+    internal static ProjectChecks ForApp(UpgradeApp app, string? studioRoot = null)
+    {
+        var inherited =
+            app.Description.AppProject is ProjectDescription.WellFormed { BuildPropsReferences: null }
+            && !HasLocalBuildProps(app.Paths.Source)
+                ? ReadParentBuildProps(app.Paths.Source, studioRoot)
+                : null;
+        return new ProjectChecks(app.Description, inherited);
+    }
+
+    private static bool HasLocalBuildProps(string sourceRoot) =>
+        File.Exists(Path.Combine(sourceRoot, AppPaths.App, AppPaths.BuildPropsName))
+        || File.Exists(Path.Combine(sourceRoot, AppPaths.BuildPropsName));
+
+    private static ProjectReferenceItems? ReadParentBuildProps(string sourceRoot, string? studioRoot)
+    {
+        var normalizedSource = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceRoot));
+        var stopAt = ResolveParentBoundary(normalizedSource, studioRoot);
+        if (stopAt is null)
+            return null;
+
+        for (
+            var dir = Path.GetDirectoryName(normalizedSource);
+            dir is not null && IsWithinBoundary(dir, stopAt);
+            dir = Path.GetDirectoryName(dir)
+        )
+        {
+            var candidate = Path.Combine(dir, AppPaths.BuildPropsName);
+            if (File.Exists(candidate))
+                return TryParseBuildProps(candidate);
+            if (string.Equals(Path.TrimEndingDirectorySeparator(dir), stopAt, StringComparison.Ordinal))
+                break;
+        }
+        return null;
+    }
+
+    private static string? ResolveParentBoundary(string normalizedSource, string? studioRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(studioRoot))
+        {
+            var normalizedStudio = Path.TrimEndingDirectorySeparator(Path.GetFullPath(studioRoot));
+            if (IsWithinBoundary(normalizedSource, normalizedStudio))
+                return normalizedStudio;
+        }
+
+        for (var dir = Path.GetDirectoryName(normalizedSource); dir is not null; dir = Path.GetDirectoryName(dir))
+        {
+            var gitPath = Path.Combine(dir, ".git");
+            if (Directory.Exists(gitPath) || File.Exists(gitPath))
+                return Path.TrimEndingDirectorySeparator(dir);
+        }
+        return null;
+    }
+
+    private static bool IsWithinBoundary(string directory, string boundary)
+    {
+        var normalized = Path.TrimEndingDirectorySeparator(directory);
+        return string.Equals(normalized, boundary, StringComparison.Ordinal)
+            || normalized.StartsWith(boundary + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    private static ProjectReferenceItems? TryParseBuildProps(string path)
+    {
+        try
+        {
+            var document = XDocument.Load(path);
+            var packages = new List<ProjectReferenceItems.Item>();
+            var projects = new List<ProjectReferenceItems.Item>();
+            foreach (var element in document.Descendants())
+            {
+                var local = element.Name.LocalName;
+                if (local is not ("PackageReference" or "ProjectReference"))
+                    continue;
+                var conditional = element.AncestorsAndSelf().Any(node => node.Attribute("Condition") is not null);
+                ProjectReferenceItems.Operation operation;
+                string? rawName;
+                if (element.Attribute("Include") is { } include)
+                {
+                    operation = ProjectReferenceItems.Operation.Include;
+                    rawName = include.Value;
+                }
+                else if (element.Attribute("Update") is { } update)
+                {
+                    operation = ProjectReferenceItems.Operation.Update;
+                    rawName = update.Value;
+                }
+                else if (element.Attribute("Remove") is { } remove)
+                {
+                    operation = ProjectReferenceItems.Operation.Remove;
+                    rawName = remove.Value;
+                }
+                else
+                {
+                    continue;
+                }
+
+                var versionAttr = AltinnPackageReferences.VersionAttribute(element);
+                var versionElem = element
+                    .Elements()
+                    .FirstOrDefault(e => e.Name.LocalName.Equals("Version", StringComparison.OrdinalIgnoreCase));
+                var version = versionAttr?.Value ?? versionElem?.Value;
+                var versionOverride =
+                    element.Attribute("VersionOverride")?.Value
+                    ?? element
+                        .Elements()
+                        .FirstOrDefault(e =>
+                            e.Name.LocalName.Equals("VersionOverride", StringComparison.OrdinalIgnoreCase)
+                        )
+                        ?.Value;
+
+                foreach (
+                    var name in rawName.Split(
+                        ';',
+                        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+                    )
+                )
+                {
+                    var item = new ProjectReferenceItems.Item(
+                        operation,
+                        name,
+                        version,
+                        versionOverride,
+                        conditional,
+                        versionAttr is not null
+                    );
+                    if (local == "PackageReference")
+                        packages.Add(item);
+                    else
+                        projects.Add(item);
+                }
+            }
+            return new ProjectReferenceItems([.. packages], [.. projects]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
+        {
+            return null;
+        }
+    }
 
     private static bool IsAppProject(ProjectReferenceItems.Item item) =>
         item.Operation == ProjectReferenceItems.Operation.Include

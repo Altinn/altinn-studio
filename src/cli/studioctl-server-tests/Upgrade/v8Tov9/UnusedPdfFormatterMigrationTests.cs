@@ -215,4 +215,27 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
         Assert.Empty(result.Messages);
         Assert.True(File.Exists(formatter));
     }
+
+    [Fact]
+    public void KeepsTheFormatter_WhenLatin1RegistrationLineContainsNonAsciiComment()
+    {
+        var formatter = _app.Write("logic/Pdf/PdfFormatter.cs", Formatter(PassThrough));
+        var latin1Source = Registration.Replace(
+            "services.AddTransient<IPdfFormatter, PdfHandler>();",
+            "services.AddTransient<IPdfFormatter, PdfHandler>(); // Før",
+            StringComparison.Ordinal
+        );
+        var latin1Bytes = System.Text.Encoding.Latin1.GetBytes(latin1Source);
+        var services = _app.WriteBytes("Services.cs", latin1Bytes);
+
+        var scanner = Scanner();
+        var result = scanner.Complete(new UnusedPdfFormatterMigration(scanner).Migrate());
+        UpgradeWorkspace.ApplyDirect(result.Edits);
+
+        Assert.True(File.Exists(formatter));
+        Assert.Equal(latin1Bytes, File.ReadAllBytes(services));
+        var manual = Assert.Single(result.Findings, f => f.RequiresManualWork);
+        Assert.Equal("v9.csharp.encoding", manual.Code);
+        Assert.DoesNotContain(result.Findings, f => f.Code == "csharp.rewrite.removeUnusedFormatter");
+    }
 }

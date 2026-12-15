@@ -286,6 +286,13 @@ public sealed class LayoutSetMigrationTests
         Assert.True(plan.LayoutSetsDeleted);
         Assert.DoesNotContain(plan.Edits, edit => edit.Path == "Task_1/Settings.json");
 
+        files["Task_1/Settings.json"] = """{"DefaultDataType":"model","pages":{"order":["Page"]}}"""u8.ToArray();
+        var pascalCase = LayoutSetMigration.Plan(files, bindings, layoutSets);
+
+        Assert.Empty(pascalCase.Findings);
+        Assert.True(pascalCase.LayoutSetsDeleted);
+        Assert.DoesNotContain(pascalCase.Edits, edit => edit.Path == "Task_1/Settings.json");
+
         files["Task_1/Settings.json"] = """{"defaultDataType":"bogus","pages":{"order":["Page"]}}"""u8.ToArray();
         var invalid = LayoutSetMigration.Plan(files, bindings, layoutSets);
 
@@ -293,6 +300,32 @@ public sealed class LayoutSetMigrationTests
         var finding = Assert.Single(invalid.Findings);
         Assert.Equal("layouts.undeclaredDataType", finding.Code);
         Assert.Contains("'bogus'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SubformWithoutDataTypeRequiresBindingBeforeRetiringMapping()
+    {
+        var metadata = FormsApplicationMetadata.Parse(
+            """{"dataTypes":[{"id":"subform-model","appLogic":{"classRef":"App.Subform"}}]}"""
+        );
+        var bindings = V9UiBindings.From(TestAppSource.Path(AppPaths.Metadata), metadata, null, null);
+        var layoutSets = """{"sets":[{"id":"sub","type":"subform"}]}"""u8.ToArray();
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["sub/layouts/Page.json"] = """{"data":{"layout":[]}}"""u8.ToArray(),
+        };
+
+        var missing = LayoutSetMigration.Plan(files, bindings, layoutSets);
+
+        Assert.False(missing.LayoutSetsDeleted);
+        var finding = Assert.Single(missing.Findings);
+        Assert.Equal("layouts.missingDataType", finding.Code);
+
+        files["sub/Settings.json"] = """{"defaultDataType":"subform-model","type":"subform"}"""u8.ToArray();
+        var resolved = LayoutSetMigration.Plan(files, bindings, layoutSets);
+
+        Assert.Empty(resolved.Findings);
+        Assert.True(resolved.LayoutSetsDeleted);
     }
 
     [Theory]

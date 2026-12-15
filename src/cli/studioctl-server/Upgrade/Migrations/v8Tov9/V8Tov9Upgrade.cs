@@ -98,7 +98,8 @@ internal sealed class V8Tov9Upgrade(
         if (!File.Exists(app.ProjectFile))
             return Reject("checkout.missingProject", $"Project file does not exist: {app.ProjectFile}");
 
-        var projectChecks = new ProjectChecks(app.Description);
+        var studioRoot = mode is V9UpgradeMode.UseStudioProjects studio ? studio.Root : null;
+        var projectChecks = ProjectChecks.ForApp(app, studioRoot);
         var project = new ProjectMigrations(app, projectChecks, mode);
         var alreadyTargetsV9 = projectChecks.IsTargetVersion();
         var filesOnly = mode is V9UpgradeMode.FilesOnly;

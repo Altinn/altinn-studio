@@ -263,14 +263,16 @@ internal sealed class LayoutSetMigration
             string.IsNullOrWhiteSpace(set.Source.DataType) && target is not null
                 ? V9TaskSettingsDocument.Parse(target)?.DefaultDataType ?? set.Source.DataType
                 : set.Source.DataType;
-        V9TaskSettingsEdit Bind(byte[]? bytes) =>
-            V9TaskSettingsEdit.EnsureDefaultDataType(
-                _bindings,
-                taskId,
-                dataType,
-                bytes is null ? default(ReadOnlyMemory<byte>?) : new ReadOnlyMemory<byte>(bytes),
-                set.Source.Type
-            );
+        V9TaskSettingsEdit Bind(byte[]? bytes)
+        {
+            if (set.IsSubform && string.IsNullOrWhiteSpace(dataType))
+                return new V9TaskSettingsEdit.InvalidBinding(V9UiBindingIssue.MissingDataType);
+
+            ReadOnlyMemory<byte>? content = null;
+            if (bytes is not null)
+                content = new ReadOnlyMemory<byte>(bytes);
+            return V9TaskSettingsEdit.EnsureDefaultDataType(_bindings, taskId, dataType, content, set.Source.Type);
+        }
 
         var current = target ?? source;
         var edit = Bind(current);
@@ -335,11 +337,34 @@ internal sealed class LayoutSetMigration
         {
             return LayoutSetReader.ReadObject(expected) is { } expectedObject
                 && LayoutSetReader.ReadObject(proposed) is { } proposedObject
-                && JsonNode.DeepEquals(expectedObject, proposedObject);
+                && JsonNode.DeepEquals(NormalizeBindingKeys(expectedObject), NormalizeBindingKeys(proposedObject));
         }
         catch (JsonException)
         {
             return false;
+        }
+    }
+
+    private static JsonObject NormalizeBindingKeys(JsonObject settings)
+    {
+        NormalizeRootKey(settings, "defaultDataType");
+        NormalizeRootKey(settings, "type");
+        return settings;
+    }
+
+    private static void NormalizeRootKey(JsonObject settings, string canonicalName)
+    {
+        foreach (var (key, _) in settings)
+        {
+            if (key != canonicalName && key.Equals(canonicalName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (settings.ContainsKey(canonicalName))
+                    return;
+                var value = settings[key];
+                settings.Remove(key);
+                settings[canonicalName] = value;
+                return;
+            }
         }
     }
 

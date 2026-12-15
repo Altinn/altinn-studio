@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
@@ -338,5 +339,54 @@ public sealed class ProjectChecksTests
 
         Assert.True(checks.HasConditionalAltinnProjectReferences());
         Assert.False(checks.HasMixedAltinnReferences());
+    }
+
+    [Fact]
+    public void ForApp_DiscoversParentDirectoryBuildPropsWithinRepositoryOrStudioBoundary()
+    {
+        var root = Directory.CreateTempSubdirectory("studioctl-parent-props-");
+        try
+        {
+            var studio = root.FullName;
+            var appsDir = Path.Join(studio, "src", "test", "apps");
+            var appRoot = Path.Join(appsDir, "frontend-test");
+            Directory.CreateDirectory(Path.Join(appRoot, "App"));
+            File.WriteAllText(
+                Path.Join(appsDir, "Directory.Build.props"),
+                """
+                <Project>
+                  <ItemGroup>
+                    <ProjectReference Include="../../App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj" />
+                    <ProjectReference Include="../../App/backend/src/Altinn.App.Core/Altinn.App.Core.csproj" />
+                  </ItemGroup>
+                </Project>
+                """
+            );
+            File.WriteAllText(
+                Path.Join(appRoot, "App", "App.csproj"),
+                """<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"""
+            );
+
+            using var workspace = UpgradeWorkspace.Create(appRoot, TestContext.Current.CancellationToken);
+            var app = UpgradeApp.From(workspace);
+
+            // Without a .git or Studio boundary, does not walk above the app directory.
+            Assert.False(ProjectChecks.ForApp(app).SupportedSourceVersion());
+
+            // With Studio root boundary, inherits the shared parent Directory.Build.props.
+            var viaStudio = ProjectChecks.ForApp(app, studio);
+            Assert.True(viaStudio.HasAltinnProjectReferences());
+            Assert.True(viaStudio.SupportedSourceVersion());
+
+            // With a .git boundary at the enclosing repo root, discovers it without an explicit studioRoot too.
+            Directory.CreateDirectory(Path.Join(studio, ".git"));
+            var viaGit = ProjectChecks.ForApp(app);
+            Assert.True(viaGit.HasAltinnProjectReferences());
+            Assert.True(viaGit.SupportedSourceVersion());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 }
