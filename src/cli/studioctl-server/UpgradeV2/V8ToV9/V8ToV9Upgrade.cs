@@ -106,6 +106,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new CalculationLists(),
             // The conversion of data processing rules goes here, before the rule files are deleted.
             new RuleFiles(),
+            new TaskFolders(),
             new DataTypeTaskIds(),
             new ServiceOwnerPolicy(),
             // After the migrations that put PDF and eFormidling service tasks into the process.

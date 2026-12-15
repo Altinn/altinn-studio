@@ -48,6 +48,24 @@ internal static class FormsAppFiles
         FormsLayoutSetsDocument.TryParse
     );
 
+    /// <summary>The files of the folders of <c>App/ui</c>, which are moved as they are when a folder moves.</summary>
+    public static readonly RawFiles UiFolderFiles = new(AppPaths.Ui + "/*/**/*");
+
+    /// <summary>
+    /// The settings of each folder of <c>App/ui</c>: in a v9 app, the data type the pages of the task the folder is named
+    /// for fill in.
+    /// </summary>
+    public static readonly AppFileSet<FormsUiSettingsDocument> UiFolderSettings = new(
+        AppPaths.Ui + "/*/" + AppPaths.TaskSettingsFileName,
+        FormsUiSettingsDocument.TryParse
+    );
+
+    /// <summary>The settings of every page of a v9 app.</summary>
+    public static readonly AppFile<FormsUiSettingsDocument> UiSettings = new(
+        AppPaths.UiSettings,
+        FormsUiSettingsDocument.TryParse
+    );
+
     /// <summary>
     /// The rules of each layout set of a v8 app: when components are hidden, and what is written into the data model
     /// when a field changes.
