@@ -95,6 +95,8 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                 )
                 or
                 ("app.fiksArkivSettings", "fiksArkiv.reviewSuccessTransition" or "fiksArkiv.reviewErrorTransition")
+                or
+                ("app.signingSetup", "signing.checkValidator" or "signing.checkRequiredSignature")
         && changes.Any(change => change.Owners.Contains(finding.RuleId, StringComparer.Ordinal));
 
     private static bool SameManualActions(
