@@ -1,8 +1,7 @@
-import { NEXT_V9_VERSION } from 'app-shared/constants';
 import { altinnDocsUrl } from 'app-shared/ext-urls';
 import { useAppVersionQuery } from 'app-shared/hooks/queries';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { isBelowSupportedVersion } from 'app-shared/utils/compareFunctions';
+import { isAtLeastV9 } from 'app-shared/utils/appVersionUtils';
 
 export type AppDocsPaths = {
   v8: string;
@@ -16,6 +15,6 @@ export type AppDocsPaths = {
 export const useAppDocsUrl = (paths: AppDocsPaths): string => {
   const { org, app } = useStudioEnvironmentParams();
   const { data: version } = useAppVersionQuery(org, app);
-  const isV9 = !!version && !isBelowSupportedVersion(version.backendVersion, NEXT_V9_VERSION);
+  const isV9 = !!version && isAtLeastV9(version);
   return altinnDocsUrl({ relativeUrl: isV9 ? paths.v9 : paths.v8 });
 };

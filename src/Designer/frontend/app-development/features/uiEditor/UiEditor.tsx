@@ -7,8 +7,9 @@ import { usePreviewContext } from 'app-shared/contexts/PreviewContext';
 import { useLayoutContext } from '../../contexts/LayoutContext';
 import { StudioPageSpinner } from '@designer/components';
 import { useTranslation } from 'react-i18next';
-import { MAXIMUM_SUPPORTED_FRONTEND_VERSION, NEXT_V9_VERSION } from 'app-shared/constants';
+import { MAXIMUM_SUPPORTED_FRONTEND_VERSION } from 'app-shared/constants';
 import { isBelowSupportedVersion } from 'app-shared/utils/compareFunctions';
+import { isAtLeastV9 } from 'app-shared/utils/appVersionUtils';
 
 export default function UiEditor() {
   const { org, app } = useStudioEnvironmentParams();
@@ -33,9 +34,7 @@ export default function UiEditor() {
     onLayoutSetNameChange: handleLayoutSetNameChange,
   };
 
-  const isV9 = !isBelowSupportedVersion(version.frontendVersion, NEXT_V9_VERSION);
-
-  if (isV9) {
+  if (isAtLeastV9(version)) {
     return <UiEditorLatest {...sharedProps} />;
   }
 
