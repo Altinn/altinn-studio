@@ -25,7 +25,7 @@ public class CallbackUserAnalyzerTests
         """;
 
     private static readonly string _callbackRead = Diagnostics.Authorization.CallbackReadsHttpContextUser.Id;
-    private static readonly string _callbackUser = Diagnostics.Authorization.CallbackRequiresUser.Id;
+    private static readonly string _callbackUser = Diagnostics.Authorization.CallbackExpectsOtherCaller.Id;
     private static readonly string _read = Diagnostics.Authorization.ReadsHttpContextUser.Id;
 
     [Fact]
@@ -819,15 +819,69 @@ public class CallbackUserAnalyzerTests
         Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
         Assert.Equal(
             "'Hook.Execute' casts the caller to Authenticated.User, and v9 runs it in a workflow-engine callback for "
-                + "IOnTaskEndingHandler.Execute, where IAuthenticationContext.Current is Authenticated.App, never "
-                + "Authenticated.User. Handle Authenticated.App, whose OnBehalfOf says who started the work, such as "
-                + "InitiatingClient.User.",
+                + "IOnTaskEndingHandler.Execute, where IAuthenticationContext.Current is always Authenticated.App. "
+                + "Handle Authenticated.App, whose OnBehalfOf says who started the work, such as InitiatingClient.User "
+                + "or InitiatingClient.SystemUser.",
             diagnostics[0].GetMessage()
         );
         Assert.StartsWith(
             "'Hook.Execute' tests whether the caller is Authenticated.User,",
             diagnostics[2].GetMessage()
         );
+    }
+
+    [Fact]
+    public async Task Reports_Tests_For_Every_Caller_A_Callback_Never_Has()
+    {
+        var diagnostics = await Analyze(
+            Usings
+                + """
+                public sealed class Hook(IAuthenticationContext auth) : IOnTaskEndingHandler
+                {
+                    public bool ShouldRunForTask(string taskId) => true;
+
+                    public Task<HandlerResult> Execute(OnTaskEndingContext context)
+                    {
+                        var current = auth.Current;
+                        var systemUser = (Authenticated.SystemUser)current;
+                        var isOrg = current is Authenticated.Org;
+                        var name = current switch
+                        {
+                            Authenticated.ServiceOwner owner => owner.Name,
+                            _ => "",
+                        };
+                        var isAnonymous = current is Authenticated.None;
+                        var isUnknown = current is Authenticated.Unknown;
+                        return Task.FromResult(HandlerResult.Success());
+                    }
+                }
+
+                public sealed class Prefill(IAuthenticationContext auth) : IInstantiationProcessor
+                {
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
+                    {
+                        var systemUserId = auth.Current switch
+                        {
+                            Authenticated.SystemUser systemUser => systemUser.SystemUserId[0],
+                            Authenticated.App { OnBehalfOf: InitiatingClient.SystemUser onBehalfOf } =>
+                                onBehalfOf.SystemUserId,
+                            _ => default(Guid?),
+                        };
+                        return Task.CompletedTask;
+                    }
+                }
+                """
+        );
+
+        Assert.Equal(
+            [
+                ("(Authenticated.SystemUser)current", "casts the caller to Authenticated.SystemUser"),
+                ("current is Authenticated.Org", "tests whether the caller is Authenticated.Org"),
+                ("Authenticated.ServiceOwner owner", "tests whether the caller is Authenticated.ServiceOwner"),
+            ],
+            diagnostics.Select(d => (Text(d), d.GetMessage().Split(", and v9")[0].Split("' ")[1])).ToList()
+        );
+        Assert.All(diagnostics, d => Assert.Equal(_callbackUser, d.Id));
     }
 
     [Fact]

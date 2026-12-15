@@ -7,8 +7,9 @@ namespace Altinn.App.Analyzers;
 /// <summary>
 /// Reports app code that reads the user from the HTTP context, such as <c>HttpContext.User</c> or
 /// <c>UserHelper.GetUserContext</c>. In callback code, which v9 runs in a workflow-engine callback whose HTTP context
-/// holds no user, the read is an error, and so is a test for <c>Authenticated.User</c> in a member that does not
-/// also test for <c>Authenticated.App</c>. Elsewhere the read is a warning, except in the request pipeline, such as
+/// holds no user, the read is an error, and so is a test for a caller other than <c>Authenticated.App</c>, such as
+/// <c>Authenticated.User</c>, in a member that does not also test for <c>Authenticated.App</c>. Elsewhere the read is
+/// a warning, except in the request pipeline, such as
 /// controllers and middleware, where the HTTP context holds the request's user.
 /// </summary>
 /// <remarks>
@@ -24,7 +25,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         [
             Diagnostics.Authorization.CallbackReadsHttpContextUser,
-            Diagnostics.Authorization.CallbackRequiresUser,
+            Diagnostics.Authorization.CallbackExpectsOtherCaller,
             Diagnostics.Authorization.ReadsHttpContextUser,
         ];
 
@@ -40,10 +41,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
 
             var compilation = startContext.Compilation;
             var reads = UserReads.Create(compilation);
-            var callers = new Callers(
-                compilation.GetTypeByMetadataName("Altinn.App.Core.Features.Auth.Authenticated+User"),
-                compilation.GetTypeByMetadataName("Altinn.App.Core.Features.Auth.Authenticated+App")
-            );
+            var callers = Callers.Create(compilation);
             var entryPoints = CallbackEntryPoints.Create(compilation);
             var pipeline = RequestPipeline.Create(compilation);
 
@@ -149,7 +147,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             ISymbol Member,
             Location Location,
             string Description
-        )> _userTests = [];
+        )> _callerTests = [];
         private readonly ConcurrentDictionary<ISymbol, bool> _testsForApp = new(_comparer);
         private readonly ConcurrentBag<(ISymbol From, ISymbol To)> _calls = [];
 
@@ -176,8 +174,8 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 _calls.Add((node, callee));
 
             // The exemption for testing for Authenticated.App too is per member, whichever code in it runs when.
-            if (callers.TestForUser(operation) is { } description)
-                _userTests.Add((node, member, operation.Syntax.GetLocation(), description));
+            if (callers.TestForOtherCaller(operation) is { } description)
+                _callerTests.Add((node, member, operation.Syntax.GetLocation(), description));
             else if (callers.TestsForApp(operation))
                 _testsForApp.TryAdd(member, true);
         }
@@ -230,14 +228,14 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 }
             }
 
-            foreach (var (node, member, location, description) in _userTests)
+            foreach (var (node, member, location, description) in _callerTests)
             {
                 // Testing for Authenticated.App too is the shape that works in a request and in a callback.
                 if (callbackCode.TryGetValue(node, out var entryPoint) && !_testsForApp.ContainsKey(member))
                 {
                     context.ReportDiagnostic(
                         Diagnostic.Create(
-                            Diagnostics.Authorization.CallbackRequiresUser,
+                            Diagnostics.Authorization.CallbackExpectsOtherCaller,
                             location,
                             Name(member),
                             description,
@@ -326,22 +324,37 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// Tests and casts of the caller, <c>IAuthenticationContext.Current</c>, to its <c>Authenticated</c> subtypes.
     /// </summary>
-    private sealed class Callers(INamedTypeSymbol? user, INamedTypeSymbol? app)
+    private sealed class Callers(ImmutableArray<INamedTypeSymbol> others, INamedTypeSymbol? app)
     {
+        // The callers a workflow-engine callback never has, since Current is always Authenticated.App there. None and
+        // Unknown are left out: a test for them guards against a caller that is missing, and never being true is fine.
+        private static readonly string[] _otherCallers = ["User", "Org", "ServiceOwner", "SystemUser"];
+
+        internal static Callers Create(Compilation compilation) =>
+            new(
+                [
+                    .. _otherCallers
+                        .Select(name =>
+                            compilation.GetTypeByMetadataName($"Altinn.App.Core.Features.Auth.Authenticated+{name}")
+                        )
+                        .OfType<INamedTypeSymbol>(),
+                ],
+                compilation.GetTypeByMetadataName("Altinn.App.Core.Features.Auth.Authenticated+App")
+            );
+
         /// <summary>
         /// What the operation does, such as "casts the caller to Authenticated.User", if it is a cast or type test
-        /// for Authenticated.User of a value that is not already one.
+        /// for a caller other than the app, of a value that is not already one.
         /// </summary>
-        internal string? TestForUser(IOperation operation)
+        internal string? TestForOtherCaller(IOperation operation)
         {
-            if (user is null || Test(operation) is not { } test)
+            if (Test(operation) is not { } test || test.Target is not INamedTypeSymbol target)
                 return null;
-            if (!_comparer.Equals(test.Target, user) || _comparer.Equals(test.Input, user))
+            if (!others.Contains(target, _comparer) || _comparer.Equals(test.Input, target))
                 return null;
 
-            return test.Cast
-                ? "casts the caller to Authenticated.User"
-                : "tests whether the caller is Authenticated.User";
+            var name = $"Authenticated.{target.Name}";
+            return test.Cast ? $"casts the caller to {name}" : $"tests whether the caller is {name}";
         }
 
         internal bool TestsForApp(IOperation operation) =>
