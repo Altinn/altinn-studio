@@ -1,0 +1,38 @@
+# ttd/service-task
+
+## Layout set Subform (data type: SubformModel, tasks: Subform)
+
+### Page Side1
+- `CloseSubformButton-3daca186` (CustomButton)
+- `Input-bYOAVi` (Input) → property1 · required
+- `Input-property2` (Input) → property2
+- `Input-property3` (Input) → property3
+
+Pages not in the page order, which the user never sees: PdfLayout
+
+## Layout set Task_Fail (data type: model, tasks: Task_Fail)
+
+### Page Side1
+- `Header-IIkZPf` (Heading)
+- `Button-BddG51` (Button)
+
+## Layout set Task_PDF_Layout (data type: model, tasks: Task_PDF_Layout)
+
+Pages not in the page order, which the user never sees: pdfLayout
+
+## Layout set Task_Utfylling1 (data type: model, tasks: Task_Utfylling1)
+
+### Page Side1
+- `Header-IIkZPf` (Heading)
+- `Input-cCz5h3` (Input) → property1 · required
+- `Paragraph-ExcludedFromPdf` (Paragraph)
+- `Subform-z8we7d` (Subform)
+- `Button-BddG51` (Button)
+
+## Layout set Task_Utfylling2 (data type: Model2, tasks: Task_Utfylling2)
+
+### Page Side1
+- `Header-8uV9Vw` (Heading)
+- `Input-jIfPYc` (Input) → property1 · required
+- `RadioButtons-aoZwvK` (RadioButtons) → fail · required
+- `Button-wCUmrv` (Button)

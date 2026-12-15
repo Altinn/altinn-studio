@@ -27,7 +27,7 @@ function componentLine(set: LayoutSetMap, component: LayoutComponent, depth: num
     ? ' · shown or hidden by a legacy rule'
     : '';
   const indent = '  '.repeat(depth);
-  return `${indent}- \`${component.id}\` (${component.type})${binding}${ruleText('hidden', component.hidden)}${ruleText('required', component.required)}${legacy}`;
+  return `${indent}- \`${component.id}\` (${component.type})${binding}${ruleText('hidden', component.hidden)}${ruleText('rows hidden', component.hiddenRow)}${ruleText('required', component.required)}${legacy}`;
 }
 
 function componentLines(set: LayoutSetMap, component: LayoutComponent, depth: number): string[] {

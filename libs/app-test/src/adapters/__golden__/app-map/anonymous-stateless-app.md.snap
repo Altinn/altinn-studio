@@ -1,0 +1,18 @@
+# ttd/anonymous-stateless-app
+
+## Layout set stateless (data type: default, tasks: stateless)
+
+### Page 1
+- `altinnLogo` (Image)
+- `info` (Paragraph)
+- `name` (Input) → OpplysningerOmArbeidstakeren-grp-8819.OpplysningerOmArbeidstakeren-grp-8855.AnsattNavn-datadef-1223.value · required
+- `number` (Input) → OpplysningerOmArbeidstakeren-grp-8819.Skjemainstans-grp-8854.Journalnummer-datadef-33316.value
+- `idnummer` (Input) → OpplysningerOmArbeidstakeren-grp-8819.Skjemainstans-grp-8854.IdentifikasjonsnummerKrav-datadef-33317.value
+- `idnummer2` (Input) → OpplysningerOmArbeidstakeren-grp-8819.Skjemainstans-grp-8854.IdentifikasjonsnummerKrav-datadef-33317.value · hidden when not (if (OpplysningerOmArbeidstakeren-grp-8819.OpplysningerOmArbeidstakeren-grp-8855.AnsattNavn-datadef-1223.value = null) then false else ((stringLength(OpplysningerOmArbeidstakeren-grp-8819.OpplysningerOmArbeidstakeren-grp-8855.AnsattNavn-datadef-1223.value)) ≥ 4))
+- `idnummer3` (RadioButtons) → OpplysningerOmArbeidstakeren-grp-8819.OpplysningerOmArbeidstakeren-grp-8855.AnsattKjonn.value
+- `options` (Dropdown) → OpplysningerOmArbeidstakeren-grp-8819.OpplysningerOmArbeidstakeren-grp-8855.OppgavegiverEPost-datadef-27334.value
+- `simpleIFrame` (IFrame)
+- `pageNext` (NavigationButtons)
+
+### Page 2
+- `info-p2` (Paragraph)

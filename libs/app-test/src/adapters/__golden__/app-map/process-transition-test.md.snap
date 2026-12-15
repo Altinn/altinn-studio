@@ -1,0 +1,44 @@
+# ttd/process-transition-test
+
+## Layout set Task_1 (data type: TransitionControl, tasks: Task_1)
+
+### Page Side1
+- `Task1Header` (Heading)
+- `Task1Description1` (Paragraph)
+- `Task1Description2` (Paragraph)
+- `path` (Dropdown) → path
+- `delayMs` (Dropdown) → delayMs · hidden when (path ≠ "preCommit") and (path ≠ "postCommit")
+- `attempts` (Dropdown) → attempts · hidden when (path ≠ "preCommit") and (path ≠ "postCommit")
+- `endState` (Dropdown) → endState · hidden when (path ≠ "preCommit") and (path ≠ "postCommit")
+- `serviceView` (Dropdown) → serviceView · hidden when path ≠ "postCommit"
+- `next` (Dropdown) → next · hidden when path ≠ "postCommit"
+- `deferrals` (Dropdown) → deferrals · hidden when path ≠ "postCommit"
+- `deferDelayMs` (Dropdown) → deferDelayMs · hidden when path ≠ "postCommit"
+- `Task1Hint` (Alert)
+- `sendinnTask1` (Button)
+
+## Layout set Task_2 (data type: Task2Data, tasks: Task_2)
+
+### Page Side1
+- `Task2Header` (Heading)
+- `Task2Description` (Paragraph)
+- `buttonGroupTask2` (ButtonGroup)
+  - `backTask2` (ActionButton)
+  - `sendinnTask2` (Button)
+
+## Layout set Task_ServiceLayout (data type: TransitionControl, tasks: Task_ServiceLayout)
+
+### Page Side1
+- `ServiceLayoutHeader` (Heading)
+- `ServiceLayoutDescription1` (Paragraph)
+- `ServiceLayoutDescription2` (Paragraph)
+- `ServiceLayoutServiceView` (Input) → serviceView
+
+## Layout set Task_Sign (data type: TransitionControl, tasks: Task_Sign)
+
+### Page Sign
+- `sign-header` (Heading)
+- `sign-body` (Paragraph)
+- `sign-buttons` (ButtonGroup)
+  - `sign-reject` (ActionButton)
+  - `sign-sign` (ActionButton)

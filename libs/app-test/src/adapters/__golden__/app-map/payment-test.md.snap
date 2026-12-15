@@ -1,0 +1,127 @@
+# ttd/payment-test
+
+## Layout set Task_1 (data type: model, tasks: Task_1)
+
+### Page 01ContactInformation
+- `navbar1` (NavigationBar)
+- `contactInformation` (Heading)
+- `applicationInfo` (Paragraph)
+- `publicAccordion` (Accordion)
+  - `publicAccordionText` (Paragraph)
+- `correspondenceAccordion` (Accordion)
+  - `correspondenceAccordionText` (Paragraph)
+- `fullName` (Input) → ContactInformation.FullName
+- `phoneNumber` (Input) → ContactInformation.PhoneNumber
+- `email` (Input) → ContactInformation.Email
+- `reference` (Input) → ContactInformation.Reference
+- `delegateRole` (RadioButtons) → AgentPerson · required
+- `hidePaymentDetails` (Checkboxes) → HideFirstPaymentDetails
+- `navButtons1` (NavigationButtons)
+
+### Page 02OrganizationInformation
+- `navbar2` (NavigationBar)
+- `CompanyHeader` (Heading)
+- `CompanyDescription` (Paragraph)
+- `CompanyInformation` (RepeatingGroup) → group: Company.CompanyProperties
+  - `CompanyNumber` (Input) → Company.CompanyProperties.CompanyNumber
+  - `CompanyName` (Input) → Company.CompanyProperties.CompanyName
+  - `CompanyFirstName` (Input) → Company.CompanyProperties.FirstName
+  - `CompanyLastName` (Input) → Company.CompanyProperties.LastName
+  - `CompanyAddress` (Input) → Company.CompanyProperties.StreetAddress
+  - `CompanyPostalCode` (Input) → Company.CompanyProperties.ZipCode
+  - `CompanyPostalCity` (Input) → Company.CompanyProperties.City
+  - `CompanyCountry` (Dropdown) → Company.CompanyProperties.Country
+  - `clientNumber` (Input) → Company.CompanyProperties.ClientNumber
+- `navButtons2` (NavigationButtons)
+
+### Page 03Agent · hidden when AgentPerson = false
+- `navbar3` (NavigationBar)
+- `agentInformation` (Heading)
+- `AgentInfo` (Paragraph)
+- `AgentInformation` (Group)
+  - `agentNumber` (Input) → AgentCompany.CompanyNumber
+  - `agentName` (Input) → AgentCompany.CompanyName
+  - `agentFirstName` (Input) → AgentCompany.FirstName
+  - `agentLastName` (Input) → AgentCompany.LastName
+  - `agentAddress` (Input) → AgentCompany.StreetAddress
+  - `agentPostalCode` (Input) → AgentCompany.ZipCode
+  - `agentPostalCity` (Input) → AgentCompany.City
+  - `agentCountry` (Dropdown) → AgentCompany.Country
+  - `agentClientNumber` (Input) → AgentCompany.ClientNumber
+- `agentAttachment` (FileUpload)
+- `navButtons3` (NavigationButtons)
+
+### Page 04Trademark
+- `navbar4` (NavigationBar)
+- `chooseTrademark` (Dropdown) → Trademark.TrademarkType
+- `trademarkTextInfo` (Accordion)
+  - `trademarkTextDescription` (Paragraph)
+- `trademarkText` (Input) → Trademark.TrademarkText
+- `trademarkDetails` (TextArea) → Trademark.TrademarkDetails
+- `trademarkAttachments` (FileUpload)
+- `navButtons4` (NavigationButtons)
+
+### Page 05GoodsAndServices
+- `navbar5` (NavigationBar)
+- `goodsAndServicesTitle` (Heading)
+- `goodsAndServicesInfo` (Paragraph)
+- `qualifications` (Group)
+  - `importantNotice` (Panel)
+  - `haveReadAndUnderstood` (Checkboxes) → HF_HaveReadAndUnderstood
+- `iFrameExamples` (IFrame) · hidden
+- `buttonGroup1` (ButtonGroup) · hidden
+  - `button1` (Button)
+  - `button2` (Button)
+  - `button3` (Button)
+  - `button4` (Button)
+- `pG1` (Paragraph) · hidden
+- `pG2` (Paragraph) · hidden
+- `pG3` (Paragraph) · hidden
+- `servicesInfo` (Accordion) · hidden when HF_HaveReadAndUnderstood = null
+  - `servicesHelpInfo` (Paragraph)
+- `services` (RepeatingGroup) → group: GoodsAndServicesProperties.Inventory.InventoryProperties · hidden when HF_HaveReadAndUnderstood = null
+  - `niceClassificationNumber` (Input) → GoodsAndServicesProperties.Inventory.InventoryProperties.NiceClassification
+  - `servicesAndGoods` (Input) → GoodsAndServicesProperties.Inventory.InventoryProperties.GoodsAndServices
+- `paymentDetails` (PaymentDetails) · hidden when (HF_HaveReadAndUnderstood = null) or (HideFirstPaymentDetails = true)
+- `displaySearch` (Group) · hidden when (SimilarTrademarks.SearchResult[1].ApplicationNumber = null) or (HF_HaveReadAndUnderstood = null)
+  - `searchSimilarTrademarks` (Panel)
+  - `trademarkResults` (RepeatingGroup) → group: SimilarTrademarks.SearchResult
+    - `goodsAndsServicesClassNumber` (Input) → SimilarTrademarks.SearchResult.GoodsAndServicesClassNumber
+    - `trademarkWord` (Input) → SimilarTrademarks.SearchResult.TrademarkText
+    - `status` (Input) → SimilarTrademarks.SearchResult.Status
+    - `applicationNumber` (Input) → SimilarTrademarks.SearchResult.ApplicationNumber
+- `servicesDetails` (TextArea) → GoodsAndServicesProperties.Details · hidden when HF_HaveReadAndUnderstood = null
+- `navButtons5` (NavigationButtons) · hidden when HF_HaveReadAndUnderstood = null
+
+### Page 06Priority
+- `navbar6` (NavigationBar)
+- `priorityTitle` (Heading)
+- `hasPreInvestigation` (RadioButtons) → PreInvestigation.HF_HasPriority
+- `preliminarySearch` (RadioButtons) → PreInvestigation.HF_HasEarlierInvestigation · hidden when PreInvestigation.HF_HasPriority ≠ true
+- `preliminary` (Group) · hidden when PreInvestigation.HF_HasEarlierInvestigation ≠ true
+  - `investigationYear` (Input) → PreInvestigation.Year
+  - `investigationNumber` (Input) → PreInvestigation.Number
+- `priorityGroup` (Group) · hidden when PreInvestigation.HF_HasPriority ≠ true
+  - `priorityReason` (RadioButtons) → PreInvestigation.Priority.PriorityReason
+  - `priorityQualification` (Alert) · hidden when the value of priorityReason ≠ "earlierApplicant"
+- `priorityInformation` (Group) · hidden when PreInvestigation.HF_HasPriority ≠ true
+  - `priorityEarlierApplication` (RepeatingGroup) → group: PreInvestigation.Priority.PriorityProperties · hidden when PreInvestigation.Priority.PriorityReason ≠ "earlierApplicant"
+    - `priorityDate` (Datepicker) → PreInvestigation.Priority.PriorityProperties.PriorityDate
+    - `countryCode` (Input) → PreInvestigation.Priority.PriorityProperties.CountryCode
+    - `registrationNumber` (Input) → PreInvestigation.Priority.PriorityProperties.RegistrationNumber
+    - `niceClassificationNumbers` (Input) → PreInvestigation.Priority.PriorityProperties.NiceClassification
+- `caseAppInfo` (Paragraph) · hidden
+- `nationalAppInfo` (Paragraph) · hidden
+- `navButtons6` (NavigationButtons)
+
+### Page 07Payment
+- `navbar7` (NavigationBar)
+- `my-paymentSumary` (PaymentDetails)
+- `next-button` (Button)
+
+## Layout set Task_2 (data type: model, tasks: Task_2)
+
+### Page payment
+- `payment-test-component` (Payment)
+
+Pages not in the page order, which the user never sees: paymentReceipt

@@ -8,6 +8,10 @@ on:
       # The oracle is checked against the expression tests that app-frontend and the backend share.
       - 'src/common/expression-tests/**'
       - 'src/common/ts/language/**'
+      # The map of each test app is kept as a golden file.
+      - 'src/test/apps/**/App/config/**'
+      - 'src/test/apps/**/App/ui/**'
+      - 'src/test/apps/**/App/models/**'
       - 'package.json'
       - 'yarn.lock'
       - '.github/workflows/app-test-lib-checks.yml'

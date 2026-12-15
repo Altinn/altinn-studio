@@ -1,0 +1,76 @@
+# ttd/signering-brukerstyrt
+
+## Layout set SigningTask_Auditor (data type: Skjemadata, tasks: SigningTask_Auditor)
+
+### Page Side1
+- `headerSigningAuditor` (Heading)
+- `signeeListAuditor` (SigneeList)
+- `signing-documents` (SigningDocumentList)
+- `signing-state` (SigningActions)
+
+## Layout set SigningTask_Founders (data type: Skjemadata, tasks: SigningTask_Founders)
+
+### Page Side1
+- `headerSigningFounders` (Heading)
+- `signee-list` (SigneeList)
+- `signing-documents` (SigningDocumentList)
+- `signing-state` (SigningActions)
+
+Pages not in the page order, which the user never sees: pdf
+
+## Layout set Task_1 (data type: Skjemadata, tasks: Task_1)
+
+### Page om-selskapet
+- `selskapsnavn` (Input) → Selskapsnavn · required
+- `selskapets-formaal` (TextArea) → SelskapetsFormaal
+- `NavigationButtons-vtFdoQ` (NavigationButtons)
+
+### Page stiftere-og-aksjetegning
+- `Header-LSgLyT` (Heading)
+- `Paragraph-vF8Zjw` (Paragraph)
+- `stifter-personer-repeating-group` (RepeatingGroup) → group: StifterPerson
+  - `personLookup` (PersonLookup) → ssn: StifterPerson.Foedselsnummer, fullName: StifterPerson.Etternavn · required
+  - `Address-ORk7vt` (Address) → address: StifterPerson.Adresse.Adresselinje, zipCode: StifterPerson.Adresse.Postnummer, postPlace: StifterPerson.Adresse.Sted · required
+  - `Input-person-epost` (Input) → StifterPerson.Epost
+  - `Input-person-sms` (Input) → StifterPerson.Mobiltelefon
+  - `Aksjetegning-heading` (Heading)
+  - `StifterPerson-Aksjetegning-AntallAksjer` (Input) → StifterPerson.Aksjetegning.AntallAksjer
+  - `StifterPerson-Aksjetegning-Aksjepris` (Input) → StifterPerson.Aksjetegning.Aksjepris
+  - `fullmektig-heading` (Heading)
+  - `fullmektig-checkbox` (Checkboxes) → StifterPerson.HarFullmektig
+  - `StifterPerson-Fullmektig` (PersonLookup) → ssn: StifterPerson.Fullmektig.Foedselsnummer, fullName: StifterPerson.Fullmektig.Etternavn · hidden when the value of fullmektig-checkbox ≠ "Ja"
+- `stiftere-virksomheter` (RepeatingGroup) → group: StifterVirksomhet
+  - `organisationLookup` (OrganizationLookup) → orgnr: StifterVirksomhet.Organisasjonsnummer, name: StifterVirksomhet.Navn · required
+  - `Input-virksomhet-epost` (Input) → StifterVirksomhet.Epost
+  - `Input-virksomhet-sms` (Input) → StifterVirksomhet.Mobiltelefon
+- `NavigationButtons-A564Nt` (NavigationButtons)
+
+### Page aksjekapital
+- `Header-fwRDii` (Heading)
+- `aksjekapital-input` (Input) → Aksjekapital.AksjekapitalSum · required
+- `paalydende-input` (Input) → Aksjekapital.Paalydende · required
+- `frist-innbetaling` (Datepicker) → Aksjekapital.FristForInnbetaling · required
+- `NavigationButtons-pc5iGc` (NavigationButtons)
+
+### Page styre-og-revisjon
+- `Header-fX9LfC` (Heading)
+- `Paragraph-XHM2lo` (Paragraph)
+- `Styreleder-lookup` (PersonLookup) → ssn: Styre.Styreleder.Foedselsnummer, fullName: Styre.Styreleder.Etternavn · required
+- `har-nestleder-checkbox` (Checkboxes) → Styre.HarNestleder
+- `Nestleder-lookup` (PersonLookup) → ssn: Styre.Nestleder.Foedselsnummer, fullName: Styre.Nestleder.Etternavn · hidden when the value of har-nestleder-checkbox = null · required
+- `Group-RepeatingGroup-ThvmON` (Group)
+  - `RepeatingGroup-ThvmON` (RepeatingGroup) → group: Styre.Styremedlem
+    - `Styremedlem-lookup` (PersonLookup) → ssn: Styre.Styremedlem.Foedselsnummer, fullName: Styre.Styremedlem.Etternavn
+- `Group-ZQZ86T` (Group)
+  - `revisor-radio` (RadioButtons) → Revisor.HarRevisor · required
+  - `Group-hMnQkh` (Group) · hidden when the value of revisor-radio ≠ "ja"
+    - `org-nr-revisor` (OrganizationLookup) → orgnr: Revisor.Organisasjonsnummer, name: Revisor.Navn · hidden when Revisor.HarRevisor = "nei" · required
+    - `Address-zMK6HS` (Address) → address: Revisor.Adresse.Adresselinje, zipCode: Revisor.Adresse.Postnummer, postPlace: Revisor.Adresse.Sted · hidden when Revisor.Adresse.Adresselinje = null
+    - `Input-revisor-epost` (Input) → Revisor.Epost
+- `NavigationButtons-uebNGK` (NavigationButtons)
+
+### Page signering-av-stiftelsesdok
+- `Stiftelsesdokumenter` (FileUpload)
+- `Group-N4SQzP` (Group)
+  - `NavigationButtons-mkFwZY` (NavigationButtons)
+  - `Button-cBQsfZ` (Button)

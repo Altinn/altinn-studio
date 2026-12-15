@@ -1,0 +1,461 @@
+# ttd/frontend-test
+
+## Layout set Task_1 (data type: message, tasks: Task_1)
+
+### Page formLayout
+- `altinnLogo` (Image)
+- `messageTitle` (Paragraph)
+- `messageBody` (Paragraph)
+- `messageAttachments` (AttachmentList)
+- `startAgain` (Paragraph)
+- `createPdfToggle` (RadioButtons) → PdfSettings:CreatePdf
+- `falsyRadioButton` (RadioButtons) → IsSomeValue · hidden · required
+- `falsyInput` (Input) → SomeNumberValue · hidden · required
+- `buttonGroup` (ButtonGroup)
+  - `taskChooserButton` (CustomButton)
+  - `sendInButton` (Button)
+
+### Page taskChooser
+- `selectNextTask` (RadioButtons) → GwTargetTask
+- `sendInButtonOnTaskChooser` (Button)
+
+Pages not in the page order, which the user never sees: neverDisplayed
+
+## Layout set Task_2 (data type: ServiceModel-test, tasks: Task_2)
+
+### Page form
+- `nav1` (NavigationBar)
+- `currentName` (Input) → Innledning-grp-9309.Kontaktinformasjon-grp-9311.MelderFultnavn.value · required
+- `newFirstName` (Input) → NyttNavn-grp-9313.NyttNavn-grp-9314.PersonFornavnNytt-datadef-34758.value · required
+- `tabs` (Tabs)
+  - `newMiddleName` (Input) → NyttNavn-grp-9313.NyttNavn-grp-9314.PersonMellomnavnNytt-datadef-34759.value
+  - `newLastName` (Input) → NyttNavn-grp-9313.NyttNavn-grp-9314.PersonEtternavnNytt-datadef-34757.value · required
+- `yourChanges` (Heading)
+- `changeNameFrom` (Input) → Innledning-grp-9309.Kontaktinformasjon-grp-9311.MelderFultnavn.value · required
+- `changeNameTo` (Input) → Innledning-grp-9309.NavneendringenGjelderFor-grp-9310.SubjektFornavnFolkeregistrert-datadef-34730.value · required
+- `confirmChangeName` (Checkboxes) → NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value · hidden when not ((Innledning-grp-9309.NavneendringenGjelderFor-grp-9310.SubjektFornavnFolkeregistrert-datadef-34730.value ≠ null) and ((stringLength(Innledning-grp-9309.NavneendringenGjelderFor-grp-9310.SubjektFornavnFolkeregistrert-datadef-34730.value)) > 0)) · required
+- `test-alert5` (Alert) · hidden when not (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value = "Ja")
+- `reason` (RadioButtons) → Radioknapp · hidden when not ((NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ null) and (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value = "Ja")) · required
+- `begrunnelsefrivillig` (RadioButtons) → BegrunnelseFrivillig
+- `reasonRelationship` (TextArea) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn1-grp-9350.PersonEtternavnForste-datadef-34896.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "1"))) · required
+- `reasonParents` (Input) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn1-grp-9350.PersonEtternavnForsteTilknytningBeskrivelse-datadef-34898.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "3"))) · required
+- `reasonSSN` (Input) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn1-grp-9350.PersonEtternavnForsteTilknyttetPersonsFodselsnummer-datadef-34899.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "3"))) · required
+- `reasonCohabitant1` (Input) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn1-grp-9350.PersonEtternavnForsteTilknytningBeskrivelse-datadef-34898.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "5"))) · required
+- `reasonCohabitant2` (Input) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn1-grp-9350.PersonEtternavnForsteTilknyttetPersonsFodselsnummer-datadef-34899.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "5"))) · required
+- `reasonFarm1` (Input) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn1-grp-9350.PersonEtternavnForsteTilknyttetGardNavn-datadef-34901.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "7"))) · required
+- `reasonFarm2` (Input) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn1-grp-9350.PersonEtternavnForsteTilknyttetGardKommunenummer-datadef-34902.value · hidden when not ((Radioknapp ≠ null) and (Radioknapp = "7")) · required
+- `reasonFarm3` (Input) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningMellomnavn2-grp-9353.PersonMellomnavnAndreTilknyttetGardGardsnummer-datadef-34933.value · hidden when not ((Radioknapp ≠ null) and (Radioknapp = "7")) · required
+- `reasonFarm4` (Input) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn2-grp-9351.PersonEtternavnAndreTilknyttetGardBruksnummer-datadef-34914.value · hidden when not ((Radioknapp ≠ null) and (Radioknapp = "7")) · required
+- `reasonFarm5` (TextArea) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn1-grp-9350.PersonEtternavnForsteTilknyttetGardFesteavgift-datadef-34905.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "7"))) · required
+- `reasonNewName` (TextArea) → Begrunnelse-grp-9317.BegrunnelseForNyttNavn-grp-9318.PersonFornavnAnnetBegrunnelse-datadef-34948.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "8"))) · required
+- `reasonOthers` (TextArea) → Tilknytning-grp-9315.TilknytningTilNavnet-grp-9316.TilknytningEtternavn2-grp-9351.PersonEtternavnAndre-datadef-34906.value · hidden when (NyttNavn-grp-9313.NyttNavn-grp-9314.PersonBekrefterNyttNavn.value ≠ "Ja") or (not ((Radioknapp ≠ null) and (Radioknapp = "9"))) · required
+- `dateOfEffect` (Datepicker) → Innledning-grp-9309.Signerer-grp-9320.SignererEkstraArkivDato-datadef-34752.value · required
+- `mobilnummer` (Input) → Innledning-grp-9309.Signerer-grp-9320.SignererEkstraMobiltelefonsnummer-datadef-34750.value
+- `reference-group` (Group)
+  - `sources` (Dropdown) → Innledning-grp-9309.Signerer-grp-9320.SignererEkstraReferanseAltinn-datadef-34751.value
+  - `reference` (Dropdown) → Innledning-grp-9309.TredjeSignerer-grp-9349.SignererTredjeReferanseAltinn-datadef-34891.value
+  - `reference2` (Dropdown) → Innledning-grp-9309.Kontaktinformasjon-grp-9311.MelderReferanseAltinn-datadef-34743.value
+- `fail-reference-options` (Checkboxes) → FailReferenceOptions
+- `adresse` (Address) → address: Adresse.Gateadresse_æøå, zipCode: Adresse.Postnr, postPlace: Adresse.Poststed, careOf: Adresse.CareOf, houseNumber: Adresse.HouseNumber
+- `kommune` (Dropdown) → Adresse.Kommune, metadata: Adresse.KommunerMetadata
+- `kommuner-metadata` (Input) → Adresse.KommunerMetadata · hidden when the value of kommune ≠ "0301"
+- `fileUpload-changename` (FileUpload)
+- `fileUploadWithTags-changename` (FileUpload)
+- `test-alert1` (Alert)
+- `test-alert2` (Alert)
+- `test-alert3` (Alert)
+- `test-alert4` (Alert)
+- `accordion-group` (AccordionGroup)
+  - `accordion-test` (Accordion)
+    - `test-accordion-button` (Button)
+    - `test-accordion-paragraph` (Paragraph)
+    - `test-accordion-paragraph2` (Paragraph)
+  - `second-accordion` (Accordion)
+    - `test-accordion-paragraph4` (Paragraph)
+- `third-accordion` (Accordion)
+  - `test-accordion-paragraph3` (Paragraph)
+- `pageSummary` (Heading)
+- `summaryFirstName` (Input) → NyttNavn-grp-9313.NyttNavn-grp-9314.PersonFornavnNytt-datadef-34758.value
+- `summaryMiddleName` (Input) → NyttNavn-grp-9313.NyttNavn-grp-9314.PersonMellomnavnNytt-datadef-34759.value
+- `summaryLastName` (Input) → NyttNavn-grp-9313.NyttNavn-grp-9314.PersonEtternavnNytt-datadef-34757.value
+- `adresseSummary` (Address) → address: Adresse.Gateadresse_æøå, zipCode: Adresse.Postnr, postPlace: Adresse.Poststed
+- `testing-custom-button` (CustomButton)
+- `Input-P4VNaX` (Input) → TestCustomButtonInput
+- `Input-P4VNaW` (Input) → TestCustomButtonReadOnlyInput
+- `testing-custom-button2` (CustomButton)
+- `choose-extra` (Checkboxes) → ChooseExtraPages
+- `button-group1` (ButtonGroup)
+  - `printBtn` (PrintButton)
+  - `toSummary` (NavigationButtons) · hidden when not ((Radioknapp ≠ null) and ((Radioknapp = "1") or (Radioknapp = "2") or (Radioknapp = "3") or (Radioknapp = "4") or (Radioknapp = "5") or (Radioknapp = "6") or (Radioknapp = "7") or (Radioknapp = "8") or (Radioknapp = "9")))
+
+### Page numeric-fields · hidden when not (commaContains(ChooseExtraPages, "numeric-fields"))
+- `numericFieldNavBar` (NavigationBar)
+- `decimalAsNumber` (Input) → Numeric.Decimal
+- `decimalAsString` (Input) → Numeric.Decimal
+- `int32AsNumber` (Input) → Numeric.Int32
+- `int32AsString` (Input) → Numeric.Int32
+- `int64AsNumber` (Input) → Numeric.Int64
+- `int64AsString` (Input) → Numeric.Int64
+- `int16AsNumber` (Input) → Numeric.Int16
+- `int16AsString` (Input) → Numeric.Int16
+- `numericFieldNavigate` (NavigationButtons)
+
+### Page label-data-bindings · hidden when not (commaContains(ChooseExtraPages, "label-data-bindings"))
+- `labelDataBindingsNavBar` (NavigationBar)
+- `colorsCheckboxes` (Checkboxes) → Colors, label: ColorsLabels · required
+- `ColorsLabelsVerify` (Input) → ColorsLabelsVerify
+- `choose-food` (RadioButtons) → Food, label: FoodLabel · required
+- `colorLabel` (Input) → FoodLabel
+
+### Page cards · hidden when not (commaContains(ChooseExtraPages, "cards"))
+- `cardsNavBar` (NavigationBar)
+- `patent-cards` (Cards)
+  - `patentstyret-varemerke` (Image)
+  - `patentstyret-lydmerke` (Audio)
+  - `patentstyret-videomerke` (Video)
+  - `cardsCheckboxes` (Checkboxes) → Innledning-grp-9309.Signerer-grp-9320.SignererEkstraAksept-datadef-34754.value
+- `cards-group` (Group)
+  - `number-Card` (Cards)
+    - `number1` (Number)
+    - `number2` (Number)
+    - `number3` (Number)
+    - `number4` (Number)
+  - `date-Card` (Cards)
+    - `date1` (Date)
+    - `date2` (Date)
+    - `date3` (Date)
+    - `date4` (Date)
+  - `text-Card` (Cards)
+    - `text1` (Text)
+    - `text2` (Text)
+    - `text3` (Text)
+    - `text4` (Text)
+    - `text5` (Text)
+  - `option-Card` (Cards)
+    - `option-test1` (Option)
+    - `option-test2` (Option)
+    - `option-test3` (Option)
+    - `option-test4` (Option)
+- `cards-group-summary` (Summary2)
+- `summaries-header` (Heading)
+- `single-number-summary` (Summary2)
+- `single-date-summary` (Summary2)
+- `single-text-summary` (Summary2)
+- `single-option-summary` (Summary2)
+- `cardsNavigate` (NavigationButtons)
+
+### Page custom-components · hidden when not (commaContains(ChooseExtraPages, "custom-components"))
+- `customNav` (NavigationBar)
+- `custom-mode` (RadioButtons) → CustomMode
+- `custom-simple` (Custom) → CustomSimple · hidden when CustomMode = "hidden" · required
+- `custom-named` (Custom) → quokkaValue: CustomNamed, nebulaValue: CustomSecondary · hidden when CustomMode = "hidden" · required
+- `custom-mirror-simple` (Input) → CustomSimple
+- `custom-mirror-named` (Input) → CustomNamed
+- `custom-mirror-secondary` (Input) → CustomSecondary
+- `custom-legacy-summary` (Summary)
+- `custom-summary2` (Summary2)
+
+### Page map · hidden when not (commaContains(ChooseExtraPages, "map"))
+- `mapNavBar` (NavigationBar)
+- `map-location` (Input) → MapData.Location · hidden
+- `map` (Map) → MapData.Location, geometries: MapData.Geometries · required
+- `mapSummaryHeader` (Heading)
+- `mapSummary` (Summary)
+- `mapValue` (Paragraph)
+- `geometrySelector` (Checkboxes) → MapData.Selected
+- `mapNavigate` (NavigationButtons)
+
+### Page conflicting-options · hidden when not (commaContains(ChooseExtraPages, "conflicting-options"))
+- `conflictingOptionsNavBar` (NavigationBar)
+- `isForeign` (RadioButtons) → ConflictingOptions.IsForeign
+- `animals` (RepeatingGroup) → group: ConflictingOptions.Animals
+  - `animalName` (Input) → ConflictingOptions.Animals.Name
+  - `animalNumLegs` (Dropdown) → ConflictingOptions.Animals.NumLegs · hidden when ConflictingOptions.IsForeign = true
+  - `animalNumLegsForeign` (Dropdown) → ConflictingOptions.Animals.NumLegs · hidden when ConflictingOptions.IsForeign = false
+  - `animalColor` (MultipleSelect) → ConflictingOptions.Animals.Color
+  - `animalComments` (RepeatingGroup) → group: ConflictingOptions.Animals.Comments
+    - `animalCommentType` (RadioButtons) → ConflictingOptions.Animals.Comments.Type, label: ConflictingOptions.Animals.Comments.TypeLabel · hidden when the value of isForeign = true
+    - `animalCommentTypeForeign` (RadioButtons) → ConflictingOptions.Animals.Comments.Type, label: ConflictingOptions.Animals.Comments.TypeLabel · hidden when the value of isForeign = false
+    - `animalCommentText` (TextArea) → ConflictingOptions.Animals.Comments.Text
+  - `animalCommentLabels` (Input) → ConflictingOptions.Animals.CommentLabels · hidden
+- `button-group-conflicting-options` (ButtonGroup)
+  - `conflictingOptionsReset` (CustomButton)
+  - `conflictingOptionsNavigate` (NavigationButtons)
+
+### Page shifting-options · hidden when not (commaContains(ChooseExtraPages, "shifting-options"))
+- `shiftingOptionsNavBar` (NavigationBar)
+- `balloons` (RepeatingGroup) → group: ShiftingOptions.Balloons
+  - `balloonNum` (Input) → ShiftingOptions.Balloons.Num
+  - `balloonColor` (Dropdown) → ShiftingOptions.Balloons.Color
+  - `balloonColorSummary` (Dropdown) → ShiftingOptions.Balloons.Color
+- `button-group-shifting-options` (ButtonGroup)
+  - `shiftingOptionsAdd` (CustomButton)
+  - `shiftingOptionsRemoveAll` (CustomButton)
+  - `shiftingOptionsNavigate` (NavigationButtons)
+
+### Page filtered-options · hidden when not (commaContains(ChooseExtraPages, "filtered-options"))
+- `filteredOptionsNavBar` (NavigationBar)
+- `dislikes` (Checkboxes) → FilteredOptions.Dislikes
+- `ingredients` (RepeatingGroup) → group: FilteredOptions.Ingredients
+  - `ingredientId` (Text)
+  - `ingredientType` (Dropdown) → FilteredOptions.Ingredients.Type · required
+  - `ingredientAmount` (Input) → FilteredOptions.Ingredients.Amount · required
+- `filteredOptionsNavigate` (NavigationButtons)
+
+### Page linked-hidden · hidden when not (commaContains(ChooseExtraPages, "linked-hidden"))
+- `LinkedHiddenNavBar` (NavigationBar)
+- `LinkedHidden1` (RadioButtons) → LinkedHidden.Value1
+- `LinkedHidden2` (RadioButtons) → LinkedHidden.Value2 · hidden when the value of LinkedHidden1 ≠ "Ja"
+- `LinkedHidden3` (RadioButtons) → LinkedHidden.Value3 · hidden when the value of LinkedHidden2 ≠ "Ja"
+- `LinkedHidden4` (RadioButtons) → LinkedHidden.Value4 · hidden when the value of LinkedHidden3 ≠ "Ja"
+- `GroupForLinkedHidden5AndUp` (Group) · hidden when the value of LinkedHidden4 ≠ "Ja"
+  - `LinkedHidden5` (RadioButtons) → LinkedHidden.Value5
+  - `LinkedHidden6` (RadioButtons) → LinkedHidden.Value6 · hidden when the value of LinkedHidden5 ≠ "Ja"
+  - `LinkedHidden7` (RadioButtons) → LinkedHidden.Value7 · hidden when the value of LinkedHidden6 ≠ "Nei"
+  - `LinkedHidden8` (RadioButtons) → LinkedHidden.Value8 · hidden when the value of LinkedHidden7 ≠ "Fortsett"
+  - `LinkedHidden9` (RadioButtons) → LinkedHidden.Value9 · hidden when the value of LinkedHidden8 ≠ "Ja"
+  - `TheTextField` (Input) → LinkedHidden.Value10 · hidden when the value of LinkedHidden9 ≠ "Ja"
+- `TrapAlert` (Alert) · hidden when the value of LinkedHidden6 ≠ "Ja"
+- `NoShowAlert` (Alert) · hidden when not ((the value of LinkedHidden1 = "Nei") or (the value of LinkedHidden2 = "Nei") or (the value of LinkedHidden3 = "Nei") or (the value of LinkedHidden4 = "Nei") or (the value of LinkedHidden5 = "Nei") or (the value of LinkedHidden6 = "Ja") or (the value of LinkedHidden8 = "Nei") or (the value of LinkedHidden9 = "Nei"))
+- `LinkedHiddenNavigate` (NavigationButtons)
+
+### Page summary
+- `nav2` (NavigationBar)
+- `send-in-text` (Paragraph)
+- `nameChanges` (Group)
+  - `summary1` (Summary)
+  - `summary2` (Summary)
+- `summary3` (Summary)
+- `summary4` (Summary)
+- `summary5` (Summary)
+- `summary6` (Summary)
+- `summary-reference` (Summary)
+- `summaryGrid1` (Summary)
+- `summaryGrid2` (Summary)
+- `startAgain` (Paragraph)
+- `nav-buttons-from-summary` (NavigationButtons)
+
+### Page grid
+- `page3-navbar` (NavigationBar)
+- `gjeld` (Input) → GridData.TotalGjeld
+- `has-credit-card` (RadioButtons) → GridData.Kredittkort.IBruk
+- `page3-grid` (Grid)
+  - `fordeling-bolig` (Input) → GridData.Bolig.Prosent
+  - `belop-bolig` (Input) → GridData.Bolig.Belop
+  - `innhentet-bolig` (RadioButtons) → GridData.Bolig.Verifisert
+  - `fordeling-studie` (Input) → GridData.Studie.Prosent
+  - `belop-studie` (Input) → GridData.Studie.Belop
+  - `innhentet-studie` (Checkboxes) → GridData.Studie.Verifisert
+  - `fordeling-kredittkort` (Input) → GridData.Kredittkort.Prosent · hidden when the value of has-credit-card = "nei"
+  - `belop-kredittkort` (Input) → GridData.Kredittkort.Belop · hidden when the value of has-credit-card = "nei"
+  - `innhentet-kredittkort` (Checkboxes) → GridData.Kredittkort.Verifisert · hidden when the value of has-credit-card = "nei"
+  - `fordeling-total` (Input) → GridData.TotalProsent
+- `show-all-components` (RadioButtons) → GridData.ShowAll
+- `all-grid-components` (Grid) · hidden when the value of show-all-components = "nei"
+  - `grid-example-button` (Button)
+  - `grid-example-print-button` (PrintButton)
+  - `grid-example-instantiation-button` (InstantiationButton)
+  - `grid-example-header` (Heading)
+  - `grid-example-paragraph` (Paragraph)
+  - `grid-example-image` (Image)
+  - `grid-example-datepicker` (Datepicker) → GridData.Examples.ExampleDate
+  - `grid-example-dropdown` (Dropdown) → GridData.Examples.ExampleDropdown
+  - `grid-example-multiple-select` (MultipleSelect) → GridData.Examples.ExampleMultiSelect
+  - `grid-example-text-area` (TextArea) → GridData.Examples.ExampleTextArea
+- `btn-group` (ButtonGroup)
+  - `page3-navbtns` (NavigationButtons)
+  - `sendInButton` (Button)
+
+Pages not in the page order, which the user never sees: neverDisplayed
+
+## Layout set Task_3 (data type: nested-group, tasks: Task_3)
+
+### Page prefill
+- `nav-prefill` (NavigationBar)
+- `choose-group-prefills` (Checkboxes) → PrefillValues
+- `prefill-enabled` (RadioButtons) → PrefillValuesEnabled
+- `show-calculations` (Checkboxes) → CalculationExamples
+- `nav-buttons-prefill` (NavigationButtons)
+
+### Page repeating
+- `nav1` (NavigationBar)
+- `showGroupToContinue` (Checkboxes) → Endringsmelding-grp-9786.Avgiver-grp-9787.KontaktpersonEPost-datadef-27688.value · required
+- `info-msg` (Panel) · hidden when numAboveLimit = 0
+- `mainGroup` (RepeatingGroup) → group: Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788 · hidden when not (Endringsmelding-grp-9786.Avgiver-grp-9787.KontaktpersonEPost-datadef-27688.value = "Ja") · rows hidden when (useBothRepGroups ≠ true) and (Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.SkattemeldingEndringEtterFristOpprinneligBelop-datadef-37131.value ≥ hideRowValue)
+  - `currentValue` (Input) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.SkattemeldingEndringEtterFristOpprinneligBelop-datadef-37131.value
+  - `newValue` (Input) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.SkattemeldingEndringEtterFristNyttBelop-datadef-37132.value
+  - `calculatedChange` (Number)
+  - `cards` (Cards)
+    - `source` (Dropdown) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.source
+    - `reference` (Dropdown) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.reference
+    - `main-comments` (Input) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.SkattemeldingEndringEtterFristKommentar-datadef-37133.value
+  - `mainUploaderSingle` (FileUpload) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.fileUpload · hidden when Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.isPrefill
+  - `mainUploaderMulti` (FileUpload) → list: Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.fileUploadList · hidden when Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.isPrefill
+  - `subGroup` (RepeatingGroup) → group: Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234 · hidden when Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.isPrefill and (the value of currentValue > 100)
+    - `comments` (Input) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.SkattemeldingEndringEtterFristKommentar-datadef-37133.value · hidden when Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.hideComment = "Ja"
+    - `subUploader` (FileUpload) → list: Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.fileUploadList
+    - `nestedDynamics` (Checkboxes) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.extraOptionsToggle
+    - `nestedOptions` (Checkboxes) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.extraOptions · hidden when not (Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.extraOptionsToggle = "Ja")
+    - `nested-source` (Dropdown) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.source
+    - `nested-reference` (Dropdown) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.reference
+    - `hideComment` (Checkboxes) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.nested-grp-1234.hideComment
+    - `subGroupStaticBefore` (Input) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.CalculatedChange · hidden when useBothRepGroups ≠ true
+    - `subGroupStaticAfter` (Input) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.CalculatedChange · hidden when useBothRepGroups ≠ true
+- `group2` (RepeatingGroup) → group: Endringsmelding-grp-9786.Gruppe2
+  - `group2-teller` (Input) → Endringsmelding-grp-9786.Gruppe2.teller
+  - `group2-input` (Dropdown) → Endringsmelding-grp-9786.Gruppe2.felt1.value
+- `reduxOptions` (Dropdown) → Endringsmelding-grp-9786.Avgiver-grp-9787.KontaktpersonTelefonnummer-datadef-3.value
+- `reduxOptions-expressions` (Dropdown) → Endringsmelding-grp-9786.Avgiver-grp-9787.KontaktpersonTelefonnummer-datadef-3.value
+- `reduxOptions-expressions-radiobuttons` (RadioButtons) → Endringsmelding-grp-9786.Avgiver-grp-9787.KontaktpersonTelefonnummer-datadef-3.value
+- `useBothRepGroups` (RadioButtons) → useBothRepGroups
+- `hideRepeatingGroupRow` (Input) → hideRowValue · hidden when useBothRepGroups = true
+- `calculatedTotal` (Number)
+- `nav-page-repeating` (NavigationButtons)
+
+### Page repeating2 · hidden when (numAboveLimit = 0) and (useBothRepGroups ≠ true)
+- `nav-rep2` (NavigationBar)
+- `header-rep2` (Heading)
+- `mainGroup2` (RepeatingGroup) → group: Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788 · rows hidden when ((Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.SkattemeldingEndringEtterFristOpprinneligBelop-datadef-37131.value < hideRowValue) or (Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.SkattemeldingEndringEtterFristOpprinneligBelop-datadef-37131.value = null)) and (useBothRepGroups ≠ true)
+  - `currentValue2` (Input) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.SkattemeldingEndringEtterFristOpprinneligBelop-datadef-37131.value
+  - `newValue2` (Input) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.SkattemeldingEndringEtterFristNyttBelop-datadef-37132.value
+  - `source2` (Dropdown) → Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788.source
+  - `subGroupNavigationLinks` (Paragraph)
+  - `sum-all` (Input) → sumAll
+  - `sum-above-limit` (Input) → sumAboveLimit
+- `nav-page-rep2` (NavigationButtons)
+
+### Page repeating3
+- `nav-rep3` (NavigationBar)
+- `generatePanel` (Group) · hidden when ForceShowPets
+  - `panelButtons` (ButtonGroup)
+    - `forceShowPets` (CustomButton)
+    - `generatePets` (CustomButton)
+    - `generateWholeFarm` (CustomButton)
+- `generateAnotherFarm` (CustomButton) · hidden when ForceShowPets = false
+- `pets` (RepeatingGroup) → group: Pets · hidden when (not ForceShowPets) or PetsUseOptionComponent · rows hidden when commaContains(HiddenPets, Pets.UniqueId)
+  - `pet-species` (Dropdown) → Pets.Species, label: Pets.SpeciesLabel · required
+  - `pet-name` (Input) → Pets.Name · required
+  - `pet-age` (Input) → Pets.Age
+  - `futureSortOrder-inside` (Dropdown) → PetSortOrder
+  - `sortOrderButton-inside` (CustomButton)
+- `pets-with-option` (RepeatingGroup) → group: Pets · hidden when (not ForceShowPets) or (not PetsUseOptionComponent) · rows hidden when commaContains(HiddenPets, Pets.UniqueId)
+  - `pet-species-option` (Option)
+  - `pet-species-dropdown` (Dropdown) → Pets.Species, label: Pets.SpeciesLabel · required
+  - `pet-name2` (Input) → Pets.Name · required
+  - `pet-age2` (Input) → Pets.Age
+  - `futureSortOrder-inside2` (Dropdown) → PetSortOrder
+  - `sortOrderButton-inside2` (CustomButton)
+- `hiddenPets` (Checkboxes) → HiddenPets · hidden when not ForceShowPets
+- `useOptionComponent` (RadioButtons) → PetsUseOptionComponent · hidden when not ForceShowPets
+- `futureSortOrder-outside` (Dropdown) → PetSortOrder · hidden when not ForceShowPets
+- `sortOrderButton-outside` (CustomButton) · hidden when not ForceShowPets
+- `bottomButtons` (ButtonGroup)
+  - `resetButton` (CustomButton) · hidden when not ForceShowPets
+  - `nav-page-rep3` (NavigationButtons)
+
+### Page option-comp · hidden when PetsUseOptionComponent ≠ true
+- `nav-option-comp` (NavigationBar)
+- `header-collection1` (Heading)
+- `option-test1` (Option)
+- `option-test2` (Option)
+- `option-test3` (Option)
+- `header-collection2` (Heading)
+- `option-test4` (Option)
+- `option-test5` (Option)
+- `option-test6` (Option)
+- `option-test7` (Option)
+- `option-summary` (Summary2)
+- `nav-page-option-comp` (NavigationButtons)
+
+### Page hide
+- `nav2` (NavigationBar)
+- `sendersName` (Input) → Endringsmelding-grp-9786.Avgiver-grp-9787.OppgavegiverNavn-datadef-68.value · required
+- `nav-page-hide` (NavigationButtons)
+
+### Page calculations · hidden when CalculationExamples ≠ "show"
+- `nav-calculations` (NavigationBar)
+- `enable-annual-work` (RadioButtons) → CalculateAnnualWork
+- `persons` (Input) → Persons
+- `annual-work` (Input) → AnnualWork
+- `calculated-annual-work` (Number) · hidden when CalculatedAnnualWork = null
+- `empty-annual-work` (Paragraph) · hidden when CalculatedAnnualWork ≠ null
+- `allocation-categories` (Checkboxes) → AllocationCategories
+- `feed-allocation` (Input) → FeedAllocation
+- `compost-allocation` (Input) → CompostAllocation
+- `remaining-allocation` (Number)
+- `allocation-warning` (Paragraph) · hidden when not IncompleteAllocation
+- `nav-buttons-calculations` (NavigationButtons)
+
+### Page validation-showcase
+- `validation-showcase-nav` (NavigationBar)
+- `validation-showcase-heading` (Heading)
+- `validation-showcase-intro` (Paragraph)
+- `load-validation-examples` (CustomButton)
+- `validation-default` (RepeatingGroup) → group: Pets · hidden when not (contains(_experimentalSelectAndMap("Pets", "UniqueId", "|"), "|validation-showcase-"))
+  - `validation-default-name` (Input) → Pets.Name
+  - `validation-default-species` (Dropdown) → Pets.Species
+  - `validation-default-age` (Input) → Pets.Age
+- `validation-mixed` (RepeatingGroup) → group: Pets · hidden when not (contains(_experimentalSelectAndMap("Pets", "UniqueId", "|"), "|validation-showcase-"))
+  - `validation-mixed-name` (Input) → Pets.Name
+  - `validation-mixed-species` (Dropdown) → Pets.Species
+  - `validation-mixed-age` (Input) → Pets.Age
+- `validation-table` (RepeatingGroup) → group: Pets · hidden when not (contains(_experimentalSelectAndMap("Pets", "UniqueId", "|"), "|validation-showcase-"))
+  - `validation-table-name` (Input) → Pets.Name
+  - `validation-table-species` (Dropdown) → Pets.Species
+  - `validation-table-age` (Input) → Pets.Age
+- `validation-example-controls` (Group) · hidden when not (contains(_experimentalSelectAndMap("Pets", "UniqueId", "|"), "|validation-showcase-"))
+  - `validation-controls` (Checkboxes) → Endringsmelding-grp-9786.Avgiver-grp-9787.OppgavegiverNavn-datadef-68.value
+- `validation-showcase-next` (NavigationButtons)
+
+### Page summary
+- `nav3` (NavigationBar)
+- `send-in-text` (Paragraph)
+- `summary1` (Summary) · hidden when Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788[0].SkattemeldingEndringEtterFristNyttBelop-datadef-37132.value > 10
+- `summary2` (Summary) · hidden when Endringsmelding-grp-9786.OversiktOverEndringene-grp-9788[0].SkattemeldingEndringEtterFristNyttBelop-datadef-37132.value > 10
+- `startAgain` (Paragraph)
+- `sendInButton` (Button)
+
+Pages not in the page order, which the user never sees: neverDisplayed
+
+## Layout set Task_4 (data type: likert, tasks: Task_4)
+
+### Page formLayout
+- `likert-group` (Likert) → questions: Questions, answer: Questions.Answer
+- `likert-group-required` (Likert) → answer: Questions.Answer, questions: Questions · required
+- `summary1` (Summary)
+- `sendInButton` (Button)
+
+## Layout set Task_5 (data type: datalist, tasks: Task_5)
+
+### Page formLayout
+- `searchForList` (Input) → Search
+- `listComponent` (List) → name: SelectedItem, profession: SelectedItemProfession · required
+- `listCheckboxes` (List) → group: SelectedPeople, name: SelectedPeople.Name, age: SelectedPeople.Age, profession: SelectedPeople.Profession
+- `listReadOnly` (List)
+- `toSummary` (NavigationButtons)
+
+### Page summary
+- `send-in-text` (Paragraph)
+- `summary-list` (Summary)
+- `useCustomConfirm` (RadioButtons) → UseCustomConfirm
+- `btn-group` (ButtonGroup)
+  - `toList` (NavigationButtons)
+  - `sendInButton` (Button)
+
+### Page summary2
+- `summary2-task1` (Summary2)
+- `summary2-task2` (Summary2)
+- `summary2-task3` (Summary2)
+- `summary2-task4` (Summary2)
+- `summary2-task5` (Summary2)
+- `summary2-navbuttons` (NavigationButtons)
+- `sendInButton-summary2` (Button)
+
+## Layout set Task_Custom_Confirm (data type: datalist, tasks: Task_Custom_Confirm)
+
+### Page confirm
+- `confirmTitle` (Heading)
+- `confirmBody` (Paragraph)
+- `buttonGroup` (ButtonGroup)
+  - `back` (ActionButton)
+  - `sendInButton` (ActionButton)

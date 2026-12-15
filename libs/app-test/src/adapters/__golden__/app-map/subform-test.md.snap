@@ -1,0 +1,73 @@
+# ttd/subform-test
+
+## Layout set Task_1 (data type: model, tasks: Task_1)
+
+### Page utfylling
+- `Header-wtBlvU` (Heading)
+- `Paragraph-kuSAR3` (Paragraph)
+- `personalia` (Group)
+  - `Input-Name` (Input) → Navn · required
+  - `Input-Age` (Input) → Alder · required
+  - `attachments` (FileUpload) → list: AttachmentId
+- `debug-attachmentIds-frontend` (Text) · hidden when not (startsWith(the value of Input-Name, "debug"))
+- `debug-attachmentNames-backend` (Text) · hidden when not (startsWith(the value of Input-Name, "debug"))
+- `subform-mopeder` (Subform)
+- `subform-boker` (Subform)
+- `hovedskjema-nextButton` (NavigationButtons)
+
+### Page oppsummering
+- `summary1b` (Summary2)
+- `summary2b` (Summary2)
+- `summary3b` (Summary2)
+- `summary4b` (Summary2)
+- `summary5b` (Summary2)
+- `button-group1` (ButtonGroup)
+  - `hovedskjema-backButton` (CustomButton)
+  - `hovedskjema-to-summary2` (CustomButton)
+  - `hovedskjema-submitButton` (Button)
+
+### Page oppsummering2
+- `Summary2-alt` (Summary2)
+- `summary2-backButton` (CustomButton)
+
+## Layout set bok-subform (data type: bok, tasks: bok-subform)
+
+### Page bok-utfylling
+- `bok-header` (Heading)
+- `bok-blurb` (Paragraph)
+- `bok-tittel` (Input) → Tittel · required
+- `bok-serie` (Input) → Serie
+- `bok-forfatter` (Input) → Forfatter · required
+- `bok-publikasjonsaar` (Input) → Publikasjonsaar · required
+- `bok-page-count` (Input) → PageCount
+- `bok-copy-count` (Input) → CopyCount
+- `button-group-bok1` (ButtonGroup)
+  - `subform-bok-cancelButton` (CustomButton)
+  - `subform-bok-nextButton` (CustomButton)
+
+### Page bok-oppsummering
+- `summary-bok-a` (Summary)
+- `summary-bok-b` (Summary)
+- `summary-bok-c` (Summary)
+- `summary-bok-d` (Summary)
+- `button-group-bok2` (ButtonGroup)
+  - `subform-bok-backButton` (CustomButton)
+  - `subform-bok-exitButton` (CustomButton)
+
+## Layout set moped-subform (data type: moped, tasks: moped-subform)
+
+### Page moped-utfylling
+- `moped-header` (Heading)
+- `moped-blurb` (Paragraph)
+- `moped-regno` (Input) → RegNo · required
+- `moped-merke` (Input) → Merke · required
+- `moped-modell` (Input) → Modell · required
+- `moped-extrainfo-check` (RadioButtons) → EkstraInfoCheck
+- `moped-extrainfo-data` (Input) → EkstraInfoData · hidden when the value of moped-extrainfo-check = false · required
+- `moped-produksjonsaar` (Input) → Produksjonsaar · required
+- `moped-ekstrainfo-panel` (Panel)
+- `button-group-moped` (ButtonGroup)
+  - `subform-moped-cancelButton` (CustomButton)
+  - `subform-moped-exitButton` (CustomButton)
+
+Pages not in the page order, which the user never sees: moped-pdf

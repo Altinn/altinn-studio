@@ -1,0 +1,39 @@
+# ttd/stateless-app
+
+## Layout set Task_1 (data type: message, tasks: Task_1)
+
+### Page 1
+- `header` (Heading)
+- `name` (Input) → Sender
+- `idnummer` (Input) → Reference
+- `prefilledJobTitle` (Input) → JobTitle · hidden when (stringLength(PrefilledJobTitle)) < 1
+- `sendInButton` (Button)
+
+## Layout set Task_2 (data type: task2, tasks: Task_2)
+
+### Page 1
+- `header` (Heading)
+- `firmanavn` (Input) → property1
+- `orgnr` (Input) → property2
+- `gatewayShouldFail` (RadioButtons) → gatewayShouldFail
+- `sendInButton` (Button)
+
+## Layout set Task_4 (data type: task2, tasks: Task_4)
+
+### Page Side1
+- `Header-error` (Heading)
+- `Paragraph-error` (Paragraph)
+- `Button-error` (Button)
+
+## Layout set stateless (data type: stateless, tasks: stateless)
+
+### Page 1
+- `altinnLogo` (Image)
+- `info` (Paragraph)
+- `name` (Input) → OpplysningerOmArbeidstakeren-grp-8819.OpplysningerOmArbeidstakeren-grp-8855.AnsattNavn-datadef-1223.value
+- `number` (Input) → OpplysningerOmArbeidstakeren-grp-8819.Skjemainstans-grp-8854.Journalnummer-datadef-33316.value
+- `idnummer` (Input) → OpplysningerOmArbeidstakeren-grp-8819.Skjemainstans-grp-8854.IdentifikasjonsnummerKrav-datadef-33317.value
+- `idnummer2` (Input) → OpplysningerOmArbeidstakeren-grp-8819.Skjemainstans-grp-8854.IdentifikasjonsnummerKrav-datadef-33317.value · hidden when not (if (OpplysningerOmArbeidstakeren-grp-8819.OpplysningerOmArbeidstakeren-grp-8855.AnsattNavn-datadef-1223.value = null) then false else ((stringLength(OpplysningerOmArbeidstakeren-grp-8819.OpplysningerOmArbeidstakeren-grp-8855.AnsattNavn-datadef-1223.value)) ≥ 4))
+- `jobTitle` (Input) → JobTitle · hidden when JobTitle = null
+- `instantiation-button-query-param` (InstantiationButton) · hidden when (stringLength(JobTitle)) < 1
+- `instantiation-button` (InstantiationButton) · hidden when (stringLength(JobTitle)) > 0

@@ -1,0 +1,91 @@
+# ttd/multiple-datamodels-test
+
+## Layout set CustomReceipt (data type: modell1, tasks: CustomReceipt)
+
+### Page receipt
+- `text1` (Input) → tekstfelt
+- `text2` (Paragraph)
+- `text3` (Input) → modell3:tekstfelt
+- `tekst` (Paragraph)
+
+## Layout set Task_1 (data type: modell1, tasks: Task_1)
+
+### Page Side1
+- `nav1` (NavigationBar)
+- `Header-GPW9rL` (Heading)
+- `Input-bhWSyO` (Input) → tekstfelt · required
+- `Header-vzkx0K` (Heading)
+- `Input-aWlSF3` (Input) → modell2:tekstfelt · required
+- `variableParagraph` (Paragraph)
+- `Header-adresse` (Heading)
+- `Address-xdZ7PE` (Address) → address: gateadresse, zipCode: modell2:postnummer, postPlace: poststed
+- `Header-sharedperson` (Heading)
+- `navbuttons1` (NavigationButtons)
+
+### Page Side2
+- `nav2` (NavigationBar)
+- `choose-sector` (RadioButtons) → modell2:sektor
+- `choose-industry` (Checkboxes) → bransje
+- `oil-is-bad` (Alert) · hidden when not (commaContains(the value of choose-industry, "495"))
+- `navbuttons2` (NavigationButtons)
+
+### Page Side3
+- `nav3` (NavigationBar)
+- `personer-group` (RepeatingGroup) → group: modell2:personer
+  - `person-fornavn` (Input) → modell2:personer.fornavn
+  - `person-etternavn` (Input) → modell2:personer.etternavn
+  - `person-alder` (Input) → modell2:personer.alder
+  - `person-fodselsdato` (Datepicker) → modell2:personer.fødselsdato
+  - `repeatingParagraph` (Paragraph)
+  - `fileUploadSingle` (FileUpload) → modell2:personer.legitimasjon
+  - `fileUploadMulti` (FileUpload) → list: modell2:personer.vedlegg
+- `navbuttons3` (NavigationButtons)
+
+### Page Side4
+- `nav4` (NavigationBar)
+- `likert` (Likert) → questions: modell2:questions, answer: modell2:questions.Answer
+- `navbuttons4` (NavigationButtons)
+
+### Page Side5
+- `nav5` (NavigationBar)
+- `rnd-num` (Input) → randomnum
+- `rnd-char` (Input) → modell2:randomchar
+- `should-succeed` (Checkboxes) → modell2:shouldsucceed
+- `custom-button` (CustomButton)
+- `navbuttons5` (NavigationButtons)
+
+### Page Side6
+- `nav6` (NavigationBar)
+- `searchForList` (Input) → listsearch
+- `listComponent` (List) → name: modell2:selectedperson.name, age: modell2:selectedperson.age, profession: modell2:selectedperson.profession · required
+- `buttons` (ButtonGroup)
+  - `navbuttons` (NavigationButtons)
+  - `submit` (Button)
+
+## Layout set Task_2 (data type: modell3, tasks: Task_2)
+
+### Page Side1
+- `Input-ERdCEy` (Input) → tekstfelt · required
+- `RepeatingGroup-6svZ9g` (RepeatingGroup) → group: kontaktinfo
+  - `Input-FNCGd0` (Input) → kontaktinfo.epost
+  - `Input-GhRioy` (Input) → kontaktinfo.mobilnummer
+- `Header-tNYPtf` (Heading)
+- `text1` (Input) → modell1:tekstfelt
+- `text2` (Input) → modell2:tekstfelt
+- `sector` (RadioButtons) → modell2:sektor
+- `industry` (Checkboxes) → modell1:bransje
+- `persons` (RepeatingGroup) → group: modell2:personer
+  - `person-fornavn` (Input) → modell2:personer.fornavn
+  - `person-etternavn` (Input) → modell2:personer.etternavn
+  - `person-alder` (Input) → modell2:personer.alder
+  - `person-fodselsdato` (Datepicker) → modell2:personer.fødselsdato
+- `nav1` (NavigationButtons)
+
+### Page Side2
+- `Header-prefill-test` (Heading)
+- `Paragraph-info` (Paragraph)
+- `Input-name` (Input) → sharedperson:name
+- `Address-person` (Address) → address: sharedperson:address.streetAddress, zipCode: sharedperson:address.zipCode, postPlace: sharedperson:address.city
+- `btngroup` (ButtonGroup)
+  - `nav2` (NavigationButtons)
+  - `submit` (Button)

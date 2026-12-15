@@ -1,0 +1,90 @@
+# ttd/navigation-test-subform
+
+## Layout set Task_1 (data type: model, tasks: Task_1)
+
+### Page info1 · hidden when commaContains(extra, "info1")
+- `Paragraph-K6c91n` (Paragraph)
+- `view-summary-from-info-link` (Paragraph)
+- `NavigationButtons-CyX0nS` (NavigationButtons)
+
+### Page info2
+- `Paragraph-b0YANE` (Paragraph)
+- `NavigationButtons-xerTYS` (NavigationButtons)
+
+### Page firstname
+- `firstname` (Input) → firstname · required
+- `NavigationButtons-TDmowk` (NavigationButtons)
+
+### Page lastname
+- `lastname` (Input) → lastname · required
+- `NavigationButtons-IsqrZb` (NavigationButtons)
+
+### Page age
+- `age` (Input) → age · required
+- `NavigationButtons-LRn4KZ` (NavigationButtons)
+
+### Page birthday
+- `birthday` (Datepicker) → birthday · required
+- `NavigationButtons-1dGbzq` (NavigationButtons)
+
+### Page emails
+- `emails` (RepeatingGroup) → group: emails
+  - `email` (Input) → emails.email · required
+- `NavigationButtons-s225gq` (NavigationButtons)
+
+### Page cars
+- `subform` (Subform)
+- `NavigationButtons-cars` (NavigationButtons)
+
+### Page extra
+- `extra` (Checkboxes) → extra
+- `NavigationButtons-WBPR29` (NavigationButtons)
+
+### Page important
+- `Paragraph-important` (Panel)
+- `NavigationButtons-important` (NavigationButtons)
+
+### Page feedback · hidden when commaContains(extra, "feedback")
+- `feedback` (TextArea) → feedback
+- `NavigationButtons-wD0wZh` (NavigationButtons)
+
+### Page summary · hidden when commaContains(extra, "summary")
+- `Summary-OUQOpH` (Summary)
+- `Summary-8fAUjk` (Summary)
+- `Summary-0y5P1Z` (Summary)
+- `Summary-OQCwr7` (Summary)
+- `Summary-2jQzxG` (Summary)
+- `Summary-subform-full` (Summary2)
+- `Summary-subform-table` (Summary2)
+- `Summary-subform` (Summary)
+- `Summary-extra` (Summary)
+- `ButtonGroup-uyAk1H` (ButtonGroup)
+  - `NavigationButtons-AftsFv` (NavigationButtons)
+  - `Button-sPjiD2` (Button)
+
+### Page summary2 · hidden when commaContains(extra, "summary")
+- `summary-all` (Summary2)
+- `edit-firstname-link` (Paragraph)
+- `edit-age-link` (Paragraph)
+- `edit-extra-link` (Paragraph)
+- `edit-info-link` (Paragraph)
+- `view-summary-link` (Paragraph)
+- `summary2-buttons` (ButtonGroup)
+  - `summary2-navigation` (NavigationButtons)
+  - `summary2-submit` (Button)
+
+## Layout set subform (data type: subform, tasks: subform)
+
+### Page reg
+- `regnumber` (Input) → registrationnumber · required
+- `NavigationButtons-reg` (NavigationButtons)
+
+### Page brand
+- `brand` (Dropdown) → brand · required
+- `NavigationButtons-brand` (NavigationButtons)
+
+### Page year
+- `year` (Input) → modelyear · required
+- `btn-group` (ButtonGroup)
+  - `NavigationButtons-year` (NavigationButtons)
+  - `subform-exitButton` (CustomButton)

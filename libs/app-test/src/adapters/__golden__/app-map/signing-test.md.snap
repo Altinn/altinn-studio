@@ -1,0 +1,49 @@
+# ttd/signing-test
+
+## Layout set Task_1 (data type: data, tasks: Task_1)
+
+### Page Form
+- `Header-form` (Heading)
+- `Input-name` (Input) → form.name · required
+- `Input-orgNumber` (Input) → form.orgNumber · required
+- `Input-year` (Input) → form.year · required
+- `Input-income` (Input) → form.income · required
+- `sources` (RepeatingGroup) → group: form.sources
+  - `sourceType` (Dropdown) → form.sources.type
+- `Button-submit` (Button)
+
+## Layout set Task_2 (data type: data, tasks: Task_2)
+
+### Page Confirm · hidden when not (authContext("sign"))
+- `Panel-confirm1` (Panel)
+- `Input-name` (Input) → form.name
+- `Input-orgNumber` (Input) → form.orgNumber
+- `Input-year` (Input) → form.year
+- `Input-income` (Input) → form.income
+- `sources` (RepeatingGroup) → group: form.sources
+  - `sourceType` (Dropdown) → form.sources.type
+- `PanelGroupConfirm` (Group)
+  - `Paragraph-confirm` (Paragraph)
+  - `ButtonGroup` (ButtonGroup)
+    - `RejectButton` (ActionButton)
+    - `SigningButton` (ActionButton)
+
+### Page NoAccess · hidden when authContext("sign")
+- `Panel-noaccess` (Panel)
+
+## Layout set Task_3 (data type: data, tasks: Task_3)
+
+### Page Confirm · hidden when not (authContext("sign"))
+- `Panel-confirm2` (Panel)
+- `Input-name` (Input) → form.name
+- `Input-orgNumber` (Input) → form.orgNumber
+- `Input-year` (Input) → form.year
+- `Input-income` (Input) → form.income
+- `PanelGroupConfirm` (Group)
+  - `Paragraph-confirm` (Paragraph)
+  - `ButtonGroup` (ButtonGroup)
+    - `SigningButton` (ActionButton)
+
+### Page NoAccess · hidden when authContext("sign")
+- `Header-noaccess` (Heading)
+- `Paragraph-noaccess` (Paragraph)

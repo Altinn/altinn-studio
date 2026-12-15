@@ -1,0 +1,40 @@
+# ttd/expression-validation-test
+
+## Layout set Task_1 (data type: skjema, tasks: Task_1)
+
+### Page CV
+- `nav-bar` (NavigationBar)
+- `tittel2` (Heading)
+- `fornavn` (Input) → root.fornavn · hidden when commaContains(root.SF_skjul-felter, "fornavn") · required
+- `etternavn` (Input) → root.etternavn · hidden when commaContains(root.SF_skjul-felter, "etternavn") · required
+- `alder` (Input) → root.alder · hidden when commaContains(root.SF_skjul-felter, "alder") · required
+- `kjonn` (Dropdown) → root.kjonn · hidden when commaContains(root.SF_skjul-felter, "kjonn") · required
+- `e-post` (Input) → root.epost · hidden when commaContains(root.SF_skjul-felter, "epost") · required
+- `telefon` (Input) → root.telefonnummer · hidden when commaContains(root.SF_skjul-felter, "telefon") · required
+- `bosted` (Dropdown) → root.bosted · hidden when commaContains(root.SF_skjul-felter, "bosted") · required
+- `valider-vedlegg-cv` (RadioButtons) → root.SF_validate-tags
+- `vedlegg-cv` (FileUpload) → list: root.vedlegg
+- `arbeidserfaring` (RepeatingGroup) → group: root.arbeidserfaring · rows hidden when (root.arbeidserfaring.stilling = root.SF_skjul-arbeidsgiver) and ((stringLength(root.SF_skjul-arbeidsgiver)) > 0)
+  - `arbeidsgiver` (Input) → root.arbeidserfaring.arbeidsgiver · required
+  - `fortsatt-ansatt` (Checkboxes) → root.arbeidserfaring.fortsattAnsatt
+  - `dato-fra` (Datepicker) → root.arbeidserfaring.fra · required
+  - `dato-til` (Datepicker) → root.arbeidserfaring.til · hidden when the value of fortsatt-ansatt · required
+  - `erfaring-stilling` (Input) → root.arbeidserfaring.stilling · required
+  - `erfaring-beskrivelse` (TextArea) → root.arbeidserfaring.beskrivelse
+  - `Vedlegg` (FileUpload) → list: root.arbeidserfaring.vedlegg
+  - `prosjekter` (RepeatingGroup) → group: root.arbeidserfaring.prosjekter · rows hidden when (root.arbeidserfaring.prosjekter.tittel = root.SF_skjul-prosjekt) and ((stringLength(root.SF_skjul-prosjekt)) > 0)
+    - `prosjekt-tittel` (Input) → root.arbeidserfaring.prosjekter.tittel · required
+    - `prosjekt-beskrivelse` (TextArea) → root.arbeidserfaring.prosjekter.beskrivelse
+- `button-group` (ButtonGroup)
+  - `nav` (NavigationButtons)
+  - `send-inn` (Button)
+
+### Page Skjul felter
+- `nav-bar2` (NavigationBar)
+- `tittel1` (Heading)
+- `skjul-felter` (Checkboxes) → root.SF_skjul-felter
+- `skjul-arbeid` (Input) → root.SF_skjul-arbeidsgiver
+- `skjul-prosjekt` (Input) → root.SF_skjul-prosjekt
+- `button-group2` (ButtonGroup)
+  - `nav2` (NavigationButtons)
+  - `send-inn2` (Button)
