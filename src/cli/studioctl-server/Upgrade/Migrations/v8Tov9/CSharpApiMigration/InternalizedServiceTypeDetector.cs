@@ -9,9 +9,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// Warn-only detector for the Altinn.App service classes that are internal in v9. Each of them implements
 /// a service interface, and the interface is the supported way to reach the service: an app that
 /// constructed the class itself, or declared a field or parameter with the class as its type, has to
-/// inject the interface from the container instead. Every usage is reported (never rewritten) with the
-/// interface the class implements, since the rewrite from a concrete type to an injected interface is
-/// a design change for the app to make.
+/// inject the interface from the container instead. <see cref="InternalizedServiceTypeMigration"/> rewrites
+/// a class the app only uses as its interface. Every usage it leaves is reported with the interface the
+/// class implements, since that rewrite from a concrete type to an injected interface is a design change
+/// for the app to make.
 /// </summary>
 /// <remarks>
 /// <p>With a semantic model the match is exact: only names that bind to a type in the Altinn.App packages

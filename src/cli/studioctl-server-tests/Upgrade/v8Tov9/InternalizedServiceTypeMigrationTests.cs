@@ -1,0 +1,422 @@
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Studioctl.Tests.Upgrade.v8Tov9;
+
+/// <summary>
+/// Covers the rewrite of the service classes that are internal in v9. The contract is that a class is either gone
+/// from the app afterwards, with the result compiling against a v9-shaped stub, or left exactly as it was for
+/// <see cref="InternalizedServiceTypeDetector"/> to report.
+/// </summary>
+public sealed class InternalizedServiceTypeMigrationTests : IDisposable
+{
+    private readonly TempAppFolder _app = new();
+
+    public void Dispose() => _app.Dispose();
+
+    private string AppFolder => Path.Combine(_app.Root, "App");
+
+    private string Write(string relativePath, string content) =>
+        _app.Write(relativePath, content.ReplaceLineEndings("\n"));
+
+    /// <summary>
+    /// The service surface with the classes public, as in v8, or internal, as in v9.
+    /// </summary>
+    private static string SdkStub(bool v9)
+    {
+        var visibility = v9 ? "internal" : "public";
+        return $$"""
+            #nullable enable
+            using System;
+            using System.Threading.Tasks;
+
+            namespace Altinn.App.Core.Internal.Data
+            {
+                public interface IDataClient
+                {
+                    Task<object> GetFormData(Guid instanceGuid, Type type);
+                    Task DeleteData(Guid instanceGuid, Guid dataGuid, bool delay = false);
+                }
+            }
+
+            namespace Altinn.App.Core.Infrastructure.Clients.Storage
+            {
+                {{visibility}} class DataClient : Altinn.App.Core.Internal.Data.IDataClient
+                {
+                    public Task<object> GetFormData(Guid instanceGuid, Type type) => Task.FromResult(new object());
+                    public Task DeleteData(Guid instanceGuid, Guid dataGuid, bool delay = true) => Task.CompletedTask;
+                    public void Flush() { }
+                }
+            }
+
+            namespace Altinn.App.Core.Internal.Pdf
+            {
+                public interface IPdfService
+                {
+                    Task GenerateAndStorePdf(string taskId);
+                }
+
+                {{visibility}} class PdfService : IPdfService
+                {
+                    public Task GenerateAndStorePdf(string taskId) => Task.CompletedTask;
+                }
+            }
+            """;
+    }
+
+    private static readonly Lazy<MetadataReference> _v8Sdk = new(static () =>
+        SemanticScannerFactory.EmitStubAssembly("Altinn.App.Core", SdkStub(v9: false))
+    );
+
+    private static readonly Lazy<MetadataReference> _v9Sdk = new(static () =>
+        SemanticScannerFactory.EmitStubAssembly("Altinn.App.Core", SdkStub(v9: true))
+    );
+
+    private CSharpSourceScanner Scanner() => SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value);
+
+    private MigrationResult Migrate(CSharpSourceScanner? scanner = null) =>
+        (scanner ?? Scanner()).RunAndApply(static s =>
+            new InternalizedServiceTypeMigration(s).Migrate(TestContext.Current.CancellationToken)
+        );
+
+    private void AssertCompilesAgainstV9() =>
+        Assert.Empty(SemanticScannerFactory.CompileErrors(AppFolder, _v9Sdk.Value));
+
+    private const string Usings = """
+        using System;
+        using System.Threading.Tasks;
+        using Altinn.App.Core.Infrastructure.Clients.Storage;
+        using Altinn.App.Core.Internal.Data;
+        using Altinn.App.Core.Internal.Pdf;
+        using Microsoft.Extensions.DependencyInjection;
+        using Microsoft.Extensions.DependencyInjection.Extensions;
+
+        """;
+
+    private const string ProgramWithBothRegistrations =
+        Usings
+        + """
+            public static class Program
+            {
+                public static void RegisterCustomAppServices(IServiceCollection services)
+                {
+                    services.AddTransient<Handler>();
+                    // The data client
+                    services.AddTransient<IDataClient, DataClient>();
+                    services.AddTransient<DataClient>();
+                }
+            }
+            """;
+
+    [Fact]
+    public void RegistrationOfTheClassForItsInterface_IsRemoved()
+    {
+        Write(
+            "Program.cs",
+            Usings
+                + """
+                public static class Program
+                {
+                    public static void RegisterCustomAppServices(IServiceCollection services)
+                    {
+                        services.AddTransient<IDataClient, DataClient>();
+                        services.TryAddSingleton<IPdfService, PdfService>();
+                        services.AddHttpClient<IDataClient, Altinn.App.Core.Infrastructure.Clients.Storage.DataClient>();
+                    }
+                }
+                """
+        );
+
+        var result = Migrate();
+
+        var program = _app.Read("Program.cs");
+        Assert.DoesNotContain("DataClient>", program);
+        Assert.DoesNotContain("PdfService>", program);
+        AssertCompilesAgainstV9();
+        Assert.Contains(
+            result.Warnings,
+            static w => w.Contains("Program.cs:12: services.AddTransient<IDataClient, DataClient>()")
+        );
+        Assert.False(result.RequiresManualFollowUp);
+    }
+
+    [Fact]
+    public void ClassUsedOnlyAsItsInterface_IsReplacedEverywhere()
+    {
+        Write("Program.cs", ProgramWithBothRegistrations);
+        Write(
+            "logic/Handler.cs",
+            Usings
+                + """
+                public class Handler
+                {
+                    private readonly DataClient _dataClient;
+                    private readonly Altinn.App.Core.Internal.Pdf.PdfService? _pdf;
+
+                    public Handler(DataClient dataClient, IServiceProvider services)
+                    {
+                        ArgumentNullException.ThrowIfNull(dataClient);
+                        _dataClient = dataClient;
+                        _pdf = services.GetService<PdfService>();
+                    }
+
+                    private DataClient Client => this._dataClient;
+
+                    public async Task<object> Run(Guid instance)
+                    {
+                        if (_pdf is not null)
+                            await _pdf.GenerateAndStorePdf("Task_1");
+                        return await Read(Client, instance);
+                    }
+
+                    private static Task<object> Read(DataClient client, Guid instance) =>
+                        client.GetFormData(instance, typeof(object));
+                }
+                """
+        );
+        var scanner = Scanner();
+
+        var result = Migrate(scanner);
+
+        var handler = _app.Read("logic/Handler.cs");
+        Assert.Contains("private readonly global::Altinn.App.Core.Internal.Data.IDataClient _dataClient;", handler);
+        Assert.Contains("private readonly global::Altinn.App.Core.Internal.Pdf.IPdfService? _pdf;", handler);
+        Assert.Contains("services.GetService<global::Altinn.App.Core.Internal.Pdf.IPdfService>()", handler);
+        var program = _app.Read("Program.cs");
+        Assert.Contains("services.AddTransient<Handler>();", program);
+        Assert.DoesNotContain("DataClient", program);
+        AssertCompilesAgainstV9();
+        Assert.Contains(result.Warnings, static w => w.Contains("Handler.cs:10: DataClient -> IDataClient"));
+
+        // Nothing of the class is left to report.
+        var reported = new InternalizedServiceTypeDetector(scanner.PristineView, liveView: scanner).Detect();
+        Assert.Empty(reported.Findings);
+    }
+
+    [Theory]
+    [InlineData("_dataClient.Flush();", "a member the interface does not have")]
+    [InlineData("await _dataClient.DeleteData(instance, instance);", "a default the interface does not share")]
+    [InlineData("var other = new DataClient();", "a class the app constructs")]
+    [InlineData("Register(_dataClient);", "a type parameter inferred from the class")]
+    [InlineData("object boxed = (DataClient)_dataClient;", "a cast to the class")]
+    [InlineData("Func<DataClient> same = () => _dataClient;", "a use the rule does not know")]
+    public async Task ClassUsedAsMoreThanItsInterface_IsLeftAlone(string statement, string reason)
+    {
+        Write("Program.cs", ProgramWithBothRegistrations);
+        var handler = Write(
+            "logic/Handler.cs",
+            Usings
+                + $$"""
+                public class Handler
+                {
+                    private readonly DataClient _dataClient;
+
+                    public Handler(DataClient dataClient) => _dataClient = dataClient;
+
+                    public async Task Run(Guid instance)
+                    {
+                        await _dataClient.GetFormData(instance, typeof(object));
+                        {{statement}}
+                    }
+
+                    private static void Register<T>(T service) { }
+                }
+                """
+        );
+        var before = await File.ReadAllTextAsync(handler, TestContext.Current.CancellationToken);
+        var scanner = Scanner();
+
+        var result = Migrate(scanner);
+
+        Assert.True(result.Findings.Count == 0, reason);
+        Assert.Equal(before, _app.Read("logic/Handler.cs"));
+        Assert.Equal(ProgramWithBothRegistrations.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+        var reported = new InternalizedServiceTypeDetector(scanner.PristineView, liveView: scanner).Detect();
+        Assert.Contains(
+            reported.Warnings,
+            static w => w.Contains("Program.cs:15: DataClient (implements IDataClient)")
+        );
+    }
+
+    [Fact]
+    public void AppThatWrapsTheClass_IsLeftAlone()
+    {
+        // With the parameter retyped, the wrapper would be handed itself.
+        var source =
+            Usings
+            + """
+                public class LoggingDataClient : IDataClient
+                {
+                    private readonly DataClient _inner;
+
+                    public LoggingDataClient(DataClient inner) => _inner = inner;
+
+                    public Task<object> GetFormData(Guid instanceGuid, Type type) => _inner.GetFormData(instanceGuid, type);
+
+                    public Task DeleteData(Guid instanceGuid, Guid dataGuid, bool delay = false) =>
+                        _inner.DeleteData(instanceGuid, dataGuid, delay);
+                }
+
+                public static class Program
+                {
+                    public static void RegisterCustomAppServices(IServiceCollection services)
+                    {
+                        services.AddTransient<DataClient>();
+                        services.AddTransient<IDataClient, LoggingDataClient>();
+                    }
+                }
+                """;
+        Write("Program.cs", source);
+
+        var result = Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+    }
+
+    [Theory]
+    [InlineData("services.AddTransient<IDataClient>(_ => null!);")]
+    [InlineData("services.AddTransient(typeof(IDataClient), typeof(object));")]
+    public void RegistrationBesideAnotherForTheInterface_IsLeftAlone(string other)
+    {
+        // Removing the registration would let the other one win.
+        var source =
+            Usings
+            + $$"""
+                public static class Program
+                {
+                    public static void RegisterCustomAppServices(IServiceCollection services)
+                    {
+                        {{other}}
+                        services.AddTransient<IDataClient, DataClient>();
+                    }
+                }
+                """;
+        Write("Program.cs", source);
+
+        var result = Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+    }
+
+    [Fact]
+    public void RegistrationAmongTopLevelStatements_IsRemoved()
+    {
+        Write(
+            "Program.cs",
+            Usings
+                + """
+                var services = new ServiceCollection();
+                services.AddTransient<IDataClient, DataClient>();
+                Console.WriteLine(services.Count);
+                """
+        );
+        // Top-level statements need an executable, which the shared factory does not build.
+        var trees = Directory
+            .EnumerateFiles(AppFolder, "*.cs", SearchOption.AllDirectories)
+            .Select(static path =>
+                CSharpSyntaxTree.ParseText(
+                    File.ReadAllText(path),
+                    path: path,
+                    cancellationToken: TestContext.Current.CancellationToken
+                )
+            );
+        var compilation = CSharpCompilation.Create(
+            "Altinn.Application",
+            trees,
+            SemanticScannerFactory.RuntimeReferences.Append(_v8Sdk.Value),
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication)
+        );
+        Assert.DoesNotContain(
+            compilation.GetDiagnostics(TestContext.Current.CancellationToken),
+            static d => d.Severity == DiagnosticSeverity.Error
+        );
+
+        Migrate(new CSharpSourceScanner(AppFolder, compilation));
+
+        Assert.Equal(
+            (
+                Usings
+                + """
+                var services = new ServiceCollection();
+                Console.WriteLine(services.Count);
+                """
+            ).ReplaceLineEndings("\n"),
+            _app.Read("Program.cs")
+        );
+    }
+
+    [Theory]
+    [InlineData("services.AddTransient<IDataClient, DataClient>().AddTransient<Program>();")]
+    [InlineData("if (services.Count == 0) services.AddTransient<IDataClient, DataClient>();")]
+    [InlineData(
+        "services.AddTransient<IDataClient, DataClient>();\n#if LEGACY\nservices.AddTransient<DataClient>();\n#endif"
+    )]
+    [InlineData("services.AddTransient<IDataClient, DataClient>(_ => null!);")]
+    [InlineData("services.AddTransient<object, DataClient>();")]
+    [InlineData("var builder = services.AddHttpClient<IDataClient, DataClient>();")]
+    public void RegistrationThatDoesMoreThanRepeatTheLibrary_IsLeftAlone(string registration)
+    {
+        var source =
+            Usings
+            + $$"""
+                public class Program
+                {
+                    public static void RegisterCustomAppServices(IServiceCollection services)
+                    {
+                        {{registration}}
+                    }
+                }
+                """;
+        Write("Program.cs", source);
+
+        var result = Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+    }
+
+    [Fact]
+    public void AppsOwnClassOfTheSameName_IsLeftAlone()
+    {
+        var source = """
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace MyApp
+            {
+                public interface IDataClient { }
+
+                public class DataClient : IDataClient { }
+
+                public static class Program
+                {
+                    public static void RegisterCustomAppServices(IServiceCollection services)
+                    {
+                        services.AddTransient<IDataClient, DataClient>();
+                    }
+                }
+            }
+            """;
+        Write("Program.cs", source);
+
+        var result = Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+    }
+
+    [Fact]
+    public void WithoutTheV8Compilation_NothingIsRewritten()
+    {
+        Write("Program.cs", ProgramWithBothRegistrations);
+        Write("logic/Handler.cs", "public class Handler { }");
+
+        var result = Migrate(new CSharpSourceScanner(AppFolder));
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(ProgramWithBothRegistrations.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+    }
+}

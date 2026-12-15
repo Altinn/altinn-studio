@@ -1,0 +1,735 @@
+using System.Globalization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+
+/// <summary>
+/// Auto-migration for the Altinn.App service classes that are internal in v9, where an app only repeats what the
+/// libraries do: it registers the library's implementation for the library's interface again, or reaches the service
+/// through the class where the interface would do. The registration is removed and the class is replaced by the
+/// interface, so the app gets the implementation the libraries register, which is the class it named.
+/// </summary>
+/// <remarks>
+/// <p>A class is migrated only when every reference to it in the app can be, so a class is either gone from the app
+/// afterwards or reported in full by <see cref="InternalizedServiceTypeDetector"/>, never half of each. That needs
+/// the app's v8 compilation; without one nothing is rewritten.</p>
+/// <p>A reference can be migrated when it is the type of a field, local, parameter, property or return value, the
+/// type argument of <c>GetService</c> or <c>GetRequiredService</c>, or a registration that stands alone as a
+/// statement and passes no factory or instance: the class for its own interface, or the class by itself. Anything
+/// else names the class in a way an interface cannot stand in for, such as <c>new</c>, a base list, a cast or
+/// <c>typeof</c>.</p>
+/// <p>Every value of the class must also be used as the interface allows: only members that implement the interface
+/// with the same parameter names and defaults, and handed on only where the interface is accepted and no type
+/// parameter is inferred from it. The rewritten source must then bind against the v8 packages without a new error,
+/// which catches what the rules above do not foresee.</p>
+/// <p>The app must not provide the interface itself. If one of its types implements the interface, or it registers
+/// the interface in any other way, the interface may resolve to something other than the class, and a wrapper that
+/// took the class would be handed itself. Such an app keeps the report.</p>
+/// <p>The list holds the classes the libraries register for their interface in v9 under the name the interface had
+/// in v8. <c>IProfileClient</c> resolves to the cached client that wraps <c>ProfileClient</c>, as it does in an app
+/// that registers nothing.</p>
+/// </remarks>
+internal sealed class InternalizedServiceTypeMigration
+{
+    private sealed record ServiceType(string Class, string Interface)
+    {
+        public string ClassName { get; } = Class[(Class.LastIndexOf('.') + 1)..];
+
+        public string InterfaceName { get; } = Interface[(Interface.LastIndexOf('.') + 1)..];
+    }
+
+    private const string ClientsNamespace = "Altinn.App.Core.Infrastructure.Clients";
+
+    private static readonly ServiceType[] _serviceTypes =
+    [
+        new("Altinn.App.Core.Implementation.AppResourcesSI", "Altinn.App.Core.Internal.App.IAppResources"),
+        new(ClientsNamespace + ".Register.AltinnPartyClient", "Altinn.App.Core.Internal.Registers.IAltinnPartyClient"),
+        new("Altinn.App.Core.Internal.App.AppMetadata", "Altinn.App.Core.Internal.App.IAppMetadata"),
+        new(
+            "Altinn.App.Core.Features.Options.AppOptionsFileHandler",
+            "Altinn.App.Core.Features.Options.IAppOptionsFileHandler"
+        ),
+        new(
+            "Altinn.App.Core.Features.Options.AppOptionsService",
+            "Altinn.App.Core.Features.Options.IAppOptionsService"
+        ),
+        new(ClientsNamespace + ".Storage.ApplicationClient", "Altinn.App.Core.Internal.App.IApplicationClient"),
+        new(
+            ClientsNamespace + ".Authentication.AuthenticationClient",
+            "Altinn.App.Core.Internal.Auth.IAuthenticationClient"
+        ),
+        new(
+            ClientsNamespace + ".Authorization.AuthorizationClient",
+            "Altinn.App.Core.Internal.Auth.IAuthorizationClient"
+        ),
+        new(
+            "Altinn.App.Core.Internal.Auth.AuthorizationService",
+            "Altinn.App.Core.Internal.Auth.IAuthorizationService"
+        ),
+        new(ClientsNamespace + ".Storage.DataClient", "Altinn.App.Core.Internal.Data.IDataClient"),
+        new(
+            "Altinn.App.Core.Features.DataLists.DataListsService",
+            "Altinn.App.Core.Features.DataLists.IDataListsService"
+        ),
+        new("Altinn.App.Core.Internal.AppModel.DefaultAppModel", "Altinn.App.Core.Internal.AppModel.IAppModel"),
+        new(ClientsNamespace + ".Events.EventsClient", "Altinn.App.Core.Internal.Events.IEventsClient"),
+        new(
+            "Altinn.App.Core.Features.ExternalApi.ExternalApiService",
+            "Altinn.App.Core.Features.ExternalApi.IExternalApiService"
+        ),
+        new(
+            "Altinn.App.Core.Internal.Validation.FileValidationService",
+            "Altinn.App.Core.Internal.Validation.IFileValidationService"
+        ),
+        new(
+            "Altinn.App.Core.Internal.Validation.FileValidatorFactory",
+            "Altinn.App.Core.Internal.Validation.IFileValidatorFactory"
+        ),
+        new(
+            ClientsNamespace + ".Storage.InstanceEventClient",
+            "Altinn.App.Core.Internal.Instances.IInstanceEventClient"
+        ),
+        new(
+            "Altinn.App.Core.Internal.Expressions.LayoutEvaluatorStateInitializer",
+            "Altinn.App.Core.Internal.Expressions.ILayoutEvaluatorStateInitializer"
+        ),
+        new("Altinn.App.Core.Internal.Pdf.PdfService", "Altinn.App.Core.Internal.Pdf.IPdfService"),
+        new(ClientsNamespace + ".Register.PersonClient", "Altinn.App.Core.Internal.Registers.IPersonClient"),
+        new("Altinn.App.Core.Implementation.PrefillSI", "Altinn.App.Core.Internal.Prefill.IPrefill"),
+        new(ClientsNamespace + ".Storage.ProcessClient", "Altinn.App.Core.Internal.Process.IProcessClient"),
+        new("Altinn.App.Core.Internal.Process.ProcessNavigator", "Altinn.App.Core.Internal.Process.IProcessNavigator"),
+        new("Altinn.App.Core.Internal.Process.ProcessReader", "Altinn.App.Core.Internal.Process.IProcessReader"),
+        new(ClientsNamespace + ".Profile.ProfileClient", "Altinn.App.Core.Internal.Profile.IProfileClient"),
+        new(ClientsNamespace + ".Register.RegisterERClient", "Altinn.App.Core.Internal.Registers.IOrganizationClient"),
+        new(ClientsNamespace + ".Storage.SignClient", "Altinn.App.Core.Internal.Sign.ISignClient"),
+        new("Altinn.App.Core.Implementation.UserTokenProvider", "Altinn.App.Core.Internal.Auth.IUserTokenProvider"),
+        new(
+            "Altinn.App.Core.Internal.Validation.ValidationService",
+            "Altinn.App.Core.Internal.Validation.IValidationService"
+        ),
+        new(
+            "Altinn.App.Core.Internal.Validation.ValidatorFactory",
+            "Altinn.App.Core.Internal.Validation.IValidatorFactory"
+        ),
+    ];
+
+    private static readonly IReadOnlySet<string> _registrationMethods = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "AddTransient",
+        "AddScoped",
+        "AddSingleton",
+        "TryAddTransient",
+        "TryAddScoped",
+        "TryAddSingleton",
+        "AddHttpClient",
+    };
+
+    private static readonly IReadOnlySet<string> _resolutionMethods = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "GetService",
+        "GetRequiredService",
+    };
+
+    private const string DependencyInjectionNamespace = "Microsoft.Extensions.DependencyInjection";
+
+    private sealed record Plan(
+        ServiceType Type,
+        IReadOnlyList<(ScannedCSharpFile File, TypeSyntax Node)> Retypes,
+        IReadOnlyList<(ScannedCSharpFile File, ExpressionStatementSyntax Statement)> Removals
+    );
+
+    private readonly CSharpSourceScanner _scanner;
+
+    public InternalizedServiceTypeMigration(CSharpSourceScanner scanner)
+    {
+        _scanner = scanner;
+    }
+
+    public MigrationResult Migrate(CancellationToken cancellationToken)
+    {
+        var retyped = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var removed = new List<(CSharpLocation Location, string Symbol, string Message)>();
+
+        foreach (var type in _serviceTypes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (PlanFor(type, cancellationToken) is { } plan)
+            {
+                Apply(plan, retyped, removed);
+            }
+        }
+
+        var findings = new List<UpgradeFinding>();
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.useServiceInterface",
+            "Replaced Altinn.App service classes that are internal in v9 with the interface each implements. The "
+                + "code used only what the interface offers, and the libraries register the class for it. Rewrites:",
+            retyped
+        );
+        CSharpLocation.AddGroup(
+            findings,
+            "csharp.rewrite.removeServiceRegistration",
+            "Removed registrations of Altinn.App service classes that are internal in v9. The libraries register "
+                + "each of them for its interface themselves. Removed:",
+            removed
+        );
+        return new MigrationResult(findings: findings);
+    }
+
+    private Plan? PlanFor(ServiceType type, CancellationToken cancellationToken)
+    {
+        var files = _scanner.Files;
+        var naming = files.Where(file => Names(file, type.ClassName)).ToList();
+        if (
+            naming.Count == 0
+            || naming.Any(static file => file.SemanticModel is null)
+            || files.Any(file => NamesInDisabledCode(file, type.ClassName))
+        )
+        {
+            return null;
+        }
+
+        var compilation = naming[0].SemanticModel?.Compilation;
+        if (
+            compilation?.GetTypeByMetadataName(type.Class) is not { } service
+            || !CSharpSemanticQueries.IsAltinnAppSymbol(service)
+            || service.AllInterfaces.FirstOrDefault(candidate => candidate.ToDisplayString() == type.Interface)
+                is not { } contract
+        )
+        {
+            return null;
+        }
+
+        var retypes = new List<(ScannedCSharpFile File, TypeSyntax Node)>();
+        var removals = new List<(ScannedCSharpFile File, ExpressionStatementSyntax Statement)>();
+        foreach (var file in naming)
+        {
+            var model = file.SemanticModel;
+            if (model is null)
+            {
+                return null;
+            }
+
+            foreach (var name in file.Root.DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                if (name.Identifier.ValueText != type.ClassName)
+                {
+                    continue;
+                }
+
+                var info = model.GetSymbolInfo(name, cancellationToken);
+                if (!Refers(info.Symbol, service))
+                {
+                    if (info.CandidateSymbols.Any(candidate => Refers(candidate, service)))
+                    {
+                        return null;
+                    }
+
+                    continue;
+                }
+
+                var node = OutermostName(name);
+                if (IsDeclaredType(node))
+                {
+                    retypes.Add((file, node));
+                }
+                else if (
+                    node.Parent is TypeArgumentListSyntax { Parent: GenericNameSyntax generic } arguments
+                    && InvocationOf(generic) is { } invocation
+                    && IsDependencyInjectionCall(model, invocation, cancellationToken)
+                )
+                {
+                    var method = generic.Identifier.ValueText;
+                    if (_resolutionMethods.Contains(method) && arguments.Arguments.Count == 1)
+                    {
+                        retypes.Add((file, node));
+                    }
+                    else if (
+                        _registrationMethods.Contains(method)
+                        && invocation.ArgumentList.Arguments.Count == 0
+                        && invocation.Parent
+                            is ExpressionStatementSyntax { Parent: BlockSyntax or GlobalStatementSyntax } statement
+                        && RegistersOnlyTheService(arguments, node, model, contract, cancellationToken)
+                    )
+                    {
+                        removals.Add((file, statement));
+                    }
+                    else
+                    {
+                        return null;
+                    }
+                }
+                else
+                {
+                    return null;
+                }
+            }
+        }
+
+        if (retypes.Count == 0 && removals.Count == 0)
+        {
+            return null;
+        }
+
+        var removedStatements = removals.Select(static removal => removal.Statement).ToHashSet();
+        foreach (var file in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (file.SemanticModel is not { } model)
+            {
+                continue;
+            }
+
+            if (
+                AppProvidesContract(file, model, contract, removedStatements, cancellationToken)
+                || !UsesOnlyContract(file, model, service, contract, cancellationToken)
+            )
+            {
+                return null;
+            }
+        }
+
+        return new Plan(type, retypes, removals);
+    }
+
+    private void Apply(
+        Plan plan,
+        List<(CSharpLocation Location, string Symbol, string Message)> retyped,
+        List<(CSharpLocation Location, string Symbol, string Message)> removed
+    )
+    {
+        var type = plan.Type;
+        var retypesByFile = plan.Retypes.ToLookup(static edit => edit.File, static edit => edit.Node);
+        var removalsByFile = plan.Removals.ToLookup(static edit => edit.File, static edit => edit.Statement);
+        var roots = new Dictionary<ScannedCSharpFile, CompilationUnitSyntax>();
+        var retypedHere = new List<(CSharpLocation Location, string Symbol, string Message)>();
+        var removedHere = new List<(CSharpLocation Location, string Symbol, string Message)>();
+
+        foreach (var file in retypesByFile.Select(static group => group.Key).Union(removalsByFile.Select(g => g.Key)))
+        {
+            var retypes = retypesByFile[file].ToList();
+            var removals = removalsByFile[file].ToList();
+            var root = file.Root.TrackNodes(retypes.Concat<SyntaxNode>(removals));
+
+            foreach (var node in retypes)
+            {
+                var site = file.At(node);
+                retypedHere.Add((site, type.ClassName, $"{site.Format()}: {type.ClassName} -> {type.InterfaceName}"));
+                var current = root.GetCurrentNode(node) ?? throw new InvalidOperationException("Lost a type reference");
+                root = root.ReplaceNode(
+                    current,
+                    GeneratedTypeReferenceFinalizer.Reference(type.Interface).WithTriviaFrom(current)
+                );
+            }
+
+            if (removals.Count > 0)
+            {
+                foreach (var statement in removals)
+                {
+                    var site = file.At(statement);
+                    var call = statement.Expression.NormalizeWhitespace().ToFullString();
+                    removedHere.Add((site, type.ClassName, $"{site.Format()}: {call}"));
+                }
+
+                var current = removals
+                    .Select(statement =>
+                        root.GetCurrentNode(statement) ?? throw new InvalidOperationException("Lost a registration")
+                    )
+                    .Select(static statement => statement.Parent as GlobalStatementSyntax ?? (SyntaxNode)statement)
+                    .ToList();
+                root = UnusedPdfFormatterMigration.RemoveLines(root, current);
+            }
+
+            roots[file] = root;
+        }
+
+        if (IntroducesErrors(roots))
+        {
+            return;
+        }
+
+        foreach (var (file, root) in roots)
+        {
+            _scanner.Update(file, root);
+        }
+
+        retyped.AddRange(retypedHere);
+        removed.AddRange(removedHere);
+    }
+
+    /// <summary>
+    /// Whether the rewritten files give the app's v8 compilation an error it did not have. The interface is public in
+    /// v8 too, so a rewrite that is right there binds as before.
+    /// </summary>
+    private static bool IntroducesErrors(IReadOnlyDictionary<ScannedCSharpFile, CompilationUnitSyntax> roots)
+    {
+        var compilation = roots.Keys.First().SemanticModel?.Compilation;
+        if (compilation is null)
+        {
+            return true;
+        }
+
+        var candidate = compilation;
+        foreach (var (file, root) in roots)
+        {
+            var tree = file.Root.SyntaxTree;
+            candidate = candidate.ReplaceSyntaxTree(tree, tree.WithRootAndOptions(root, tree.Options));
+        }
+
+        var before = Errors(compilation);
+        return Errors(candidate).Any(error => error.Value > before.GetValueOrDefault(error.Key));
+    }
+
+    private static Dictionary<(string Id, string Message), int> Errors(Compilation compilation) =>
+        compilation
+            .GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .GroupBy(static diagnostic => (diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture)))
+            .ToDictionary(static group => group.Key, static group => group.Count());
+
+    private static bool Names(ScannedCSharpFile file, string className) =>
+        file
+            .Root.DescendantTokens()
+            .Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == className);
+
+    /// <summary>
+    /// Whether the class is named in code a preprocessor directive leaves out, which the compilation cannot check.
+    /// </summary>
+    private static bool NamesInDisabledCode(ScannedCSharpFile file, string className) =>
+        file
+            .Root.DescendantTrivia(descendIntoTrivia: true)
+            .Any(trivia =>
+                trivia.IsKind(SyntaxKind.DisabledTextTrivia)
+                && trivia.ToString().Contains(className, StringComparison.Ordinal)
+            );
+
+    /// <summary>
+    /// Whether the symbol is the class or one of its constructors, which is what the name in a <c>new</c> expression
+    /// can bind to.
+    /// </summary>
+    private static bool Refers(ISymbol? symbol, INamedTypeSymbol service) =>
+        SymbolEqualityComparer.Default.Equals(symbol, service)
+        || (
+            symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
+            && SymbolEqualityComparer.Default.Equals(constructor.ContainingType, service)
+        );
+
+    /// <summary>
+    /// The whole name the identifier ends, such as <c>global::Altinn.App.Core.Internal.Pdf.PdfService</c>.
+    /// </summary>
+    private static TypeSyntax OutermostName(SimpleNameSyntax name)
+    {
+        TypeSyntax current = name;
+        while (
+            (current.Parent is QualifiedNameSyntax qualified && qualified.Right == current)
+            || (current.Parent is AliasQualifiedNameSyntax alias && alias.Name == current)
+        )
+        {
+            current = (TypeSyntax)current.Parent;
+        }
+
+        return current;
+    }
+
+    private static bool IsDeclaredType(TypeSyntax node)
+    {
+        TypeSyntax declared = node.Parent is NullableTypeSyntax nullable ? nullable : node;
+        return declared.Parent switch
+        {
+            VariableDeclarationSyntax variable => variable.Type == declared,
+            ParameterSyntax parameter => parameter.Type == declared,
+            PropertyDeclarationSyntax property => property.Type == declared,
+            MethodDeclarationSyntax method => method.ReturnType == declared,
+            LocalFunctionStatementSyntax function => function.ReturnType == declared,
+            _ => false,
+        };
+    }
+
+    private static InvocationExpressionSyntax? InvocationOf(GenericNameSyntax generic)
+    {
+        ExpressionSyntax called = generic.Parent switch
+        {
+            MemberAccessExpressionSyntax access when access.Name == generic => access,
+            MemberBindingExpressionSyntax binding when binding.Name == generic => binding,
+            _ => generic,
+        };
+        return called.Parent is InvocationExpressionSyntax invocation && invocation.Expression == called
+            ? invocation
+            : null;
+    }
+
+    private static bool IsDependencyInjectionCall(
+        SemanticModel model,
+        InvocationExpressionSyntax invocation,
+        CancellationToken cancellationToken
+    ) =>
+        model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol method
+        && (method.ReducedFrom ?? method).ContainingNamespace?.ToDisplayString() is { } ns
+        && ns.StartsWith(DependencyInjectionNamespace, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether the registration is the class by itself or the class for its own interface, which is what the
+    /// libraries register.
+    /// </summary>
+    private static bool RegistersOnlyTheService(
+        TypeArgumentListSyntax arguments,
+        TypeSyntax service,
+        SemanticModel model,
+        INamedTypeSymbol contract,
+        CancellationToken cancellationToken
+    ) =>
+        arguments.Arguments.Count switch
+        {
+            1 => true,
+            2 => arguments.Arguments[1] == service
+                && SymbolEqualityComparer.Default.Equals(
+                    model.GetSymbolInfo(arguments.Arguments[0], cancellationToken).Symbol,
+                    contract
+                ),
+            _ => false,
+        };
+
+    /// <summary>
+    /// Whether the app can make the interface resolve to something other than the class: a type of its own that
+    /// implements the interface, or a registration of the interface other than the ones being removed.
+    /// </summary>
+    private static bool AppProvidesContract(
+        ScannedCSharpFile file,
+        SemanticModel model,
+        INamedTypeSymbol contract,
+        IReadOnlySet<ExpressionStatementSyntax> removedStatements,
+        CancellationToken cancellationToken
+    )
+    {
+        foreach (var declaration in file.Root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+        {
+            if (
+                model.GetDeclaredSymbol(declaration, cancellationToken) is { } declared
+                && declared.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default)
+            )
+            {
+                return true;
+            }
+        }
+
+        foreach (var name in file.Root.DescendantNodes().OfType<SimpleNameSyntax>())
+        {
+            if (
+                name.Identifier.ValueText != contract.Name
+                || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, contract)
+            )
+            {
+                continue;
+            }
+
+            var node = OutermostName(name);
+            if (node.Parent is TypeOfExpressionSyntax)
+            {
+                return true;
+            }
+
+            if (
+                node.Parent is TypeArgumentListSyntax { Parent: GenericNameSyntax generic }
+                && InvocationOf(generic) is { } invocation
+                && generic.Identifier.ValueText is not ("GetService" or "GetRequiredService" or "GetServices")
+                && !(invocation.Parent is ExpressionStatementSyntax statement && removedStatements.Contains(statement))
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether every value of the class in the file is used in a way the interface allows.
+    /// </summary>
+    private static bool UsesOnlyContract(
+        ScannedCSharpFile file,
+        SemanticModel model,
+        INamedTypeSymbol service,
+        INamedTypeSymbol contract,
+        CancellationToken cancellationToken
+    )
+    {
+        foreach (var expression in file.Root.DescendantNodes().OfType<ExpressionSyntax>())
+        {
+            if (
+                !SymbolEqualityComparer.Default.Equals(model.GetTypeInfo(expression, cancellationToken).Type, service)
+                || model.GetSymbolInfo(expression, cancellationToken).Symbol is ITypeSymbol
+            )
+            {
+                continue;
+            }
+
+            if (!IsContractUse(expression, model, service, contract, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsContractUse(
+        ExpressionSyntax expression,
+        SemanticModel model,
+        INamedTypeSymbol service,
+        INamedTypeSymbol contract,
+        CancellationToken cancellationToken
+    )
+    {
+        switch (expression.Parent)
+        {
+            // The name half of `this._client`: the whole access is a value of the class too, and is checked as one.
+            case MemberAccessExpressionSyntax access when access.Name == expression:
+            case ParenthesizedExpressionSyntax:
+            // An assignment whose value nothing reads.
+            case ExpressionStatementSyntax:
+            case PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression }:
+            case BinaryExpressionSyntax
+            {
+                RawKind: (int)SyntaxKind.CoalesceExpression
+                    or (int)SyntaxKind.EqualsExpression
+                    or (int)SyntaxKind.NotEqualsExpression
+            }:
+            case IsPatternExpressionSyntax
+            {
+                Pattern: ConstantPatternSyntax or UnaryPatternSyntax { Pattern: ConstantPatternSyntax }
+            }:
+                return true;
+            case ConditionalExpressionSyntax conditional:
+                return conditional.Condition != expression;
+            case MemberAccessExpressionSyntax access when access.Expression == expression:
+                return access.IsKind(SyntaxKind.SimpleMemberAccessExpression)
+                    && IsContractMember(
+                        model.GetSymbolInfo(access, cancellationToken).Symbol,
+                        model.Compilation,
+                        service,
+                        contract
+                    );
+            case AssignmentExpressionSyntax assignment
+                when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                    || assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
+                return assignment.Left == expression
+                    || ConvertsAsContract(expression, model, service, contract, cancellationToken);
+            case EqualsValueClauseSyntax:
+            case ReturnStatementSyntax:
+            case ArrowExpressionClauseSyntax:
+                return ConvertsAsContract(expression, model, service, contract, cancellationToken);
+            case ArgumentSyntax argument:
+                return model.GetOperation(argument, cancellationToken)
+                        is IArgumentOperation { Parameter: { } parameter }
+                    && AcceptsContract(parameter, model.Compilation, service, contract);
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether the value ends up where the interface fits: somewhere typed with the class, which is retyped with
+    /// every other reference, or with a type the interface converts to.
+    /// </summary>
+    private static bool ConvertsAsContract(
+        ExpressionSyntax expression,
+        SemanticModel model,
+        INamedTypeSymbol service,
+        INamedTypeSymbol contract,
+        CancellationToken cancellationToken
+    ) =>
+        model.GetTypeInfo(expression, cancellationToken).ConvertedType is { } target
+        && target.TypeKind != TypeKind.TypeParameter
+        && (
+            SymbolEqualityComparer.Default.Equals(target, service)
+            || model.Compilation.ClassifyConversion(contract, target).IsImplicit
+        );
+
+    /// <summary>
+    /// Whether the parameter takes the interface as it took the class. A type parameter does not: it would be
+    /// inferred as the interface where it was the class, which can change what the call does.
+    /// </summary>
+    private static bool AcceptsContract(
+        IParameterSymbol parameter,
+        Compilation compilation,
+        INamedTypeSymbol service,
+        INamedTypeSymbol contract
+    )
+    {
+        var declared = parameter.OriginalDefinition.Type;
+        if (declared.TypeKind == TypeKind.TypeParameter)
+        {
+            return false;
+        }
+
+        return SymbolEqualityComparer.Default.Equals(declared, service)
+            ? !parameter.DeclaringSyntaxReferences.IsEmpty
+            : compilation.ClassifyConversion(contract, declared).IsImplicit;
+    }
+
+    /// <summary>
+    /// Whether the member reached through the class is there through the interface too, and is called the same way.
+    /// </summary>
+    private static bool IsContractMember(
+        ISymbol? member,
+        Compilation compilation,
+        INamedTypeSymbol service,
+        INamedTypeSymbol contract
+    )
+    {
+        if (member is null)
+        {
+            return false;
+        }
+
+        if (member is IMethodSymbol { ReducedFrom: { } extension })
+        {
+            return AcceptsContract(extension.Parameters[0], compilation, service, contract);
+        }
+
+        var definition = member.OriginalDefinition;
+        if (definition.ContainingType?.SpecialType == SpecialType.System_Object)
+        {
+            return true;
+        }
+
+        return contract
+            .AllInterfaces.Prepend(contract)
+            .SelectMany(owner => owner.GetMembers(member.Name))
+            .Any(declared =>
+                SymbolEqualityComparer.Default.Equals(
+                    service.FindImplementationForInterfaceMember(declared),
+                    definition
+                ) && IsCalledTheSameWay(declared, definition)
+            );
+    }
+
+    /// <summary>
+    /// Whether a call written for the class's method means the same for the interface's: the same parameter names,
+    /// for named arguments, and the same defaults, for the arguments a call leaves out.
+    /// </summary>
+    private static bool IsCalledTheSameWay(ISymbol declared, ISymbol implementation)
+    {
+        if (declared is not IMethodSymbol contractMethod || implementation is not IMethodSymbol serviceMethod)
+        {
+            return true;
+        }
+
+        return contractMethod.Parameters.Length == serviceMethod.Parameters.Length
+            && contractMethod
+                .Parameters.Zip(serviceMethod.Parameters)
+                .All(static pair =>
+                    pair.First.Name == pair.Second.Name
+                    && pair.First.IsParams == pair.Second.IsParams
+                    && pair.First.HasExplicitDefaultValue == pair.Second.HasExplicitDefaultValue
+                    && (
+                        !pair.First.HasExplicitDefaultValue
+                        || Equals(pair.First.ExplicitDefaultValue, pair.Second.ExplicitDefaultValue)
+                    )
+                );
+    }
+}

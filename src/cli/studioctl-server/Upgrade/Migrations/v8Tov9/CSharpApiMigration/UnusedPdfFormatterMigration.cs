@@ -259,7 +259,7 @@ internal sealed class UnusedPdfFormatterMigration
         || ns.GetNamespaceMembers().Any(child => HasAnythingLeft(child, removedTypes));
 
     /// <summary>Removes nodes that have lines of their own, keeping comments on the lines above them.</summary>
-    private static CompilationUnitSyntax RemoveLines(CompilationUnitSyntax root, IReadOnlyList<SyntaxNode> nodes)
+    internal static CompilationUnitSyntax RemoveLines(CompilationUnitSyntax root, IReadOnlyList<SyntaxNode> nodes)
     {
         root = root.TrackNodes(nodes);
         foreach (var original in nodes)
