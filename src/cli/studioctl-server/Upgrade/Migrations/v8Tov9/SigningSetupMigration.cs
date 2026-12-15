@@ -621,14 +621,16 @@ internal static class SigningSetupMigration
                     + $"{listedTasks}, where a minCount on the data type applies";
 
                 // The signing validator requires signatures that the task can only keep in a data type that lists
-                // it, so the data type comes first.
+                // it, so the data type comes first. The minCount goes on the data type the task ends up with.
                 task.FixInstead = task.AddsValidator
-                    ? fix =>
+                    ? _ =>
                         "A data type's data can change only in the tasks that its taskIds lists. Give the task a "
-                        + "signature data type of its own, which lists the task in its taskIds. Or, if no other "
-                        + $"task uses the data type '{task.Signatures.Id}', replace what its taskIds list with the "
-                        + $"task. Then {char.ToLowerInvariant(fix[0])}{fix[1..]}, unless a validator of the app's "
-                        + "own requires the signatures."
+                        + "signature data type of its own, which lists the task in its taskIds and has a minCount "
+                        + $"of at least 1. Or, if no other task uses the data type '{task.Signatures.Id}', replace "
+                        + "what its taskIds list with the task"
+                        + (task.NeedsMinCount ? ", and set its minCount to at least 1. " : ". ")
+                        + $"Then {Unenforced.TurnValidatorOn}, unless a validator of the app's own requires the "
+                        + "signatures."
                     : _ =>
                         "Give the task a signature data type of its own, which lists the task in its taskIds and "
                         + "has a minCount of the number of signatures the task needs. Or, if no other task uses "
@@ -1585,6 +1587,10 @@ internal static class SigningSetupMigration
         bool NeedsListing
     )
     {
+        private const string Setting = "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig>";
+
+        public const string TurnValidatorOn = $"set {Setting} to true, which requires every signee to sign";
+
         /// <summary>What to do, from <see cref="Describe"/>'s fix, when the upgrade knows better than that alone</summary>
         public Func<string, string>? FixInstead { get; set; }
 
@@ -1594,13 +1600,12 @@ internal static class SigningSetupMigration
         /// </summary>
         public (string Reason, string Fix)? Describe()
         {
-            const string Setting = "<altinn:runDefaultValidator> in the task's <altinn:signatureConfig>";
             var signatures = $"the data type '{Signatures.Id}'";
             var needsMinCount = NeedsMinCount && !Signatures.MinCountSet;
 
             var fix = new List<string>();
             if (AddsValidator)
-                fix.Add($"set {Setting} to true, which requires every signee to sign");
+                fix.Add(TurnValidatorOn);
             if (needsMinCount)
             {
                 fix.Add(
