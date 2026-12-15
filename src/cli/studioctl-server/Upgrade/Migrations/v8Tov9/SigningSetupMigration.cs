@@ -902,10 +902,15 @@ internal static class SigningSetupMigration
         {
             var set = new List<string>();
             var legacyApplies = dataType.LegacyContributors is { Strings.Count: > 0 };
-            if (legacyApplies && dataType.LegacyContributors is { } legacy)
+
+            // A legacy spelling that lists nothing is still the one to set when it is the only one: a second
+            // spelling beside it would leave the rename step two lists to choose between.
+            var setsLegacy = legacyApplies || dataType.Contributors is null;
+            if (setsLegacy && dataType.LegacyContributors is { } legacy)
             {
                 edits.Add(ReplaceList(json, legacy));
                 set.Add(LegacyContributorsName);
+                legacyApplies = true;
             }
 
             if (dataType.Contributors is { } contributors)

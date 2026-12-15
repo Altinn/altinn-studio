@@ -381,6 +381,8 @@ public sealed class SigningSetupMigrationTests : IDisposable
     [InlineData("\"allowedContributors\": null")]
     [InlineData("\"allowedContributors\": [\"APP:OWNED\"]")]
     [InlineData("\"AllowedContributors\": [\"org:ttd\"]")]
+    [InlineData("\"allowedContributers\": []")]
+    [InlineData("\"allowedContributers\": null")]
     public async Task ReplacesAContributorListThatIsNotAppOwned(string property)
     {
         _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator, signeeStates: null)));

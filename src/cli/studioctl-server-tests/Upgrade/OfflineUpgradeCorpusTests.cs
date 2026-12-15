@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Common.Domain.App;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -60,6 +61,64 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         var failed = await Measure(manifest, TestContext.Current.CancellationToken);
         Assert.Equal(1, failed.Errors);
         Assert.DoesNotContain("private-missing-folder", JsonSerializer.Serialize(failed), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<altinn:signeeProviderId>founders</altinn:signeeProviderId>", "", "signing.checkValidator")]
+    [InlineData("", "\"maxCount\": 2, ", "signing.checkRequiredSignature")]
+    public async Task ASigningToDoThatReviewsTheStepsOwnChangeIsNotALostAction(
+        string signatureConfig,
+        string maxCount,
+        string code
+    )
+    {
+        using var app = new TempAppFolder();
+        app.WriteSourceApp();
+        app.Write(
+            "config/process/process.bpmn",
+            BpmnBuilder.Process(SigningSetupMigrationTests.SigningTask("Task_2", signatureConfig))
+        );
+        app.Write(
+            "config/authorization/policy.xml",
+            PolicyXmlBuilder.Policy(
+                PolicyXmlBuilder.Rule(
+                    "1",
+                    PolicyXmlBuilder.AnyOf(PolicyXmlBuilder.AllOf(PolicyXmlBuilder.SubjectOrg("ttd"))),
+                    PolicyXmlBuilder.AnyOf(
+                        PolicyXmlBuilder.AllOf(
+                            PolicyXmlBuilder.ResourceOrg("ttd"),
+                            PolicyXmlBuilder.ResourceApp("myapp")
+                        )
+                    ),
+                    PolicyXmlBuilder.AnyOf(
+                        PolicyXmlBuilder.AllOf(PolicyXmlBuilder.Action("read")),
+                        PolicyXmlBuilder.AllOf(PolicyXmlBuilder.Action("write")),
+                        PolicyXmlBuilder.AllOf(PolicyXmlBuilder.Action("complete")),
+                        PolicyXmlBuilder.AllOf(PolicyXmlBuilder.Action("signature-access"))
+                    )
+                )
+            )
+        );
+        const string settings =
+            "\"allowedContributors\": [\"app:owned\"], \"actionRequiredToRead\": \"signature-access\", "
+            + "\"actionRequiredToWrite\": \"signature-access\" ";
+        app.Write(
+            "config/applicationmetadata.json",
+            BpmnBuilder.Metadata(
+                $$"""{ "id": "signatures", {{maxCount}}{{settings}}}""",
+                $$"""{ "id": "signeeStates", {{settings}}}"""
+            )
+        );
+        var planned = await SigningSetupMigration.Plan(app.Root);
+        Assert.Equal(code, Assert.Single(planned.Findings, finding => finding.RequiresManualWork).Code);
+        using var list = new TempAppFolder();
+        var manifest = list.Write("roots.txt", app.Root);
+
+        var totals = await Measure(manifest, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, totals.Manual);
+        Assert.Equal(1, totals.ReviewsOfChanges);
+        Assert.Equal(0, totals.Errors + totals.RepeatedEdits + totals.Regressions + totals.ChangedManualActions);
     }
 
     [Fact]

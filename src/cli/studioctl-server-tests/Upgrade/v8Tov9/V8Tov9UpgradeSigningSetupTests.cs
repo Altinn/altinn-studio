@@ -101,6 +101,25 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    public async Task RenameStepRenamesALegacyContributorListThatListedNothing(string listed)
+    {
+        WriteApp(
+            $$"""    { "id": "signatures", "allowedContributers": {{listed}}, "taskIds": ["Task_2"], "minCount": 1 }"""
+        );
+
+        await SigningStepOfTheUpgrade();
+
+        Assert.Equal(
+            Metadata(
+                """    { "id": "signatures", "allowedContributors": ["app:owned"], "taskIds": ["Task_2"], "minCount": 1, "actionRequiredToRead": "signature-access", "actionRequiredToWrite": "signature-access" }"""
+            ),
+            _app.Read("config/applicationmetadata.json")
+        );
+    }
+
     [Fact]
     public async Task LaterStepsAcceptTheDataTypeThatTheSigningStepAdds()
     {
