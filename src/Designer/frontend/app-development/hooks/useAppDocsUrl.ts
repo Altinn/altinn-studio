@@ -10,9 +10,8 @@ export type AppDocsPaths = {
 };
 
 /**
- * Returns the docs URL for the app's version. The v9 docs are organized differently from the v8 docs,
- * so each version has its own path. While the version is loading or unknown, the v8 path is used, because
- * the v8 docs also cover older apps.
+ * Returns the docs URL for the app's version. While the version is loading or unknown, the v8 path is used,
+ * since v8 is the current version.
  */
 export const useAppDocsUrl = (paths: AppDocsPaths): string => {
   const { org, app } = useStudioEnvironmentParams();
