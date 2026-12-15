@@ -32,8 +32,9 @@ these rules:
 - A process hook gets a step only when one of the app's handlers runs for the task, or for the process end, so a
   transition carries no steps that have nothing to run. When more than one runs for it, the one step runs them in
   registration order under its step ID and saves once, after the last. If a handler fails, the step stops and the
-  error names that handler. A retry runs all of them again. The `StepOptions` of the first handler that declares
-  any apply to the step, so to all of them together, and what the others declare is ignored.
+  error names that handler, unless it read a missing or replaced element: the callback then reports the read, as
+  [Callbacks](#callbacks) explains. A retry runs all of them again. The `StepOptions` of the first handler that
+  declares any apply to the step, so to all of them together, and what the others declare is ignored.
   The app refuses to start when a handler class is registered twice by type for the same hook, since the step
   would run it twice.
 - `StartTask`, `EndTask` and `AbandonTask` each run one stage of the task type's lifecycle pipeline
