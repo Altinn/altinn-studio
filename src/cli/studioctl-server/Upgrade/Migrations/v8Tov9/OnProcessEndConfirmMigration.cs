@@ -63,7 +63,6 @@ internal static class OnProcessEndConfirmMigration
         if (!TextContent.TryDecode(await File.ReadAllBytesAsync(metadataFile), out var decoded))
             return Unreadable("invalid UTF-8");
         var text = decoded.Value;
-        var hadBom = decoded.HasBom;
 
         byte[] json;
         MetadataObject? root;
@@ -122,7 +121,7 @@ internal static class OnProcessEndConfirmMigration
             edited = AddProperty(json, settings, $"\"{ConfirmName}\": true");
         }
 
-        builder.Edits.Add(AppFile.ReplaceText(metadataFile, text, Encoding.UTF8.GetString(edited), hadBom));
+        builder.Edits.Add(AppFile.ReplaceText(metadataFile, decoded, Encoding.UTF8.GetString(edited)));
         builder.Findings.Add(
             UpgradeFinding.Changed(
                 "process.enabledConfirmation",

@@ -104,7 +104,6 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         if (!TextContent.TryDecode(await File.ReadAllBytesAsync(policyFile), out var decoded))
             return UnreadablePolicy();
         var text = decoded.Value;
-        var hadBom = decoded.HasBom;
 
         XElement? root;
         try
@@ -184,7 +183,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                     [.. evidence]
                 ),
             ],
-            edits: [AppFile.ReplaceText(policyFile, text, proposed.Text, hadBom)]
+            edits: [AppFile.ReplaceText(policyFile, decoded, proposed.Text)]
         );
     }
 

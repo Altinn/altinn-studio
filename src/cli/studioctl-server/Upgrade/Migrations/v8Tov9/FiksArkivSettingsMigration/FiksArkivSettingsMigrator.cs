@@ -73,7 +73,6 @@ internal sealed class FiksArkivSettingsMigrator
         if (!TextContent.TryDecode(await File.ReadAllBytesAsync(file), out var decoded))
             throw new InvalidDataException($"Save {file} as UTF-8 before upgrading.");
         var original = decoded.Value;
-        var hadBom = decoded.HasBom;
         if (!_settingNames.Any(name => original.Contains(name, StringComparison.OrdinalIgnoreCase)))
             return;
 
@@ -161,7 +160,7 @@ internal sealed class FiksArkivSettingsMigrator
             return;
         }
 
-        edits.Add(AppFile.ReplaceText(file, original, result, hadBom));
+        edits.Add(AppFile.ReplaceText(file, decoded, result));
         foreach (var flag in removed)
             findings.Add(ReviewRemoval(fileName, flag.Handler, flag.Setting, flag.Enabled, flag.Line));
     }

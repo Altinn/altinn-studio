@@ -378,6 +378,10 @@ internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes
         );
     }
 
+    /// <summary>Replaces the text that was read, keeping whether it had a byte order mark.</summary>
+    internal static WorkspaceEdit.WriteFile ReplaceText(string path, TextContent original, string updated) =>
+        WorkspaceEdit.Replace(path, original.Encode(), original.WithText(updated).Encode());
+
     internal static WorkspaceEdit.WriteFile ReplaceText(string path, string original, string updated, bool hadBom) =>
         WorkspaceEdit.Replace(
             path,

@@ -90,7 +90,6 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
         }
         var text = decoded.Value;
-        var hadBom = decoded.HasBom;
 
         XElement root;
         try
@@ -198,7 +197,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
             if (edit is PolicyEdit.Proposed proposed)
             {
-                replacement = AppFile.ReplaceText(policyFile, text, proposed.Text, hadBom);
+                replacement = AppFile.ReplaceText(policyFile, decoded, proposed.Text);
                 findings.Add(
                     UpgradeFinding.Warning(
                         "policy.addedOwnerGrant",
