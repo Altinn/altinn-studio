@@ -38,7 +38,8 @@ internal interface IUnitOfWorkCommand : IWorkflowEngineCommand
 
 /// <summary>
 /// Runs from verified callback state without a unit of work or Storage access.
-/// Return plain success, failure or a deferral. Only changes to the carry survive, and only from a successful run.
+/// Return plain success or failure, or defer a callback this pod cannot read. Only changes to the carry survive a
+/// successful run.
 /// </summary>
 internal interface ISnapshotCommand : IWorkflowEngineCommand
 {

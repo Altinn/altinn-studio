@@ -20,7 +20,12 @@ internal static class UnreadableCallback
     /// The deferral for a callback this pod cannot read.
     /// </summary>
     public static DeferredWorkflowEngineCommandResult Defer(AppCallbackPayload payload, string reason) =>
-        new() { Delay = Delay(payload.DeferCount), Reason = reason };
+        new()
+        {
+            Delay = Delay(payload.DeferCount),
+            Reason = reason,
+            CallbackUnreadable = true,
+        };
 
     /// <summary>
     /// Starts at 5 seconds, since a rolling deploy usually ends within minutes, and doubles with each deferral up to

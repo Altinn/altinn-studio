@@ -257,21 +257,14 @@ public class WorkflowEngineCallbackController : ControllerBase
                     : context.Payload.State;
                 activity?.SetStatus(ActivityStatusCode.Ok);
                 return Ok(new AppCallbackResponse { State = signedState });
-            case DeferredWorkflowEngineCommandResult deferred:
-                _logger.LogInformation(
-                    "Callback handler deferred. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Delay: {Delay}",
+            case DeferredWorkflowEngineCommandResult { CallbackUnreadable: true, Reason: { } reason }:
+                return DeferUnreadable(
+                    context.Payload,
+                    reason,
+                    cause: null,
                     command.GetKey(),
                     context.InstanceId,
-                    context.Instance.Process?.CurrentTask?.ElementId,
-                    deferred.Delay
-                );
-                activity?.SetStatus(ActivityStatusCode.Ok);
-                return Ok(
-                    new AppCallbackResponse
-                    {
-                        State = context.Payload.State,
-                        Defer = new AppCallbackDeferral { Delay = deferred.Delay, Reason = deferred.Reason },
-                    }
+                    activity
                 );
             case FailedWorkflowEngineCommandResult failed:
                 return CommandFailure(
@@ -328,6 +321,9 @@ public class WorkflowEngineCallbackController : ControllerBase
                 activity?.SetStatus(ActivityStatusCode.Ok);
                 return Ok(new AppCallbackResponse { State = updatedState });
             }
+
+            case DeferredWorkflowEngineCommandResult { CallbackUnreadable: true, Reason: { } reason }:
+                return DeferUnreadable(run.Payload, reason, cause: null, run.CommandKey, run.InstanceId, activity);
 
             case DeferredWorkflowEngineCommandResult deferred:
                 // Deferrals echo the incoming state, so staged writes would be lost.
@@ -740,7 +736,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     }
 
     // A newer version of the app may have planned or written what this pod cannot read, so the engine runs the step
-    // again until it reaches a pod that can. The state goes back as it came, unread.
+    // again until it reaches a pod that can. The state goes back as it came.
     private IActionResult DeferUnreadable(
         AppCallbackPayload payload,
         string reason,

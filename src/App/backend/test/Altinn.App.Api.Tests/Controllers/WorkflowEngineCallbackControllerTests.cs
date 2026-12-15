@@ -474,6 +474,31 @@ public class WorkflowEngineCallbackControllerTests
         Assert.False(command.Executed);
     }
 
+    /// <summary>
+    /// A newer version that adds a data type can also have added an element of it to the instance.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCommand_PayloadThisPodCannotRead_WithADataTypeThisPodDoesNotHave_Defers()
+    {
+        var command = new PayloadCommand();
+        await using ControllerSetup setup = CreateSetup(
+            command,
+            (_, instance) =>
+                instance.Data.Add(
+                    new DataElement { Id = Guid.NewGuid().ToString(), DataType = "dataTypeFromANewerVersion" }
+                )
+        );
+
+        IActionResult result = await setup.Execute(
+            PayloadCommand.Key,
+            Guid.NewGuid(),
+            """{"$type":"processTaskStage","stageIndex":0,"fieldFromANewerVersion":true}"""
+        );
+
+        AssertDeferredWithTheStateAsItCame(result, setup.State);
+        Assert.False(command.Executed);
+    }
+
     [Theory]
     [MemberData(nameof(StateThisPodCannotRead))]
     public async Task ExecuteCommand_SnapshotCommandWithStateThisPodCannotRead_DefersWithoutRunningTheCommand(
