@@ -45,7 +45,8 @@ internal sealed class UpgradeEngine
             var checkout = new Checkout(request.AppFolder);
             var source = checkout.Read(token);
             var graph = MigrationGraph.Build(request.Upgrade.Migrations(source.Description));
-            var scheduler = new Scheduler(graph, source, report, token);
+            using var toolFolder = new ToolFolder();
+            var scheduler = new Scheduler(graph, source, toolFolder, report, token);
             var schedule = await scheduler.Run();
             if (report.Steps.Any(step => step.Status == StepStatus.Failed))
                 return new UpgradePlan(UpgradeOutcome.Failed, null, report.Steps);

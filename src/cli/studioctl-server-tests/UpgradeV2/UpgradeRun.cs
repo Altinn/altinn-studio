@@ -50,9 +50,11 @@ internal sealed class UpgradeRun
             progress.Add(told);
             observe?.Invoke(told);
         });
+        using var toolFolder = new ToolFolder();
         var scheduler = new Scheduler(
             MigrationGraph.Build(migrations),
             app,
+            toolFolder,
             report,
             TestContext.Current.CancellationToken
         );

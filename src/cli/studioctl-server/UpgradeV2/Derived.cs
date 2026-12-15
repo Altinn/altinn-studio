@@ -10,13 +10,47 @@ namespace Altinn.Studio.Cli.UpgradeV2;
 /// fails, what needs it is blocked.
 /// </para>
 /// </summary>
-internal sealed class Derived<T>(string id, string name, Func<DerivedRun, Task<T?>> work) : IDerived
+internal sealed class Derived<T> : IDerived
     where T : class
 {
-    public string Id => id;
-    public string Name => name;
+    private readonly Func<DerivedRun, AppFolder, Task<T?>>? _tools;
+    private readonly Func<DerivedRun, Task<T?>>? _work;
 
-    async Task<object?> IDerived.Work(DerivedRun run) => await work(run);
+    public Derived(string id, string name, Func<DerivedRun, Task<T?>> work)
+    {
+        Id = id;
+        Name = name;
+        _work = work;
+    }
+
+    internal Derived(string id, string name, Func<DerivedRun, AppFolder, Task<T?>> tools)
+    {
+        Id = id;
+        Name = name;
+        _tools = tools;
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+
+    async Task<object?> IDerived.Work(DerivedRun run, AppSnapshot source, ToolFolder toolFolder) =>
+        (_work, _tools) switch
+        {
+            ({ } work, _) => await work(run),
+            (_, { } tools) => await toolFolder.Use(source, folder => tools(run, folder), run.Token),
+            _ => throw new InvalidOperationException($"'{Id}' has nothing that works it out."),
+        };
+}
+
+/// <summary>Makes derived values.</summary>
+internal static class Derived
+{
+    /// <summary>
+    /// A value that tools work out, in a private folder that has the app before the upgrade as files. Tools run one
+    /// at a time there.
+    /// </summary>
+    public static Derived<T> ByTools<T>(string id, string name, Func<DerivedRun, AppFolder, Task<T?>> work)
+        where T : class => new(id, name, work);
 }
 
 /// <summary>A derived value, whatever it is a value of.</summary>
@@ -28,7 +62,7 @@ internal interface IDerived
     /// <summary>What a person sees the step as, such as <c>Loading the project</c>.</summary>
     string Name { get; }
 
-    Task<object?> Work(DerivedRun run);
+    Task<object?> Work(DerivedRun run, AppSnapshot source, ToolFolder toolFolder);
 }
 
 /// <summary>One working out of a derived value, and what it reports.</summary>

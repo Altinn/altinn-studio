@@ -63,9 +63,11 @@ public sealed class AppSnapshotTests
         var app = Snapshot(ignoreCase: true, (spelled, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}"""));
         var report = new Report();
 
+        using var toolFolder = new ToolFolder();
         await new Scheduler(
             MigrationGraph.Build([new DataTypeTaskIds()]),
             app,
+            toolFolder,
             report,
             TestContext.Current.CancellationToken
         ).Run();

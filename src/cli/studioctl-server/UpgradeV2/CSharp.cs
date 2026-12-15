@@ -56,10 +56,19 @@ internal sealed class CSharpFiles : AppFileKind
 /// How a project compiles the code of an app: how a file is parsed, and a compilation that has everything of the
 /// project but the code in the app, which is its options, its references and the code the build adds.
 /// </summary>
-internal sealed class CSharpProject(CSharpParseOptions parseOptions, CSharpCompilation withoutCode)
+/// <param name="parseOptions">How a file of the project is parsed.</param>
+/// <param name="withoutCode">The compilation of the project, without the code in the app.</param>
+/// <param name="notCompiled">The files of the app that the project leaves out, which have no semantics.</param>
+internal sealed class CSharpProject(
+    CSharpParseOptions parseOptions,
+    CSharpCompilation withoutCode,
+    IReadOnlySet<AppPath>? notCompiled = null
+)
 {
     public CSharpParseOptions ParseOptions => parseOptions;
     public CSharpCompilation WithoutCode => withoutCode;
+
+    public bool Compiles(AppPath file) => notCompiled?.Contains(file) != true;
 }
 
 /// <summary>
@@ -150,7 +159,11 @@ internal sealed class CompiledCode
             index => trees[index] = Document(kind, files[index]).Tree(options, files[index].Path)
         );
         _trees = files.Zip(trees).ToDictionary(pair => pair.First, pair => pair.Second);
-        _compilation = new Lazy<CSharpCompilation?>(() => project?.WithoutCode.AddSyntaxTrees(trees));
+        _compilation = new Lazy<CSharpCompilation?>(() =>
+            project?.WithoutCode.AddSyntaxTrees(
+                _trees.Where(tree => project.Compiles(tree.Key.Path)).Select(tree => tree.Value)
+            )
+        );
     }
 
     /// <summary>The files of a kind in a snapshot, with the files they are compiled with, as a project compiles them.</summary>
@@ -161,9 +174,9 @@ internal sealed class CompiledCode
         _trees.GetValueOrDefault(file)
         ?? throw new InvalidOperationException($"{file.Path} is not one of the files of {_pattern}.");
 
-    /// <summary>What the names in a tree mean, or <c>null</c> when there is no project.</summary>
+    /// <summary>What the names in a tree mean, or <c>null</c> when no project compiles the file.</summary>
     public SemanticModel? Semantics(SyntaxTree tree) =>
-        _compilation.Value is { } compilation
+        _compilation.Value is { } compilation && compilation.ContainsSyntaxTree(tree)
             ? _semantics.GetOrAdd(tree, static (key, compiled) => compiled.GetSemanticModel(key), compilation)
             : null;
 

@@ -73,9 +73,11 @@ public sealed class SchedulerTests
             );
 
         var report = new Report();
+        using var toolFolder = new ToolFolder();
         var scheduler = new Scheduler(
             MigrationGraph.Build([Alone("one"), Alone("two"), Alone("three")]),
             UpgradeRun.Snapshot(Names.App("a.json")),
+            toolFolder,
             report,
             TestContext.Current.CancellationToken
         );
@@ -341,9 +343,11 @@ public sealed class SchedulerTests
                 });
             }
         );
+        using var toolFolder = new ToolFolder();
         var scheduler = new Scheduler(
             MigrationGraph.Build([Names.Adds("settles", Names.B), appends]),
             UpgradeRun.Snapshot(Names.App("a.json", "b.json")),
+            toolFolder,
             new Report(),
             TestContext.Current.CancellationToken
         );
@@ -359,9 +363,11 @@ public sealed class SchedulerTests
     {
         using var cancel = new CancellationTokenSource();
         var cancels = new TestMigration("cancels", migration => migration.Runs(_ => cancel.Cancel()));
+        using var toolFolder = new ToolFolder();
         var scheduler = new Scheduler(
             MigrationGraph.Build([cancels, Names.Adds("never", Names.A)]),
             UpgradeRun.Snapshot(Names.App("a.json")),
+            toolFolder,
             new Report(),
             cancel.Token
         );

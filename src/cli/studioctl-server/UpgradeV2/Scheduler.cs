@@ -9,7 +9,13 @@ namespace Altinn.Studio.Cli.UpgradeV2;
 /// snapshot when it ends. What runs beside it cannot touch
 /// what it declared, so the result is the one that running the migrations one at a time in their order gives.
 /// </summary>
-internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report report, CancellationToken token)
+internal sealed class Scheduler(
+    MigrationGraph graph,
+    AppSnapshot source,
+    ToolFolder toolFolder,
+    Report report,
+    CancellationToken token
+)
 {
     /// <summary>The stage that opens the files the migrations declared, which other steps name as what blocks them.</summary>
     public const string ReadingId = "app.read";
@@ -143,7 +149,7 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
         var run = new DerivedRun(token);
         try
         {
-            var value = await derived.Work(run);
+            var value = await derived.Work(run, _source, toolFolder);
             token.ThrowIfCancellationRequested();
             return new Worked(value, run.Findings, null);
         }
