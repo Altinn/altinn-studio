@@ -80,6 +80,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             // After the migrations that put PDF and eFormidling service tasks into the process.
             new InsertedServiceTaskPolicy(),
             new FeedbackTasksBehindServiceTasks(),
+            new ConfirmationAtProcessEnd(),
             new CustomTaskTypes(),
             new FiksArkivSettings(),
             new AllowedContributors(),

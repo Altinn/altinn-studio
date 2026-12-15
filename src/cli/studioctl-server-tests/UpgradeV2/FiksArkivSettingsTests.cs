@@ -12,7 +12,7 @@ public sealed class FiksArkivSettingsTests
     private const string Production = "App/appsettings.Production.json";
     private const string Program = "App/Program.cs";
 
-    private static readonly Lazy<CSharpProject> _v8 = new(() =>
+    internal static readonly Lazy<CSharpProject> V8 = new(() =>
         TestProject.Referencing(
             (
                 "Altinn.App.Clients.Fiks",
@@ -53,7 +53,7 @@ public sealed class FiksArkivSettingsTests
     private static Task<UpgradeRun> Run(TestApp app, bool compiled)
     {
         var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot, new FiksArkivSettings());
+        return UpgradeRun.Of(compiled ? snapshot.Given(V8Project.Value, V8.Value) : snapshot, new FiksArkivSettings());
     }
 
     private static string Registration(string call, string more = "") =>
@@ -156,14 +156,13 @@ public sealed class FiksArkivSettingsTests
     }
 
     [Theory]
-    [InlineData("\"MoveToNextTask\": false", "\"Action\": \"reject\"", "fiksArkiv.reviewSuccessTransition", "(false)")]
-    [InlineData("\"MoveToNextTask\": \"no\"", "\"Action\": \"reject\"", "fiksArkiv.reviewSuccessTransition", "(false)")]
-    [InlineData("\"Action\": \"confirm\"", "\"MoveToNextTask\": false", "fiksArkiv.reviewErrorTransition", "(false)")]
+    [InlineData("\"MoveToNextTask\": false", "\"Action\": \"reject\"", "fiksArkiv.reviewSuccessTransition")]
+    [InlineData("\"MoveToNextTask\": \"no\"", "\"Action\": \"reject\"", "fiksArkiv.reviewSuccessTransition")]
+    [InlineData("\"Action\": \"confirm\"", "\"MoveToNextTask\": false", "fiksArkiv.reviewErrorTransition")]
     public async Task ATransitionThatWasOffIsRemovedAndTheFindingSaysWhatChanges(
         string successHandling,
         string errorHandling,
-        string code,
-        string was
+        string code
     )
     {
         var app = TestApp.Empty().WithFile(Settings, Section("FiksArkivSettings", successHandling, errorHandling));
@@ -173,7 +172,7 @@ public sealed class FiksArkivSettingsTests
         Assert.DoesNotContain("MoveToNextTask", run.Text(Settings), StringComparison.Ordinal);
         var finding = Assert.Single(run.Step(Id).Findings);
         Assert.Equal((code, FindingKind.Manual), (finding.Code, finding.Kind));
-        Assert.Contains(was, finding.Message, StringComparison.Ordinal);
+        Assert.Contains("(false)", finding.Message, StringComparison.Ordinal);
         Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
     }
 
