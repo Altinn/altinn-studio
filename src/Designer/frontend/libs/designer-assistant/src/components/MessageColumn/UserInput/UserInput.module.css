@@ -1,7 +1,7 @@
 .inputContainer {
   box-sizing: border-box;
   width: 100%;
-  padding: 0 var(--ds-size-4) var(--ds-size-4);
+  padding: 0 var(--ds-size-4) var(--ds-size-3);
   background-color: var(--ds-color-neutral-background-default);
 }
 
@@ -16,7 +16,7 @@
 .inputContent {
   display: flex;
   flex-direction: column;
-  gap: var(--ds-size-4);
+  gap: var(--ds-size-3);
   max-width: var(--message-column-content-max-width);
   margin-inline: auto;
 }
@@ -32,13 +32,13 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--ds-size-4);
+  gap: var(--ds-size-3);
 }
 
 .actionsRowLeft {
   display: flex;
   align-items: center;
-  gap: var(--ds-size-4);
+  gap: var(--ds-size-3);
 }
 
 .hiddenFileInput {
