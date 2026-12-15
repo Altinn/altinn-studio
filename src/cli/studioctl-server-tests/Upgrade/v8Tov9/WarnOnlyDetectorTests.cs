@@ -56,10 +56,10 @@ public sealed class WarnOnlyDetectorTests
         var summaries = combined.Findings.Where(f => f.RequiresManualWork).ToArray();
         Assert.Equal(["v9.api.portTaskEvents", "v9.api.portProcessEnd"], summaries.Select(f => f.Code));
         Assert.Equal(
-            [new UpgradeEvidence("App/A.cs", 1, "Symbol"), new UpgradeEvidence("App/B.cs", 2, "Handler")],
+            [UpgradeEvidence.File("App/A.cs", 1, "Symbol"), UpgradeEvidence.File("App/B.cs", 2, "Handler")],
             summaries[0].Evidence
         );
-        Assert.Equal([new UpgradeEvidence("App/A.cs", 1, "Symbol")], summaries[1].Evidence);
+        Assert.Equal([UpgradeEvidence.File("App/A.cs", 1, "Symbol")], summaries[1].Evidence);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class WarnOnlyDetectorTests
             {
                 Assert.Equal("v9.api.removeClientOverride", finding.Code);
                 Assert.Equal(
-                    new UpgradeEvidence("App/Program.cs", 1, "ConfigureMaskinportenClient"),
+                    UpgradeEvidence.File("App/Program.cs", 1, "ConfigureMaskinportenClient"),
                     Assert.Single(finding.Evidence)
                 );
                 Assert.DoesNotContain("private-", JsonSerializer.Serialize(finding.Evidence), StringComparison.Ordinal);
@@ -124,7 +124,7 @@ public sealed class WarnOnlyDetectorTests
         var summary = Assert.Single(result.Findings, f => f.RequiresManualWork);
         Assert.Equal("v9.api.updateShipmentInterfaces", summary.Code);
         Assert.Equal(
-            new UpgradeEvidence("App/Sender.cs", 1, "SendEFormidlingShipment"),
+            UpgradeEvidence.File("App/Sender.cs", 1, "SendEFormidlingShipment"),
             Assert.Single(summary.Evidence)
         );
         Assert.Equal(

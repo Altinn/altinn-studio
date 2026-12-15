@@ -14,15 +14,14 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
     private const int MaxIterations = 5;
 
     public async Task<DependencyResolution> Resolve(
-        string projectFolder,
-        string projectFile,
+        UpgradeApp app,
         Action<IReadOnlyList<WorkspaceEdit>> flushEdits,
-        Action<string, byte[]?, byte[]> recordExternalWrite,
+        Action<AppPath, byte[]?, byte[]> recordExternalWrite,
         CancellationToken cancellationToken
     )
     {
         var builder = new MigrationResultBuilder();
-        var site = UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, projectFile));
+        var site = UpgradeEvidence.File(app.EvidencePath(app.ProjectPath));
 
         // A project can keep reporting the same downgrade when there is no direct reference to edit.
         var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -32,8 +31,8 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var restore = await DotnetRestore.CheckDependencies(
-                projectFolder,
-                projectFile,
+                app.Root,
+                app.ProjectFile,
                 recordExternalWrite,
                 cancellationToken
             );
@@ -70,7 +69,7 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
                 break;
             }
 
-            var rewriter = new ProjectFileRewriter(projectFile);
+            var rewriter = new ProjectFileRewriter(app);
             foreach (var floor in pending)
             {
                 var finding = rewriter.RaisePackageVersion(floor.PackageId, floor.RequiredVersion) switch
@@ -100,7 +99,7 @@ internal sealed class NuGetDowngradeResolver(PackageTarget.Available target)
         }
 
         var result = builder.Build();
-        var api = result.Status == MigrationStatus.Completed ? RestoredApi.Read(projectFile, target) : null;
+        var api = result.Status == MigrationStatus.Completed ? RestoredApi.Read(app, target) : null;
         return new DependencyResolution(result, api, restored);
     }
 

@@ -35,26 +35,26 @@ internal static partial class RemoveHiddenDataSettingMigration
     [GeneratedRegex("""^(\s*)"AppSettings"\s*:\s*\{\s*(//.*)?$""", RegexOptions.IgnoreCase)]
     private static partial Regex SectionStartLine();
 
-    public static async Task<MigrationResult> Plan(string projectFolder, string appFolder, CancellationToken token)
+    public static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken cancellationToken = default)
     {
-        var file = Path.Combine(appFolder, AppPaths.AppSettingsFileName);
-        var (configured, original) = await ReadSettings(appFolder, file, token);
+        var appSettingsPath = AppPath.Combine(app.ProjectDirectory, AppPaths.AppSettingsFileName);
+        var (configured, original) = await ReadSettings(app, appSettingsPath, cancellationToken);
         if (configured)
             return new MigrationResult();
 
-        var affected = await FindHiddenBoundData(projectFolder, token);
+        var affected = await FindHiddenBoundData(app, cancellationToken);
         if (affected.Count == 0)
             return new MigrationResult();
 
-        var path = UpgradeEvidence.Relative(projectFolder, file);
+        var evidencePath = app.EvidencePath(original?.Path ?? appSettingsPath);
         UpgradeEvidence[] sites =
         [
-            new(path, 0, $"{SectionName}:{SettingName}"),
+            UpgradeEvidence.File(evidencePath, symbol: $"{SectionName}:{SettingName}"),
             .. affected.Select(item => UpgradeEvidence.File(item.File, symbol: item.ComponentId ?? "")),
         ];
         var listed = string.Join(", ", affected.Take(5).Select(item => item.Description));
         var count = affected.Count;
-        if (original is not null && TryAddSetting(file, original) is { } edit)
+        if (original is not null && TryAddSetting(original) is { } edit)
         {
             return new MigrationResult(
                 findings:
@@ -87,20 +87,20 @@ internal static partial class RemoveHiddenDataSettingMigration
         );
     }
 
-    private static async Task<List<(string File, string? ComponentId, string Description)>> FindHiddenBoundData(
-        string projectFolder,
+    private static async Task<List<(AppPath File, string? ComponentId, string Description)>> FindHiddenBoundData(
+        UpgradeApp app,
         CancellationToken token
     )
     {
-        var affected = new List<(string File, string? ComponentId, string Description)>();
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder, token);
+        var affected = new List<(AppPath File, string? ComponentId, string Description)>();
+        var workspace = await LayoutMigrationWorkspace.Load(app, token);
         foreach (var document in workspace?.Documents ?? [])
         {
             if ((document.Root as JsonObject)?["data"] is not JsonObject data)
                 continue;
 
-            var file = UpgradeEvidence.Relative(projectFolder, document.FilePath);
-            var displayFile = file.Replace('/', Path.DirectorySeparatorChar);
+            var file = document.EvidencePath;
+            var displayFile = file.Value;
             var components = (data["layout"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
             var componentsById = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var component in components)
@@ -144,35 +144,26 @@ internal static partial class RemoveHiddenDataSettingMigration
     /// second-guessed. Configuration keys are case-insensitive, so they are matched that way. Adding the nested
     /// key next to a flattened one would also stop the app from starting: .NET refuses a duplicate key.
     /// </summary>
-    private static async Task<(bool Configured, byte[]? Original)> ReadSettings(
-        string appFolder,
-        string baseFile,
+    private static async Task<(bool Configured, AppFile? Original)> ReadSettings(
+        UpgradeApp app,
+        AppPath baseFile,
         CancellationToken token
     )
     {
-        byte[]? original = null;
-        if (!Directory.Exists(appFolder))
+        AppFile? original = null;
+        if (!app.DirectoryExists(app.ProjectDirectory))
             return (false, original);
 
         foreach (
-            var file in Directory.EnumerateFiles(
-                appFolder,
-                AppPaths.AppSettingsFilePattern,
-                SearchOption.TopDirectoryOnly
-            )
+            var path in app.EnumerateFiles(app.ProjectDirectory, AppPaths.AppSettingsFilePattern, recursive: false)
         )
         {
-            var bytes = await File.ReadAllBytesAsync(file, token);
-            if (
-                string.Equals(
-                    file,
-                    baseFile,
-                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
-                )
-            )
-                original = bytes;
+            if (await app.Read(path, token) is not { } file)
+                continue;
+            if (string.Equals(file.Path.Value, baseFile.Value, app.PathComparison))
+                original = file;
 
-            if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
+            if (!file.TryDecodeUtf8(out var decoded))
                 continue;
 
             JsonNode? root;
@@ -206,9 +197,9 @@ internal static partial class RemoveHiddenDataSettingMigration
     /// the first property of the file, and writes the file only when it then parses to the original configuration
     /// plus the setting. Keeps the BOM and line endings.
     /// </summary>
-    private static WorkspaceEdit? TryAddSetting(string file, byte[] bytes)
+    private static WorkspaceEdit? TryAddSetting(AppFile file)
     {
-        if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
+        if (!file.TryDecodeUtf8(out var decoded))
             return null;
         var text = decoded.Text;
 
@@ -225,7 +216,7 @@ internal static partial class RemoveHiddenDataSettingMigration
             return null;
         }
 
-        return AppFile.ReplaceSource(file, bytes, candidate);
+        return file.ReplaceUtf8(candidate);
     }
 
     /// <summary>The file's configuration with the setting added, and whether it had an AppSettings section.</summary>

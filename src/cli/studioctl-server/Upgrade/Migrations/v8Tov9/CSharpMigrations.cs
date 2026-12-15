@@ -47,10 +47,7 @@ internal sealed class CSharpMigrations(UpgradeApp app)
     // references and that those references are the v8 surface.
     private const string V8ProbeTypeMetadataName = "Altinn.App.Core.Features.IProcessTaskEnd";
 
-    private readonly CSharpSourceScanner scanner = CSharpSourceScanner.ForProject(
-        app.ProjectFile,
-        app.SourceCompilation
-    );
+    private readonly CSharpSourceScanner scanner = CSharpSourceScanner.ForProject(app, app.SourceCompilation);
 
     internal static string? ValidateV8Source(
         Compilation? compilation,
@@ -133,7 +130,7 @@ internal sealed class CSharpMigrations(UpgradeApp app)
                     var finding = UpgradeFinding.Info(
                         "csharp.asciiEdits",
                         $"Limited C# edits to ASCII in {legacy.Length} file(s) with a legacy encoding.",
-                        [.. legacy.Select(f => UpgradeEvidence.InApp(f.RelativePath, 0, ""))]
+                        [.. legacy.Select(f => UpgradeEvidence.File(f.EvidencePath))]
                     );
                     return new MigrationResult(findings: [finding]);
                 }
@@ -145,7 +142,7 @@ internal sealed class CSharpMigrations(UpgradeApp app)
                         UpgradeFinding.Manual(
                             "v9.csharp.encoding",
                             "Save the listed files as UTF-8 and rerun the upgrade. Their C# rewrites and API checks were skipped. Files: "
-                                + string.Join(", ", evidence.Select(e => AppPaths.ProjectRelative(e.Path))),
+                                + string.Join(", ", evidence.Select(e => AppPaths.ProjectRelative(e.Path.Value))),
                             evidence
                         ),
                     ]
@@ -219,7 +216,7 @@ internal sealed class CSharpMigrations(UpgradeApp app)
             {
                 var migration = new EFormidlingHookSignatureMigration(
                     scanner,
-                    EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(app.ProjectFile)
+                    EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(app)
                 );
                 return migration.Migrate(context.CancellationToken);
             }
@@ -346,7 +343,7 @@ internal sealed class CSharpMigrations(UpgradeApp app)
             "csharp.removeRedundantUsingDirectives",
             "Redundant using directives",
             "No changes",
-            _ => RedundantUsingDirectiveMigration.Run(scanner, ProjectGlobalUsings.Read(app.ProjectFile))
+            _ => RedundantUsingDirectiveMigration.Run(scanner, ProjectGlobalUsings.Read(app))
         );
         yield return RemovedApiCheck();
     }
@@ -356,11 +353,11 @@ internal sealed class CSharpMigrations(UpgradeApp app)
         Migration.Check(
             "csharp.removedApis",
             "Removed v9 C# APIs",
-            _ => RemovedApis(scanner, app.ProjectFile),
+            _ => RemovedApis(scanner, app),
             "No removed or changed v9 C# APIs in use"
         );
 
-    internal static MigrationResult RemovedApis(CSharpSourceScanner scanner, string projectFile)
+    internal static MigrationResult RemovedApis(CSharpSourceScanner scanner, UpgradeApp app)
     {
         // The semantic-aware detectors bind against the pristine pre-rewrite view - the v8
         // compilation cannot bind names the rewriters already moved toward v9. The syntax-only
@@ -381,12 +378,12 @@ internal sealed class CSharpMigrations(UpgradeApp app)
             new LegacyCorrespondenceCodeDetector(scanner).Detect(),
             new PlatformHttpExceptionApiDetector(scanner).Detect(),
             new RemovedMaskinportenShimDetector(scanner).Detect(),
-            new ExternalMaskinportenPackageDetector(scanner, projectFile).Detect(),
+            new ExternalMaskinportenPackageDetector(scanner, app).Detect(),
             new MaskinportenClientOverrideDetector(scanner).Detect(),
             new RemovedAppResourcesApiDetector(pristineView).Detect(),
             new InternalizedServiceTypeDetector(
                 pristineView,
-                ProjectGlobalUsings.Read(projectFile),
+                ProjectGlobalUsings.Read(app),
                 liveView: scanner
             ).Detect(),
             new RemovedFeatureManagementDetector(scanner).Detect(),
@@ -395,9 +392,9 @@ internal sealed class CSharpMigrations(UpgradeApp app)
         );
     }
 
-    internal async Task<MigrationResult> ValidationTextKeys(string projectFolder, CancellationToken token = default)
+    internal async Task<MigrationResult> ValidationTextKeys(CancellationToken token = default)
     {
-        var textIds = await AppTextResources.ReadIds(projectFolder, token);
+        var textIds = await AppTextResources.ReadIds(app, token);
         var renamedTextIds = TextResourceKeyMigration.KeyRenames.ToDictionary(
             rename => rename.Old,
             rename => rename.New,

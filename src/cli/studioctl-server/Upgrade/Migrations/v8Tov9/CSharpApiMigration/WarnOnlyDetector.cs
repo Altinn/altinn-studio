@@ -27,7 +27,7 @@ internal static class WarnOnlyDetector
         var evidence = sites
             .Select(static match => match.Site.Evidence(match.Symbol))
             .Distinct()
-            .OrderBy(static site => site.Path, StringComparer.Ordinal)
+            .OrderBy(static site => site.Path)
             .ThenBy(static site => site.Line)
             .ThenBy(static site => site.Symbol, StringComparer.Ordinal)
             .ToArray();

@@ -34,22 +34,18 @@ internal static partial class AssemblyNameMigration
     private static partial Regex OldAssemblyInCode();
 
     // The files outside the project file that name the assembly's file, relative to the app's root.
-    private static readonly string[] _files =
+    private static readonly AppPath[] _files =
     [
-        AppPaths.Dockerfile,
-        Path.Combine(AppPaths.App, AppPaths.Dockerfile),
-        Path.Combine(".vscode", "launch.json"),
-        Path.Combine(AppPaths.App, ".vscode", "launch.json"),
+        AppPath.Parse(AppPaths.Dockerfile),
+        AppPath.Parse($"{AppPaths.App}/{AppPaths.Dockerfile}"),
+        AppPath.Parse(".vscode/launch.json"),
+        AppPath.Parse($"{AppPaths.App}/.vscode/launch.json"),
     ];
 
-    internal static async Task<MigrationResult> Plan(
-        string projectFolder,
-        string projectFile,
-        CancellationToken cancellationToken
-    )
+    internal static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken cancellationToken)
     {
-        var project = new ProjectFileRewriter(projectFile);
-        var site = UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, projectFile), symbol: "AssemblyName");
+        var project = new ProjectFileRewriter(app);
+        var site = UpgradeEvidence.File(app.EvidencePath(app.ProjectPath), symbol: "AssemblyName");
         if (!project.RenameAssembly(OldName, NewName))
             return new MigrationResult(
                 findings:
@@ -59,8 +55,8 @@ internal static partial class AssemblyNameMigration
             );
 
         var builder = new MigrationResultBuilder();
-        await RenameInFiles(projectFolder, builder, cancellationToken);
-        await RenameInCode(projectFolder, builder, cancellationToken);
+        await RenameInFiles(app, builder, cancellationToken);
+        await RenameInCode(app, builder, cancellationToken);
         builder.Edits.AddRange(project.PlanEdits(cancellationToken));
         builder.Findings.Add(
             UpgradeFinding.Changed(
@@ -73,26 +69,24 @@ internal static partial class AssemblyNameMigration
     }
 
     private static async Task RenameInFiles(
-        string projectFolder,
+        UpgradeApp app,
         MigrationResultBuilder builder,
         CancellationToken cancellationToken
     )
     {
-        foreach (var file in _files)
+        foreach (var path in _files)
         {
-            var path = Path.Combine(projectFolder, file);
-            if (!File.Exists(path))
+            if (await app.Read(path, cancellationToken) is not { } file)
                 continue;
-            var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-            if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
+            if (!file.TryDecodeUtf8(out var decoded))
             {
-                if (OldFile().IsMatch(Encoding.Latin1.GetString(bytes)))
+                if (OldFile().IsMatch(Encoding.Latin1.GetString(file.Bytes.Span)))
                 {
-                    var site = UpgradeEvidence.File(file, symbol: OldName + ".dll");
+                    var site = UpgradeEvidence.File(app.EvidencePath(file.Path), symbol: OldName + ".dll");
                     builder.Findings.Add(
                         UpgradeFinding.Manual(
                             "project.assemblyLaunchEncoding",
-                            $"{ProjectPath(site.Path)} is not UTF-8. Replace {OldName}.dll in it with {NewName}.dll by hand",
+                            $"{site.Path.Value} is not UTF-8. Replace {OldName}.dll in it with {NewName}.dll by hand",
                             [site]
                         )
                     );
@@ -102,12 +96,12 @@ internal static partial class AssemblyNameMigration
             var renamed = OldFile().Replace(decoded.Text, NewName + ".dll");
             if (renamed == decoded.Text)
                 continue;
-            builder.Edits.Add(AppFile.ReplaceSource(path, bytes, renamed));
-            var launch = UpgradeEvidence.File(file, symbol: OldName + ".dll");
+            builder.Edits.Add(file.ReplaceUtf8(renamed));
+            var launch = UpgradeEvidence.File(app.EvidencePath(file.Path), symbol: OldName + ".dll");
             builder.Findings.Add(
                 UpgradeFinding.Changed(
                     "project.assemblyLaunchFile",
-                    $"{ProjectPath(launch.Path)} starts {NewName}.dll",
+                    $"{launch.Path.Value} starts {NewName}.dll",
                     [launch]
                 )
             );
@@ -116,29 +110,24 @@ internal static partial class AssemblyNameMigration
 
     // The app's C# files, its tests' too, outside build output.
     private static async Task RenameInCode(
-        string projectFolder,
+        UpgradeApp app,
         MigrationResultBuilder builder,
         CancellationToken cancellationToken
     )
     {
-        var files = Directory
-            .EnumerateFiles(projectFolder, "*.cs", SearchOption.AllDirectories)
-            .Select(path => Path.GetRelativePath(projectFolder, path))
-            .Where(file => !BuildOutputPaths.IsBuildOutput(file))
-            .Order(StringComparer.Ordinal);
-        foreach (var file in files)
+        foreach (var path in app.EnumerateFiles(null, "*.cs", recursive: true, skipBuildOutput: true))
         {
-            var path = Path.Combine(projectFolder, file);
-            var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-            if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
+            if (await app.Read(path, cancellationToken) is not { } file)
+                continue;
+            if (!file.TryDecodeUtf8(out var decoded))
             {
-                if (OldAssemblyInCode().IsMatch(Encoding.Latin1.GetString(bytes)))
+                if (OldAssemblyInCode().IsMatch(Encoding.Latin1.GetString(file.Bytes.Span)))
                 {
-                    var site = UpgradeEvidence.File(file, symbol: OldName);
+                    var site = UpgradeEvidence.File(app.EvidencePath(file.Path), symbol: OldName);
                     builder.Findings.Add(
                         UpgradeFinding.Manual(
                             "project.assemblySourceEncoding",
-                            $"{ProjectPath(site.Path)} is not UTF-8. Replace the assembly name {OldName} in it by hand",
+                            $"{site.Path.Value} is not UTF-8. Replace the assembly name {OldName} in it by hand",
                             [site]
                         )
                     );
@@ -149,24 +138,22 @@ internal static partial class AssemblyNameMigration
             var matches = OldAssemblyInCode().Matches(text);
             if (matches.Count == 0)
                 continue;
-            builder.Edits.Add(AppFile.ReplaceSource(path, bytes, OldAssemblyInCode().Replace(text, NewName)));
+            builder.Edits.Add(file.ReplaceUtf8(OldAssemblyInCode().Replace(text, NewName)));
             var line = 1;
             var offset = 0;
             foreach (Match match in matches)
             {
                 line += text.AsSpan(offset, match.Index - offset).Count('\n');
                 offset = match.Index;
-                var site = UpgradeEvidence.File(file, line, OldName);
+                var site = UpgradeEvidence.File(app.EvidencePath(file.Path), line, OldName);
                 builder.Findings.Add(
                     UpgradeFinding.Changed(
                         "project.assemblyUsages",
-                        $"{ProjectPath(site.Path)}:{site.Line} names the assembly {NewName}",
+                        $"{site.Path.Value}:{site.Line} names the assembly {NewName}",
                         [site]
                     )
                 );
             }
         }
     }
-
-    private static string ProjectPath(string relativePath) => relativePath.Replace('/', Path.DirectorySeparatorChar);
 }

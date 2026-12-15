@@ -27,9 +27,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
     private string? Property(string name) => XDocument.Load(ProjectFile).Descendants(name).SingleOrDefault()?.Value;
 
     private Task<MigrationResult> Migrate() =>
-        TempAppFolder.ApplyAsync(
-            AssemblyNameMigration.Plan(_app.Root, ProjectFile, TestContext.Current.CancellationToken)
-        );
+        _app.ApplyAsync(AssemblyNameMigration.Plan(_app.App, TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task PlanningTheRenamePreservesAllInputsAndProposesTheProjectLast()
@@ -44,24 +42,24 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             .WithFile(AppPaths.Program, "\uFEFFvar assembly = Assembly.Load(\"Altinn.App\");");
         _app.WriteRepository(source);
 
-        var plan = await AssemblyNameMigration.Plan(_app.Root, ProjectFile, TestContext.Current.CancellationToken);
+        var plan = await AssemblyNameMigration.Plan(_app.App, TestContext.Current.CancellationToken);
 
         Assert.Equal(
             [AppPaths.Dockerfile, AppPaths.Program, AppPaths.Project],
-            plan.Edits.Select(edit => UpgradeEvidence.Relative(_app.Root, edit.Path))
+            plan.Edits.Select(edit => edit.Path.Value)
         );
         foreach (var edit in plan.Edits)
         {
             var write = Assert.IsType<WorkspaceEdit.WriteFile>(edit);
-            var path = UpgradeEvidence.Relative(_app.Root, write.Path);
+            var path = write.Path.Value;
             Assert.Equal(source.ReadBytes(path), write.Expected);
             Assert.Equal(
                 write.Expected,
-                await File.ReadAllBytesAsync(write.Path, TestContext.Current.CancellationToken)
+                await File.ReadAllBytesAsync(_app.App.ResolveOsPath(write.Path), TestContext.Current.CancellationToken)
             );
         }
         var code = Assert.IsType<WorkspaceEdit.WriteFile>(
-            Assert.Single(plan.Edits, edit => UpgradeEvidence.Relative(_app.Root, edit.Path) == AppPaths.Program)
+            Assert.Single(plan.Edits, edit => edit.Path.Value == AppPaths.Program)
         );
         Assert.True(code.Proposed.AsSpan().StartsWith(Encoding.UTF8.Preamble));
     }
@@ -205,16 +203,16 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         var usages = result.Findings.Where(f => f.Code == "project.assemblyUsages").ToArray();
         Assert.Equal(
             [
-                new UpgradeEvidence("App/Configuration/XsdValidatorConfig.cs", 5, "Altinn.App"),
-                new UpgradeEvidence("App/Configuration/XsdValidatorConfig.cs", 6, "Altinn.App"),
-                new UpgradeEvidence("Tests/PrefillTest.cs", 2, "Altinn.App"),
-                new UpgradeEvidence("Tests/PrefillTest.cs", 3, "Altinn.App"),
+                UpgradeEvidence.File("App/Configuration/XsdValidatorConfig.cs", 5, "Altinn.App"),
+                UpgradeEvidence.File("App/Configuration/XsdValidatorConfig.cs", 6, "Altinn.App"),
+                UpgradeEvidence.File("Tests/PrefillTest.cs", 2, "Altinn.App"),
+                UpgradeEvidence.File("Tests/PrefillTest.cs", 3, "Altinn.App"),
             ],
             usages.Select(f => Assert.Single(f.Evidence))
         );
 
-        var configuration = Path.Combine("App", "Configuration", "XsdValidatorConfig.cs");
-        var test = Path.Combine("Tests", "PrefillTest.cs");
+        const string configuration = "App/Configuration/XsdValidatorConfig.cs";
+        const string test = "Tests/PrefillTest.cs";
         foreach (var location in new[] { $"{configuration}:5", $"{configuration}:6", $"{test}:2", $"{test}:3" })
         {
             Assert.Contains(
@@ -310,16 +308,12 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             file == "Dockerfile" ? "project.assemblyLaunchEncoding" : "project.assemblySourceEncoding",
             action.Code
         );
-        Assert.Equal(file, Assert.Single(action.Evidence).Path);
+        Assert.Equal(file, Assert.Single(action.Evidence).Path.Value);
         Assert.Equal(
             latin1,
             await File.ReadAllBytesAsync(Path.Combine(_app.Root, file), TestContext.Current.CancellationToken)
         );
-        Assert.Contains(
-            $"{file.Replace('/', Path.DirectorySeparatorChar)} is not UTF-8",
-            Assert.Single(result.Todos),
-            StringComparison.Ordinal
-        );
+        Assert.Contains($"{file} is not UTF-8", Assert.Single(result.Todos), StringComparison.Ordinal);
         Assert.Equal("Altinn.Application", Property("AssemblyName"));
     }
 

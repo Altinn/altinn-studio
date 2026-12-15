@@ -22,7 +22,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
     private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
         scanner.RunAndApply(source => new MisspelledApiMigration(source).Migrate());
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => _app.Scan();
 
     /// <summary>The v8 shapes of the renamed SDK surface, in their v8 namespaces.</summary>
     private static readonly Lazy<MetadataReference> _coreStub = new(static () =>
@@ -274,10 +274,10 @@ public sealed class MisspelledApiMigrationTests : IDisposable
         // Pin the order that used to lose the call: the implementation's file is rewritten first.
         _app.Write("logic/First.cs", "");
         _app.Write("logic/Second.cs", "");
-        var order = SyntaxScanner().Files.Select(file => file.Path).ToList();
+        var order = SyntaxScanner().Files.Select(file => file.RelativePath).ToList();
         var analyser = order[0];
         var caller = order[1];
-        File.WriteAllText(
+        _app.Write(
             analyser,
             """
             using System.IO;
@@ -293,7 +293,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
             }
             """
         );
-        File.WriteAllText(
+        _app.Write(
             caller,
             """
             using System.IO;
@@ -312,7 +312,7 @@ public sealed class MisspelledApiMigrationTests : IDisposable
 
         Migrate(SemanticScanner());
 
-        Assert.Contains("analyser.Analyze(stream)", File.ReadAllText(caller));
+        Assert.Contains("analyser.Analyze(stream)", _app.Read(caller));
     }
 
     [Fact]

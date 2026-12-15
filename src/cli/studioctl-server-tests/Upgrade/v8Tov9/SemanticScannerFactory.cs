@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -60,7 +61,7 @@ internal static class SemanticScannerFactory
         var errors = compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToList();
         Assert.True(errors.Count == 0, "Test app does not compile:\n" + string.Join("\n", errors));
 
-        var scanner = new CSharpSourceScanner(appFolder, compilation);
+        var scanner = new CSharpSourceScanner(UpgradeApp.Open(appFolder), compilation);
         Assert.True(scanner.HasSemanticModels);
         return scanner;
     }

@@ -23,7 +23,7 @@ internal static class DataTypeTaskIdsMigration
                     UpgradeFinding.Manual(
                         "metadata.unreadable",
                         $"Could not read {file}. Check the UTF-8 encoding, JSON syntax and dataTypes array.",
-                        [new UpgradeEvidence(source.RelativePath, 0, "dataTypes")]
+                        [source.Evidence(0, "dataTypes")]
                     ),
                 ]
             );
@@ -36,26 +36,20 @@ internal static class DataTypeTaskIdsMigration
                     UpgradeFinding.Manual(
                         "metadata.duplicateDataTypes",
                         $"Combine the declarations in {file} into one dataTypes array.",
-                        [new UpgradeEvidence(source.RelativePath, 0, "dataTypes")]
+                        [source.Evidence(0, "dataTypes")]
                     ),
                 ]
             );
         }
 
-        var (edits, findings) = InspectBindings(source.RelativePath, document, canEdit);
+        var (edits, findings) = InspectBindings(source.Path, document, canEdit);
         foreach (var duplicate in new DataTypeDeclarations(document).Duplicates)
         {
             findings.Add(
                 UpgradeFinding.Warning(
                     "metadata.repeatedId",
                     $"More than one data type in {file} is named '{duplicate.Id}'. Review the declarations and their references together.",
-                    [
-                        .. duplicate.Indices.Select(i => new UpgradeEvidence(
-                            source.RelativePath,
-                            0,
-                            $"dataTypes[{i}].id"
-                        )),
-                    ]
+                    [.. duplicate.Indices.Select(i => source.Evidence(0, $"dataTypes[{i}].id"))]
                 )
             );
         }
@@ -71,7 +65,7 @@ internal static class DataTypeTaskIdsMigration
                     UpgradeFinding.Failed(
                         "metadata.verificationFailed",
                         $"The proposed edit to {file} did not preserve the intended task bindings.",
-                        [new UpgradeEvidence(source.RelativePath, 0, "dataTypes")]
+                        [source.Evidence(0, "dataTypes")]
                     ),
                 ]
             );
@@ -86,7 +80,7 @@ internal static class DataTypeTaskIdsMigration
     }
 
     private static (TaskIdEdit[] Edits, List<UpgradeFinding> Findings) InspectBindings(
-        string path,
+        AppPath path,
         FormsApplicationMetadata document,
         bool canEdit
     )

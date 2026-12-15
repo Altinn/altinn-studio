@@ -14,32 +14,10 @@ internal sealed record RestoredApi
 
     internal SemanticVersion Version { get; }
 
-    internal static RestoredApi? Read(string projectFile, PackageTarget.Available selected)
+    internal static RestoredApi? Read(UpgradeApp app, PackageTarget.Available selected)
     {
-        var project = Path.GetFullPath(projectFile);
-        var path = Path.Join(Path.GetDirectoryName(project), "obj", "project.assets.json");
-        try
-        {
-            using var stream = File.OpenRead(path);
-            using var assets = JsonDocument.Parse(stream);
-            var document = assets.RootElement;
-            var restoredProject = Property(Property(Property(document, "project"), "restore"), "projectPath");
-            var comparison = OperatingSystem.IsWindows()
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal;
-            if (
-                restoredProject.ValueKind != JsonValueKind.String
-                || !project.Equals(restoredProject.GetString(), comparison)
-            )
-                return null;
-
-            return FromTargets(Property(document, "targets"), selected);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
-        {
-            // The SDK may use a different assets path. Other migrations can still use the selected target.
-            return null;
-        }
+        using var assets = app.ReadRestoredProjectAssets();
+        return assets is null ? null : FromTargets(Property(assets.RootElement, "targets"), selected);
     }
 
     internal static RestoredApi? FromTargets(JsonElement targets, PackageTarget.Available selected)

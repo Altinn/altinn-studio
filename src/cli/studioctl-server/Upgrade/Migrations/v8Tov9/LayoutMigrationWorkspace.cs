@@ -24,22 +24,25 @@ internal sealed class LayoutMigrationWorkspace
     private readonly List<LayoutReadFailure> _unreadableFiles;
 
     private LayoutMigrationWorkspace(
-        string uiDirectory,
+        UpgradeApp app,
+        AppPath uiPath,
         List<LayoutDocument> documents,
         List<ManualLayout> manualLayouts,
         List<LayoutReadFailure> unreadableFiles
     )
     {
-        UiDirectory = uiDirectory;
+        App = app;
+        UiPath = uiPath;
         _documents = documents;
         ManualLayouts = manualLayouts;
         _unreadableFiles = unreadableFiles;
     }
 
-    public string UiDirectory { get; }
+    internal UpgradeApp App { get; }
+    public AppPath UiPath { get; }
     public IReadOnlyList<LayoutDocument> Documents => _documents;
     internal IReadOnlyList<ManualLayout> ManualLayouts { get; }
-    public IEnumerable<string> ManualConversionFiles => ManualLayouts.Select(file => file.FilePath);
+    public IEnumerable<AppPath> ManualConversionFiles => ManualLayouts.Select(file => file.Path);
     public IReadOnlyList<LayoutReadFailure> UnreadableFiles => _unreadableFiles;
     public List<UpgradeFinding> Conflicts { get; } = [];
 
@@ -56,10 +59,10 @@ internal sealed class LayoutMigrationWorkspace
         Conflicts.Add(
             UpgradeFinding.Manual(
                 "layouts.bindingConflict",
-                $"{document.FilePath.Replace('/', Path.DirectorySeparatorChar)}: {reason} Resolve the conflicting bindings before rerunning.",
+                $"{document.DisplayPath}: {reason} Resolve the conflicting bindings before rerunning.",
                 [
-                    UpgradeEvidence.File(document.RelativePath, symbol: oldName),
-                    UpgradeEvidence.File(document.RelativePath, symbol: newName),
+                    UpgradeEvidence.File(document.EvidencePath, symbol: oldName),
+                    UpgradeEvidence.File(document.EvidencePath, symbol: newName),
                 ]
             )
         );
@@ -69,22 +72,27 @@ internal sealed class LayoutMigrationWorkspace
         component["id"] is JsonValue id && id.TryGetValue<string>(out var text) ? text : null;
 
     public static async Task<LayoutMigrationWorkspace?> Load(
-        string projectFolder,
+        UpgradeApp app,
         CancellationToken cancellationToken = default
     )
     {
-        var uiDirectory = ResolveUiDirectory(projectFolder);
-        if (uiDirectory is null)
+        var uiPath = app.UiPath;
+        if (!app.DirectoryExists(uiPath))
             return null;
 
         var documents = new List<LayoutDocument>();
         var manualLayouts = new List<ManualLayout>();
         var unreadableFiles = new List<LayoutReadFailure>();
-        foreach (var path in FindLayoutFiles(uiDirectory))
+        foreach (var path in FindLayoutFiles(app, uiPath))
         {
-            var relative = $"{AppPaths.Ui}/{UpgradeEvidence.Relative(uiDirectory, path)}";
-            if (!AppFile.TryDecodeUtf8(await File.ReadAllBytesAsync(path, cancellationToken), out var decoded))
-                throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.");
+            var file = await app.Read(path, cancellationToken);
+            if (file is null)
+                continue;
+            var observedPath = file.Path;
+            var evidencePath = app.EvidencePath(observedPath);
+            var displayPath = app.DisplayPath(observedPath);
+            if (!file.TryDecodeUtf8(out var decoded))
+                throw new InvalidDataException($"Save {displayPath} as UTF-8 before upgrading.");
             var (text, hadBom) = decoded;
             JsonNode? root;
             try
@@ -94,14 +102,14 @@ internal sealed class LayoutMigrationWorkspace
             catch (JsonException exception)
             {
                 if (ManualRuleMarker.IsPresent(text))
-                    manualLayouts.Add(new ManualLayout(path, relative, text));
+                    manualLayouts.Add(new ManualLayout(observedPath, evidencePath, text));
                 else
                     unreadableFiles.Add(
                         new LayoutReadFailure(
-                            path,
+                            observedPath,
                             exception.Message,
                             UpgradeEvidence.File(
-                                relative,
+                                evidencePath,
                                 exception.LineNumber is { } line ? checked((int)line + 1) : 0
                             )
                         )
@@ -112,15 +120,19 @@ internal sealed class LayoutMigrationWorkspace
             if (root is null)
             {
                 unreadableFiles.Add(
-                    new LayoutReadFailure(path, "Layout file does not contain JSON.", UpgradeEvidence.File(relative))
+                    new LayoutReadFailure(
+                        observedPath,
+                        "Layout file does not contain JSON.",
+                        UpgradeEvidence.File(evidencePath)
+                    )
                 );
                 continue;
             }
 
-            documents.Add(new LayoutDocument(path, relative, text, hadBom, root));
+            documents.Add(new LayoutDocument(observedPath, evidencePath, displayPath, text, hadBom, root));
         }
 
-        return new LayoutMigrationWorkspace(uiDirectory, documents, manualLayouts, unreadableFiles);
+        return new LayoutMigrationWorkspace(app, uiPath, documents, manualLayouts, unreadableFiles);
     }
 
     internal static JsonNode? ParsePage(string text) =>
@@ -156,18 +168,21 @@ internal sealed class LayoutMigrationWorkspace
         return new LayoutMutationResult(filesChanged, changes);
     }
 
-    public IEnumerable<LayoutDocument> DocumentsIn(string layoutsDirectory) =>
-        InDirectory(_documents, document => document.FilePath, layoutsDirectory);
+    public IEnumerable<LayoutDocument> DocumentsIn(AppPath layoutsDirectory) =>
+        InDirectory(_documents, document => document.Path, layoutsDirectory);
 
-    internal sealed record ManualLayout(string FilePath, string RelativePath, string Text);
+    internal sealed record ManualLayout(AppPath Path, AppPath EvidencePath, string Text)
+    {
+        public string RelativePath => EvidencePath.Value;
+    }
 
-    internal IEnumerable<ManualLayout> ManualLayoutsIn(string layoutsDirectory) =>
-        InDirectory(ManualLayouts, file => file.FilePath, layoutsDirectory);
+    public IReadOnlyList<ManualLayout> ManualLayoutsIn(AppPath layoutsDirectory) =>
+        InDirectory(ManualLayouts, file => file.Path, layoutsDirectory).ToArray();
 
-    internal IEnumerable<LayoutReadFailure> UnreadableFilesIn(string layoutsDirectory) =>
-        InDirectory(_unreadableFiles, issue => issue.FilePath, layoutsDirectory);
+    internal IEnumerable<LayoutReadFailure> UnreadableFilesIn(AppPath layoutsDirectory) =>
+        InDirectory(_unreadableFiles, issue => issue.Path, layoutsDirectory);
 
-    public bool HasUnreadableFileIn(string layoutsDirectory) => UnreadableFilesIn(layoutsDirectory).Any();
+    public bool HasUnreadableFileIn(AppPath layoutsDirectory) => UnreadableFilesIn(layoutsDirectory).Any();
 
     public IReadOnlyList<WorkspaceEdit> PlanEdits(CancellationToken cancellationToken = default)
     {
@@ -178,48 +193,46 @@ internal sealed class LayoutMigrationWorkspace
             var text = document.Root.ToJsonString(_jsonOptions);
             text = LayoutJsonComments.Restore(document.OriginalText, text);
             text = ManualRuleMarker.Render(text);
-            edits.Add(AppFile.ReplaceJson(document.FilePath, text, document.OriginalText, document.HadBom));
+            edits.Add(AppFile.ReplaceJson(document.Path, text, document.OriginalText, document.HadBom));
         }
         return edits;
     }
 
-    private static string? ResolveUiDirectory(string projectFolder)
-    {
-        var uiDirectory = UpgradeApp.UiDirectory(projectFolder);
-        return Directory.Exists(uiDirectory) ? uiDirectory : null;
-    }
-
-    private static IEnumerable<string> FindLayoutFiles(string uiDirectory) =>
-        Directory
-            .EnumerateFiles(uiDirectory, "*.json", SearchOption.AllDirectories)
+    private static IEnumerable<AppPath> FindLayoutFiles(UpgradeApp app, AppPath uiPath) =>
+        app.EnumerateFiles(uiPath, "*.json", recursive: true, skipBuildOutput: false)
             .Where(path =>
-                string.Equals(
-                    Path.GetFileName(Path.GetDirectoryName(path)),
-                    AppPaths.LayoutsFolderName,
-                    StringComparison.Ordinal
-                )
-            )
-            .Order(StringComparer.Ordinal);
+                path.Parent is { } parent
+                && string.Equals(parent.FileName, AppPaths.LayoutsFolderName, StringComparison.Ordinal)
+            );
 
-    private static IEnumerable<T> InDirectory<T>(IEnumerable<T> files, Func<T, string> path, string directory)
-    {
-        var expected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        return files.Where(file => Path.GetDirectoryName(Path.GetFullPath(path(file))) == expected);
-    }
+    private IEnumerable<T> InDirectory<T>(IEnumerable<T> files, Func<T, AppPath> path, AppPath directory) =>
+        files.Where(file =>
+            path(file).Parent is { } parent && string.Equals(parent.Value, directory.Value, App.PathComparison)
+        );
 
     internal sealed class LayoutDocument
     {
-        public LayoutDocument(string filePath, string relativePath, string originalText, bool hadBom, JsonNode root)
+        public LayoutDocument(
+            AppPath path,
+            AppPath evidencePath,
+            string displayPath,
+            string originalText,
+            bool hadBom,
+            JsonNode root
+        )
         {
-            FilePath = filePath;
-            RelativePath = relativePath;
+            Path = path;
+            EvidencePath = evidencePath;
+            DisplayPath = displayPath;
             OriginalText = originalText;
             HadBom = hadBom;
             Root = root;
         }
 
-        public string FilePath { get; }
-        public string RelativePath { get; }
+        public AppPath Path { get; }
+        public AppPath EvidencePath { get; }
+        public string RelativePath => EvidencePath.Value;
+        public string DisplayPath { get; }
         public string OriginalText { get; }
         public bool HadBom { get; }
         public JsonNode Root { get; private set; }
@@ -241,4 +254,7 @@ internal sealed class LayoutMigrationWorkspace
     }
 }
 
-internal sealed record LayoutReadFailure(string FilePath, string Diagnostic, UpgradeEvidence Site);
+internal sealed record LayoutReadFailure(AppPath Path, string Message, UpgradeEvidence Evidence)
+{
+    internal UpgradeEvidence Site => Evidence;
+}

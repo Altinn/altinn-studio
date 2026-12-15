@@ -43,7 +43,7 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
             [property] = JsonNode.Parse(config),
         };
 
-    private Task<MigrationResult> Analyze() => new NavigationValidationAdvisor(_app.Root).Analyze();
+    private Task<MigrationResult> Analyze() => new NavigationValidationAdvisor(_app.App).Analyze();
 
     [Theory]
     [InlineData("page")]
@@ -436,7 +436,9 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
         );
         _app.Write("ui/layouts/B.json", $$$"""{"data":{"layout":[{{{Navigation(CurrentAll).ToJsonString()}}}]}}""");
 
-        var result = await new NavigationValidationAdvisor(Path.Combine(_app.Root, "App")).Analyze();
+        var result = await new NavigationValidationAdvisor(UpgradeApp.Open(Path.Combine(_app.Root, "App"))).Analyze(
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Contains("ui/layouts/B.json", Assert.Single(result.Todos), StringComparison.Ordinal);
     }

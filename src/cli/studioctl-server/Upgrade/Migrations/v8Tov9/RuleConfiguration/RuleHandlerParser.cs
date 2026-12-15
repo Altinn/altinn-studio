@@ -1,6 +1,7 @@
 using Acornima;
 using Acornima.Ast;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 
@@ -9,25 +10,41 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// </summary>
 internal sealed class RuleHandlerParser
 {
-    private readonly string _ruleHandlerPath;
+    private readonly UpgradeApp? _app;
+    private readonly AppPath? _ruleHandlerPath;
     private readonly Dictionary<string, JavaScriptFunction> _conditionalFunctions = new();
     private readonly Dictionary<string, JavaScriptFunction> _dataProcessingFunctions = new();
     private readonly Dictionary<string, object?> _globalConstants = new();
 
     private readonly Action<string>? _warn;
 
-    public RuleHandlerParser(string ruleHandlerPath, Action<string>? warn = null)
+    public RuleHandlerParser(Action<string>? warn = null)
     {
         _warn = warn;
+    }
+
+    public RuleHandlerParser(UpgradeApp app, AppPath ruleHandlerPath, Action<string>? warn = null)
+    {
+        _app = app;
         _ruleHandlerPath = ruleHandlerPath;
+        _warn = warn;
     }
 
     /// <summary>
     /// Parse the RuleHandler.js file
     /// </summary>
-    public void Parse() => Parse(File.Exists(_ruleHandlerPath) ? File.ReadAllText(_ruleHandlerPath) : null);
+    public void Parse()
+    {
+        if (_app is null || _ruleHandlerPath is null || _app.Read(_ruleHandlerPath) is not { } file)
+        {
+            Parse(null);
+            return;
+        }
+        using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
+        Parse(reader.ReadToEnd());
+    }
 
-    internal void Parse(string? jsContent)
+    public void Parse(string? jsContent)
     {
         _conditionalFunctions.Clear();
         _dataProcessingFunctions.Clear();

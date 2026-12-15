@@ -10,15 +10,15 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
     internal (
-        IReadOnlyList<(string File, int Total, int Converted)> Counts,
+        IReadOnlyList<(AppPath File, int Total, int Converted)> Counts,
         IReadOnlyList<UpgradeFinding> Findings,
         IReadOnlySet<string> RetainedSets
     ) ConvertAllLayoutSets(LegacyRuleInputs inputs)
     {
         var findings = new List<UpgradeFinding>();
-        using var reader = RuleLayoutReader.ForConditions(inputs.Root, findings.Add);
+        using var reader = RuleLayoutReader.ForConditions(inputs.App, findings.Add);
         var retained = new HashSet<string>(StringComparer.Ordinal);
-        var counts = new List<(string File, int Total, int Converted)>();
+        var counts = new List<(AppPath File, int Total, int Converted)>();
         foreach (var set in inputs.Sets)
         {
             if (set.Rules is null)
@@ -69,15 +69,15 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
                     + "could not be converted. Restore the handler or migrate the rules manually.",
                 set.HandlerFile
             );
-        var layouts = Path.Combine(set.Folder, AppPaths.LayoutsFolderName);
-        if (!Directory.Exists(layouts))
+        var layouts = set.Folder.Combine(AppPaths.LayoutsFolderName);
+        if (!inputs.App.DirectoryExists(layouts))
             return Block(
                 "layouts.conditionalDirectory",
                 $"Layout set '{set.Name}': layouts directory not found; legacy rules were kept.",
-                UpgradeEvidence.File($"{set.RelativeFolder}/{AppPaths.LayoutsFolderName}")
+                UpgradeEvidence.File(set.EvidenceFolder.Combine(AppPaths.LayoutsFolderName))
             );
-        var pages = workspace.ManualLayoutsIn(layouts).ToArray();
-        if (pages.Length > 0)
+        var pages = workspace.ManualLayoutsIn(layouts);
+        if (pages.Count > 0)
         {
             var marked = PendingConditionalRules.Recover(rules, workspace, layouts, pages);
             UpgradeEvidence[] evidence = marked is null

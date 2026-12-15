@@ -36,9 +36,7 @@ public sealed class CreateValidationIssueDescriptionMigrationTests : IDisposable
             """
         );
         var appFolder = Path.Combine(_app.Root, "App");
-        var scanner = semantic
-            ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value)
-            : new CSharpSourceScanner(appFolder);
+        var scanner = semantic ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value) : _app.Scan();
 
         var result = scanner.RunAndApply(scan => new CreateValidationIssueDescriptionMigration(scan).Migrate());
         return (_app.Read("logic/Validator.cs"), result);

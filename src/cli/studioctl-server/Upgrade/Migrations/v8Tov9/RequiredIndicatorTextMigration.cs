@@ -23,21 +23,26 @@ internal static class RequiredIndicatorTextMigration
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static async Task<MigrationResult> Plan(string projectFolder)
+    public static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken token = default)
     {
-        var textsDirectory = AppTextResources.ResolveTextsDirectory(projectFolder);
+        var textsDirectory = AppTextResources.ResolveTextsDirectory(app);
         if (textsDirectory is null)
             return NoOverrides();
 
         var findings = new List<UpgradeFinding>();
         var edits = new List<WorkspaceEdit>();
-        foreach (var resourceFile in Directory.EnumerateFiles(textsDirectory, AppPaths.TextResourceFilePattern))
+        foreach (
+            var resourcePath in app.EnumerateFiles(textsDirectory, AppPaths.TextResourceFilePattern, recursive: false)
+        )
         {
-            var path = UpgradeEvidence.Relative(projectFolder, resourceFile);
-            var fileName = Path.GetFileName(path);
+            if (await app.Read(resourcePath, token) is not { } resourceFile)
+                continue;
+
+            var path = app.EvidencePath(resourceFile.Path);
+            var fileName = resourceFile.Path.FileName;
             var site = UpgradeEvidence.File(path, symbol: RequiredLabelKey);
-            if (!AppFile.TryDecodeUtf8(await File.ReadAllBytesAsync(resourceFile), out var decoded))
-                throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.");
+            if (!resourceFile.TryDecodeUtf8(out var decoded))
+                throw new InvalidDataException($"Save {path.Value} as UTF-8 before upgrading.");
             JsonNode? root;
             try
             {
@@ -144,7 +149,9 @@ internal static class RequiredIndicatorTextMigration
                 );
             }
 
-            edits.Add(AppFile.ReplaceJson(resourceFile, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom));
+            edits.Add(
+                AppFile.ReplaceJson(resourceFile.Path, root.ToJsonString(_jsonOptions), decoded.Text, decoded.HadBom)
+            );
         }
 
         return findings.Count == 0 ? NoOverrides() : new MigrationResult(findings, edits);

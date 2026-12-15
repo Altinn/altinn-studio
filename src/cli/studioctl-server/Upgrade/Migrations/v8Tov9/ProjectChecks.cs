@@ -151,73 +151,11 @@ internal sealed class ProjectChecks
     {
         var inherited =
             app.Description.AppProject is ProjectDescription.WellFormed { BuildPropsReferences: null }
-            && !HasLocalBuildProps(app.Paths.Source)
-                ? ReadParentBuildProps(app.Paths.Source, studioRoot)
+            && app.ReadParentBuildProps(studioRoot) is { } bytes
+            && ProjectReferenceItems.TryParse(bytes, out var items)
+                ? items
                 : null;
         return new ProjectChecks(app.Description, inherited);
-    }
-
-    private static bool HasLocalBuildProps(string sourceRoot) =>
-        File.Exists(Path.Combine(sourceRoot, AppPaths.App, AppPaths.BuildPropsName))
-        || File.Exists(Path.Combine(sourceRoot, AppPaths.BuildPropsName));
-
-    private static ProjectReferenceItems? ReadParentBuildProps(string sourceRoot, string? studioRoot)
-    {
-        var normalizedSource = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceRoot));
-        var stopAt = ResolveParentBoundary(normalizedSource, studioRoot);
-        if (stopAt is null)
-            return null;
-
-        for (
-            var dir = Path.GetDirectoryName(normalizedSource);
-            dir is not null && IsWithinBoundary(dir, stopAt);
-            dir = Path.GetDirectoryName(dir)
-        )
-        {
-            var candidate = Path.Combine(dir, AppPaths.BuildPropsName);
-            if (File.Exists(candidate))
-                return TryParseBuildProps(candidate);
-            if (string.Equals(Path.TrimEndingDirectorySeparator(dir), stopAt, StringComparison.Ordinal))
-                break;
-        }
-        return null;
-    }
-
-    private static string? ResolveParentBoundary(string normalizedSource, string? studioRoot)
-    {
-        if (!string.IsNullOrWhiteSpace(studioRoot))
-        {
-            var normalizedStudio = Path.TrimEndingDirectorySeparator(Path.GetFullPath(studioRoot));
-            if (IsWithinBoundary(normalizedSource, normalizedStudio))
-                return normalizedStudio;
-        }
-
-        for (var dir = Path.GetDirectoryName(normalizedSource); dir is not null; dir = Path.GetDirectoryName(dir))
-        {
-            var gitPath = Path.Combine(dir, ".git");
-            if (Directory.Exists(gitPath) || File.Exists(gitPath))
-                return Path.TrimEndingDirectorySeparator(dir);
-        }
-        return null;
-    }
-
-    private static bool IsWithinBoundary(string directory, string boundary)
-    {
-        var normalized = Path.TrimEndingDirectorySeparator(directory);
-        return string.Equals(normalized, boundary, StringComparison.Ordinal)
-            || normalized.StartsWith(boundary + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-    }
-
-    private static ProjectReferenceItems? TryParseBuildProps(string path)
-    {
-        try
-        {
-            return ProjectReferenceItems.TryParse(File.ReadAllBytes(path), out var items) ? items : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 
     private static bool IsAppProject(ProjectReferenceItems.Item item) =>

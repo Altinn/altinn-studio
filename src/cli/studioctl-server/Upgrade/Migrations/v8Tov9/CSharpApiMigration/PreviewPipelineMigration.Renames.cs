@@ -787,7 +787,7 @@ internal sealed partial class PreviewPipelineMigration
                 $"{file.RelativePath}: doc comments name the previews' pipeline API, which the current one does not have, "
                     + "in code spans instead of references, with Finally as Stage and HandleReplies and ConcludeOnReplies "
                     + "as ExternalStage.",
-                [new CSharpLocation(file.RelativePath, 0, 0).Evidence()]
+                [UpgradeEvidence.File(file.EvidencePath)]
             )
         );
     }

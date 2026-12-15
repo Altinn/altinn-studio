@@ -2,17 +2,14 @@ using System.Text;
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class AppSettingsMigrationTests
 {
-    internal static async Task<MigrationResult> Apply(TempAppFolder app)
-    {
-        var plan = await AppSettingsMigration.Plan(Path.Join(app.Root, "App"), TestContext.Current.CancellationToken);
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
-        return plan;
-    }
+    internal static async Task<MigrationResult> Apply(TempAppFolder app) =>
+        app.Apply(await AppSettingsMigration.Plan(app.App, TestContext.Current.CancellationToken));
 
     [Fact]
     public void Independent_rules_share_one_edit_and_retain_unowned_bytes()
@@ -50,7 +47,10 @@ public sealed class AppSettingsMigrationTests
             [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\r\n"))];
 
         var bytes = Encode(before);
-        var plan = AppSettingsMigration.Plan([("appsettings.json", bytes)], TestContext.Current.CancellationToken);
+        var plan = AppSettingsMigration.Plan(
+            [(AppPath.Parse("appsettings.json"), bytes)],
+            TestContext.Current.CancellationToken
+        );
         var edit = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(plan.Edits));
         Assert.Equal(Encode(before), edit.Expected);
         Assert.Equal(Encode(before), bytes);
@@ -77,7 +77,7 @@ public sealed class AppSettingsMigrationTests
         Assert.DoesNotContain("secret-host", JsonSerializer.Serialize(plan.Findings));
 
         var repeat = AppSettingsMigration.Plan(
-            [("appsettings.json", edit.Proposed)],
+            [(AppPath.Parse("appsettings.json"), edit.Proposed)],
             TestContext.Current.CancellationToken
         );
         Assert.Empty(repeat.Edits);
@@ -97,20 +97,24 @@ public sealed class AppSettingsMigrationTests
             """u8.ToArray();
         var manual = """{"GeneralSettings":{"HostName":"example"}}"""u8.ToArray();
         var plan = AppSettingsMigration.Plan(
-            [("appsettings.Z.json", automatic), ("appsettings.Shared.json", manual), ("appsettings.A.json", automatic)],
+            [
+                (AppPath.Parse("appsettings.Z.json"), automatic),
+                (AppPath.Parse("appsettings.Shared.json"), manual),
+                (AppPath.Parse("appsettings.A.json"), automatic),
+            ],
             TestContext.Current.CancellationToken
         );
 
-        Assert.Equal(["appsettings.A.json", "appsettings.Z.json"], plan.Edits.Select(e => e.Path));
+        Assert.Equal(["appsettings.A.json", "appsettings.Z.json"], plan.Edits.Select(e => e.Path.Value));
         var changed = plan.Findings.Where(f => f.Code == "settings.removed").ToArray();
         Assert.All(changed, f => Assert.Equal(UpgradeFindingKind.Warning, f.Kind));
         Assert.Equal(
             ["App/appsettings.A.json", "App/appsettings.Z.json"],
-            changed.Select(f => Assert.Single(f.Evidence).Path)
+            changed.Select(f => Assert.Single(f.Evidence).Path.Value)
         );
         var blocked = Assert.Single(plan.Findings, f => f.Kind == UpgradeFindingKind.Manual);
         var blockedSite = Assert.Single(blocked.Evidence);
-        Assert.Equal("App/appsettings.Shared.json", blockedSite.Path);
+        Assert.Equal("App/appsettings.Shared.json", blockedSite.Path.Value);
         Assert.Equal("GeneralSettings:HostName", blockedSite.Symbol);
     }
 
@@ -121,7 +125,10 @@ public sealed class AppSettingsMigrationTests
     public void Ambiguous_or_non_scalar_values_remain_for_manual_review(string properties)
     {
         var bytes = Encoding.UTF8.GetBytes("{\"GeneralSettings\": {\n" + properties + "\n}}");
-        var plan = AppSettingsMigration.Plan([("appsettings.json", bytes)], TestContext.Current.CancellationToken);
+        var plan = AppSettingsMigration.Plan(
+            [(AppPath.Parse("appsettings.json"), bytes)],
+            TestContext.Current.CancellationToken
+        );
         Assert.Empty(plan.Edits);
         Assert.True(Assert.Single(plan.Findings).RequiresManualWork);
     }
@@ -182,7 +189,10 @@ public sealed class AppSettingsMigrationTests
               }
             }
             """u8.ToArray();
-        var result = AppSettingsMigration.Plan([("appsettings.json", input)], TestContext.Current.CancellationToken);
+        var result = AppSettingsMigration.Plan(
+            [(AppPath.Parse("appsettings.json"), input)],
+            TestContext.Current.CancellationToken
+        );
         var edit = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(result.Edits));
         var bytes = edit.Proposed;
         var text = Encoding.UTF8.GetString(bytes);
@@ -191,7 +201,10 @@ public sealed class AppSettingsMigrationTests
         Assert.DoesNotContain("JsonObjectInDataResponse", text);
         var finding = Assert.Single(result.Findings, f => f.RequiresManualWork);
         Assert.Equal("GeneralSettings:HostName", Assert.Single(finding.Evidence).Symbol);
-        var repeat = AppSettingsMigration.Plan([("appsettings.json", bytes)], TestContext.Current.CancellationToken);
+        var repeat = AppSettingsMigration.Plan(
+            [(AppPath.Parse("appsettings.json"), bytes)],
+            TestContext.Current.CancellationToken
+        );
         Assert.Empty(repeat.Edits);
         Assert.Equal(finding.Code, Assert.Single(repeat.Findings).Code);
     }
@@ -201,10 +214,13 @@ public sealed class AppSettingsMigrationTests
     {
         var plan = AppSettingsMigration.Plan(
             [
-                ("appsettings.A.json", [0xFF, 0xFE]),
-                ("appsettings.B.json", "{\"AppSettings\":{\"EnforceDataTypeTaskId\":false"u8.ToArray()),
-                ("appsettings.C.json", "[{},{}]"u8.ToArray()),
-                ("appsettings.D.json", """{"GeneralSettings":{"HostName":"a","HostName":"b"}}"""u8.ToArray()),
+                (AppPath.Parse("appsettings.A.json"), [0xFF, 0xFE]),
+                (AppPath.Parse("appsettings.B.json"), "{\"AppSettings\":{\"EnforceDataTypeTaskId\":false"u8.ToArray()),
+                (AppPath.Parse("appsettings.C.json"), "[{},{}]"u8.ToArray()),
+                (
+                    AppPath.Parse("appsettings.D.json"),
+                    """{"GeneralSettings":{"HostName":"a","HostName":"b"}}"""u8.ToArray()
+                ),
             ],
             TestContext.Current.CancellationToken
         );
@@ -221,17 +237,20 @@ public sealed class AppSettingsMigrationTests
     {
         using var app = new TempAppFolder();
         const string content = "{\"GeneralSettings\": {\n\"HostName\": \"example\"\n}}";
-        var first = app.Write("appsettings.A.json", content);
+        app.Write("appsettings.A.json", content);
         app.Write("appsettings.Z.json", content);
         app.Write("nested/appsettings.json", content);
-        var relativePath = Path.GetRelativePath(Directory.GetCurrentDirectory(), Path.Join(app.Root, "App"));
-        var plan = await AppSettingsMigration.Plan(relativePath, TestContext.Current.CancellationToken);
+        var relativePath = Path.GetRelativePath(Directory.GetCurrentDirectory(), app.Root);
+        var plan = await AppSettingsMigration.Plan(
+            UpgradeApp.Open(relativePath),
+            TestContext.Current.CancellationToken
+        );
         Assert.Equal(2, plan.Edits.Count);
-        Assert.Equal(first, plan.Edits[0].Path);
+        Assert.Equal(AppPath.Parse("App/appsettings.A.json"), plan.Edits[0].Path);
         Assert.Equal(content, app.Read("appsettings.A.json"));
 
         app.Write("appsettings.Z.json", "{}");
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(plan.Edits));
+        Assert.Throws<IOException>(() => app.Apply(plan));
         Assert.Equal(content, app.Read("appsettings.A.json"));
         Assert.Equal("{}", app.Read("appsettings.Z.json"));
     }

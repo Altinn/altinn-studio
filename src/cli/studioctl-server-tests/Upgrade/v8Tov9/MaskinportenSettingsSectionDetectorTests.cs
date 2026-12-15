@@ -17,7 +17,7 @@ public sealed class MaskinportenSettingsSectionDetectorTests : IDisposable
     private MigrationResult Detect(params string[] boundSections)
     {
         var detector = new MaskinportenSettingsSectionDetector(
-            _app.Root,
+            _app.App,
             boundSections.ToHashSet(StringComparer.OrdinalIgnoreCase)
         );
         return new MigrationResult(findings: detector.Detect().Findings);
@@ -213,7 +213,7 @@ public sealed class MaskinportenSettingsSectionDetectorTests : IDisposable
         Assert.Equal(2, result.Findings.Count);
         Assert.All(result.Findings, f => Assert.Equal("maskinporten.boundSections", f.Code));
         var sectionSite = Assert.Single(result.Findings[1].Evidence);
-        Assert.Equal("App/appsettings.Development.json", sectionSite.Path);
+        Assert.Equal("App/appsettings.Development.json", sectionSite.Path.Value);
         Assert.Equal("my-app--MaskinportenSettings", sectionSite.Symbol);
         Assert.Contains("my-app--MaskinportenSettings", bound);
         Assert.Contains(result.Warnings, w => w.Contains("appsettings.Development.json: my-app--MaskinportenSettings"));

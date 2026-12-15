@@ -12,13 +12,14 @@ internal static class LaunchSettingsMigration
     private static readonly JsonSerializerOptions _jsonSerializerOptions = new() { WriteIndented = true };
 
     /// <summary>Brings <c>Properties/launchSettings.json</c> in line with what a v9 app needs.</summary>
-    internal static async Task<MigrationResult> Plan(string root, string projectFile, CancellationToken token)
+    internal static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken token)
     {
-        var folder = Path.GetDirectoryName(projectFile) ?? throw new InvalidDataException("Missing project directory.");
-        var file = Path.Combine(folder, AppPaths.LaunchSettingsInProject);
-        var site = UpgradeEvidence.File(UpgradeEvidence.Relative(root, file));
-        var displayFile = Path.Join(root, site.Path.Replace('/', Path.DirectorySeparatorChar));
-        byte[]? bytes = File.Exists(file) ? await File.ReadAllBytesAsync(file, token) : null;
+        var path = AppPath.Combine(app.ProjectDirectory, AppPaths.LaunchSettingsInProject);
+        var file = await app.Read(path, token);
+        var actualPath = file?.Path ?? path;
+        var site = UpgradeEvidence.File(app.EvidencePath(actualPath));
+        var displayFile = app.DisplayPath(actualPath);
+        byte[]? bytes = file?.Bytes.ToArray();
         var findings = new List<UpgradeFinding>();
         string? original = null;
         if (bytes is not null)
@@ -38,7 +39,7 @@ internal static class LaunchSettingsMigration
         findings.Add(UpgradeFinding.Changed("launch.updated", "Launch settings migrated", [site]));
         return new MigrationResult(
             findings: findings,
-            edits: [new WorkspaceEdit.WriteFile(file, bytes, Encoding.UTF8.GetBytes(migrated))]
+            edits: [new WorkspaceEdit.WriteFile(actualPath, bytes, Encoding.UTF8.GetBytes(migrated))]
         );
     }
 

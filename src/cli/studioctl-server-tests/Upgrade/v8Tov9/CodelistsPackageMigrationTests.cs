@@ -40,14 +40,13 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
             .Attribute("Version")
             ?.Value;
 
-    private static Task<MigrationResult> Migrate(
-        string project,
+    private Task<MigrationResult> Migrate(
         int targetMajorVersion,
         Func<string, Task<(IReadOnlyList<string> Versions, PackageTarget.SearchFailed? Error)>> publishedVersions
     ) =>
-        TempAppFolder.ApplyAsync(
+        _app.ApplyAsync(
             CodelistsPackageMigration.Migrate(
-                project,
+                _app.App,
                 targetMajorVersion,
                 publishedVersions,
                 TestContext.Current.CancellationToken
@@ -63,7 +62,7 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     {
         var project = Project($"""<PackageReference Include="Altinn.Codelists" Version="{version}" />""");
 
-        var result = await Migrate(project, 9, Published);
+        var result = await Migrate(9, Published);
 
         Assert.Equal("9.0.0-preview.2", CodelistsVersion(project));
         Assert.False(result.RequiresManualFollowUp);
@@ -75,7 +74,7 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     {
         var project = Project("""<PackageReference Include="Altinn.Codelists" Version="9.0.0-preview.1" />""");
 
-        var result = await Migrate(project, 9, Published);
+        var result = await Migrate(9, Published);
 
         Assert.Equal("9.0.0-preview.1", CodelistsVersion(project));
         Assert.Empty(result.Findings);
@@ -85,9 +84,9 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     [Fact]
     public async Task Migrate_DoesNothingForAnAppWithoutCodelists()
     {
-        var project = Project("");
+        Project("");
 
-        var result = await Migrate(project, 9, Published);
+        var result = await Migrate(9, Published);
 
         Assert.Empty(result.Findings);
         Assert.Empty(_searched);
@@ -99,7 +98,6 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
         var project = Project("""<PackageReference Include="Altinn.Codelists" Version="8.0.3" />""");
 
         var result = await Migrate(
-            project,
             9,
             _ => Task.FromResult<(IReadOnlyList<string>, PackageTarget.SearchFailed?)>((["8.0.2", "8.0.3"], null))
         );
@@ -113,7 +111,7 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
     {
         var project = Project("""<PackageReference Include="Altinn.Codelists" Version="$(CodelistsVersion)" />""");
 
-        var result = await Migrate(project, 9, Published);
+        var result = await Migrate(9, Published);
 
         Assert.Equal("$(CodelistsVersion)", CodelistsVersion(project));
         Assert.True(result.RequiresManualFollowUp);
@@ -125,7 +123,6 @@ public sealed class CodelistsPackageMigrationTests : IDisposable
         var project = Project("""<PackageReference Include="Altinn.Codelists" Version="8.0.3" />""");
 
         var result = await Migrate(
-            project,
             9,
             id =>
                 Task.FromResult<(IReadOnlyList<string>, PackageTarget.SearchFailed?)>(

@@ -9,37 +9,35 @@ internal static class InvalidValidationMaskMigration
 {
     // During upgrade the shared document pass already handled page layouts. The standalone migration
     // also covers pages in a project that has no layout workspace.
-    internal static async Task<MigrationResult> Plan(
-        string projectFolder,
-        CancellationToken token,
-        bool settingsOnly = false
-    )
+    internal static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken token, bool settingsOnly = false)
     {
-        var ui = UpgradeApp.UiDirectory(projectFolder);
-        if (!Directory.Exists(ui))
+        var ui = app.UiPath;
+        if (!app.DirectoryExists(ui))
             return new MigrationResult(findings: [UpgradeFinding.Skip("validation.noUi", "No UI directory found")]);
 
         var edits = new List<WorkspaceEdit>();
         var findings = new List<UpgradeFinding>();
         var pattern = settingsOnly ? AppPaths.TaskSettingsFileName : "*.json";
-        foreach (var file in Directory.EnumerateFiles(ui, pattern, SearchOption.AllDirectories))
+        foreach (var path in app.EnumerateFiles(ui, pattern, recursive: true, skipBuildOutput: false))
         {
             if (
-                Path.GetFileName(file) != AppPaths.TaskSettingsFileName
-                && (settingsOnly || Path.GetFileName(Path.GetDirectoryName(file)) != AppPaths.LayoutsFolderName)
+                path.FileName != AppPaths.TaskSettingsFileName
+                && (settingsOnly || path.Parent?.FileName != AppPaths.LayoutsFolderName)
             )
                 continue;
 
-            var bytes = await File.ReadAllBytesAsync(file, token);
-            if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
-                throw new InvalidDataException($"Save {file} as UTF-8 before upgrading.");
+            var file = await app.Read(path, token);
+            if (file is null)
+                continue;
+            if (!file.TryDecodeUtf8(out var decoded))
+                throw new InvalidDataException($"Save {app.DisplayPath(file.Path)} as UTF-8 before upgrading.");
             var migrated = AddInvalidMask(decoded.Text);
             if (migrated == decoded.Text)
                 continue;
 
-            edits.Add(AppFile.ReplaceSource(file, bytes, migrated));
-            var site = UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, file), symbol: "Invalid");
-            var displayFile = Path.Join(projectFolder, site.Path.Replace('/', Path.DirectorySeparatorChar));
+            edits.Add(file.ReplaceUtf8(migrated));
+            var site = UpgradeEvidence.File(app.EvidencePath(file.Path), symbol: "Invalid");
+            var displayFile = app.DisplayPath(file.Path);
             findings.Add(
                 UpgradeFinding.Changed(
                     "validation.addedInvalid",

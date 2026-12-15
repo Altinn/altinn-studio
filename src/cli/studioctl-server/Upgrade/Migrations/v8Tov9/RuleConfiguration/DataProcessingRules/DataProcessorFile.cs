@@ -14,31 +14,29 @@ internal enum ProcessorWrite
 /// An earlier run may have asked the developer to finish a rule in this file. A clean Git
 /// checkout can contain that work too. Only create a missing file or accept an identical one.
 /// </summary>
-internal sealed class DataProcessorFile(string appBasePath)
+internal sealed class DataProcessorFile(UpgradeApp app)
 {
     private const string Folder = "ConvertedLegacyRules";
     internal const string GeneratedNamespace = "Altinn.App.Logic." + Folder;
 
-    internal static string FilePath(string root, string className) =>
-        Path.Combine(root, AppPaths.App, "logic", Folder, $"{className}.cs");
+    internal static AppPath FilePath(UpgradeApp app, string className) =>
+        app.InApp("logic").Combine(Folder).Combine($"{className}.cs");
 
-    public (ProcessorWrite Outcome, string RelativePath, WorkspaceEdit? Creation) Plan(string className, string code)
+    public (ProcessorWrite Outcome, AppPath RelativePath, WorkspaceEdit? Creation) Plan(string className, string code)
     {
-        var path = FilePath(appBasePath, className);
-        var relativePath = UpgradeEvidence.Relative(appBasePath, path);
+        var path = FilePath(app, className);
         var content = Encoding.UTF8.GetBytes(code);
-        if (File.Exists(path))
+        if (app.Read(path) is { } existing)
         {
-            var existing = File.ReadAllBytes(path);
             var same =
-                existing.AsSpan().SequenceEqual(content)
+                existing.Bytes.Span.SequenceEqual(content)
                 || (
-                    AppFileText.TryDecode(existing, out var existingText, out _)
-                    && existingText.ReplaceLineEndings("\n") == code.ReplaceLineEndings("\n")
+                    existing.TryDecodeUtf8(out var existingText)
+                    && existingText.Text.ReplaceLineEndings("\n") == code.ReplaceLineEndings("\n")
                 );
-            return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, relativePath, null);
+            return (same ? ProcessorWrite.Unchanged : ProcessorWrite.Conflict, app.EvidencePath(existing.Path), null);
         }
 
-        return (ProcessorWrite.Created, relativePath, WorkspaceEdit.Create(path, content));
+        return (ProcessorWrite.Created, app.EvidencePath(path), app.Create(path, content));
     }
 }

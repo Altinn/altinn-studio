@@ -1634,7 +1634,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
 
     // --- ExternalMaskinportenPackageDetector -----------------------------------------------------
 
-    private string WriteProject(string packageReferences) =>
+    private void WriteProject(string packageReferences) =>
         _app.Write(
             "App.csproj",
             $"""
@@ -1650,7 +1650,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_WithoutOwnReference_ReportsBrokenBuild()
     {
-        var project = WriteProject("");
+        WriteProject("");
         _app.Write(
             "logic/Client.cs",
             """
@@ -1662,7 +1662,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
             """
         );
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(Summaries(result), s => s.Contains("will not compile"));
@@ -1675,9 +1675,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_WithOwnReference_AdvisesWithoutBlocking()
     {
-        var project = WriteProject(
-            """<PackageReference Include="Altinn.ApiClients.Maskinporten" Version="10.0.1" />"""
-        );
+        WriteProject("""<PackageReference Include="Altinn.ApiClients.Maskinporten" Version="10.0.1" />""");
         _app.Write(
             "Program.cs",
             """
@@ -1685,7 +1683,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
             """
         );
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.Empty(result.Todos);
         Assert.Contains(result.Warnings, w => w.Contains("no action is required"));
@@ -1699,7 +1697,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_IgnoresAnAppsOwnWrapperNamedLikeTheExternalService()
     {
-        var project = WriteProject("");
+        WriteProject("");
         _app.Write(
             "logic/MaskinportenService.cs",
             """
@@ -1712,7 +1710,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
         );
         _app.Write("Program.cs", "services.AddScoped<MaskinportenService>();");
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.Empty(result.Todos);
         Assert.Empty(result.Warnings);
@@ -1724,7 +1722,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_FlagsAmbiguousNamesAlongsideThePackageImport()
     {
-        var project = WriteProject("");
+        WriteProject("");
         _app.Write(
             "logic/Client.cs",
             """
@@ -1736,7 +1734,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
             """
         );
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(result.Warnings, w => w.Contains("Client.cs") && w.Contains("IMaskinportenService"));
@@ -1745,10 +1743,10 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_FlagsDistinctiveClientDefinitionsWithoutAnImport()
     {
-        var project = WriteProject("");
+        WriteProject("");
         _app.Write("Program.cs", "services.AddSingleton<Pkcs12ClientDefinition>();");
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(result.Warnings, w => w.Contains("Pkcs12ClientDefinition"));
@@ -1757,7 +1755,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_FindsAReferenceInANamespacedProjectFile()
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             """
             <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
@@ -1769,7 +1767,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
         );
         _app.Write("logic/Client.cs", "using Altinn.ApiClients.Maskinporten;");
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.Empty(result.Todos);
         Assert.Contains(result.Warnings, w => w.Contains("no action is required"));
@@ -1782,7 +1780,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_IgnoresBuiltInClientUsage()
     {
-        var project = WriteProject("");
+        WriteProject("");
         _app.Write(
             "Program.cs",
             """
@@ -1792,7 +1790,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
             """
         );
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.Empty(result.Todos);
         Assert.Empty(result.Warnings);
@@ -1806,7 +1804,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_TreatsAConditionalReferenceAsInsufficient()
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             """
             <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -1822,7 +1820,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
         );
         _app.Write("logic/Client.cs", "using Altinn.ApiClients.Maskinporten;");
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(Summaries(result), s => s.Contains("behind an MSBuild condition"));
@@ -1834,7 +1832,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_FindsAnUnconditionalReferenceNestedBelowTheTopLevelItemGroup()
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             """
             <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -1850,7 +1848,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
         );
         _app.Write("logic/Client.cs", "using Altinn.ApiClients.Maskinporten;");
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.Empty(result.Todos);
         Assert.Contains(result.Warnings, w => w.Contains("no action is required"));
@@ -1862,7 +1860,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_TreatsAConditionalItemGroupAsInsufficient()
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             """
             <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -1874,7 +1872,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
         );
         _app.Write("logic/Client.cs", "using Altinn.ApiClients.Maskinporten;");
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(Summaries(result), s => s.Contains("behind an MSBuild condition"));
@@ -1883,10 +1881,10 @@ public sealed class CSharpApiMigrationTests : IDisposable
     [Fact]
     public void ExternalPackageDetector_UnreadableProject_PrefersTheLouderMessage()
     {
-        var project = _app.Write("App.csproj", "<Project><not-closed>");
+        _app.Write("App.csproj", "<Project><not-closed>");
         _app.Write("logic/Client.cs", "using Altinn.ApiClients.Maskinporten;");
 
-        var result = new ExternalMaskinportenPackageDetector(Scanner(), project).Detect();
+        var result = new ExternalMaskinportenPackageDetector(Scanner(), _app.App).Detect();
 
         Assert.NotEmpty(result.Todos);
         Assert.Contains(Summaries(result), s => s.Contains("will not compile"));

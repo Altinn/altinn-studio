@@ -180,11 +180,11 @@ public sealed class CalculationProcessorOrderingTests
 
     private static bool Register(TempAppFolder app, params string[] processors)
     {
-        var updater = new ProgramCsUpdater(app.Root);
+        var updater = new ProgramCsUpdater(app.App);
         if (!processors.All(updater.TryRegister))
             return false;
         if (updater.PlanEdit() is { } registration)
-            UpgradeWorkspace.ApplyDirect([registration.Edit]);
+            UpgradeWorkspace.ApplyDirect(app.Root, [registration.Edit]);
         return true;
     }
 

@@ -137,7 +137,7 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
         """;
 
     private CSharpSourceScanner Scanner(bool semantic, MetadataReference? sdk = null) =>
-        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, sdk ?? _v8Sdk.Value) : new(AppFolder);
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, sdk ?? _v8Sdk.Value) : _app.Scan();
 
     private MigrationResult Migrate(bool semantic, MetadataReference? sdk = null) =>
         Scanner(semantic, sdk)
@@ -461,7 +461,7 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
                 Microsoft.CodeAnalysis.CSharp.SyntaxFactory.LineFeed
             )
         );
-        UpgradeWorkspace.ApplyDirect(scanner.Complete().Edits);
+        UpgradeWorkspace.ApplyDirect(scanner.App.Root, scanner.Complete().Edits);
         var result = scanner.RunAndApply(scan =>
             new CancellationTokenParameterMigration(scan).Migrate(TestContext.Current.CancellationToken)
         );
@@ -513,12 +513,12 @@ public sealed class CancellationTokenParameterMigrationTests : IDisposable
             action.Evidence,
             declaration =>
                 Assert.Equal(
-                    new UpgradeEvidence("App/logic/CalculatorBase.cs", 9, "CalculatorBase.CalculateOrderDetails"),
+                    UpgradeEvidence.File("App/logic/CalculatorBase.cs", 9, "CalculatorBase.CalculateOrderDetails"),
                     declaration
                 ),
             site =>
                 Assert.Equal(
-                    new UpgradeEvidence("App/logic/MyCalculator.cs", 9, "CalculatorBase.CalculateOrderDetails"),
+                    UpgradeEvidence.File("App/logic/MyCalculator.cs", 9, "CalculatorBase.CalculateOrderDetails"),
                     site
                 )
         );

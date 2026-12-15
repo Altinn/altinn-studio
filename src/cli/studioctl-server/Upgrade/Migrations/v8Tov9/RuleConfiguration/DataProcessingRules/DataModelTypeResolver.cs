@@ -10,16 +10,16 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules
 /// </summary>
 internal sealed class DataModelTypeResolver
 {
-    private readonly string _appBasePath;
+    private readonly UpgradeApp _app;
     private INamedTypeSymbol? _rootDataModelType;
     private SemanticModel? _semanticModel;
 
     private readonly Action<UpgradeFinding>? _warn;
 
-    public DataModelTypeResolver(string appBasePath, Action<UpgradeFinding>? warn = null)
+    public DataModelTypeResolver(UpgradeApp app, Action<UpgradeFinding>? warn = null)
     {
         _warn = warn;
-        _appBasePath = appBasePath;
+        _app = app;
     }
 
     /// <summary>
@@ -31,21 +31,20 @@ internal sealed class DataModelTypeResolver
     {
         try
         {
-            // Find the model source file
-            var modelFile = FindModelSourceFile(dataModelInfo);
-            if (modelFile == null)
+            // Find and read the model source file
+            var modelSource = ReadModelSource(dataModelInfo);
+            if (modelSource == null)
             {
                 return false;
             }
 
             // Parse the source file
-            var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(modelFile));
+            var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(modelSource);
 
             // Create a compilation to get semantic information
             // Add all necessary assembly references so Roslyn can resolve attribute constructor arguments
             // We need to add core runtime assemblies for Roslyn to properly resolve types
-            var coreAssemblyPath = Path.GetDirectoryName(typeof(object).Assembly.Location);
-            if (coreAssemblyPath == null)
+            if (string.IsNullOrEmpty(typeof(object).Assembly.Location))
             {
                 return false;
             }
@@ -60,17 +59,31 @@ internal sealed class DataModelTypeResolver
             };
 
             // Add System.Runtime - CRITICAL for resolving Attribute, Type, Enum, and other base classes
-            var systemRuntimePath = Path.Combine(coreAssemblyPath, "System.Runtime.dll");
-            if (File.Exists(systemRuntimePath))
+            try
             {
-                references.Add(MetadataReference.CreateFromFile(systemRuntimePath));
+                var systemRuntimeLocation = System.Reflection.Assembly.Load("System.Runtime").Location;
+                if (!string.IsNullOrEmpty(systemRuntimeLocation))
+                {
+                    references.Add(MetadataReference.CreateFromFile(systemRuntimeLocation));
+                }
+            }
+            catch
+            {
+                // System.Runtime not available, skip
             }
 
             // Add System.Linq for LINQ support
-            var systemLinqPath = Path.Combine(coreAssemblyPath, "System.Linq.dll");
-            if (File.Exists(systemLinqPath))
+            try
             {
-                references.Add(MetadataReference.CreateFromFile(systemLinqPath));
+                var systemLinqLocation = typeof(Enumerable).Assembly.Location;
+                if (!string.IsNullOrEmpty(systemLinqLocation))
+                {
+                    references.Add(MetadataReference.CreateFromFile(systemLinqLocation));
+                }
+            }
+            catch
+            {
+                // System.Linq not available, skip
             }
 
             // Add Newtonsoft.Json if available
@@ -390,17 +403,17 @@ internal sealed class DataModelTypeResolver
     }
 
     /// <summary>
-    /// Find the model source file (.cs file in App/models/)
+    /// Find and read the model source file (.cs file in App/models/)
     /// </summary>
-    private string? FindModelSourceFile(DataModelInfo dataModelInfo)
+    private string? ReadModelSource(DataModelInfo dataModelInfo)
     {
-        var modelsDir = Path.Combine(_appBasePath, AppPaths.Models);
-        if (!Directory.Exists(modelsDir))
+        var modelsDir = _app.InApp("models");
+        if (!_app.DirectoryExists(modelsDir))
         {
             _warn?.Invoke(
                 UpgradeFinding.Warning(
                     "layouts.modelDirectory",
-                    $"Models directory not found: {Path.Join(_appBasePath, AppPaths.Models.Replace('/', Path.DirectorySeparatorChar))}",
+                    $"Models directory not found: {_app.DisplayPath(modelsDir)}",
                     [UpgradeEvidence.File(AppPaths.Models)]
                 )
             );
@@ -408,7 +421,7 @@ internal sealed class DataModelTypeResolver
         }
 
         // Look for .cs files in the models directory
-        var csFiles = Directory.GetFiles(modelsDir, "*.cs", SearchOption.AllDirectories);
+        var csFiles = _app.EnumerateFiles(modelsDir, "*.cs", recursive: true);
 
         // Try to find the file by class name
         var className = dataModelInfo.ClassName;
@@ -416,19 +429,19 @@ internal sealed class DataModelTypeResolver
         {
             foreach (var file in csFiles)
             {
-                var content = File.ReadAllText(file);
+                var content = ReadText(file);
                 // Simple heuristic: check if the file contains "class {ClassName}"
-                if (content.Contains($"class {className}"))
+                if (content is not null && content.Contains($"class {className}"))
                 {
-                    return file;
+                    return content;
                 }
             }
         }
 
         // Fallback: use the first .cs file if there's only one
-        if (csFiles.Length == 1)
+        if (csFiles.Count == 1)
         {
-            return csFiles[0];
+            return ReadText(csFiles[0]);
         }
 
         _warn?.Invoke(
@@ -439,6 +452,14 @@ internal sealed class DataModelTypeResolver
             )
         );
         return null;
+    }
+
+    private string? ReadText(AppPath path)
+    {
+        if (_app.Read(path) is not { } file)
+            return null;
+        using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
+        return reader.ReadToEnd();
     }
 }
 

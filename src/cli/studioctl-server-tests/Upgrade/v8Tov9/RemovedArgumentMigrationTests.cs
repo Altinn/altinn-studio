@@ -149,7 +149,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
 
     private CSharpSourceScanner SemanticScanner() => SemanticScannerFactory.CreateScanner(AppFolder, _v8Stub.Value);
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => _app.Scan();
 
     private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
         scanner.RunAndApply(source => new RemovedArgumentMigration(source).Migrate());
@@ -489,15 +489,9 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         Assert.Collection(
             result.Todos,
             todo =>
-                Assert.StartsWith(
-                    Path.Join("logic", "HiddenData.cs") + ":7: removed 0 from GetCleanAccessor - v9 deletes hidden",
-                    todo
-                ),
+                Assert.StartsWith("logic/HiddenData.cs:7: removed 0 from GetCleanAccessor - v9 deletes hidden", todo),
             todo =>
-                Assert.StartsWith(
-                    Path.Join("logic", "HiddenData.cs") + ":8: removed default from RemoveField - v9 deletes hidden",
-                    todo
-                )
+                Assert.StartsWith("logic/HiddenData.cs:8: removed default from RemoveField - v9 deletes hidden", todo)
         );
         Assert.Empty(SemanticScannerFactory.CompileErrors(AppFolder, _v9Stub.Value));
     }
@@ -528,15 +522,11 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             result.Todos,
             todo =>
                 Assert.StartsWith(
-                    Path.Join("logic", "HiddenData.cs")
-                        + ":8: accessor.GetCleanAccessor(RowRemovalOption.DeleteRow) - if this",
+                    "logic/HiddenData.cs:8: accessor.GetCleanAccessor(RowRemovalOption.DeleteRow) - if this",
                     todo
                 ),
             todo =>
-                Assert.StartsWith(
-                    Path.Join("logic", "HiddenData.cs") + ":9: wrapper.RemoveField(\"group[0]\", option) - if this",
-                    todo
-                )
+                Assert.StartsWith("logic/HiddenData.cs:9: wrapper.RemoveField(\"group[0]\", option) - if this", todo)
         );
         Assert.All(
             result.Todos,
@@ -557,14 +547,17 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             """;
         var file = _app.Write("logic/HiddenData.cs", source);
         // The upgrade compiles the app against v8 first, but a call the Async suffix step rewrote no longer binds
-        var scanner = new CSharpSourceScanner(AppFolder, SemanticScannerFactory.Compile(AppFolder, _v8Stub.Value));
+        var scanner = new CSharpSourceScanner(
+            UpgradeApp.Open(AppFolder),
+            SemanticScannerFactory.Compile(AppFolder, _v8Stub.Value)
+        );
 
         var result = Migrate(scanner);
 
         Assert.Equal(source, File.ReadAllText(file));
         Assert.Empty(result.Warnings);
         var todo = Assert.Single(result.Todos);
-        Assert.StartsWith(Path.Join("logic", "HiddenData.cs") + ":5: Missing.RemoveField(", todo);
+        Assert.StartsWith("logic/HiddenData.cs:5: Missing.RemoveField(", todo);
         Assert.Contains("if this calls the SDK, remove the RowRemovalOption argument", todo);
     }
 
@@ -591,10 +584,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
 
         Assert.Equal(source, File.ReadAllText(file));
         var todo = Assert.Single(asyncResult.Todos);
-        Assert.StartsWith(
-            Path.Join("logic", "HiddenData.cs") + ":7: the synchronous LayoutEvaluator.RemoveHiddenData",
-            todo
-        );
+        Assert.StartsWith("logic/HiddenData.cs:7: the synchronous LayoutEvaluator.RemoveHiddenData", todo);
         Assert.Contains("lower index", todo);
         Assert.Empty(result.Findings);
     }
@@ -643,8 +633,7 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         // The app's own interface of the same name is not the SDK's
         var todo = Assert.Single(result.Todos);
         Assert.StartsWith(
-            Path.Join("logic", "AppValidationService.cs")
-                + ":5: AppValidationService - v9 removed the language parameter",
+            "logic/AppValidationService.cs:5: AppValidationService - v9 removed the language parameter",
             todo
         );
     }
@@ -660,15 +649,11 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             result.Todos,
             todo =>
                 Assert.StartsWith(
-                    Path.Join("logic", "AppValidationService.cs")
-                        + ":5: AppValidationService : IValidationService, if it is the SDK's",
+                    "logic/AppValidationService.cs:5: AppValidationService : IValidationService, if it is the SDK's",
                     todo
                 ),
             todo =>
-                Assert.StartsWith(
-                    Path.Join("logic", "AppValidationService.cs") + ":28: OwnValidation : IValidationService, if it",
-                    todo
-                )
+                Assert.StartsWith("logic/AppValidationService.cs:28: OwnValidation : IValidationService, if it", todo)
         );
     }
 

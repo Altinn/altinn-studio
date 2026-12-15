@@ -81,7 +81,7 @@ public sealed class AppUpgradePreflightTests : IDisposable
         Assert.True(result.IsValid);
         Assert.Equal(1, result.ExitCode);
         Assert.Contains("Project file does not exist", result.Error);
-        Assert.Contains(Path.Combine(_app.Root, "App/App.csproj"), result.Error);
+        Assert.Contains(Path.Combine(_app.Root, "App", "App.csproj"), result.Error);
     }
 
     private void WriteApp()

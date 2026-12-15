@@ -19,11 +19,11 @@ public sealed class ProjectFileRewriterImplicitUsingsTests : IDisposable
 
     private static ImplicitUsingsChange EnableAndApply(string path)
     {
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = ProjectFileRewriter.Open(path, out var root);
         var change = rewriter.EnableImplicitUsings(Features);
         var edits = rewriter.PlanEdits(TestContext.Current.CancellationToken);
         Assert.Equal(change.Any, edits.Count > 0);
-        UpgradeWorkspace.ApplyDirect(edits);
+        UpgradeWorkspace.ApplyDirect(root, edits);
         return change;
     }
 

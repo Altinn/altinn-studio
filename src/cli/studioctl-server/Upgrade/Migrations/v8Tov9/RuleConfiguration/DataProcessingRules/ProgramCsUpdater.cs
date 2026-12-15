@@ -10,9 +10,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.DataProcessingRules
 /// One registration document for all layout sets in the calculation rule. Rewrites compose
 /// in discovery order. The caller receives at most one edit against the original bytes.
 /// </summary>
-internal sealed class ProgramCsUpdater(string root)
+internal sealed class ProgramCsUpdater(UpgradeApp app)
 {
-    private readonly Lazy<Source?> _source = new(() => Read(root));
+    private readonly Lazy<Source?> _source = new(() => Read(app));
     private readonly List<string> _registered = [];
     private CompilationUnitSyntax? _updated;
 
@@ -34,21 +34,24 @@ internal sealed class ProgramCsUpdater(string root)
             return null;
         var updatedRoot = AddNamespace(_updated);
         var updated = updatedRoot.ToFullString();
-        var edit = AppFile.RewriteCSharp(source.Path, source.Original, updated);
+        var edit = AppFile.RewriteCSharp(source.File.Path, source.Original, updated);
         return source.Original.AsSpan().SequenceEqual(edit.Proposed) ? null : (edit, updatedRoot, [.. _registered]);
     }
 
-    private sealed record Source(string Path, byte[] Original, CompilationUnitSyntax Root);
+    private sealed record Source(AppFile File, byte[] Original, CompilationUnitSyntax Root);
 
-    private static Source? Read(string root)
+    private static Source? Read(UpgradeApp app)
     {
-        if (UpgradeApp.Find(root, AppPaths.Program) is not { } path)
+        if (app.Read(app.InApp("Program.cs")) is not { } file)
             return null;
-        var input = File.ReadAllBytes(path);
-        if (!AppFile.TryDecodeUtf8(input, out var decoded))
+        if (!file.TryDecodeUtf8(out var decoded))
             return null;
 
-        return new Source(path, input, CSharpSyntaxTree.ParseText(decoded.Text).GetCompilationUnitRoot());
+        return new Source(
+            file,
+            file.Bytes.ToArray(),
+            CSharpSyntaxTree.ParseText(decoded.Text).GetCompilationUnitRoot()
+        );
     }
 
     private static CompilationUnitSyntax AddNamespace(CompilationUnitSyntax root)

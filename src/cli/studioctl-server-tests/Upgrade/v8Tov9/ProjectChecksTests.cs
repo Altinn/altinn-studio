@@ -70,7 +70,7 @@ public sealed class ProjectChecksTests
         Assert.NotNull(problem);
         Assert.True(problem.IsFailure);
         Assert.Equal("project.packageTargetMismatch", problem.Code);
-        Assert.Equal(AppPaths.Project, Assert.Single(problem.Evidence).Path);
+        Assert.Equal(AppPaths.Project, Assert.Single(problem.Evidence).Path.Value);
         Assert.Contains("9.0.5", problem.Message, StringComparison.Ordinal);
     }
 

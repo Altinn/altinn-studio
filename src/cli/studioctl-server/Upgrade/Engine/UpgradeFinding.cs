@@ -103,14 +103,13 @@ internal sealed record UpgradeFinding(
 }
 
 /// <summary>A repository-relative location. Line is one-based, or zero for a whole file.</summary>
-internal sealed record UpgradeEvidence(string Path, int Line = 0, string Symbol = "")
+internal sealed record UpgradeEvidence(AppPath Path, int Line = 0, string Symbol = "")
 {
-    internal static string Relative(string root, string file) =>
-        System.IO.Path.GetRelativePath(root, file).Replace(System.IO.Path.DirectorySeparatorChar, '/');
+    internal static UpgradeEvidence File(AppPath path, int line = 0, string symbol = "") => new(path, line, symbol);
 
     internal static UpgradeEvidence File(string path, int line = 0, string symbol = "") =>
-        new(path.Replace(System.IO.Path.DirectorySeparatorChar, '/'), line, symbol);
+        new(AppPath.Parse(path), line, symbol);
 
     internal static UpgradeEvidence InApp(string relativePath, int line = 0, string symbol = "") =>
-        new(AppPaths.App + "/" + relativePath.Replace(System.IO.Path.DirectorySeparatorChar, '/'), line, symbol);
+        new(AppPath.Parse(AppPaths.App).Combine(relativePath), line, symbol);
 }

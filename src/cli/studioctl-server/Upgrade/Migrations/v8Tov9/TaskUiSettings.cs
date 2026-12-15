@@ -11,20 +11,21 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// </summary>
 internal sealed class TaskUiSettings
 {
-    private readonly string _projectFolder;
+    private readonly UpgradeApp _files;
     private readonly Lazy<(V8LayoutSets? Document, string? Error)?> _layoutSets;
     private readonly Lazy<ValueList<string>> _verifiedTaskFolders;
 
     internal TaskUiSettings(UpgradeApp files)
     {
-        _projectFolder = files.Root;
-        var ui = UpgradeApp.UiDirectory(files.Root);
-        UiFolder = Directory.Exists(ui) ? ui : null;
-        _layoutSets = new(() => ReadLayoutSets(ui));
+        _files = files;
+        UiPath = files.DirectoryExists(files.UiPath) ? files.UiPath : null;
+        _layoutSets = new(() => ReadLayoutSets(files));
         // A retained mapping can describe a partial conversion. Reuse the same collision,
         // binding and copy checks against this revision, only if a later rule needs proof.
         _verifiedTaskFolders = new(() => new LayoutSetsToTaskUiMigrator(files).ReadLayoutPlan().VerifiedTaskFolders);
     }
+
+    internal UpgradeApp App => _files;
 
     // One task or PDF pass may resolve many folders against the same retained v8 mapping.
     internal (V8LayoutSets? Document, string? Error)? LayoutSets => _layoutSets.Value;
@@ -32,24 +33,35 @@ internal sealed class TaskUiSettings
     internal bool CanUseTaskFolder(string taskId) =>
         LayoutSets is null || _verifiedTaskFolders.Value.Contains(taskId, StringComparer.Ordinal);
 
-    private static (V8LayoutSets? Document, string? Error)? ReadLayoutSets(string ui)
+    private static (V8LayoutSets? Document, string? Error)? ReadLayoutSets(UpgradeApp files)
     {
-        var file = Path.Combine(ui, AppPaths.LayoutSetsFileName);
-        if (!File.Exists(file))
+        if (files.Read(files.UiPath.Combine(AppPaths.LayoutSetsFileName)) is not { } file)
             return null;
 
-        if (!AppFileText.TryDecode(File.ReadAllBytes(file), out var text, out _))
+        if (!file.TryDecodeUtf8(out var decoded))
             return (null, "invalid UTF-8 encoding");
 
-        var document = V8LayoutSets.Parse(text, out var error);
+        var document = V8LayoutSets.Parse(decoded.Text, out var error);
         return (document, document is null && error != default ? error.ToString() : null);
     }
 
     /// <summary>The app's ui folder; null when it has none.</summary>
-    public string? UiFolder { get; }
+    public AppPath? UiPath { get; }
 
-    /// <summary>A path as the upgrade reports it: relative to the project folder, with forward slashes.</summary>
-    public string DisplayPath(string path) => UpgradeEvidence.Relative(_projectFolder, path);
+    internal AppPath? FolderPath(string folder) =>
+        UiPath is { } ui && ui.TryCombineSegment(folder, out var path) ? path : null;
+
+    internal AppPath? SettingsPath(string folder) => FolderPath(folder)?.Combine(AppPaths.TaskSettingsFileName);
+
+    internal AppPath? LayoutsPath(string folder) => FolderPath(folder)?.Combine(AppPaths.LayoutsFolderName);
+
+    internal AppFile? Read(AppPath path) => _files.Read(path);
+
+    /// <summary>A path as the upgrade reports it in evidence: repository-rooted, with forward slashes.</summary>
+    public AppPath EvidencePath(AppPath path) => _files.EvidencePath(path);
+
+    /// <summary>A path as the upgrade reports it in messages: repository-rooted, with forward slashes.</summary>
+    public string DisplayPath(AppPath path) => _files.EvidencePath(path).Value;
 
     /// <summary>
     /// The data model the task's UI settings name: <c>defaultDataType</c> in the task folder, where the layout-set
@@ -70,23 +82,22 @@ internal sealed class TaskUiSettings
 
     private string? FindDataType(string folderName, bool isTask, List<UpgradeFinding>? findings)
     {
-        if (UiFolder is not { } uiFolder)
+        if (UiPath is not { } uiPath)
             return null;
 
         var owner = isTask ? $"task '{folderName}'" : $"layout set '{folderName}'";
-        var settingsFile = Path.Combine(uiFolder, folderName, AppPaths.TaskSettingsFileName);
-        if (UpgradeApp.IsPlainFolderName(folderName) && File.Exists(settingsFile))
+        if (SettingsPath(folderName) is { } settingsPath && _files.Read(settingsPath) is { } settingsFile)
         {
-            var settings = V9TaskSettingsDocument.Parse(File.ReadAllBytes(settingsFile));
+            var settings = V9TaskSettingsDocument.Parse(settingsFile.Bytes);
             if (settings is null)
             {
-                var path = DisplayPath(settingsFile);
+                var evidencePath = EvidencePath(settingsFile.Path);
                 findings?.Add(
                     UpgradeFinding.Warning(
                         "process.unreadableModelSettings",
-                        $"{path} is not valid JSON for task settings or has ambiguous declarations, "
+                        $"{evidencePath.Value} is not valid JSON for task settings or has ambiguous declarations, "
                             + $"so the data model of {owner} was not read from it.",
-                        [new(path, 0, "defaultDataType")]
+                        [new(evidencePath, 0, "defaultDataType")]
                     )
                 );
             }
@@ -100,13 +111,13 @@ internal sealed class TaskUiSettings
             return null;
         if (mapping.Document is not { } document)
         {
-            var path = DisplayPath(Path.Combine(uiFolder, AppPaths.LayoutSetsFileName));
+            var evidencePath = EvidencePath(uiPath.Combine(AppPaths.LayoutSetsFileName));
             var diagnostic = mapping.Error ?? "invalid layout-sets.json";
             findings?.Add(
                 UpgradeFinding.Warning(
                     "process.unreadableModelMapping",
-                    $"{path} is not valid JSON ({diagnostic}), so the data model of {owner} was not read from it.",
-                    [new(path, 0, "sets")]
+                    $"{evidencePath.Value} is not valid JSON ({diagnostic}), so the data model of {owner} was not read from it.",
+                    [new(evidencePath, 0, "sets")]
                 )
             );
             return null;

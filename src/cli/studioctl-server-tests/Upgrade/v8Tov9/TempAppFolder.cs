@@ -17,15 +17,15 @@ internal sealed class TempAppFolder : IDisposable
     internal UpgradeApp App { get; }
 
     // Only SDK operations install intermediate revisions while they run.
-    internal static Action<IReadOnlyList<WorkspaceEdit>> DirectEdits { get; } = UpgradeWorkspace.ApplyDirect;
+    internal Action<IReadOnlyList<WorkspaceEdit>> DirectEdits => edits => UpgradeWorkspace.ApplyDirect(Root, edits);
 
     internal MigrationContext Context => new(App, TestContext.Current.CancellationToken);
 
-    internal static async Task<MigrationResult> ApplyAsync(Task<MigrationResult> proposal) => Apply(await proposal);
+    internal async Task<MigrationResult> ApplyAsync(Task<MigrationResult> proposal) => Apply(await proposal);
 
-    internal static MigrationResult Apply(MigrationResult proposal)
+    internal MigrationResult Apply(MigrationResult proposal)
     {
-        UpgradeWorkspace.ApplyDirect(proposal.Edits);
+        UpgradeWorkspace.ApplyDirect(Root, proposal.Edits);
         return proposal;
     }
 
@@ -37,7 +37,7 @@ internal sealed class TempAppFolder : IDisposable
         return plan;
     }
 
-    internal CSharpSourceScanner Scan() => new(Path.Combine(Root, AppPaths.App));
+    internal CSharpSourceScanner Scan() => new(App);
 
     internal MigrationPipeline Pipeline(UpgradeReport report, CancellationToken token) =>
         new(App, UpgradeWorkspace.ForDirectory(Root, UpgradeWorkspace.HashFiles(Root, token)), report, token);

@@ -12,17 +12,15 @@ internal sealed class LayoutSetsToTaskUiMigrator(UpgradeApp app)
 
     internal LayoutSetPlan ReadLayoutPlan()
     {
-        var ui = UpgradeApp.UiDirectory(app.Root);
-        var layoutSetsFile = Path.Combine(ui, AppPaths.LayoutSetsFileName);
-        if (!File.Exists(layoutSetsFile))
+        var layoutSetsPath = app.UiPath.Combine(AppPaths.LayoutSetsFileName);
+        if (app.Read(layoutSetsPath) is not { } layoutSetsFile)
             return new LayoutSetPlan();
 
-        return LayoutSetMigration.Plan(ReadUi(ui), app.ReadBindings(), File.ReadAllBytes(layoutSetsFile), ui);
+        return LayoutSetMigration.Plan(ReadUi(app), app.ReadBindings(), layoutSetsFile.Bytes.ToArray(), app.UiPath);
     }
 
     internal MigrationResult ToResult(LayoutSetPlan plan)
     {
-        var ui = UpgradeApp.UiDirectory(app.Root);
         var findings = new List<UpgradeFinding>(plan.Findings);
         if (plan.LayoutSetsDeleted)
         {
@@ -30,7 +28,7 @@ internal sealed class LayoutSetsToTaskUiMigrator(UpgradeApp app)
             [
                 .. plan
                     .Edits.Where(static edit => edit is not WorkspaceEdit.DeleteEmptyDirectory)
-                    .Select(edit => UpgradeEvidence.File($"{AppPaths.Ui}/{UpgradeEvidence.Relative(ui, edit.Path)}")),
+                    .Select(edit => UpgradeEvidence.File(app.EvidencePath(edit.Path))),
             ];
             findings.Add(
                 UpgradeFinding.Changed(
@@ -61,28 +59,28 @@ internal sealed class LayoutSetsToTaskUiMigrator(UpgradeApp app)
         return new MigrationResult(findings, edits: plan.Edits);
     }
 
-    private static Dictionary<string, byte[]> ReadUi(string ui)
+    private static Dictionary<string, byte[]> ReadUi(UpgradeApp app)
     {
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var file in Directory.EnumerateFiles(ui, "*", SearchOption.AllDirectories))
+        foreach (var file in app.EnumerateFiles(app.UiPath, "*", recursive: true, skipBuildOutput: false))
         {
-            var relative = Path.GetRelativePath(ui, file).Replace(Path.DirectorySeparatorChar, '/');
-            if (relative == AppPaths.LayoutSetsFileName)
+            var relative =
+                file.RelativeTo(app.UiPath)?.Value
+                ?? throw new IOException($"Invalid layout document path: {file.Value}");
+            if (string.Equals(relative, AppPaths.LayoutSetsFileName, app.PathComparison))
                 continue;
-            if (!AppPath.TryParse($"{AppPaths.Ui}/{relative}", out _))
-                throw new IOException($"Invalid layout document path: {relative}");
-            files.Add(relative, File.ReadAllBytes(file));
+            var content = app.Read(file) ?? throw new IOException($"App file disappeared: {file.Value}");
+            files.Add(relative, content.Bytes.ToArray());
         }
         return files;
     }
 
-    internal static HashSet<string> CollectSubformLayoutSetReferences(string uiPath) =>
+    internal static HashSet<string> CollectSubformLayoutSetReferences(UpgradeApp app) =>
         LayoutSetReader.SubformReferences(
-            Directory
-                .EnumerateDirectories(uiPath)
-                .Select(folder => Path.Combine(folder, AppPaths.LayoutsFolderName))
-                .Where(Directory.Exists)
-                .SelectMany(folder => Directory.EnumerateFiles(folder, "*.json"))
-                .Select(File.ReadAllBytes)
+            app.EnumerateDirectories(app.UiPath)
+                .Select(folder => folder.Combine(AppPaths.LayoutsFolderName))
+                .SelectMany(layouts => app.EnumerateFiles(layouts, "*.json", recursive: false, skipBuildOutput: false))
+                .Select(file => app.Read(file)?.Bytes.ToArray())
+                .OfType<byte[]>()
         );
 }

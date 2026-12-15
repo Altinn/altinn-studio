@@ -16,7 +16,7 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
         if (bpmn is not null)
             _app.Write("config/process/process.bpmn", bpmn);
 
-        return new FeedbackAfterServiceTaskAdvisor(_app.Root).Analyze();
+        return new FeedbackAfterServiceTaskAdvisor(_app.App).Analyze();
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
             Process(ServiceTask("Task_Pdf", "pdf"), Task("Task_Wait", "feedback"), Flow("f1", "Task_Pdf", "Task_Wait"))
         );
 
-        var result = new FeedbackAfterServiceTaskAdvisor(app.Root).Analyze();
+        var result = new FeedbackAfterServiceTaskAdvisor(app.App).Analyze();
 
         Assert.Empty(result.Warnings);
         var todo = Assert.Single(result.Todos);

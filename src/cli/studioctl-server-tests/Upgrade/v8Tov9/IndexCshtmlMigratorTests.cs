@@ -1,6 +1,7 @@
 using System.Text;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.IndexMigration;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -33,7 +34,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private Task<MigrationResult> Plan() =>
-        new IndexCshtmlMigrator(_app.Root).Plan(TestContext.Current.CancellationToken);
+        new IndexCshtmlMigrator(_app.App).Plan(TestContext.Current.CancellationToken);
 
     [Theory]
     [InlineData(HostedScript, "CSS")]
@@ -76,11 +77,11 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         Assert.Equal(MigrationStatus.Completed, plan.Status);
         Assert.Empty(plan.Edits.OfType<WorkspaceEdit.WriteFile>());
         var deletion = Assert.Single(plan.Edits.OfType<WorkspaceEdit.DeleteFile>());
-        Assert.Equal(Path.GetFullPath(Path.Join(_app.Root, "App", Index)), deletion.Path);
+        Assert.Equal(AppPath.Parse("App/" + Index), deletion.Path);
         Assert.Equal(
             [
-                new WorkspaceEdit.DeleteEmptyDirectory(Path.GetFullPath(Path.Join(_app.Root, "App/views/Home"))),
-                new WorkspaceEdit.DeleteEmptyDirectory(Path.GetFullPath(Path.Join(_app.Root, "App/views"))),
+                new WorkspaceEdit.DeleteEmptyDirectory(AppPath.Parse("App/views/Home")),
+                new WorkspaceEdit.DeleteEmptyDirectory(AppPath.Parse("App/views")),
             ],
             plan.Edits.OfType<WorkspaceEdit.DeleteEmptyDirectory>()
         );
@@ -191,9 +192,9 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
                 "App/wwwroot/custom-js/script-1.js",
                 "App/wwwroot/custom-js/script-2.js",
             ],
-            result.Findings[1].Evidence.Select(site => site.Path)
+            result.Findings[1].Evidence.Select(site => site.Path.Value)
         );
-        UpgradeWorkspace.ApplyDirect(result.Edits);
+        _app.Apply(result);
         Assert.Equal(".custom { color: green; }", _app.Read(Styles));
         Assert.Equal("window.extra = 3;", _app.Read("wwwroot/custom-js/script-0.js"));
         Assert.Equal(
@@ -232,8 +233,8 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         var finding = Assert.Single(result.Findings);
         Assert.Equal("assets.conflict", finding.Code);
         Assert.True(finding.RequiresManualWork);
-        Assert.Contains(finding.Evidence, e => e.Path == "App/" + Index);
-        Assert.Contains(finding.Evidence, e => e.Path == "App/" + Config);
+        Assert.Contains(finding.Evidence, e => e.Path.Value == "App/" + Index);
+        Assert.Contains(finding.Evidence, e => e.Path.Value == "App/" + Config);
         Assert.Equal(existing, _app.Read(Config));
         Assert.Equal(Markup, _app.Read(Index));
         Assert.False(Directory.Exists(Path.Join(_app.Root, "App", "wwwroot")));
@@ -285,13 +286,13 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
             { "scripts": [], "stylesheets": [ { "url": "https://example.org/app.css" } ], }
             """;
         byte[] existing = [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(text)];
-        var config = Path.GetFullPath(_app.WriteBytes(Config, existing));
+        _app.WriteBytes(Config, existing);
 
         var plan = await Plan();
         Assert.Equal(MigrationStatus.Completed, plan.Status);
-        Assert.DoesNotContain(plan.Edits, edit => edit.Path == config);
+        Assert.DoesNotContain(plan.Edits, edit => edit.Path == AppPath.Parse("App/" + Config));
         Assert.Equal(Markup, _app.Read(Index));
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        _app.Apply(plan);
 
         Assert.Equal("assets.matchingConfig", plan.Findings[0].Code);
         Assert.Equal(existing, _app.ReadBytes(Config));
@@ -308,15 +309,15 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         _app.Write(Styles, "custom");
         var first = await Plan();
         Assert.Equal("assets.generatedConfig", first.Findings[0].Code);
-        Assert.Equal("App/wwwroot/custom-css/styles-1.css", Assert.Single(first.Findings[1].Evidence).Path);
-        UpgradeWorkspace.ApplyDirect([.. first.Edits.OfType<WorkspaceEdit.WriteFile>()]);
+        Assert.Equal("App/wwwroot/custom-css/styles-1.css", Assert.Single(first.Findings[1].Evidence).Path.Value);
+        UpgradeWorkspace.ApplyDirect(_app.Root, [.. first.Edits.OfType<WorkspaceEdit.WriteFile>()]);
 
         var resumed = await Plan();
 
         Assert.Equal(MigrationStatus.Completed, resumed.Status);
         Assert.Empty(resumed.Edits.OfType<WorkspaceEdit.WriteFile>());
         var remaining = Assert.Single(resumed.Edits.OfType<WorkspaceEdit.DeleteFile>());
-        Assert.Equal(Path.GetFullPath(Path.Join(_app.Root, "App", Index)), remaining.Path);
+        Assert.Equal(AppPath.Parse("App/" + Index), remaining.Path);
         Assert.Equal("custom", _app.Read(Styles));
         Assert.Contains(".custom", _app.Read("wwwroot/custom-css/styles-1.css"), StringComparison.Ordinal);
         Assert.Contains("https://example.org/app.css", _app.Read(Config), StringComparison.Ordinal);
@@ -329,7 +330,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
         Assert.Equal(MigrationStatus.Completed, plan.Status);
         Assert.Equal(3, plan.Edits.Count(edit => edit is WorkspaceEdit.WriteFile or WorkspaceEdit.DeleteFile));
         _app.Write(Config, "local changes");
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(plan.Edits));
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(_app.Root, plan.Edits));
 
         Assert.Equal(Markup, _app.Read(Index));
         Assert.Equal("local changes", _app.Read(Config));
@@ -341,7 +342,7 @@ public sealed class IndexCshtmlMigratorTests : IDisposable
     {
         var plan = await Plan();
         _app.Write(Index, "new markup");
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(plan.Edits));
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(_app.Root, plan.Edits));
 
         Assert.Equal("new markup", _app.Read(Index));
         Assert.False(File.Exists(Path.Join(_app.Root, "App", Config)));

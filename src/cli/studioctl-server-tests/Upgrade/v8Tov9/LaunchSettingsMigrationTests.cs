@@ -13,17 +13,13 @@ public sealed class LaunchSettingsMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> Plan() =>
-        await LaunchSettingsMigration.Plan(
-            _app.Root,
-            Path.Combine(_app.Root, AppPaths.Project),
-            TestContext.Current.CancellationToken
-        );
+    private Task<MigrationResult> Plan() =>
+        LaunchSettingsMigration.Plan(_app.App, TestContext.Current.CancellationToken);
 
     private async Task<bool> Migrate()
     {
         var plan = await Plan();
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        _app.Apply(plan);
         return plan.Edits.Count > 0;
     }
 
@@ -35,7 +31,7 @@ public sealed class LaunchSettingsMigrationTests : IDisposable
         _app.Write(LaunchSettingsPath, input);
         var first = await Plan();
         Assert.Equal(input, _app.Read(LaunchSettingsPath));
-        UpgradeWorkspace.ApplyDirect(first.Edits);
+        _app.Apply(first);
         var second = await Plan();
 
         Assert.Contains(reason, Assert.Single(first.Warnings), StringComparison.Ordinal);

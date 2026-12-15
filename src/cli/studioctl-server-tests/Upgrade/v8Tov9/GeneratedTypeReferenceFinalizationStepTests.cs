@@ -39,7 +39,7 @@ public sealed class GeneratedTypeReferenceFinalizationStepTests : IDisposable
                 )
             );
         }
-        UpgradeWorkspace.ApplyDirect(scanner.Complete().Edits);
+        _app.Apply(scanner.Complete());
         return scanner;
     }
 

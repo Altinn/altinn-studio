@@ -24,7 +24,7 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private Task<MigrationResult> Migrate() =>
-        TempAppFolder.ApplyAsync(SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken));
+        _app.ApplyAsync(SubformPdfConfigMigration.Plan(_app.App, TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task NamesTheSubformFolderAndRemovesTheCopy()
@@ -117,12 +117,12 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         WriteSubformFolder("SubformFolder", "SubformModel");
         WriteTaskFolder("SubformPdf", GeneratedCopy + """, {"other":{"id":1,"id":2}}""");
 
-        var plan = await SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
+        var plan = await SubformPdfConfigMigration.Plan(_app.App, TestContext.Current.CancellationToken);
 
         Assert.True(plan.RequiresManualFollowUp);
         var finding = Assert.Single(plan.Findings);
         Assert.Equal("pdf.unreadableSubformPages", finding.Code);
-        Assert.Equal("App/ui/SubformPdf/layouts/ServiceTask.json", finding.Evidence[1].Path);
+        Assert.Equal("App/ui/SubformPdf/layouts/ServiceTask.json", finding.Evidence[1].Path.Value);
         Assert.Contains("SubformPdf", Assert.Single(plan.Todos), StringComparison.Ordinal);
         Assert.Empty(plan.Edits);
         Assert.Equal(process, _app.Read(ProcessPath));
@@ -329,12 +329,12 @@ public sealed class SubformPdfConfigMigrationTests : IDisposable
         WriteTaskFolder("SubformPdf_A", GeneratedCopy);
         WriteTaskFolder("SubformPdf_B", GeneratedCopy);
 
-        var plan = await SubformPdfConfigMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
+        var plan = await SubformPdfConfigMigration.Plan(_app.App, TestContext.Current.CancellationToken);
         var settings = Assert.IsType<WorkspaceEdit.WriteFile>(
-            Assert.Single(plan.Edits, edit => Path.GetFileName(edit.Path) == "Settings.json")
+            Assert.Single(plan.Edits, edit => edit.Path.FileName == "Settings.json")
         );
         Assert.Equal(_app.ReadBytes("ui/SubformFolder/Settings.json"), settings.Expected);
-        var result = TempAppFolder.Apply(plan);
+        var result = _app.Apply(plan);
 
         Assert.Equal(
             "ModelA",

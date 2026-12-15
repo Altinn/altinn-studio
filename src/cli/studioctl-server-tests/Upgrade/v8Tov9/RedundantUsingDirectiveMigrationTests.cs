@@ -26,9 +26,9 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
 
     private (int ChangedFiles, MigrationResult Result) Migrate()
     {
-        var csproj = _app.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>");
+        _app.Write("App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>");
         var result = CSharpSourceScanner
-            .ForProject(csproj)
+            .ForProject(_app.App)
             .RunAndApply(scanner => RedundantUsingDirectiveMigration.Run(scanner, _globalNamespaces));
         return (result.Findings.Count(f => f.Kind == UpgradeFindingKind.Changed), result);
     }
@@ -56,7 +56,7 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
         var finding = Assert.Single(result.Findings);
         Assert.Equal("v9.csharp.redundantUsings", finding.Code);
         Assert.Equal(UpgradeFindingKind.Changed, finding.Kind);
-        Assert.Equal(new UpgradeEvidence("App/Program.cs"), Assert.Single(finding.Evidence));
+        Assert.Equal(UpgradeEvidence.File("App/Program.cs"), Assert.Single(finding.Evidence));
         Assert.Contains(
             "Removed 4 redundant using directive(s)",
             Assert.Single(result.Messages).Text,
@@ -88,7 +88,10 @@ public sealed class RedundantUsingDirectiveMigrationTests : IDisposable
         Assert.Equal(2, result.Messages.Count);
         Assert.All(result.Messages, message => Assert.Equal("OK", message.Status));
         Assert.Equal(2, result.Findings.Count);
-        Assert.Equal(["App/A.cs", "App/B.cs"], result.Findings.Select(finding => Assert.Single(finding.Evidence).Path));
+        Assert.Equal(
+            ["App/A.cs", "App/B.cs"],
+            result.Findings.Select(finding => Assert.Single(finding.Evidence).Path.Value)
+        );
         Assert.All(
             result.Findings,
             finding =>

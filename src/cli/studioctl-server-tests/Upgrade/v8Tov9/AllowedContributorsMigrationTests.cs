@@ -13,14 +13,12 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> Migrate()
-    {
-        var plan = AllowedContributorsMigration.Plan(
-            await _app.App.Read(AppPaths.Metadata, TestContext.Current.CancellationToken)
+    private async Task<MigrationResult> Migrate() =>
+        _app.Apply(
+            AllowedContributorsMigration.Plan(
+                await _app.App.Read(AppPaths.Metadata, TestContext.Current.CancellationToken)
+            )
         );
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
-        return plan;
-    }
 
     [Fact]
     public async Task RenamesThePropertyOnEveryDataType()
@@ -71,7 +69,7 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
         Assert.Equal("metadata.renamedContributors", change.Code);
         Assert.Equal(UpgradeFindingKind.Warning, change.Kind);
         Assert.Equal(
-            new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes[0].allowedContributers"),
+            UpgradeEvidence.File(AppPaths.Metadata, 0, "dataTypes[0].allowedContributers"),
             Assert.Single(change.Evidence)
         );
         Assert.Contains("'x'", change.Message, StringComparison.Ordinal);
@@ -172,7 +170,7 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
         Assert.Equal("metadata.conflictingContributors", conflict.Code);
         Assert.Equal(UpgradeFindingKind.Manual, conflict.Kind);
         Assert.Equal(
-            new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes[0].allowedContributers"),
+            UpgradeEvidence.File(AppPaths.Metadata, 0, "dataTypes[0].allowedContributers"),
             Assert.Single(conflict.Evidence)
         );
         Assert.Contains("'a'", conflict.Message, StringComparison.Ordinal);

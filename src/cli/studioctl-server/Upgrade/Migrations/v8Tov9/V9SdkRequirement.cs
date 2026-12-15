@@ -80,7 +80,7 @@ internal static class V9SdkRequirement
             );
 
         var eligible = ParseSdkList(available.StandardOutput).Where(v => v >= minimum).Max();
-        var globalJson = FindGlobalJson(projectFolder);
+        var globalJson = DotnetProcess.FindGlobalJson(projectFolder);
         if (eligible is null)
         {
             var suffix = globalJson is null ? "" : $" SDK selection is configured by {globalJson}.";
@@ -102,10 +102,10 @@ internal static class V9SdkRequirement
     {
         var blocks = new List<string> { message };
         if (!string.IsNullOrWhiteSpace(result.StandardError))
-            blocks.Add($"dotnet stderr:{Environment.NewLine}{result.StandardError.Trim()}");
+            blocks.Add($"dotnet stderr:\n{result.StandardError.Trim()}");
         if (!string.IsNullOrWhiteSpace(result.StandardOutput))
-            blocks.Add($"dotnet stdout:{Environment.NewLine}{result.StandardOutput.Trim()}");
-        return string.Join(Environment.NewLine + Environment.NewLine, blocks);
+            blocks.Add($"dotnet stdout:\n{result.StandardOutput.Trim()}");
+        return string.Join("\n\n", blocks);
     }
 
     private static IReadOnlyList<NuGetVersion> ParseSdkList(string output) =>
@@ -115,17 +115,6 @@ internal static class V9SdkRequirement
             .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
             .OfType<NuGetVersion>()
             .ToList();
-
-    private static string? FindGlobalJson(string projectFolder)
-    {
-        for (var directory = new DirectoryInfo(projectFolder); directory is not null; directory = directory.Parent)
-        {
-            var path = Path.Combine(directory.FullName, "global.json");
-            if (File.Exists(path))
-                return path;
-        }
-        return null;
-    }
 
     private static async Task<DotnetResult> RunDotnet(
         string projectFolder,

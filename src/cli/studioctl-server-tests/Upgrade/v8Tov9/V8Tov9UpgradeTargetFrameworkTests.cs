@@ -121,10 +121,10 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         var framework = plan.Findings.Where(f => f.RuleId == "project.framework").ToArray();
         Assert.Equal(["project.packageFloor", "project.frameworkMoved"], framework.Select(f => f.Code));
         Assert.Equal(UpgradeFindingKind.Changed, framework[0].Kind);
-        Assert.All(framework, finding => Assert.Equal("App/App.csproj", Assert.Single(finding.Evidence).Path));
+        Assert.All(framework, finding => Assert.Equal("App/App.csproj", Assert.Single(finding.Evidence).Path.Value));
         var docker = Assert.Single(plan.Findings, finding => finding.Code == "project.imageTagUpdated");
         Assert.Equal([1, 2], docker.Evidence.Select(site => site.Line));
-        Assert.All(docker.Evidence, site => Assert.Equal("Dockerfile", site.Path));
+        Assert.All(docker.Evidence, site => Assert.Equal("Dockerfile", site.Path.Value));
         Assert.Contains(
             plan.Events,
             e =>
@@ -410,7 +410,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(3, result.ExitCode);
         var remaining = Assert.Single(result.Findings, finding => finding.Code == "project.remainingDowngrades");
         Assert.True(remaining.RequiresManualWork);
-        Assert.Equal("App/App.csproj", Assert.Single(remaining.Evidence).Path);
+        Assert.Equal("App/App.csproj", Assert.Single(remaining.Evidence).Path.Value);
         Assert.Contains("Package downgrades remain", remaining.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(result.Findings, finding => finding.Code == "project.packageRaised");
         Assert.Contains($"Include=\"Altinn.App.Api\" Version=\"{target}\"", _app.Read("App.csproj"));
@@ -487,7 +487,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(expectedExitCode, result.ExitCode);
         var repaired = Assert.Single(result.Findings, finding => finding.Code == "project.packageRaised");
         Assert.Equal(UpgradeFindingKind.Warning, repaired.Kind);
-        Assert.Equal("App/App.csproj", Assert.Single(repaired.Evidence).Path);
+        Assert.Equal("App/App.csproj", Assert.Single(repaired.Evidence).Path.Value);
         if (manualDockerfile)
             Assert.Contains(
                 result.Findings,
@@ -516,7 +516,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         WritePackage("Altinn.App.Api", "9.0.0-preview.10");
         WritePackage("Altinn.App.Api", "9.0.0-preview.11");
         WritePackage("Fixture.Extension", "1.0.0", apiDependency: "9.0.0-preview.11");
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             """
             <Project Sdk="Microsoft.NET.Sdk">
@@ -541,13 +541,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
 
         var (result, api, restored) = await new NuGetDowngradeResolver(
             new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
-        ).Resolve(
-            _app.Root,
-            project,
-            TempAppFolder.DirectEdits,
-            (_, _, _) => { },
-            TestContext.Current.CancellationToken
-        );
+        ).Resolve(_app.App, _app.DirectEdits, (_, _, _) => { }, TestContext.Current.CancellationToken);
 
         Assert.Null(api);
         Assert.False(restored);
@@ -582,7 +576,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         AssertUnchanged(companions);
         var decision = Assert.Single(result.Findings, finding => finding.Code == "project.ambiguousVersions");
         Assert.True(decision.RequiresManualWork);
-        Assert.Equal("App/App.csproj", Assert.Single(decision.Evidence).Path);
+        Assert.Equal("App/App.csproj", Assert.Single(decision.Evidence).Path.Value);
         Assert.Contains("9.0.0-preview.10", decision.Message, StringComparison.Ordinal);
         Assert.Contains("floating or ranged Altinn.App v9 versions", Report(result), StringComparison.Ordinal);
     }
@@ -630,7 +624,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         AssertUnchanged(companions);
         var failure = Assert.Single(result.Findings, finding => finding.Code == "project.outsideStudioRoot");
         Assert.True(failure.IsFailure);
-        Assert.Equal("App/App.csproj", Assert.Single(failure.Evidence).Path);
+        Assert.Equal("App/App.csproj", Assert.Single(failure.Evidence).Path.Value);
     }
 
     [Fact]

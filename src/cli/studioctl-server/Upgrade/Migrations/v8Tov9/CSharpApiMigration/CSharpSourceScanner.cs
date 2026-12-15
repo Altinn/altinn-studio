@@ -16,8 +16,9 @@ internal sealed class ScannedCSharpFile
 
     internal ScannedCSharpFile(
         CSharpSourceScanner owner,
-        string path,
+        AppPath path,
         string relativePath,
+        AppPath evidencePath,
         CompilationUnitSyntax root,
         byte[] content,
         SyntaxTree? original = null
@@ -26,16 +27,20 @@ internal sealed class ScannedCSharpFile
         _owner = owner;
         Path = path;
         RelativePath = relativePath;
+        EvidencePath = evidencePath;
         Root = root;
         Content = content;
         Original = original ?? root.SyntaxTree;
     }
 
-    /// <summary>Absolute path to the file.</summary>
-    public string Path { get; }
+    /// <summary>Canonical workspace path to the file.</summary>
+    public AppPath Path { get; }
 
-    /// <summary>Path relative to the scanned source directory, using the platform separator.</summary>
+    /// <summary>POSIX path relative to the project directory (e.g. <c>logic/Handler.cs</c>).</summary>
     public string RelativePath { get; }
+
+    /// <summary>Repository-rooted path used in <see cref="UpgradeEvidence"/>.</summary>
+    public AppPath EvidencePath { get; }
 
     /// <summary>The parsed compilation unit.</summary>
     public CompilationUnitSyntax Root { get; }
@@ -106,37 +111,38 @@ internal sealed class ScannedCSharpFile
 /// </summary>
 internal sealed class CSharpSourceScanner
 {
-    private readonly Dictionary<string, WorkspaceEdit>? _edits;
+    private readonly Dictionary<AppPath, WorkspaceEdit>? _edits;
     private readonly List<UpgradeFinding> _pendingFindings = [];
     private readonly HashSet<string> _nonAsciiRewriteBlocked = new(StringComparer.Ordinal);
     private readonly List<string> _unsupportedEncoding = [];
-    private readonly string _sourceDirectory;
+    private readonly UpgradeApp _app;
     private readonly Lazy<List<ScannedCSharpFile>> _files;
     private readonly Dictionary<ScannedCSharpFile, SyntaxTree> _trees = new();
     private readonly Dictionary<ScannedCSharpFile, SemanticModel> _semanticModels = new();
     private CSharpSourceScanner? _pristine;
     private Compilation? _compilation;
 
-    /// <param name="sourceDirectory">
-    /// Directory to scan recursively for <c>*.cs</c> files - typically the directory containing the
-    /// app's <c>App.csproj</c>.
+    /// <param name="app">
+    /// The app workspace whose <see cref="UpgradeApp.ProjectDirectory"/> is scanned recursively for <c>*.cs</c> files.
     /// </param>
     /// <param name="compilation">
     /// A compilation of the app against its current (v8) packages, or <c>null</c> for syntax-only
     /// scanning. Files on disk that are not part of the compilation (for example excluded by the
     /// csproj) still get syntax-based scanning; they just carry no semantic model.
     /// </param>
-    public CSharpSourceScanner(string sourceDirectory, Compilation? compilation = null)
+    public CSharpSourceScanner(UpgradeApp app, Compilation? compilation = null)
     {
-        _edits = new(StringComparer.Ordinal);
-        _sourceDirectory = sourceDirectory;
+        _edits = new();
+        _app = app;
         _compilation = compilation;
         _files = new Lazy<List<ScannedCSharpFile>>(Load);
     }
 
-    /// <summary>Convenience overload that scans the directory containing <paramref name="projectFile"/>.</summary>
-    public static CSharpSourceScanner ForProject(string projectFile, Compilation? compilation = null) =>
-        new(System.IO.Path.GetDirectoryName(projectFile) ?? projectFile, compilation);
+    /// <summary>Convenience factory that scans the project directory of <paramref name="app"/>.</summary>
+    public static CSharpSourceScanner ForProject(UpgradeApp app, Compilation? compilation = null) =>
+        new(app, compilation);
+
+    internal UpgradeApp App => _app;
 
     // Several syntax passes in a rule can edit the same document. Keep the original
     // bytes as the precondition and only publish the last revision of each file.
@@ -158,7 +164,7 @@ internal sealed class CSharpSourceScanner
                     edit.Path,
                     original
                 ),
-                _ => throw new InvalidDataException($"Conflicting C# revisions for {edit.Path}."),
+                _ => throw new InvalidDataException($"Conflicting C# revisions for {edit.Path.Value}."),
             };
         }
         _edits[edit.Path] = edit;
@@ -215,11 +221,18 @@ internal sealed class CSharpSourceScanner
     private CSharpSourceScanner Snapshot()
     {
         var files = new List<ScannedCSharpFile>(Files.Count);
-        var snapshot = new CSharpSourceScanner(_sourceDirectory, _compilation, files);
+        var snapshot = new CSharpSourceScanner(_app, _compilation, files);
         snapshot._unsupportedEncoding.AddRange(_unsupportedEncoding);
         foreach (var file in Files)
         {
-            var copy = new ScannedCSharpFile(snapshot, file.Path, file.RelativePath, file.Root, file.Content)
+            var copy = new ScannedCSharpFile(
+                snapshot,
+                file.Path,
+                file.RelativePath,
+                file.EvidencePath,
+                file.Root,
+                file.Content
+            )
             {
                 IsUtf8 = file.IsUtf8,
             };
@@ -233,9 +246,9 @@ internal sealed class CSharpSourceScanner
         return snapshot;
     }
 
-    private CSharpSourceScanner(string sourceDirectory, Compilation? compilation, List<ScannedCSharpFile> files)
+    private CSharpSourceScanner(UpgradeApp app, Compilation? compilation, List<ScannedCSharpFile> files)
     {
-        _sourceDirectory = sourceDirectory;
+        _app = app;
         _compilation = compilation;
         _files = new Lazy<List<ScannedCSharpFile>>(() => files);
     }
@@ -258,7 +271,7 @@ internal sealed class CSharpSourceScanner
         var index = files.IndexOf(file);
         if (index < 0)
         {
-            throw new ArgumentException($"File is not part of this scanner: {file.Path}", nameof(file));
+            throw new ArgumentException($"File is not part of this scanner: {file.Path.Value}", nameof(file));
         }
 
         WorkspaceEdit.WriteFile edit;
@@ -270,11 +283,11 @@ internal sealed class CSharpSourceScanner
         {
             if (_nonAsciiRewriteBlocked.Add(file.RelativePath))
             {
-                var evidence = UpgradeEvidence.InApp(file.RelativePath, 0, "");
+                var evidence = UpgradeEvidence.File(file.EvidencePath);
                 _pendingFindings.Add(
                     UpgradeFinding.Manual(
                         "v9.csharp.encoding",
-                        $"Save {AppPaths.ProjectRelative(evidence.Path)} as UTF-8 and rerun the upgrade. A C# rewrite touched non-ASCII source and was skipped.",
+                        $"Save {file.RelativePath} as UTF-8 and rerun the upgrade. A C# rewrite touched non-ASCII source and was skipped.",
                         [evidence]
                     )
                 );
@@ -303,15 +316,13 @@ internal sealed class CSharpSourceScanner
     /// Refreshes a file already rewritten by a non-C# migration (such as calculation processor
     /// registration in <c>Program.cs</c>) so subsequent C# passes observe the updated syntax tree.
     /// </summary>
-    internal void SyncExternalEdit(string fullPath, CompilationUnitSyntax newRoot, byte[] newBytes)
+    internal void SyncExternalEdit(AppPath path, CompilationUnitSyntax newRoot, byte[] newBytes)
     {
         if (!_files.IsValueCreated)
             return;
 
         var files = _files.Value;
-        var index = files.FindIndex(f =>
-            string.Equals(Path.GetFullPath(f.Path), Path.GetFullPath(fullPath), StringComparison.OrdinalIgnoreCase)
-        );
+        var index = files.FindIndex(f => string.Equals(f.Path.Value, path.Value, _app.PathComparison));
         if (index < 0)
             return;
 
@@ -339,6 +350,7 @@ internal sealed class CSharpSourceScanner
                 this,
                 file.Path,
                 file.RelativePath,
+                file.EvidencePath,
                 canonicalRoot,
                 content,
                 file.Original
@@ -351,7 +363,15 @@ internal sealed class CSharpSourceScanner
             return updatedFile;
         }
 
-        var updated = new ScannedCSharpFile(this, file.Path, file.RelativePath, newRoot, content, file.Original)
+        var updated = new ScannedCSharpFile(
+            this,
+            file.Path,
+            file.RelativePath,
+            file.EvidencePath,
+            newRoot,
+            content,
+            file.Original
+        )
         {
             IsUtf8 = file.IsUtf8,
         };
@@ -369,7 +389,7 @@ internal sealed class CSharpSourceScanner
             throw new InvalidDataException($"Save {file.RelativePath} as UTF-8 before deleting it.");
         if (_edits is null || !_files.Value.Remove(file))
         {
-            throw new ArgumentException($"File is not part of this scanner: {file.Path}", nameof(file));
+            throw new ArgumentException($"File is not part of this scanner: {file.Path.Value}", nameof(file));
         }
 
         Propose(WorkspaceEdit.Delete(file.Path, file.Content));
@@ -409,26 +429,28 @@ internal sealed class CSharpSourceScanner
     private List<ScannedCSharpFile> Load()
     {
         var files = new List<ScannedCSharpFile>();
-        if (!Directory.Exists(_sourceDirectory))
+        if (!_app.DirectoryExists(_app.ProjectDirectory))
         {
             return files;
         }
 
-        var paths = Directory
-            .EnumerateFiles(_sourceDirectory, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !BuildOutputPaths.IsBuildOutput(Path.GetRelativePath(_sourceDirectory, path)))
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        var treesByPath = SourceFilePaths.Match(paths, _compilation?.SyntaxTrees ?? [], static tree => tree.FilePath);
+        var paths = _app.EnumerateFiles(_app.ProjectDirectory, "*.cs", recursive: true, skipBuildOutput: true);
+        var treesByPath = _app.MatchExternalPaths(paths, _compilation?.SyntaxTrees ?? [], static tree => tree.FilePath);
         foreach (var path in paths)
         {
-            var relativePath = Path.GetRelativePath(_sourceDirectory, path);
             // A compiler can recover from bad input using replacement characters. A source
             // editor must never persist that recovery or delete a file it could not read.
-            var bytes = File.ReadAllBytes(path);
+            if (_app.Read(path) is not { } appFile)
+                continue;
+            var actualPath = appFile.Path;
+            var relativePath =
+                _app.ProjectDirectory is { } dir && actualPath.RelativeTo(dir, _app.PathComparison) is { } rel
+                    ? rel.Value
+                    : actualPath.Value;
+            var bytes = appFile.Bytes.ToArray();
             treesByPath.TryGetValue(path, out var tree);
             var root = tree?.GetCompilationUnitRoot();
-            var isUtf8 = AppFile.TryDecodeUtf8(bytes, out var decoded);
+            var isUtf8 = appFile.TryDecodeUtf8(out var decoded);
             if (isUtf8)
             {
                 root ??= CSharpSyntaxTree.ParseText(decoded.Text).GetCompilationUnitRoot();
@@ -442,7 +464,10 @@ internal sealed class CSharpSourceScanner
                     continue;
                 }
             }
-            var file = new ScannedCSharpFile(this, path, relativePath, root, bytes) { IsUtf8 = isUtf8 };
+            var file = new ScannedCSharpFile(this, actualPath, relativePath, _app.EvidencePath(actualPath), root, bytes)
+            {
+                IsUtf8 = isUtf8,
+            };
             files.Add(file);
             if (tree is not null)
                 _trees[file] = tree;

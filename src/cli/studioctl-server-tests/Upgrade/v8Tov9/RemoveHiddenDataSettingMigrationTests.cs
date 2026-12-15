@@ -1,7 +1,6 @@
 using System.Text;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -31,12 +30,8 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
 
     private async Task<MigrationResult> Migrate()
     {
-        var result = await RemoveHiddenDataSettingMigration.Plan(
-            _app.Root,
-            Path.Combine(_app.Root, AppPaths.App),
-            TestContext.Current.CancellationToken
-        );
-        UpgradeWorkspace.ApplyDirect(result.Edits);
+        var result = await RemoveHiddenDataSettingMigration.Plan(_app.App, TestContext.Current.CancellationToken);
+        UpgradeWorkspace.ApplyDirect(_app.Root, result.Edits);
         return result;
     }
 
@@ -70,10 +65,7 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
 
         var notice = Notice(await Migrate());
 
-        Assert.Contains(
-            $"such as {Path.Combine("App", "ui", "form", "layouts", "Page1.json")}: name (1 in total)",
-            notice
-        );
+        Assert.Contains("such as App/ui/form/layouts/Page1.json: name (1 in total)", notice, StringComparison.Ordinal);
         Assert.DoesNotContain("visible", notice, StringComparison.Ordinal);
         Assert.Contains("set AppSettings:RemoveHiddenData to false", notice, StringComparison.Ordinal);
         Assert.Contains("\"removeWhenHidden\": false", notice, StringComparison.Ordinal);
@@ -371,10 +363,6 @@ public sealed class RemoveHiddenDataSettingMigrationTests : IDisposable
     {
         WriteLayout(HiddenBoundComponent, path: "ui/Task_1/layouts/Page1.json");
 
-        Assert.Contains(
-            $"{Path.Combine("App", "ui", "Task_1", "layouts", "Page1.json")}: name",
-            Notice(await Migrate()),
-            StringComparison.Ordinal
-        );
+        Assert.Contains("App/ui/Task_1/layouts/Page1.json: name", Notice(await Migrate()), StringComparison.Ordinal);
     }
 }

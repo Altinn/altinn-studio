@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
@@ -7,7 +8,7 @@ internal sealed record MigrationContext(
     UpgradeApp App,
     CancellationToken CancellationToken,
     Action<IReadOnlyList<WorkspaceEdit>>? ApplyIntermediate = null,
-    Action<string, byte[]?, byte[]>? RecordExternal = null
+    Action<AppPath, byte[]?, byte[]>? RecordExternal = null
 )
 {
     internal string Root => App.Root;
@@ -27,11 +28,11 @@ internal sealed record MigrationContext(
     /// Records an edit already written on disk inside the private workspace by an external SDK tool
     /// (such as <c>dotnet restore</c> updating <c>packages.lock.json</c>).
     /// </summary>
-    internal void RecordExternalWrite(string fullPath, byte[]? before, byte[] after)
+    internal void RecordExternalWrite(AppPath path, byte[]? before, byte[] after)
     {
         if (RecordExternal is null)
             throw new InvalidOperationException("Intermediate writes are not enabled for this migration.");
-        RecordExternal(fullPath, before, after);
+        RecordExternal(path, before, after);
     }
 }
 

@@ -94,18 +94,18 @@ internal static class MaskinportenScopeInventory
     private static readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
     private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
-    public static MigrationResult Inspect(CSharpSourceScanner scanner, string projectFolder)
+    public static MigrationResult Inspect(CSharpSourceScanner scanner, UpgradeApp app)
     {
         var boundSections = new MaskinportenClientOverrideDetector(scanner).NamedSections();
-        var settings = new MaskinportenSettingsSectionDetector(projectFolder, boundSections).Detect();
-        var inventory = Collect(scanner, projectFolder, settings.Scopes);
+        var settings = new MaskinportenSettingsSectionDetector(app, boundSections).Detect();
+        var inventory = Collect(scanner, app, settings.Scopes);
         return new MigrationResult(findings: [.. settings.Findings, .. inventory]);
     }
 
     private static List<UpgradeFinding> Collect(
         CSharpSourceScanner scanner,
-        string projectFolder,
-        IReadOnlyList<(string Name, string Path, string Key)> configured
+        UpgradeApp app,
+        IReadOnlyList<(string Name, AppPath Path, string Key)> configured
     )
     {
         var found = new SortedDictionary<string, List<(string Source, UpgradeEvidence Evidence)>>(
@@ -142,7 +142,7 @@ internal static class MaskinportenScopeInventory
                 Add(CorrespondenceScope, CodeSource(match, "correspondence: "), CodeEvidence(match));
         }
 
-        foreach (var taskId in FiksTasks(projectFolder))
+        foreach (var taskId in FiksTasks(app))
             Add(
                 FiksScope,
                 $"Fiks: a fiksArkiv service task in {AppPaths.ProjectRelative(AppPaths.Process)}",
@@ -213,19 +213,18 @@ internal static class MaskinportenScopeInventory
     }
 
     // An unreadable process is no evidence. A C# registration may still establish Fiks use.
-    private static IEnumerable<string?> FiksTasks(string projectFolder)
+    private static IEnumerable<string?> FiksTasks(UpgradeApp app)
     {
-        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
-        if (processFile is null)
+        var processFile = app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
+        if (processFile is null || !processFile.TryDecodeUtf8(out var decoded))
             return [];
 
         XDocument document;
         try
         {
-            document = XDocument.Load(processFile);
+            document = XDocument.Parse(decoded.Text);
         }
-        catch (Exception exception)
-            when (exception is System.Xml.XmlException or IOException or UnauthorizedAccessException)
+        catch (System.Xml.XmlException)
         {
             return [];
         }

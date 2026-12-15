@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -31,7 +32,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Contains("Task_1", action.Message, StringComparison.Ordinal);
         Assert.Contains("form", action.Message, StringComparison.Ordinal);
         var evidence = Assert.Single(action.Evidence);
-        Assert.Equal("App/ui/layout-sets.json", evidence.Path);
+        Assert.Equal("App/ui/layout-sets.json", evidence.Path.Value);
         Assert.Equal("form", evidence.Symbol);
         Assert.Equal(mapping, app.Read("ui/layout-sets.json"));
         Assert.Equal(app.Read("ui/form/layouts/page.json"), app.Read("ui/Task_1/layouts/page.json"));
@@ -73,12 +74,12 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
             Assert.False(File.Exists(Path.Combine(app.Root, "App", "ui", "form", "layouts", "page.json")));
 
         var original = Assert.Single(first.Findings, f => f.Code == "layouts.minimum");
-        Assert.Equal("App/ui/form/layouts/page.json", Assert.Single(original.Evidence).Path);
+        Assert.Equal("App/ui/form/layouts/page.json", Assert.Single(original.Evidence).Path.Value);
         var repeated = repeat
             .Findings.Where(f => f.Code == "layouts.minimum")
-            .OrderBy(f => Assert.Single(f.Evidence).Path, StringComparer.Ordinal)
+            .OrderBy(f => Assert.Single(f.Evidence).Path.Value, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(expectedPages, repeated.Select(f => Assert.Single(f.Evidence).Path));
+        Assert.Equal(expectedPages, repeated.Select(f => Assert.Single(f.Evidence).Path.Value));
         Assert.All(
             repeated,
             finding =>
@@ -129,7 +130,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         var action = Assert.Single(result.Findings);
         Assert.Equal("layouts.settingsConflict", action.Code);
         Assert.Empty(result.Edits);
-        Assert.Contains(action.Evidence, e => e.Path == "App/ui/Task_1/Settings.json");
+        Assert.Contains(action.Evidence, e => e.Path.Value == "App/ui/Task_1/Settings.json");
         Assert.False(result.LayoutSetsDeleted);
         Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
         Assert.Equal(settings, _app.Read("ui/Task_1/Settings.json"));
@@ -146,7 +147,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         var proposal = migrator.Plan();
         _app.Write("ui/form/Settings.json", edit);
 
-        Assert.Throws<IOException>(() => TempAppFolder.Apply(proposal));
+        Assert.Throws<IOException>(() => _app.Apply(proposal));
         Assert.True(File.Exists(Path.Combine(_app.Root, "App", "ui", "layout-sets.json")));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "Task_1")));
         Assert.Equal(edit, _app.Read("ui/form/Settings.json"));
@@ -182,7 +183,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.False(result.LayoutSetsDeleted);
         var action = Assert.Single(result.Findings);
         Assert.Equal(code, action.Code);
-        Assert.Contains(action.Evidence, e => e.Path == "App/config/applicationmetadata.json");
+        Assert.Contains(action.Evidence, e => e.Path.Value == "App/config/applicationmetadata.json");
     }
 
     [Theory]
@@ -284,7 +285,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Contains("Task_1", action.Message, StringComparison.Ordinal);
         Assert.Equal(
             ["App/config/process/process.bpmn", "App/ui/layout-sets.json"],
-            action.Evidence.Select(e => e.Path)
+            action.Evidence.Select(e => e.Path.Value)
         );
         Assert.Equal(["Task_1", "form"], action.Evidence.Select(e => e.Symbol));
         Assert.Equal(mapping, _app.Read("ui/layout-sets.json"));
@@ -364,8 +365,8 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Contains("Task_1", action.Message, StringComparison.Ordinal);
         Assert.Equal(
             [
-                new UpgradeEvidence("App/ui/layout-sets.json", 0, "main"),
-                new UpgradeEvidence("App/ui/layout-sets.json", 0, "subform"),
+                UpgradeEvidence.File("App/ui/layout-sets.json", 0, "main"),
+                UpgradeEvidence.File("App/ui/layout-sets.json", 0, "subform"),
             ],
             action.Evidence
         );
@@ -474,7 +475,7 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
         Assert.Equal(UpgradeFindingKind.Manual, action.Kind);
         Assert.Contains("Task_2", action.Message, StringComparison.Ordinal);
         Assert.Equal(marked, action.Message.Contains("remove \"type\"", StringComparison.Ordinal));
-        Assert.Equal(new UpgradeEvidence("App/ui/layout-sets.json", 0, "subform"), Assert.Single(action.Evidence));
+        Assert.Equal(UpgradeEvidence.File("App/ui/layout-sets.json", 0, "subform"), Assert.Single(action.Evidence));
     }
 
     [Fact]
@@ -498,13 +499,10 @@ public sealed class LayoutSetsToTaskUiMigratorTests : IDisposable
 
         Assert.True(resumed.LayoutSetsDeleted);
         Assert.False(repeated.LayoutSetsDeleted);
-        var taskPage = Path.GetFullPath(Path.Combine(_app.Root, "App", "ui", "Task_1", "layouts", "Page.json"));
-        var legacyPage = Path.GetFullPath(Path.Combine(_app.Root, "App", "ui", "legacy", "layouts", "Page.json"));
-        Assert.DoesNotContain(resumed.Edits, edit => Path.GetFullPath(edit.Path) == taskPage);
-        Assert.Contains(
-            resumed.Edits,
-            edit => edit is WorkspaceEdit.DeleteFile && Path.GetFullPath(edit.Path) == legacyPage
-        );
+        var taskPage = AppPath.Parse("App/ui/Task_1/layouts/Page.json");
+        var legacyPage = AppPath.Parse("App/ui/legacy/layouts/Page.json");
+        Assert.DoesNotContain(resumed.Edits, edit => edit.Path == taskPage);
+        Assert.Contains(resumed.Edits, edit => edit is WorkspaceEdit.DeleteFile && edit.Path == legacyPage);
         Assert.Empty(repeated.Edits);
         Assert.False(File.Exists(Path.Combine(_app.Root, "App", "ui", "layout-sets.json")));
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "legacy")));

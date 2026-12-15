@@ -23,12 +23,12 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 /// </summary>
 internal sealed class FeedbackAfterServiceTaskAdvisor
 {
-    private readonly string _projectFolder;
+    private readonly UpgradeApp _app;
     private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
-    public FeedbackAfterServiceTaskAdvisor(string projectFolder)
+    public FeedbackAfterServiceTaskAdvisor(UpgradeApp app)
     {
-        _projectFolder = projectFolder;
+        _app = app;
     }
 
     /// <summary>
@@ -40,15 +40,15 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
     {
         var findings = new List<UpgradeFinding>();
 
-        var processFile = UpgradeApp.Find(_projectFolder, AppPaths.Process);
+        var processFile = _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
         if (processFile is null)
             return new MigrationResult(findings: findings);
 
         // Strict decode, same as the process rewriters: refuse non-UTF-8 rather than misread it,
         // and strip the BOM XDocument.Parse rejects.
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var text, out _))
-            throw new InvalidDataException($"Save {processFile} as UTF-8 before upgrading.");
-        var doc = XDocument.Parse(text);
+        if (!processFile.TryDecodeUtf8(out var decoded))
+            throw new InvalidDataException($"Save {processFile.RelativePath} as UTF-8 before upgrading.");
+        var doc = XDocument.Parse(decoded.Text);
 
         foreach (var process in doc.Root?.Elements().Where(e => e.Name.LocalName == "process") ?? [])
         {
@@ -94,7 +94,7 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
                     UpgradeFinding.Warning(
                         "process.feedbackDeployWindow",
                         DeployWindowAdvice(feedbackTaskId),
-                        [new UpgradeEvidence(AppPaths.Process, 0, feedbackTaskId)]
+                        [UpgradeEvidence.File(AppPaths.Process, 0, feedbackTaskId)]
                     )
                 );
                 continue;
@@ -132,8 +132,8 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
                         sender is null ? "process.reviewFeedback" : "process.removeReceiptWait",
                         message,
                         [
-                            new UpgradeEvidence(AppPaths.Process, 0, feedbackTaskId),
-                            new UpgradeEvidence(AppPaths.Process, 0, serviceTaskId),
+                            UpgradeEvidence.File(AppPaths.Process, 0, feedbackTaskId),
+                            UpgradeEvidence.File(AppPaths.Process, 0, serviceTaskId),
                         ]
                     )
                 );

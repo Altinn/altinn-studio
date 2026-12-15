@@ -44,7 +44,7 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(ServiceTaskPageMigration.Plan(_app.App));
+    private Task<MigrationResult> Migrate() => _app.ApplyAsync(ServiceTaskPageMigration.Plan(_app.App));
 
     [Theory]
     [InlineData("PDF")]
@@ -392,12 +392,17 @@ public sealed class ServiceTaskPageMigrationTests : IDisposable
 
         Assert.Collection(
             result.Edits,
-            edit => Assert.Equal(settings, Assert.IsType<WorkspaceEdit.DeleteFile>(edit).Path),
-            edit => Assert.Equal(page, Assert.IsType<WorkspaceEdit.DeleteFile>(edit).Path),
+            edit =>
+                Assert.Equal("App/ui/Service/Settings.json", Assert.IsType<WorkspaceEdit.DeleteFile>(edit).Path.Value),
+            edit =>
+                Assert.Equal(
+                    "App/ui/Service/layouts/ServiceTask.json",
+                    Assert.IsType<WorkspaceEdit.DeleteFile>(edit).Path.Value
+                ),
             edit =>
             {
                 var cleanup = Assert.IsType<WorkspaceEdit.DeleteEmptyDirectory>(edit);
-                Assert.Equal(Path.GetDirectoryName(settings), cleanup.Path);
+                Assert.Equal("App/ui/Service", cleanup.Path.Value);
                 Assert.True(cleanup.Recursive);
             }
         );

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
@@ -35,7 +36,7 @@ internal sealed class ComponentHiddenExpressionInjector(LayoutFileManager layout
             return new InjectionResult(
                 componentId,
                 manual ? InjectionStatus.PendingConversion : InjectionStatus.AlreadyApplied,
-                document.RelativePath
+                document.EvidencePath
             );
 
         if (manual)
@@ -53,7 +54,7 @@ internal sealed class ComponentHiddenExpressionInjector(LayoutFileManager layout
             (false, null) => InjectionStatus.Success,
             _ => InjectionStatus.ExistingHiddenConflict,
         };
-        return new InjectionResult(componentId, status, document.RelativePath);
+        return new InjectionResult(componentId, status, document.EvidencePath);
     }
 
     private static bool ContainsExpression(JsonNode? existing, JsonNode expected)
@@ -71,7 +72,7 @@ internal sealed class ComponentHiddenExpressionInjector(LayoutFileManager layout
     }
 }
 
-internal sealed record InjectionResult(string ComponentId, InjectionStatus Status, string? LayoutFile = null);
+internal sealed record InjectionResult(string ComponentId, InjectionStatus Status, AppPath? LayoutFile = null);
 
 internal enum InjectionStatus
 {

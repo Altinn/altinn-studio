@@ -18,11 +18,11 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
     /// no to-dos means a clean migration (or nothing to migrate). Throws if a required file is
     /// malformed in a way we cannot recover from.
     /// </summary>
-    public async Task<MigrationResult> Plan()
+    public async Task<MigrationResult> Plan(CancellationToken token = default)
     {
         var findings = new List<UpgradeFinding>();
         var edits = new List<WorkspaceEdit>();
-        var metadataFile = UpgradeApp.Find(files.Root, AppPaths.Metadata);
+        var metadataFile = await files.Read(files.InApp(AppPaths.ProjectRelative(AppPaths.Metadata)), token);
         if (metadataFile is null)
         {
             // Nothing to migrate and no block left behind, so no manual follow-up is implied.
@@ -51,7 +51,6 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
                 ]
             );
         }
-        var appFolder = Path.Combine(files.Root, AppPaths.App);
         if (config is null || config.IsEmpty)
         {
             // An empty block never configured a shipment. A previous migration may also have
@@ -68,7 +67,7 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
                     )
                 );
             }
-            var remaining = await AppSettingsEFormidlingRewriter.Read(appFolder, cleanupOnly: true);
+            var remaining = await AppSettingsEFormidlingRewriter.Read(files, cleanupOnly: true, token);
             edits.AddRange(remaining.PlanGateCleanup(retire: false));
             findings.AddRange(remaining.Findings);
             return Finish(findings, edits);
@@ -92,7 +91,7 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
             return new MigrationResult(findings: findings);
         }
 
-        var processFile = UpgradeApp.Find(files.Root, AppPaths.Process);
+        var processFile = await files.Read(files.InApp(AppPaths.ProjectRelative(AppPaths.Process)), token);
         if (processFile is null)
         {
             findings.Add(
@@ -101,13 +100,13 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
                     "applicationmetadata.json configures legacy eFormidling, but config/process/process.bpmn "
                         + "was not found; cannot add the eFormidling service task. Left applicationmetadata.json "
                         + "unchanged.",
-                    [MetadataEvidence("sendAfterTaskId"), new(AppPaths.Process)]
+                    [MetadataEvidence("sendAfterTaskId"), UpgradeEvidence.File(AppPaths.Process)]
                 )
             );
             return new MigrationResult(findings: findings);
         }
 
-        var settingsRewriter = await AppSettingsEFormidlingRewriter.Read(appFolder);
+        var settingsRewriter = await AppSettingsEFormidlingRewriter.Read(files, token: token);
         var gate = settingsRewriter.ReadGate();
 
         var processRewriter = new EFormidlingProcessRewriter(processFile, findings);
@@ -153,7 +152,9 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
                             + "configuration but is <altinn:disabled> - remove the disabled element in process.bpmn "
                             + "to activate it."
                     );
-                findings.Add(UpgradeFinding.Warning(code, message, [new(AppPaths.Process, 0, installed.TaskId)]));
+                findings.Add(
+                    UpgradeFinding.Warning(code, message, [UpgradeEvidence.File(AppPaths.Process, 0, installed.TaskId)])
+                );
             }
         }
 
@@ -178,7 +179,7 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
             );
         }
 
-        if (gate.EnabledAnywhere && !AppRegistersEFormidlingServices(appFolder))
+        if (gate.EnabledAnywhere && !AppRegistersEFormidlingServices(files))
         {
             findings.Add(
                 UpgradeFinding.Warning(
@@ -186,7 +187,7 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
                     "Could not find an eFormidling registration in the app's C# code. The v9 eFormidling "
                         + "service task fails at runtime without it - make sure Program.cs registers the services "
                         + "with AddEFormidling().WithMetadata<T>() (and that T implements IEFormidlingMetadata).",
-                    [new(AppPaths.App, 0, "AddEFormidling")]
+                    [UpgradeEvidence.File(AppPaths.App, 0, "AddEFormidling")]
                 )
             );
         }
@@ -195,7 +196,7 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
     }
 
     private static UpgradeEvidence MetadataEvidence(string? property = null) =>
-        new(AppPaths.Metadata, 0, property is null ? "eFormidling" : $"eFormidling.{property}");
+        UpgradeEvidence.File(AppPaths.Metadata, 0, property is null ? "eFormidling" : $"eFormidling.{property}");
 
     // One follow-up covers every setting the editors could not remove safely.
     private static MigrationResult Finish(List<UpgradeFinding> findings, List<WorkspaceEdit> edits)
@@ -227,24 +228,21 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
     /// The legacy backend only logged an error when they were missing; the v9 service task fails the
     /// process step, so a heads-up during the upgrade saves a runtime surprise.
     /// </summary>
-    private static bool AppRegistersEFormidlingServices(string appFolder)
+    private static bool AppRegistersEFormidlingServices(UpgradeApp app)
     {
         try
         {
-            foreach (var file in Directory.EnumerateFiles(appFolder, "*.cs", SearchOption.AllDirectories))
+            foreach (
+                var path in app.EnumerateFiles(app.ProjectDirectory, "*.cs", recursive: true, skipBuildOutput: true)
+            )
             {
-                var relative = Path.GetRelativePath(appFolder, file);
-                if (
-                    relative.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                    || relative.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                )
-                {
+                if (app.Read(path) is not { } file)
                     continue;
-                }
 
                 // Deliberately the shared prefix of the v8 and v9 method names, so this reads the same
                 // whether or not the registration rewrite has already run over the file.
-                if (File.ReadAllText(file).Contains("AddEFormidling", StringComparison.Ordinal))
+                using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
+                if (reader.ReadToEnd().Contains("AddEFormidling", StringComparison.Ordinal))
                     return true;
             }
         }

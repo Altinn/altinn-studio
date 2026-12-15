@@ -1,3 +1,5 @@
+using Altinn.Studio.Common.Domain.App;
+
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 
 /// <summary>
@@ -17,11 +19,17 @@ internal sealed class UiFolderFiles
     }
 
     /// <summary>A byte-for-byte copy of every file in <paramref name="folder"/>.</summary>
-    public static UiFolderFiles CopyOf(string folder) =>
+    public static UiFolderFiles CopyOf(UpgradeApp app, AppPath folder) =>
         new(
-            Directory
-                .EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-                .Select(file => KeyValuePair.Create(RelativePath(folder, file), File.ReadAllBytes(file)))
+            app.EnumerateFiles(folder, "*", recursive: true, skipBuildOutput: false)
+                .Select(file =>
+                    KeyValuePair.Create(
+                        (
+                            file.RelativeTo(folder) ?? throw new InvalidDataException($"Unexpected path {file.Value}")
+                        ).Value,
+                        app.Read(file)?.Bytes.ToArray() ?? throw new IOException($"App file disappeared: {file.Value}")
+                    )
+                )
         );
 
     /// <summary>These files, with <paramref name="path"/> holding <paramref name="content"/> instead.</summary>
@@ -32,15 +40,16 @@ internal sealed class UiFolderFiles
     /// Whether the files can be written to <paramref name="folder"/> without overwriting anything: it does
     /// not exist, or holds only files identical to planned ones.
     /// </summary>
-    public bool CanWriteTo(string folder) =>
-        !File.Exists(folder)
+    public bool CanWriteTo(UpgradeApp app, AppPath folder) =>
+        !app.Exists(folder)
         && (
-            !Directory.Exists(folder)
-            || Directory
-                .EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            !app.DirectoryExists(folder)
+            || app.EnumerateFiles(folder, "*", recursive: true, skipBuildOutput: false)
                 .All(file =>
-                    _files.TryGetValue(RelativePath(folder, file), out var content)
-                    && File.ReadAllBytes(file).AsSpan().SequenceEqual(content)
+                    file.RelativeTo(folder) is { } relative
+                    && _files.TryGetValue(relative.Value, out var content)
+                    && app.Read(file) is { } existing
+                    && existing.Bytes.Span.SequenceEqual(content)
                 )
         );
 
@@ -48,22 +57,25 @@ internal sealed class UiFolderFiles
     /// Proposes every file <paramref name="folder"/> does not have yet. Throws if a file there differs
     /// from its plan, which <see cref="CanWriteTo"/> rules out.
     /// </summary>
-    public IReadOnlyList<WorkspaceEdit> PlanCopies(string folder)
+    public IReadOnlyList<WorkspaceEdit> PlanCopies(UpgradeApp app, AppPath folder)
     {
         var edits = new List<WorkspaceEdit>(_files.Count);
         foreach (var (relativePath, content) in _files)
         {
-            var path = Path.Combine(folder, relativePath);
+            var path = folder.Combine(relativePath);
 
-            bool existing = File.Exists(path);
-            if (existing && !File.ReadAllBytes(path).AsSpan().SequenceEqual(content))
-                throw new InvalidOperationException($"Cannot write {path}, because it exists with other content.");
-            if (!existing)
+            if (app.Read(path) is { } existing)
+            {
+                if (!existing.Bytes.Span.SequenceEqual(content))
+                    throw new InvalidOperationException(
+                        $"Cannot write {path.Value}, because it exists with other content."
+                    );
+            }
+            else
+            {
                 edits.Add(WorkspaceEdit.Create(path, content));
+            }
         }
         return edits;
     }
-
-    private static string RelativePath(string folder, string file) =>
-        Path.GetRelativePath(folder, file).Replace('\\', '/');
 }

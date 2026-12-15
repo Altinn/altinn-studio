@@ -44,11 +44,11 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         ("EFormidlingTask_", "eFormidling"),
     ];
 
-    private readonly string _projectFolder;
+    private readonly UpgradeApp _app;
 
-    public InsertedServiceTaskPolicyMigrator(string projectFolder)
+    public InsertedServiceTaskPolicyMigrator(UpgradeApp app)
     {
-        _projectFolder = projectFolder;
+        _app = app;
     }
 
     /// <summary>
@@ -56,13 +56,13 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     /// policy needs extending but could not be changed safely. No messages means nothing needed
     /// extending.
     /// </summary>
-    public async Task<MigrationResult> Plan()
+    public async Task<MigrationResult> Plan(CancellationToken token = default)
     {
         var insertedTasks = FindInsertedServiceTasks();
         if (insertedTasks.Count == 0)
             return new MigrationResult();
 
-        var policyFile = UpgradeApp.Find(_projectFolder, AppPaths.Policy);
+        var policyFile = await _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Policy)), token);
         if (policyFile is null)
         {
             return new MigrationResult(
@@ -75,7 +75,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                             UpgradeEvidence.File(AppPaths.Policy),
                             .. insertedTasks
                                 .Values.SelectMany(tasks => tasks)
-                                .Select(taskId => new UpgradeEvidence(AppPaths.Process, 0, taskId)),
+                                .Select(taskId => UpgradeEvidence.File(AppPaths.Process, 0, taskId)),
                         ]
                     ),
                 ]
@@ -88,20 +88,21 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                 [
                     UpgradeFinding.Manual(
                         "policy.unreadableUserPolicy",
-                        $"Could not read {Path.GetFileName(AppPaths.Policy)} as UTF-8 XML; skipped extending user rules to "
+                        $"Could not read {AppPath.Parse(AppPaths.Policy).FileName} as UTF-8 XML; skipped extending user rules to "
                             + "the inserted service tasks.",
                         [
                             UpgradeEvidence.File(AppPaths.Policy, line),
                             .. insertedTasks
                                 .Values.SelectMany(tasks => tasks)
-                                .Select(taskId => new UpgradeEvidence(AppPaths.Process, 0, taskId)),
+                                .Select(taskId => UpgradeEvidence.File(AppPaths.Process, 0, taskId)),
                         ]
                     ),
                 ]
             );
 
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(policyFile), out var text, out var hadBom))
+        if (!policyFile.TryDecodeUtf8(out var decoded))
             return UnreadablePolicy();
+        var (text, hadBom) = decoded;
 
         XElement? root;
         try
@@ -167,7 +168,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
         );
         var evidence = extensions
             .SelectMany(e =>
-                e.Targets.Select(t => new UpgradeEvidence(AppPaths.Process, 0, t.TaskId))
+                e.Targets.Select(t => UpgradeEvidence.File(AppPaths.Process, 0, t.TaskId))
                     .Prepend(UpgradeEvidence.File(AppPaths.Policy, e.Rule.SourceLine, "Rule"))
             )
             .Distinct();
@@ -181,7 +182,7 @@ internal sealed class InsertedServiceTaskPolicyMigrator
                     [.. evidence]
                 ),
             ],
-            edits: [AppFile.ReplaceText(policyFile, text, proposed.Text, hadBom)]
+            edits: [AppFile.ReplaceText(policyFile.Path, text, proposed.Text, hadBom)]
         );
     }
 
@@ -199,8 +200,8 @@ internal sealed class InsertedServiceTaskPolicyMigrator
             + $"after it: {string.Join("; ", scopes)}.";
         var evidence = anchors.SelectMany(anchor =>
             insertedTasks[anchor]
-                .Select(taskId => new UpgradeEvidence(AppPaths.Process, 0, taskId))
-                .Prepend(new UpgradeEvidence(AppPaths.Process, 0, anchor))
+                .Select(taskId => UpgradeEvidence.File(AppPaths.Process, 0, taskId))
+                .Prepend(UpgradeEvidence.File(AppPaths.Process, 0, anchor))
         );
         return new MigrationResult(
             findings: [UpgradeFinding.Manual("policy.extendUserRules", message, [obstacleEvidence, .. evidence])]
@@ -214,17 +215,14 @@ internal sealed class InsertedServiceTaskPolicyMigrator
     private Dictionary<string, IReadOnlyList<string>> FindInsertedServiceTasks()
     {
         var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        var processFile = UpgradeApp.Find(_projectFolder, AppPaths.Process);
-        if (processFile is null)
-            return result;
-
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var processText, out _))
+        var processFile = _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
+        if (processFile is null || !processFile.TryDecodeUtf8(out var decoded))
             return result;
 
         XDocument processDoc;
         try
         {
-            processDoc = XDocument.Parse(processText);
+            processDoc = XDocument.Parse(decoded.Text);
         }
         catch (XmlException)
         {

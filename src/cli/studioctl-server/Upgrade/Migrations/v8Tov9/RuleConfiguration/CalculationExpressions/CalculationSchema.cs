@@ -9,29 +9,28 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressi
 // The frontend uses the schema to decide whether a null calculation may clear a field.
 // Legacy schemas can omit null even when the corresponding C# property is nullable.
 internal sealed partial class CalculationSchema(
-    string filePath,
+    AppPath filePath,
     JsonObject? document,
     bool missing,
     byte[]? source = null
 )
 {
-    public string FilePath { get; } = filePath;
+    public AppPath FilePath { get; } = filePath;
 
-    public static CalculationSchema Load(string projectFolder, string model)
+    public static CalculationSchema Load(UpgradeApp app, string model)
     {
-        var path = Path.Combine(projectFolder, AppPaths.Models, model + ".schema.json");
-        if (!File.Exists(path))
-            return new(path, null, true);
+        var path = app.InApp("models").Combine(model + ".schema.json");
         try
         {
-            var bytes = File.ReadAllBytes(path);
-            if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
-                return new(path, null, false);
+            if (app.Read(path) is not { } file)
+                return new(path, null, true);
+            if (!file.TryDecodeUtf8(out var decoded))
+                return new(file.Path, null, false);
             return new(
-                path,
+                file.Path,
                 JsonNode.Parse(decoded.Text, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject,
                 false,
-                bytes
+                file.Bytes.ToArray()
             );
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)

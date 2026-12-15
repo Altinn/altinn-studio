@@ -67,12 +67,12 @@ internal sealed class ExternalMaskinportenPackageDetector
     };
 
     private readonly CSharpSourceScanner _scanner;
-    private readonly string _projectFile;
+    private readonly UpgradeApp _app;
 
-    public ExternalMaskinportenPackageDetector(CSharpSourceScanner scanner, string projectFile)
+    public ExternalMaskinportenPackageDetector(CSharpSourceScanner scanner, UpgradeApp app)
     {
         _scanner = scanner;
-        _projectFile = projectFile;
+        _app = app;
     }
 
     public MigrationResult Detect()
@@ -140,7 +140,13 @@ internal sealed class ExternalMaskinportenPackageDetector
         XDocument document;
         try
         {
-            document = XDocument.Parse(File.ReadAllText(_projectFile));
+            if (_app.Read(_app.ProjectPath) is not { } projectFile)
+            {
+                return Declaration.None;
+            }
+
+            using var stream = new MemoryStream(projectFile.Bytes.ToArray(), writable: false);
+            document = XDocument.Load(stream);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or XmlException)
         {

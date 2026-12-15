@@ -25,9 +25,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
 
     private static void UpgradeAndApply(string path, string targetFramework)
     {
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = ProjectFileRewriter.Open(path, out var root);
         rewriter.Upgrade("9.0.5", targetFramework);
-        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
     }
 
     private ProjectChecks InspectProject() =>
@@ -40,16 +40,16 @@ public sealed class ProjectFileRewriterTests : IDisposable
     [Fact]
     public void MultipleOperationsReturnOneEditAgainstTheObservedProject()
     {
-        var path = WriteConvertibleProject();
+        WriteConvertibleProject();
         var original = _app.ReadBytes("App.csproj");
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
 
         rewriter.SetTargetFramework("net11.0");
         Assert.True(rewriter.RemovePackageReference("Other.Package"));
         rewriter.EnableImplicitUsings("System.Linq");
         var edit = Assert.Single(rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
-        Assert.Equal(path, edit.Path);
+        Assert.Equal(AppPath.Parse(AppPaths.Project), edit.Path);
         Assert.Equal(original, edit.Expected);
         Assert.Equal(original, _app.ReadBytes("App.csproj"));
         Assert.NotNull(edit.Proposed);
@@ -62,16 +62,16 @@ public sealed class ProjectFileRewriterTests : IDisposable
     [Fact]
     public void AChangeAfterReadingTheProjectCannotBecomeTheExpectedRevision()
     {
-        var path = WriteConvertibleProject();
+        WriteConvertibleProject();
         var original = _app.ReadBytes("App.csproj");
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         _app.Write("App.csproj", "<Project />");
 
         rewriter.SetTargetFramework("net11.0");
         var edits = rewriter.PlanEdits(TestContext.Current.CancellationToken);
 
         Assert.Equal(original, Assert.Single(edits).Expected);
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(edits));
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(_app.Root, edits));
         Assert.Equal("<Project />", _app.Read("App.csproj"));
     }
 
@@ -240,13 +240,13 @@ public sealed class ProjectFileRewriterTests : IDisposable
             "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
         );
 
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         rewriter.SetTargetFramework("net11.0");
-        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
         Assert.Equal("net11.0", XDocument.Load(path).Descendants("TargetFramework").Single().Value);
 
         var rewritten = _app.ReadBytes("App.csproj");
-        var repeated = new ProjectFileRewriter(path);
+        var repeated = new ProjectFileRewriter(_app.App);
         repeated.SetTargetFramework("net11.0");
         Assert.Empty(repeated.PlanEdits(TestContext.Current.CancellationToken));
         Assert.Equal(rewritten, _app.ReadBytes("App.csproj"));
@@ -262,9 +262,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
         );
         var path = _app.WriteBytes("App.csproj", hadBom ? [.. Encoding.UTF8.Preamble, .. content] : content);
 
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         rewriter.SetTargetFramework("net11.0");
-        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
         var rewritten = _app.ReadBytes("App.csproj");
         Assert.False(rewritten.AsSpan().StartsWith(Encoding.UTF8.Preamble));
@@ -294,9 +294,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
             """
         );
 
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         var changes = rewriter.Upgrade("9.0.0-preview.8", "net11.0", preserveNewerPackageVersions: true);
-        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
         var edit = Assert.Single(changes);
         Assert.Equal(apiVersion == expectedApi ? "Altinn.App.Core" : "Altinn.App.Api", edit.PackageId);
@@ -308,7 +308,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
         Assert.Equal(expectedCore, VersionOf(doc, "Altinn.App.Core"));
         var rewritten = _app.ReadBytes("App.csproj");
 
-        var repeat = new ProjectFileRewriter(path);
+        var repeat = new ProjectFileRewriter(_app.App);
         var repeated = repeat.Upgrade("9.0.0-preview.8", "net11.0", preserveNewerPackageVersions: true);
         Assert.Empty(repeat.PlanEdits(TestContext.Current.CancellationToken));
 
@@ -324,9 +324,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
         foreach (var package in packages)
             _app.Write($"../src/App/backend/src/{package}/{package}.csproj", "<Project />");
 
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         Assert.Null(rewriter.ConvertToProjectReferences(_app.Root, "net11.0"));
-        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
         var doc = XDocument.Load(path);
         Assert.Equal("net11.0", doc.Descendants("TargetFramework").Single().Value);
@@ -345,7 +345,7 @@ public sealed class ProjectFileRewriterTests : IDisposable
         );
         var rewritten = _app.ReadBytes("App.csproj");
 
-        var repeat = new ProjectFileRewriter(path);
+        var repeat = new ProjectFileRewriter(_app.App);
         Assert.Null(repeat.ConvertToProjectReferences(_app.Root, "net11.0"));
         Assert.Empty(repeat.PlanEdits(TestContext.Current.CancellationToken));
 
@@ -355,11 +355,11 @@ public sealed class ProjectFileRewriterTests : IDisposable
     [Fact]
     public void ConvertToProjectReferences_MissingSourceProjectPreservesFrameworkAndReferences()
     {
-        var path = WriteConvertibleProject();
+        WriteConvertibleProject();
         _app.Write("../src/App/backend/src/Altinn.App.Core/Altinn.App.Core.csproj", "<Project />");
         var original = _app.ReadBytes("App.csproj");
 
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         var missing = rewriter.ConvertToProjectReferences(_app.Root, "net11.0");
 
         Assert.Empty(rewriter.PlanEdits(TestContext.Current.CancellationToken));
@@ -373,9 +373,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
     [Fact]
     public void Upgrade_CancellationPreservesFrameworkAndReferences()
     {
-        var path = WriteConvertibleProject();
+        WriteConvertibleProject();
         var original = _app.ReadBytes("App.csproj");
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         rewriter.Upgrade("9.0.0-preview.8", "net11.0");
 
         Assert.ThrowsAny<OperationCanceledException>(() => rewriter.PlanEdits(new CancellationToken(canceled: true)));
@@ -395,9 +395,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
                 "<Project>\r\n  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>\r\n</Project>\r\n"
             ),
         ];
-        var path = _app.WriteBytes("App.csproj", original);
+        _app.WriteBytes("App.csproj", original);
 
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         rewriter.SetTargetFramework("net11.0\u0001");
 
         Assert.Throws<ArgumentException>(() => rewriter.PlanEdits(TestContext.Current.CancellationToken));
@@ -428,9 +428,9 @@ public sealed class ProjectFileRewriterTests : IDisposable
             "App.csproj",
             $"<Project><ItemGroup><PackageReference Include=\"{declared}\" Version=\"1.0.0\" /></ItemGroup></Project>"
         );
-        var rewriter = new ProjectFileRewriter(path);
+        var rewriter = new ProjectFileRewriter(_app.App);
         Assert.True(rewriter.RemovePackageReference(requested));
-        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
         Assert.Empty(XDocument.Load(path).Descendants("PackageReference"));
     }
 }

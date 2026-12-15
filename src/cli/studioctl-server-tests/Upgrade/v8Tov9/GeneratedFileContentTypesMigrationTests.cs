@@ -16,12 +16,8 @@ public sealed class GeneratedFileContentTypesMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> Migrate()
-    {
-        var plan = await GeneratedFileContentTypesMigration.Plan(_app.App, TestContext.Current.CancellationToken);
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
-        return plan;
-    }
+    private Task<MigrationResult> Migrate() =>
+        _app.ApplyAsync(GeneratedFileContentTypesMigration.Plan(_app.App, TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task AddsPdfToAPaymentReceiptTypeThatAllowsOnlyJson()
@@ -101,7 +97,7 @@ public sealed class GeneratedFileContentTypesMigrationTests : IDisposable
         var decision = Assert.Single(plan.Findings);
         Assert.Equal("metadata.addedContentType", decision.Code);
         Assert.Equal(UpgradeFindingKind.Warning, decision.Kind);
-        Assert.Equal([AppPaths.Metadata, AppPaths.Process], decision.Evidence.Select(e => e.Path));
+        Assert.Equal([AppPaths.Metadata, AppPaths.Process], decision.Evidence.Select(e => e.Path.Value));
         Assert.Contains("'out'", decision.Message, StringComparison.Ordinal);
         Assert.Contains("payment task 'First'", decision.Message, StringComparison.Ordinal);
         Assert.Contains("payment task 'Second'", decision.Message, StringComparison.Ordinal);

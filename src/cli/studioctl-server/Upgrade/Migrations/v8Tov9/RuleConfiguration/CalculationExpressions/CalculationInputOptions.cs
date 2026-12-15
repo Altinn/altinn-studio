@@ -18,15 +18,18 @@ internal sealed partial class CalculationInputOptions
 
     internal Input ForField(string path) => _fields.GetValueOrDefault(LegacyRulePath.WithoutRowIndices(path));
 
-    internal static CalculationInputOptions Load(RuleLayoutReader reader, string layoutFolder, string model)
+    internal static CalculationInputOptions Load(RuleLayoutReader reader, AppPath layoutFolder, string model)
     {
         var result = new CalculationInputOptions();
-        var layouts = Path.Combine(layoutFolder, AppPaths.LayoutsFolderName);
-        if (!Directory.Exists(layouts))
+        var layouts = layoutFolder.Combine(AppPaths.LayoutsFolderName);
+        if (!reader.App.DirectoryExists(layouts))
             return result;
-        foreach (var path in Directory.GetFiles(layouts, "*.json").Order(StringComparer.Ordinal))
+        foreach (var path in reader.App.EnumerateFiles(layouts, "*.json", recursive: false, skipBuildOutput: false))
         {
-            if (reader.ReadPage(File.ReadAllText(path)) is not { } bindings)
+            if (reader.App.Read(path) is not { } file)
+                continue;
+            using var stream = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
+            if (reader.ReadPage(stream.ReadToEnd()) is not { } bindings)
                 return new CalculationInputOptions();
 
             foreach (var binding in bindings)

@@ -17,22 +17,25 @@ internal sealed record AssetsConflict(AssetsConflictKind Kind);
 /// </summary>
 internal sealed class IndexCshtmlMigrator
 {
-    private readonly string _projectFolder;
-    private readonly string _indexCshtmlPath;
-    private readonly string _configOutputPath;
+    private readonly UpgradeApp _app;
+    private readonly AppPath _indexCshtmlPath;
+    private readonly AppPath _configOutputPath;
 
-    public IndexCshtmlMigrator(string projectFolder)
+    public IndexCshtmlMigrator(UpgradeApp app)
     {
-        _projectFolder = projectFolder;
-        _indexCshtmlPath = Path.GetFullPath(Path.Combine(projectFolder, AppPaths.Index));
-        _configOutputPath = Path.GetFullPath(Path.Combine(projectFolder, AppPaths.Assets));
+        _app = app;
+        _indexCshtmlPath = app.InApp(AppPaths.ProjectRelative(AppPaths.Index));
+        _configOutputPath = app.InApp(AppPaths.ProjectRelative(AppPaths.Assets));
     }
+
+    internal static Task<MigrationResult> Plan(UpgradeApp app, CancellationToken cancellationToken) =>
+        new IndexCshtmlMigrator(app).Plan(cancellationToken);
 
     // Run the same collision and markup checks without applying the proposed assets or
     // claiming their success. Only a conversion that needs intervention is actionable here.
     internal static async Task<IReadOnlyList<UpgradeFinding>> InspectSource(UpgradeApp files, CancellationToken token)
     {
-        var plan = await new IndexCshtmlMigrator(files.Root).Plan(token);
+        var plan = await Plan(files, token);
         return
         [
             .. plan
@@ -54,13 +57,13 @@ internal sealed class IndexCshtmlMigrator
     /// <summary>Check every output before retiring the exact index revision we parsed.</summary>
     public async Task<MigrationResult> Plan(CancellationToken cancellationToken)
     {
-        if (!File.Exists(_indexCshtmlPath))
+        var indexFile = await _app.Read(_indexCshtmlPath, cancellationToken);
+        if (indexFile is null)
             return new MigrationResult(
                 findings: [UpgradeFinding.Skip("assets.noIndex", "No Index.cshtml found", [IndexFile])]
             );
 
-        var source = await File.ReadAllBytesAsync(_indexCshtmlPath, cancellationToken);
-        if (!AppFile.TryDecodeUtf8(source, out var decoded))
+        if (!indexFile.TryDecodeUtf8(out var decoded))
         {
             return Review(
                 "Kept Index.cshtml because it could not be read as UTF-8. Check its encoding and rerun the upgrade."
@@ -113,12 +116,11 @@ internal sealed class IndexCshtmlMigrator
         var config = new AssetsConfigGenerator(categorizationResult, orgApp?.Org, orgApp?.App).Generate();
         if (config.HasContent)
         {
-            if (Directory.Exists(_configOutputPath))
+            if (_app.DirectoryExists(_configOutputPath))
                 return ConflictingAssets();
-            if (File.Exists(_configOutputPath))
+            if (await _app.Read(_configOutputPath, cancellationToken) is { } existingFile)
             {
-                var existing = await File.ReadAllBytesAsync(_configOutputPath, cancellationToken);
-                if (AssetsConfigGenerator.CheckExisting(existing, config) is not null)
+                if (AssetsConfigGenerator.CheckExisting(existingFile.Bytes.ToArray(), config) is not null)
                     return ConflictingAssets();
                 findings.Add(
                     UpgradeFinding.Skip("assets.matchingConfig", "Kept the matching assets.json", [AssetsFile])
@@ -126,7 +128,7 @@ internal sealed class IndexCshtmlMigrator
             }
             else
             {
-                edits.Add(WorkspaceEdit.Create(_configOutputPath, AssetsConfigGenerator.Serialize(config)));
+                edits.Add(_app.Create(_configOutputPath, AssetsConfigGenerator.Serialize(config)));
                 findings.Add(
                     UpgradeFinding.Changed(
                         "assets.generatedConfig",
@@ -137,16 +139,15 @@ internal sealed class IndexCshtmlMigrator
             }
         }
 
-        var extractor = new InlineContentExtractor(_projectFolder, categorizationResult);
+        var extractor = new InlineContentExtractor(_app, categorizationResult);
         AddExtractions("assets.extractedStyles", "CSS", extractor.Styles());
         AddExtractions("assets.extractedScripts", "JS", extractor.Scripts());
-        edits.Add(WorkspaceEdit.Delete(_indexCshtmlPath, source));
+        edits.Add(indexFile.Delete());
         findings.Add(UpgradeFinding.Changed("assets.removedIndex", "Deleted Index.cshtml", [IndexFile]));
-        var home = Directory.GetParent(_indexCshtmlPath);
-        if (home?.Parent is { } views)
+        if (indexFile.Path.Parent is { } home && home.Parent is { } views)
         {
-            edits.Add(WorkspaceEdit.DeleteDirectory(home.FullName));
-            edits.Add(WorkspaceEdit.DeleteDirectory(views.FullName));
+            edits.Add(_app.DeleteDirectory(home));
+            edits.Add(_app.DeleteDirectory(views));
         }
         return new MigrationResult(findings, edits);
 
@@ -159,7 +160,7 @@ internal sealed class IndexCshtmlMigrator
             findings.Add(
                 UpgradeFinding.Changed(
                     code,
-                    $"Extracted {extracted.Count} inline {language} block(s) to /{path[..path.LastIndexOf('/')]}/",
+                    $"Extracted {extracted.Count} inline {language} block(s) to /{path.Directory}/",
                     [.. extracted.Select(item => UpgradeEvidence.File(item.RelativePath))]
                 )
             );
@@ -200,13 +201,14 @@ internal sealed class IndexCshtmlMigrator
     /// <returns>Tuple of (org, app) or null if not found</returns>
     private async Task<(string Org, string App)?> ReadOrgAndAppFromMetadata(CancellationToken cancellationToken)
     {
-        var metadataPath = Path.Combine(_projectFolder, AppPaths.Metadata);
-        if (!File.Exists(metadataPath))
+        var metadataFile = await _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata)), cancellationToken);
+        if (metadataFile is null)
         {
             return null;
         }
 
-        var json = await File.ReadAllTextAsync(metadataPath, cancellationToken);
+        using var reader = new StreamReader(new MemoryStream(metadataFile.Bytes.ToArray(), writable: false));
+        var json = await reader.ReadToEndAsync(cancellationToken);
         using var doc = JsonDocument.Parse(json, AppJsonOptions.Document);
 
         if (doc.RootElement.TryGetProperty("id", out var idElement))

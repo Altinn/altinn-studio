@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.AspNetCore.Http;
 using Studioctl.Tests.Upgrade.v8Tov9;
@@ -67,7 +68,7 @@ public sealed class UpgradeEndpointsTests
         var edited = new UpgradeStep(
             "app.launchSettings",
             "Launch settings",
-            new MigrationResult(edits: [WorkspaceEdit.Replace("file", [1], [2])])
+            new MigrationResult(edits: [WorkspaceEdit.Replace(AppPath.Parse("file"), [1], [2])])
         );
         Assert.False(edited.IsUnchanged);
         Assert.Equal("OK", Assert.Single(Endpoints.ToStepResponse(edited).Messages).Status);

@@ -174,7 +174,7 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
     private const string AccessorType = "global::Altinn.App.Core.Features.IInstanceDataAccessor";
 
     private CSharpSourceScanner Scanner(bool semantic) =>
-        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : _app.Scan();
 
     private MigrationResult Migrate(bool semantic, bool nullableAnnotations = true) =>
         Scanner(semantic)
@@ -638,7 +638,7 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
     [InlineData("", false)]
     public void ProjectEnablesNullableAnnotations_ReadsCsprojNullableProperty(string property, bool expected)
     {
-        var projectFile = _app.Write(
+        _app.Write(
             "App.csproj",
             $"""
             <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -650,13 +650,13 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
             """
         );
 
-        Assert.Equal(expected, EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(projectFile));
+        Assert.Equal(expected, EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(_app.App));
     }
 
     [Fact]
     public void ProjectEnablesNullableAnnotations_FallsBackToNearestDirectoryBuildProps()
     {
-        var projectFile = _app.Write(
+        _app.Write(
             "App.csproj",
             """
             <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -677,13 +677,13 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
             """
         );
 
-        Assert.True(EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(projectFile));
+        Assert.True(EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(_app.App));
     }
 
     [Fact]
     public void ProjectEnablesNullableAnnotations_ProjectFileWinsOverDirectoryBuildProps()
     {
-        var projectFile = _app.Write(
+        _app.Write(
             "App.csproj",
             """
             <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -704,7 +704,7 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
             """
         );
 
-        Assert.False(EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(projectFile));
+        Assert.False(EFormidlingHookSignatureMigration.ProjectEnablesNullableAnnotations(_app.App));
     }
 
     [Fact]
@@ -793,7 +793,7 @@ public sealed class EFormidlingHookSignatureMigrationTests : IDisposable
         var registration = scanner.RunAndApply(scan => new EFormidlingRegistrationMigration(scan).Migrate());
         Assert.Contains(registration.Warnings, static w => w.Contains("dropped the 'DefaultEFormidlingReceivers'"));
 
-        var result = CSharpMigrations.RemovedApis(scanner, Path.Combine(AppFolder, "App.csproj"));
+        var result = CSharpMigrations.RemovedApis(scanner, _app.App);
 
         var lines = result.Warnings.Select(warning => warning.Replace('\\', '/'));
         Assert.DoesNotContain(

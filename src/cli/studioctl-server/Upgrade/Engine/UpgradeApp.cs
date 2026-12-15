@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.IO.Enumeration;
 using System.Text;
+using System.Text.Json;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.CodeAnalysis;
@@ -7,59 +9,434 @@ using Microsoft.CodeAnalysis.MSBuild;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
+/// <summary>Exact on-disk file and folder names inside one directory, preserving their real casing.</summary>
+internal sealed record DirectoryListing(IReadOnlySet<string> Files, IReadOnlySet<string> Directories)
+{
+    internal static DirectoryListing Empty { get; } =
+        new(new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
+}
+
+/// <summary>An MSBuild import file read from an app or enclosing repository directory.</summary>
+internal sealed record InheritedBuildFile(string DisplayPath, byte[] Bytes);
+
 /// <summary>
 /// Live handle to the app during one upgrade run: combines the pure read-side domain description,
-/// revision-checked workspace file access, and lazy Roslyn/MSBuild hydration for source and target phases.
+/// canonical <see cref="AppPath"/> workspace access, and lazy Roslyn/MSBuild hydration for source and target phases.
 /// </summary>
 internal sealed class UpgradeApp
 {
+    private static readonly AppPath _defaultProjectPath = AppPath.Parse(AppPaths.Project);
     private AppDescription? _description;
 
-    private UpgradeApp(string root, CheckoutPaths paths, AppDescription? description)
+    private UpgradeApp(
+        string root,
+        CheckoutPaths paths,
+        AppDescription? description,
+        bool caseInsensitive,
+        AppPath? projectPath = null
+    )
     {
-        Root = root;
+        Root = Path.GetFullPath(root);
         Paths = paths;
-        ProjectFile = Path.Combine(root, AppPaths.Project);
+        IsCaseInsensitive = caseInsensitive;
+        IsProjectSubroot =
+            new DirectoryInfo(Root).Name == AppPaths.App && !Directory.Exists(Path.Combine(Root, AppPaths.App));
+        ProjectPath = projectPath ?? (IsProjectSubroot ? AppPath.Parse("App.csproj") : _defaultProjectPath);
+        ProjectFile = UpgradeWorkspace.ResolvePath(Root, ProjectPath);
+        UiPath = IsProjectSubroot ? AppPath.Parse(AppPaths.ProjectRelative(AppPaths.Ui)) : AppPath.Parse(AppPaths.Ui);
         _description = description;
     }
 
     internal static UpgradeApp From(UpgradeWorkspace workspace) =>
-        new(workspace.Root, workspace.Paths, workspace.Source.Description);
+        new(workspace.Root, workspace.Paths, workspace.Source.Description, workspace.CaseInsensitive);
 
-    internal static UpgradeApp Open(string root) => new(root, new CheckoutPaths(root, root), description: null);
+    internal static UpgradeApp Open(string root, bool? caseInsensitive = null, AppPath? projectPath = null)
+    {
+        var fullRoot = Path.GetFullPath(root);
+        return new(
+            fullRoot,
+            new CheckoutPaths(fullRoot, fullRoot),
+            description: null,
+            caseInsensitive ?? UpgradeWorkspace.IsCaseInsensitive(fullRoot),
+            projectPath
+        );
+    }
 
     internal string Root { get; }
+    internal AppPath ProjectPath { get; }
+    internal AppPath? ProjectDirectory => ProjectPath.Parent;
     internal string ProjectFile { get; }
+    internal string SourceProjectFile => UpgradeWorkspace.ResolvePath(Paths.Source, ProjectPath);
+    internal AppPath UiPath { get; }
+    internal bool IsProjectSubroot { get; }
+    internal bool IsCaseInsensitive { get; }
+    internal StringComparer PathComparer =>
+        IsCaseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    internal StringComparison PathComparison =>
+        IsCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     internal CheckoutPaths Paths { get; }
     internal AppDescription Description => _description ??= UpgradeWorkspace.ReadDescription(Root);
     internal Compilation? SourceCompilation { get; private set; }
 
-    internal async Task<AppFile?> Read(string relativePath, CancellationToken token)
+    /// <summary>Returns the workspace path for an app-content relative path (under <c>App/</c> unless opened on <c>App/</c>).</summary>
+    internal AppPath InApp(string appRelativePath) =>
+        IsProjectSubroot ? AppPath.Parse(appRelativePath) : AppPath.Parse(AppPaths.App).Combine(appRelativePath);
+
+    /// <summary>Converts a workspace path into repository-rooted evidence path (always under <c>App/</c> when opened on <c>App/</c>).</summary>
+    internal AppPath EvidencePath(AppPath workspacePath) =>
+        IsProjectSubroot ? AppPath.Parse(AppPaths.App).Combine(workspacePath.Value) : workspacePath;
+
+    /// <summary>Formats a workspace path for user-facing diagnostics; <see cref="CheckoutPaths.Local"/> rewrites the root.</summary>
+    internal string DisplayPath(AppPath path) => Path.Join(Root, path.Value.Replace('/', Path.DirectorySeparatorChar));
+
+    internal string ResolveOsPath(AppPath path) => UpgradeWorkspace.ResolvePath(Root, path);
+
+    internal AppPath? TryToAppPath(string osPath) => UpgradeWorkspace.TryToAppPath(Root, osPath, IsCaseInsensitive);
+
+    internal AppPath? TryResolveRelativeOsPath(string baseOsDirectory, string msbuildRelativePath)
+    {
+        if (string.IsNullOrWhiteSpace(msbuildRelativePath))
+            return null;
+        try
+        {
+            var normalized = msbuildRelativePath.Replace('\\', Path.DirectorySeparatorChar);
+            return TryToAppPath(Path.GetFullPath(normalized, baseOsDirectory));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    internal IReadOnlyList<string> SdkProbeDirectories()
+    {
+        var projectDir = Path.GetDirectoryName(ProjectFile);
+        return projectDir is null || string.Equals(projectDir, Root, PathComparison) ? [Root] : [Root, projectDir];
+    }
+
+    internal bool Exists(AppPath path) =>
+        UpgradeWorkspace.ResolveExistingFile(Root, path, IsCaseInsensitive) is not null;
+
+    internal bool Exists(string relativePath) => Exists(AppPath.Parse(relativePath));
+
+    internal bool DirectoryExists(AppPath? directory = null) =>
+        UpgradeWorkspace.ResolveExistingDirectory(Root, directory) is not null;
+
+    internal DirectoryListing ListDirectory(AppPath? directory = null)
+    {
+        if (UpgradeWorkspace.ResolveExistingDirectory(Root, directory) is not { } fullDir)
+            return DirectoryListing.Empty;
+
+        var files = new HashSet<string>(StringComparer.Ordinal);
+        var directories = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in new DirectoryInfo(fullDir).EnumerateFileSystemInfos())
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                continue;
+            if (entry is FileInfo)
+                files.Add(entry.Name);
+            else if (entry is DirectoryInfo)
+                directories.Add(entry.Name);
+        }
+        return new DirectoryListing(files, directories);
+    }
+
+    internal IReadOnlyList<AppPath> EnumerateDirectories(AppPath? directory = null)
+    {
+        if (UpgradeWorkspace.ResolveExistingDirectory(Root, directory) is not { } fullDir)
+            return [];
+
+        var results = new List<AppPath>();
+        foreach (var entry in new DirectoryInfo(fullDir).EnumerateDirectories())
+        {
+            if (
+                entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                || entry.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+            )
+                continue;
+            if (AppPath.TryCombine(directory, entry.Name, out var child))
+                results.Add(child);
+        }
+        results.Sort();
+        return results;
+    }
+
+    internal IReadOnlyList<AppPath> EnumerateFiles(
+        AppPath? directory = null,
+        string searchPattern = "*",
+        bool recursive = false,
+        int? maxDepth = null,
+        bool skipBuildOutput = true,
+        bool skipDotDirectories = false
+    )
+    {
+        if (UpgradeWorkspace.ResolveExistingDirectory(Root, directory) is not { } startDir)
+            return [];
+
+        var results = new List<AppPath>();
+        Walk(new DirectoryInfo(startDir), directory, depth: 0);
+        results.Sort();
+        return results;
+
+        void Walk(DirectoryInfo current, AppPath? currentRelative, int depth)
+        {
+            IEnumerable<FileSystemInfo> entries;
+            try
+            {
+                entries = current.EnumerateFileSystemInfos();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            foreach (var entry in entries)
+            {
+                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    continue;
+
+                if (entry is DirectoryInfo childDir)
+                {
+                    if (!recursive || (maxDepth is { } limit && depth >= limit))
+                        continue;
+                    if (
+                        childDir.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+                        || childDir.Name.Equals(".vs", StringComparison.OrdinalIgnoreCase)
+                        || (skipDotDirectories && childDir.Name.StartsWith('.'))
+                        || (
+                            skipBuildOutput
+                            && (
+                                childDir.Name.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                                || childDir.Name.Equals("obj", StringComparison.OrdinalIgnoreCase)
+                            )
+                        )
+                    )
+                        continue;
+                    if (AppPath.TryCombine(currentRelative, childDir.Name, out var childRel))
+                        Walk(childDir, childRel, depth + 1);
+                }
+                else if (
+                    entry is FileInfo
+                    && MatchesPattern(entry.Name, searchPattern)
+                    && AppPath.TryCombine(currentRelative, entry.Name, out var fileRel)
+                )
+                {
+                    results.Add(fileRel);
+                }
+            }
+        }
+    }
+
+    internal async Task<AppFile?> Read(AppPath path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return Find(Root, relativePath) is { } file
-            ? new AppFile(
-                Path.GetRelativePath(Root, file).Replace(Path.DirectorySeparatorChar, '/'),
-                file,
-                await File.ReadAllBytesAsync(file, token)
-            )
+        return UpgradeWorkspace.ResolveExistingFile(Root, path, IsCaseInsensitive) is { } found
+            ? new AppFile(found.ObservedPath, await File.ReadAllBytesAsync(found.FullPath, token))
             : null;
     }
 
-    internal AppFile? Read(string relativePath) =>
-        Find(Root, relativePath) is { } file
-            ? new AppFile(
-                Path.GetRelativePath(Root, file).Replace(Path.DirectorySeparatorChar, '/'),
-                file,
-                File.ReadAllBytes(file)
-            )
+    internal Task<AppFile?> Read(string relativePath, CancellationToken token) =>
+        Read(AppPath.Parse(relativePath), token);
+
+    internal AppFile? Read(AppPath path) =>
+        UpgradeWorkspace.ResolveExistingFile(Root, path, IsCaseInsensitive) is { } found
+            ? new AppFile(found.ObservedPath, File.ReadAllBytes(found.FullPath))
             : null;
 
+    internal AppFile? Read(string relativePath) => Read(AppPath.Parse(relativePath));
+
+    internal WorkspaceEdit.WriteFile Create(AppPath path, byte[] content) => WorkspaceEdit.Create(path, content);
+
     internal WorkspaceEdit.WriteFile Create(string relativePath, byte[] content) =>
-        WorkspaceEdit.Create(UpgradeWorkspace.ResolvePath(Root, relativePath), content);
+        Create(AppPath.Parse(relativePath), content);
+
+    internal WorkspaceEdit.WriteFile Create(AppPath path, string content) => Create(path, AppFileText.Encode(content));
 
     internal WorkspaceEdit.WriteFile Create(string relativePath, string content) =>
-        Create(relativePath, AppFileText.Encode(content));
+        Create(AppPath.Parse(relativePath), content);
+
+    internal WorkspaceEdit.DeleteEmptyDirectory DeleteDirectory(AppPath directory, bool recursive = false) =>
+        WorkspaceEdit.DeleteDirectory(directory, recursive);
+
+    /// <summary>Pairs workspace <see cref="AppPath"/>s with compiler inputs carrying OS paths without merging distinct files.</summary>
+    internal IReadOnlyDictionary<AppPath, T> MatchExternalPaths<T>(
+        IEnumerable<AppPath> sourcePaths,
+        IEnumerable<T> candidates,
+        Func<T, string?> candidateOsPath
+    )
+    {
+        var sources = sourcePaths
+            .Select(path => (Original: path, Full: UpgradeWorkspace.ResolvePath(Root, path)))
+            .ToArray();
+        var targets = new List<(T Item, string Full)>();
+        foreach (var candidate in candidates)
+        {
+            if (candidateOsPath(candidate) is { Length: > 0 } osPath)
+                targets.Add((candidate, Path.GetFullPath(osPath)));
+        }
+
+        var exactTargets = targets.ToLookup(target => target.Full, StringComparer.Ordinal);
+        var foldedSources = sources.ToLookup(source => source.Full, StringComparer.OrdinalIgnoreCase);
+        var foldedTargets = targets.ToLookup(target => target.Full, StringComparer.OrdinalIgnoreCase);
+        var matches = new Dictionary<AppPath, T>();
+        foreach (var sourceGroup in sources.GroupBy(source => source.Full, StringComparer.Ordinal))
+        {
+            if (sourceGroup.Count() != 1)
+                continue;
+            var source = sourceGroup.Single();
+            var exact = exactTargets[source.Full].ToArray();
+            if (exact.Length == 1)
+            {
+                matches.Add(source.Original, exact[0].Item);
+            }
+            else if (
+                exact.Length == 0
+                && IsCaseInsensitive
+                && foldedSources[source.Full].Count() == 1
+                && foldedTargets[source.Full].Count() == 1
+            )
+            {
+                var target = foldedTargets[source.Full].Single();
+                if (SameExistingFile(source.Full, target.Full))
+                    matches.Add(source.Original, target.Item);
+            }
+        }
+        return matches;
+    }
+
+    /// <summary>
+    /// Reads the nearest MSBuild directory import file(s) starting from <see cref="ProjectDirectory"/> up to the
+    /// repository root (or optionally up to the filesystem root when <paramref name="stopAtRoot"/> is <c>false</c>).
+    /// </summary>
+    internal IReadOnlyList<InheritedBuildFile> ReadNearestBuildFiles(
+        IReadOnlyList<string> fileNames,
+        bool stopAtRoot = true,
+        bool searchSourceCheckout = false
+    )
+    {
+        var baseRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(searchSourceCheckout ? Paths.Source : Root));
+        var startDir = Path.GetDirectoryName(UpgradeWorkspace.ResolvePath(baseRoot, ProjectPath));
+        var found = new List<InheritedBuildFile>();
+        foreach (var fileName in fileNames)
+        {
+            for (var directory = startDir; directory is not null; directory = Path.GetDirectoryName(directory))
+            {
+                var candidate = Path.Combine(directory, fileName);
+                if (File.Exists(candidate))
+                {
+                    found.Add(new InheritedBuildFile(candidate, File.ReadAllBytes(candidate)));
+                    break;
+                }
+
+                if (
+                    stopAtRoot
+                    && string.Equals(
+                        Path.TrimEndingDirectorySeparator(directory),
+                        baseRoot,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                    break;
+            }
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Reads a <c>Directory.Build.props</c> from parent directories strictly above <see cref="CheckoutPaths.Source"/>
+    /// up to <paramref name="studioRoot"/> or the enclosing <c>.git</c> boundary, when the app has no local one.
+    /// </summary>
+    internal byte[]? ReadParentBuildProps(string? studioRoot = null)
+    {
+        if (
+            File.Exists(Path.Combine(Paths.Source, AppPaths.App, AppPaths.BuildPropsName))
+            || File.Exists(Path.Combine(Paths.Source, AppPaths.BuildPropsName))
+        )
+            return null;
+
+        var normalizedSource = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Paths.Source));
+        var stopAt = ResolveParentBoundary(normalizedSource, studioRoot);
+        if (stopAt is null)
+            return null;
+
+        for (
+            var dir = Path.GetDirectoryName(normalizedSource);
+            dir is not null && IsWithinBoundary(dir, stopAt, PathComparison);
+            dir = Path.GetDirectoryName(dir)
+        )
+        {
+            var candidate = Path.Combine(dir, AppPaths.BuildPropsName);
+            if (File.Exists(candidate))
+            {
+                try
+                {
+                    return File.ReadAllBytes(candidate);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+            }
+            if (string.Equals(Path.TrimEndingDirectorySeparator(dir), stopAt, PathComparison))
+                break;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Reads <c>obj/project.assets.json</c> for this app's project and verifies it belongs to <see cref="ProjectFile"/>.
+    /// </summary>
+    internal JsonDocument? ReadRestoredProjectAssets()
+    {
+        var project = Path.GetFullPath(ProjectFile);
+        var path = Path.Join(Path.GetDirectoryName(project), "obj", "project.assets.json");
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var assets = JsonDocument.Parse(stream);
+            var document = assets.RootElement;
+            if (
+                document.ValueKind == JsonValueKind.Object
+                && document.TryGetProperty("project", out var proj)
+                && proj.ValueKind == JsonValueKind.Object
+                && proj.TryGetProperty("restore", out var restore)
+                && restore.ValueKind == JsonValueKind.Object
+                && restore.TryGetProperty("projectPath", out var restoredProject)
+                && restoredProject.ValueKind == JsonValueKind.String
+                && project.Equals(restoredProject.GetString(), PathComparison)
+            )
+                return assets;
+
+            assets.Dispose();
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Validates a local Altinn Studio root for <c>convertPackageReferences</c> mode.</summary>
+    internal (string? ErrorCode, string? ErrorMessage, string? NormalizedRoot) ValidateStudioRoot(string? studioRoot)
+    {
+        if (string.IsNullOrWhiteSpace(studioRoot))
+            return (
+                "project.studioRootRequired",
+                "studioRoot is required when convertPackageReferences is enabled",
+                null
+            );
+        var normalized = Path.GetFullPath(studioRoot);
+        if (!Directory.Exists(Path.Combine(normalized, "src", "App")))
+            return ("project.studioRootMissingApp", $"studioRoot does not contain src/App: {normalized}", null);
+        var relative = Path.GetRelativePath(normalized, Path.GetFullPath(Paths.Source));
+        if (relative != "." && (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)))
+            return (
+                "project.outsideStudioRoot",
+                "convertPackageReferences is only valid for apps inside the Altinn Studio repo root",
+                null
+            );
+        return (null, null, normalized);
+    }
 
     internal V9UiBindings ReadBindings()
     {
@@ -67,7 +444,7 @@ internal sealed class UpgradeApp
         FormsApplicationMetadata? metadata = null;
         if (Read(AppPaths.Metadata) is { } metadataFile)
         {
-            metadataPath = ObservedPath(metadataFile.RelativePath);
+            metadataPath = metadataFile.Path;
             if (metadataFile.TryDecodeUtf8(out var text))
                 metadata = FormsApplicationMetadata.Parse(text.Text);
         }
@@ -76,7 +453,7 @@ internal sealed class UpgradeApp
         FormsProcess? process = null;
         if (Read(AppPaths.Process) is { } processFile)
         {
-            processPath = ObservedPath(processFile.RelativePath);
+            processPath = processFile.Path;
             if (processFile.TryDecodeUtf8(out var text))
                 process = FormsProcess.TryParse(text.Text);
         }
@@ -283,26 +660,75 @@ internal sealed class UpgradeApp
         return $"dotnet restore exited with {exitCode}{(diagnostic is null ? "" : $": {diagnostic}")}";
     }
 
-    private static AppPath ObservedPath(string relative) =>
-        AppPath.TryParse(relative, out var path)
-            ? path
-            : throw new InvalidDataException($"Invalid app document path: {relative}");
+    private static bool MatchesPattern(string fileName, string pattern) =>
+        pattern == "*" || FileSystemName.MatchesSimpleExpression(pattern, fileName, ignoreCase: true);
 
-    // Standalone layout transformations also accept the App directory itself. Select the
-    // boundary before looking for UI documents, even if the repository has a sibling ui folder.
-    internal static string UiDirectory(string folder)
+    private string? ResolveParentBoundary(string normalizedSource, string? studioRoot)
     {
-        var directory = new DirectoryInfo(folder);
-        var project = directory.Name == AppPaths.App && !Directory.Exists(Path.Combine(folder, AppPaths.App));
-        return Path.GetFullPath(Path.Combine(folder, project ? AppPaths.ProjectRelative(AppPaths.Ui) : AppPaths.Ui));
+        if (!string.IsNullOrWhiteSpace(studioRoot))
+        {
+            var normalizedStudio = Path.TrimEndingDirectorySeparator(Path.GetFullPath(studioRoot));
+            if (IsWithinBoundary(normalizedSource, normalizedStudio, PathComparison))
+                return normalizedStudio;
+        }
+
+        for (var dir = Path.GetDirectoryName(normalizedSource); dir is not null; dir = Path.GetDirectoryName(dir))
+        {
+            var gitPath = Path.Combine(dir, ".git");
+            if (Directory.Exists(gitPath) || File.Exists(gitPath))
+                return Path.TrimEndingDirectorySeparator(dir);
+        }
+        return null;
     }
 
-    internal static string? Find(string repository, string path) =>
-        UpgradeWorkspace.ResolveExistingPath(repository, path);
+    private static bool IsWithinBoundary(string directory, string boundary, StringComparison comparison)
+    {
+        var normalized = Path.TrimEndingDirectorySeparator(directory);
+        return string.Equals(normalized, boundary, comparison)
+            || normalized.StartsWith(boundary + Path.DirectorySeparatorChar, comparison);
+    }
+
+    private static bool SameExistingFile(string first, string second)
+    {
+        var firstSpelling = ExistingSpelling(first);
+        return firstSpelling is not null && firstSpelling == ExistingSpelling(second) && File.Exists(firstSpelling);
+    }
+
+    private static string? ExistingSpelling(string path)
+    {
+        try
+        {
+            var root =
+                Path.GetPathRoot(path) ?? throw new ArgumentException("Expected an absolute file path.", nameof(path));
+            var current = OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root;
+            foreach (
+                var component in path[root.Length..]
+                    .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)
+            )
+            {
+                var entries = Directory
+                    .EnumerateFileSystemEntries(current)
+                    .Where(entry =>
+                        string.Equals(Path.GetFileName(entry), component, StringComparison.OrdinalIgnoreCase)
+                    )
+                    .ToArray();
+                var spelling =
+                    entries.FirstOrDefault(entry => Path.GetFileName(entry) == component)
+                    ?? (entries.Length == 1 ? entries[0] : null);
+                if (spelling is null)
+                    return null;
+                current = spelling;
+            }
+            return current;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Whether a path built from <paramref name="name"/> stays a single folder directly under a parent.</summary>
-    internal static bool IsPlainFolderName(string name) =>
-        name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0;
+    internal static bool IsPlainFolderName(string name) => AppPath.IsSingleSegment(name);
 }
 
 /// <summary>Owns an MSBuild workspace as long as its project is needed for semantic analysis or editing.</summary>
@@ -327,23 +753,22 @@ internal sealed record AppTarget(IReadOnlyList<Project> Projects, string? Proble
 /// <summary>Strict UTF-8 decoded text along with whether the source carried a UTF-8 BOM.</summary>
 internal readonly record struct Utf8Text(string Text, bool HadBom);
 
-/// <summary>A file read from the upgrade workspace, carrying the exact bytes needed for revision-checked edits.</summary>
-internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes)
+/// <summary>A file read from the upgrade workspace, carrying its canonical <see cref="AppPath"/> and exact bytes.</summary>
+internal sealed class AppFile(AppPath path, byte[] bytes)
 {
-    internal string RelativePath => relativePath;
-    internal string FullPath => fullPath;
+    internal AppPath Path => path;
+    internal string RelativePath => path.Value;
     internal ReadOnlyMemory<byte> Bytes => bytes;
 
     internal bool TryDecodeUtf8(out Utf8Text decoded) => TryDecodeUtf8(bytes, out decoded);
 
-    internal UpgradeEvidence Evidence(int line = 0, string symbol = "") =>
-        UpgradeEvidence.File(relativePath, line, symbol);
+    internal UpgradeEvidence Evidence(int line = 0, string symbol = "") => UpgradeEvidence.File(path, line, symbol);
 
-    internal WorkspaceEdit.WriteFile Replace(byte[] proposed) => WorkspaceEdit.Replace(fullPath, bytes, proposed);
+    internal WorkspaceEdit.WriteFile Replace(byte[] proposed) => WorkspaceEdit.Replace(path, bytes, proposed);
 
-    internal WorkspaceEdit.WriteFile ReplaceUtf8(string proposedText) => ReplaceSource(fullPath, bytes, proposedText);
+    internal WorkspaceEdit.WriteFile ReplaceUtf8(string proposedText) => ReplaceSource(path, bytes, proposedText);
 
-    internal WorkspaceEdit.DeleteFile Delete() => WorkspaceEdit.Delete(fullPath, bytes);
+    internal WorkspaceEdit.DeleteFile Delete() => WorkspaceEdit.Delete(path, bytes);
 
     internal static bool TryDecodeUtf8(ReadOnlySpan<byte> content, out Utf8Text decoded)
     {
@@ -357,7 +782,7 @@ internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes
     }
 
     /// <summary>Uses the actual input as the JSON formatting baseline, preserving BOM and newlines.</summary>
-    internal static WorkspaceEdit.WriteFile ReplaceJson(string path, string updated, string original, bool hadBom)
+    internal static WorkspaceEdit.WriteFile ReplaceJson(AppPath path, string updated, string original, bool hadBom)
     {
         // Only normalize CRLF and LF. Unicode line separators may be part of JSON string values.
         var newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
@@ -373,21 +798,21 @@ internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes
         return WorkspaceEdit.Replace(path, AppFileText.Encode(original, hadBom), AppFileText.Encode(text, hadBom));
     }
 
-    internal static WorkspaceEdit.WriteFile ReplaceText(string path, string original, string updated, bool hadBom) =>
+    internal static WorkspaceEdit.WriteFile ReplaceText(AppPath path, string original, string updated, bool hadBom) =>
         WorkspaceEdit.Replace(path, AppFileText.Encode(original, hadBom), AppFileText.Encode(updated, hadBom));
 
-    internal static WorkspaceEdit.WriteFile ReplaceSource(string path, byte[] original, string updated) =>
+    internal static WorkspaceEdit.WriteFile ReplaceSource(AppPath path, byte[] original, string updated) =>
         ReplaceEncoded(path, original, updated, original.AsSpan().StartsWith(Encoding.UTF8.Preamble));
 
     // The v9 C# rewriters have always emitted UTF-8 without a preamble. Only rewritten files
     // use this policy. Other document types keep their original encoding.
-    internal static WorkspaceEdit.WriteFile RewriteCSharp(string path, byte[] original, string updated) =>
+    internal static WorkspaceEdit.WriteFile RewriteCSharp(AppPath path, byte[] original, string updated) =>
         ReplaceEncoded(path, original, updated, withBom: false);
 
-    private static WorkspaceEdit.WriteFile ReplaceEncoded(string path, byte[] original, string updated, bool withBom)
+    private static WorkspaceEdit.WriteFile ReplaceEncoded(AppPath path, byte[] original, string updated, bool withBom)
     {
         if (!AppFileText.IsValidUtf8(original))
-            throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.");
+            throw new InvalidDataException($"Save {path.Value} as UTF-8 before upgrading.");
         return WorkspaceEdit.Replace(path, original, AppFileText.Encode(updated, withBom));
     }
 }

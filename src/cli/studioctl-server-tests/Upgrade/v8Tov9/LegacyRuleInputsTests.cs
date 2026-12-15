@@ -44,7 +44,7 @@ public sealed class LegacyRuleInputsTests
         Assert.Equal("Other.Model", new LegacyRuleInputs(app.App).Model("form")?.FullClassRef);
         Assert.Equal("model", settings.FindDataTypeForTask("Task_1"));
         Assert.Equal("TestModels.Root", inputs.Model("form")?.FullClassRef);
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect([original.Delete()]));
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(app.Root, [original.Delete()]));
         Assert.Equal(updated, app.Read("ui/layout-sets.json"));
     }
 
@@ -73,7 +73,7 @@ public sealed class LegacyRuleInputsTests
         Assert.NotNull(form.Rules.RuleConnection);
         Assert.True(form.Rules.RuleConnection.ContainsKey("sum"));
         Assert.Single(inputs.Sets);
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(form.DeleteFiles().ToArray()));
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(app.Root, form.DeleteFiles().ToArray()));
         Assert.Equal("{}", app.Read("ui/form/RuleConfiguration.json"));
         Assert.Equal("// edited", app.Read("ui/form/RuleHandler.js"));
         Assert.Equal("// added later", app.Read("ui/new/RuleHandler.js"));
@@ -101,7 +101,7 @@ public sealed class LegacyRuleInputsTests
         Assert.Equal("(function(obj) { return 10; })", parsed.GetDataProcessingFunction("amount")?.Implementation);
         Assert.Equal("obj => obj.a > 10", parsed.GetConditionalFunction("hidden")?.Implementation);
 
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(form.DeleteFiles().ToArray()));
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(app.Root, form.DeleteFiles().ToArray()));
         Assert.Equal("{}", app.Read(config));
         Assert.Equal(changed, app.Read(handler));
     }

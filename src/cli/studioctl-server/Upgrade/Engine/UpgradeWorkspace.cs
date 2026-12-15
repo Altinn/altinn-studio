@@ -55,6 +55,7 @@ internal sealed class UpgradeWorkspace : IDisposable
 
     public UpgradeSnapshot Source { get; }
     public string Root => _scratch.FullName;
+    internal bool CaseInsensitive => _caseInsensitive;
     internal CheckoutPaths Paths { get; }
 
     public static UpgradeWorkspace Create(string root, CancellationToken cancellationToken)
@@ -98,7 +99,7 @@ internal sealed class UpgradeWorkspace : IDisposable
             return;
 
         var seen = new HashSet<string>(_caseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        var fileEdits = new List<WorkspaceEdit>();
+        var fileEdits = new List<(WorkspaceEdit Edit, string FullPath)>();
         var directoryEdits = new List<WorkspaceEdit.DeleteEmptyDirectory>();
         var pending = new List<(string Path, string? Hash, Requirement? Requirement)>();
 
@@ -110,9 +111,7 @@ internal sealed class UpgradeWorkspace : IDisposable
                 continue;
             }
 
-            var relative = CanonicalPath(
-                Path.GetRelativePath(Root, edit.Path).Replace(Path.DirectorySeparatorChar, '/')
-            );
+            var relative = CanonicalPath(edit.Path.Value);
             var fullPath = ResolvePath(Root, relative);
             if (!seen.Add(relative))
                 throw new InvalidDataException($"Multiple edits target {relative} in the same operation.");
@@ -146,7 +145,7 @@ internal sealed class UpgradeWorkspace : IDisposable
             }
 
             EnsureWritable(fullPath);
-            fileEdits.Add(fullPath == edit.Path ? edit : edit with { Path = fullPath });
+            fileEdits.Add((edit, fullPath));
             var guard = acceptsLater is { } check ? new Requirement(owner, check) : null;
             pending.Add((relative, next, guard));
         }
@@ -158,8 +157,7 @@ internal sealed class UpgradeWorkspace : IDisposable
 
         foreach (var directory in directoryEdits)
         {
-            var relative = Path.GetRelativePath(Root, directory.Path).Replace(Path.DirectorySeparatorChar, '/');
-            var path = ResolvePath(Root, relative);
+            var path = ResolvePath(Root, directory.Path.Value);
             DeleteEmptyDirectoryOnDisk(
                 path,
                 directory.Recursive,
@@ -175,9 +173,9 @@ internal sealed class UpgradeWorkspace : IDisposable
     /// Records a file already written in the private workspace by an external SDK tool (such as
     /// <c>dotnet restore</c> updating <c>packages.lock.json</c>) without touching disk again.
     /// </summary>
-    internal void RecordExternalWrite(string owner, string fullPath, byte[]? before, byte[] after)
+    internal void RecordExternalWrite(string owner, AppPath path, byte[]? before, byte[] after)
     {
-        var relative = CanonicalPath(Path.GetRelativePath(Root, fullPath).Replace(Path.DirectorySeparatorChar, '/'));
+        var relative = CanonicalPath(path.Value);
         var current = _written.TryGetValue(relative, out var prior)
             ? prior.ContentHash
             : _sourceFiles.GetValueOrDefault(relative);
@@ -330,7 +328,7 @@ internal sealed class UpgradeWorkspace : IDisposable
                 InstallFile(
                     path,
                     change.BeforeHash is not null,
-                    temporary => File.Copy(Path.Combine(Root, change.Path), temporary)
+                    temporary => File.Copy(ResolvePath(Root, change.Path), temporary)
                 );
             applied?.Invoke(change.Path);
         }
@@ -350,26 +348,27 @@ internal sealed class UpgradeWorkspace : IDisposable
     /// Applies filesystem edits directly to disk with atomic replacement and duplicate detection.
     /// Used by standalone legacy adapters, lockfile rollback, and unit-test fixtures.
     /// </summary>
-    internal static void ApplyDirect(IReadOnlyList<WorkspaceEdit> edits)
+    internal static void ApplyDirect(string root, IReadOnlyList<WorkspaceEdit> edits, bool? caseInsensitive = null)
     {
         if (edits.Count == 0)
             return;
 
-        var caseInsensitive = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
-        var paths = new HashSet<string>(caseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        var fileEdits = new List<WorkspaceEdit>();
-        var directoryEdits = new List<WorkspaceEdit.DeleteEmptyDirectory>();
+        var ignoreCase = caseInsensitive ?? IsCaseInsensitive(root);
+        var paths = new HashSet<string>(ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var fileEdits = new List<(WorkspaceEdit Edit, string FullPath)>();
+        var directoryEdits = new List<(WorkspaceEdit.DeleteEmptyDirectory Edit, string FullPath)>();
 
         foreach (var edit in edits)
         {
+            var fullPath = ResolvePath(root, edit.Path);
             if (edit is WorkspaceEdit.DeleteEmptyDirectory directory)
             {
-                directoryEdits.Add(directory);
+                directoryEdits.Add((directory, fullPath));
                 continue;
             }
 
-            if (!paths.Add(Path.GetFullPath(edit.Path)))
-                throw new InvalidDataException($"Multiple edits target {edit.Path} in the same operation.");
+            if (!paths.Add(edit.Path.Value))
+                throw new InvalidDataException($"Multiple edits target {edit.Path.Value} in the same operation.");
 
             var expected = edit switch
             {
@@ -377,20 +376,22 @@ internal sealed class UpgradeWorkspace : IDisposable
                 WorkspaceEdit.DeleteFile delete => delete.Expected,
                 _ => throw new InvalidOperationException($"Unsupported edit: {edit.GetType().Name}"),
             };
-            CheckOnDisk(edit.Path, expected);
-            EnsureWritable(edit.Path);
-            fileEdits.Add(edit);
+            CheckOnDisk(fullPath, expected);
+            EnsureWritable(fullPath);
+            fileEdits.Add((edit, fullPath));
         }
 
         ExecuteFileEdits(fileEdits, atomic: true);
 
-        foreach (var directory in directoryEdits)
-            DeleteEmptyDirectoryOnDisk(directory.Path, directory.Recursive);
+        foreach (var (directory, fullPath) in directoryEdits)
+            DeleteEmptyDirectoryOnDisk(fullPath, directory.Recursive);
     }
+
+    internal static string ResolvePath(string root, AppPath path) => ResolvePath(root, path.Value);
 
     internal static string ResolvePath(string root, string relative)
     {
-        var path = root;
+        var path = Path.GetFullPath(root);
         if (Path.IsPathRooted(relative) || relative.Contains('\\'))
             throw new InvalidDataException($"Invalid repository path: {relative}");
         foreach (var part in relative.Split('/'))
@@ -404,29 +405,90 @@ internal sealed class UpgradeWorkspace : IDisposable
         return path;
     }
 
-    internal static string? ResolveExistingPath(string root, string relative)
+    internal static (string FullPath, AppPath ObservedPath)? ResolveExistingFile(
+        string root,
+        AppPath relative,
+        bool? caseInsensitive = null
+    )
     {
-        var path = ResolvePath(root, relative);
-        if (!File.Exists(path))
-            return null;
-        if (!IsCaseInsensitive(root))
-            return path;
-
-        var current = root;
-        foreach (var part in relative.Split('/'))
+        var fullRoot = Path.GetFullPath(root);
+        var ignoreCase = caseInsensitive ?? IsCaseInsensitive(fullRoot);
+        if (!ignoreCase)
         {
-            var match = Directory
+            var exact = ResolvePath(fullRoot, relative);
+            return File.Exists(exact) ? (exact, relative) : null;
+        }
+
+        if (!Directory.Exists(fullRoot))
+            return null;
+
+        var current = fullRoot;
+        var observedSegments = new List<string>();
+        foreach (var part in relative.Value.Split('/'))
+        {
+            if (part is "" or "." or ".." || part.Equals(".git", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Invalid repository path: {relative.Value}");
+            if (!Directory.Exists(current))
+                return null;
+            var matches = Directory
                 .EnumerateFileSystemEntries(
                     current,
                     part,
                     new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }
                 )
-                .FirstOrDefault();
+                .ToArray();
+            var match =
+                matches.FirstOrDefault(entry => string.Equals(Path.GetFileName(entry), part, StringComparison.Ordinal))
+                ?? (matches.Length == 1 ? matches[0] : null);
             if (match is null)
                 return null;
+            if (new FileInfo(match).LinkTarget is not null)
+                throw new IOException($"Cannot apply changes through a link: {relative.Value}");
             current = match;
+            observedSegments.Add(Path.GetFileName(match));
         }
-        return current;
+
+        return File.Exists(current) ? (current, AppPath.Parse(string.Join('/', observedSegments))) : null;
+    }
+
+    internal static string? ResolveExistingDirectory(string root, AppPath? directory)
+    {
+        var full = directory is null ? Path.GetFullPath(root) : ResolvePath(root, directory);
+        return Directory.Exists(full) ? full : null;
+    }
+
+    internal static AppPath? TryToAppPath(string root, string osPath, bool caseInsensitive)
+    {
+        if (string.IsNullOrWhiteSpace(osPath))
+            return null;
+        string fullRoot;
+        string fullTarget;
+        try
+        {
+            fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            fullTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(osPath));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        var comparison = caseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (
+            fullTarget.Length <= fullRoot.Length
+            || !fullTarget.StartsWith(fullRoot, comparison)
+            || fullTarget[fullRoot.Length] != Path.DirectorySeparatorChar
+        )
+            return null;
+
+        var relative = fullTarget[(fullRoot.Length + 1)..].Replace(Path.DirectorySeparatorChar, '/');
+        if (!AppPath.TryParse(relative, out var parsed))
+            return null;
+
+        if (caseInsensitive && ResolveExistingFile(fullRoot, parsed, caseInsensitive: true) is { } existing)
+            return existing.ObservedPath;
+
+        return parsed;
     }
 
     internal static bool IsCaseInsensitive(string directory)
@@ -524,25 +586,25 @@ internal sealed class UpgradeWorkspace : IDisposable
         return changes;
     }
 
-    private static void ExecuteFileEdits(List<WorkspaceEdit> fileEdits, bool atomic)
+    private static void ExecuteFileEdits(List<(WorkspaceEdit Edit, string FullPath)> fileEdits, bool atomic)
     {
-        foreach (var edit in fileEdits.OrderBy(e => e is WorkspaceEdit.DeleteFile))
+        foreach (var (edit, fullPath) in fileEdits.OrderBy(e => e.Edit is WorkspaceEdit.DeleteFile))
         {
             switch (edit)
             {
-                case WorkspaceEdit.DeleteFile delete:
-                    File.Delete(delete.Path);
+                case WorkspaceEdit.DeleteFile:
+                    File.Delete(fullPath);
                     break;
                 case WorkspaceEdit.WriteFile write when atomic:
                     InstallFile(
-                        write.Path,
+                        fullPath,
                         write.Expected is not null,
                         temporary => File.WriteAllBytes(temporary, write.Proposed)
                     );
                     break;
                 case WorkspaceEdit.WriteFile write:
-                    Directory.CreateDirectory(Path.GetDirectoryName(write.Path) ?? throw new InvalidDataException());
-                    File.WriteAllBytes(write.Path, write.Proposed);
+                    Directory.CreateDirectory(Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException());
+                    File.WriteAllBytes(fullPath, write.Proposed);
                     break;
             }
         }
@@ -612,7 +674,7 @@ internal sealed class UpgradeWorkspace : IDisposable
             var readFrom = file;
             if (destination is not null)
             {
-                readFrom = Path.Combine(destination, relative);
+                readFrom = ResolvePath(destination, path);
                 File.Copy(file, readFrom);
             }
 

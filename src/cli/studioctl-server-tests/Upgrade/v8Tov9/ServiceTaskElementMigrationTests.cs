@@ -13,7 +13,7 @@ public sealed class ServiceTaskElementMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(ServiceTaskElementMigration.Plan(_app.Root));
+    private Task<MigrationResult> Migrate() => _app.ApplyAsync(ServiceTaskElementMigration.Plan(_app.App));
 
     [Theory]
     [InlineData("pdf")]
@@ -48,7 +48,7 @@ public sealed class ServiceTaskElementMigrationTests : IDisposable
         var decision = Assert.Single(result.Findings);
         Assert.Equal("process.renamedServiceTasks", decision.Code);
         var site = Assert.Single(decision.Evidence);
-        Assert.Equal("App/config/process/process.bpmn", site.Path);
+        Assert.Equal("App/config/process/process.bpmn", site.Path.Value);
         Assert.Equal("Task_Send", site.Symbol);
         Assert.True(site.Line > 0);
         var warning = Assert.Single(result.Warnings);

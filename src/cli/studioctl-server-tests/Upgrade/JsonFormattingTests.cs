@@ -1,5 +1,6 @@
 using System.Text;
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -20,7 +21,7 @@ public sealed class JsonFormattingTests
     {
         var input = "{\r\n\"local\": [1, 2],\r\n" + Shared.ReplaceLineEndings("\r\n") + "\r\n\"old\": true\r\n}\r\n";
         var expanded = "{\n\"local\": [\n  1,\n  2\n],\n" + Shared + "\n\"new\": true\n}";
-        var edit = AppFile.ReplaceJson("page.json", expanded, input, hadBom: true);
+        var edit = AppFile.ReplaceJson(AppPath.Parse("page.json"), expanded, input, hadBom: true);
         Assert.NotNull(edit.Expected);
         Assert.Equal([.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(input)], edit.Expected);
         var expected = input.Replace("\"old\"", "\"new\"", StringComparison.Ordinal);

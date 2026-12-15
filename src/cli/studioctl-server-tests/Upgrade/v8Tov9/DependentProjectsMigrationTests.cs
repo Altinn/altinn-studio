@@ -56,12 +56,7 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             </Project>
             """;
 
-    private Task<MigrationResult> Migrate() =>
-        DependentProjectsMigration.Migrate(
-            _app.Root,
-            Path.Combine(_app.Root, "App", "App.csproj"),
-            TempAppFolder.DirectEdits
-        );
+    private Task<MigrationResult> Migrate() => DependentProjectsMigration.Migrate(_app.App, _app.DirectEdits);
 
     [Fact]
     public async Task Migrate_OnAnAppWithOnlyTheAppProject_SkipsTheStepAndChangesNothing()
@@ -91,7 +86,7 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         Assert.Equal(TestProject("<TargetFramework>net10.0</TargetFramework>"), await ReadFile(tests));
         var message = Assert.Single(result.Messages);
         Assert.Equal("OK", message.Status);
-        Assert.Equal($"{Path.Combine("Tests", "Tests.csproj")} moved from net8.0 to net10.0", message.Text);
+        Assert.Equal("Tests/Tests.csproj moved from net8.0 to net10.0", message.Text);
     }
 
     [Fact]
@@ -172,7 +167,7 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         Assert.Equal(project, await ReadFile(tests));
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", await ReadFile(props), StringComparison.Ordinal);
         Assert.EndsWith(
-            $"(set in {Path.Combine("Tests", "Directory.Build.props")})",
+            "(set in Tests/Directory.Build.props)",
             Assert.Single(result.Messages).Text,
             StringComparison.Ordinal
         );
@@ -407,10 +402,10 @@ public sealed class DependentProjectsMigrationTests : IDisposable
         Assert.Equal("project.dependentMoved", finding.Code);
         Assert.Equal(
             [("Tests/Tests.csproj", 0), ("Directory.Build.props", 3)],
-            finding.Evidence.Select(e => (e.Path, e.Line))
+            finding.Evidence.Select(e => (e.Path.Value, e.Line))
         );
         Assert.Equal(
-            $"{Path.Combine("Tests", "Tests.csproj")} moved from net8.0 to net10.0 (set in Directory.Build.props, also used by {Path.Combine("Tools", "Tools.csproj")})",
+            "Tests/Tests.csproj moved from net8.0 to net10.0 (set in Directory.Build.props, also used by Tools/Tools.csproj)",
             Assert.Single(result.Messages).Text
         );
     }
@@ -460,7 +455,7 @@ public sealed class DependentProjectsMigrationTests : IDisposable
             Assert.Equal(content, await ReadFile(tests));
             var finding = Assert.Single(result.Findings);
             Assert.Equal("project.dependentMoveFailed", finding.Code);
-            Assert.Equal("Tests/Tests.csproj", Assert.Single(finding.Evidence).Path);
+            Assert.Equal("Tests/Tests.csproj", Assert.Single(finding.Evidence).Path.Value);
             var message = Assert.Single(result.Messages);
             Assert.Equal("TODO", message.Status);
             Assert.Contains("could not write Tests.csproj", message.Text, StringComparison.Ordinal);

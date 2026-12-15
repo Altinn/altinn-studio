@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -13,16 +14,16 @@ internal static class SaveWhileTypingMigration
 
     internal static UpgradeFinding? Apply(LayoutMigrationWorkspace workspace)
     {
-        var disabledComponents = new List<(string Path, string Type, string? Id)>();
-        workspace.ApplyDocuments(document => MigrateNode(document.Root, document.RelativePath, disabledComponents));
+        var disabledComponents = new List<(AppPath Path, string Type, string? Id)>();
+        workspace.ApplyDocuments(document => MigrateNode(document.Root, document.EvidencePath, disabledComponents));
         if (disabledComponents.Count == 0)
             return null;
 
         // Only the file name stays the same through the subsequent task-folder moves.
         var locations = disabledComponents
-            .GroupBy(component => component.Path, StringComparer.Ordinal)
+            .GroupBy(component => component.Path)
             .Select(file =>
-                $"{Path.GetFileName(file.Key)} ({string.Join(", ", file.Select(component => $"{component.Type} '{component.Id ?? "<unknown>"}'"))})"
+                $"{file.Key.FileName} ({string.Join(", ", file.Select(component => $"{component.Type} '{component.Id ?? "<unknown>"}'"))})"
             );
         var message =
             $"`saveWhileTyping` was set to `false` on {disabledComponents.Count} component(s): "
@@ -40,8 +41,8 @@ internal static class SaveWhileTypingMigration
 
     private static int MigrateNode(
         JsonNode node,
-        string filePath,
-        List<(string Path, string Type, string? Id)> disabledComponents
+        AppPath filePath,
+        List<(AppPath Path, string Type, string? Id)> disabledComponents
     )
     {
         var changes = 0;
@@ -70,8 +71,8 @@ internal static class SaveWhileTypingMigration
 
     private static bool MigrateComponent(
         JsonObject component,
-        string filePath,
-        List<(string Path, string Type, string? Id)> disabledComponents
+        AppPath filePath,
+        List<(AppPath Path, string Type, string? Id)> disabledComponents
     )
     {
         if (

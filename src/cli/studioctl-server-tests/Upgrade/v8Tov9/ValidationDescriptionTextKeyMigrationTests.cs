@@ -31,10 +31,8 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
     {
         _app.Write("logic/Validator.cs", source);
         var appFolder = Path.Combine(_app.Root, "App");
-        var scanner = semantic
-            ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value)
-            : new CSharpSourceScanner(appFolder);
-        var textIds = await AppTextResources.ReadIds(_app.Root, TestContext.Current.CancellationToken);
+        var scanner = semantic ? SemanticScannerFactory.CreateScanner(appFolder, _coreStub.Value) : _app.Scan();
+        var textIds = await AppTextResources.ReadIds(_app.App, TestContext.Current.CancellationToken);
         Assert.NotNull(textIds);
         var renamed = TextResourceKeyMigration.KeyRenames.ToDictionary(r => r.Old, r => r.New);
 
@@ -58,21 +56,15 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
         _app.Write("logic/Validator.cs", validator);
         _app.Write(file, """{"resources":[{"id":"date_picker.min_date_exeeded"}""");
 
-        var blocked = await new CSharpMigrations(_app.App).ValidationTextKeys(
-            _app.Root,
-            TestContext.Current.CancellationToken
-        );
+        var blocked = await new CSharpMigrations(_app.App).ValidationTextKeys(TestContext.Current.CancellationToken);
 
         Assert.Empty(blocked.Edits);
         Assert.Contains(blocked.Findings, item => item.Code == "texts.incompleteCatalog");
         Assert.Equal(validator, _app.Read("logic/Validator.cs"));
 
         _app.Write(file, """{"resources":[{"id":"date_picker.min_date\u005fexeeded"}]}""");
-        var resolved = await new CSharpMigrations(_app.App).ValidationTextKeys(
-            _app.Root,
-            TestContext.Current.CancellationToken
-        );
-        UpgradeWorkspace.ApplyDirect(resolved.Edits);
+        var resolved = await new CSharpMigrations(_app.App).ValidationTextKeys(TestContext.Current.CancellationToken);
+        UpgradeWorkspace.ApplyDirect(_app.Root, resolved.Edits);
         Assert.Contains(
             "CustomTextKey = \"date_picker.min_date_exeeded\"",
             _app.Read("logic/Validator.cs"),
@@ -299,7 +291,7 @@ public sealed class ValidationDescriptionTextKeyMigrationTests : IDisposable
             {
                 Assert.Equal("csharp.rewrite.moveValidationTextKey", finding.Code);
                 Assert.Equal(
-                    new UpgradeEvidence("App/logic/Validator.cs", 4, "Description"),
+                    UpgradeEvidence.File("App/logic/Validator.cs", 4, "Description"),
                     Assert.Single(finding.Evidence)
                 );
                 Assert.DoesNotContain(

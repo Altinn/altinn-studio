@@ -84,17 +84,17 @@ internal sealed class MaskinportenSettingsSectionDetector
         "jwkBase64",
     };
 
-    private readonly string _projectFolder;
+    private readonly UpgradeApp _app;
     private readonly IReadOnlySet<string> _boundSections;
 
-    /// <param name="projectFolder">The app repository root; settings files are found anywhere beneath it.</param>
+    /// <param name="app">The app workspace; settings files are found anywhere beneath it.</param>
     /// <param name="boundSections">
     /// The configuration section paths the code bound the built-in client to (from
     /// <see cref="MaskinportenClientOverrideDetector.NamedSections"/>). The default section is always included.
     /// </param>
-    public MaskinportenSettingsSectionDetector(string projectFolder, IReadOnlySet<string>? boundSections = null)
+    public MaskinportenSettingsSectionDetector(UpgradeApp app, IReadOnlySet<string>? boundSections = null)
     {
-        _projectFolder = projectFolder;
+        _app = app;
         var sections = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DefaultSectionName };
         if (boundSections is not null)
         {
@@ -103,19 +103,18 @@ internal sealed class MaskinportenSettingsSectionDetector
         _boundSections = sections;
     }
 
-    internal static string FormatSection(string path, string key) =>
-        $"{path.Replace('/', Path.DirectorySeparatorChar)}: {key}";
+    internal static string FormatSection(AppPath path, string key) => $"{path.Value}: {key}";
 
     // A section can be exempt from the deletion advice but still contain relevant scopes.
     // Make both decisions from the same file revision and keep the original section order.
     public (
         IReadOnlyList<UpgradeFinding> Findings,
-        IReadOnlyList<(string Name, string Path, string Key)> Scopes
+        IReadOnlyList<(string Name, AppPath Path, string Key)> Scopes
     ) Detect()
     {
-        var bound = new List<(string Path, string Key)>();
-        var leftovers = new List<(string Path, string Key)>();
-        var scopes = new List<(string Name, string Path, string Key)>();
+        var bound = new List<(AppPath Path, string Key)>();
+        var leftovers = new List<(AppPath Path, string Key)>();
+        var scopes = new List<(string Name, AppPath Path, string Key)>();
 
         foreach (var file in EnumerateAppSettingsFiles())
         {
@@ -125,7 +124,7 @@ internal sealed class MaskinportenSettingsSectionDetector
                 continue;
             }
 
-            var relativeFile = UpgradeEvidence.Relative(_projectFolder, file);
+            var relativeFile = _app.EvidencePath(file);
             var matched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var section in _boundSections.Order(StringComparer.OrdinalIgnoreCase))
@@ -183,7 +182,7 @@ internal sealed class MaskinportenSettingsSectionDetector
         List<UpgradeFinding> findings,
         string code,
         string summary,
-        List<(string Path, string Key)> sections
+        List<(AppPath Path, string Key)> sections
     )
     {
         if (sections.Count == 0)
@@ -378,20 +377,17 @@ internal sealed class MaskinportenSettingsSectionDetector
     private static bool HasAnyKey(JsonElement element, IReadOnlySet<string> keys) =>
         element.EnumerateObject().Any(property => keys.Contains(property.Name));
 
-    private IEnumerable<string> EnumerateAppSettingsFiles()
+    private IEnumerable<AppPath> EnumerateAppSettingsFiles()
     {
-        if (!Directory.Exists(_projectFolder))
+        foreach (
+            var file in _app.EnumerateFiles(
+                searchPattern: AppPaths.AppSettingsFilePattern,
+                recursive: true,
+                skipBuildOutput: true
+            )
+        )
         {
-            yield break;
-        }
-
-        var files = Directory
-            .EnumerateFiles(_projectFolder, AppPaths.AppSettingsFilePattern, SearchOption.AllDirectories)
-            .Order(StringComparer.Ordinal);
-
-        foreach (var file in files)
-        {
-            if (!IsIgnoredPath(Path.GetRelativePath(_projectFolder, file)))
+            if (!IsIgnoredPath(file))
             {
                 yield return file;
             }
@@ -402,20 +398,12 @@ internal sealed class MaskinportenSettingsSectionDetector
     /// Build output and vendored dependency trees. A settings file inside <c>node_modules</c> belongs to a
     /// third-party package, and attributing its configuration to the app would be a false report.
     /// </summary>
-    private static bool IsIgnoredPath(string relativePath)
+    private static bool IsIgnoredPath(AppPath relativePath)
     {
-        if (BuildOutputPaths.IsBuildOutput(relativePath))
-        {
-            return true;
-        }
-
-        var segments = relativePath.Split(
-            new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
-            StringSplitOptions.RemoveEmptyEntries
-        );
+        var segments = relativePath.Directory.Split('/', StringSplitOptions.RemoveEmptyEntries);
         return segments.Any(static segment =>
             segment.Equals("node_modules", StringComparison.OrdinalIgnoreCase)
-            || segment.Equals(".git", StringComparison.Ordinal)
+            || segment.Equals(".git", StringComparison.OrdinalIgnoreCase)
         );
     }
 
@@ -424,16 +412,21 @@ internal sealed class MaskinportenSettingsSectionDetector
     /// reported: appsettings files legally contain comments and trailing commas, and a JSON complaint from
     /// an upgrade step about Maskinporten would be a confusing way to learn that.
     /// </summary>
-    private static JsonDocument? TryParse(string file)
+    private JsonDocument? TryParse(AppPath path)
     {
         try
         {
+            if (_app.Read(path) is not { } file || !file.TryDecodeUtf8(out var decoded))
+            {
+                return null;
+            }
+
             var options = new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
             };
-            return JsonDocument.Parse(File.ReadAllText(file), options);
+            return JsonDocument.Parse(decoded.Text, options);
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {

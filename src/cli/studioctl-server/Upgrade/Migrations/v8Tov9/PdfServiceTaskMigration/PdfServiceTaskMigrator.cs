@@ -38,7 +38,6 @@ internal readonly record struct PdfSourceChange(PdfSourceDisposition Disposition
 internal sealed class PdfServiceTaskMigrator
 {
     private readonly UpgradeApp _files;
-    private string ProjectFolder => _files.Root;
     private readonly CSharpSourceScanner _code;
 
     /// <param name="files">Current documents in the private working tree.</param>
@@ -76,11 +75,11 @@ internal sealed class PdfServiceTaskMigrator
                 SourceTaskPdfLayout.Unresolved unresolved => unresolved.Source,
                 _ => null,
             };
-            if (source is null || !PdfTaskUiPlanner.RequiresManualLayoutReview(task.TaskId, source))
+            if (source is null || !PdfTaskUiPlanner.RequiresManualLayoutReview(files, task.TaskId, source))
                 continue;
 
-            var settings = Path.Join(source.UiFolder, AppPaths.TaskSettingsFileName);
-            var location = new UpgradeEvidence(resolver.DisplayPath(settings), 0, task.TaskId);
+            var settings = source.UiFolder.Combine(AppPaths.TaskSettingsFileName);
+            var location = new UpgradeEvidence(resolver.EvidencePath(settings), 0, task.TaskId);
             findings.Add(
                 UpgradeFinding.Manual(
                     "pdf.reviewLayout",
@@ -109,7 +108,7 @@ internal sealed class PdfServiceTaskMigrator
                 UpgradeFinding.Warning(
                     "pdf.missingMetadata",
                     "Could not find config/applicationmetadata.json; skipped PDF service task migration.",
-                    [new(AppPaths.Metadata)]
+                    [UpgradeEvidence.File(AppPaths.Metadata)]
                 )
             );
             return builder.Build();
@@ -123,7 +122,7 @@ internal sealed class PdfServiceTaskMigrator
                     "config/applicationmetadata.json is not valid UTF-8 (it may use a legacy encoding such as "
                         + "ISO-8859-1); skipped PDF service task migration. Convert the file to UTF-8 and re-run "
                         + "the upgrade.",
-                    [new(metadataFile.RelativePath)]
+                    [metadataFile.Evidence()]
                 )
             );
             return builder.Build();
@@ -136,7 +135,7 @@ internal sealed class PdfServiceTaskMigrator
                     "pdf.invalidMetadataJson",
                     "config/applicationmetadata.json is not valid JSON; skipped PDF service task "
                         + "migration. Fix the file and re-run the upgrade.",
-                    [new(metadataFile.RelativePath)]
+                    [metadataFile.Evidence()]
                 )
             );
             return builder.Build();
@@ -151,7 +150,7 @@ internal sealed class PdfServiceTaskMigrator
                     UpgradeFinding.Manual(
                         "metadata.pdfBinding",
                         $"Check enablePdfCreation, appLogic and the task declarations in {AppPaths.ProjectRelative(AppPaths.Metadata)}. The original PDF flags and process were kept.",
-                        [new UpgradeEvidence(metadataFile.RelativePath, 0, "enablePdfCreation")]
+                        [metadataFile.Evidence(symbol: "enablePdfCreation")]
                     ),
                 ]
             );
@@ -164,7 +163,7 @@ internal sealed class PdfServiceTaskMigrator
                     "pdf.unboundModel",
                     $"DataType '{id ?? "<unknown>"}' has enablePdfCreation but no taskId; this was a no-op in "
                         + "the legacy backend, so no PDF service task was added.",
-                    [new(metadataFile.RelativePath, 0, "enablePdfCreation")]
+                    [metadataFile.Evidence(symbol: "enablePdfCreation")]
                 )
             );
         }
@@ -172,8 +171,10 @@ internal sealed class PdfServiceTaskMigrator
         var taskUi = new TaskUiSettings(_files);
         var needsInsertion = plan.Tasks.Count > 0;
         var checkCopies =
-            taskUi.UiFolder is { } folder
-            && Directory.EnumerateDirectories(folder, PdfProcessRewriter.PdfTaskPrefix + "*").Any();
+            taskUi.UiPath is { } uiPath
+            && _files
+                .EnumerateDirectories(uiPath)
+                .Any(dir => dir.FileName.StartsWith(PdfProcessRewriter.PdfTaskPrefix, _files.PathComparison));
         PdfProcessRewriter? processRewriter = null;
         if (needsInsertion || checkCopies)
             processRewriter = ReadProcess(needsInsertion ? builder : null);
@@ -205,9 +206,9 @@ internal sealed class PdfServiceTaskMigrator
                     case SourceTaskPdfLayout.Custom custom when processRewriter.HasPdfServiceTaskFor(taskId):
                         // Inserted by an earlier run, which gave it its folder too - unless that run
                         // predates custom PDF layout support and put the task in automatic mode.
-                        if (!Directory.Exists(custom.PdfTaskUiFolder))
+                        if (!_files.DirectoryExists(custom.PdfTaskUiFolder))
                         {
-                            var sourceFolder = layoutResolver.DisplayPath(custom.UiFolder);
+                            var sourceFolder = layoutResolver.EvidencePath(custom.UiFolder);
                             var destinationFolder = layoutResolver.DisplayPath(custom.PdfTaskUiFolder);
                             var pdfTaskId = PdfProcessRewriter.PdfTaskIdFor(taskId);
                             builder.Findings.Add(
@@ -215,7 +216,7 @@ internal sealed class PdfServiceTaskMigrator
                                     "pdf.existingTaskIgnoresLayout",
                                     $"PDF service task '{pdfTaskId}' already exists without a layout set of its own, so it does not "
                                         + $"render the custom layout '{custom.PdfLayoutName}' (pages.pdfLayoutName in "
-                                        + $"{sourceFolder}) that task '{taskId}' rendered its PDF from before the "
+                                        + $"{sourceFolder.Value}) that task '{taskId}' rendered its PDF from before the "
                                         + $"upgrade. To keep that PDF, give it the layout set Altinn Studio uses for a custom PDF "
                                         + $"({V9MigrationDocs.Pdf}): {destinationFolder} with "
                                         + $"layouts/{custom.PdfLayoutName}.json, whose Summary2 components point at task '{taskId}' with "
@@ -255,7 +256,7 @@ internal sealed class PdfServiceTaskMigrator
             {
                 if (pdfTaskUis.TryGetValue(taskId, out var pdfTaskUi) && FilesOf(pdfTaskUi.Ui) is { } files)
                 {
-                    builder.Edits.AddRange(files.PlanCopies(pdfTaskUi.Source.PdfTaskUiFolder));
+                    builder.Edits.AddRange(files.PlanCopies(_files, pdfTaskUi.Source.PdfTaskUiFolder));
                     written.Add(taskId);
                 }
             }
@@ -275,10 +276,10 @@ internal sealed class PdfServiceTaskMigrator
             foreach (var taskId in written)
             {
                 var (source, ui) = pdfTaskUis[taskId];
-                var (removal, edits) = await SourcePdfLayoutRemoval.Plan(source, layoutResolver.DisplayPath);
+                var (removal, edits) = await SourcePdfLayoutRemoval.Plan(_files, source);
                 builder.Edits.AddRange(edits);
-                var sourceFolder = layoutResolver.DisplayPath(source.UiFolder);
-                var destinationFolder = layoutResolver.DisplayPath(source.PdfTaskUiFolder);
+                var sourceFolder = layoutResolver.EvidencePath(source.UiFolder);
+                var destinationFolder = layoutResolver.EvidencePath(source.PdfTaskUiFolder);
                 var name = source.PdfLayoutName;
                 switch (ui)
                 {
@@ -289,18 +290,20 @@ internal sealed class PdfServiceTaskMigrator
                                 $"Task '{taskId}' renders its PDF from the custom layout '{name}' (pages.pdfLayoutName), "
                                     + "which a PDF service task in automatic mode (autoPdfTaskIds) would ignore. Gave PDF service task "
                                     + $"'{PdfProcessRewriter.PdfTaskIdFor(taskId)}' a layout set of its own in "
-                                    + $"{destinationFolder}, as Altinn Studio sets up a custom PDF: "
+                                    + $"{destinationFolder.Value}, as Altinn Studio sets up a custom PDF: "
                                     + $"layouts/{name}.json, with its summaries pointing at task '{taskId}' (target.taskId), "
-                                    + $"and no pages, so the app shows its own waiting view while the PDF is created. {SourceLayoutChange(sourceFolder, name, removal)}",
+                                    + $"and no pages, so the app shows its own waiting view while the PDF is created. {SourceLayoutChange(sourceFolder.Value, name, removal)}",
                                 [SettingsEvidence(sourceFolder)]
                             )
                         );
                         if (layoutSet.Retargeting is { ConvertedSummaries.Count: > 0 } converted)
                         {
-                            var path = $"{destinationFolder}/{AppPaths.LayoutsFolderName}/{name}.json";
+                            var layoutPath = destinationFolder
+                                .Combine(AppPaths.LayoutsFolderName)
+                                .Combine($"{name}.json");
                             var message =
                                 $"Converted the legacy Summary component(s) [{string.Join(", ", converted.ConvertedSummaries)}] in "
-                                + $"{path} to Summary2, since Summary is deprecated and cannot show another task's components. They "
+                                + $"{layoutPath.Value} to Summary2, since Summary is deprecated and cannot show another task's components. They "
                                 + "summarize the same components, but may look different in the PDF, so review it.";
                             if (converted.ConvertedExcludedChildren)
                                 message += " excludedChildren became overrides that hide those children.";
@@ -308,7 +311,11 @@ internal sealed class PdfServiceTaskMigrator
                                 message +=
                                     $" Dropped {string.Join(", ", converted.DroppedProperties)}, which Summary2 has no counterpart for.";
                             builder.Findings.Add(
-                                UpgradeFinding.Warning("pdf.convertedSummaries", message, [new(path, 0, "Summary")])
+                                UpgradeFinding.Warning(
+                                    "pdf.convertedSummaries",
+                                    message,
+                                    [new(layoutPath, 0, "Summary")]
+                                )
                             );
                         }
                         break;
@@ -318,9 +325,9 @@ internal sealed class PdfServiceTaskMigrator
                                 "pdf.reviewCopiedFolder",
                                 $"Task '{taskId}' renders its PDF from the custom layout '{name}' (pages.pdfLayoutName), "
                                     + $"which refers to content only the task's own folder has: {FormatBlockers(copy.Blockers)}. So that the PDF "
-                                    + $"keeps working, copied {sourceFolder} to "
-                                    + $"{destinationFolder}, with an empty pages.order, which PDF service task "
-                                    + $"'{PdfProcessRewriter.PdfTaskIdFor(taskId)}' renders the PDF from. {SourceLayoutChange(sourceFolder, name, removal)} "
+                                    + $"keeps working, copied {sourceFolder.Value} to "
+                                    + $"{destinationFolder.Value}, with an empty pages.order, which PDF service task "
+                                    + $"'{PdfProcessRewriter.PdfTaskIdFor(taskId)}' renders the PDF from. {SourceLayoutChange(sourceFolder.Value, name, removal)} "
                                     + ReplaceCopy(taskId, name),
                                 [SettingsEvidence(destinationFolder)]
                             )
@@ -348,8 +355,8 @@ internal sealed class PdfServiceTaskMigrator
                             + "unchanged. Resolve the problems reported above (or add the service task(s) manually) "
                             + "and re-run the upgrade.",
                         [
-                            .. skippedTasks.Select(id => new UpgradeEvidence(AppPaths.Process, 0, id)),
-                            new(metadataFile.RelativePath, 0, "enablePdfCreation"),
+                            .. skippedTasks.Select(id => UpgradeEvidence.File(AppPaths.Process, symbol: id)),
+                            metadataFile.Evidence(symbol: "enablePdfCreation"),
                         ]
                     )
                 );
@@ -374,7 +381,7 @@ internal sealed class PdfServiceTaskMigrator
     // An unreadable process prevents inserting required tasks. A recheck alone has no such requirement.
     private PdfProcessRewriter? ReadProcess(MigrationResultBuilder? builder)
     {
-        var processFile = UpgradeApp.Find(ProjectFolder, AppPaths.Process);
+        var processFile = _files.Read(_files.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
         if (processFile is null)
         {
             builder?.Findings.Add(
@@ -382,14 +389,13 @@ internal sealed class PdfServiceTaskMigrator
                     "pdf.missingProcess",
                     "applicationmetadata.json enables PDF creation, but config/process/process.bpmn was not "
                         + "found; cannot add PDF service task(s). Left applicationmetadata.json unchanged.",
-                    [new UpgradeEvidence(AppPaths.Process)]
+                    [UpgradeEvidence.File(AppPaths.Process)]
                 )
             );
             return null;
         }
 
-        var source = File.ReadAllBytes(processFile);
-        if (!AppFile.TryDecodeUtf8(source, out var decoded))
+        if (!processFile.TryDecodeUtf8(out var decoded))
         {
             builder?.Findings.Add(
                 UpgradeFinding.Manual(
@@ -397,7 +403,7 @@ internal sealed class PdfServiceTaskMigrator
                     "config/process/process.bpmn is not valid UTF-8 (it may use a legacy encoding such as "
                         + "ISO-8859-1); cannot add PDF service task(s). Left applicationmetadata.json unchanged. "
                         + "Convert the file to UTF-8 and re-run the upgrade.",
-                    [new UpgradeEvidence(AppPaths.Process)]
+                    [UpgradeEvidence.File(AppPaths.Process)]
                 )
             );
             return null;
@@ -405,7 +411,7 @@ internal sealed class PdfServiceTaskMigrator
 
         try
         {
-            return new PdfProcessRewriter(processFile, source, decoded);
+            return new PdfProcessRewriter(processFile, decoded);
         }
         catch (XmlException ex)
         {
@@ -414,7 +420,7 @@ internal sealed class PdfServiceTaskMigrator
                     "pdf.invalidProcessXml",
                     $"config/process/process.bpmn is not valid XML ({ex.Message}); cannot add PDF service "
                         + "task(s). Left applicationmetadata.json unchanged. Fix the file and re-run the upgrade.",
-                    [new UpgradeEvidence(AppPaths.Process)]
+                    [UpgradeEvidence.File(AppPaths.Process)]
                 )
             );
             return null;
@@ -427,7 +433,7 @@ internal sealed class PdfServiceTaskMigrator
         MigrationResultBuilder builder
     )
     {
-        if (taskUi.UiFolder is not { } folder)
+        if (taskUi.UiPath is not { } uiPath)
             return;
 
         foreach (var taskId in process.CustomPdfSources().Where(UpgradeApp.IsPlainFolderName))
@@ -435,16 +441,16 @@ internal sealed class PdfServiceTaskMigrator
             if (!taskUi.CanUseTaskFolder(taskId))
                 continue;
 
-            var taskFolder = Path.Combine(folder, taskId);
-            var pdfFolder = Path.Combine(folder, PdfProcessRewriter.PdfTaskIdFor(taskId));
-            if (PdfTaskUiPlanner.ReviewCopy(taskId, taskFolder, pdfFolder) is { } copy)
+            var taskFolder = uiPath.Combine(taskId);
+            var pdfFolder = uiPath.Combine(PdfProcessRewriter.PdfTaskIdFor(taskId));
+            if (PdfTaskUiPlanner.ReviewCopy(taskUi.App, taskId, taskFolder, pdfFolder) is { } copy)
             {
                 var sourceFolder = taskUi.DisplayPath(taskFolder);
-                var destinationFolder = taskUi.DisplayPath(pdfFolder);
+                var destinationFolder = taskUi.EvidencePath(pdfFolder);
                 builder.Findings.Add(
                     UpgradeFinding.Manual(
                         "pdf.reviewCopiedFolder",
-                        $"The custom PDF layout '{copy.Layout}' in {destinationFolder} still uses a copy "
+                        $"The custom PDF layout '{copy.Layout}' in {destinationFolder.Value} still uses a copy "
                             + $"of {sourceFolder}: {FormatBlockers(copy.Blockers)}. "
                             + ReplaceCopy(taskId, copy.Layout),
                         [SettingsEvidence(destinationFolder)]
@@ -490,7 +496,7 @@ internal sealed class PdfServiceTaskMigrator
                     var evidence = _code
                         .UnsupportedEncoding.Select(path => UpgradeEvidence.InApp(path, 0, ""))
                         .ToArray();
-                    var files = string.Join(", ", evidence.Select(e => AppPaths.ProjectRelative(e.Path)));
+                    var files = string.Join(", ", evidence.Select(e => AppPaths.ProjectRelative(e.Path.Value)));
                     builder.Findings.Add(
                         UpgradeFinding.Manual(
                             "pdf.unreadableCSharpEncoding",
@@ -506,7 +512,7 @@ internal sealed class PdfServiceTaskMigrator
                         "pdf.noCreatedModels",
                         $"Skipped PDF service task insertion after task '{task.TaskId}': v8 made its PDF only when the instance had "
                             + $"{ElementsOf(creations.Select(c => c.Id).OfType<string>())}, and nothing in the app creates one.",
-                        [new(AppPaths.Metadata, 0, "dataTypes")]
+                        [UpgradeEvidence.File(AppPaths.Metadata, symbol: "dataTypes")]
                     )
                 );
                 continue;
@@ -545,18 +551,18 @@ internal sealed class PdfServiceTaskMigrator
     /// Plans the UI folder of the PDF service task for <paramref name="taskId"/>, or says why it cannot be
     /// made (as <see cref="PdfTaskUi.Unresolved"/>).
     /// </summary>
-    private static PdfTaskUi PlanPdfTaskUi(
+    private PdfTaskUi PlanPdfTaskUi(
         SourceTaskPdfLayoutResolver layoutResolver,
         string taskId,
         string? dataTypeId,
         SourceTaskPdfLayout.Custom custom
     )
     {
-        var ui = PdfTaskUiPlanner.Plan(taskId, custom, dataTypeId, layoutResolver.DisplayPath);
-        if (FilesOf(ui) is not { } files || files.CanWriteTo(custom.PdfTaskUiFolder))
+        var ui = PdfTaskUiPlanner.Plan(_files, taskId, custom, dataTypeId);
+        if (FilesOf(ui) is not { } files || files.CanWriteTo(_files, custom.PdfTaskUiFolder))
             return ui;
 
-        var sourceFolder = layoutResolver.DisplayPath(custom.UiFolder);
+        var sourceFolder = layoutResolver.EvidencePath(custom.UiFolder);
         var destinationFolder = layoutResolver.DisplayPath(custom.PdfTaskUiFolder);
         return new PdfTaskUi.Unresolved(
             UpgradeFinding.Warning(
@@ -578,8 +584,8 @@ internal sealed class PdfServiceTaskMigrator
             _ => null,
         };
 
-    private static UpgradeEvidence SettingsEvidence(string folder) =>
-        new($"{folder}/{AppPaths.TaskSettingsFileName}", 0, "pages.pdfLayoutName");
+    private static UpgradeEvidence SettingsEvidence(AppPath folder) =>
+        new(folder.Combine(AppPaths.TaskSettingsFileName), 0, "pages.pdfLayoutName");
 
     private static string ElementsOf(IEnumerable<string> dataTypes) =>
         $"a {string.Join(" or ", dataTypes.Select(dataType => $"'{dataType}'"))} element";

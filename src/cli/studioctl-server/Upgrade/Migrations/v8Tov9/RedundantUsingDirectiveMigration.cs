@@ -49,8 +49,8 @@ internal sealed class RedundantUsingDirectiveMigration(
             findings.Add(
                 UpgradeFinding.Changed(
                     "v9.csharp.redundantUsings",
-                    $"Removed {redundant.Length} redundant using directive(s) in {file.Path}",
-                    [UpgradeEvidence.InApp(file.RelativePath, 0, "")]
+                    $"Removed {redundant.Length} redundant using directive(s) in {file.Path.Value}",
+                    [UpgradeEvidence.File(file.EvidencePath)]
                 )
             );
         }
@@ -71,12 +71,9 @@ internal sealed class RedundantUsingDirectiveMigration(
 
     // Studio owns generated model imports. The calculation converter compares its output with
     // existing processors on reruns, so editing those imports would create a false conflict.
-    private static bool IsGenerated(ScannedCSharpFile file)
-    {
-        var path = file.RelativePath.Replace('\\', '/');
-        return path.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith("logic/ConvertedLegacyRules/", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsGenerated(ScannedCSharpFile file) =>
+        file.RelativePath.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
+        || file.RelativePath.StartsWith("logic/ConvertedLegacyRules/", StringComparison.OrdinalIgnoreCase);
 
     private IEnumerable<UsingDirectiveSyntax> FindRedundant(ScannedCSharpFile file)
     {

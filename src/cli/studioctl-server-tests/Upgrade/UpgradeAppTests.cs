@@ -26,9 +26,9 @@ public sealed class UpgradeAppTests
         Assert.Null(bindings.Metadata);
         Assert.Null(bindings.Process);
         Assert.Null(await app.App.Read(AppPaths.Metadata, token));
-        Assert.Null(UpgradeApp.Find(app.Root, AppPaths.Policy));
-        Assert.Null(AppTextResources.ResolveTextsDirectory(app.Root));
-        Assert.Null(new TaskUiSettings(app.App).UiFolder);
+        Assert.False(app.App.Exists(AppPath.Parse(AppPaths.Policy)));
+        Assert.Null(AppTextResources.ResolveTextsDirectory(app.App));
+        Assert.Null(new TaskUiSettings(app.App).UiPath);
 
         var report = new UpgradeReport();
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
@@ -65,9 +65,9 @@ public sealed class UpgradeAppTests
         Assert.Null(after.CheckDefaultDataType(null, "other"));
         Assert.Null(bindings.CheckDefaultDataType(null, "first"));
         var result = DataTypeTaskIdsMigration.Plan(current);
-        Assert.Equal(Path.GetFullPath(file), Path.GetFullPath(Assert.Single(result.Edits).Path));
+        Assert.Equal(current.Path, Assert.Single(result.Edits).Path);
         var location = Assert.Single(Assert.Single(result.Findings).Evidence);
-        Assert.Equal(current.RelativePath, location.Path);
+        Assert.Equal(current.Path, location.Path);
         Assert.Equal("other", location.Symbol);
 
         File.Delete(file);
@@ -89,19 +89,19 @@ public sealed class UpgradeAppTests
         Assert.Equal(AppPaths.Dockerfile, file.RelativePath);
         Assert.True(file.TryDecodeUtf8(out var decoded));
         Assert.Equal("FROM mcr.microsoft.com/dotnet/sdk:8.0\n", decoded.Text);
-        Assert.Equal(new UpgradeEvidence(AppPaths.Dockerfile, 1, "FROM"), file.Evidence(1, "FROM"));
+        Assert.Equal(UpgradeEvidence.File(AppPaths.Dockerfile, 1, "FROM"), file.Evidence(1, "FROM"));
 
         var replace = file.ReplaceUtf8("FROM mcr.microsoft.com/dotnet/sdk:11.0\n");
         var stale = file.ReplaceUtf8("FROM mcr.microsoft.com/dotnet/sdk:9.0\n");
-        UpgradeWorkspace.ApplyDirect([replace]);
+        UpgradeWorkspace.ApplyDirect(app.Root, [replace]);
         Assert.Equal("FROM mcr.microsoft.com/dotnet/sdk:11.0\n", app.Read("../Dockerfile"));
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect([stale]));
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(app.Root, [stale]));
 
         var updated = Assert.IsType<AppFile>(await app.App.Read(AppPaths.Dockerfile, token));
-        UpgradeWorkspace.ApplyDirect([updated.Delete()]);
+        UpgradeWorkspace.ApplyDirect(app.Root, [updated.Delete()]);
         Assert.Null(await app.App.Read(AppPaths.Dockerfile, token));
 
-        UpgradeWorkspace.ApplyDirect([app.App.Create(AppPaths.Dockerfile, "FROM scratch\n")]);
+        UpgradeWorkspace.ApplyDirect(app.Root, [app.App.Create(AppPaths.Dockerfile, "FROM scratch\n")]);
         var recreated = Assert.IsType<AppFile>(await app.App.Read(AppPaths.Dockerfile, token));
         Assert.True(recreated.TryDecodeUtf8(out var recreatedText));
         Assert.Equal("FROM scratch\n", recreatedText.Text);
@@ -117,9 +117,74 @@ public sealed class UpgradeAppTests
 
         var fromWorkspace = UpgradeApp.From(workspace);
         Assert.Same(workspace.Source.Description, fromWorkspace.Description);
-        Assert.Equal(Path.Combine(workspace.Root, AppPaths.Project), fromWorkspace.ProjectFile);
+        Assert.Equal(Path.Combine(workspace.Root, "App", "App.csproj"), fromWorkspace.ProjectFile);
 
         var standalone = UpgradeApp.Open(folder.Root);
         Assert.IsType<ProjectDescription.WellFormed>(standalone.Description.AppProject);
+    }
+
+    [Fact]
+    public void MatchExternalPathsMatchesCaseVariationsWhenCaseInsensitive()
+    {
+        using var folder = new TempAppFolder();
+        folder.Write("Source.cs", "class Source { }");
+        var source = AppPath.Parse("App/Source.cs");
+        var varied = Path.Join(folder.Root, "app", "SOURCE.cs");
+
+        var caseInsensitive = UpgradeApp.Open(folder.Root, caseInsensitive: true);
+        var matches = caseInsensitive.MatchExternalPaths([source], [varied], static path => path);
+        var match = Assert.Single(matches);
+        Assert.Equal(source, match.Key);
+        Assert.Equal(varied, match.Value);
+
+        var caseSensitive = UpgradeApp.Open(folder.Root, caseInsensitive: false);
+        Assert.Empty(caseSensitive.MatchExternalPaths([source], [varied], static path => path));
+
+        // On case-sensitive filesystems, distinct files differing only in case are still never merged.
+        var lower = Path.Join(folder.Root, "App", "source.cs");
+        if (!File.Exists(lower))
+        {
+            folder.Write("source.cs", "class Lower { }");
+            Assert.Empty(caseInsensitive.MatchExternalPaths([source], [lower], static path => path));
+        }
+    }
+
+    [Fact]
+    public void TryToAppPathMatchesCaseInsensitivelyAndRejectsPathsOutsideRoot()
+    {
+        using var folder = new TempAppFolder();
+        folder.Write("config/ApplicationMetadata.json", "{}");
+        var caseInsensitive = UpgradeApp.Open(folder.Root, caseInsensitive: true);
+        var caseSensitive = UpgradeApp.Open(folder.Root, caseInsensitive: false);
+        var expected = AppPath.Parse("App/config/ApplicationMetadata.json");
+
+        var swappedRoot = SwapAsciiCase(folder.Root);
+        var variedRootTarget = Path.Join(swappedRoot, "App", "config", "ApplicationMetadata.json");
+        Assert.Equal(expected, caseInsensitive.TryToAppPath(variedRootTarget));
+        if (!string.Equals(swappedRoot, folder.Root, StringComparison.Ordinal))
+            Assert.Null(caseSensitive.TryToAppPath(variedRootTarget));
+
+        var variedRelativeTarget = Path.Join(folder.Root, "app", "config", "applicationmetadata.json");
+        Assert.Equal(expected, caseInsensitive.TryToAppPath(variedRelativeTarget));
+
+        Assert.Null(caseInsensitive.TryToAppPath(folder.Root));
+        Assert.Null(caseInsensitive.TryToAppPath(""));
+        Assert.Null(caseInsensitive.TryToAppPath(Path.Join(folder.Root, "..", "outside.json")));
+        Assert.Null(
+            caseInsensitive.TryToAppPath(
+                Path.Join(Path.TrimEndingDirectorySeparator(folder.Root) + "-sibling", "App", "Program.cs")
+            )
+        );
+        if (Path.GetDirectoryName(folder.Root) is { } parent)
+            Assert.Null(caseInsensitive.TryToAppPath(parent));
+
+        static string SwapAsciiCase(string value) => new string(value.Select(SwapChar).ToArray());
+
+        static char SwapChar(char c)
+        {
+            if (!char.IsAsciiLetter(c))
+                return c;
+            return char.IsUpper(c) ? char.ToLowerInvariant(c) : char.ToUpperInvariant(c);
+        }
     }
 }

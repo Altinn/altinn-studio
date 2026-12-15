@@ -85,35 +85,40 @@ internal sealed class EFormidlingHookSignatureMigration
     /// not full MSBuild evaluation (conditional property groups and explicit imports are not
     /// followed); per-file <c>#nullable</c> directives override the project default either way.
     /// </summary>
-    public static bool ProjectEnablesNullableAnnotations(string projectFile)
+    public static bool ProjectEnablesNullableAnnotations(UpgradeApp app)
     {
-        if (ReadNullableProperty(projectFile) is { } fromProject)
+        if (ReadNullableProperty(() => app.Read(app.ProjectPath)?.Bytes) is { } fromProject)
         {
             return IsAnnotationsEnabled(fromProject);
         }
 
-        for (
-            var directory = Path.GetDirectoryName(Path.GetFullPath(projectFile));
-            directory is not null;
-            directory = Path.GetDirectoryName(directory)
-        )
+        try
         {
-            var propsFile = Path.Combine(directory, AppPaths.BuildPropsName);
-            if (File.Exists(propsFile))
+            // MSBuild auto-imports only the nearest Directory.Build.props; ReadNearestBuildFiles stops at the first hit.
+            if (app.ReadNearestBuildFiles([AppPaths.BuildPropsName], stopAtRoot: false) is [var propsFile, ..])
             {
-                // MSBuild auto-imports only the nearest Directory.Build.props; stop at the first hit.
-                return ReadNullableProperty(propsFile) is { } fromProps && IsAnnotationsEnabled(fromProps);
+                return ReadNullableProperty(() => propsFile.Bytes) is { } fromProps && IsAnnotationsEnabled(fromProps);
             }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
 
         return false;
     }
 
-    private static string? ReadNullableProperty(string msbuildFile)
+    private static string? ReadNullableProperty(Func<ReadOnlyMemory<byte>?> readBytes)
     {
         try
         {
-            return XDocument.Load(msbuildFile).Descendants("Nullable").LastOrDefault()?.Value.Trim();
+            if (readBytes() is not { } bytes)
+            {
+                return null;
+            }
+
+            using var stream = new MemoryStream(bytes.ToArray(), writable: false);
+            return XDocument.Load(stream).Descendants("Nullable").LastOrDefault()?.Value.Trim();
         }
         catch (Exception ex) when (ex is System.Xml.XmlException or IOException or UnauthorizedAccessException)
         {

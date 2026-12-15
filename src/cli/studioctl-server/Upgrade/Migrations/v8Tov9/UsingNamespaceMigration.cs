@@ -33,8 +33,8 @@ internal sealed class UsingNamespaceMigration(CSharpSourceScanner scanner, Migra
                 builder.Findings.Add(
                     UpgradeFinding.Changed(
                         "csharp.rewrite.moveNamespace",
-                        $"Namespace migrated in {csharpFile.Path}: {oldNamespace} -> {newNamespace}",
-                        [UpgradeEvidence.InApp(csharpFile.RelativePath, 0, oldNamespace)]
+                        $"Namespace migrated in {csharpFile.Path.Value}: {oldNamespace} -> {newNamespace}",
+                        [UpgradeEvidence.File(csharpFile.EvidencePath, 0, oldNamespace)]
                     )
                 );
             }

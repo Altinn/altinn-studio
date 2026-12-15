@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade;
@@ -36,7 +37,7 @@ internal static class DotnetRestore
     internal static async Task<DependencyCheck> CheckDependencies(
         string projectFolder,
         string projectFile,
-        Action<string, byte[]?, byte[]> recordExternalWrite,
+        Action<AppPath, byte[]?, byte[]> recordExternalWrite,
         CancellationToken cancellationToken
     )
     {
@@ -89,7 +90,7 @@ internal static class DotnetRestore
         string projectFile,
         string? configuration,
         CancellationToken cancellationToken,
-        Action<string, byte[]?, byte[]>? recordExternalWrite = null,
+        Action<AppPath, byte[]?, byte[]>? recordExternalWrite = null,
         string? language = null
     )
     {

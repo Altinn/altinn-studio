@@ -144,7 +144,7 @@ public sealed class UpgradeExecutionTests
         Assert.Equal(1, result.ExitCode);
         var problem = Assert.IsType<UpgradeFinding>(result.Problem);
         Assert.Equal("git.ignoredDestination", problem.Code);
-        Assert.Equal(destination, Assert.Single(problem.Evidence).Path);
+        Assert.Equal(destination, Assert.Single(problem.Evidence).Path.Value);
         Assert.Equal(UpgradeProgressState.Blocked, Assert.Single(result.Events, e => e.Id == "workspace.apply").State);
         Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
     }

@@ -13,7 +13,7 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> Migrate() =>
-        await TempAppFolder.ApplyAsync(new FiksArkivSettingsMigrator(_app.Root).Plan());
+        await _app.ApplyAsync(new FiksArkivSettingsMigrator(_app.App).Plan());
 
     [Fact]
     public async Task PreservesBomAndIsIdempotent()
@@ -184,7 +184,7 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         var first = initial.Findings[0];
         Assert.Contains("SuccessHandling:MoveToNextTask (false)", first.Message, StringComparison.Ordinal);
         Assert.Equal(
-            new UpgradeEvidence("App/" + file, 12, "SuccessHandling:MoveToNextTask"),
+            UpgradeEvidence.File("App/" + file, 12, "SuccessHandling:MoveToNextTask"),
             Assert.Single(first.Evidence)
         );
         var gateway = Assert.Single(repeated.Findings);
@@ -336,7 +336,7 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         var retained = Assert.Single(result.Findings);
         Assert.Equal("fiksArkiv.removeInlineSetting", retained.Code);
         Assert.Equal(
-            new UpgradeEvidence("App/appsettings.json", 3, "MoveToNextTask"),
+            UpgradeEvidence.File("App/appsettings.json", 3, "MoveToNextTask"),
             Assert.Single(retained.Evidence)
         );
         var repeated = Assert.Single((await Migrate()).Findings);

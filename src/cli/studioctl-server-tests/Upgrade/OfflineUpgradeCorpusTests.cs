@@ -68,14 +68,14 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         var first = UpgradeFinding.Manual(
             "metadata.conflictingBinding",
             "Check binding on 'form' (taskId 'Task_1').",
-            [new UpgradeEvidence("App/config/applicationmetadata.json", 2, "form")]
+            [UpgradeEvidence.File("App/config/applicationmetadata.json", 2, "form")]
         );
         var second = UpgradeFinding.Manual(
             "metadata.conflictingBinding",
             "Check binding on 'form' (taskId 'Task_2').",
-            [new UpgradeEvidence("App/config/applicationmetadata.json", 5, "form")]
+            [UpgradeEvidence.File("App/config/applicationmetadata.json", 5, "form")]
         );
-        var moved = first with { Evidence = [new UpgradeEvidence("App/config/applicationmetadata.json", 9, "form")] };
+        var moved = first with { Evidence = [UpgradeEvidence.File("App/config/applicationmetadata.json", 9, "form")] };
 
         Assert.True(SameManualActions([first, second], [], new Dictionary<string, string>(), null, [second, moved]));
         Assert.False(SameManualActions([first, second], [], new Dictionary<string, string>(), null, [moved]));
@@ -119,11 +119,11 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             .ToList();
         var markedConfigs = after
             .Where(f => f.Code == "layouts.conditionalPending" && f.Evidence.Count > 0)
-            .Select(f => f.Evidence[0].Path)
+            .Select(f => f.Evidence[0].Path.Value)
             .ToHashSet(StringComparer.Ordinal);
         var markedPages = after
             .Where(f => f.Code == "layouts.conditionalPending")
-            .SelectMany(f => f.Evidence.Skip(1).Select(e => e.Path))
+            .SelectMany(f => f.Evidence.Skip(1).Select(e => e.Path.Value))
             .ToHashSet(StringComparer.Ordinal);
 
         var expected = new List<ActionKey>();
@@ -135,11 +135,11 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             if (
                 finding.Code is "layouts.conditionalTargets" or "layouts.conditionalEmpty"
                 && finding.Evidence.Count > 0
-                && markedConfigs.Contains(finding.Evidence[0].Path)
+                && markedConfigs.Contains(finding.Evidence[0].Path.Value)
             )
                 continue;
 
-            if (finding.Code == "layouts.minimum" && finding.Evidence is [{ Path: var sourcePath }, ..])
+            if (finding.Code == "layouts.minimum" && finding.Evidence is [{ Path.Value: var sourcePath }, ..])
             {
                 var destinations = PageDestinations(sourcePath, createdPages, candidateFiles, layoutSets);
                 if (!deletedPaths.Contains(sourcePath))
@@ -166,7 +166,7 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                 && f.Code is "layouts.conditionalTargets" or "layouts.conditionalEmpty"
                 && f.Evidence.Count > 0
             )
-            .Select(f => f.Evidence[0].Path)
+            .Select(f => f.Evidence[0].Path.Value)
             .ToHashSet(StringComparer.Ordinal);
         if (!markedConfigs.IsSubsetOf(expectedMarkedConfigs))
             return false;
@@ -175,7 +175,11 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             .Where(f =>
                 f.RequiresManualWork
                 && f.Code != "layouts.conditionalPending"
-                && !(f.Code == "layouts.pending" && f.Evidence.Count > 0 && markedPages.Contains(f.Evidence[0].Path))
+                && !(
+                    f.Code == "layouts.pending"
+                    && f.Evidence.Count > 0
+                    && markedPages.Contains(f.Evidence[0].Path.Value)
+                )
             )
             .Select(f => ActionKey.From(f))
             .ToList();
@@ -292,7 +296,7 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                 finding.Code is "pdf.reviewCopiedFolder" or "csharp.rewrite.lifecycle.portToStages"
                     ? ""
                     : Normalize(finding.Message),
-                overridePath ?? (finding.Evidence.Count > 0 ? finding.Evidence[0].Path : null)
+                overridePath ?? (finding.Evidence.Count > 0 ? finding.Evidence[0].Path.Value : null)
             );
 
         private static string Normalize(string message) => LineNumberPattern().Replace(message, ":0");

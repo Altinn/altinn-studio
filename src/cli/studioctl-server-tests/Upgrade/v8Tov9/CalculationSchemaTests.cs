@@ -20,7 +20,7 @@ public sealed class CalculationSchemaTests
         using var app = new TempAppFolder();
         app.Write("models/model.schema.json", "{\"properties\":{\"field\":" + fieldSchema + "}}");
 
-        Assert.Equal(expected, CalculationSchema.Load(app.Root, "model").GetScalarType("field"));
+        Assert.Equal(expected, CalculationSchema.Load(app.App, "model").GetScalarType("field"));
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public sealed class CalculationSchemaTests
             """
         );
 
-        Assert.Equal("number", CalculationSchema.Load(app.Root, "model").GetScalarType("rows[2].status"));
+        Assert.Equal("number", CalculationSchema.Load(app.App, "model").GetScalarType("rows[2].status"));
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class CalculationSchemaTests
             {"properties":{"Root":{"properties":{"status":{"type":"integer","enum":[0,1]}}}}}
             """
         );
-        var schema = CalculationSchema.Load(app.Root, "model");
+        var schema = CalculationSchema.Load(app.App, "model");
         Assert.Equal("number", schema.GetScalarType("status"));
         Assert.False(schema.CanAllowNull("status"));
     }
@@ -70,6 +70,6 @@ public sealed class CalculationSchemaTests
             """
         );
 
-        Assert.Null(CalculationSchema.Load(app.Root, "model").GetScalarType("field"));
+        Assert.Null(CalculationSchema.Load(app.App, "model").GetScalarType("field"));
     }
 }

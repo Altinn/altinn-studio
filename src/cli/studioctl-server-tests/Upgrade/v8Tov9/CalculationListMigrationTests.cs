@@ -12,7 +12,7 @@ public sealed class CalculationListMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(CalculationListMigration.Plan(_app.Root));
+    private Task<MigrationResult> Migrate() => _app.ApplyAsync(CalculationListMigration.Plan(_app.App));
 
     [Fact]
     public async Task ConvertsCalculationsKeyedByFieldAndKeepsCommentsAndFormatting()

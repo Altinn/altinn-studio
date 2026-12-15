@@ -38,7 +38,7 @@ internal sealed class AppSettingsEFormidlingRewriter
 {
     private const string GateKey = "AppSettings:EnableEFormidling";
 
-    private sealed record SettingsFile(string Path, byte[] Content);
+    private sealed record SettingsFile(AppPath Path, byte[] Content);
 
     private readonly List<SettingsFile> _files;
 
@@ -74,19 +74,24 @@ internal sealed class AppSettingsEFormidlingRewriter
     /// Interpret and retire the gate from the same revision. If a setting changes while the
     /// service task is being planned, its edit must fail verification instead of losing the change.
     /// </summary>
-    public static async Task<AppSettingsEFormidlingRewriter> Read(string appFolder, bool cleanupOnly = false)
+    public static async Task<AppSettingsEFormidlingRewriter> Read(
+        UpgradeApp app,
+        bool cleanupOnly = false,
+        CancellationToken token = default
+    )
     {
         var files = new List<SettingsFile>();
-        if (!Directory.Exists(appFolder))
-            return new(files);
-
-        foreach (var file in Directory.EnumerateFiles(appFolder, AppPaths.AppSettingsFilePattern))
+        foreach (
+            var path in app.EnumerateFiles(app.ProjectDirectory, AppPaths.AppSettingsFilePattern, recursive: false)
+        )
         {
             try
             {
-                var content = await File.ReadAllBytesAsync(file);
+                if (await app.Read(path, token) is not { } file)
+                    continue;
+                var content = file.Bytes.ToArray();
                 if (!cleanupOnly || MentionsGate(content))
-                    files.Add(new SettingsFile(file, content));
+                    files.Add(new SettingsFile(file.Path, content));
             }
             catch (Exception ex) when (cleanupOnly && ex is IOException or UnauthorizedAccessException)
             {
@@ -109,10 +114,10 @@ internal sealed class AppSettingsEFormidlingRewriter
     public EFormidlingGate ReadGate()
     {
         var baseFile = _files.Find(file =>
-            Path.GetFileName(file.Path).Equals(AppPaths.AppSettingsFileName, StringComparison.OrdinalIgnoreCase)
+            file.Path.FileName.Equals(AppPaths.AppSettingsFileName, StringComparison.OrdinalIgnoreCase)
         );
         var baseValue = baseFile is not null && ReadFlag(baseFile.Path, baseFile.Content) == true;
-        var overrides = new Dictionary<string, (bool Enabled, string File)>(StringComparer.Ordinal);
+        var overrides = new Dictionary<string, (bool Enabled, AppPath File)>(StringComparer.Ordinal);
 
         foreach (var (file, source) in _files)
         {
@@ -128,7 +133,7 @@ internal sealed class AppSettingsEFormidlingRewriter
             {
                 if (value != baseValue)
                 {
-                    var fileName = Path.GetFileName(file);
+                    var fileName = file.FileName;
                     _findings.Add(
                         UpgradeFinding.Warning(
                             "eformidling.unmappedEnvironment",
@@ -185,7 +190,7 @@ internal sealed class AppSettingsEFormidlingRewriter
             if (edit?.Decisions is not [var gate])
                 continue;
 
-            var fileName = Path.GetFileName(file);
+            var fileName = file.FileName;
             // The gate editor accepts only literal true and false, optionally quoted. An unusual
             // value needs review even if the JSON editor could safely remove its entire line.
             if (edit.Replacement is null || gate.Flag?.Literal.Trim('"') is not ("true" or "false"))
@@ -208,13 +213,13 @@ internal sealed class AppSettingsEFormidlingRewriter
         return edits;
     }
 
-    private static UpgradeEvidence GateEvidence(string file, int line = 0) =>
-        UpgradeEvidence.InApp(Path.GetFileName(file), line, GateKey);
+    private static UpgradeEvidence GateEvidence(AppPath file, int line = 0) =>
+        UpgradeEvidence.InApp(file.FileName, line, GateKey);
 
     /// <summary>Returns the environment part of appsettings.{Environment}.json, or null for appsettings.json.</summary>
-    private static string? GetEnvironmentName(string file)
+    private static string? GetEnvironmentName(AppPath file)
     {
-        var name = Path.GetFileName(file);
+        var name = file.FileName;
         const string prefix = "appsettings.";
         const string suffix = ".json";
         if (name.Length <= prefix.Length + suffix.Length)
@@ -223,7 +228,7 @@ internal sealed class AppSettingsEFormidlingRewriter
         return name[prefix.Length..^suffix.Length];
     }
 
-    private bool? ReadFlag(string file, byte[] source)
+    private bool? ReadFlag(AppPath file, byte[] source)
     {
         try
         {
@@ -254,7 +259,7 @@ internal sealed class AppSettingsEFormidlingRewriter
             _findings.Add(
                 UpgradeFinding.Warning(
                     "eformidling.unreadableAppSettings",
-                    $"Could not parse {Path.GetFileName(file)} ({ex.Message}); ignored it.",
+                    $"Could not parse {file.FileName} ({ex.Message}); ignored it.",
                     [GateEvidence(file)]
                 )
             );
@@ -276,12 +281,12 @@ internal sealed class AppSettingsEFormidlingRewriter
         return false;
     }
 
-    private bool? WarnUnparsableFlag(string file, JsonElement flag)
+    private bool? WarnUnparsableFlag(AppPath file, JsonElement flag)
     {
         _findings.Add(
             UpgradeFinding.Warning(
                 "eformidling.invalidGate",
-                $"AppSettings:EnableEFormidling in {Path.GetFileName(file)} has an unexpected value "
+                $"AppSettings:EnableEFormidling in {file.FileName} has an unexpected value "
                     + $"({flag.GetRawText()}); treated it as unset.",
                 [GateEvidence(file)]
             )

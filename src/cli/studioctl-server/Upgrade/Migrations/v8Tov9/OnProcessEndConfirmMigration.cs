@@ -25,28 +25,28 @@ internal static class OnProcessEndConfirmMigration
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    public static async Task<MigrationResult> Plan(string projectFolder)
+    public static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken token = default)
     {
         var builder = new MigrationResultBuilder();
         var file = AppPaths.ProjectRelative(AppPaths.Metadata);
-        var origin = ConfirmationTasks(projectFolder, builder);
+        var origin = ConfirmationTasks(app, builder);
         if (origin is not var (reason, evidence))
         {
             // A rerun finds no reason once the Fiks Arkiv step has removed MarkInstanceComplete.
-            if (await AlreadyConfirms(projectFolder))
+            if (await AlreadyConfirms(app, token))
             {
                 builder.Findings.Add(
                     UpgradeFinding.Checked(
                         "process.alreadyConfirms",
                         $"{file} already sets onProcessEnd.confirm, so the app keeps confirming instances.",
-                        [new(AppPaths.Metadata, 0, "onProcessEnd.confirm")]
+                        [UpgradeEvidence.File(AppPaths.Metadata, 0, "onProcessEnd.confirm")]
                     )
                 );
             }
             return builder.Build();
         }
 
-        var metadataFile = UpgradeApp.Find(projectFolder, AppPaths.Metadata);
+        var metadataFile = await app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata)), token);
         if (metadataFile is null)
         {
             builder.Findings.Add(
@@ -59,8 +59,9 @@ internal static class OnProcessEndConfirmMigration
             return builder.Build();
         }
 
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(metadataFile), out var text, out var hadBom))
+        if (!metadataFile.TryDecodeUtf8(out var decoded))
             return Unreadable("invalid UTF-8");
+        var (text, hadBom) = decoded;
 
         byte[] json;
         MetadataObject? root;
@@ -119,7 +120,7 @@ internal static class OnProcessEndConfirmMigration
             edited = AddProperty(json, settings, $"\"{ConfirmName}\": true");
         }
 
-        builder.Edits.Add(AppFile.ReplaceText(metadataFile, text, Encoding.UTF8.GetString(edited), hadBom));
+        builder.Edits.Add(AppFile.ReplaceText(metadataFile.Path, text, Encoding.UTF8.GetString(edited), hadBom));
         builder.Findings.Add(
             UpgradeFinding.Changed(
                 "process.enabledConfirmation",
@@ -144,17 +145,14 @@ internal static class OnProcessEndConfirmMigration
         }
     }
 
-    private static async Task<bool> AlreadyConfirms(string projectFolder)
+    private static async Task<bool> AlreadyConfirms(UpgradeApp app, CancellationToken token)
     {
-        var metadataFile = UpgradeApp.Find(projectFolder, AppPaths.Metadata);
-        if (
-            metadataFile is null
-            || !AppFileText.TryDecode(await File.ReadAllBytesAsync(metadataFile), out var text, out _)
-        )
+        var metadataFile = await app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata)), token);
+        if (metadataFile is null || !metadataFile.TryDecodeUtf8(out var decoded))
             return false;
         try
         {
-            var root = ReadRoot(Encoding.UTF8.GetBytes(text), out _);
+            var root = ReadRoot(Encoding.UTF8.GetBytes(decoded.Text), out _);
             return root?.Find(PropertyName)?.Object?.Find(ConfirmName)?.Kind == JsonTokenType.True;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
@@ -165,11 +163,11 @@ internal static class OnProcessEndConfirmMigration
 
     /// <summary>The tasks and settings that confirmed instances in v8.</summary>
     private static (string Reason, UpgradeEvidence[] Evidence)? ConfirmationTasks(
-        string projectFolder,
+        UpgradeApp app,
         MigrationResultBuilder builder
     )
     {
-        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
+        var processFile = app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
         if (processFile is null)
             return null;
 
@@ -179,15 +177,16 @@ internal static class OnProcessEndConfirmMigration
                     "process.unreadableConfirmationTasks",
                     $"Could not parse {AppPaths.ProjectRelative(AppPaths.Process)} ({reason}); skipped checking whether the app "
                         + "confirmed instances in v8.",
-                    [new UpgradeEvidence(AppPaths.Process)]
+                    [UpgradeEvidence.File(AppPaths.Process)]
                 )
             );
 
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var processText, out _))
+        if (!processFile.TryDecodeUtf8(out var decoded))
         {
             ReportUnreadableProcess(builder, "invalid UTF-8");
             return null;
         }
+        var processText = decoded.Text;
 
         XDocument doc;
         try
@@ -223,7 +222,7 @@ internal static class OnProcessEndConfirmMigration
         List<string> sending = [.. eFormidlingTasks.Where(t => !IsDisabledEverywhere(t.Task)).Select(t => t.Id)];
         if (fiksArkivTasks.Count > 0)
         {
-            var (on, off) = ReadMarkInstanceComplete(projectFolder);
+            var (on, off) = ReadMarkInstanceComplete(app);
             if (on.Count > 0)
             {
                 // Where appsettings.json leaves it unset, v8's default (off) applied to every other environment.
@@ -266,7 +265,7 @@ internal static class OnProcessEndConfirmMigration
                         + "confirmed nothing, and onProcessEnd.confirm was not set. When you enable one, also set "
                         + $"\"onProcessEnd\": {{ \"confirm\": true }} in {file} to confirm instances as complete, "
                         + "as v8 did once a shipment was delivered.",
-                    [.. eFormidlingTasks.Select(t => new UpgradeEvidence(AppPaths.Process, 0, t.Id))]
+                    [.. eFormidlingTasks.Select(t => UpgradeEvidence.File(AppPaths.Process, 0, t.Id))]
                 )
             );
         }
@@ -289,9 +288,9 @@ internal static class OnProcessEndConfirmMigration
         var reason = $"in v8 {string.Join("; and ", shipments.Concat(archives))}";
         UpgradeEvidence[] evidence =
         [
-            new(AppPaths.Metadata, 0, "onProcessEnd.confirm"),
-            .. eFormidlingTasks.Select(id => new UpgradeEvidence(AppPaths.Process, 0, id)),
-            .. fiksArkivTasks.Select(id => new UpgradeEvidence(AppPaths.Process, 0, id)),
+            UpgradeEvidence.File(AppPaths.Metadata, 0, "onProcessEnd.confirm"),
+            .. eFormidlingTasks.Select(id => UpgradeEvidence.File(AppPaths.Process, 0, id)),
+            .. fiksArkivTasks.Select(id => UpgradeEvidence.File(AppPaths.Process, 0, id)),
             .. settingsFiles.Select(file => UpgradeEvidence.InApp(file, 0, "SuccessHandling:MarkInstanceComplete")),
         ];
         return (reason, evidence);
@@ -315,27 +314,21 @@ internal static class OnProcessEndConfirmMigration
     /// The appsettings files that set <c>SuccessHandling:MarkInstanceComplete</c> on and off. Keys are matched ignoring
     /// case and values may be strings, as the configuration binder reads them.
     /// </summary>
-    private static (List<string> On, List<string> Off) ReadMarkInstanceComplete(string projectFolder)
+    private static (List<string> On, List<string> Off) ReadMarkInstanceComplete(UpgradeApp app)
     {
-        var appFolder = Path.Combine(projectFolder, AppPaths.App);
-
         var on = new List<string>();
         var off = new List<string>();
-        if (!Directory.Exists(appFolder))
-            return (on, off);
         foreach (
-            var file in Directory
-                .EnumerateFiles(appFolder, AppPaths.AppSettingsFilePattern)
-                .Order(StringComparer.Ordinal)
+            var path in app.EnumerateFiles(app.ProjectDirectory, AppPaths.AppSettingsFilePattern, recursive: false)
         )
         {
-            if (!AppFileText.TryDecode(File.ReadAllBytes(file), out var settingsText, out _))
+            if (app.Read(path) is not { } file || !file.TryDecodeUtf8(out var decoded))
                 continue;
 
             JsonDocument doc;
             try
             {
-                doc = JsonDocument.Parse(settingsText, _settingsOptions);
+                doc = JsonDocument.Parse(decoded.Text, _settingsOptions);
             }
             catch (JsonException)
             {
@@ -346,9 +339,9 @@ internal static class OnProcessEndConfirmMigration
             {
                 var flags = MarkInstanceCompleteValues(doc.RootElement).ToList();
                 if (flags.Contains(true))
-                    on.Add(Path.GetFileName(file));
+                    on.Add(file.Path.FileName);
                 else if (flags.Contains(false))
-                    off.Add(Path.GetFileName(file));
+                    off.Add(file.Path.FileName);
             }
         }
 

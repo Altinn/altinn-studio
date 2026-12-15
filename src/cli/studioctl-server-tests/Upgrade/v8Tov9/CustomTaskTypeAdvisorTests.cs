@@ -13,7 +13,7 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Analyze() => CustomTaskTypeAdvisor.Analyze(_app.Root);
+    private Task<MigrationResult> Analyze() => CustomTaskTypeAdvisor.Analyze(_app.App);
 
     [Fact]
     public async Task CustomTypes_OneWarningNamesEachTypeAndItsTasks_AndTheFileIsUnchanged()

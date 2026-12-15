@@ -17,8 +17,8 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
 
     private async Task<MigrationResult> Migrate()
     {
-        var plan = await TextResourceKeyMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        var plan = await TextResourceKeyMigration.Plan(_app.App, TestContext.Current.CancellationToken);
+        UpgradeWorkspace.ApplyDirect(_app.Root, plan.Edits);
         return plan;
     }
 
@@ -79,7 +79,7 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
         var source = Encode(before);
         _app.WriteBytes(file, source);
 
-        var result = await TextResourceKeyMigration.Plan(_app.Root, TestContext.Current.CancellationToken);
+        var result = await TextResourceKeyMigration.Plan(_app.App, TestContext.Current.CancellationToken);
 
         Assert.Equal(source, _app.ReadBytes(file));
         var edit = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(result.Edits));
@@ -94,8 +94,8 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
         Assert.Equal("texts.renamed", finding.Code);
         Assert.Equal(
             [
-                new UpgradeEvidence("App/" + file, 3, "pdfPreviewText"),
-                new UpgradeEvidence("App/" + file, 4, "pdfPreviewText"),
+                UpgradeEvidence.File("App/" + file, 3, "pdfPreviewText"),
+                UpgradeEvidence.File("App/" + file, 4, "pdfPreviewText"),
             ],
             finding.Evidence
         );
@@ -125,8 +125,8 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
         Assert.Contains("both 'pdfPreviewText' and 'pdf.preview_text'", conflict.Message, StringComparison.Ordinal);
         Assert.Equal(
             [
-                new UpgradeEvidence("App/" + file, 2, "pdfPreviewText"),
-                new UpgradeEvidence("App/" + file, 3, "pdf.preview_text"),
+                UpgradeEvidence.File("App/" + file, 2, "pdfPreviewText"),
+                UpgradeEvidence.File("App/" + file, 3, "pdf.preview_text"),
             ],
             conflict.Evidence
         );
@@ -150,7 +150,7 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
         var renamed = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(first.Edits));
         Assert.NotNull(renamed.AcceptsLaterRevision);
 
-        await TempAppFolder.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.Root));
+        await _app.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.App, TestContext.Current.CancellationToken));
 
         var later = _app.ReadBytes(file);
         Assert.True(renamed.AcceptsLaterRevision(later));
@@ -160,7 +160,7 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
         Assert.Contains("pdf.default_file_name", _app.Read(file), StringComparison.Ordinal);
         Assert.Contains("Report", _app.Read(file), StringComparison.Ordinal);
         Assert.Empty((await Migrate()).Edits);
-        await TempAppFolder.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.Root));
+        await _app.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.App, TestContext.Current.CancellationToken));
         Assert.Equal(later, _app.ReadBytes(file));
     }
 
@@ -184,7 +184,7 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
                 .Select(finding => finding.Code)
                 .Order(StringComparer.Ordinal)
         );
-        Assert.Null(await AppTextResources.ReadIds(_app.Root, TestContext.Current.CancellationToken));
+        Assert.Null(await AppTextResources.ReadIds(_app.App, TestContext.Current.CancellationToken));
         Assert.Contains("pdf.preview_text", _app.Read("config/texts/resource.en.json"), StringComparison.Ordinal);
     }
 
@@ -193,7 +193,7 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
     {
         var cancelled = new CancellationToken(canceled: true);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            TextResourceKeyMigration.Plan(_app.Root, cancelled)
+            TextResourceKeyMigration.Plan(_app.App, cancelled)
         );
     }
 

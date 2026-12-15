@@ -19,8 +19,12 @@ internal abstract record SourceTaskPdfLayout
     /// <paramref name="PdfLayoutName"/>, which the legacy PDF rendered instead of the task's pages. The
     /// PDF service task renders it from a copy of the task folder in <paramref name="PdfTaskUiFolder"/>.
     /// </summary>
-    public sealed record Custom(string UiFolder, string PdfTaskUiFolder, string PdfLayoutName, string? DefaultDataType)
-        : SourceTaskPdfLayout
+    public sealed record Custom(
+        AppPath UiFolder,
+        AppPath PdfTaskUiFolder,
+        string PdfLayoutName,
+        string? DefaultDataType
+    ) : SourceTaskPdfLayout
     {
         // Both folders must still agree when the layout migration resumes.
         internal bool RetainForLayoutMigration { get; init; }
@@ -47,19 +51,22 @@ internal abstract record SourceTaskPdfLayout
 /// </summary>
 internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
 {
-    /// <summary>A path as the upgrade reports it: relative to the project folder, with forward slashes.</summary>
-    public string DisplayPath(string path) => taskUiSettings.DisplayPath(path);
+    /// <summary>A path as the upgrade reports it in evidence: repository-rooted, with forward slashes.</summary>
+    public AppPath EvidencePath(AppPath path) => taskUiSettings.EvidencePath(path);
+
+    /// <summary>A path as the upgrade reports it in messages: repository-rooted, with forward slashes.</summary>
+    public string DisplayPath(AppPath path) => taskUiSettings.DisplayPath(path);
 
     public SourceTaskPdfLayout Resolve(string taskId)
     {
         // A task id that is not a plain folder name cannot have a task folder (and must not be used to
         // build paths to copy from or to).
-        if (taskUiSettings.UiFolder is not { } uiFolder || !UpgradeApp.IsPlainFolderName(taskId))
+        if (taskUiSettings.UiPath is not { } uiPath || !UpgradeApp.IsPlainFolderName(taskId))
             return new SourceTaskPdfLayout.Automatic();
 
         return taskUiSettings.LayoutSets is { } mapping
-            ? ResolveFromLayoutSets(uiFolder, mapping, taskId)
-            : ResolveFromFolder(uiFolder, taskId, taskId);
+            ? ResolveFromLayoutSets(uiPath, mapping, taskId)
+            : ResolveFromFolder(uiPath, taskId, taskId);
     }
 
     /// <summary>
@@ -67,26 +74,26 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
     /// verified task folder. Otherwise report the original set that still needs conversion.
     /// </summary>
     private SourceTaskPdfLayout ResolveFromLayoutSets(
-        string uiFolder,
+        AppPath uiPath,
         (V8LayoutSets? Document, string? Error) mapping,
         string taskId
     )
     {
-        var layoutSetsFile = Path.Combine(uiFolder, AppPaths.LayoutSetsFileName);
+        var layoutSetsPath = uiPath.Combine(AppPaths.LayoutSetsFileName);
         if (mapping.Document is not { } document)
-            return Unreadable(layoutSetsFile, taskId, mapping.Error ?? "unexpected layout-sets.json structure");
+            return Unreadable(layoutSetsPath, taskId, mapping.Error ?? "unexpected layout-sets.json structure");
 
         var layoutSetId = document.FirstForTask(taskId)?.Id;
         if (layoutSetId is null || !UpgradeApp.IsPlainFolderName(layoutSetId))
             return new SourceTaskPdfLayout.Automatic();
 
-        var layout = ResolveFromFolder(uiFolder, layoutSetId, taskId);
+        var layout = ResolveFromFolder(uiPath, layoutSetId, taskId);
         if (layout is not SourceTaskPdfLayout.Custom custom)
             return layout;
 
         if (
             taskUiSettings.CanUseTaskFolder(taskId)
-            && ResolveFromFolder(uiFolder, taskId, taskId) is SourceTaskPdfLayout.Custom ready
+            && ResolveFromFolder(uiPath, taskId, taskId) is SourceTaskPdfLayout.Custom ready
         )
             return ready with { RetainForLayoutMigration = true };
 
@@ -97,7 +104,7 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
                     + $"in layout set '{layoutSetId}'), and its PDF service task needs a layout set of its own, made "
                     + "from the task's folder. Layout sets have not been moved to task folders yet, so skipped PDF "
                     + "service task insertion - finish the layout-set migration and re-run the upgrade.",
-                [new UpgradeEvidence(DisplayPath(layoutSetsFile), 0, layoutSetId)]
+                [new UpgradeEvidence(EvidencePath(layoutSetsPath), 0, layoutSetId)]
             )
         )
         {
@@ -105,22 +112,24 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
         };
     }
 
-    private SourceTaskPdfLayout ResolveFromFolder(string uiFolder, string folderName, string taskId)
+    private SourceTaskPdfLayout ResolveFromFolder(AppPath uiPath, string folderName, string taskId)
     {
-        var folder = Path.Combine(uiFolder, folderName);
-        var settingsFile = Path.Combine(folder, AppPaths.TaskSettingsFileName);
-        if (!File.Exists(settingsFile))
+        if (!uiPath.TryCombineSegment(folderName, out var folder))
+            return new SourceTaskPdfLayout.Automatic();
+        var settingsPath = folder.Combine(AppPaths.TaskSettingsFileName);
+        if (taskUiSettings.Read(settingsPath) is not { } settingsFile)
             return new SourceTaskPdfLayout.Automatic();
 
-        var displaySettings = DisplayPath(settingsFile);
-        if (!AppFile.TryDecodeUtf8(File.ReadAllBytes(settingsFile), out var decoded))
+        var evidencePath = EvidencePath(settingsFile.Path);
+        var displaySettings = evidencePath.Value;
+        if (!settingsFile.TryDecodeUtf8(out var decoded))
         {
             return new SourceTaskPdfLayout.Unresolved(
                 UpgradeFinding.Warning(
                     "pdf.invalidSettingsEncoding",
                     $"{displaySettings} cannot be read as UTF-8. Skipped PDF service task insertion for "
                         + $"'{taskId}' until the file is fixed.",
-                    [new UpgradeEvidence(displaySettings)]
+                    [new UpgradeEvidence(evidencePath)]
                 )
             );
         }
@@ -136,7 +145,7 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
                         "pdf.ambiguousSettings",
                         $"{displaySettings} must contain one settings object without duplicate or ambiguous "
                             + $"declarations. Skipped PDF service task insertion for '{taskId}' until the file is fixed.",
-                        [new UpgradeEvidence(displaySettings, 0, "pages.pdfLayoutName")]
+                        [new UpgradeEvidence(evidencePath, 0, "pages.pdfLayoutName")]
                     )
                 );
             }
@@ -157,7 +166,7 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
                 JsonValueKind.String when pdfLayoutName.GetString() is { Length: > 0 } name =>
                     new SourceTaskPdfLayout.Custom(
                         folder,
-                        Path.Combine(uiFolder, PdfProcessRewriter.PdfTaskIdFor(taskId)),
+                        uiPath.Combine(PdfProcessRewriter.PdfTaskIdFor(taskId)),
                         name,
                         binding.DefaultDataType
                     ),
@@ -168,27 +177,27 @@ internal sealed class SourceTaskPdfLayoutResolver(TaskUiSettings taskUiSettings)
                         $"pages.pdfLayoutName in {displaySettings} is not a string, so it is unknown which "
                             + $"layout task '{taskId}' renders its PDF from. Skipped PDF service task insertion - set it "
                             + "to the name of the PDF layout (or remove it) and re-run the upgrade.",
-                        [new UpgradeEvidence(displaySettings, 0, "pages.pdfLayoutName")]
+                        [new UpgradeEvidence(evidencePath, 0, "pages.pdfLayoutName")]
                     )
                 ),
             };
         }
         catch (JsonException ex)
         {
-            return Unreadable(settingsFile, taskId, ex.Message);
+            return Unreadable(settingsFile.Path, taskId, ex.Message);
         }
     }
 
-    private SourceTaskPdfLayout.Unresolved Unreadable(string file, string taskId, string diagnostic)
+    private SourceTaskPdfLayout.Unresolved Unreadable(AppPath file, string taskId, string diagnostic)
     {
-        var displayFile = DisplayPath(file);
+        var evidencePath = EvidencePath(file);
         return new(
             UpgradeFinding.Warning(
                 "pdf.unreadableSettings",
-                $"{displayFile} is not valid JSON ({diagnostic}), so it is unknown whether task '{taskId}' "
+                $"{evidencePath.Value} is not valid JSON ({diagnostic}), so it is unknown whether task '{taskId}' "
                     + "renders its PDF from a custom layout (pages.pdfLayoutName). Skipped PDF service task "
                     + "insertion - fix the file and re-run the upgrade.",
-                [new UpgradeEvidence(displayFile)]
+                [new UpgradeEvidence(evidencePath)]
             )
         );
     }

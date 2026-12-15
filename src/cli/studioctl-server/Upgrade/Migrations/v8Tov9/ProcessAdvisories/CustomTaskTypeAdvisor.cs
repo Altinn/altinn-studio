@@ -16,9 +16,9 @@ internal static class CustomTaskTypeAdvisor
     /// <summary>
     /// Returns one warning naming every custom task type and the tasks that have it, or nothing when there are none.
     /// </summary>
-    public static async Task<MigrationResult> Analyze(string projectFolder)
+    public static async Task<MigrationResult> Analyze(UpgradeApp app, CancellationToken token = default)
     {
-        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
+        var processFile = await app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Process)), token);
         if (processFile is null)
             return new MigrationResult();
 
@@ -30,18 +30,18 @@ internal static class CustomTaskTypeAdvisor
                         "process.unreadableCustomTasks",
                         $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({reason}); skipped the check for custom task types. Fix the file "
                             + "and run the upgrade again.",
-                        [new UpgradeEvidence(AppPaths.Process)]
+                        [UpgradeEvidence.File(AppPaths.Process)]
                     ),
                 ]
             );
 
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(processFile), out var text, out _))
+        if (!processFile.TryDecodeUtf8(out var decoded))
             return UnreadableProcess("invalid UTF-8");
 
         XDocument doc;
         try
         {
-            doc = XDocument.Parse(text);
+            doc = XDocument.Parse(decoded.Text);
         }
         catch (XmlException ex)
         {
@@ -74,7 +74,7 @@ internal static class CustomTaskTypeAdvisor
             + "or those instances can't finish the task.";
         UpgradeEvidence[] evidence =
         [
-            .. tasks.Select(task => new UpgradeEvidence(AppPaths.Process, 0, task.Id ?? task.Type)),
+            .. tasks.Select(task => UpgradeEvidence.File(AppPaths.Process, 0, task.Id ?? task.Type)),
         ];
 
         return new MigrationResult(findings: [UpgradeFinding.Warning("process.customTaskTypes", message, evidence)]);

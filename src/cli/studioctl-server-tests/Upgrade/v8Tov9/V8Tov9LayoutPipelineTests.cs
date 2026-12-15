@@ -51,9 +51,9 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         var manual = result.Findings.Where(finding => finding.RequiresManualWork).ToArray();
         Assert.Equal(3, manual.Length);
         Assert.All(manual, finding => Assert.Equal("layouts.conditionalTargets", finding.Code));
-        Assert.Equal(["App/" + config, "App/" + LayoutPath], manual[0].Evidence.Select(site => site.Path));
-        Assert.Equal(["App/" + config], manual[1].Evidence.Select(site => site.Path));
-        Assert.Equal(["App/" + config, "App/" + other], manual[2].Evidence.Select(site => site.Path));
+        Assert.Equal(["App/" + config, "App/" + LayoutPath], manual[0].Evidence.Select(site => site.Path.Value));
+        Assert.Equal(["App/" + config], manual[1].Evidence.Select(site => site.Path.Value));
+        Assert.Equal(["App/" + config, "App/" + other], manual[2].Evidence.Select(site => site.Path.Value));
         Assert.Equal(
             ["layouts.markersUnchanged", "layouts.markerPending", "layouts.markerPending", "layouts.markerDefaults"],
             result
@@ -61,7 +61,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
                 .Select(finding => finding.Code)
         );
         Assert.Equal(2, result.Edits.Count);
-        UpgradeWorkspace.ApplyDirect(result.Edits);
+        UpgradeWorkspace.ApplyDirect(_app.Root, result.Edits);
 
         var repeat = await CheckLayouts();
 
@@ -69,13 +69,13 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         var pending = Assert.Single(repeat.Findings, finding => finding.Code == "layouts.conditionalPending");
         Assert.Equal(
             ["App/" + config, "App/" + LayoutPath, "App/" + other],
-            pending.Evidence.Select(site => site.Path)
+            pending.Evidence.Select(site => site.Path.Value)
         );
         Assert.Equal(
             ["App/" + LayoutPath, "App/" + other],
             repeat
                 .Findings.Where(finding => finding.Code == "layouts.pending")
-                .Select(finding => Assert.Single(finding.Evidence).Path)
+                .Select(finding => Assert.Single(finding.Evidence).Path.Value)
         );
     }
 
@@ -123,7 +123,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             StringComparison.Ordinal
         );
         Assert.Contains("rule 'empty' has no target components", firstManual[3].Message, StringComparison.Ordinal);
-        UpgradeWorkspace.ApplyDirect(first.Edits);
+        UpgradeWorkspace.ApplyDirect(_app.Root, first.Edits);
 
         var repeat = await CheckLayouts();
 
@@ -148,7 +148,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         _app.Write(config, """{"data":{"conditionalRendering":{"before":{"selectedFields":{"first":"a"}}}}}""");
         _app.Write("ui/Task_1/RuleHandler.js", "var conditionalRuleHandlerObject = {};");
         var first = await CheckLayouts();
-        UpgradeWorkspace.ApplyDirect(first.Edits);
+        UpgradeWorkspace.ApplyDirect(_app.Root, first.Edits);
         _app.Write(config, """{"data":{"conditionalRendering":{"after":{"selectedFields":{"first":"a"}}}}}""");
 
         var repeat = await CheckLayouts();
@@ -161,7 +161,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     }
 
     private Task<MigrationResult> CheckLayouts() =>
-        new LayoutMigrations(_app.Root).Rules().Single(r => r.Id == "layouts.documents").Execute(_app.Context);
+        new LayoutMigrations(_app.App).Rules().Single(r => r.Id == "layouts.documents").Execute(_app.Context);
 
     [Fact]
     public async Task RemovesSummaryPropertiesAfterLegacyComponentRenamesOnV9Reruns()
@@ -427,12 +427,12 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             };
             """
         );
-        var workspace = await LayoutMigrationWorkspace.Load(_app.Root, TestContext.Current.CancellationToken);
+        var workspace = await LayoutMigrationWorkspace.Load(_app.App, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
 
         new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(new LegacyRuleInputs(_app.App));
         new ConditionalRenderingConverter(workspace).ConvertAllLayoutSets(new LegacyRuleInputs(_app.App));
-        UpgradeWorkspace.ApplyDirect(workspace.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, workspace.PlanEdits(TestContext.Current.CancellationToken));
 
         var root = JsonNode.Parse(_app.Read(LayoutPath));
         var hidden = root?["data"]?["layout"]?[0]?["hidden"]?.AsArray();
@@ -732,15 +732,15 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         var mapping = _app.Write("ui/layout-sets.json", """{"sets":[]}""");
         var report = new UpgradeReport();
 
-        await _app.Pipeline(report, TestContext.Current.CancellationToken).Run(new LayoutMigrations(_app.Root).Rules());
+        await _app.Pipeline(report, TestContext.Current.CancellationToken).Run(new LayoutMigrations(_app.App).Rules());
 
         Assert.Contains(report.Findings, f => f.Code == "layouts.conditionalHandler");
         Assert.Contains(report.Findings, f => f.Code == "layouts.processorHandler");
         var keptRules = Assert.Single(report.Findings, f => f.Code == "layouts.keptRules");
-        Assert.Equal(["App/ui/calc", "App/ui/pages"], keptRules.Evidence.Select(site => site.Path));
+        Assert.Equal(["App/ui/calc", "App/ui/pages"], keptRules.Evidence.Select(site => site.Path.Value));
         var keptFolders = Assert.Single(report.Findings, f => f.Code == "layouts.keptFolders");
         Assert.Contains("calc, pages", keptFolders.Message, StringComparison.Ordinal);
-        Assert.Equal("App/ui/layout-sets.json", Assert.Single(keptFolders.Evidence).Path);
+        Assert.Equal("App/ui/layout-sets.json", Assert.Single(keptFolders.Evidence).Path.Value);
         Assert.True(File.Exists(pages));
         Assert.True(File.Exists(calculations));
         Assert.True(File.Exists(mapping));
@@ -752,7 +752,7 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     [InlineData("layouts.calculations", "layouts.tasks")]
     public async Task RetirementRequiresBothDecisionsEvenWhenOneConsumerFindsNothing(string consumer, string retirement)
     {
-        var rules = new LayoutMigrations(_app.Root).Rules().ToDictionary(rule => rule.Id);
+        var rules = new LayoutMigrations(_app.App).Rules().ToDictionary(rule => rule.Id);
         await rules[consumer].Execute(_app.Context);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => rules[retirement].Execute(_app.Context));

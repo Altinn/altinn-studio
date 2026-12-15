@@ -47,7 +47,7 @@ internal static class DataProcessorMigration
         // A processor already on disk still owns its name, even if the original rules are gone.
         var collisions = plans
             .Where(plan =>
-                plan.Pending.Count > 0 || File.Exists(DataProcessorFile.FilePath(context.Root, plan.ClassName))
+                plan.Pending.Count > 0 || context.App.Exists(DataProcessorFile.FilePath(context.App, plan.ClassName))
             )
             .GroupBy(plan => plan.ClassName, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1)
@@ -57,7 +57,7 @@ internal static class DataProcessorMigration
                 StringComparer.OrdinalIgnoreCase
             );
 
-        var program = new ProgramCsUpdater(context.Root);
+        var program = new ProgramCsUpdater(context.App);
         var followUps = new List<UpgradeFinding>();
         var retained = new List<string>();
         foreach (var plan in plans)
@@ -88,11 +88,11 @@ internal static class DataProcessorMigration
         {
             builder.Edits.Add(registration.Edit);
             scanner?.SyncExternalEdit(registration.Edit.Path, registration.Root, registration.Edit.Proposed);
-            var path = UpgradeEvidence.Relative(context.Root, registration.Edit.Path);
+            var path = context.App.EvidencePath(registration.Edit.Path);
             builder.Findings.Add(
                 UpgradeFinding.Info(
                     "layouts.processorsRegistered",
-                    $"  Registered {string.Join(", ", registration.Classes)} in {Path.GetFileName(path)}",
+                    $"  Registered {string.Join(", ", registration.Classes)} in {path.FileName}",
                     [.. registration.Classes.Select(name => UpgradeEvidence.File(path, symbol: name))]
                 )
             );
@@ -173,7 +173,7 @@ internal static class DataProcessorMigration
                 UpgradeFinding.Manual(
                     "layouts.processorCollision",
                     $"Layout set '{set.Name}': generated processor name collides with another layout set. Keep its calculation rules for manual conversion.",
-                    [.. collisions.Select(other => UpgradeEvidence.File(other.RelativeFolder))]
+                    [.. collisions.Select(other => UpgradeEvidence.File(other.EvidenceFolder))]
                 )
             );
             return;
@@ -186,12 +186,12 @@ internal static class DataProcessorMigration
             handler,
             inputs.Types(model, builder.Findings.Add)
         ).Generate();
-        var (outcome, path, creation) = new DataProcessorFile(inputs.Root).Plan(
+        var (outcome, path, creation) = new DataProcessorFile(inputs.App).Plan(
             generated.ClassName,
             generated.GeneratedCode
         );
         var processor = UpgradeEvidence.File(path);
-        var displayPath = path.Replace('/', Path.DirectorySeparatorChar);
+        var displayPath = path.Value;
         if (outcome == ProcessorWrite.Conflict)
         {
             followUps.Add(

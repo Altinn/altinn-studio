@@ -1,3 +1,5 @@
+using Altinn.Studio.Common.Domain.App;
+
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
 
 /// <summary>Unwinds a nested expression conversion without retaining a partial result.</summary>
@@ -200,5 +202,5 @@ internal sealed record CalculationFallback(
     string? Function,
     string Message,
     bool RequiresManualWork,
-    string? SchemaPath = null
+    AppPath? SchemaPath = null
 );

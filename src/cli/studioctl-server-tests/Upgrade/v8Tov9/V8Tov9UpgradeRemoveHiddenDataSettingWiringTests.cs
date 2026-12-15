@@ -94,7 +94,7 @@ public sealed class V8Tov9UpgradeRemoveHiddenDataSettingWiringTests : IDisposabl
         var notice = Assert.Single(StepMessages(await RunUpgrade()));
 
         // The rule became a hidden expression, and the layout set moved to the task's UI folder first.
-        Assert.Contains($"{Path.Combine("App", "ui", "Task_1", "layouts", "Page1.json")}: target", notice);
+        Assert.Contains("App/ui/Task_1/layouts/Page1.json: target", notice, StringComparison.Ordinal);
         Assert.Equal(
             """
             {

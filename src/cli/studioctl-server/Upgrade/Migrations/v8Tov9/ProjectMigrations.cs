@@ -1,6 +1,5 @@
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -13,7 +12,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
     private const int TargetMajorVersion = 9;
     private const string MinimumPackageVersion = "9.0.0-preview.10";
 
-    private readonly UpgradeEvidence _project = UpgradeEvidence.File(AppPaths.Project);
+    private readonly UpgradeEvidence _project = UpgradeEvidence.File(app.EvidencePath(app.ProjectPath));
     private PackageTarget.Available? _selected;
     private Task<PackageTarget>? _prefetchedTarget;
 
@@ -52,7 +51,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
         Migration.Define(
             "project.assemblyName",
             "Assembly name",
-            context => AssemblyNameMigration.Plan(app.Root, app.ProjectFile, context.CancellationToken)
+            context => AssemblyNameMigration.Plan(app, context.CancellationToken)
         );
 
     internal Migration Framework() =>
@@ -102,7 +101,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
         AppTargetFrameworkMigration.Inspection inspection;
         try
         {
-            inspection = AppTargetFrameworkMigration.Inspect(app.ProjectFile, TargetFramework, _project.Path, app.Root);
+            inspection = AppTargetFrameworkMigration.Inspect(app, TargetFramework);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
@@ -122,19 +121,10 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
         string? sourceRoot = null;
         if (mode is V9UpgradeMode.UseStudioProjects studio)
         {
-            if (string.IsNullOrWhiteSpace(studio.Root))
-                return Failure(
-                    "project.studioRootRequired",
-                    "studioRoot is required when convertPackageReferences is enabled"
-                );
-            sourceRoot = Path.GetFullPath(studio.Root);
-            if (!Directory.Exists(Path.Combine(sourceRoot, "src", "App")))
-                return Failure("project.studioRootMissingApp", $"studioRoot does not contain src/App: {sourceRoot}");
-            if (!IsSubPathOf(sourceRoot, app.Paths.Source))
-                return Failure(
-                    "project.outsideStudioRoot",
-                    "convertPackageReferences is only valid for apps inside the Altinn Studio repo root"
-                );
+            var (errorCode, errorMessage, normalizedRoot) = app.ValidateStudioRoot(studio.Root);
+            if (errorCode is not null)
+                return Failure(errorCode, errorMessage ?? errorCode);
+            sourceRoot = normalizedRoot;
         }
         else if (!projectChecks.HasAltinnProjectReferences())
         {
@@ -153,13 +143,13 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
         }
 
         var builder = new MigrationResultBuilder();
-        var rewriter = new ProjectFileRewriter(app.ProjectFile);
+        var rewriter = new ProjectFileRewriter(app);
         if (sourceRoot is not null)
         {
             var missing = rewriter.ConvertToProjectReferences(
                 sourceRoot,
                 framework.TargetFramework,
-                Path.Combine(app.Paths.Source, AppPaths.Project)
+                app.SourceProjectFile
             );
             if (missing is not null)
                 return Failure(
@@ -247,7 +237,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
             yield return Migration.Define(
                 "project.dependentProjects",
                 "Dependent projects",
-                context => DependentProjectsMigration.Migrate(app.Root, app.ProjectFile, context.Flush)
+                context => DependentProjectsMigration.Migrate(app, context.Flush)
             ) with
             {
                 AllowsIntermediateWrites = true,
@@ -265,7 +255,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
             context =>
             {
                 var builder = new MigrationResultBuilder();
-                var rewriter = new ProjectFileRewriter(app.ProjectFile);
+                var rewriter = new ProjectFileRewriter(app);
                 var change = rewriter.EnableImplicitUsings(FeaturesNamespace);
                 builder.Edits.AddRange(rewriter.PlanEdits(context.CancellationToken));
                 if (!change.Any)
@@ -299,7 +289,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
             name,
             context =>
             {
-                var rewriter = new ProjectFileRewriter(app.ProjectFile);
+                var rewriter = new ProjectFileRewriter(app);
                 if (!rewriter.RemovePackageReference(package))
                     return new MigrationResult();
 
@@ -324,7 +314,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
             "Altinn.Codelists package",
             context =>
                 CodelistsPackageMigration.Migrate(
-                    app.ProjectFile,
+                    app,
                     TargetMajorVersion,
                     packageId =>
                         V9PackageVersionResolver.SearchPackageVersions(packageId, app.Root, context.CancellationToken),
@@ -341,8 +331,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
             {
                 var target = _selected ?? throw new InvalidOperationException("Expected a selected package target.");
                 var resolution = await new NuGetDowngradeResolver(target).Resolve(
-                    app.Root,
-                    app.ProjectFile,
+                    app,
                     context.Flush,
                     context.RecordExternalWrite,
                     context.CancellationToken
@@ -356,11 +345,4 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
         {
             AllowsIntermediateWrites = true,
         };
-
-    private static bool IsSubPathOf(string parentPath, string childPath)
-    {
-        var relative = Path.GetRelativePath(parentPath, childPath);
-        return relative == "."
-            || (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative));
-    }
 }

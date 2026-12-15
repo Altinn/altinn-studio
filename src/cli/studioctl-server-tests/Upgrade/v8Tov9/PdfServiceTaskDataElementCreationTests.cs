@@ -75,7 +75,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
 
     private CSharpSourceScanner SemanticScanner() => SemanticScannerFactory.CreateScanner(AppFolder, _coreStub.Value);
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => _app.Scan();
 
     private void WriteApp(params string[] extraDataTypes)
     {
@@ -99,8 +99,8 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
         );
     }
 
-    private async Task<MigrationResult> Migrate(CSharpSourceScanner? code = null) =>
-        await TempAppFolder.ApplyAsync(
+    private Task<MigrationResult> Migrate(CSharpSourceScanner? code = null) =>
+        _app.ApplyAsync(
             new PdfServiceTaskMigrator(_app.App, code ?? SyntaxScanner()).Plan(TestContext.Current.CancellationToken)
         );
 
@@ -275,13 +275,13 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
         Assert.Null(Info(result));
         var decision = Assert.Single(result.Findings, f => f.Code == "pdf.reviewCreation");
         var creation = Assert.Single(decision.Evidence);
-        Assert.Equal("App/logic/Creator.cs", creation.Path);
+        Assert.Equal("App/logic/Creator.cs", creation.Path.Value);
         Assert.Equal(10, creation.Line);
         var todo = Assert.Single(result.Todos);
         Assert.Equal(
             "PDF service task 'PdfTask_Task_2' may be unwanted: v8 made the PDF of task 'Task_2' only when the "
                 + "instance had a 'signing' element, and only the app's code may create one, where it creates data "
-                + $"elements of a data type that is not a constant: logic{Path.DirectorySeparatorChar}Creator.cs:10. "
+                + "elements of a data type that is not a constant: logic/Creator.cs:10. "
                 + "If nothing creates one, remove the PDF service task from the process.",
             todo
         );
@@ -296,7 +296,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
             "class Creator { void Add(string id) => mutator.AddFormDataElement(id, data); }"
         );
         var revision = await _app.App.Read(AppPaths.Metadata, TestContext.Current.CancellationToken);
-        UpgradeWorkspace.ApplyDirect(DataTypeTaskIdsMigration.Plan(revision).Edits);
+        _app.Apply(DataTypeTaskIdsMigration.Plan(revision));
 
         var first = await Migrate();
         var review = Assert.Single(first.Findings, decision => decision.RequiresManualWork);

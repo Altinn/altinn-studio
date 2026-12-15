@@ -13,7 +13,7 @@ public sealed class UpgradeReportTests
         var report = new UpgradeReport(events.Add);
         using var app = new TempAppFolder();
         var pipeline = app.Pipeline(report, TestContext.Current.CancellationToken);
-        var site = new UpgradeEvidence("App/Program.cs", 3, "Method");
+        var site = UpgradeEvidence.File("App/Program.cs", 3, "Method");
         var review = UpgradeFinding.Manual("test.review", "Review Method", [site]);
         var first = Migration.Define("first", "First", _ => new MigrationResult([review]));
         UpgradeProgress[] beforeSecond = [];

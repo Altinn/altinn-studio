@@ -11,7 +11,7 @@ using Altinn.Studio.Common.Domain.App;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 /// <summary>Each conversion decides which legacy sources it still needs. Cleanup requires both decisions.</summary>
-internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner? scanner = null)
+internal sealed class LayoutMigrations(UpgradeApp app, CSharpSourceScanner? scanner = null)
 {
     internal IEnumerable<Migration> Rules()
     {
@@ -27,7 +27,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         {
             FailureAction = onFailure,
         };
-        foreach (var migration in AppMigrations.LayoutSettings(projectFolder))
+        foreach (var migration in AppMigrations.LayoutSettings(app))
             yield return migration;
         yield return Migration.Define(
             "layouts.calculations",
@@ -82,7 +82,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         LegacyRuleInputs inputs
     )
     {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder, context.CancellationToken);
+        var workspace = await LayoutMigrationWorkspace.Load(context.App, context.CancellationToken);
         if (workspace is null)
             return (
                 ReportLayouts(
@@ -115,7 +115,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
                 UpgradeFinding.Changed(
                     "layouts.updated",
                     $"Applied v9 layout changes across {edits.Count} layout file(s)",
-                    [.. edits.Select(edit => UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, edit.Path)))]
+                    [.. edits.Select(edit => UpgradeEvidence.File(context.App.EvidencePath(edit.Path)))]
                 )
             );
         if (rules.Counts.Count > 0)
@@ -145,35 +145,30 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         pages.AddRange(rules.Findings);
         foreach (var file in workspace.ManualLayouts.OrderBy(file => file.RelativePath, StringComparer.Ordinal))
         {
-            retained.Add(LayoutSetNameFor(file.FilePath));
-            var path = UpgradeEvidence.Relative(projectFolder, file.FilePath);
+            retained.Add(LayoutSetNameFor(file.Path));
             pages.Add(
                 UpgradeFinding.Manual(
                     "layouts.pending",
-                    $"{LocalPath(path)} still contains a MANUAL CONVERSION REQUIRED marker. Replace it with a valid hidden "
+                    $"{context.App.DisplayPath(file.Path)} still contains a MANUAL CONVERSION REQUIRED marker. Replace it with a valid hidden "
                         + "expression and remove the corresponding rule from RuleConfiguration.json before rerunning.",
-                    [UpgradeEvidence.File(path)]
+                    [UpgradeEvidence.File(file.EvidencePath)]
                 )
             );
         }
         foreach (var issue in workspace.UnreadableFiles)
         {
-            retained.Add(LayoutSetNameFor(issue.FilePath));
-            var path = UpgradeEvidence.Relative(projectFolder, issue.FilePath);
+            retained.Add(LayoutSetNameFor(issue.Path));
             pages.Add(
                 UpgradeFinding.Manual(
                     "layouts.unreadable",
-                    $"Skipped component conversion in {LocalPath(path)}. Fix the layout and rerun the upgrade. {issue.Diagnostic}",
-                    [issue.Site]
+                    $"Skipped component conversion in {context.App.DisplayPath(issue.Path)}. Fix the layout and rerun the upgrade. {issue.Message}",
+                    [issue.Evidence]
                 )
             );
         }
 
         return (ReportLayouts(pages, indicators, edits), [.. retained]);
     }
-
-    private string LocalPath(string relativePath) =>
-        Path.Join(projectFolder, relativePath.Replace('/', Path.DirectorySeparatorChar));
 
     // Both checks work on the same syntax tree and produce one edit per layout.
     private MigrationResult ReportLayouts(
@@ -202,13 +197,12 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
                     "No redundant labelSettings.optionalIndicator settings found"
                 )
             );
-        foreach (var file in indicators.SkippedFiles)
+        foreach (var path in indicators.SkippedFiles)
         {
-            var path = UpgradeEvidence.Relative(projectFolder, file);
             markers.Add(
                 UpgradeFinding.Warning(
                     "layouts.markerPending",
-                    $"{Path.GetFileName(path)}: left untouched pending manual rule conversion.",
+                    $"{path.FileName}: left untouched pending manual rule conversion.",
                     [UpgradeEvidence.File(path)]
                 )
             );
@@ -232,9 +226,9 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         return new MigrationResult(all, edits);
     }
 
-    private static string LayoutSetNameFor(string layoutFile) =>
-        Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(layoutFile)))
-        ?? throw new InvalidDataException($"Missing layout set for {layoutFile}.");
+    private static string LayoutSetNameFor(AppPath layoutFile) =>
+        layoutFile.Parent?.Parent?.FileName
+        ?? throw new InvalidDataException($"Missing layout set for {layoutFile.Value}.");
 
     private MigrationResult Cleanup(MigrationContext context, LegacyRuleInputs inputs, IReadOnlySet<string> retained)
     {
@@ -252,21 +246,15 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         if (removals.Count > 0)
         {
             var configurations = removals
-                .Where(edit => Path.GetFileName(edit.Path) == LegacyRuleSet.ConfigurationName)
+                .Where(edit => edit.Path.FileName == LegacyRuleSet.ConfigurationName)
                 .ToArray();
-            var handlers = removals
-                .Where(edit => Path.GetFileName(edit.Path) != LegacyRuleSet.ConfigurationName)
-                .ToArray();
+            var handlers = removals.Where(edit => edit.Path.FileName != LegacyRuleSet.ConfigurationName).ToArray();
             if (configurations.Length > 0)
                 findings.Add(
                     UpgradeFinding.Changed(
                         "layouts.retiredRules",
                         $"Deleted {configurations.Length} {LegacyRuleSet.ConfigurationName} files",
-                        [
-                            .. configurations.Select(edit =>
-                                UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, edit.Path))
-                            ),
-                        ]
+                        [.. configurations.Select(edit => UpgradeEvidence.File(context.App.EvidencePath(edit.Path)))]
                     )
                 );
             if (handlers.Length > 0)
@@ -274,11 +262,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
                     UpgradeFinding.Changed(
                         "layouts.retiredRules",
                         $"Deleted {handlers.Length} {LegacyRuleSet.HandlerName} files",
-                        [
-                            .. handlers.Select(edit =>
-                                UpgradeEvidence.File(UpgradeEvidence.Relative(projectFolder, edit.Path))
-                            ),
-                        ]
+                        [.. handlers.Select(edit => UpgradeEvidence.File(context.App.EvidencePath(edit.Path)))]
                     )
                 );
         }
@@ -287,7 +271,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
                 UpgradeFinding.Manual(
                     "layouts.keptRules",
                     $"Kept legacy rule files in {kept.Count} layout set(s) that still need manual work.",
-                    [.. kept.Select(set => UpgradeEvidence.File(set.RelativeFolder))]
+                    [.. kept.Select(set => UpgradeEvidence.File(set.EvidenceFolder))]
                 )
             );
         return new MigrationResult(findings, removals);
@@ -295,8 +279,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
 
     private MigrationResult MoveToTasks(MigrationContext context, IReadOnlySet<string> retained)
     {
-        var uiPath = UpgradeApp.UiDirectory(projectFolder);
-        if (retained.Count > 0 && File.Exists(Path.Combine(uiPath, AppPaths.LayoutSetsFileName)))
+        if (retained.Count > 0 && context.App.Exists(context.App.UiPath.Combine(AppPaths.LayoutSetsFileName)))
         {
             return new MigrationResult([
                 UpgradeFinding.Manual(

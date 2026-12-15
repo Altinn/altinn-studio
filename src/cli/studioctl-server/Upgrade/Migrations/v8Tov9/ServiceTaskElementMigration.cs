@@ -20,14 +20,14 @@ internal static class ServiceTaskElementMigration
     private static readonly XNamespace _bpmnNs = FormsProcess.BpmnNamespace;
     private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
-    public static async Task<MigrationResult> Plan(string projectFolder)
+    public static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken token = default)
     {
-        var processFile = UpgradeApp.Find(projectFolder, AppPaths.Process);
+        var processFile = await app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Process)), token);
         if (processFile is null)
             return new MigrationResult();
 
         var process = AppPaths.ProjectRelative(AppPaths.Process);
-        if (!AppFile.TryDecodeUtf8(await File.ReadAllBytesAsync(processFile), out var decoded))
+        if (!processFile.TryDecodeUtf8(out var decoded))
             return UnreadableProcess(process, "invalid UTF-8");
 
         var (text, hadBom) = decoded;
@@ -54,11 +54,13 @@ internal static class ServiceTaskElementMigration
             tasks.Select(task => $"'{task.Element.Attribute("id")?.Value ?? "<no id>"}' ({task.Type})")
         );
         var sites = tasks
-            .Select(task => new UpgradeEvidence(
-                AppPaths.Process,
-                ((IXmlLineInfo)task.Element).LineNumber,
-                task.Element.Attribute("id")?.Value ?? ""
-            ))
+            .Select(task =>
+                UpgradeEvidence.File(
+                    AppPaths.Process,
+                    ((IXmlLineInfo)task.Element).LineNumber,
+                    task.Element.Attribute("id")?.Value ?? ""
+                )
+            )
             .ToArray();
 
         var updated = RenameTags(text, tasks.Select(task => task.Element));
@@ -91,7 +93,7 @@ internal static class ServiceTaskElementMigration
                     sites
                 ),
             ],
-            edits: [AppFile.ReplaceText(processFile, text, updated, hadBom)]
+            edits: [AppFile.ReplaceText(processFile.Path, text, updated, hadBom)]
         );
     }
 
@@ -103,7 +105,7 @@ internal static class ServiceTaskElementMigration
                     "process.unreadableServiceTasks",
                     $"Could not read {process} ({reason}); skipped changing built-in service task types on "
                         + "bpmn:task elements to bpmn:serviceTask. Fix the file and run the upgrade again.",
-                    [new UpgradeEvidence(AppPaths.Process)]
+                    [UpgradeEvidence.File(AppPaths.Process)]
                 ),
             ]
         );

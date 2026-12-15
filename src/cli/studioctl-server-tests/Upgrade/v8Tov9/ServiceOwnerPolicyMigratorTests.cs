@@ -18,8 +18,8 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         if (metadata is not null)
             _app.Write("config/applicationmetadata.json", metadata);
 
-        var migrator = new ServiceOwnerPolicyMigrator(_app.Root);
-        return await TempAppFolder.ApplyAsync(migrator.Plan());
+        var migrator = new ServiceOwnerPolicyMigrator(_app.App);
+        return await _app.ApplyAsync(migrator.Plan());
     }
 
     private async Task<IReadOnlyList<string>> Migrate(string policy, string? metadata = Metadata) =>
@@ -261,13 +261,15 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         var first = await MigrateResult(policy);
         var afterFirst = PolicyAfter();
 
-        var second = await TempAppFolder.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.Root).Plan());
+        var second = await _app.ApplyAsync(
+            new ServiceOwnerPolicyMigrator(_app.App).Plan(TestContext.Current.CancellationToken)
+        );
 
         var added = Assert.Single(first.Findings);
         Assert.Equal("policy.addedOwnerGrant", added.Code);
         Assert.Equal(UpgradeFindingKind.Warning, added.Kind);
         Assert.Equal(
-            new UpgradeEvidence("App/config/authorization/policy.xml", 0, "Rule"),
+            UpgradeEvidence.File("App/config/authorization/policy.xml", 0, "Rule"),
             Assert.Single(added.Evidence)
         );
         Assert.Contains("urn:altinn:example:ruleid:8", afterFirst, StringComparison.Ordinal);
@@ -298,7 +300,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         );
         _app.Write("config/applicationmetadata.json", Metadata);
 
-        await TempAppFolder.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.Root).Plan());
+        await _app.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.App).Plan(TestContext.Current.CancellationToken));
 
         var bytes = _app.ReadBytes("config/authorization/policy.xml");
         Assert.True(bytes is [0xEF, 0xBB, 0xBF, ..], "expected the UTF-8 BOM to be preserved");
@@ -390,7 +392,9 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         _app.Write("config/applicationmetadata.json", Metadata);
         var bytesBefore = _app.ReadBytes("config/authorization/policy.xml");
 
-        var todos = (await TempAppFolder.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.Root).Plan())).Todos;
+        var todos = (
+            await _app.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.App).Plan(TestContext.Current.CancellationToken))
+        ).Todos;
 
         Assert.Contains(todos, t => t.Contains("not valid UTF-8", StringComparison.Ordinal));
         Assert.Equal(bytesBefore, _app.ReadBytes("config/authorization/policy.xml"));
@@ -452,7 +456,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         var review = Assert.Single(result.Findings);
         Assert.Equal("policy.verifyOwnerGrant", review.Code);
         var denySite = Assert.Single(review.Evidence);
-        Assert.Equal("App/config/authorization/policy.xml", denySite.Path);
+        Assert.Equal("App/config/authorization/policy.xml", denySite.Path.Value);
         Assert.True(denySite.Line > 0);
         Assert.Equal("Rule", denySite.Symbol);
         Assert.Contains(
@@ -481,7 +485,9 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
 
         var first = await MigrateResult(policy);
         var afterFirst = PolicyAfter();
-        var second = await TempAppFolder.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.Root).Plan());
+        var second = await _app.ApplyAsync(
+            new ServiceOwnerPolicyMigrator(_app.App).Plan(TestContext.Current.CancellationToken)
+        );
 
         Assert.Equal(
             ["policy.checkEndEvents", "policy.addedOwnerGrant"],
@@ -493,10 +499,10 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         Assert.Equal(first.Findings[0], repeated);
         Assert.Collection(
             repeated.Evidence,
-            process => Assert.Equal(new UpgradeEvidence("App/config/process/process.bpmn"), process),
+            process => Assert.Equal(UpgradeEvidence.File("App/config/process/process.bpmn"), process),
             match =>
             {
-                Assert.Equal("App/config/authorization/policy.xml", match.Path);
+                Assert.Equal("App/config/authorization/policy.xml", match.Path.Value);
                 Assert.True(match.Line > 0);
                 Assert.Equal("urn:altinn:end-event", match.Symbol);
             }

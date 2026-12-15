@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 internal abstract record TextResourceFile
 {
-    internal sealed record Readable(string Path, byte[] Source, FormsTextResources Document) : TextResourceFile;
+    internal sealed record Readable(AppPath Path, byte[] Source, FormsTextResources Document) : TextResourceFile;
 
     internal sealed record Unreadable(UpgradeFinding Problem) : TextResourceFile;
 }
@@ -13,23 +13,29 @@ internal abstract record TextResourceFile
 /// <summary>Finds and reads the app's text resources for both JSON edits and C# lookups.</summary>
 internal static class AppTextResources
 {
-    public static string? ResolveTextsDirectory(string projectFolder)
+    public static AppPath? ResolveTextsDirectory(UpgradeApp app)
     {
-        var texts = Path.Combine(projectFolder, AppPaths.Texts);
-        return Directory.Exists(texts) ? texts : null;
+        var texts = app.InApp(AppPaths.ProjectRelative(AppPaths.Texts));
+        return app.DirectoryExists(texts) ? texts : null;
     }
 
-    internal static async Task<TextResourceFile> Read(string root, string file, CancellationToken token)
+    internal static async Task<TextResourceFile> Read(UpgradeApp app, AppPath path, CancellationToken token)
     {
-        var path = UpgradeEvidence.Relative(root, file);
-        var displayFile = Path.Join(root, path.Replace('/', Path.DirectorySeparatorChar));
+        var evidencePath = app.EvidencePath(path);
+        var displayFile = app.DisplayPath(path);
         TextResourceFile.Unreadable Problem(string code, string message, int line = 0) =>
-            new(UpgradeFinding.Manual(code, message, [UpgradeEvidence.File(path, line)]));
+            new(UpgradeFinding.Manual(code, message, [UpgradeEvidence.File(evidencePath, line)]));
 
         try
         {
-            var source = await File.ReadAllBytesAsync(file, token);
-            if (!AppFile.TryDecodeUtf8(source, out var decoded))
+            if (await app.Read(path, token) is not { } file)
+                return Problem(
+                    "texts.unreadable",
+                    $"Could not read {displayFile}. Check the file and rerun the upgrade."
+                );
+
+            var source = file.Bytes.ToArray();
+            if (!file.TryDecodeUtf8(out var decoded))
                 return Problem("texts.invalidEncoding", $"Save {displayFile} as UTF-8 and rerun the upgrade.");
 
             var document = FormsTextResources.Parse(decoded.Text, out var error);
@@ -50,7 +56,7 @@ internal static class AppTextResources
                     error.Line
                 );
             }
-            return new TextResourceFile.Readable(path, source, document);
+            return new TextResourceFile.Readable(file.Path, source, document);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -65,17 +71,17 @@ internal static class AppTextResources
     /// IDs in any language. An incomplete catalog cannot disprove the existence of a legacy ID.
     /// Renaming its use in a C# initializer would then risk selecting the wrong text.
     /// </summary>
-    public static async Task<IReadOnlySet<string>?> ReadIds(string projectFolder, CancellationToken token = default)
+    public static async Task<IReadOnlySet<string>?> ReadIds(UpgradeApp app, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        var texts = ResolveTextsDirectory(projectFolder);
+        var texts = ResolveTextsDirectory(app);
         if (texts is null)
             return ids;
 
-        foreach (var file in Directory.EnumerateFiles(texts, AppPaths.TextResourceFilePattern))
+        foreach (var file in app.EnumerateFiles(texts, AppPaths.TextResourceFilePattern, recursive: false))
         {
-            if (await Read(projectFolder, file, token) is not TextResourceFile.Readable input)
+            if (await Read(app, file, token) is not TextResourceFile.Readable input)
                 return null;
             foreach (var id in input.Document.Ids)
                 ids.Add(id.Value);

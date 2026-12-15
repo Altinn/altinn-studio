@@ -187,12 +187,8 @@ public sealed class LegacyRuleConversionTests
     )
     {
         app.Write("models/Root.cs", Model(type));
-        var parser = new RuleHandlerParser(
-            app.Write(
-                "ui/form/RuleHandler.js",
-                "var ruleHandlerObject = { calculate: function(obj) { " + body + " } };"
-            )
-        );
+        app.Write("ui/form/RuleHandler.js", "var ruleHandlerObject = { calculate: function(obj) { " + body + " } };");
+        var parser = new RuleHandlerParser(app.App, app.App.InApp("ui/form/RuleHandler.js"));
         parser.Parse();
         var model = new DataModelInfo
         {
@@ -201,7 +197,7 @@ public sealed class LegacyRuleConversionTests
             Namespace = "TestModels",
             FullClassRef = "TestModels.Root",
         };
-        var resolver = new DataModelTypeResolver(app.Root);
+        var resolver = new DataModelTypeResolver(app.App);
         Assert.True(resolver.LoadDataModelType(model));
         var rule = new DataProcessingRule
         {

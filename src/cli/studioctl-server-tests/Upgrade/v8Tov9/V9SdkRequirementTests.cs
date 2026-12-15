@@ -69,10 +69,7 @@ public sealed class V9SdkRequirementTests : IDisposable
 
         Assert.NotNull(problem);
         Assert.Contains("155", problem);
-        Assert.EndsWith(
-            $"dotnet stderr:{Environment.NewLine}{stderr}{Environment.NewLine}{Environment.NewLine}dotnet stdout:{Environment.NewLine}{stdout}",
-            problem
-        );
+        Assert.EndsWith($"dotnet stderr:\n{stderr}\n\ndotnet stdout:\n{stdout}", problem);
         Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         Assert.DoesNotContain("not installed", problem);
         Assert.DoesNotContain("Set sdk.version", problem);

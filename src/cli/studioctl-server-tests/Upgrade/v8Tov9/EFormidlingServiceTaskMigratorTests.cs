@@ -12,7 +12,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> MigrateResult() =>
-        await TempAppFolder.ApplyAsync(new EFormidlingServiceTaskMigrator(_app.App).Plan());
+        await _app.ApplyAsync(new EFormidlingServiceTaskMigrator(_app.App).Plan());
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
 
@@ -201,7 +201,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         Assert.Contains("differed per environment", gate.Message, StringComparison.Ordinal);
         Assert.Contains("[production]", gate.Message, StringComparison.Ordinal);
         Assert.Equal(
-            new UpgradeEvidence("App/config/process/process.bpmn", 0, "EFormidlingTask_Task_1"),
+            UpgradeEvidence.File("App/config/process/process.bpmn", 0, "EFormidlingTask_Task_1"),
             Assert.Single(gate.Evidence)
         );
     }
@@ -405,10 +405,10 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         );
         var action = Assert.Single(result.Findings, item => item.RequiresManualWork);
         Assert.Contains(
-            new UpgradeEvidence("App/config/applicationmetadata.json", 0, "eFormidling.sendAfterTaskId"),
+            UpgradeEvidence.File("App/config/applicationmetadata.json", 0, "eFormidling.sendAfterTaskId"),
             action.Evidence
         );
-        Assert.Contains(new UpgradeEvidence("App/config/process/process.bpmn", 0, ""), action.Evidence);
+        Assert.Contains(UpgradeEvidence.File("App/config/process/process.bpmn", 0, ""), action.Evidence);
     }
 
     [Fact]
@@ -429,8 +429,8 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         Assert.Equal("eformidling.finishCleanup", cleanup.Code);
         Assert.Equal(
             [
-                new UpgradeEvidence("App/config/applicationmetadata.json", 3, "eFormidling"),
-                new UpgradeEvidence("App/appsettings.json", 1, "AppSettings:EnableEFormidling"),
+                UpgradeEvidence.File("App/config/applicationmetadata.json", 3, "eFormidling"),
+                UpgradeEvidence.File("App/appsettings.json", 1, "AppSettings:EnableEFormidling"),
             ],
             cleanup.Evidence
         );
@@ -469,7 +469,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
             var action = Assert.Single(run.Findings, item => item.RequiresManualWork);
             Assert.Equal("eformidling.finishCleanup", action.Code);
             Assert.Equal(
-                new UpgradeEvidence("App/appsettings.Staging.json", 2, "AppSettings:EnableEFormidling"),
+                UpgradeEvidence.File("App/appsettings.Staging.json", 2, "AppSettings:EnableEFormidling"),
                 Assert.Single(action.Evidence)
             );
         }
@@ -591,7 +591,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         Assert.Contains("'staging'", conflict.Message, StringComparison.Ordinal);
         Assert.Equal(
             ["App/appsettings.Staging.json", "App/appsettings.TT02.json"],
-            conflict.Evidence.Select(site => site.Path).Order(StringComparer.Ordinal)
+            conflict.Evidence.Select(site => site.Path.Value).Order(StringComparer.Ordinal)
         );
         var gate = Assert.Single(result.Findings, item => item.Code == "eformidling.disabledEnvironments");
         Assert.Contains("[development, production]", gate.Message, StringComparison.Ordinal);
@@ -791,7 +791,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
             : "process.unreadableModelMapping";
         var unreadable = Assert.Single(result.Findings, item => item.Code == expectedCode);
         Assert.Equal(UpgradeFindingKind.Warning, unreadable.Kind);
-        Assert.Equal($"App/{file}", Assert.Single(unreadable.Evidence).Path);
+        Assert.Equal($"App/{file}", Assert.Single(unreadable.Evidence).Path.Value);
     }
 
     [Fact]

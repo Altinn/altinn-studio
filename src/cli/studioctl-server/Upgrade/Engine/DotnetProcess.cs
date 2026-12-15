@@ -59,4 +59,15 @@ internal static class DotnetProcess
             throw;
         }
     }
+
+    public static string? FindGlobalJson(string directory)
+    {
+        for (var current = new DirectoryInfo(directory); current is not null; current = current.Parent)
+        {
+            var path = Path.Combine(current.FullName, "global.json");
+            if (File.Exists(path))
+                return path;
+        }
+        return null;
+    }
 }

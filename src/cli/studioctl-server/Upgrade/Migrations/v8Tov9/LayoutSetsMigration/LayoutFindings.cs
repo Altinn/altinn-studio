@@ -5,6 +5,11 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 /// <summary>Decisions about a layout conversion. Each affected mapping is evidence for one action.</summary>
 internal static class LayoutFindings
 {
+    private static readonly AppPath _metadata = AppPath.Parse(AppPaths.Metadata);
+    private static readonly AppPath _process = AppPath.Parse(AppPaths.Process);
+    private static readonly AppPath _layoutSets = AppPath.Parse(AppPaths.LayoutSets);
+    private static readonly AppPath _uiSettings = AppPath.Parse(AppPaths.UiSettings);
+
     internal static UpgradeFinding Binding(
         V9UiBindings bindings,
         string id,
@@ -22,22 +27,22 @@ internal static class LayoutFindings
             V9UiBindingIssue.MetadataUnavailable => UpgradeFinding.Manual(
                 "layouts.metadataUnavailable",
                 $"Check applicationmetadata.json and its dataTypes array before migrating task '{id}'.",
-                [Mapping(source), new UpgradeEvidence(bindings.Metadata?.Value ?? AppPaths.Metadata, 0, "dataTypes")]
+                [Mapping(source), new UpgradeEvidence(bindings.Metadata ?? _metadata, 0, "dataTypes")]
             ),
             V9UiBindingIssue.UndeclaredDataType => UpgradeFinding.Manual(
                 "layouts.undeclaredDataType",
                 $"Declare '{dataType ?? source.Source.DataType}' in applicationmetadata.json or correct the mapping of layout set '{source.Id}' to task '{id}'.",
-                [Mapping(source), new UpgradeEvidence(bindings.Metadata?.Value ?? AppPaths.Metadata, 0, "dataTypes")]
+                [Mapping(source), new UpgradeEvidence(bindings.Metadata ?? _metadata, 0, "dataTypes")]
             ),
             V9UiBindingIssue.ProcessUnavailable => UpgradeFinding.Manual(
                 "layouts.processUnavailable",
                 $"Repair the declaration of task '{id}' in process.bpmn.",
-                [Mapping(source), new UpgradeEvidence(bindings.Process?.Value ?? AppPaths.Process, 0, id)]
+                [Mapping(source), new UpgradeEvidence(bindings.Process ?? _process, 0, id)]
             ),
             V9UiBindingIssue.UnknownTaskType => UpgradeFinding.Manual(
                 "layouts.unknownTaskType",
                 $"Check the type of task '{id}' in process.bpmn. For a custom task, verify whether it needs a default data type.",
-                [new UpgradeEvidence(bindings.Process?.Value ?? AppPaths.Process, 0, id), Mapping(source)]
+                [new UpgradeEvidence(bindings.Process ?? _process, 0, id), Mapping(source)]
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(issue)),
         };
@@ -46,14 +51,14 @@ internal static class LayoutFindings
         UpgradeFinding.Manual(
             "layouts.settingsConflict",
             $"Check Settings.json for task '{id}' against layout set '{source.Id}' and its mapping.",
-            [Mapping(source), new UpgradeEvidence(AppPaths.TaskSettings(folder), 0, "defaultDataType")]
+            [Mapping(source), UpgradeEvidence.File(AppPaths.TaskSettings(folder), symbol: "defaultDataType")]
         );
 
     internal static UpgradeFinding SettingsCollision(string folder) =>
         UpgradeFinding.Manual(
             "layouts.settingsPathCollision",
             $"Make sure Settings.json in '{folder}' is a file and matches this spelling and case.",
-            [new UpgradeEvidence(AppPaths.TaskSettings(folder), 0, "")]
+            [UpgradeEvidence.File(AppPaths.TaskSettings(folder))]
         );
 
     internal static UpgradeFinding FolderNameCollision(LayoutSet set) =>
@@ -109,14 +114,14 @@ internal static class LayoutFindings
         UpgradeFinding.Manual(
             "layouts.invalidMapping",
             "Check layout-sets.json. Each layout set and task ID must name a single UI folder.",
-            [new UpgradeEvidence(AppPaths.LayoutSets, 0, "sets")]
+            [new UpgradeEvidence(_layoutSets, 0, "sets")]
         );
 
     internal static UpgradeFinding GlobalSettings() =>
         UpgradeFinding.Manual(
             "layouts.globalSettingsConflict",
             "Check the spelling and contents of ui/Settings.json against uiSettings in layout-sets.json.",
-            [new UpgradeEvidence(AppPaths.LayoutSets, 0, "uiSettings"), new UpgradeEvidence(AppPaths.UiSettings, 0, "")]
+            [new UpgradeEvidence(_layoutSets, 0, "uiSettings"), new UpgradeEvidence(_uiSettings)]
         );
 
     internal static UpgradeFinding Subform(string taskId, LayoutSet set) =>
@@ -127,5 +132,5 @@ internal static class LayoutFindings
             [Mapping(set)]
         );
 
-    private static UpgradeEvidence Mapping(LayoutSet set) => new(AppPaths.LayoutSets, 0, set.Id);
+    private static UpgradeEvidence Mapping(LayoutSet set) => new(_layoutSets, 0, set.Id);
 }

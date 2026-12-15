@@ -40,10 +40,10 @@ internal static class TextResourceKeyMigration
         .Concat(KeyRenames.Select(pair => pair.New))
         .ToFrozenSet(StringComparer.Ordinal);
 
-    public static async Task<MigrationResult> Plan(string projectFolder, CancellationToken token)
+    public static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var texts = AppTextResources.ResolveTextsDirectory(projectFolder);
+        var texts = AppTextResources.ResolveTextsDirectory(app);
         if (texts is null)
             return new MigrationResult(
                 findings: [UpgradeFinding.Skip("texts.noDirectory", "No texts directory found")]
@@ -51,17 +51,17 @@ internal static class TextResourceKeyMigration
 
         var findings = new List<UpgradeFinding>();
         var edits = new List<WorkspaceEdit>();
-        foreach (var file in Directory.EnumerateFiles(texts, AppPaths.TextResourceFilePattern))
+        foreach (var file in app.EnumerateFiles(texts, AppPaths.TextResourceFilePattern, recursive: false))
         {
             token.ThrowIfCancellationRequested();
-            var input = await AppTextResources.Read(projectFolder, file, token);
+            var input = await AppTextResources.Read(app, file, token);
             if (input is TextResourceFile.Unreadable blocked)
             {
                 findings.Add(blocked.Problem);
                 continue;
             }
 
-            var result = PlanFile(projectFolder, file, (TextResourceFile.Readable)input);
+            var result = PlanFile(app, (TextResourceFile.Readable)input);
             if (result.Status == MigrationStatus.Failed)
                 return result;
             findings.AddRange(result.Findings);
@@ -73,19 +73,20 @@ internal static class TextResourceKeyMigration
     }
 
     // Conflicts are scoped to one language. Other keys in the same file can still be changed.
-    private static MigrationResult PlanFile(string projectFolder, string file, TextResourceFile.Readable input)
+    private static MigrationResult PlanFile(UpgradeApp app, TextResourceFile.Readable input)
     {
         var (path, source, document) = input;
         var matches = BuiltInIds(document);
         if (!KeyRenames.Any(rename => matches.Contains(rename.Old)))
             return new MigrationResult();
 
-        var displayFile = Path.Join(projectFolder, path.Replace('/', Path.DirectorySeparatorChar));
+        var evidencePath = app.EvidencePath(path);
+        var displayFile = app.DisplayPath(path);
         var findings = new List<UpgradeFinding>();
         var replacements = new string?[document.Ids.Count];
         var changes = new List<(string Old, string New, int Count)>();
         var evidence = new List<UpgradeEvidence>();
-        UpgradeEvidence Site(TextResourceId id) => UpgradeEvidence.File(path, id.Line, id.Value);
+        UpgradeEvidence Site(TextResourceId id) => UpgradeEvidence.File(evidencePath, id.Line, id.Value);
         foreach (var (oldKey, newKey) in KeyRenames)
         {
             if (!matches.Contains(oldKey))
@@ -131,7 +132,7 @@ internal static class TextResourceKeyMigration
             );
 
         var renamed = changes.ToArray();
-        var edit = AppFile.ReplaceSource(file, source, text) with
+        var edit = AppFile.ReplaceSource(path, source, text) with
         {
             AcceptsLaterRevision = bytes => PreservesRenames(bytes, renamed),
         };

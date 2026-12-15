@@ -13,7 +13,7 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
 
     private CSharpSourceScanner Scanner() => _app.Scan();
 
-    private MigrationResult Describe() => MaskinportenScopeInventory.Inspect(Scanner(), _app.Root);
+    private MigrationResult Describe() => MaskinportenScopeInventory.Inspect(Scanner(), _app.App);
 
     /// <summary>The scope rows, without the leading summary and the trailing caveat.</summary>
     private static IReadOnlyList<string> Rows(MigrationResult result) =>
@@ -122,8 +122,8 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
         Assert.True(action.RequiresManualWork);
         Assert.Equal(
             [
-                new UpgradeEvidence("App/Program.cs", 1, "UseMaskinportenAuthorization"),
-                new UpgradeEvidence("App/Program.cs", 2, "UseMaskinportenAltinnAuthorization"),
+                UpgradeEvidence.File("App/Program.cs", 1, "UseMaskinportenAuthorization"),
+                UpgradeEvidence.File("App/Program.cs", 2, "UseMaskinportenAltinnAuthorization"),
             ],
             action.Evidence
         );
@@ -204,7 +204,7 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
             f => f.Message.StartsWith("ks:fiks - ", StringComparison.Ordinal)
         );
         Assert.Equal(["Task_Archive", "Task_Resend"], scopeFinding.Evidence.Select(site => site.Symbol));
-        Assert.All(scopeFinding.Evidence, site => Assert.Equal("App/config/process/process.bpmn", site.Path));
+        Assert.All(scopeFinding.Evidence, site => Assert.Equal("App/config/process/process.bpmn", site.Path.Value));
     }
 
     [Fact]
@@ -344,8 +344,8 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
         );
         Assert.Equal(
             [
-                new UpgradeEvidence("App/Program.cs", 2, "UseMaskinportenAuthorization"),
-                new UpgradeEvidence("App/appsettings.json", 0, "Scope"),
+                UpgradeEvidence.File("App/Program.cs", 2, "UseMaskinportenAuthorization"),
+                UpgradeEvidence.File("App/appsettings.json", 0, "Scope"),
             ],
             scopeFinding.Evidence
         );

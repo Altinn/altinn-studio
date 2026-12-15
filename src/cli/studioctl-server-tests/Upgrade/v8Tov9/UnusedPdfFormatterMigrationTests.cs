@@ -119,7 +119,7 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
         Assert.Equal(RegistrationRemoved, File.ReadAllText(services));
         Assert.Contains("returned the layout settings unchanged", Assert.Single(result.Messages).Text);
         Assert.Empty(new RemovedPdfFormatterDetector(scanner).Detect().Messages);
-        Assert.DoesNotContain(scanner.PristineView.Files, file => file.Path == formatter);
+        Assert.DoesNotContain(scanner.PristineView.Files, file => file.RelativePath == "logic/Pdf/PdfFormatter.cs");
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
     {
         var formatter = _app.Write("logic/Pdf/PdfFormatter.cs", Formatter(PassThrough));
 
-        var result = Migrate(new CSharpSourceScanner(AppFolder));
+        var result = Migrate(_app.Scan());
 
         Assert.Empty(result.Messages);
         Assert.True(File.Exists(formatter));
@@ -230,7 +230,7 @@ public sealed class UnusedPdfFormatterMigrationTests : IDisposable
 
         var scanner = Scanner();
         var result = scanner.Complete(new UnusedPdfFormatterMigration(scanner).Migrate());
-        UpgradeWorkspace.ApplyDirect(result.Edits);
+        UpgradeWorkspace.ApplyDirect(scanner.App.Root, result.Edits);
 
         Assert.True(File.Exists(formatter));
         Assert.Equal(latin1Bytes, File.ReadAllBytes(services));

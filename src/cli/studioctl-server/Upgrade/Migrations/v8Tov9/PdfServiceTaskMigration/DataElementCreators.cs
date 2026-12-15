@@ -114,12 +114,12 @@ internal sealed class DataElementCreators
     /// <summary>The data types of the layout sets Subform components name.</summary>
     private static IEnumerable<string> SubformDataTypes(TaskUiSettings taskUiSettings)
     {
-        if (taskUiSettings.UiFolder is not { } uiFolder)
+        if (taskUiSettings.UiPath is null)
             return [];
 
         // An unreadable file is reported by the layout-set migration.
         return LayoutSetsToTaskUiMigrator
-            .CollectSubformLayoutSetReferences(uiFolder)
+            .CollectSubformLayoutSetReferences(taskUiSettings.App)
             .Select(layoutSet => taskUiSettings.FindDataTypeForLayoutSet(layoutSet))
             .OfType<string>();
     }

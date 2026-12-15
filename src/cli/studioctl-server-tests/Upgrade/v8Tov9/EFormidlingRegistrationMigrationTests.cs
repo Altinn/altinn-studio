@@ -252,7 +252,10 @@ public sealed class EFormidlingRegistrationMigrationTests : IDisposable
             {
                 Assert.Equal("csharp.rewrite.registration.reviewConfiguration", review.Code);
                 var site = Assert.Single(review.Evidence);
-                Assert.Equal(("App/Program.cs", 3, "AddEFormidlingServices"), (site.Path, site.Line, site.Symbol));
+                Assert.Equal(
+                    ("App/Program.cs", 3, "AddEFormidlingServices"),
+                    (site.Path.Value, site.Line, site.Symbol)
+                );
             }
         );
         Assert.Contains(result.Warnings, w => w.Contains("not a plain configuration", StringComparison.Ordinal));

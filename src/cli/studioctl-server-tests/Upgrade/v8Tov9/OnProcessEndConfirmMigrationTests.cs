@@ -23,8 +23,7 @@ public sealed class OnProcessEndConfirmMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> Migrate() =>
-        await TempAppFolder.ApplyAsync(OnProcessEndConfirmMigration.Plan(_app.Root));
+    private Task<MigrationResult> Migrate() => _app.ApplyAsync(OnProcessEndConfirmMigration.Plan(_app.App));
 
     public static TheoryData<string, string, string> ConfirmedInV8 =>
         new()
@@ -152,14 +151,14 @@ public sealed class OnProcessEndConfirmMigrationTests : IDisposable
         var offFile = inBase is null ? "appsettings.json" : "appsettings.Staging.json";
         var onFile = inBase is null ? "appsettings.Staging.json" : "appsettings.json";
         Assert.Equal(
-            new UpgradeEvidence($"App/{offFile}", 0, "SuccessHandling:MarkInstanceComplete"),
+            UpgradeEvidence.File($"App/{offFile}", 0, "SuccessHandling:MarkInstanceComplete"),
             Assert.Single(result.Findings[0].Evidence)
         );
         Assert.Equal(
             [
-                new UpgradeEvidence("App/config/applicationmetadata.json", 0, "onProcessEnd.confirm"),
-                new UpgradeEvidence("App/config/process/process.bpmn", 0, "Task_Fiks"),
-                new UpgradeEvidence($"App/{onFile}", 0, "SuccessHandling:MarkInstanceComplete"),
+                UpgradeEvidence.File("App/config/applicationmetadata.json", 0, "onProcessEnd.confirm"),
+                UpgradeEvidence.File("App/config/process/process.bpmn", 0, "Task_Fiks"),
+                UpgradeEvidence.File($"App/{onFile}", 0, "SuccessHandling:MarkInstanceComplete"),
             ],
             result.Findings[1].Evidence
         );

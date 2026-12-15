@@ -4,19 +4,19 @@ namespace Altinn.Studio.Cli.Upgrade;
 
 /// <summary>
 /// One filesystem mutation proposed by a migration rule. File writes, file deletions, and
-/// empty-directory removals all flow through this single discriminated union.
+/// empty-directory removals all flow through this single discriminated union using canonical <see cref="AppPath"/>s.
 /// </summary>
 internal abstract record WorkspaceEdit
 {
-    private WorkspaceEdit(string path) => Path = path;
+    private WorkspaceEdit(AppPath path) => Path = path;
 
-    public string Path { get; init; }
+    public AppPath Path { get; init; }
 
     /// <summary>Creates a new file (when <see cref="Expected"/> is null) or replaces an existing file.</summary>
     internal sealed record WriteFile : WorkspaceEdit
     {
         public WriteFile(
-            string path,
+            AppPath path,
             byte[]? expected,
             byte[] proposed,
             Func<ReadOnlySpan<byte>, bool>? acceptsLaterRevision = null
@@ -36,7 +36,7 @@ internal abstract record WorkspaceEdit
     /// <summary>Deletes an existing file whose current bytes match <see cref="Expected"/>.</summary>
     internal sealed record DeleteFile : WorkspaceEdit
     {
-        public DeleteFile(string path, byte[] expected)
+        public DeleteFile(AppPath path, byte[] expected)
             : base(path)
         {
             Expected = expected;
@@ -48,7 +48,7 @@ internal abstract record WorkspaceEdit
     /// <summary>Removes an obsolete directory only if empty (optionally pruning empty descendants first).</summary>
     internal sealed record DeleteEmptyDirectory : WorkspaceEdit
     {
-        public DeleteEmptyDirectory(string path, bool recursive = false)
+        public DeleteEmptyDirectory(AppPath path, bool recursive = false)
             : base(path)
         {
             Recursive = recursive;
@@ -57,19 +57,19 @@ internal abstract record WorkspaceEdit
         public bool Recursive { get; init; }
     }
 
-    internal static WriteFile Create(string path, byte[] content) => new(path, null, content);
+    internal static WriteFile Create(AppPath path, byte[] content) => new(path, null, content);
 
-    internal static WriteFile CreateText(string path, string text, bool withBom = false) =>
+    internal static WriteFile CreateText(AppPath path, string text, bool withBom = false) =>
         new(path, null, AppFileText.Encode(text, withBom));
 
     internal static WriteFile Replace(
-        string path,
+        AppPath path,
         byte[] expected,
         byte[] proposed,
         Func<ReadOnlySpan<byte>, bool>? acceptsLaterRevision = null
     ) => new(path, expected, proposed, acceptsLaterRevision);
 
-    internal static DeleteFile Delete(string path, byte[] expected) => new(path, expected);
+    internal static DeleteFile Delete(AppPath path, byte[] expected) => new(path, expected);
 
-    internal static DeleteEmptyDirectory DeleteDirectory(string path, bool recursive = false) => new(path, recursive);
+    internal static DeleteEmptyDirectory DeleteDirectory(AppPath path, bool recursive = false) => new(path, recursive);
 }

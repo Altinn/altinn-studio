@@ -390,7 +390,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
     public void RemovesTheRunAfterTheReceiptDataIsSet_OnTheNewSurface()
     {
         // lt/background-check: UpdateData<Form> after SetPaymentReceiptData, the run ending the block.
-        var path = Path.Combine("logic", "DataProcessors", "PaymentProcessor.cs");
+        const string path = "logic/DataProcessors/PaymentProcessor.cs";
         AssertRewritten(
             Surface.New,
             path,
@@ -461,7 +461,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
     {
         // dmf/driftskonsesjon-overdra and dmf/utvinningsrett-soknad: UpdateFormData(instance, typeof(model), ...),
         // the run being the whole block.
-        var path = Path.Combine("Core", "Payment", "PaymentProcessor.cs");
+        const string path = "Core/Payment/PaymentProcessor.cs";
         AssertRewritten(
             Surface.New,
             path,
@@ -520,7 +520,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
 
     // --- Variations on one processor --------------------------------------------------------------
 
-    private static readonly string ProcessorPath = Path.Combine("logic", "PaymentProcessor.cs");
+    private const string ProcessorPath = "logic/PaymentProcessor.cs";
 
     /// <summary>A processor with one run, which the scenario removes. The theories below vary it.</summary>
     private const string Kept = """
@@ -1212,7 +1212,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
         // Written in ascending order: tmpfs lists the newest file first, and ext4 lists in hash order, which sorts
         // five files only once in 120 runs. Logic/Gamma.cs sorts before LogicEpsilon.cs because the order compares
         // paths with '/', which a Windows path has as '\'.
-        string[] paths = ["Alpha.cs", "Beta.cs", "Delta.cs", Path.Combine("Logic", "Gamma.cs"), "LogicEpsilon.cs"];
+        string[] paths = ["Alpha.cs", "Beta.cs", "Delta.cs", "Logic/Gamma.cs", "LogicEpsilon.cs"];
         _app.Write("Models.cs", Models);
         foreach (var path in paths)
         {
@@ -1252,7 +1252,7 @@ public sealed class UnlockWriteRelockInProcessDataReadScenarioTests : IDisposabl
         _app.Write("Models.cs", Models);
         _app.Write(ProcessorPath, Kept);
 
-        var result = Apply(new CSharpSourceScanner(AppFolder));
+        var result = Apply(_app.Scan());
 
         Assert.Empty(result.Messages);
         Assert.Equal(Kept, _app.Read(ProcessorPath));

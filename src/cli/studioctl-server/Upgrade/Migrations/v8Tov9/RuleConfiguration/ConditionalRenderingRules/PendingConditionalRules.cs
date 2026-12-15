@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
@@ -8,24 +9,24 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderin
 /// </summary>
 internal static class PendingConditionalRules
 {
-    internal static IReadOnlyList<string>? Recover(
+    internal static IReadOnlyList<AppPath>? Recover(
         Dictionary<string, ConditionalRenderingRule> rules,
         LayoutMigrationWorkspace workspace,
-        string directory,
+        AppPath directory,
         IReadOnlyList<LayoutMigrationWorkspace.ManualLayout> pages
     )
     {
         if (workspace.HasUnreadableFileIn(directory))
             return null;
 
-        var markers = new Dictionary<(string Rule, string Component), string>();
+        var markers = new Dictionary<(string Rule, string Component), AppPath>();
         foreach (var page in pages)
         {
             if (ManualRuleMarker.Inspect(page.Text) is not { } marked)
                 return null;
             foreach (var marker in marked.Markers)
             {
-                if (!markers.TryAdd(marker, page.RelativePath))
+                if (!markers.TryAdd(marker, page.EvidencePath))
                     return null;
             }
         }
@@ -36,7 +37,7 @@ internal static class PendingConditionalRules
         }
 
         var matched = new HashSet<(string Rule, string Component)>();
-        var markedPages = new SortedSet<string>(StringComparer.Ordinal);
+        var markedPages = new SortedSet<AppPath>();
         foreach (var (ruleId, rule) in rules)
         {
             if (rule is null || rule.SelectedFields?.Values.Any(field => field is null) == true)

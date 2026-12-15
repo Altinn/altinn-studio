@@ -37,7 +37,9 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
     {
         _app.Write(PolicyPath, policy);
         _app.Write("config/process/process.bpmn", process ?? ProcessWithInsertedTasks());
-        return await TempAppFolder.ApplyAsync(new InsertedServiceTaskPolicyMigrator(_app.Root).Plan());
+        return await _app.ApplyAsync(
+            new InsertedServiceTaskPolicyMigrator(_app.App).Plan(TestContext.Current.CancellationToken)
+        );
     }
 
     private static string Users() => AnyOf(AllOf(SubjectRole("dagl")), AllOf(SubjectRole("priv")));
@@ -98,14 +100,14 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
             added.Evidence,
             site =>
             {
-                Assert.Equal("App/config/authorization/policy.xml", site.Path);
+                Assert.Equal("App/config/authorization/policy.xml", site.Path.Value);
                 Assert.True(site.Line > 0);
                 Assert.Equal("Rule", site.Symbol);
             },
-            pdf => Assert.Equal(new UpgradeEvidence("App/config/process/process.bpmn", 0, "PdfTask_Task_1"), pdf),
+            pdf => Assert.Equal(UpgradeEvidence.File("App/config/process/process.bpmn", 0, "PdfTask_Task_1"), pdf),
             eFormidling =>
                 Assert.Equal(
-                    new UpgradeEvidence("App/config/process/process.bpmn", 0, "EFormidlingTask_Task_1"),
+                    UpgradeEvidence.File("App/config/process/process.bpmn", 0, "EFormidlingTask_Task_1"),
                     eFormidling
                 )
         );
@@ -222,7 +224,9 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         await Migrate(policy);
         var afterFirst = _app.ReadBytes(PolicyPath);
 
-        var second = await TempAppFolder.ApplyAsync(new InsertedServiceTaskPolicyMigrator(_app.Root).Plan());
+        var second = await _app.ApplyAsync(
+            new InsertedServiceTaskPolicyMigrator(_app.App).Plan(TestContext.Current.CancellationToken)
+        );
 
         Assert.Contains("PdfTask_Task_1", Encoding.UTF8.GetString(afterFirst), StringComparison.Ordinal);
         Assert.Contains("ruleid:3", Encoding.UTF8.GetString(afterFirst), StringComparison.Ordinal);
@@ -252,7 +256,11 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         );
         Assert.True(action.Evidence[0].Line > 0);
         var repeated = Assert.Single(
-            (await TempAppFolder.ApplyAsync(new InsertedServiceTaskPolicyMigrator(_app.Root).Plan())).Findings
+            (
+                await _app.ApplyAsync(
+                    new InsertedServiceTaskPolicyMigrator(_app.App).Plan(TestContext.Current.CancellationToken)
+                )
+            ).Findings
         );
         Assert.Equal(action, repeated);
         var todo = Assert.Single(result.Todos);
@@ -319,7 +327,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
 
         var action = Assert.Single(result.Findings);
         Assert.Equal("policy.extendUserRules", action.Code);
-        Assert.Equal("App/config/authorization/policy.xml", action.Evidence[0].Path);
+        Assert.Equal("App/config/authorization/policy.xml", action.Evidence[0].Path.Value);
         Assert.True(action.Evidence[0].Line > 0);
         Assert.Contains("Could not add the rules", Assert.Single(result.Todos), StringComparison.Ordinal);
         Assert.Equal(policy, _app.Read(PolicyPath));
@@ -349,7 +357,9 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         _app.WriteBytes(PolicyPath, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(policy)]);
         _app.Write("config/process/process.bpmn", ProcessWithInsertedTasks());
 
-        await TempAppFolder.ApplyAsync(new InsertedServiceTaskPolicyMigrator(_app.Root).Plan());
+        await _app.ApplyAsync(
+            new InsertedServiceTaskPolicyMigrator(_app.App).Plan(TestContext.Current.CancellationToken)
+        );
 
         var expected = Policy(
                 Rule("1", Users(), AnyOf(TaskResource("Task_1")), Actions("read", "write")),

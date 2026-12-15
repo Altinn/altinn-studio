@@ -26,7 +26,7 @@ public sealed class MetadataUpgradeTests
         Assert.Equal(UpgradeFindingKind.Changed, finding.Kind);
 
         var location = Assert.Single(finding.Evidence);
-        Assert.Equal(AppPaths.Metadata, location.Path);
+        Assert.Equal(AppPaths.Metadata, location.Path.Value);
         Assert.Equal("model", location.Symbol);
 
         var change = Assert.Single(applied.Changes, c => c.Path == AppPaths.Metadata);

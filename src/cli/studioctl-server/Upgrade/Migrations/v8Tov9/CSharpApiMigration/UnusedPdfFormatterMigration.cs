@@ -106,7 +106,7 @@ internal sealed class UnusedPdfFormatterMigration
                         "csharp.rewrite.removeUnusedFormatter",
                         message,
                         [
-                            UpgradeEvidence.InApp(removal.File.RelativePath, 0, removal.Type.Name),
+                            UpgradeEvidence.File(removal.File.EvidencePath, 0, removal.Type.Name),
                             .. registrations.Select(at => at.Evidence(removal.Type.Name)),
                         ]
                     )

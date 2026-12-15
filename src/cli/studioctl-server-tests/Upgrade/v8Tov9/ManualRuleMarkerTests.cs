@@ -4,6 +4,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -98,7 +99,7 @@ public sealed class ManualRuleMarkerTests
         app.Write("ui/d-other/layouts/Unknown.json", MarkedPage("b", "other"));
         app.Write("ui/e-bad/layouts/Unreadable.json", "{");
 
-        var rule = new LayoutMigrations(app.Root).Rules().Single(r => r.Id == "layouts.documents");
+        var rule = new LayoutMigrations(app.App).Rules().Single(r => r.Id == "layouts.documents");
         var result = await rule.Execute(app.Context);
         var manual = result.Findings.Where(finding => finding.RequiresManualWork).ToArray();
 
@@ -122,11 +123,11 @@ public sealed class ManualRuleMarkerTests
                 "App/ui/d-other/layouts/Unknown.json",
                 "App/ui/e-bad/layouts/Unreadable.json",
             ],
-            manual.Select(finding => finding.Evidence[0].Path)
+            manual.Select(finding => finding.Evidence[0].Path.Value)
         );
         Assert.Equal(
             ["App/ui/b-set/RuleConfiguration.json", "App/ui/b-set/layouts/Marked.json"],
-            manual[1].Evidence.Select(site => site.Path)
+            manual[1].Evidence.Select(site => site.Path.Value)
         );
     }
 
@@ -136,13 +137,13 @@ public sealed class ManualRuleMarkerTests
         using var app = new TempAppFolder();
         app.Write("ui/Task_1/layouts/Page.json", """{"data":{"layout":[{"id":"a","id":"b"}]}}""");
 
-        var rule = new LayoutMigrations(app.Root).Rules().Single(r => r.Id == "layouts.documents");
+        var rule = new LayoutMigrations(app.App).Rules().Single(r => r.Id == "layouts.documents");
         var result = await rule.Execute(app.Context);
 
         Assert.Equal(MigrationStatus.Manual, result.Status);
         var finding = Assert.Single(result.Findings, f => f.RequiresManualWork);
         Assert.Equal("layouts.unreadable", finding.Code);
-        Assert.Equal("App/ui/Task_1/layouts/Page.json", Assert.Single(finding.Evidence).Path);
+        Assert.Equal("App/ui/Task_1/layouts/Page.json", Assert.Single(finding.Evidence).Path.Value);
     }
 
     [Fact]
@@ -151,14 +152,13 @@ public sealed class ManualRuleMarkerTests
         using var app = new TempAppFolder();
         const string broken = "ui/form/layouts/Broken.json";
         const string valid = "ui/form/layouts/Valid.json";
-        var path = app.Write(broken, """{"data":{"layout":[{"id":"a","labelSettings":{"optionalIndicator":true}}]}}""");
+        app.Write(broken, """{"data":{"layout":[{"id":"a","labelSettings":{"optionalIndicator":true}}]}}""");
         app.Write(valid, """{"data":{"layout":[{"id":"b","labelSettings":{"optionalIndicator":true}}]}}""");
+        var expectedPath = AppPath.Parse("App/" + broken);
 
         var first = await app.ApplyLayouts(workspace =>
         {
-            var directory = Path.GetDirectoryName(path);
-            Assert.NotNull(directory);
-            var layouts = new LayoutFileManager(workspace, directory);
+            var layouts = new LayoutFileManager(workspace, app.App.InApp("ui/form/layouts"));
             var injector = new ComponentHiddenExpressionInjector(layouts);
             injector.InjectHiddenExpression(
                 "a",
@@ -170,7 +170,7 @@ public sealed class ManualRuleMarkerTests
             return OptionalIndicatorLayoutMigration.Apply(workspace);
         });
 
-        Assert.Equal(path, Assert.Single(first.SkippedFiles));
+        Assert.Equal(expectedPath, Assert.Single(first.SkippedFiles));
         Assert.Equal(1, first.Changes);
         Assert.DoesNotContain("optionalIndicator", app.Read(valid));
         var manual = app.Read(broken);
@@ -178,7 +178,7 @@ public sealed class ManualRuleMarkerTests
         Assert.Contains("optionalIndicator", manual);
 
         var second = await app.ApplyLayouts(OptionalIndicatorLayoutMigration.Apply);
-        Assert.Equal(path, Assert.Single(second.SkippedFiles));
+        Assert.Equal(expectedPath, Assert.Single(second.SkippedFiles));
         Assert.Equal(0, second.Changes);
         Assert.Equal(manual, app.Read(broken));
     }

@@ -24,27 +24,29 @@ internal static class CalculationListMigration
         AllowTrailingCommas = true,
     };
 
-    public static async Task<MigrationResult> Plan(string projectFolder)
+    public static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken cancellationToken = default)
     {
-        var modelsFolder = Path.Combine(projectFolder, AppPaths.Models);
-        if (!Directory.Exists(modelsFolder))
+        var modelsFolder = app.InApp(AppPaths.ProjectRelative(AppPaths.Models));
+        if (!app.DirectoryExists(modelsFolder))
             return new MigrationResult();
 
         var builder = new MigrationResultBuilder();
         // The same files the app reads: directly in models/, with the suffix in this exact case.
-        var files = Directory
-            .EnumerateFiles(modelsFolder)
+        var files = app.EnumerateFiles(modelsFolder, recursive: false)
             .Where(static file =>
-                Path.GetFileName(file) is var name
+                file.FileName is var name
                 && name.Length > FileSuffix.Length
                 && name.EndsWith(FileSuffix, StringComparison.Ordinal)
-            )
-            .Order(StringComparer.Ordinal);
-        foreach (var file in files)
+            );
+        foreach (var path in files)
         {
-            var path = UpgradeEvidence.Relative(projectFolder, file);
-            var site = UpgradeEvidence.File(path, symbol: "calculations");
-            var json = await File.ReadAllBytesAsync(file);
+            var read = await app.Read(path, cancellationToken);
+            if (read is null)
+                continue;
+            var evidencePath = app.EvidencePath(read.Path);
+            var displayPath = AppPaths.ProjectRelative(evidencePath.Value);
+            var site = UpgradeEvidence.File(evidencePath, symbol: "calculations");
+            var json = read.Bytes.ToArray();
             Conversion conversion;
             try
             {
@@ -55,8 +57,8 @@ internal static class CalculationListMigration
                 builder.Findings.Add(
                     UpgradeFinding.Manual(
                         "layouts.calculationJson",
-                        $"Fix {AppPaths.ProjectRelative(path)} by hand: it is not valid JSON. {ex.Message}",
-                        [UpgradeEvidence.File(path, ex.LineNumber is { } line ? checked((int)line + 1) : 0)]
+                        $"Fix {displayPath} by hand: it is not valid JSON. {ex.Message}",
+                        [UpgradeEvidence.File(evidencePath, ex.LineNumber is { } line ? checked((int)line + 1) : 0)]
                     )
                 );
                 continue;
@@ -67,7 +69,7 @@ internal static class CalculationListMigration
                 builder.Findings.Add(
                     UpgradeFinding.Manual(
                         "layouts.calculationListProblems",
-                        $"Convert calculations in {AppPaths.ProjectRelative(path)} to a list of {{ \"field\", \"expression\" }} items: "
+                        $"Convert calculations in {displayPath} to a list of {{ \"field\", \"expression\" }} items: "
                             + string.Join("; ", conversion.Problems)
                             + ". Fix this and run the upgrade again, or convert the file by hand. "
                             + "v9 reads calculations only as that list.",
@@ -80,11 +82,11 @@ internal static class CalculationListMigration
             if (conversion.Converted is null)
                 continue;
 
-            builder.Edits.Add(WorkspaceEdit.Replace(file, json, conversion.Converted));
+            builder.Edits.Add(read.Replace(conversion.Converted));
             builder.Findings.Add(
                 UpgradeFinding.Changed(
                     "layouts.calculationList",
-                    $"Converted calculations in {AppPaths.ProjectRelative(path)} to a list of field and expression",
+                    $"Converted calculations in {displayPath} to a list of field and expression",
                     [site]
                 )
             );

@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -15,13 +16,13 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
     [InlineData("net10.0-windows", "net11.0-windows")]
     public void Inspect_PlansSupportedLiteralFrameworks(string current, string desired)
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             $"<Project><PropertyGroup><TargetFramework>{current}</TargetFramework></PropertyGroup></Project>"
         );
         var original = _app.Read("App.csproj");
 
-        var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
+        var inspection = AppTargetFrameworkMigration.Inspect(_app.App, "net11.0");
 
         Assert.Equal(new AppTargetFrameworkMigration.Plan(current, desired), inspection.Plan);
         Assert.Empty(inspection.Result.Messages);
@@ -51,16 +52,16 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
     )]
     public void Inspect_RefusesUnsupportedDeclarationShapes(string xml)
     {
-        var project = _app.Write("App.csproj", xml);
+        _app.Write("App.csproj", xml);
 
-        var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
+        var inspection = AppTargetFrameworkMigration.Inspect(_app.App, "net11.0");
 
         Assert.Null(inspection.Plan);
         Assert.True(inspection.Result.RequiresManualFollowUp);
         var finding = Assert.Single(inspection.Result.Findings);
         Assert.Equal("project.frameworkDeclaration", finding.Code);
         var site = Assert.Single(finding.Evidence);
-        Assert.Equal("App/App.csproj", site.Path);
+        Assert.Equal("App/App.csproj", site.Path.Value);
         Assert.Equal("TargetFramework", site.Symbol);
         var todo = Assert.Single(inspection.Result.Todos);
         Assert.Contains("explicit, unconditional TargetFramework", todo);
@@ -73,12 +74,12 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
     [InlineData("netstandard2.1")]
     public void Inspect_RefusesFrameworksItCannotInterpretAsLiteralNetVersions(string framework)
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             $"<Project><PropertyGroup><TargetFramework>{framework}</TargetFramework></PropertyGroup></Project>"
         );
 
-        var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
+        var inspection = AppTargetFrameworkMigration.Inspect(_app.App, "net11.0");
 
         Assert.Null(inspection.Plan);
         var finding = Assert.Single(inspection.Result.Findings);
@@ -91,12 +92,12 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
     [Fact]
     public void Inspect_RefusesToDowngradeANewerFramework()
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             "<Project><PropertyGroup><TargetFramework>net12.0</TargetFramework></PropertyGroup></Project>"
         );
 
-        var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
+        var inspection = AppTargetFrameworkMigration.Inspect(_app.App, "net11.0");
 
         Assert.Null(inspection.Plan);
         var finding = Assert.Single(inspection.Result.Findings);
@@ -118,13 +119,13 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
     [InlineData("Directory.Build.props", "<Project><Import Project=\"custom.props\" /></Project>")]
     public void Inspect_RefusesFrameworkSettingsInStandardDirectoryImports(string fileName, string xml)
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
         );
         _app.Write("../" + fileName, xml);
 
-        var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
+        var inspection = AppTargetFrameworkMigration.Inspect(_app.App, "net11.0");
 
         Assert.Null(inspection.Plan);
         var finding = Assert.Single(inspection.Result.Findings);
@@ -137,7 +138,7 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
     [Fact]
     public void Inspect_AcceptsDirectoryImportsWithoutFrameworkSettings()
     {
-        var project = _app.Write(
+        _app.Write(
             "App.csproj",
             "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
         );
@@ -146,7 +147,7 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
             "<Project><PropertyGroup><Nullable>enable</Nullable></PropertyGroup></Project>"
         );
 
-        var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
+        var inspection = AppTargetFrameworkMigration.Inspect(_app.App, "net11.0");
 
         Assert.Equal(new AppTargetFrameworkMigration.Plan("net10.0", "net11.0"), inspection.Plan);
         Assert.Empty(inspection.Result.Messages);
@@ -168,7 +169,7 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
             "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"
         );
 
-        var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0", repositoryRoot: nestedRoot);
+        var inspection = AppTargetFrameworkMigration.Inspect(UpgradeApp.Open(nestedRoot), "net11.0");
 
         Assert.Equal(new AppTargetFrameworkMigration.Plan("net10.0", "net11.0"), inspection.Plan);
         Assert.Empty(inspection.Result.Messages);

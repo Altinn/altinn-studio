@@ -315,9 +315,10 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         """;
 
     private MigrationResult Migrate() =>
-        new CSharpSourceScanner(AppFolder).RunAndApply(scanner =>
-            new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken)
-        );
+        _app.Scan()
+            .RunAndApply(scanner =>
+                new PreviewPipelineMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+            );
 
     private static IReadOnlyList<string> Oks(MigrationResult result) =>
         [.. result.Messages.Where(static m => m.Status == "OK").Select(static m => m.Text)];
@@ -717,12 +718,12 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             result.Todos,
             helper =>
             {
-                Assert.StartsWith(Path.Combine("logic", "SharedTask.cs") + ":16: SharedTask.WithArchive", helper);
+                Assert.StartsWith("logic/SharedTask.cs:16: SharedTask.WithArchive", helper);
                 Assert.Contains("it composes both a service task and a lifecycle phase", helper);
             },
             field =>
             {
-                Assert.StartsWith(Path.Combine("logic", "SharedTask.cs") + ":8: this PipelineBuilder", field);
+                Assert.StartsWith("logic/SharedTask.cs:8: this PipelineBuilder", field);
                 Assert.Contains("cannot be given a variant", field);
             }
         );
@@ -777,7 +778,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             }
             """
         );
-        var scanner = new CSharpSourceScanner(AppFolder);
+        var scanner = _app.Scan();
 
         var result = scanner.RunAndApply(scan =>
             new PreviewPipelineMigration(scan).Migrate(TestContext.Current.CancellationToken)
@@ -927,7 +928,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         // Neither rewritten nor reported, it fails to compile against the current API with no to-do pointing at it.
         Assert.Contains(
             result.Todos,
-            todo => todo.StartsWith(Path.Combine("logic", "ConfigurableTask.cs") + ":8:", StringComparison.Ordinal)
+            todo => todo.StartsWith("logic/ConfigurableTask.cs:8:", StringComparison.Ordinal)
         );
     }
 
@@ -1028,9 +1029,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         var result = Migrate();
 
         Assert.StartsWith(
-            Path.Combine("logic", "DebugTask.cs")
-                + ":10: DebugTask.DefineStart has preprocessor directives in the "
-                + "return at line 12",
+            "logic/DebugTask.cs:10: DebugTask.DefineStart has preprocessor directives in the " + "return at line 12",
             Assert.Single(result.Todos)
         );
         Assert.Equal(2, Oks(result).Count);
@@ -1268,11 +1267,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         Assert.Empty(result.Todos);
         Assert.Contains(
             Oks(result),
-            ok =>
-                ok.StartsWith(
-                    Path.Combine("logic", "DocumentedTask.cs") + ": doc comments name",
-                    StringComparison.Ordinal
-                )
+            ok => ok.StartsWith("logic/DocumentedTask.cs: doc comments name", StringComparison.Ordinal)
         );
         var migrated = await ReadMigrated(task);
         Assert.Contains(
@@ -1760,17 +1755,14 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             result.Todos,
             todo =>
                 todo.StartsWith(
-                    Path.Combine("logic", "TimeoutTasks.cs")
-                        + ":29: HeldTask.DefineExecute has the MailboxOptions of "
+                    "logic/TimeoutTasks.cs:29: HeldTask.DefineExecute has the MailboxOptions of "
                         + "the send at line 30, whose timeout is not written in the call as new MailboxOptions { Timeout = ... }",
                     StringComparison.Ordinal
                 )
         );
         // The field is reported as what is left of the preview's API, with its own line.
         Assert.Contains(
-            Path.Combine("logic", "TimeoutTasks.cs")
-                + ":25: MailboxOptions was removed. Give ExternalStage the timeout "
-                + "as timeout:.",
+            "logic/TimeoutTasks.cs:25: MailboxOptions was removed. Give ExternalStage the timeout " + "as timeout:.",
             result.Todos
         );
     }
@@ -1875,8 +1867,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             migrated
         );
         Assert.Contains(
-            Path.Combine("logic", "ReasonTasks.cs")
-                + ":13: MethodTask.OnClosed uses its MailboxClosedReason, which "
+            "logic/ReasonTasks.cs:13: MethodTask.OnClosed uses its MailboxClosedReason, which "
                 + "onTimeout is not given, so its result type and parameters were not rewritten. Make it a method that returns "
                 + "Task<ServiceTaskResult> and takes only the StageContext: onTimeout runs when the timeout passes.",
             result.Todos
@@ -1890,8 +1881,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             result.Todos,
             todo =>
                 todo.StartsWith(
-                    Path.Combine("logic", "ReasonTasks.cs")
-                        + ":27: LambdaTask.DefineExecute has an "
+                    "logic/ReasonTasks.cs:27: LambdaTask.DefineExecute has an "
                         + "onClosed at line 30 that uses its MailboxClosedReason",
                     StringComparison.Ordinal
                 )
@@ -1921,7 +1911,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         Assert.True(action.RequiresManualWork);
         Assert.Equal(firstAction.Message, action.Message);
         Assert.Equal(
-            new UpgradeEvidence("App/logic/ReasonTasks.cs", 13, "MethodTask.OnClosed"),
+            UpgradeEvidence.File("App/logic/ReasonTasks.cs", 13, "MethodTask.OnClosed"),
             Assert.Single(action.Evidence)
         );
         Assert.Contains(
@@ -2048,9 +2038,9 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
         );
         Assert.Equal(
             [
-                new UpgradeEvidence("App/logic/OptionsTasks.cs", 43, "DifferingTask.DefineExecute"),
-                new UpgradeEvidence("App/logic/OptionsTasks.cs", 45, "Stage"),
-                new UpgradeEvidence("App/logic/OptionsTasks.cs", 46, ""),
+                UpgradeEvidence.File("App/logic/OptionsTasks.cs", 43, "DifferingTask.DefineExecute"),
+                UpgradeEvidence.File("App/logic/OptionsTasks.cs", 45, "Stage"),
+                UpgradeEvidence.File("App/logic/OptionsTasks.cs", 46, ""),
             ],
             action.Evidence
         );
@@ -2501,11 +2491,8 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             result.Todos,
             lifecycle =>
                 Assert.StartsWith(
-                    Path.Combine("logic", "SharedStages.cs")
-                        + ":14: LifecycleTooTask.Archive is a stage and is also "
-                        + "used at "
-                        + Path.Combine("logic", "SharedStages.cs")
-                        + ":12, where the upgrade cannot follow "
+                    "logic/SharedStages.cs:14: LifecycleTooTask.Archive is a stage and is also "
+                        + "used at logic/SharedStages.cs:12, where the upgrade cannot follow "
                         + "it, so its result type and parameters were not rewritten. Give the stage a method of its own that returns "
                         + "Task<ServiceTaskResult>.",
                     lifecycle
@@ -2513,8 +2500,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
             called => Assert.Contains("CalledTask.Check is a stage and is also used at", called),
             field =>
                 Assert.StartsWith(
-                    Path.Combine("logic", "SharedStages.cs")
-                        + ":43: the stage passed here is not a lambda or a method "
+                    "logic/SharedStages.cs:43: the stage passed here is not a lambda or a method "
                         + "the upgrade can find in the app, so it was not changed. A stage returns Task<ServiceTaskResult>.",
                     field
                 )
@@ -2556,8 +2542,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         Assert.Empty(result.Todos);
         Assert.Equal(
-            Path.Combine("logic", "ReplyEndpoint.cs")
-                + ": ForwardReply's mailboxId is replyAddressId, ServiceTaskMailbox is ReplyAddress, "
+            "logic/ReplyEndpoint.cs: ForwardReply's mailboxId is replyAddressId, ServiceTaskMailbox is ReplyAddress, "
                 + "ServiceTaskReplyForwardException.MailboxId is ReplyAddressId, ServiceTaskReplyForwardOutcome.MailboxFull "
                 + "is TooManyReplies, ServiceTaskResult.Success is EndTask, as the current API names them.",
             Assert.Single(Oks(result))
@@ -2681,7 +2666,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         var result = Migrate();
 
-        var file = Path.Combine("logic", "HeldTask.cs");
+        const string file = "logic/HeldTask.cs";
         Assert.Equal(
             [
                 $"{file}:14: ServiceTaskResult.Success returned the SuccessfulServiceTaskResult this code holds, so it "
@@ -2731,7 +2716,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         var result = Migrate();
 
-        var file = Path.Combine("logic", "NamedResults.cs");
+        const string file = "logic/NamedResults.cs";
         const string ended =
             "SuccessfulServiceTaskResult was removed. Create the result with ServiceTaskResult.EndTask(action), and "
             + "compare results by value, as in result == ServiceTaskResult.EndTask(\"reject\").";
@@ -2786,7 +2771,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         var result = Migrate();
 
-        var file = Path.Combine("logic", "EndingHandler.cs");
+        const string file = "logic/EndingHandler.cs";
         Assert.Equal(
             [
                 $"{file}:8: if this creates or holds a SuccessfulHandlerResult, it has no public constructor now. "
@@ -2867,7 +2852,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         var result = Migrate();
 
-        var file = Path.Combine("logic", "Relay.cs");
+        const string file = "logic/Relay.cs";
         Assert.Empty(Oks(result));
         Assert.Equal(
             [
@@ -2921,7 +2906,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         var result = Migrate();
 
-        var file = Path.Combine("logic", "ArchiveTasks.cs");
+        const string file = "logic/ArchiveTasks.cs";
         Assert.Contains(
             $"{file}:20: ArchiveTask.Archive shares its signature with IArchiveSteps, which its type implements, so "
                 + "its result type and parameters were not rewritten. Make it, and each method that shares its "
@@ -3027,7 +3012,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         var result = Migrate();
 
-        var file = Path.Combine("logic", "Mailboxes.cs");
+        const string file = "logic/Mailboxes.cs";
         Assert.Empty(Oks(result));
         Assert.Equal(
             [
@@ -3076,7 +3061,7 @@ public sealed partial class PreviewPipelineMigrationTests : IDisposable
 
         var result = Migrate();
 
-        var file = Path.Combine("logic", "DisabledTask.cs");
+        const string file = "logic/DisabledTask.cs";
         Assert.Empty(Oks(result));
         Assert.Equal(original, await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken));
         Assert.Equal(

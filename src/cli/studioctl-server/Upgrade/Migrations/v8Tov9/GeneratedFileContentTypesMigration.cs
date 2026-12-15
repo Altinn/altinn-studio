@@ -30,7 +30,7 @@ internal static class GeneratedFileContentTypesMigration
                     UpgradeFinding.Manual(
                         "metadata.unreadableFileProducers",
                         $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({reason}); {ManualCheck}",
-                        [new UpgradeEvidence(AppPaths.Process)]
+                        [UpgradeEvidence.File(AppPaths.Process)]
                     ),
                 ]
             );
@@ -74,7 +74,7 @@ internal static class GeneratedFileContentTypesMigration
                     UpgradeFinding.Manual(
                         "metadata.unreadableContentTypes",
                         $"Could not read {file} ({reason}); {ManualCheck}",
-                        [new(source.RelativePath, 0, "dataTypes")]
+                        [source.Evidence(0, "dataTypes")]
                     ),
                 ]
             );
@@ -92,7 +92,7 @@ internal static class GeneratedFileContentTypesMigration
             )
                 continue;
 
-            var site = new UpgradeEvidence(source.RelativePath, 0, $"dataTypes[{index}].allowedContentTypes");
+            var site = source.Evidence(0, $"dataTypes[{index}].allowedContentTypes");
             if (allowed.IsInvalid)
             {
                 findings.Add(
@@ -120,7 +120,7 @@ internal static class GeneratedFileContentTypesMigration
                         $"Added {producers.Key} to allowedContentTypes on data type '{group.Key}' in {file}. v9 "
                             + $"stores {FileProducers([.. producers])} there, and refuses a file whose content type the data type "
                             + "does not allow.",
-                        [site, new UpgradeEvidence(AppPaths.Process)]
+                        [site, UpgradeEvidence.File(AppPaths.Process)]
                     )
                 );
             }
@@ -149,7 +149,7 @@ internal static class GeneratedFileContentTypesMigration
                     UpgradeFinding.Failed(
                         "metadata.fileVerificationFailed",
                         $"The proposed change to {file} did not preserve the expected data type declarations.",
-                        [new(source.RelativePath, 0, "dataTypes")]
+                        [source.Evidence(0, "dataTypes")]
                     ),
                 ]
             );

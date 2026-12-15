@@ -159,7 +159,7 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         """;
 
     private CSharpSourceScanner Scanner(bool semantic) =>
-        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : _app.Scan();
 
     private MigrationResult Migrate(bool semantic) =>
         Scanner(semantic)
@@ -357,7 +357,7 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         );
 
         Assert.Single(finalized.Edits);
-        UpgradeWorkspace.ApplyDirect(finalized.Edits);
+        UpgradeWorkspace.ApplyDirect(_app.Root, finalized.Edits);
         var migrated = await File.ReadAllTextAsync(task, TestContext.Current.CancellationToken);
         Assert.Contains("using Altinn.App.Core.Features.Process;\n", migrated);
         Assert.Contains("    public void DefineAbandon(PipelineBuilder.Lifecycle pipeline)\n", migrated);
@@ -648,7 +648,7 @@ public sealed class ProcessTaskLifecycleMigrationTests : IDisposable
         Assert.Equal("csharp.rewrite.lifecycle.portToStages", action.Code);
         Assert.True(action.RequiresManualWork);
         var evidence = Assert.Single(action.Evidence);
-        Assert.Equal("App/logic/BaseTask.cs", evidence.Path);
+        Assert.Equal("App/logic/BaseTask.cs", evidence.Path.Value);
         Assert.Equal("BaseTask.Start", evidence.Symbol);
         AssertCompilesAgainstV9ExceptPortStubs(1);
         // The stub sits beside the method, in the base class; the task inherits it.

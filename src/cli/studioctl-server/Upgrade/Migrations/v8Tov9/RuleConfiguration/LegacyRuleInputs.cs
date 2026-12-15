@@ -12,23 +12,21 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// </summary>
 internal sealed class LegacyRuleInputs(UpgradeApp files)
 {
-    internal string Root => files.Root;
+    internal UpgradeApp App => files;
 
-    private readonly Lazy<IReadOnlyList<LegacyRuleSet>> _sets = new(() => ReadSets(files.Root));
+    private readonly Lazy<IReadOnlyList<LegacyRuleSet>> _sets = new(() => ReadSets(files));
     private readonly Lazy<DataModelResolver> _models = new(() =>
-        new DataModelResolver(ReadLayoutSets(files.Root), ReadMetadata(files))
+        new DataModelResolver(ReadLayoutSets(files), ReadMetadata(files))
     );
 
-    private static V8LayoutSets? ReadLayoutSets(string root)
-    {
-        var file = Path.Combine(UpgradeApp.UiDirectory(root), AppPaths.LayoutSetsFileName);
-        return File.Exists(file) && AppFileText.TryDecode(File.ReadAllBytes(file), out var text, out _)
-            ? V8LayoutSets.Parse(text, out _)
+    private static V8LayoutSets? ReadLayoutSets(UpgradeApp app) =>
+        app.Read(app.UiPath.Combine(AppPaths.LayoutSetsFileName)) is { } file && file.TryDecodeUtf8(out var decoded)
+            ? V8LayoutSets.Parse(decoded.Text, out _)
             : null;
-    }
 
     private static FormsApplicationMetadata? ReadMetadata(UpgradeApp app) =>
-        app.Read(AppPaths.Metadata) is { } file && file.TryDecodeUtf8(out var decoded)
+        app.Read(app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata))) is { } file
+        && file.TryDecodeUtf8(out var decoded)
             ? FormsApplicationMetadata.Parse(decoded.Text)
             : null;
 
@@ -42,25 +40,19 @@ internal sealed class LegacyRuleInputs(UpgradeApp files)
     {
         if (!_types.TryGetValue(model.FullClassRef, out var types))
         {
-            var resolver = new DataModelTypeResolver(files.Root, warn);
+            var resolver = new DataModelTypeResolver(files, warn);
             types = resolver.LoadDataModelType(model) ? resolver : null;
             _types.Add(model.FullClassRef, types);
         }
         return types;
     }
 
-    private static LegacyRuleSet[] ReadSets(string projectFolder)
+    private static LegacyRuleSet[] ReadSets(UpgradeApp app)
     {
-        var ui = UpgradeApp.UiDirectory(projectFolder);
-        if (!Directory.Exists(ui))
+        var ui = app.UiPath;
+        if (!app.DirectoryExists(ui))
             return [];
-        return
-        [
-            .. Directory
-                .EnumerateDirectories(ui)
-                .Order(StringComparer.Ordinal)
-                .Select(path => new LegacyRuleSet(projectFolder, path)),
-        ];
+        return [.. app.EnumerateDirectories(ui).Select(path => new LegacyRuleSet(app, path))];
     }
 }
 
@@ -77,19 +69,19 @@ internal sealed class LegacyRuleSet
         AllowDuplicateProperties = false,
     };
 
-    private readonly string _projectFolder;
-    private readonly Document? _configuration;
-    private readonly Document? _handler;
+    private readonly UpgradeApp _app;
+    private readonly AppFile? _configuration;
+    private readonly AppFile? _handler;
     private RuleHandlerParser? _parser;
 
-    public LegacyRuleSet(string projectFolder, string folder)
+    public LegacyRuleSet(UpgradeApp app, AppPath folder)
     {
-        _projectFolder = projectFolder;
+        _app = app;
         Folder = folder;
-        RelativeFolder = UpgradeEvidence.Relative(projectFolder, folder);
-        Name = Path.GetFileName(folder);
-        _configuration = Document.Read(Path.Combine(folder, ConfigurationName));
-        _handler = Document.Read(Path.Combine(folder, HandlerName));
+        EvidenceFolder = app.EvidencePath(folder);
+        Name = folder.FileName;
+        _configuration = app.Read(folder.Combine(ConfigurationName));
+        _handler = app.Read(folder.Combine(HandlerName));
         try
         {
             Rules = ParseConfiguration();
@@ -100,10 +92,11 @@ internal sealed class LegacyRuleSet
         }
     }
 
-    public string Folder { get; }
-    public string RelativeFolder { get; }
-    public UpgradeEvidence Configuration => UpgradeEvidence.File($"{RelativeFolder}/{ConfigurationName}");
-    public UpgradeEvidence HandlerFile => UpgradeEvidence.File($"{RelativeFolder}/{HandlerName}");
+    public AppPath Folder { get; }
+    public AppPath EvidenceFolder { get; }
+    public string RelativeFolder => EvidenceFolder.Value;
+    public UpgradeEvidence Configuration => UpgradeEvidence.File(EvidenceFolder.Combine(ConfigurationName));
+    public UpgradeEvidence HandlerFile => UpgradeEvidence.File(EvidenceFolder.Combine(HandlerName));
     public string Name { get; }
 
     /// <summary>A missing configuration is empty. An unreadable one blocks retirement.</summary>
@@ -115,18 +108,16 @@ internal sealed class LegacyRuleSet
             return null;
         if (_parser is null)
         {
-            _parser = new RuleHandlerParser(
-                _handler.Path,
-                diagnostic =>
-                    warn?.Invoke(
-                        UpgradeFinding.Warning(
-                            "layouts.handlerInvalid",
-                            $"Failed to parse {Path.Join(_projectFolder, HandlerFile.Path.Replace('/', Path.DirectorySeparatorChar))}: {diagnostic}",
-                            [HandlerFile]
-                        )
+            _parser = new RuleHandlerParser(diagnostic =>
+                warn?.Invoke(
+                    UpgradeFinding.Warning(
+                        "layouts.handlerInvalid",
+                        $"Failed to parse {_app.DisplayPath(_handler.Path)}: {diagnostic}",
+                        [HandlerFile]
                     )
+                )
             );
-            _parser.Parse(_handler.Text());
+            _parser.Parse(ReadText(_handler));
         }
         return _parser;
     }
@@ -136,27 +127,22 @@ internal sealed class LegacyRuleSet
         if (Rules is null)
             throw new InvalidOperationException($"Cannot retire unreadable rules in {Name}.");
         if (_configuration is not null)
-            yield return WorkspaceEdit.Delete(_configuration.Path, _configuration.Bytes);
+            yield return _configuration.Delete();
         if (_handler is not null)
-            yield return WorkspaceEdit.Delete(_handler.Path, _handler.Bytes);
+            yield return _handler.Delete();
     }
 
     private RuleConfigurationData ParseConfiguration()
     {
-        var text = _configuration?.Text();
+        var text = _configuration is null ? null : ReadText(_configuration);
         if (string.IsNullOrWhiteSpace(text))
             return new();
         return JsonSerializer.Deserialize<RuleConfigurationModel>(text, _json)?.Data ?? new();
     }
 
-    private sealed record Document(string Path, byte[] Bytes)
+    private static string ReadText(AppFile file)
     {
-        public static Document? Read(string path) => File.Exists(path) ? new(path, File.ReadAllBytes(path)) : null;
-
-        public string Text()
-        {
-            using var reader = new StreamReader(new MemoryStream(Bytes, writable: false));
-            return reader.ReadToEnd();
-        }
+        using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
+        return reader.ReadToEnd();
     }
 }

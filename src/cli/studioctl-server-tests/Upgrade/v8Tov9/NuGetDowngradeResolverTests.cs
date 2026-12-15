@@ -16,24 +16,18 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
     public async Task FailedRestoreWithoutDowngrades_RequiresManualFollowUp()
     {
         _app.Write("../NuGet.Config", "<configuration><packageSources><clear /></packageSources></configuration>");
-        var projectFile = _app.Write("App.csproj", "<Project Sdk=\"Missing.Sdk\" />");
+        _app.Write("App.csproj", "<Project Sdk=\"Missing.Sdk\" />");
 
         var (result, api, restored) = await new NuGetDowngradeResolver(
             new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
-        ).Resolve(
-            _app.Root,
-            projectFile,
-            TempAppFolder.DirectEdits,
-            (_, _, _) => { },
-            TestContext.Current.CancellationToken
-        );
+        ).Resolve(_app.App, _app.DirectEdits, (_, _, _) => { }, TestContext.Current.CancellationToken);
 
         Assert.Null(api);
         Assert.False(restored);
         Assert.True(result.RequiresManualFollowUp);
         var finding = Assert.Single(result.Findings);
         Assert.Equal("project.restoreFailed", finding.Code);
-        Assert.Equal("App/App.csproj", Assert.Single(finding.Evidence).Path);
+        Assert.Equal("App/App.csproj", Assert.Single(finding.Evidence).Path.Value);
 
         var todo = Assert.Single(result.Todos);
         Assert.Contains("dotnet restore", todo);
@@ -70,7 +64,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
             </ItemGroup></Project>
             """
         );
-        var rewriter = new ProjectFileRewriter(project);
+        var rewriter = new ProjectFileRewriter(_app.App);
 
         var status = rewriter.RaisePackageVersion("Example", "2.0.0");
 
@@ -80,7 +74,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
         );
         var edits = rewriter.PlanEdits(TestContext.Current.CancellationToken);
         Assert.Equal(canRaise, edits.Count > 0);
-        UpgradeWorkspace.ApplyDirect(edits);
+        UpgradeWorkspace.ApplyDirect(_app.Root, edits);
         Assert.Equal(
             [canRaise ? "2.0.0" : "1.0.0", version],
             XDocument
@@ -106,7 +100,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
             """
         );
 
-        var rewriter = new ProjectFileRewriter(csproj);
+        var rewriter = new ProjectFileRewriter(_app.App);
         Assert.Equal(
             ProjectFileRewriter.PackageRepair.Raised,
             rewriter.RaisePackageVersion("Azure.Identity", "1.21.0")
@@ -116,7 +110,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
             rewriter.RaisePackageVersion("Not.Referenced", "9.9.9")
         );
 
-        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
 
         var doc = XDocument.Load(csproj);
         var reference = Assert.Single(doc.Descendants("PackageReference"));
@@ -128,7 +122,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
     [Fact]
     public void RaisePackageVersion_RaisesBracketedExactPinAndPreservesBrackets()
     {
-        var csproj = _app.Write(
+        _app.Write(
             "App.csproj",
             """
             <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -140,7 +134,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
             """
         );
 
-        var rewriter = new ProjectFileRewriter(csproj);
+        var rewriter = new ProjectFileRewriter(_app.App);
         Assert.Equal(
             ProjectFileRewriter.PackageRepair.Raised,
             rewriter.RaisePackageVersion("Azure.Identity", "1.21.0")
@@ -150,7 +144,7 @@ public sealed class NuGetDowngradeResolverTests : IDisposable
             rewriter.RaisePackageVersion("Already.High", "1.21.0")
         );
 
-        UpgradeWorkspace.ApplyDirect(rewriter.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, rewriter.PlanEdits(TestContext.Current.CancellationToken));
         Assert.Contains("Include=\"Azure.Identity\" Version=\"[1.21.0]\"", _app.Read("App.csproj"));
         Assert.Contains("Include=\"Already.High\" Version=\"[2.0.0]\"", _app.Read("App.csproj"));
     }

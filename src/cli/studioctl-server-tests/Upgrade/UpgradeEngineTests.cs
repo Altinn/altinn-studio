@@ -36,8 +36,8 @@ public sealed class UpgradeEngineTests
         Assert.Contains(progress, step => step.Id == missing.RuleId);
         Assert.Contains(plan.Steps, step => step.RuleId == missing.RuleId);
         var location = Assert.Single(missing.Evidence);
-        Assert.Equal("App/" + mapping, location.Path);
-        Assert.DoesNotContain(plan.Changes, c => c.Path == location.Path);
+        Assert.Equal("App/" + mapping, location.Path.Value);
+        Assert.DoesNotContain(plan.Changes, c => c.Path == location.Path.Value);
         var project = Assert.Single(plan.Changes, c => c.Path == "App/App.csproj");
         Assert.NotEmpty(project.Owners);
         Assert.Contains("net10.0", app.Read("App.csproj"), StringComparison.Ordinal);

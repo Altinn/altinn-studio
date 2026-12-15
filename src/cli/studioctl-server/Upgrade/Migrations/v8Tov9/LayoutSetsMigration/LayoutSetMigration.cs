@@ -16,7 +16,7 @@ internal sealed class LayoutSetMigration
     private const string Settings = AppPaths.TaskSettingsFileName;
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
-    private readonly string _uiDirectory;
+    private readonly AppPath? _uiPath;
     private readonly V9UiBindings _bindings;
     private readonly Dictionary<string, Dictionary<string, byte[]>> _folders = new(StringComparer.Ordinal);
     private readonly List<WorkspaceEdit> _edits = [];
@@ -26,9 +26,9 @@ internal sealed class LayoutSetMigration
     private int _copies;
     private int _renames;
 
-    private LayoutSetMigration(string uiDirectory, UiFiles files, V9UiBindings bindings)
+    private LayoutSetMigration(AppPath? uiPath, UiFiles files, V9UiBindings bindings)
     {
-        _uiDirectory = uiDirectory;
+        _uiPath = uiPath;
         _bindings = bindings;
         foreach (var (file, bytes) in files)
         {
@@ -45,15 +45,9 @@ internal sealed class LayoutSetMigration
         }
     }
 
-    private string UiPath(string relative) =>
-        string.IsNullOrEmpty(_uiDirectory) ? relative : Path.Combine(_uiDirectory, relative);
+    private AppPath UiPath(string relative) => AppPath.Combine(_uiPath, relative);
 
-    internal static LayoutSetPlan Plan(
-        UiFiles files,
-        V9UiBindings bindings,
-        byte[]? layoutSets,
-        string uiDirectory = ""
-    )
+    internal static LayoutSetPlan Plan(UiFiles files, V9UiBindings bindings, byte[]? layoutSets, AppPath? uiPath = null)
     {
         if (layoutSets is null)
             return new LayoutSetPlan();
@@ -78,7 +72,7 @@ internal sealed class LayoutSetMigration
         var global = document.UiSettingsJson is { } json
             ? JsonNode.Parse(json, documentOptions: AppJsonOptions.Document)?.AsObject()
             : null;
-        return new LayoutSetMigration(uiDirectory, files, bindings).PlanFolders(files, layouts, global, layoutSets);
+        return new LayoutSetMigration(uiPath, files, bindings).PlanFolders(files, layouts, global, layoutSets);
     }
 
     private static bool IsLayout(string path)

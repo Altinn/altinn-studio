@@ -44,11 +44,11 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// </summary>
     private static readonly ValueList<string> _requiredActions = ["read", "write", "complete"];
 
-    private readonly string _projectFolder;
+    private readonly UpgradeApp _app;
 
-    public ServiceOwnerPolicyMigrator(string projectFolder)
+    public ServiceOwnerPolicyMigrator(UpgradeApp app)
     {
-        _projectFolder = projectFolder;
+        _app = app;
     }
 
     /// <summary>
@@ -56,9 +56,9 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// developer (e.g. the analysis was inconclusive, or a required grant could not be inserted). No
     /// warnings and no to-dos means the policy already covered everything.
     /// </summary>
-    public async Task<MigrationResult> Plan()
+    public async Task<MigrationResult> Plan(CancellationToken token = default)
     {
-        var policyFile = UpgradeApp.Find(_projectFolder, AppPaths.Policy);
+        var policyFile = await _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Policy)), token);
         if (policyFile is null)
         {
             // There is no policy edit to finish when the file is absent.
@@ -74,14 +74,14 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
         }
 
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(policyFile), out var text, out var hadBom))
+        if (!policyFile.TryDecodeUtf8(out var decoded))
         {
             return new MigrationResult(
                 findings:
                 [
                     UpgradeFinding.Manual(
                         "policy.ownerEncoding",
-                        $"{Path.GetFileName(AppPaths.Policy)} is not valid UTF-8 (it may use a legacy encoding such as "
+                        $"{AppPath.Parse(AppPaths.Policy).FileName} is not valid UTF-8 (it may use a legacy encoding such as "
                             + "ISO-8859-1); skipped service-owner policy migration. Convert the file to UTF-8 and re-run "
                             + "the upgrade.",
                         [UpgradeEvidence.File(AppPaths.Policy)]
@@ -89,6 +89,7 @@ internal sealed class ServiceOwnerPolicyMigrator
                 ]
             );
         }
+        var (text, hadBom) = decoded;
 
         XElement root;
         try
@@ -116,7 +117,7 @@ internal sealed class ServiceOwnerPolicyMigrator
                 [
                     UpgradeFinding.Manual(
                         "policy.ownerXml",
-                        $"Could not parse {Path.GetFileName(AppPaths.Policy)} ({error.Message}); skipped service-owner policy "
+                        $"Could not parse {AppPath.Parse(AppPaths.Policy).FileName} ({error.Message}); skipped service-owner policy "
                             + "migration. Please verify the org has read/write/complete rights manually.",
                         [UpgradeEvidence.File(AppPaths.Policy, error.LineNumber)]
                     ),
@@ -124,7 +125,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
         }
 
-        var (org, app, requiredActions) = await ResolveGrant(root);
+        var (org, app, requiredActions) = await ResolveGrant(root, token);
         // The grant check recognizes Permit rules. Deny rules can override them.
         var denyRules = root.Elements()
             .Where(element =>
@@ -168,7 +169,7 @@ internal sealed class ServiceOwnerPolicyMigrator
                             + "could not be verified against the process and were not counted when checking the "
                             + "app owner's rights.",
                         [
-                            new(AppPaths.Process),
+                            UpgradeEvidence.File(AppPaths.Process),
                             .. scoped.Select(match =>
                                 UpgradeEvidence.File(
                                     AppPaths.Policy,
@@ -196,7 +197,7 @@ internal sealed class ServiceOwnerPolicyMigrator
             );
             if (edit is PolicyEdit.Proposed proposed)
             {
-                replacement = AppFile.ReplaceText(policyFile, text, proposed.Text, hadBom);
+                replacement = AppFile.ReplaceText(policyFile.Path, text, proposed.Text, hadBom);
                 findings.Add(
                     UpgradeFinding.Warning(
                         "policy.addedOwnerGrant",
@@ -232,11 +233,11 @@ internal sealed class ServiceOwnerPolicyMigrator
                 "Could not find an insertion point in policy.xml. Please grant the app owner the action(s) "
                     + $"[{string.Join(", ", actions)}] manually.",
             PolicyEditFailure.InvalidXml =>
-                $"Inserting the service-owner rule into {Path.GetFileName(AppPaths.Policy)} would produce invalid XML "
+                $"Inserting the service-owner rule into {AppPath.Parse(AppPaths.Policy).FileName} would produce invalid XML "
                     + $"({failure.Diagnostic}). Left the file unchanged - please grant the app owner the action(s) "
                     + $"[{string.Join(", ", actions)}] manually.",
             PolicyEditFailure.MissingInsertedRule =>
-                $"Could not insert the service-owner rule into {Path.GetFileName(AppPaths.Policy)} safely (the "
+                $"Could not insert the service-owner rule into {AppPath.Parse(AppPaths.Policy).FileName} safely (the "
                     + "insertion point appears to be inside a comment or other non-element content). Left the "
                     + $"file unchanged - please grant the app owner the action(s) [{string.Join(", ", actions)}] "
                     + "manually.",
@@ -251,11 +252,14 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// data-access rule), so scanning the policy for "the" org risks picking the wrong one. Only when
     /// neither is available do we fall back to the first value the policy uses, then the placeholders.
     /// </summary>
-    private async Task<(string Org, string App, ValueList<string> Actions)> ResolveGrant(XElement root)
+    private async Task<(string Org, string App, ValueList<string> Actions)> ResolveGrant(
+        XElement root,
+        CancellationToken token
+    )
     {
         // Read unconditionally: the metadata also tells us whether the app deletes its instances at
         // process end, which the placeholder shortcut below would otherwise skip.
-        var (metadataOrg, metadataApp, autoDelete) = await GetOrgAndAppFromApplicationMetadata();
+        var (metadataOrg, metadataApp, autoDelete) = await GetOrgAndAppFromApplicationMetadata(token);
 
         // Resolved per attribute rather than as a pair: a hand-edited policy can carry the org
         // placeholder next to a substituted app value (or the reverse), and assuming both follow the
@@ -272,15 +276,18 @@ internal sealed class ServiceOwnerPolicyMigrator
         return (org, app, autoDelete ? [.. _requiredActions, "delete"] : _requiredActions);
     }
 
-    private async Task<(string? Org, string? App, bool AutoDelete)> GetOrgAndAppFromApplicationMetadata()
+    private async Task<(string? Org, string? App, bool AutoDelete)> GetOrgAndAppFromApplicationMetadata(
+        CancellationToken token
+    )
     {
-        var metadataFile = UpgradeApp.Find(_projectFolder, AppPaths.Metadata);
+        var metadataFile = await _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata)), token);
         if (metadataFile is null)
             return (null, null, false);
 
         try
         {
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(metadataFile), AppJsonOptions.Document);
+            using var reader = new StreamReader(new MemoryStream(metadataFile.Bytes.ToArray(), writable: false));
+            using var doc = JsonDocument.Parse(await reader.ReadToEndAsync(token), AppJsonOptions.Document);
             var org = doc.RootElement.TryGetProperty("org", out var orgProp) ? orgProp.GetString() : null;
 
             // An app that deletes its own instances at process end does so as the service owner, so
@@ -516,17 +523,14 @@ internal sealed class ServiceOwnerPolicyMigrator
     /// </summary>
     private IReadOnlySet<string>? EndEventIds()
     {
-        var processFile = UpgradeApp.Find(_projectFolder, AppPaths.Process);
-        if (processFile is null)
-            return null;
-
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var processText, out _))
+        var processFile = _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
+        if (processFile is null || !processFile.TryDecodeUtf8(out var decoded))
             return null;
 
         XDocument processDoc;
         try
         {
-            processDoc = XDocument.Parse(processText);
+            processDoc = XDocument.Parse(decoded.Text);
         }
         catch (XmlException)
         {

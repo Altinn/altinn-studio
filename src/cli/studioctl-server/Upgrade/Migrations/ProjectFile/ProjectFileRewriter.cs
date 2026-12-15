@@ -45,17 +45,34 @@ internal sealed class ProjectFileRewriter
 
     private readonly XDocument _doc;
     private readonly XDocument _originalDoc;
-    private readonly string _projectFilePath;
+    private readonly AppPath _projectPath;
+    private readonly string? _projectFilePath;
     private readonly byte[] _originalBytes;
 
     /// <summary>Capture the project once so the proposal describes the exact bytes that were read.</summary>
-    public ProjectFileRewriter(string projectFilePath)
+    public ProjectFileRewriter(AppFile projectFile, string? destinationProjectPath = null)
     {
-        _projectFilePath = projectFilePath;
-        _originalBytes = File.ReadAllBytes(projectFilePath);
+        _projectPath = projectFile.Path;
+        _projectFilePath = destinationProjectPath;
+        _originalBytes = projectFile.Bytes.ToArray();
         using var stream = new MemoryStream(_originalBytes, writable: false);
         _originalDoc = XDocument.Load(stream);
         _doc = new XDocument(_originalDoc);
+    }
+
+    public ProjectFileRewriter(UpgradeApp app)
+        : this(
+            app.Read(app.ProjectPath) ?? throw new FileNotFoundException("Project file not found.", app.ProjectFile),
+            app.SourceProjectFile
+        ) { }
+
+    /// <summary>Opens a project file by OS path for legacy adapters and standalone tests.</summary>
+    public static ProjectFileRewriter Open(string projectFilePath, out string root)
+    {
+        var full = Path.GetFullPath(projectFilePath);
+        root = Path.GetDirectoryName(full) ?? throw new InvalidDataException("Missing project directory.");
+        var fileName = AppPath.Parse(Path.GetFileName(full));
+        return new ProjectFileRewriter(new AppFile(fileName, File.ReadAllBytes(full)), full);
     }
 
     /// <summary>Update app package references and the framework together.</summary>
@@ -305,10 +322,13 @@ internal sealed class ProjectFileRewriter
             return missing;
 
         // Relative references must resolve from the final checkout, even when editing a temporary copy.
-        var projectDir = Path.GetDirectoryName(destinationProject ?? _projectFilePath);
+        var targetProject = destinationProject ?? _projectFilePath;
+        var projectDir = targetProject is null ? null : Path.GetDirectoryName(targetProject);
         if (projectDir == null)
         {
-            throw new InvalidOperationException($"Could not determine directory for project file: {_projectFilePath}");
+            throw new InvalidOperationException(
+                $"Could not determine directory for project file: {_projectPath.Value}"
+            );
         }
 
         var itemGroup = _doc.Root?.Elements("ItemGroup").FirstOrDefault(ig => ig.Elements("PackageReference").Any());
@@ -413,7 +433,7 @@ internal sealed class ProjectFileRewriter
         using (var writer = XmlWriter.Create(buffer, settings))
             _doc.WriteTo(writer);
         cancellationToken.ThrowIfCancellationRequested();
-        return [WorkspaceEdit.Replace(_projectFilePath, _originalBytes, buffer.ToArray())];
+        return [WorkspaceEdit.Replace(_projectPath, _originalBytes, buffer.ToArray())];
     }
 }
 

@@ -9,7 +9,8 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 public sealed class DataTypeTaskIdsMigrationTests
 {
-    private static AppFile Metadata(byte[] content, string name = AppPaths.Metadata) => new(name, name, content);
+    private static AppFile Metadata(byte[] content, string name = AppPaths.Metadata) =>
+        new(AppPath.Parse(name), content);
 
     private static MigrationResult Plan(TestApp app, bool canEdit = true) =>
         DataTypeTaskIdsMigration.Plan(Metadata(app.ReadBytes(AppPaths.Metadata)), canEdit);
@@ -77,11 +78,11 @@ public sealed class DataTypeTaskIdsMigrationTests
         const string path = "App/config/ApplicationMetadata.json";
         var source = Metadata(Encoding.UTF8.GetBytes(text), path);
         var result = DataTypeTaskIdsMigration.Plan(source);
-        Assert.Equal(path, Assert.Single(Assert.Single(result.Findings).Evidence).Path);
+        Assert.Equal(path, Assert.Single(Assert.Single(result.Findings).Evidence).Path.Value);
         if (MetadataEditor.ParseMetadata(source.Bytes.Span) is null)
             Assert.Empty(result.Edits);
         else
-            Assert.Equal(path, Assert.Single(result.Edits).Path);
+            Assert.Equal(path, Assert.Single(result.Edits).Path.Value);
     }
 
     [Fact]
@@ -94,7 +95,7 @@ public sealed class DataTypeTaskIdsMigrationTests
             var finding = Assert.Single(result.Findings);
             Assert.Equal("metadata.convertTaskId", finding.Code);
             Assert.Equal(UpgradeFindingKind.Changed, finding.Kind);
-            Assert.Equal(new UpgradeEvidence(AppPaths.Metadata, 1, "model"), Assert.Single(finding.Evidence));
+            Assert.Equal(UpgradeEvidence.File(AppPaths.Metadata, 1, "model"), Assert.Single(finding.Evidence));
             Assert.Contains("'model'", finding.Message, StringComparison.Ordinal);
             var edit = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(result.Edits));
             Assert.Equal(app.ReadBytes(AppPaths.Metadata), edit.Expected);
@@ -117,7 +118,7 @@ public sealed class DataTypeTaskIdsMigrationTests
         var finding = Assert.Single(result.Findings);
         Assert.Equal("metadata.convertTaskId", finding.Code);
         Assert.Equal(UpgradeFindingKind.Unchanged, finding.Kind);
-        Assert.Equal(new UpgradeEvidence(AppPaths.Metadata, 1, "model"), Assert.Single(finding.Evidence));
+        Assert.Equal(UpgradeEvidence.File(AppPaths.Metadata, 1, "model"), Assert.Single(finding.Evidence));
     }
 
     [Fact]
@@ -128,7 +129,7 @@ public sealed class DataTypeTaskIdsMigrationTests
         var finding = Assert.Single(result.Findings);
         Assert.Equal("metadata.conflictingBinding", finding.Code);
         Assert.Equal(UpgradeFindingKind.Manual, finding.Kind);
-        Assert.Equal(new UpgradeEvidence(AppPaths.Metadata, 1, "model"), Assert.Single(finding.Evidence));
+        Assert.Equal(UpgradeEvidence.File(AppPaths.Metadata, 1, "model"), Assert.Single(finding.Evidence));
         Assert.Contains("'model' (taskId 'Task_1')", finding.Message, StringComparison.Ordinal);
     }
 
@@ -141,7 +142,7 @@ public sealed class DataTypeTaskIdsMigrationTests
         Assert.Equal("metadata.duplicateBinding", finding.Code);
         Assert.Equal(UpgradeFindingKind.Manual, finding.Kind);
         Assert.Equal(
-            [new UpgradeEvidence(AppPaths.Metadata, 1, "model"), new UpgradeEvidence(AppPaths.Metadata, 1, "model")],
+            [UpgradeEvidence.File(AppPaths.Metadata, 1, "model"), UpgradeEvidence.File(AppPaths.Metadata, 1, "model")],
             finding.Evidence
         );
     }
@@ -153,7 +154,7 @@ public sealed class DataTypeTaskIdsMigrationTests
         var finding = Assert.Single(result.Findings);
         Assert.Equal("metadata.emptyTaskId", finding.Code);
         Assert.Equal(UpgradeFindingKind.Changed, finding.Kind);
-        Assert.Equal(new UpgradeEvidence(AppPaths.Metadata, 1, "model"), Assert.Single(finding.Evidence));
+        Assert.Equal(UpgradeEvidence.File(AppPaths.Metadata, 1, "model"), Assert.Single(finding.Evidence));
         Assert.Equal(
             """{"dataTypes":[{"id":"model"}]}"""u8.ToArray(),
             Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(result.Edits)).Proposed
@@ -241,12 +242,14 @@ public sealed class DataTypeTaskIdsMigrationTests
         app.Write(path, source);
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
-        var result = DataTypeTaskIdsMigration.Plan(await UpgradeApp.From(workspace).Read(AppPaths.Metadata, token));
+        var workspaceApp = UpgradeApp.From(workspace);
+        var result = DataTypeTaskIdsMigration.Plan(await workspaceApp.Read(AppPaths.Metadata, token));
         workspace.ApplyEdits("bindings", result.Edits);
         var file = Assert.Single(result.Edits).Path;
+        var fullFile = workspaceApp.ResolveOsPath(file);
 
-        var beforeCombined = await File.ReadAllBytesAsync(file, token);
-        var combined = (await File.ReadAllTextAsync(file, token)).Insert(1, "/* another change */");
+        var beforeCombined = await File.ReadAllBytesAsync(fullFile, token);
+        var combined = (await File.ReadAllTextAsync(fullFile, token)).Insert(1, "/* another change */");
         var combinedBytes = Encoding.UTF8.GetBytes(combined);
         workspace.ApplyEdits("later", [WorkspaceEdit.Replace(file, beforeCombined, combinedBytes)]);
         Assert.Throws<InvalidDataException>(() =>
@@ -268,12 +271,12 @@ public sealed class DataTypeTaskIdsMigrationTests
             )
         );
         var lostConflict = combined.Replace("\"taskId\":\"Y\",", "", StringComparison.Ordinal);
-        var unrelated = WorkspaceEdit.Create(file + ".new", [1]);
+        var unrelated = WorkspaceEdit.Create(AppPath.Parse(file.Value + ".new"), [1]);
         var mistaken = WorkspaceEdit.Replace(file, combinedBytes, Encoding.UTF8.GetBytes(lostConflict));
         var failure = Assert.Throws<InvalidDataException>(() => workspace.ApplyEdits("later", [unrelated, mistaken]));
         Assert.Contains("bindings", failure.Message, StringComparison.Ordinal);
-        Assert.False(File.Exists(unrelated.Path));
-        Assert.Equal(combined, await File.ReadAllTextAsync(file, token));
+        Assert.False(File.Exists(workspaceApp.ResolveOsPath(unrelated.Path)));
+        Assert.Equal(combined, await File.ReadAllTextAsync(fullFile, token));
         Assert.Equal(source, app.Read(path));
     }
 
@@ -288,7 +291,7 @@ public sealed class DataTypeTaskIdsMigrationTests
         var path = AppPaths.ProjectRelative(AppPaths.Metadata);
         Assert.Equal(TaskBindingApps.Commented.ReadText(AppPaths.Metadata), app.Read(path));
         app.Write(path, "{}");
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(result.Edits));
+        Assert.Throws<IOException>(() => app.Apply(result));
         Assert.Equal("{}", app.Read(path));
     }
 }

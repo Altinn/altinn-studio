@@ -77,7 +77,7 @@ internal static class ComponentFormPropertiesMigration
     {
         var findings = new List<UpgradeFinding>();
         var result = workspace.ApplyDocuments(document =>
-            MigrateComponents(document.Root, document.RelativePath, workspace.UiDirectory, findings)
+            MigrateComponents(document.Root, document.EvidencePath, workspace.App, findings)
         );
         return new ComponentFormPropertiesMigrationResult(
             result.FilesChanged,
@@ -88,8 +88,8 @@ internal static class ComponentFormPropertiesMigration
 
     private static int MigrateComponents(
         JsonNode node,
-        string filePath,
-        string uiDirectory,
+        AppPath evidencePath,
+        UpgradeApp app,
         List<UpgradeFinding> findings
     )
     {
@@ -111,15 +111,15 @@ internal static class ComponentFormPropertiesMigration
                 && component.TryGetPropertyValue("required", out var requiredNode)
             )
             {
-                if (RequiredConflict(component, type, requiredNode, uiDirectory) is { } reason)
+                if (RequiredConflict(component, type, requiredNode, app) is { } reason)
                 {
-                    var path = filePath[(AppPaths.Ui.Length + 1)..];
+                    var path = evidencePath.RelativeTo(AppPath.Parse(AppPaths.Ui))?.Value ?? evidencePath.Value;
                     var id = LayoutMigrationWorkspace.ComponentId(component) ?? "<missing id>";
                     findings.Add(
                         UpgradeFinding.Manual(
                             "layouts.minimum",
                             $"{path}: {type} '{id}' {reason} Kept `required` for review. Set the intended minimum, then remove `required`.",
-                            [UpgradeEvidence.File(filePath, symbol: "required")]
+                            [UpgradeEvidence.File(evidencePath, symbol: "required")]
                         )
                     );
                 }
@@ -137,12 +137,7 @@ internal static class ComponentFormPropertiesMigration
         return propertiesRemoved;
     }
 
-    private static string? RequiredConflict(
-        JsonObject component,
-        string type,
-        JsonNode? requiredNode,
-        string uiDirectory
-    )
+    private static string? RequiredConflict(JsonObject component, string type, JsonNode? requiredNode, UpgradeApp app)
     {
         var property = type switch
         {
@@ -163,7 +158,7 @@ internal static class ComponentFormPropertiesMigration
         var defaulted = false;
         if (type == "Subform")
         {
-            if (!TryGetSubformMinimum(uiDirectory, component, out dataType, out minimum))
+            if (!TryGetSubformMinimum(app, component, out dataType, out minimum))
                 return $"could not resolve `minCount` through `layoutSet`, {AppPaths.TaskSettingsFileName} and {AppPaths.ProjectRelative(AppPaths.Metadata)}.";
         }
         else if (!component.TryGetPropertyValue(property, out var minimumNode))
@@ -185,12 +180,7 @@ internal static class ComponentFormPropertiesMigration
         return $"has conflicting requiredness. `required` is {required.ToString().ToLowerInvariant()} but {source} is {minimum}.";
     }
 
-    private static bool TryGetSubformMinimum(
-        string uiDirectory,
-        JsonObject component,
-        out string dataType,
-        out int minimum
-    )
+    private static bool TryGetSubformMinimum(UpgradeApp app, JsonObject component, out string dataType, out int minimum)
     {
         dataType = "";
         minimum = 0;
@@ -198,24 +188,20 @@ internal static class ComponentFormPropertiesMigration
             component["layoutSet"] is not JsonValue layoutSetValue
             || !layoutSetValue.TryGetValue<string>(out var layoutSet)
             || string.IsNullOrWhiteSpace(layoutSet)
-            || layoutSet.IndexOfAny(Path.GetInvalidPathChars()) >= 0
+            || !app.UiPath.TryCombine(layoutSet, out var layoutSetPath)
         )
             return false;
 
-        var settingsPath = Path.Combine(uiDirectory, layoutSet, AppPaths.TaskSettingsFileName);
-        var relativePath = Path.GetRelativePath(uiDirectory, settingsPath);
-        if (
-            Path.IsPathRooted(relativePath)
-            || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-        )
-            return false;
-
+        var settingsPath = layoutSetPath.Combine(AppPaths.TaskSettingsFileName);
         string? defaultDataType;
         try
         {
-            defaultDataType = V9TaskSettingsDocument.Parse(File.ReadAllBytes(settingsPath))?.DefaultDataType;
+            if (app.Read(settingsPath) is not { } settingsFile)
+                return false;
+            defaultDataType = V9TaskSettingsDocument.Parse(settingsFile.Bytes)?.DefaultDataType;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return false;
         }
@@ -224,8 +210,8 @@ internal static class ComponentFormPropertiesMigration
             return false;
 
         dataType = defaultDataType;
-        var metadataPath = Path.Combine(uiDirectory, "..", AppPaths.ProjectRelative(AppPaths.Metadata));
-        var metadata = ReadJsonObject(metadataPath);
+        var metadataPath = app.InApp(AppPaths.ProjectRelative(AppPaths.Metadata));
+        var metadata = ReadJsonObject(app, metadataPath);
         var definition = (metadata?["dataTypes"] as JsonArray)
             ?.OfType<JsonObject>()
             .FirstOrDefault(dt =>
@@ -234,12 +220,14 @@ internal static class ComponentFormPropertiesMigration
         return definition?["minCount"] is JsonValue minimumValue && minimumValue.TryGetValue(out minimum);
     }
 
-    private static JsonObject? ReadJsonObject(string path)
+    private static JsonObject? ReadJsonObject(UpgradeApp app, AppPath path)
     {
         try
         {
+            if (app.Read(path) is not { } file || !file.TryDecodeUtf8(out var decoded))
+                return null;
             return JsonNode.Parse(
-                    File.ReadAllText(path),
+                    decoded.Text,
                     new JsonNodeOptions { PropertyNameCaseInsensitive = true },
                     new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
                 ) as JsonObject;

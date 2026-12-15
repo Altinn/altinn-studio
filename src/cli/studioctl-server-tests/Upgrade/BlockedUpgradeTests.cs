@@ -54,7 +54,7 @@ public sealed class BlockedUpgradeTests
             Assert.Contains("'Print'", pdfFinding.Message, StringComparison.Ordinal);
             Assert.Contains("'Task_1'", pdfFinding.Message, StringComparison.Ordinal);
             var location = Assert.Single(pdfFinding.Evidence);
-            Assert.Equal("App/ui/form/Settings.json", location.Path);
+            Assert.Equal("App/ui/form/Settings.json", location.Path.Value);
         }
         foreach (var path in files.Paths)
             Assert.Equal(files.ReadBytes(path), await File.ReadAllBytesAsync(Path.Join(app.Root, path), token));
@@ -131,7 +131,7 @@ public sealed class BlockedUpgradeTests
             Assert.Equal(UpgradeFindingKind.Failed, error.Kind);
             // SDKs may reject an empty source list or return an empty set of results.
             Assert.True(error.Code is "project.noCompatibleTarget" or "project.packageSearchFailed");
-            Assert.Equal("App/App.csproj", Assert.Single(error.Evidence).Path);
+            Assert.Equal("App/App.csproj", Assert.Single(error.Evidence).Path.Value);
         }
 
         var finding = Assert.Single(plan.Findings, f => f.Code == "metadata.convertTaskId");
@@ -201,7 +201,7 @@ public sealed class BlockedUpgradeTests
         Assert.Empty(plan.Error);
         var decision = Assert.Single(plan.Findings, f => f.Code == "project.uneditableVersion");
         Assert.Equal(UpgradeFindingKind.Manual, decision.Kind);
-        Assert.Equal("App/App.csproj", Assert.Single(decision.Evidence).Path);
+        Assert.Equal("App/App.csproj", Assert.Single(decision.Evidence).Path.Value);
         Assert.Contains(
             plan.Findings,
             f => f.Code == "metadata.convertTaskId" && f.Kind == UpgradeFindingKind.Unchanged

@@ -149,7 +149,7 @@ public sealed class ExclusiveGatewaySignatureMigrationTests : IDisposable
         """;
 
     private CSharpSourceScanner Scanner(bool semantic) =>
-        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
+        semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : _app.Scan();
 
     private MigrationResult Migrate(bool semantic) =>
         Scanner(semantic)
@@ -352,8 +352,8 @@ public sealed class ExclusiveGatewaySignatureMigrationTests : IDisposable
         Assert.Equal(UpgradeFindingKind.Warning, action.Kind);
         Assert.Equal(
             [
-                new UpgradeEvidence("App/logic/RoutingGateway.cs", 15, "RoutingGateway.FilterAsync"),
-                new UpgradeEvidence("App/logic/RoutingGateway.cs", 13, "RoutingGateway.FilterAsync"),
+                UpgradeEvidence.File("App/logic/RoutingGateway.cs", 15, "RoutingGateway.FilterAsync"),
+                UpgradeEvidence.File("App/logic/RoutingGateway.cs", 13, "RoutingGateway.FilterAsync"),
             ],
             action.Evidence
         );

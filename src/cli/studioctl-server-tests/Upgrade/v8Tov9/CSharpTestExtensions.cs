@@ -12,7 +12,9 @@ internal static class CSharpTestExtensions
     )
     {
         var result = migrate(scanner);
-        return TempAppFolder.Apply(scanner.Complete(result));
+        var completed = scanner.Complete(result);
+        UpgradeWorkspace.ApplyDirect(scanner.App.Root, completed.Edits);
+        return completed;
     }
 
     public static MigrationResult ApplyCorrespondence(this CSharpSourceScanner scanner) =>

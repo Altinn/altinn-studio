@@ -1,5 +1,4 @@
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
-using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -14,20 +13,19 @@ internal static class CodelistsPackageMigration
 {
     internal const string PackageId = "Altinn.Codelists";
 
-    private static readonly UpgradeEvidence _project = UpgradeEvidence.File(AppPaths.Project);
-
-    /// <param name="projectFile">The app's project file.</param>
+    /// <param name="app">The app workspace being upgraded.</param>
     /// <param name="targetMajorVersion">The major version of Altinn.App the app moves to.</param>
     /// <param name="publishedVersions">The versions of a package in the app's NuGet sources. Asked only when needed.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     public static async Task<MigrationResult> Migrate(
-        string projectFile,
+        UpgradeApp app,
         int targetMajorVersion,
         Func<string, Task<(IReadOnlyList<string> Versions, PackageTarget.SearchFailed? Error)>> publishedVersions,
         CancellationToken cancellationToken = default
     )
     {
-        var rewriter = new ProjectFileRewriter(projectFile);
+        var project = UpgradeEvidence.File(app.EvidencePath(app.ProjectPath));
+        var rewriter = new ProjectFileRewriter(app);
         var versions = rewriter.PackageReferenceVersions(PackageId);
         if (versions.Count == 0)
             return new MigrationResult();
@@ -42,7 +40,7 @@ internal static class CodelistsPackageMigration
                         "project.codelistsUnreadableVersion",
                         $"{PackageId} has a version the upgrade cannot read ({string.Join(", ", versions)}). "
                             + $"Set it to a {targetMajorVersion}.x version, or the app stops at startup.",
-                        [_project]
+                        [project]
                     ),
                 ]
             );
@@ -57,7 +55,7 @@ internal static class CodelistsPackageMigration
                 UpgradeFinding.Failed(
                     "project.codelistsSearchFailed",
                     $"dotnet package search failed for {error.PackageId} with exit code {error.ExitCode}: {error.Diagnostic}",
-                    [_project]
+                    [project]
                 )
             );
         }
@@ -73,7 +71,7 @@ internal static class CodelistsPackageMigration
                         $"{PackageId} {string.Join(", ", versions)} is built for an older Altinn.App and stops the app at "
                             + $"startup, but the NuGet sources have no {targetMajorVersion}.x version of it. Upgrade it when "
                             + "one is published, or remove it.",
-                        [_project]
+                        [project]
                     ),
                 ]
             );
@@ -86,7 +84,7 @@ internal static class CodelistsPackageMigration
                 UpgradeFinding.Changed(
                     "project.codelistsUpgraded",
                     $"{PackageId} moved from {string.Join(", ", versions.Distinct())} to {target}",
-                    [_project]
+                    [project]
                 ),
             ],
             edits: rewriter.PlanEdits(cancellationToken)

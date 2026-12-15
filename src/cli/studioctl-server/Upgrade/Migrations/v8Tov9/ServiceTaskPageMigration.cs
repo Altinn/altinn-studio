@@ -84,11 +84,14 @@ internal static class ServiceTaskPageMigration
     {
         var builder = new MigrationResultBuilder();
 
-        var processFile = UpgradeApp.Find(files.Root, AppPaths.Process);
+        var processFile = await files.Read(
+            files.InApp(AppPaths.ProjectRelative(AppPaths.Process)),
+            CancellationToken.None
+        );
         if (processFile is null)
             return builder.Build();
 
-        if (!AppFile.TryDecodeUtf8(await File.ReadAllBytesAsync(processFile), out var processText))
+        if (!processFile.TryDecodeUtf8(out var processText))
         {
             builder.Findings.Add(UnreadableProcess("invalid UTF-8"));
             return builder.Build();
@@ -108,17 +111,15 @@ internal static class ServiceTaskPageMigration
         if (tasks.Count == 0)
             return builder.Build();
 
-        var uiPath = UpgradeApp.UiDirectory(files.Root);
-        var layoutSetsFile = Path.Combine(uiPath, AppPaths.LayoutSetsFileName);
-        var hasLayoutSets = File.Exists(layoutSetsFile);
-        if (hasLayoutSets)
+        var layoutSetsFile = await files.Read(
+            files.UiPath.Combine(AppPaths.LayoutSetsFileName),
+            CancellationToken.None
+        );
+        var hasLayoutSets = layoutSetsFile is not null;
+        if (layoutSetsFile is not null)
         {
-            var document = AppFileText.TryDecode(
-                await File.ReadAllBytesAsync(layoutSetsFile),
-                out var layoutText,
-                out _
-            )
-                ? V8LayoutSets.Parse(layoutText, out _)
+            var document = layoutSetsFile.TryDecodeUtf8(out var layoutText)
+                ? V8LayoutSets.Parse(layoutText.Text, out _)
                 : null;
             if (
                 document is null
@@ -132,7 +133,7 @@ internal static class ServiceTaskPageMigration
         }
 
         foreach (var (taskId, taskType) in tasks)
-            await PlanTask(Path.Combine(uiPath, taskId), taskId, taskType, builder);
+            await PlanTask(files, taskId, taskType, builder);
 
         // A generated PDF task can have a complete custom layout and no waiting pages.
         // Inspect the ordinary proposal before deciding whether a retained mapping blocks
@@ -160,8 +161,8 @@ internal static class ServiceTaskPageMigration
                     $"Left the pages of service task(s) [{string.Join(", ", taskList.Select(t => t.TaskId))}] unchanged, "
                         + "because layout-sets.json is still there. Resolve what kept it, then run the upgrade again.",
                     [
-                        new(AppPaths.LayoutSets, 0, "sets"),
-                        .. taskList.Select(t => new UpgradeEvidence(AppPaths.Process, 0, t.TaskId)),
+                        UpgradeEvidence.File(AppPaths.LayoutSets, symbol: "sets"),
+                        .. taskList.Select(t => UpgradeEvidence.File(AppPaths.Process, symbol: t.TaskId)),
                     ]
                 ),
             ]
@@ -190,20 +191,23 @@ internal static class ServiceTaskPageMigration
         }
     }
 
-    private static async Task PlanTask(string folder, string taskId, string? taskType, MigrationResultBuilder builder)
+    private static async Task PlanTask(
+        UpgradeApp files,
+        string taskId,
+        string? taskType,
+        MigrationResultBuilder builder
+    )
     {
-        var settingsFile = Path.Combine(folder, AppPaths.TaskSettingsFileName);
-        if (!File.Exists(settingsFile))
+        if (!files.UiPath.TryCombineSegment(taskId, out var folder))
             return;
 
-        var site = new UpgradeEvidence(
-            UpgradeApp.IsPlainFolderName(taskId) && !taskId.Contains(':') ? AppPaths.TaskSettings(taskId) : AppPaths.Ui,
-            0,
-            "pages.order"
-        );
+        var settingsPath = folder.Combine(AppPaths.TaskSettingsFileName);
+        if (await files.Read(settingsPath, CancellationToken.None) is not { } settingsFile)
+            return;
+
+        var site = UpgradeEvidence.File(files.EvidencePath(settingsFile.Path), symbol: "pages.order");
         var displaySettings = $"{AppPaths.ProjectRelative(AppPaths.Ui)}/{taskId}/{AppPaths.TaskSettingsFileName}";
-        var original = await File.ReadAllBytesAsync(settingsFile);
-        if (!AppFile.TryDecodeUtf8(original, out var decoded))
+        if (!settingsFile.TryDecodeUtf8(out var decoded))
         {
             Unreadable("invalid UTF-8");
             return;
@@ -255,7 +259,7 @@ internal static class ServiceTaskPageMigration
                 && groupPages?.Contains(page, StringComparer.OrdinalIgnoreCase) != true
             )
             .ToList();
-        var removable = candidates.Select(page => RemovablePage(folder, page)).OfType<PageRemoval>().ToList();
+        var removable = candidates.Select(page => RemovablePage(files, folder, page)).OfType<PageRemoval>().ToList();
         var removed = removable.Select(page => page.Name).ToList();
         var failurePages =
             taskType == SubformPdfTaskType || (taskType == PdfTaskType && pdfLayoutName is not null)
@@ -273,11 +277,14 @@ internal static class ServiceTaskPageMigration
             listed = [.. leaving, .. listed];
 
         // Decide between replacing and deleting settings from the same input revision.
-        bool retire = listed.Count == 0 && pdfLayoutName is null && HoldsOnlySettings(folder, removed);
+        bool retire =
+            listed.Count == 0
+            && pdfLayoutName is null
+            && HoldsOnlySettings(files, folder, settingsFile.Path, removable);
         if (retire)
-            builder.Edits.Add(WorkspaceEdit.Delete(settingsFile, original));
+            builder.Edits.Add(settingsFile.Delete());
         else if (updated is not null)
-            builder.Edits.Add(AppFile.ReplaceSource(settingsFile, original, updated));
+            builder.Edits.Add(settingsFile.ReplaceUtf8(updated));
 
         if (updated is not null)
         {
@@ -332,7 +339,7 @@ internal static class ServiceTaskPageMigration
 
         if (retire)
         {
-            builder.Edits.Add(WorkspaceEdit.DeleteDirectory(folder, recursive: true));
+            builder.Edits.Add(files.DeleteDirectory(folder, recursive: true));
             builder.Findings.Add(
                 UpgradeFinding.Warning(
                     "process.removedServiceFolder",
@@ -353,27 +360,27 @@ internal static class ServiceTaskPageMigration
         };
 
     /// <summary>Whether the folder will hold only its settings after removing the planned pages.</summary>
-    private static bool HoldsOnlySettings(string folder, List<string> removed)
+    private static bool HoldsOnlySettings(
+        UpgradeApp files,
+        AppPath folder,
+        AppPath settingsPath,
+        List<PageRemoval> removable
+    )
     {
-        var retiring = removed
-            .Select(page => Path.Combine(AppPaths.LayoutsFolderName, $"{page}.json"))
-            .ToHashSet(StringComparer.Ordinal);
-        retiring.Add(AppPaths.TaskSettingsFileName);
-        return Directory
-            .EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-            .All(file => retiring.Contains(Path.GetRelativePath(folder, file)));
+        var retiring = removable.Select(page => page.Deletion.Path.Value).ToHashSet(files.PathComparer);
+        retiring.Add(settingsPath.Value);
+        return files
+            .EnumerateFiles(folder, "*", recursive: true, skipBuildOutput: false)
+            .All(file => retiring.Contains(file.Value));
     }
 
     private sealed record PageRemoval(string Name, bool Empty, WorkspaceEdit Deletion);
 
-    private static PageRemoval? RemovablePage(string folder, string name)
+    private static PageRemoval? RemovablePage(UpgradeApp files, AppPath folder, string name)
     {
-        var layoutFile = Path.Combine(folder, AppPaths.LayoutsFolderName, $"{name}.json");
-        if (!File.Exists(layoutFile))
+        if (!folder.Combine(AppPaths.LayoutsFolderName).TryCombineSegment($"{name}.json", out var layoutPath))
             return null;
-
-        var bytes = File.ReadAllBytes(layoutFile);
-        if (!AppFile.TryDecodeUtf8(bytes, out var decoded))
+        if (files.Read(layoutPath) is not { } layoutFile || !layoutFile.TryDecodeUtf8(out var decoded))
             return null;
 
         try
@@ -385,7 +392,7 @@ internal static class ServiceTaskPageMigration
                 && data["layout"] is JsonArray layout
                 && (layout.Count == 0 || JsonNode.DeepEquals(layout, _generatedPage))
             )
-                return new(name, layout.Count == 0, WorkspaceEdit.Delete(layoutFile, bytes));
+                return new(name, layout.Count == 0, layoutFile.Delete());
             return null;
         }
         catch (JsonException)

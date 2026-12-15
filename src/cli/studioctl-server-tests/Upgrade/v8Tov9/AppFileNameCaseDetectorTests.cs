@@ -9,7 +9,7 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private MigrationResult Detect() => new AppFileNameCaseDetector(Path.Combine(_app.Root, "App")).Detect();
+    private MigrationResult Detect() => new AppFileNameCaseDetector(_app.App).Detect();
 
     [Fact]
     public void Is_quiet_for_an_app_with_the_names_v9_reads()
@@ -84,6 +84,8 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
     [Fact]
     public void Is_quiet_for_an_app_folder_that_does_not_exist()
     {
-        Assert.Empty(new AppFileNameCaseDetector(Path.Combine(_app.Root, "missing")).Detect().Findings);
+        Assert.Empty(
+            new AppFileNameCaseDetector(UpgradeApp.Open(Path.Combine(_app.Root, "missing"))).Detect().Findings
+        );
     }
 }

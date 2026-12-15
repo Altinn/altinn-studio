@@ -14,10 +14,8 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> MigrateResult() =>
-        await TempAppFolder.ApplyAsync(
-            new PdfServiceTaskMigrator(_app.App, _app.Scan()).Plan(TestContext.Current.CancellationToken)
-        );
+    private Task<MigrationResult> MigrateResult() =>
+        _app.ApplyAsync(new PdfServiceTaskMigrator(_app.App, _app.Scan()).Plan(TestContext.Current.CancellationToken));
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
 
@@ -394,7 +392,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         second.Write("config/process/process.bpmn", bpmn);
 
-        await TempAppFolder.ApplyAsync(
+        await second.ApplyAsync(
             new PdfServiceTaskMigrator(second.App, second.Scan()).Plan(TestContext.Current.CancellationToken)
         );
         Assert.False(
@@ -1563,7 +1561,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Null(Json($"{DataTaskFolder}/Settings.json")["pages"]?["pdfLayoutName"]);
         var decision = Assert.Single(result.Findings, f => f.Code == "pdf.reviewCopiedFolder");
         Assert.Equal(
-            new UpgradeEvidence($"App/{PdfTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
+            UpgradeEvidence.File($"App/{PdfTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
             Assert.Single(decision.Evidence)
         );
         var todo = Assert.Single(result.Todos);
@@ -1900,7 +1898,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Equal(completeFolder, Files(PdfTaskFolder));
         var created = Assert.Single(result.Findings, f => f.Code == "pdf.createdLayoutSet");
         Assert.Equal(
-            new UpgradeEvidence($"App/{DataTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
+            UpgradeEvidence.File($"App/{DataTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
             Assert.Single(created.Evidence)
         );
         Assert.DoesNotContain("layouts/pdfReceipt.json", Files(DataTaskFolder).Keys);
@@ -1940,14 +1938,14 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         var pending = Assert.Single(first.Findings, f => f.Code == "pdf.insertTasks");
         Assert.Equal(
             [
-                new UpgradeEvidence("App/config/process/process.bpmn", 0, "Task_2"),
-                new UpgradeEvidence("App/config/applicationmetadata.json", 0, "enablePdfCreation"),
+                UpgradeEvidence.File("App/config/process/process.bpmn", 0, "Task_2"),
+                UpgradeEvidence.File("App/config/applicationmetadata.json", 0, "enablePdfCreation"),
             ],
             pending.Evidence
         );
         var failure = Assert.Single(first.Findings, f => f.Code == "pdf.unreadableSettings");
         Assert.Contains("not valid JSON", failure.Message, StringComparison.Ordinal);
-        Assert.Equal("App/ui/Task_2/Settings.json", Assert.Single(failure.Evidence).Path);
+        Assert.Equal("App/ui/Task_2/Settings.json", Assert.Single(failure.Evidence).Path.Value);
         Assert.Contains(first.Todos, t => t.Contains("[Task_2]", StringComparison.Ordinal));
         Assert.Empty(second.Todos);
         Assert.Equal(_pdfTaskLayoutSet, layoutSetAfterFirst.Keys);
@@ -1981,7 +1979,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
         var created = Assert.Single(result.Findings, f => f.Code == "pdf.createdLayoutSet");
         Assert.Equal(
-            new UpgradeEvidence($"App/{DataTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
+            UpgradeEvidence.File($"App/{DataTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
             Assert.Single(created.Evidence)
         );
         Assert.Equal(_pdfTaskLayoutSet, Files(PdfTaskFolder).Keys);

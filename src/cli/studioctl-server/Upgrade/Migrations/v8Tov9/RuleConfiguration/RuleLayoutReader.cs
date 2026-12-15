@@ -11,23 +11,25 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// </summary>
 internal sealed class RuleLayoutReader : IDisposable
 {
-    private readonly string _root;
+    private readonly UpgradeApp _app;
     private readonly NanoJsonReader _json;
     private readonly Action<UpgradeFinding>? _reviewOnFailure;
     private readonly Dictionary<string, OptionFile> _files = new(StringComparer.Ordinal);
 
-    private RuleLayoutReader(string root, NanoJsonReader json, Action<UpgradeFinding>? warn)
+    private RuleLayoutReader(UpgradeApp app, NanoJsonReader json, Action<UpgradeFinding>? warn)
     {
-        _root = root;
+        _app = app;
         _json = json;
         _reviewOnFailure = warn;
     }
 
-    internal static RuleLayoutReader ForConditions(string root, Action<UpgradeFinding> warn) =>
-        new(root, new NanoJsonReader(), warn);
+    internal UpgradeApp App => _app;
 
-    internal static RuleLayoutReader ForCalculations(string root) =>
-        new(root, new NanoJsonReader(allowTrailingCommas: true, allowComments: true), null);
+    internal static RuleLayoutReader ForConditions(UpgradeApp app, Action<UpgradeFinding> warn) =>
+        new(app, new NanoJsonReader(), warn);
+
+    internal static RuleLayoutReader ForCalculations(UpgradeApp app) =>
+        new(app, new NanoJsonReader(allowTrailingCommas: true, allowComments: true), null);
 
     internal ValueList<LayoutBinding>? ReadPage(string text) =>
         _json.TryRead(text, out var page, out _) ? LayoutBinding.ReadAll(page) : null;
@@ -36,12 +38,7 @@ internal sealed class RuleLayoutReader : IDisposable
     {
         if (source is LayoutOptionSource.Inline inline)
             return inline.Options;
-        if (
-            source is not LayoutOptionSource.ById(var id)
-            || id is "" or "." or ".."
-            || id.Contains('/')
-            || id.Contains('\\')
-        )
+        if (source is not LayoutOptionSource.ById(var id) || !AppPath.IsSingleSegment(id))
             return null;
 
         if (!_files.TryGetValue(id, out var file))
@@ -58,12 +55,15 @@ internal sealed class RuleLayoutReader : IDisposable
 
     private OptionFile ReadFile(string id)
     {
-        var path = Path.Combine(_root, AppPaths.Options, id + ".json");
-        if (!File.Exists(path))
+        if (!_app.InApp("options").TryCombineSegment(id + ".json", out var path))
             return default;
         try
         {
-            if (_json.TryRead(File.ReadAllText(path), out var options, out var error))
+            if (_app.Read(path) is not { } file)
+                return default;
+            path = file.Path;
+            using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
+            if (_json.TryRead(reader.ReadToEnd(), out var options, out var error))
                 return new OptionFile(LayoutOptionValues.Read(options), null);
             return Failure(error.ToString(), error.Line);
         }
@@ -75,12 +75,12 @@ internal sealed class RuleLayoutReader : IDisposable
 
         OptionFile Failure(string diagnostic, int line)
         {
-            var relative = UpgradeEvidence.Relative(_root, path);
-            var displayPath = Path.Join(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+            var evidencePath = _app.EvidencePath(path);
+            var displayPath = _app.DisplayPath(path);
             var finding = UpgradeFinding.Warning(
                 "layouts.optionsRead",
                 $"Could not read optional options file '{displayPath}': {diagnostic}",
-                [UpgradeEvidence.File(relative, line)]
+                [UpgradeEvidence.File(evidencePath, line)]
             );
             return new OptionFile(null, finding);
         }

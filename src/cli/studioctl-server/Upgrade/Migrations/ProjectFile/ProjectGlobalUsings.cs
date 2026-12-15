@@ -44,9 +44,20 @@ internal static class ProjectGlobalUsings
         "Microsoft.Extensions.Logging",
     ];
 
-    public static IReadOnlySet<string> Read(string projectFile)
+    public static IReadOnlySet<string> Read(UpgradeApp app) =>
+        app.Read(app.ProjectPath) is { } file ? Read(file) : new HashSet<string>(StringComparer.Ordinal);
+
+    public static IReadOnlySet<string> Read(AppFile projectFile)
     {
-        var root = XDocument.Load(projectFile).Root;
+        using var stream = new MemoryStream(projectFile.Bytes.ToArray(), writable: false);
+        return Read(XDocument.Load(stream));
+    }
+
+    public static IReadOnlySet<string> Read(string projectFile) => Read(XDocument.Load(projectFile));
+
+    private static IReadOnlySet<string> Read(XDocument document)
+    {
+        var root = document.Root;
         var namespaces = new HashSet<string>(StringComparer.Ordinal);
         if (root is null)
             return namespaces;

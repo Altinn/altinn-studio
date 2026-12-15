@@ -35,7 +35,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
     private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
         scanner.RunAndApply(source => new AsyncSuffixApiMigration(source).Migrate());
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => _app.Scan();
 
     private const string CommonStubSource = """
         namespace Altinn.App.Core.Models
@@ -260,10 +260,13 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
         // Pin the order that used to lose the call: the implementation's file is rewritten first.
         _app.Write("logic/First.cs", "");
         _app.Write("logic/Second.cs", "");
-        var order = SyntaxScanner().Files.Select(file => file.Path).Where(path => path.Contains("logic")).ToList();
+        var order = SyntaxScanner()
+            .Files.Select(file => file.RelativePath)
+            .Where(path => path.Contains("logic", StringComparison.Ordinal))
+            .ToList();
         var implementation = order[0];
         var caller = order[1];
-        File.WriteAllText(
+        _app.Write(
             implementation,
             """
             using Altinn.App.Core.Features;
@@ -276,7 +279,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             }
             """
         );
-        File.WriteAllText(
+        _app.Write(
             caller,
             """
             public class GatewayCaller
@@ -288,7 +291,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
 
         Migrate(SemanticScanner());
 
-        Assert.Contains("gateway.Filter([])", File.ReadAllText(caller));
+        Assert.Contains("gateway.Filter([])", _app.Read(caller));
         AssertCompilesAgainstV9();
     }
 
@@ -545,9 +548,9 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
         Assert.Equal(source, File.ReadAllText(processor));
         Assert.Collection(
             result.Todos,
-            todo => Assert.StartsWith(Path.Join("logic", "HiddenData.cs") + ":13: the synchronous", todo),
-            todo => Assert.StartsWith(Path.Join("logic", "HiddenData.cs") + ":22: the synchronous", todo),
-            todo => Assert.StartsWith(Path.Join("logic", "HiddenData.cs") + ":29: the synchronous", todo)
+            todo => Assert.StartsWith("logic/HiddenData.cs:13: the synchronous", todo),
+            todo => Assert.StartsWith("logic/HiddenData.cs:22: the synchronous", todo),
+            todo => Assert.StartsWith("logic/HiddenData.cs:29: the synchronous", todo)
         );
     }
 

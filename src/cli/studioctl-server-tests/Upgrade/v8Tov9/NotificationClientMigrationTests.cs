@@ -101,9 +101,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
     private (MigrationResult Result, string Migrated) Migrate(string relativePath, string source)
     {
         _app.Write(relativePath, source);
-        var result = new CSharpSourceScanner(AppFolder).RunAndApply(scanner =>
-            new NotificationClientMigration(scanner).Migrate()
-        );
+        var result = _app.Scan().RunAndApply(scanner => new NotificationClientMigration(scanner).Migrate());
         return (result, _app.Read(relativePath));
     }
 
@@ -464,14 +462,14 @@ public sealed class NotificationClientMigrationTests : IDisposable
         Assert.Equal("csharp.rewrite.notifications.portOrders", summary.Code);
         Assert.Equal(UpgradeFindingKind.Manual, summary.Kind);
         Assert.Equal(
-            new UpgradeEvidence("App/logic/EmailOnSend.cs", 16, "IEmailNotificationClient.Order"),
+            UpgradeEvidence.File("App/logic/EmailOnSend.cs", 16, "IEmailNotificationClient.Order"),
             Assert.Single(summary.Evidence)
         );
         var site = Assert.Single(result.Findings, f => !f.RequiresManualWork);
         Assert.Equal("csharp.rewrite.notifications.portOrders", site.Code);
         Assert.Equal(UpgradeFindingKind.Warning, site.Kind);
         Assert.Equal(
-            new UpgradeEvidence("App/logic/EmailOnSend.cs", 16, "IEmailNotificationClient.Order"),
+            UpgradeEvidence.File("App/logic/EmailOnSend.cs", 16, "IEmailNotificationClient.Order"),
             Assert.Single(site.Evidence)
         );
         Assert.Contains(Locations(result), w => w.Contains("EmailOnSend.cs:16") && w.Contains("2 recipients"));
@@ -1102,9 +1100,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
         );
         Assert.DoesNotContain("EmailNotificationException", migrated);
         Assert.Contains($"catch (NotificationOrderException error){filter}", migrated);
-        var repeated = new CSharpSourceScanner(AppFolder).RunAndApply(scanner =>
-            new NotificationClientMigration(scanner).Migrate()
-        );
+        var repeated = _app.Scan().RunAndApply(scanner => new NotificationClientMigration(scanner).Migrate());
         Assert.Empty(repeated.Findings);
         Assert.Equal(migrated, _app.Read("logic/Notifier.cs"));
         AssertCompilesAgainstV9();
@@ -1346,7 +1342,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
             static action => action.Code == "csharp.rewrite.notifications.checkMessage" && action.RequiresManualWork
         );
         Assert.Equal(
-            new UpgradeEvidence("App/logic/Mailer.cs", 20, "EmailNotificationException"),
+            UpgradeEvidence.File("App/logic/Mailer.cs", 20, "EmailNotificationException"),
             Assert.Single(review.Evidence)
         );
         var site = Assert.Single(
@@ -1354,7 +1350,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
             static action => action.Code == "csharp.rewrite.notifications.checkMessage" && !action.RequiresManualWork
         );
         Assert.Equal(
-            new UpgradeEvidence("App/logic/Mailer.cs", 20, "EmailNotificationException"),
+            UpgradeEvidence.File("App/logic/Mailer.cs", 20, "EmailNotificationException"),
             Assert.Single(site.Evidence)
         );
     }

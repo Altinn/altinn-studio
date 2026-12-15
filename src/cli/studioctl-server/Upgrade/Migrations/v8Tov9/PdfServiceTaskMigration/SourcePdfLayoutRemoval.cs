@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Common.Domain.App;
@@ -31,17 +32,19 @@ internal static class SourcePdfLayoutRemoval
 
     /// <summary>Removes the task's PDF layout if it is safe to, and says what was done.</summary>
     public static async Task<(PdfSourceChange Change, IReadOnlyList<WorkspaceEdit> Edits)> Plan(
-        SourceTaskPdfLayout.Custom source,
-        Func<string, string> displayPath
+        UpgradeApp app,
+        SourceTaskPdfLayout.Custom source
     )
     {
         if (source.RetainForLayoutMigration)
             return (new(PdfSourceDisposition.RetainedLayoutSet), []);
 
         var name = source.PdfLayoutName;
-        var settingsFile = Path.Combine(source.UiFolder, AppPaths.TaskSettingsFileName);
-        var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{name}.json");
-        if (!AppFile.TryDecodeUtf8(await File.ReadAllBytesAsync(settingsFile), out var decoded))
+        var settingsPath = source.UiFolder.Combine(AppPaths.TaskSettingsFileName);
+        if (
+            await app.Read(settingsPath, CancellationToken.None) is not { } settingsFile
+            || !settingsFile.TryDecodeUtf8(out var decoded)
+        )
             return (new(PdfSourceDisposition.InvalidSettings), []);
         var (text, hadBom) = decoded;
         if (JsonNode.Parse(text, documentOptions: _lenientOptions) is not JsonObject settings)
@@ -50,17 +53,20 @@ internal static class SourcePdfLayoutRemoval
         if (IsInPageOrder(settings, name))
             return (new(PdfSourceDisposition.ListedPage), []);
 
-        if (FindReference(source) is { } referrer)
-            return (new(PdfSourceDisposition.Referenced, displayPath(referrer)), []);
+        if (FindReference(app, source) is { } referrer)
+            return (new(PdfSourceDisposition.Referenced, app.EvidencePath(referrer).Value), []);
 
         if (WithoutPdfLayoutName(text, settings) is not { } updated)
             return (new(PdfSourceDisposition.UnsafeEdit), []);
 
         // Settings first: should the run stop in between, a layout file nothing names is harmless, while a
         // pdfLayoutName naming a missing layout is not.
-        var edits = new List<WorkspaceEdit> { AppFile.ReplaceText(settingsFile, text, updated, hadBom) };
-        if (File.Exists(layoutFile))
-            edits.Add(WorkspaceEdit.Delete(layoutFile, await File.ReadAllBytesAsync(layoutFile)));
+        var edits = new List<WorkspaceEdit> { AppFile.ReplaceText(settingsFile.Path, text, updated, hadBom) };
+        if (
+            source.UiFolder.Combine(AppPaths.LayoutsFolderName).TryCombineSegment($"{name}.json", out var layoutPath)
+            && await app.Read(layoutPath, CancellationToken.None) is { } layoutFile
+        )
+            edits.Add(layoutFile.Delete());
         return (new(PdfSourceDisposition.Removed), edits);
     }
 
@@ -84,37 +90,40 @@ internal static class SourcePdfLayoutRemoval
     /// in the app's UI folders, outside the PDF service task's own folder, or the app's code. Settings files
     /// name only their own folder's pages.
     /// </summary>
-    private static string? FindReference(SourceTaskPdfLayout.Custom source)
+    private static AppPath? FindReference(UpgradeApp app, SourceTaskPdfLayout.Custom source)
     {
         var literal = $"\"{source.PdfLayoutName}\"";
-        var layoutFile = Path.Combine(source.UiFolder, AppPaths.LayoutsFolderName, $"{source.PdfLayoutName}.json");
-        var pdfTaskUiFolder = source.PdfTaskUiFolder + Path.DirectorySeparatorChar;
-        var uiFolder = Path.GetDirectoryName(source.UiFolder) ?? source.UiFolder;
-        var appFolder = Path.GetDirectoryName(uiFolder) ?? uiFolder;
+        source
+            .UiFolder.Combine(AppPaths.LayoutsFolderName)
+            .TryCombineSegment($"{source.PdfLayoutName}.json", out var layoutFile);
+        var uiFolder = source.UiFolder.Parent ?? app.UiPath;
+        var appFolder = uiFolder.Parent;
 
-        var uiFiles = Directory
-            .EnumerateFiles(uiFolder, "*.json", SearchOption.AllDirectories)
+        var uiFiles = app.EnumerateFiles(uiFolder, "*.json", recursive: true, skipBuildOutput: false)
             .Where(file =>
-                file != layoutFile
-                && Path.GetFileName(file) != AppPaths.TaskSettingsFileName
-                && !file.StartsWith(pdfTaskUiFolder, StringComparison.Ordinal)
+                (layoutFile is null || !string.Equals(file.Value, layoutFile.Value, app.PathComparison))
+                && file.FileName != AppPaths.TaskSettingsFileName
+                && !file.IsUnder(source.PdfTaskUiFolder, app.PathComparison)
             );
 
         return uiFiles
-            .Concat(CodeFiles(appFolder))
-            .FirstOrDefault(file => File.ReadAllText(file).Contains(literal, StringComparison.Ordinal));
+            .Concat(CodeFiles(app, appFolder))
+            .FirstOrDefault(file =>
+                app.Read(file) is { } content
+                && Encoding.UTF8.GetString(content.Bytes.Span).Contains(literal, StringComparison.Ordinal)
+            );
     }
 
-    private static IEnumerable<string> CodeFiles(string folder)
+    private static IEnumerable<AppPath> CodeFiles(UpgradeApp app, AppPath? folder)
     {
-        foreach (var file in Directory.EnumerateFiles(folder, "*.cs"))
+        foreach (var file in app.EnumerateFiles(folder, "*.cs", recursive: false))
             yield return file;
 
-        foreach (var subfolder in Directory.EnumerateDirectories(folder))
+        foreach (var subfolder in app.EnumerateDirectories(folder))
         {
-            if (_skippedFolders.Contains(Path.GetFileName(subfolder)))
+            if (_skippedFolders.Contains(subfolder.FileName))
                 continue;
-            foreach (var file in CodeFiles(subfolder))
+            foreach (var file in CodeFiles(app, subfolder))
                 yield return file;
         }
     }

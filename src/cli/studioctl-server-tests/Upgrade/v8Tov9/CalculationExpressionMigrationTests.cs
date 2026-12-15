@@ -273,7 +273,7 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Equal("sum", Assert.Single(migration.ConvertedRules["form"]));
         var model = JsonNode.Parse("{\"a\":2,\"b\":3}")?.AsObject() ?? throw new InvalidOperationException();
         Assert.Equal(5d, Evaluate(Calculations(app)["result"]?["expression"], model));
-        var handler = new RuleHandlerParser(Path.Combine(app.Root, "App", "ui", "form", "RuleHandler.js"));
+        var handler = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         handler.Parse();
         var generated = new CSharpCodeGenerator(
             "form",
@@ -764,7 +764,7 @@ public sealed class CalculationExpressionMigrationTests
             var result = Migrate(app);
             Assert.Empty(result.ConvertedRules);
             var fallback = Assert.Single(result.Fallbacks);
-            Assert.Equal("App/models/model.schema.json", fallback.SchemaPath);
+            Assert.Equal(AppPath.Parse("App/models/model.schema.json"), fallback.SchemaPath);
             Assert.Contains("model schema", fallback.Message, StringComparison.Ordinal);
             Assert.False(fallback.RequiresManualWork);
             Assert.Empty(result.ManualRules);
@@ -791,7 +791,7 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Equal(UpgradeFindingKind.Manual, decision.Kind);
         Assert.Equal(
             ["App/ui/form/RuleConfiguration.json", "App/ui/other/RuleConfiguration.json"],
-            decision.Evidence.Select(site => site.Path)
+            decision.Evidence.Select(site => site.Path.Value)
         );
         Assert.Equal(["clean", "form", "other"], retained.Order(StringComparer.Ordinal));
     }
@@ -809,7 +809,7 @@ public sealed class CalculationExpressionMigrationTests
 
         var finding = Assert.Single(result.Findings, f => f.Code == "layouts.expressionFallback");
         Assert.Equal(UpgradeFindingKind.Info, finding.Kind);
-        Assert.Equal("App/ui/form/RuleConfiguration.json", Assert.Single(finding.Evidence).Path);
+        Assert.Equal("App/ui/form/RuleConfiguration.json", Assert.Single(finding.Evidence).Path.Value);
         Assert.Contains(
             "Layout set 'form', calculation 'unsupported' (a-rule)",
             finding.Message,
@@ -844,12 +844,12 @@ public sealed class CalculationExpressionMigrationTests
         var proposal = Plan();
         Assert.Equal(program, app.Read("Program.cs"));
         Assert.Equal(2, proposal.Findings.Count(finding => finding.Code == "layouts.processorCreated"));
-        Assert.Single(proposal.Edits, edit => Path.GetFileName(edit.Path) == "Program.cs");
+        Assert.Single(proposal.Edits, edit => edit.Path.FileName == "Program.cs");
         var registration = Assert.Single(proposal.Findings, finding => finding.Code == "layouts.processorsRegistered");
-        Assert.All(registration.Evidence, site => Assert.Equal(AppPaths.Program, site.Path));
+        Assert.All(registration.Evidence, site => Assert.Equal(AppPaths.Program, site.Path.Value));
         Assert.Equal(["FormDataProcessor", "OtherDataProcessor"], registration.Evidence.Select(site => site.Symbol));
 
-        TempAppFolder.Apply(proposal);
+        app.Apply(proposal);
         var registered = app.Read("Program.cs");
         Assert.Contains("IDataProcessor, FormDataProcessor>", registered);
         Assert.Contains("IDataProcessor, OtherDataProcessor>", registered);
@@ -883,10 +883,10 @@ public sealed class CalculationExpressionMigrationTests
         Assert.Contains("FormDataProcessor", action.Message, StringComparison.Ordinal);
         Assert.Equal(
             [AppPaths.Program, "App/logic/ConvertedLegacyRules/FormDataProcessor.cs"],
-            action.Evidence.Select(site => site.Path)
+            action.Evidence.Select(site => site.Path.Value)
         );
         Assert.DoesNotContain(proposal.Findings, finding => finding.Code == "layouts.processorsRegistered");
-        Assert.DoesNotContain(proposal.Edits, edit => Path.GetFileName(edit.Path) == "Program.cs");
+        Assert.DoesNotContain(proposal.Edits, edit => edit.Path.FileName == "Program.cs");
     }
 
     [Theory]
@@ -932,7 +932,7 @@ public sealed class CalculationExpressionMigrationTests
                 {
                     Assert.True(finding.RequiresManualWork);
                     Assert.Contains("processor name collides", finding.Message, StringComparison.Ordinal);
-                    Assert.Equal(["App/ui/fo-rm", "App/ui/form"], finding.Evidence.Select(site => site.Path));
+                    Assert.Equal(["App/ui/fo-rm", "App/ui/form"], finding.Evidence.Select(site => site.Path.Value));
                 }
             );
             Assert.Contains(collisions, f => f.Message.Contains("Layout set 'form'", StringComparison.Ordinal));
@@ -962,13 +962,13 @@ public sealed class CalculationExpressionMigrationTests
     public void ProcessorWriter_ReusesIdenticalBytesWithoutWriting()
     {
         using var app = CreateApp();
-        var processor = new DataProcessorFile(app.Root);
+        var processor = new DataProcessorFile(app.App);
         const string source = "class FormDataProcessor { }";
         var created = processor.Plan("FormDataProcessor", source);
         Assert.Equal(ProcessorWrite.Created, created.Outcome);
         Assert.NotNull(created.Creation);
-        UpgradeWorkspace.ApplyDirect([created.Creation]);
-        var path = Path.Combine(app.Root, created.RelativePath);
+        UpgradeWorkspace.ApplyDirect(app.Root, [created.Creation]);
+        var path = app.App.ResolveOsPath(created.RelativePath);
         File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch);
         var before = File.GetLastWriteTimeUtc(path);
 
@@ -983,12 +983,12 @@ public sealed class CalculationExpressionMigrationTests
     public void ProcessorWriter_TreatsLineEndingOnlyDifferenceAsUnchanged()
     {
         using var app = CreateApp();
-        var processor = new DataProcessorFile(app.Root);
+        var processor = new DataProcessorFile(app.App);
         const string source = "class FormDataProcessor\n{\n}\n";
         var created = processor.Plan("FormDataProcessor", source);
         Assert.NotNull(created.Creation);
-        UpgradeWorkspace.ApplyDirect([created.Creation]);
-        var path = Path.Combine(app.Root, created.RelativePath);
+        UpgradeWorkspace.ApplyDirect(app.Root, [created.Creation]);
+        var path = app.App.ResolveOsPath(created.RelativePath);
         File.WriteAllText(path, source.Replace("\n", "\r\n", StringComparison.Ordinal));
 
         var repeated = processor.Plan("FormDataProcessor", source);
@@ -1040,7 +1040,7 @@ public sealed class CalculationExpressionMigrationTests
             Assert.True(review.RequiresManualWork);
             Assert.Equal(
                 ["App/" + path, "App/ui/form/RuleConfiguration.json"],
-                review.Evidence.Select(site => site.Path)
+                review.Evidence.Select(site => site.Path.Value)
             );
             return review;
         }
@@ -1083,8 +1083,8 @@ public sealed class CalculationExpressionMigrationTests
             finding => finding.Code is "layouts.processorConflict" or "layouts.processorRules"
         );
         Assert.Contains("'form'", decision.Message, StringComparison.Ordinal);
-        Assert.Equal("App/" + path, decision.Evidence[0].Path);
-        Assert.Equal("App/ui/form/RuleConfiguration.json", decision.Evidence[1].Path);
+        Assert.Equal("App/" + path, decision.Evidence[0].Path.Value);
+        Assert.Equal("App/ui/form/RuleConfiguration.json", decision.Evidence[1].Path.Value);
         if (edit)
             Assert.Equal("layouts.processorConflict", decision.Code);
         else
@@ -1310,7 +1310,7 @@ public sealed class CalculationExpressionMigrationTests
             f =>
                 f.Code == "layouts.processorModel"
                 && f.Message.Contains("Layout set 'form'", StringComparison.Ordinal)
-                && f.Evidence.Any(site => site.Path == "App/ui/form/RuleConfiguration.json")
+                && f.Evidence.Any(site => site.Path.Value == "App/ui/form/RuleConfiguration.json")
         );
         Assert.Equal(handler, app.ReadBytes("ui/form/RuleHandler.js"));
         Assert.Equal(config, app.ReadBytes("ui/form/RuleConfiguration.json"));
@@ -1534,7 +1534,7 @@ public sealed class CalculationExpressionMigrationTests
     private static CalculationMigrationResult Migrate(TempAppFolder app)
     {
         var plan = CalculationMigration.Plan(new LegacyRuleInputs(app.App));
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        UpgradeWorkspace.ApplyDirect(app.Root, plan.Edits);
         return plan;
     }
 
@@ -1569,7 +1569,7 @@ public sealed class CalculationExpressionMigrationTests
 
     private static DataModelTypeResolver Resolver(TempAppFolder app)
     {
-        var resolver = new DataModelTypeResolver(app.Root);
+        var resolver = new DataModelTypeResolver(app.App);
         Assert.True(resolver.LoadDataModelType(Model()));
         return resolver;
     }
@@ -1630,14 +1630,10 @@ public sealed class CalculationExpressionMigrationTests
 
     private static JsonNode? Convert(TempAppFolder app, string body, DataProcessingRule rule)
     {
-        var parser = new RuleHandlerParser(
-            app.Write(
-                "ui/form/RuleHandler.js",
-                "var ruleHandlerObject = { calculate: function(obj) { " + body + " } };"
-            )
-        );
+        app.Write("ui/form/RuleHandler.js", "var ruleHandlerObject = { calculate: function(obj) { " + body + " } };");
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
-        var types = new DataModelTypeResolver(app.Root);
+        var types = new DataModelTypeResolver(app.App);
         Assert.True(types.LoadDataModelType(Model()));
         return new CalculationExpressionConverter(new CalculationInputOptions()).Convert(
             parser.GetDataProcessingFunction("calculate") ?? throw new InvalidOperationException(),

@@ -66,17 +66,22 @@ internal static class AppSettingsMigration
         .Select(rule => rule.Key)
         .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    internal static async Task<MigrationResult> Plan(string appFolder, CancellationToken cancellationToken)
+    internal static async Task<MigrationResult> Plan(UpgradeApp app, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var files = new List<(string Path, byte[] Content)>();
-        foreach (var path in Directory.EnumerateFiles(Path.GetFullPath(appFolder), AppPaths.AppSettingsFilePattern))
-            files.Add((path, await File.ReadAllBytesAsync(path, cancellationToken)));
+        var files = new List<(AppPath Path, byte[] Content)>();
+        foreach (
+            var path in app.EnumerateFiles(app.ProjectDirectory, AppPaths.AppSettingsFilePattern, recursive: false)
+        )
+        {
+            if (await app.Read(path, cancellationToken) is { } file)
+                files.Add((file.Path, file.Bytes.ToArray()));
+        }
         return Plan(files, cancellationToken);
     }
 
     internal static MigrationResult Plan(
-        IEnumerable<(string Path, byte[] Content)> files,
+        IEnumerable<(AppPath Path, byte[] Content)> files,
         CancellationToken cancellationToken
     )
     {
@@ -85,10 +90,10 @@ internal static class AppSettingsMigration
         var actions = new List<(string File, SettingDecision Decision)>();
         var unused = new AppSettingsRemovedKeysDetector();
         var unreadable = new List<UpgradeEvidence>();
-        foreach (var (path, content) in files.OrderBy(file => file.Path, StringComparer.Ordinal))
+        foreach (var (path, content) in files.OrderBy(file => file.Path))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var file = Path.GetFileName(path);
+            var file = path.FileName;
             if (AppSettingsDocument.Read(content) is not { } document)
             {
                 unreadable.Add(UpgradeEvidence.InApp(file, 0, ""));

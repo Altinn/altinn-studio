@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.CalculationExpressions;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -161,9 +162,9 @@ public sealed class CalculationSelectionTests
 
     private static IReadOnlyList<string> LoadOptions(TempAppFolder app)
     {
-        using var reader = RuleLayoutReader.ForCalculations(app.Root);
+        using var reader = RuleLayoutReader.ForCalculations(app.App);
         return CalculationInputOptions
-            .Load(reader, Path.Combine(app.Root, "App/ui/form"), "model")
+            .Load(reader, AppPath.Parse("App/ui/form"), "model")
             .ForField("selection")
             .Selections;
     }

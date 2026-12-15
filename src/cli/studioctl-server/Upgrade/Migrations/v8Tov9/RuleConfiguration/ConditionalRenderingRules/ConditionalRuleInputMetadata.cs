@@ -21,13 +21,12 @@ internal sealed class ConditionalRuleInputMetadata
         Action<UpgradeFinding>? warn = null
     )
     {
-        var projectFolder = inputs.Root;
         string? modelDataType = null;
         if (inputs.Model(setName) is { } model)
         {
             modelDataType = model.DataType;
-            if (!model.DataType.Contains('/') && !model.DataType.Contains('\\'))
-                _schema = CalculationSchema.Load(projectFolder, model.DataType);
+            if (!string.IsNullOrWhiteSpace(model.DataType) && AppPath.IsSingleSegment(model.DataType))
+                _schema = CalculationSchema.Load(inputs.App, model.DataType);
             _types = inputs.Types(model, warn);
         }
         var unsafeFields = new HashSet<string>(StringComparer.Ordinal);

@@ -36,8 +36,8 @@ public sealed class SchemaRefMigrationTests : IDisposable
 
     private async Task<MigrationResult> Migrate()
     {
-        var plan = await SchemaRefMigration.Plan(_app.Root, _api, TestContext.Current.CancellationToken);
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        var plan = await SchemaRefMigration.Plan(_app.App, _api, TestContext.Current.CancellationToken);
+        UpgradeWorkspace.ApplyDirect(_app.Root, plan.Edits);
         return plan;
     }
 
@@ -48,18 +48,18 @@ public sealed class SchemaRefMigrationTests : IDisposable
         const string path = "ui/layouts/page.json";
         _app.Write(path, json);
         var token = TestContext.Current.CancellationToken;
-        var missing = await SchemaRefMigration.Plan(_app.Root, null, token);
+        var missing = await SchemaRefMigration.Plan(_app.App, null, token);
         Assert.Equal(UpgradeFindingKind.Warning, Assert.Single(missing.Findings).Kind);
         Assert.Empty(missing.Edits);
 
-        var plan = await SchemaRefMigration.Plan(_app.Root, _api, token);
+        var plan = await SchemaRefMigration.Plan(_app.App, _api, token);
         var change = Assert.Single(plan.Findings);
         Assert.Equal("schema.updated", change.Code);
         Assert.Contains(SchemaRefMigration.AppDistUrl(Version), change.Message, StringComparison.Ordinal);
-        Assert.Equal(AppPaths.App + "/" + path, Assert.Single(change.Evidence).Path);
+        Assert.Equal(AppPaths.App + "/" + path, Assert.Single(change.Evidence).Path.Value);
         Assert.Equal(json, _app.Read(path));
         _app.Write(path, "{}");
-        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(plan.Edits));
+        Assert.Throws<IOException>(() => UpgradeWorkspace.ApplyDirect(_app.Root, plan.Edits));
         Assert.Equal("{}", _app.Read(path));
     }
 

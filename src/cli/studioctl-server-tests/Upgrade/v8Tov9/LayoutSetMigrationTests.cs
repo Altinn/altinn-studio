@@ -53,7 +53,7 @@ public sealed class LayoutSetMigrationTests
             }
             """;
         var bytes = Assert
-            .IsType<WorkspaceEdit.WriteFile>(Assert.Single(plan.Edits, edit => edit.Path == "A/Settings.json"))
+            .IsType<WorkspaceEdit.WriteFile>(Assert.Single(plan.Edits, edit => edit.Path.Value == "A/Settings.json"))
             .Proposed;
         Assert.Equal(Encoding.UTF8.GetBytes(expected.ReplaceLineEndings()), bytes);
 
@@ -61,7 +61,7 @@ public sealed class LayoutSetMigrationTests
         files["A/Settings.json"] = bytes;
         var resumed = Plan(files);
         Assert.Empty(resumed.Findings);
-        Assert.DoesNotContain(resumed.Edits, edit => edit.Path == "A/Settings.json");
+        Assert.DoesNotContain(resumed.Edits, edit => edit.Path.Value == "A/Settings.json");
         Assert.True(resumed.LayoutSetsDeleted);
     }
 
@@ -72,7 +72,7 @@ public sealed class LayoutSetMigrationTests
         files["form/Settings.json"] = [.. Encoding.UTF8.Preamble, .. files["form/Settings.json"]];
         var plan = Plan(files);
         var settings = Assert
-            .IsType<WorkspaceEdit.WriteFile>(Assert.Single(plan.Edits, edit => edit.Path == "A/Settings.json"))
+            .IsType<WorkspaceEdit.WriteFile>(Assert.Single(plan.Edits, edit => edit.Path.Value == "A/Settings.json"))
             .Proposed;
         Assert.True(settings.AsSpan().StartsWith("\uFEFF// custom\r\n"u8));
         Assert.Contains("\"unknown\" : \"A B\",\r\n", Encoding.UTF8.GetString(settings), StringComparison.Ordinal);
@@ -87,7 +87,7 @@ public sealed class LayoutSetMigrationTests
         Assert.Empty(plan.Findings);
         Assert.Equal(2, plan.CopiedFolderCount);
         Assert.Equal(1, plan.DeletedSourceFolderCount);
-        Assert.Equal("form", Assert.Single(plan.Edits.OfType<WorkspaceEdit.DeleteEmptyDirectory>()).Path);
+        Assert.Equal("form", Assert.Single(plan.Edits.OfType<WorkspaceEdit.DeleteEmptyDirectory>()).Path.Value);
         foreach (var (path, original) in Documents())
             Assert.Equal(original, files[path]);
         Assert.Distinct(plan.Edits.Select(edit => edit.Path));
@@ -97,12 +97,12 @@ public sealed class LayoutSetMigrationTests
             switch (edit)
             {
                 case WorkspaceEdit.WriteFile write:
-                    Assert.Equal(files.GetValueOrDefault(write.Path), write.Expected);
-                    result[write.Path] = write.Proposed;
+                    Assert.Equal(files.GetValueOrDefault(write.Path.Value), write.Expected);
+                    result[write.Path.Value] = write.Proposed;
                     break;
                 case WorkspaceEdit.DeleteFile delete:
-                    Assert.Equal(files.GetValueOrDefault(delete.Path), delete.Expected);
-                    Assert.True(result.Remove(delete.Path));
+                    Assert.Equal(files.GetValueOrDefault(delete.Path.Value), delete.Expected);
+                    Assert.True(result.Remove(delete.Path.Value));
                     break;
                 case WorkspaceEdit.DeleteEmptyDirectory:
                     break;
@@ -143,8 +143,8 @@ public sealed class LayoutSetMigrationTests
         Assert.Equal(0, plan.DeletedSourceFolderCount);
         var finding = Assert.Single(plan.Findings);
         Assert.Equal("layouts.globalSettingsConflict", finding.Code);
-        Assert.Contains(finding.Evidence, e => e.Path == "App/ui/layout-sets.json");
-        Assert.Contains(finding.Evidence, e => e.Path == "App/ui/Settings.json");
+        Assert.Contains(finding.Evidence, e => e.Path.Value == "App/ui/layout-sets.json");
+        Assert.Contains(finding.Evidence, e => e.Path.Value == "App/ui/Settings.json");
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class LayoutSetMigrationTests
 
         Assert.Empty(plan.Findings);
         Assert.True(plan.LayoutSetsDeleted);
-        Assert.DoesNotContain(plan.Edits, edit => edit.Path == "Settings.json");
+        Assert.DoesNotContain(plan.Edits, edit => edit.Path.Value == "Settings.json");
     }
 
     [Theory]
@@ -208,7 +208,7 @@ public sealed class LayoutSetMigrationTests
             finding.Evidence,
             e =>
             {
-                Assert.Equal(AppPaths.LayoutSets, e.Path);
+                Assert.Equal(AppPaths.LayoutSets, e.Path.Value);
                 Assert.False(string.IsNullOrEmpty(e.Symbol));
             }
         );
@@ -284,14 +284,14 @@ public sealed class LayoutSetMigrationTests
 
         Assert.Empty(plan.Findings);
         Assert.True(plan.LayoutSetsDeleted);
-        Assert.DoesNotContain(plan.Edits, edit => edit.Path == "Task_1/Settings.json");
+        Assert.DoesNotContain(plan.Edits, edit => edit.Path.Value == "Task_1/Settings.json");
 
         files["Task_1/Settings.json"] = """{"DefaultDataType":"model","pages":{"order":["Page"]}}"""u8.ToArray();
         var pascalCase = LayoutSetMigration.Plan(files, bindings, layoutSets);
 
         Assert.Empty(pascalCase.Findings);
         Assert.True(pascalCase.LayoutSetsDeleted);
-        Assert.DoesNotContain(pascalCase.Edits, edit => edit.Path == "Task_1/Settings.json");
+        Assert.DoesNotContain(pascalCase.Edits, edit => edit.Path.Value == "Task_1/Settings.json");
 
         files["Task_1/Settings.json"] = """{"defaultDataType":"bogus","pages":{"order":["Page"]}}"""u8.ToArray();
         var invalid = LayoutSetMigration.Plan(files, bindings, layoutSets);
@@ -345,6 +345,6 @@ public sealed class LayoutSetMigrationTests
 
         Assert.Empty(plan.Findings);
         Assert.True(plan.LayoutSetsDeleted);
-        Assert.Contains(plan.Edits, edit => edit.Path == $"{taskId}/Settings.json");
+        Assert.Contains(plan.Edits, edit => edit.Path.Value == $"{taskId}/Settings.json");
     }
 }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.DeprecatedLayoutPropertiesMigration;
 
@@ -113,7 +114,7 @@ internal static class DeprecatedLayoutPropertiesMigrator
         foreach (var document in workspace.Documents)
         {
             var root = document.Root.DeepClone();
-            var changes = MigrateComponents(root, document.RelativePath, issues);
+            var changes = MigrateComponents(root, document.EvidencePath, issues);
             if (!changes.Changed)
                 continue;
 
@@ -132,7 +133,7 @@ internal static class DeprecatedLayoutPropertiesMigrator
         );
     }
 
-    private static ComponentChanges MigrateComponents(JsonNode node, string path, List<UpgradeFinding> issues)
+    private static ComponentChanges MigrateComponents(JsonNode node, AppPath path, List<UpgradeFinding> issues)
     {
         var changes = new ComponentChanges();
         if (node is JsonObject obj && obj["type"] is JsonValue typeValue && typeValue.TryGetValue<string>(out var type))
@@ -201,7 +202,7 @@ internal static class DeprecatedLayoutPropertiesMigrator
     private static ComponentChanges ConvertMapping(
         JsonObject component,
         string type,
-        string path,
+        AppPath path,
         List<UpgradeFinding> issues
     )
     {
@@ -270,7 +271,7 @@ internal static class DeprecatedLayoutPropertiesMigrator
     /// </summary>
     private static ComponentChanges ConvertSummaryBinding(
         JsonObject component,
-        string path,
+        AppPath path,
         List<UpgradeFinding> issues
     )
     {
@@ -313,8 +314,8 @@ internal static class DeprecatedLayoutPropertiesMigrator
         return changes;
     }
 
-    private static string ComponentSubject(string path, string type, JsonObject component) =>
-        $"{Path.GetFileName(path)}: {type} '{LayoutMigrationWorkspace.ComponentId(component) ?? "<no id>"}'";
+    private static string ComponentSubject(AppPath path, string type, JsonObject component) =>
+        $"{path.FileName}: {type} '{LayoutMigrationWorkspace.ComponentId(component) ?? "<no id>"}'";
 
     /// <summary>
     /// Finds the key in <c>dataModelBindings</c> bound to <paramref name="field"/>. A binding is either the

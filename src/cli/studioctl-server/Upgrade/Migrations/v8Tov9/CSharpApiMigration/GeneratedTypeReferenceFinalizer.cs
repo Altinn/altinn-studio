@@ -111,7 +111,7 @@ internal static class GeneratedTypeReferenceFinalizer
                     }
 
                     var sites = result
-                        .Edits.Select(edit => UpgradeEvidence.File(UpgradeEvidence.Relative(context.Root, edit.Path)))
+                        .Edits.Select(edit => UpgradeEvidence.File(context.App.EvidencePath(edit.Path)))
                         .ToArray();
                     return new MigrationResult(
                         findings:
@@ -184,7 +184,11 @@ internal static class GeneratedTypeReferenceFinalizer
         var sourcePaths = scanner.Files.Select(static file => file.Path).ToArray();
         var documentIds = projects
             .Select(project =>
-                SourceFilePaths.Match(sourcePaths, project.DocumentIds, id => project.GetDocument(id)?.FilePath)
+                scanner.App.MatchExternalPaths(
+                    sourcePaths,
+                    project.DocumentIds,
+                    id => project.GetDocument(id)?.FilePath
+                )
             )
             .ToArray();
         var edits = new List<WorkspaceEdit.WriteFile>();
@@ -198,10 +202,10 @@ internal static class GeneratedTypeReferenceFinalizer
             }
 
             var originalText = file.Root.ToFullString();
-            if (!File.Exists(file.Path))
+            if (await scanner.App.Read(file.Path, cancellationToken) is not { } current)
                 continue;
-            var inputBytes = await File.ReadAllBytesAsync(file.Path, cancellationToken);
-            if (!AppFile.TryDecodeUtf8(inputBytes, out var decoded) || decoded.Text != originalText)
+            var inputBytes = current.Bytes.ToArray();
+            if (!current.TryDecodeUtf8(out var decoded) || decoded.Text != originalText)
             {
                 continue;
             }

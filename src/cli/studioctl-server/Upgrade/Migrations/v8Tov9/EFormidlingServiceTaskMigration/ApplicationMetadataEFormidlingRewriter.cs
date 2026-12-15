@@ -16,7 +16,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
 /// </summary>
 internal sealed class ApplicationMetadataEFormidlingRewriter
 {
-    private readonly string _metadataFile;
+    private readonly AppPath _metadataFile;
     private readonly byte[] _source;
 
     public bool HasDuplicateBlocks { get; private set; }
@@ -36,11 +36,11 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
         "dataTypes",
     ];
 
-    public ApplicationMetadataEFormidlingRewriter(string metadataFile, List<UpgradeFinding> findings)
+    public ApplicationMetadataEFormidlingRewriter(AppFile metadataFile, List<UpgradeFinding> findings)
     {
         _findings = findings;
-        _metadataFile = metadataFile;
-        _source = File.ReadAllBytes(metadataFile);
+        _metadataFile = metadataFile.Path;
+        _source = metadataFile.Bytes.ToArray();
     }
 
     /// <summary>
@@ -177,7 +177,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             _findings.Add(
                 UpgradeFinding.Warning(
                     "eformidling.invalidMetadataRewrite",
-                    $"Removing the eFormidling block from {Path.GetFileName(_metadataFile)} would produce invalid "
+                    $"Removing the eFormidling block from {_metadataFile.FileName} would produce invalid "
                         + $"JSON ({ex.Message}). Left the file unchanged - please remove the block manually.",
                     [MetadataEvidence()]
                 )
@@ -189,7 +189,7 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
     }
 
     private static UpgradeEvidence MetadataEvidence(string? property = null) =>
-        new(AppPaths.Metadata, 0, property is null ? "eFormidling" : $"eFormidling.{property}");
+        UpgradeEvidence.File(AppPaths.Metadata, 0, property is null ? "eFormidling" : $"eFormidling.{property}");
 
     /// <summary>
     /// Locates the exact byte span of the top-level <c>eFormidling</c> property: from the opening
@@ -259,8 +259,14 @@ internal sealed class ApplicationMetadataEFormidlingRewriter
             UpgradeFinding.Warning(
                 "eformidling.retainedMetadataBlock",
                 $"Found the eFormidling block on a line with unexpected formatting in "
-                    + $"{Path.GetFileName(_metadataFile)}; left it in place - please remove the block manually.",
-                [new(AppPaths.Metadata, 1 + _source.AsSpan(0, propertyStart).Count((byte)'\n'), "eFormidling")]
+                    + $"{_metadataFile.FileName}; left it in place - please remove the block manually.",
+                [
+                    UpgradeEvidence.File(
+                        AppPaths.Metadata,
+                        1 + _source.AsSpan(0, propertyStart).Count((byte)'\n'),
+                        "eFormidling"
+                    ),
+                ]
             )
         );
     }

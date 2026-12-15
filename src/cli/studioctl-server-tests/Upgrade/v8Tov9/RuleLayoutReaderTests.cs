@@ -27,12 +27,12 @@ public sealed class RuleLayoutReaderTests
             """
         );
 
-        var workspace = await LayoutMigrationWorkspace.Load(app.Root, TestContext.Current.CancellationToken);
+        var workspace = await LayoutMigrationWorkspace.Load(app.App, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
         var inputs = new LegacyRuleInputs(app.App);
         var set = Assert.Single(inputs.Sets);
         Assert.Equal(1, DeprecatedLayoutPropertiesMigrator.Apply(workspace).FilesChanged);
-        using var conditions = RuleLayoutReader.ForConditions(app.Root, _ => Assert.Fail());
+        using var conditions = RuleLayoutReader.ForConditions(app.App, _ => Assert.Fail());
         var metadata = new ConditionalRuleInputMetadata(
             inputs,
             set.Name,
@@ -42,8 +42,8 @@ public sealed class RuleLayoutReaderTests
         var options = metadata.GetOptions(new Dictionary<string, string> { ["x"] = "amount", ["y"] = "other" });
         Assert.Equal("y", Assert.Single(options).Key);
 
-        UpgradeWorkspace.ApplyDirect(workspace.PlanEdits(TestContext.Current.CancellationToken));
-        using var calculations = RuleLayoutReader.ForCalculations(app.Root);
+        UpgradeWorkspace.ApplyDirect(app.Root, workspace.PlanEdits(TestContext.Current.CancellationToken));
+        using var calculations = RuleLayoutReader.ForCalculations(app.App);
         var fields = CalculationInputOptions.Load(calculations, set.Folder, "model");
         Assert.True(fields.ForField("amount").Numeric);
         Assert.False(fields.ForField("other").Numeric);
@@ -65,7 +65,7 @@ public sealed class RuleLayoutReaderTests
             """
         );
         var set = Assert.Single(new LegacyRuleInputs(app.App).Sets);
-        using var reader = RuleLayoutReader.ForCalculations(app.Root);
+        using var reader = RuleLayoutReader.ForCalculations(app.App);
         var before = CalculationInputOptions.Load(reader, set.Folder, "model");
         Assert.True(before.ForField("rows[{0}].x").Numeric);
         Assert.Equal("a", Assert.Single(before.ForField("selection").Selections));
@@ -95,8 +95,8 @@ public sealed class RuleLayoutReaderTests
         using var app = new TempAppFolder();
         app.Write($"options/{id}.json", """[{"value":"1"}]""");
         var source = new LayoutOptionSource.ById(id);
-        using var conditions = RuleLayoutReader.ForConditions(app.Root, _ => Assert.Fail());
-        using var calculations = RuleLayoutReader.ForCalculations(app.Root);
+        using var conditions = RuleLayoutReader.ForConditions(app.App, _ => Assert.Fail());
+        using var calculations = RuleLayoutReader.ForCalculations(app.App);
         Assert.Null(conditions.ReadOptions(source));
         Assert.Null(calculations.ReadOptions(source));
     }

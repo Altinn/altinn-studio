@@ -29,25 +29,28 @@ internal sealed class FiksArkivSettingsMigrator
     private static readonly string[] _settingNames = [MoveToNextTask, MarkInstanceComplete];
     private static readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
 
-    private readonly string _projectFolder;
+    private readonly UpgradeApp _app;
 
-    public FiksArkivSettingsMigrator(string projectFolder)
+    public FiksArkivSettingsMigrator(UpgradeApp app)
     {
-        _projectFolder = projectFolder;
+        _app = app;
     }
 
     /// <summary>
     /// Runs the migration. Warnings describe what was removed; a to-do means the app's behavior changes in
     /// v9 or its process needs work before the app starts. No findings means there was nothing to do.
     /// </summary>
-    public async Task<MigrationResult> Plan()
+    public async Task<MigrationResult> Plan(CancellationToken token = default)
     {
         var findings = new List<UpgradeFinding>();
         var edits = new List<WorkspaceEdit>();
 
-        foreach (var file in EnumerateAppSettingsFiles(Path.Combine(_projectFolder, AppPaths.App)))
+        foreach (
+            var path in _app.EnumerateFiles(_app.ProjectDirectory, AppPaths.AppSettingsFilePattern, recursive: false)
+        )
         {
-            await StripRemovedSettings(file, findings, edits);
+            if (await _app.Read(path, token) is { } file)
+                StripRemovedSettings(file, findings, edits);
         }
 
         AdviseOnProcessShape(findings);
@@ -63,18 +66,15 @@ internal sealed class FiksArkivSettingsMigrator
     /// braces, so a same-named property elsewhere in the file is left alone. A property with unexpected
     /// formatting is left in place with a to-do. Verifies the result still parses before writing it.
     /// </summary>
-    private static async Task StripRemovedSettings(
-        string file,
-        List<UpgradeFinding> findings,
-        List<WorkspaceEdit> edits
-    )
+    private static void StripRemovedSettings(AppFile file, List<UpgradeFinding> findings, List<WorkspaceEdit> edits)
     {
-        if (!AppFileText.TryDecode(await File.ReadAllBytesAsync(file), out var original, out var hadBom))
-            throw new InvalidDataException($"Save {file} as UTF-8 before upgrading.");
+        if (!file.TryDecodeUtf8(out var decoded))
+            throw new InvalidDataException($"Save {file.RelativePath} as UTF-8 before upgrading.");
+        var (original, hadBom) = decoded;
         if (!_settingNames.Any(name => original.Contains(name, StringComparison.OrdinalIgnoreCase)))
             return;
 
-        var fileName = Path.GetFileName(file);
+        var fileName = file.Path.FileName;
         var lines = original.Split('\n');
         var kept = new List<string>(lines.Length);
         var owners = new Stack<string?>();
@@ -158,7 +158,7 @@ internal sealed class FiksArkivSettingsMigrator
             return;
         }
 
-        edits.Add(AppFile.ReplaceText(file, original, result, hadBom));
+        edits.Add(AppFile.ReplaceText(file.Path, original, result, hadBom));
         foreach (var flag in removed)
             findings.Add(ReviewRemoval(fileName, flag.Handler, flag.Setting, flag.Enabled, flag.Line));
     }
@@ -218,14 +218,15 @@ internal sealed class FiksArkivSettingsMigrator
     /// </summary>
     private void AdviseOnProcessShape(List<UpgradeFinding> findings)
     {
-        var processFile = UpgradeApp.Find(_projectFolder, AppPaths.Process);
+        var processFile = _app.Read(_app.InApp(AppPaths.ProjectRelative(AppPaths.Process)));
         if (processFile is null)
             return;
 
         // Strict decode, same as the process rewriters: refuse non-UTF-8 rather than misread it, and strip
         // the BOM XDocument.Parse rejects.
-        if (!AppFileText.TryDecode(File.ReadAllBytes(processFile), out var text, out _))
-            throw new InvalidDataException($"Save {processFile} as UTF-8 before upgrading.");
+        if (!processFile.TryDecodeUtf8(out var decoded))
+            throw new InvalidDataException($"Save {processFile.RelativePath} as UTF-8 before upgrading.");
+        var text = decoded.Text;
         XDocument doc;
         try
         {
@@ -276,7 +277,7 @@ internal sealed class FiksArkivSettingsMigrator
                 if (task.Attribute("id")?.Value is not { } taskId)
                     continue;
 
-                var taskSite = new UpgradeEvidence(AppPaths.Process, ((IXmlLineInfo)task).LineNumber, taskId);
+                var taskSite = UpgradeEvidence.File(AppPaths.Process, ((IXmlLineInfo)task).LineNumber, taskId);
                 var targets = outgoing[taskId]
                     .Select(id => (Id: id, Element: elementsById.GetValueOrDefault(id)?.Name.LocalName))
                     .ToList();
@@ -291,7 +292,10 @@ internal sealed class FiksArkivSettingsMigrator
                                 + "start until a gateway right after the task separates the two. Add an exclusive gateway "
                                 + "with a default flow for the confirmed case and a flow with "
                                 + "[\"equals\", [\"gatewayAction\"], \"reject\"] to where someone follows a rejected case up.",
-                            [taskSite, .. targets.Select(target => new UpgradeEvidence(AppPaths.Process, 0, target.Id))]
+                            [
+                                taskSite,
+                                .. targets.Select(target => UpgradeEvidence.File(AppPaths.Process, 0, target.Id)),
+                            ]
                         )
                     );
                     continue;
@@ -311,21 +315,14 @@ internal sealed class FiksArkivSettingsMigrator
                                 + "where someone follows a rejected case up.",
                             [
                                 taskSite,
-                                new(AppPaths.Process, 0, gateway.Id),
-                                .. exits.Select(id => new UpgradeEvidence(AppPaths.Process, 0, id)),
+                                UpgradeEvidence.File(AppPaths.Process, 0, gateway.Id),
+                                .. exits.Select(id => UpgradeEvidence.File(AppPaths.Process, 0, id)),
                             ]
                         )
                     );
                 }
             }
         }
-    }
-
-    private static IEnumerable<string> EnumerateAppSettingsFiles(string appFolder)
-    {
-        if (!Directory.Exists(appFolder))
-            return [];
-        return Directory.EnumerateFiles(appFolder, AppPaths.AppSettingsFilePattern, SearchOption.TopDirectoryOnly);
     }
 
     /// <summary>Whether the setting belongs in the object named <paramref name="owner"/>.</summary>

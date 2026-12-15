@@ -9,16 +9,18 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 /// place because the app team must decide whether the new validation is wanted. Runs after layout and UI
 /// folder migrations so findings name the files the developer will review.
 /// </summary>
-internal sealed class NavigationValidationAdvisor(string projectFolder)
+internal sealed class NavigationValidationAdvisor(UpgradeApp app)
 {
-    private readonly Dictionary<string, (string File, JsonObject? Root, string? Error)> _settings = new(
-        StringComparer.Ordinal
-    );
+    private readonly Dictionary<AppPath, (AppPath File, JsonObject? Root, string? Error)> _settings = new();
 
     /// <summary>Identifies navigation validation changes for manual review without modifying app files.</summary>
-    public async Task<MigrationResult> Analyze()
+    public static Task<MigrationResult> Analyze(UpgradeApp app, CancellationToken cancellationToken = default) =>
+        new NavigationValidationAdvisor(app).Analyze(cancellationToken);
+
+    /// <summary>Identifies navigation validation changes for manual review without modifying app files.</summary>
+    public async Task<MigrationResult> Analyze(CancellationToken cancellationToken = default)
     {
-        var workspace = await LayoutMigrationWorkspace.Load(projectFolder);
+        var workspace = await LayoutMigrationWorkspace.Load(app, cancellationToken);
         var builder = new MigrationResultBuilder();
         if (workspace is null)
             return builder.Build();
@@ -33,11 +35,11 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
                 continue;
 
             var folder =
-                Path.GetDirectoryName(Path.GetDirectoryName(document.FilePath))
-                ?? throw new InvalidOperationException($"Layout file has no UI folder: {document.FilePath}");
-            var settings = ReadSettings(Path.Combine(folder, AppPaths.TaskSettingsFileName));
+                document.Path.Parent?.Parent
+                ?? throw new InvalidOperationException($"Layout file has no UI folder: {document.Path.Value}");
+            var settings = ReadSettings(folder.Combine(AppPaths.TaskSettingsFileName));
             var order = PageOrder(settings.Root);
-            var page = Path.GetFileNameWithoutExtension(document.FilePath);
+            var page = document.Path.FileNameWithoutExtension;
             foreach (var component in NavigationComponents(components))
             {
                 foreach (var (propertyName, propertyDisplay, config, trigger) in ValidationSettings(component))
@@ -45,7 +47,7 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
                     if (config is null || !CanNavigate(data, component, page, order, trigger))
                         continue;
 
-                    var inherited = InheritedSetting(data, document.FilePath, settings, workspace.UiDirectory);
+                    var inherited = InheritedSetting(data, document.Path, settings, workspace.UiPath);
                     if (inherited is null)
                         continue;
 
@@ -56,7 +58,7 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
                             propertyDisplay,
                             trigger,
                             config,
-                            document.FilePath,
+                            document.Path,
                             page,
                             order,
                             inherited.Value
@@ -71,23 +73,22 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         // A failed layout read cannot count as a clean navigation check.
         foreach (var issue in workspace.UnreadableFiles)
         {
-            var path = UpgradeEvidence.Relative(projectFolder, issue.FilePath);
+            var path = app.EvidencePath(issue.Path);
             builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "layouts.navigationUnreadable",
-                    $"{path}: could not check navigation validation because the layout is not valid JSON. Fix the file and run the upgrade again.",
+                    $"{path.Value}: could not check navigation validation because the layout is not valid JSON. Fix the file and run the upgrade again.",
                     [UpgradeEvidence.File(path)]
                 )
             );
         }
-        foreach (var file in workspace.ManualConversionFiles)
+        foreach (var file in workspace.ManualLayouts)
         {
-            var path = UpgradeEvidence.Relative(projectFolder, file);
             builder.Findings.Add(
                 UpgradeFinding.Manual(
                     "layouts.navigationUnconverted",
-                    $"{path}: finish the layout conversion and run the upgrade again to check navigation validation.",
-                    [UpgradeEvidence.File(path)]
+                    $"{file.RelativePath}: finish the layout conversion and run the upgrade again to check navigation validation.",
+                    [UpgradeEvidence.File(file.EvidencePath)]
                 )
             );
         }
@@ -100,15 +101,15 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         string propertyDisplay,
         NavigationTrigger trigger,
         JsonNode config,
-        string layoutFile,
+        AppPath layoutFile,
         string page,
         string[]? order,
-        (JsonNode? Config, string File, string Level, string? Error) inherited
+        (JsonNode? Config, AppPath File, string Level, string? Error) inherited
     )
     {
-        var layout = UpgradeEvidence.Relative(projectFolder, layoutFile);
-        var source = UpgradeEvidence.Relative(projectFolder, inherited.File);
-        var setting = $"{layout}, component '{componentId ?? "<missing id>"}', {propertyDisplay}";
+        var layout = app.EvidencePath(layoutFile);
+        var source = app.EvidencePath(inherited.File);
+        var setting = $"{layout.Value}, component '{componentId ?? "<missing id>"}', {propertyDisplay}";
         UpgradeEvidence[] evidence =
         [
             UpgradeEvidence.File(layout, symbol: propertyName),
@@ -125,7 +126,7 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         if (!TryReadValidation(config, out var after) || !TryReadValidation(inherited.Config, out var before))
             return UpgradeFinding.Manual(
                 "layouts.navigationInvalid",
-                $"{setting}: could not compare with {inherited.Level}-level validation in {source}. Expected a valid page scope and validation type list. Settings unchanged.",
+                $"{setting}: could not compare with {inherited.Level}-level validation in {source.Value}. Expected a valid page scope and validation type list. Settings unchanged.",
                 evidence
             );
 
@@ -144,7 +145,7 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
                 : DescribeChange(before, after, samePages, trigger);
         return UpgradeFinding.Manual(
             "layouts.navigationOverride",
-            $"{setting}: overrides {inherited.Level}-level validation in {source} in v9. {difference} Settings unchanged.",
+            $"{setting}: overrides {inherited.Level}-level validation in {source.Value} in v9. {difference} Settings unchanged.",
             evidence
         );
     }
@@ -197,11 +198,11 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
             yield return (property, property, component[property], trigger);
     }
 
-    private (JsonNode? Config, string File, string Level, string? Error)? InheritedSetting(
+    private (JsonNode? Config, AppPath File, string Level, string? Error)? InheritedSetting(
         JsonObject data,
-        string layout,
-        (string File, JsonObject? Root, string? Error) task,
-        string ui
+        AppPath layout,
+        (AppPath File, JsonObject? Root, string? Error) task,
+        AppPath ui
     )
     {
         if (data["validationOnNavigation"] is { } page)
@@ -211,14 +212,14 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         if (task.Root?["pages"] is JsonObject pages && pages["validationOnNavigation"] is { } local)
             return (local, task.File, "task", null);
 
-        var global = ReadSettings(Path.Combine(ui, AppPaths.TaskSettingsFileName));
+        var global = ReadSettings(ui.Combine(AppPaths.TaskSettingsFileName));
         if (global.Error is not null)
             return (null, global.File, "app", global.Error);
-        if (global.Root?["validationOnNavigation"] is { } app)
-            return (app, global.File, "app", null);
+        if (global.Root?["validationOnNavigation"] is { } globalConfig)
+            return (globalConfig, global.File, "app", null);
 
         // The folder migration can be held back by other TODOs. Its legacy app settings still need review.
-        var legacy = ReadSettings(Path.Combine(ui, AppPaths.LayoutSetsFileName));
+        var legacy = ReadSettings(ui.Combine(AppPaths.LayoutSetsFileName));
         if (legacy.Error is not null)
             return (null, legacy.File, "app", legacy.Error);
         return legacy.Root?["uiSettings"] is JsonObject oldSettings && oldSettings["validationOnNavigation"] is { } old
@@ -226,36 +227,33 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
             : null;
     }
 
-    private (string File, JsonObject? Root, string? Error) ReadSettings(string file)
+    private (AppPath File, JsonObject? Root, string? Error) ReadSettings(AppPath file)
     {
         if (_settings.TryGetValue(file, out var cached))
             return cached;
-        (string File, JsonObject? Root, string? Error) result;
+        (AppPath File, JsonObject? Root, string? Error) result;
+        var evidence = app.EvidencePath(file);
         try
         {
-            if (!File.Exists(file))
+            if (app.Read(file) is not { } read)
                 result = (file, null, null);
-            else if (!AppFile.TryDecodeUtf8(File.ReadAllBytes(file), out var decoded))
+            else if (!read.TryDecodeUtf8(out var decoded))
                 result = (
-                    file,
+                    read.Path,
                     null,
-                    $"Could not read {UpgradeEvidence.Relative(projectFolder, file)}: The file is not valid UTF-8."
+                    $"Could not read {app.EvidencePath(read.Path).Value}: The file is not valid UTF-8."
                 );
             else
             {
                 var root = JsonNode.Parse(decoded.Text, documentOptions: AppJsonOptions.Document) as JsonObject;
                 result = root is not null
-                    ? (file, root, null)
-                    : (file, null, $"{UpgradeEvidence.Relative(projectFolder, file)} must contain a JSON object.");
+                    ? (read.Path, root, null)
+                    : (read.Path, null, $"{app.EvidencePath(read.Path).Value} must contain a JSON object.");
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
-            result = (
-                file,
-                null,
-                $"Could not read {UpgradeEvidence.Relative(projectFolder, file)}: {exception.Message}"
-            );
+            result = (file, null, $"Could not read {evidence.Value}: {exception.Message}");
         }
         _settings.Add(file, result);
         return result;

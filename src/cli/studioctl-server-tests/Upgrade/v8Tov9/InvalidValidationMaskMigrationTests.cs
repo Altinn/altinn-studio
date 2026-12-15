@@ -13,12 +13,10 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
 
     private async Task Migrate(string? folder = null)
     {
-        var result = await InvalidValidationMaskMigration.Plan(
-            folder ?? _app.Root,
-            TestContext.Current.CancellationToken
-        );
+        var app = folder is null ? _app.App : UpgradeApp.Open(folder);
+        var result = await InvalidValidationMaskMigration.Plan(app, TestContext.Current.CancellationToken);
         Assert.Equal(MigrationStatus.Completed, result.Status);
-        UpgradeWorkspace.ApplyDirect(result.Edits);
+        UpgradeWorkspace.ApplyDirect(app.Root, result.Edits);
     }
 
     [Theory]
@@ -51,11 +49,11 @@ public sealed class InvalidValidationMaskMigrationTests : IDisposable
         Assert.Equal(migrated, _app.Read("ui/book/layouts/page.json"));
 
         _app.Write("ui/book/layouts/page.json", content);
-        var workspace = await LayoutMigrationWorkspace.Load(_app.Root, TestContext.Current.CancellationToken);
+        var workspace = await LayoutMigrationWorkspace.Load(_app.App, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
         Assert.Equal(1, InvalidValidationMaskMigration.Apply(workspace).Changes);
         Assert.Equal(0, InvalidValidationMaskMigration.Apply(workspace).Changes);
-        UpgradeWorkspace.ApplyDirect(workspace.PlanEdits(TestContext.Current.CancellationToken));
+        UpgradeWorkspace.ApplyDirect(_app.Root, workspace.PlanEdits(TestContext.Current.CancellationToken));
         Assert.True(
             JsonNode.DeepEquals(JsonNode.Parse(migrated), JsonNode.Parse(_app.Read("ui/book/layouts/page.json")))
         );

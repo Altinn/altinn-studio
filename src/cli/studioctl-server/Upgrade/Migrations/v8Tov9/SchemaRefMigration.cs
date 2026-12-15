@@ -43,7 +43,7 @@ internal static partial class SchemaRefMigration
                 + "on altinncdn.no at https://altinn.studio/designer/app-dist/<version>/schemas/json/... manually."
         );
 
-    internal static async Task<MigrationResult> Plan(string projectFolder, RestoredApi? api, CancellationToken token)
+    internal static async Task<MigrationResult> Plan(UpgradeApp app, RestoredApi? api, CancellationToken token)
     {
         if (api is null)
             return new MigrationResult(findings: [NoTargetVersion()]);
@@ -52,15 +52,18 @@ internal static partial class SchemaRefMigration
         var findings = new List<UpgradeFinding>();
         var edits = new List<WorkspaceEdit>();
         var updated = new List<UpgradeEvidence>();
-        var appFolder = Path.Combine(projectFolder, AppPaths.App);
-        foreach (var file in JsonFiles(appFolder))
+        foreach (
+            var filePath in app.EnumerateFiles(app.ProjectDirectory, "*.json", recursive: true, skipBuildOutput: true)
+        )
         {
+            if (await app.Read(filePath, token) is not { } file)
+                continue;
             // An unrelated broken file is not a failed schema migration.
-            var json = await File.ReadAllBytesAsync(file, token);
+            var json = file.Bytes.ToArray();
             if (json.AsSpan().IndexOf("/schemas/json/"u8) < 0)
                 continue;
 
-            var path = UpgradeEvidence.Relative(projectFolder, file);
+            var path = app.EvidencePath(file.Path);
             SchemaValue? schema;
             try
             {
@@ -71,7 +74,7 @@ internal static partial class SchemaRefMigration
                 findings.Add(
                     UpgradeFinding.Warning(
                         "schema.unreadable",
-                        $"Could not read {AppPaths.ProjectRelative(path)} ({ex.Message}); left its $schema unchanged.",
+                        $"Could not read {AppPaths.ProjectRelative(path.Value)} ({ex.Message}); left its $schema unchanged.",
                         [UpgradeEvidence.File(path, ex.LineNumber is { } line ? checked((int)line + 1) : 0, "$schema")]
                     )
                 );
@@ -90,7 +93,7 @@ internal static partial class SchemaRefMigration
                     findings.Add(
                         UpgradeFinding.Warning(
                             "schema.unpublished",
-                            $"Left $schema {schema.Url} unchanged in {AppPaths.ProjectRelative(path)}: app-dist {version} does not publish it.",
+                            $"Left $schema {schema.Url} unchanged in {AppPaths.ProjectRelative(path.Value)}: app-dist {version} does not publish it.",
                             [site]
                         )
                     );
@@ -99,11 +102,11 @@ internal static partial class SchemaRefMigration
 
             var replacement = JsonSerializer.SerializeToUtf8Bytes($"{AppDistUrl(version)}/{schemaPath}");
             edits.Add(
-                WorkspaceEdit.Replace(
-                    file,
-                    json,
-                    [.. json.AsSpan(0, schema.Start), .. replacement, .. json.AsSpan(schema.Start + schema.Length)]
-                )
+                file.Replace([
+                    .. json.AsSpan(0, schema.Start),
+                    .. replacement,
+                    .. json.AsSpan(schema.Start + schema.Length),
+                ])
             );
             updated.Add(site with { Symbol = schema.Url });
         }
@@ -124,13 +127,6 @@ internal static partial class SchemaRefMigration
     }
 
     public static string AppDistUrl(string version) => $"https://altinn.studio/designer/app-dist/{version}";
-
-    /// <summary>Every JSON file under the app folder except build output, in a stable order.</summary>
-    private static IEnumerable<string> JsonFiles(string appFolder) =>
-        Directory
-            .EnumerateFiles(appFolder, "*.json", SearchOption.AllDirectories)
-            .Where(file => !BuildOutputPaths.IsBuildOutput(Path.GetRelativePath(appFolder, file)))
-            .Order(StringComparer.Ordinal);
 
     /// <summary>
     /// Finds the string value of the root object's <c>$schema</c> property, with the byte range of the quoted

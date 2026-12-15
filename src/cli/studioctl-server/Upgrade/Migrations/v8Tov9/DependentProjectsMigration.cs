@@ -50,30 +50,33 @@ internal static class DependentProjectsMigration
     );
 
     /// <summary>The element holding a literal framework value, located the way MSBuild reports it.</summary>
-    private sealed record Definition(string File, int Line, int Column, string Name, string Value);
+    private sealed record Definition(AppPath File, int Line, int Column, string Name, string Value);
 
     private sealed record Move(
-        string Name,
+        AppPath ProjectPath,
         Project Project,
         string From,
         Definition Definition,
-        (string Path, IReadOnlyList<string> OtherProjects)? Shared
+        (AppPath Path, IReadOnlyList<AppPath> OtherProjects)? Shared
     );
 
     private readonly record struct DecodedProject(string Content, Func<string, byte[]> Encode);
 
-    internal static Task<MigrationResult> Migrate(
-        string projectFolder,
-        string appProjectFile,
-        Action<IReadOnlyList<WorkspaceEdit>> flushEdits
-    )
+    internal static Task<MigrationResult> Migrate(UpgradeApp app, Action<IReadOnlyList<WorkspaceEdit>> flushEdits)
     {
-        var root = Path.GetFullPath(projectFolder);
-        var appProjectPath = Path.GetFullPath(appProjectFile);
-        var appFile = UpgradeEvidence.Relative(root, appProjectPath);
-        var candidates = FindProjectFiles(root).Where(path => !SamePath(path, appProjectPath)).ToArray();
+        var appEvidence = app.EvidencePath(app.ProjectPath);
+        var candidates = app.EnumerateFiles(
+                null,
+                "*.csproj",
+                recursive: true,
+                maxDepth: MaxProjectDepth,
+                skipBuildOutput: true,
+                skipDotDirectories: true
+            )
+            .Where(path => !path.Equals(app.ProjectPath, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
         if (candidates.Length == 0)
-            return Task.FromResult(new MigrationResult(findings: [NoDependents(appFile)]));
+            return Task.FromResult(new MigrationResult(findings: [NoDependents(appEvidence)]));
 
         try
         {
@@ -88,7 +91,7 @@ internal static class DependentProjectsMigration
                         UpgradeFinding.Manual(
                             "project.sdkUnavailable",
                             $"Could not find a .NET SDK to read the projects with ({ex.Message}). Make sure every project referencing the app project targets the app's framework.",
-                            [UpgradeEvidence.File(appFile)]
+                            [UpgradeEvidence.File(appEvidence)]
                         ),
                     ]
                 )
@@ -96,10 +99,10 @@ internal static class DependentProjectsMigration
         }
 
         // MSBuild types may only be loaded once the locator has registered them.
-        return MigrateWithMSBuild(root, appProjectPath, appFile, candidates, flushEdits);
+        return MigrateWithMSBuild(app, appEvidence, candidates, flushEdits);
     }
 
-    private static UpgradeFinding NoDependents(string appFile) =>
+    private static UpgradeFinding NoDependents(AppPath appFile) =>
         UpgradeFinding.Skip(
             "project.noDependents",
             "No other projects reference the app project",
@@ -108,19 +111,18 @@ internal static class DependentProjectsMigration
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<MigrationResult> MigrateWithMSBuild(
-        string root,
-        string appProjectPath,
-        string appFile,
-        IReadOnlyList<string> candidates,
+        UpgradeApp upgradeApp,
+        AppPath appEvidence,
+        IReadOnlyList<AppPath> candidates,
         Action<IReadOnlyList<WorkspaceEdit>> flushEdits
     )
     {
         using var projects = new ProjectCollection();
 
-        Project app;
+        Project appProject;
         try
         {
-            app = projects.LoadProject(appProjectPath);
+            appProject = projects.LoadProject(upgradeApp.ResolveOsPath(upgradeApp.ProjectPath));
         }
         catch (InvalidProjectFileException ex)
         {
@@ -130,61 +132,63 @@ internal static class DependentProjectsMigration
                     UpgradeFinding.Manual(
                         "project.appLoadFailed",
                         $"Could not read the app project: {ex.BaseMessage} Make sure every project referencing it targets the app's framework.",
-                        [UpgradeEvidence.File(appFile)]
+                        [UpgradeEvidence.File(appEvidence)]
                     ),
                 ]
             );
         }
 
-        var appFramework = _netVersionPattern.Match(app.GetPropertyValue("TargetFramework")).Value;
-        if (Framework(app) is not { } target || appFramework.Length == 0)
+        var appFramework = _netVersionPattern.Match(appProject.GetPropertyValue("TargetFramework")).Value;
+        if (Framework(appProject) is not { } target || appFramework.Length == 0)
             return new MigrationResult(
                 findings:
                 [
                     UpgradeFinding.Skip(
                         "project.appFrameworkUnknown",
                         "The app project does not target a single .NET framework",
-                        [UpgradeEvidence.File(appFile)]
+                        [UpgradeEvidence.File(appEvidence)]
                     ),
                 ]
             );
 
         var findings = new List<UpgradeFinding>();
-        var loaded = new Dictionary<string, Project>(StringComparer.OrdinalIgnoreCase);
+        var loaded = new Dictionary<AppPath, Project>();
         foreach (var path in candidates)
         {
             try
             {
-                loaded[path] = projects.LoadProject(path);
+                loaded[path] = projects.LoadProject(upgradeApp.ResolveOsPath(path));
             }
             catch (InvalidProjectFileException ex)
             {
-                var file = UpgradeEvidence.Relative(root, path);
+                var evidencePath = upgradeApp.EvidencePath(path);
                 findings.Add(
                     UpgradeFinding.Manual(
                         "project.dependentLoadFailed",
-                        $"Could not read {ProjectPath(file)}: {ex.BaseMessage} If it references the app project, make sure it targets {appFramework}.",
-                        [UpgradeEvidence.File(file)]
+                        $"Could not read {evidencePath.Value}: {ex.BaseMessage} If it references the app project, make sure it targets {appFramework}.",
+                        [UpgradeEvidence.File(evidencePath)]
                     )
                 );
             }
         }
 
-        var dependents = FindDependents(loaded, appProjectPath);
+        var dependents = FindDependents(upgradeApp, loaded);
         if (dependents.Count == 0)
         {
             if (findings.Count == 0)
-                findings.Add(NoDependents(appFile));
+                findings.Add(NoDependents(appEvidence));
             return new MigrationResult(findings: findings);
         }
 
-        var dependentPaths = dependents.Select(project => project.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dependentPaths = dependents
+            .Select(static entry => entry.Path.Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var moves = new List<Move>();
-        foreach (var project in dependents)
+        foreach (var (projectPath, project) in dependents)
         {
-            var name = UpgradeEvidence.Relative(root, project.FullPath);
-            var displayName = ProjectPath(name);
-            var site = UpgradeEvidence.File(name, symbol: "TargetFramework");
+            var projectEvidence = upgradeApp.EvidencePath(projectPath);
+            var displayName = projectEvidence.Value;
+            var site = UpgradeEvidence.File(projectEvidence, symbol: "TargetFramework");
             if (project.GetPropertyValue("TargetFrameworks") is { Length: > 0 } frameworks)
             {
                 findings.Add(
@@ -218,7 +222,7 @@ internal static class DependentProjectsMigration
                 continue;
             }
 
-            if (FindDefinition(project, root) is not { } definition)
+            if (FindDefinition(upgradeApp, project) is not { } definition)
             {
                 findings.Add(
                     UpgradeFinding.Manual(
@@ -232,11 +236,11 @@ internal static class DependentProjectsMigration
 
             moves.Add(
                 new Move(
-                    name,
+                    projectPath,
                     project,
                     current,
                     definition,
-                    FindSharedDefinition(definition, project, loaded, dependentPaths, root)
+                    FindSharedDefinition(upgradeApp, definition, projectPath, loaded, dependentPaths)
                 )
             );
         }
@@ -246,6 +250,7 @@ internal static class DependentProjectsMigration
         foreach (var definition in moves.Select(move => move.Definition).Distinct())
         {
             var (replaced, error) = await TryReplaceValue(
+                upgradeApp,
                 definition,
                 Retarget(definition.Value, appFramework),
                 flushEdits
@@ -264,7 +269,7 @@ internal static class DependentProjectsMigration
                 (
                     Move: move,
                     Moved: applied.Contains(move.Definition)
-                        && Reevaluate(updated, move.Project.FullPath) is { } version
+                        && Reevaluate(updated, upgradeApp.ResolveOsPath(move.ProjectPath)) is { } version
                         && version >= target
                 )
             )
@@ -275,25 +280,28 @@ internal static class DependentProjectsMigration
         foreach (var definition in applied.Where(d => !results.Any(r => r.Moved && r.Move.Definition == d)))
         {
             var edited = definition with { Value = Retarget(definition.Value, appFramework) };
-            if (!(await TryReplaceValue(edited, definition.Value, flushEdits)).Replaced)
+            if (!(await TryReplaceValue(upgradeApp, edited, definition.Value, flushEdits)).Replaced)
                 leftChanged.Add(definition);
         }
 
         foreach (var (move, moved) in results)
         {
+            var projectEvidence = upgradeApp.EvidencePath(move.ProjectPath);
             var site = UpgradeEvidence.File(
-                UpgradeEvidence.Relative(root, move.Definition.File),
+                upgradeApp.EvidencePath(move.Definition.File),
                 move.Definition.Line,
                 move.Definition.Name
             );
             UpgradeEvidence[] evidence =
-                site.Path == move.Name ? [site] : [UpgradeEvidence.File(move.Name, symbol: "TargetFramework"), site];
+                site.Path == projectEvidence
+                    ? [site]
+                    : [UpgradeEvidence.File(projectEvidence, symbol: "TargetFramework"), site];
             if (moved)
             {
                 findings.Add(
                     UpgradeFinding.Changed(
                         "project.dependentMoved",
-                        $"{ProjectPath(move.Name)} moved from {move.From} to {Retarget(move.From, appFramework)}{SharedDefinition(move.Shared)}",
+                        $"{projectEvidence.Value} moved from {move.From} to {Retarget(move.From, appFramework)}{SharedDefinition(move.Shared)}",
                         evidence
                     )
                 );
@@ -303,7 +311,7 @@ internal static class DependentProjectsMigration
             findings.Add(
                 UpgradeFinding.Manual(
                     "project.dependentMoveFailed",
-                    $"{ProjectPath(move.Name)} targets {move.From} and could not be changed automatically"
+                    $"{projectEvidence.Value} targets {move.From} and could not be changed automatically"
                         + $"{EditProblem(site.Path, leftChanged.Contains(move.Definition), writeErrors.GetValueOrDefault(move.Definition))}. "
                         + $"Make it target {appFramework}, as it depends on the app project.",
                     evidence
@@ -326,54 +334,33 @@ internal static class DependentProjectsMigration
         }
     }
 
-    private static IEnumerable<string> FindProjectFiles(string root) =>
-        Directory
-            .EnumerateFiles(
-                root,
-                "*.csproj",
-                new EnumerationOptions
-                {
-                    RecurseSubdirectories = true,
-                    MaxRecursionDepth = MaxProjectDepth,
-                    IgnoreInaccessible = true,
-                    AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
-                }
-            )
-            .Where(path => !BuildOutputPaths.IsBuildOutput(Path.GetRelativePath(root, path)))
-            // Dot-folders such as .git only count as hidden on Unix.
-            .Where(path => !IsInDotFolder(Path.GetRelativePath(root, path)))
-            .Order(StringComparer.Ordinal);
-
-    private static bool IsInDotFolder(string relativePath) =>
-        relativePath
-            .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)
-            .SkipLast(1)
-            .Any(segment => segment.StartsWith('.'));
-
     /// <summary>
     /// The projects that reference the app project, directly or through another project - a test project
     /// referencing shared test utilities that reference the app has to move as well.
     /// </summary>
-    private static List<Project> FindDependents(Dictionary<string, Project> loaded, string appProjectPath)
+    private static List<(AppPath Path, Project Project)> FindDependents(
+        UpgradeApp upgradeApp,
+        Dictionary<AppPath, Project> loaded
+    )
     {
-        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { appProjectPath };
-        var dependents = new List<Project>();
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { upgradeApp.ProjectPath.Value };
+        var dependents = new List<(AppPath Path, Project Project)>();
         bool added;
         do
         {
             added = false;
             foreach (var (path, project) in loaded)
             {
-                if (!targets.Contains(path) && ReferencesAny(project, targets))
+                if (!targets.Contains(path.Value) && ReferencesAny(upgradeApp, project, targets))
                 {
-                    targets.Add(path);
-                    dependents.Add(project);
+                    targets.Add(path.Value);
+                    dependents.Add((path, project));
                     added = true;
                 }
             }
         } while (added);
 
-        return [.. dependents.OrderBy(project => project.FullPath, StringComparer.Ordinal)];
+        return [.. dependents.OrderBy(static entry => entry.Path)];
     }
 
     /// <summary>The .NET version a project builds for, as MSBuild resolved it, or null for anything else.</summary>
@@ -390,32 +377,18 @@ internal static class DependentProjectsMigration
             : null;
     }
 
-    private static bool ReferencesAny(Project project, HashSet<string> targets) =>
+    private static bool ReferencesAny(UpgradeApp upgradeApp, Project project, HashSet<string> targets) =>
         project
             .GetItems("ProjectReference")
-            .Select(item =>
-                TryGetFullPath(item.EvaluatedInclude.Replace('\\', Path.DirectorySeparatorChar), project.DirectoryPath)
-            )
-            .Any(path => path is not null && targets.Contains(path));
-
-    private static string? TryGetFullPath(string path, string basePath)
-    {
-        try
-        {
-            return Path.GetFullPath(path, basePath);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return null;
-        }
-    }
+            .Select(item => upgradeApp.TryResolveRelativeOsPath(project.DirectoryPath, item.EvaluatedInclude))
+            .Any(path => path is not null && targets.Contains(path.Value));
 
     /// <summary>
     /// Follows <c>TargetFramework</c> through properties that only forward another one
     /// (<c>$(AppTargetFramework)</c>) to the element holding the literal value, as long as that element
     /// is in a file inside the app repository.
     /// </summary>
-    private static Definition? FindDefinition(Project project, string root)
+    private static Definition? FindDefinition(UpgradeApp upgradeApp, Project project)
     {
         var property = project.GetProperty("TargetFramework");
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -428,9 +401,8 @@ internal static class DependentProjectsMigration
                 continue;
             }
 
-            var file = element.ContainingProject.FullPath;
             var isLiteral = value.IndexOfAny(['$', '%', '@', ';']) < 0 && _netVersionPattern.IsMatch(value);
-            return isLiteral && IsInside(root, file)
+            return isLiteral && upgradeApp.TryToAppPath(element.ContainingProject.FullPath) is { } file
                 ? new Definition(file, element.Location.Line, element.Location.Column, property.Name, value)
                 : null;
         }
@@ -443,43 +415,40 @@ internal static class DependentProjectsMigration
     /// as <c>Directory.Build.props</c>, so the report says the change reaches beyond the dependent project.
     /// Projects the search does not load, or that only build on the value, are not named.
     /// </summary>
-    private static (string Path, IReadOnlyList<string> OtherProjects)? FindSharedDefinition(
+    private static (AppPath Path, IReadOnlyList<AppPath> OtherProjects)? FindSharedDefinition(
+        UpgradeApp upgradeApp,
         Definition definition,
-        Project project,
-        Dictionary<string, Project> loaded,
-        HashSet<string> dependentPaths,
-        string root
+        AppPath projectPath,
+        Dictionary<AppPath, Project> loaded,
+        HashSet<string> dependentPaths
     )
     {
-        if (SamePath(definition.File, project.FullPath))
+        if (definition.File.Equals(projectPath, StringComparison.OrdinalIgnoreCase))
             return null;
 
         var others = loaded
-            .Values.Where(other => !dependentPaths.Contains(other.FullPath))
-            .Where(other => FindDefinition(other, root) == definition)
-            .Select(other => UpgradeEvidence.Relative(root, other.FullPath))
-            .Order(StringComparer.Ordinal);
-        return (UpgradeEvidence.Relative(root, definition.File), [.. others]);
+            .Where(other => !dependentPaths.Contains(other.Key.Value))
+            .Where(other => FindDefinition(upgradeApp, other.Value) == definition)
+            .Select(other => upgradeApp.EvidencePath(other.Key))
+            .Order();
+        return (upgradeApp.EvidencePath(definition.File), [.. others]);
     }
 
-    private static string SharedDefinition((string Path, IReadOnlyList<string> OtherProjects)? shared)
+    private static string SharedDefinition((AppPath Path, IReadOnlyList<AppPath> OtherProjects)? shared)
     {
         if (shared is not var (path, others))
             return "";
-        var file = ProjectPath(path);
         return others.Count == 0
-            ? $" (set in {file})"
-            : $" (set in {file}, also used by {string.Join(", ", others.Select(ProjectPath))})";
+            ? $" (set in {path.Value})"
+            : $" (set in {path.Value}, also used by {string.Join(", ", others.Select(static other => other.Value))})";
     }
 
-    private static string EditProblem(string definition, bool leftChanged, string? writeError)
+    private static string EditProblem(AppPath definition, bool leftChanged, string? writeError)
     {
         if (writeError is not null)
-            return $" (could not write {Path.GetFileName(definition)}: {writeError})";
-        return leftChanged ? $", but {ProjectPath(definition)} was changed anyway, so check it" : "";
+            return $" (could not write {definition.FileName}: {writeError})";
+        return leftChanged ? $", but {definition.Value} was changed anyway, so check it" : "";
     }
-
-    private static string ProjectPath(string relativePath) => relativePath.Replace('/', Path.DirectorySeparatorChar);
 
     /// <summary>Swaps the <c>netX.Y</c> part and keeps a platform suffix: net8.0-windows becomes net10.0-windows.</summary>
     private static string Retarget(string framework, string to) =>
@@ -494,6 +463,7 @@ internal static class DependentProjectsMigration
     /// not be written.
     /// </returns>
     private static async Task<(bool Replaced, string? Error)> TryReplaceValue(
+        UpgradeApp upgradeApp,
         Definition definition,
         string to,
         Action<IReadOnlyList<WorkspaceEdit>> flushEdits
@@ -501,7 +471,7 @@ internal static class DependentProjectsMigration
     {
         try
         {
-            return (await ReplaceValue(definition, to, flushEdits), null);
+            return (await ReplaceValue(upgradeApp, definition, to, flushEdits), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -510,12 +480,16 @@ internal static class DependentProjectsMigration
     }
 
     private static async Task<bool> ReplaceValue(
+        UpgradeApp upgradeApp,
         Definition definition,
         string to,
         Action<IReadOnlyList<WorkspaceEdit>> flushEdits
     )
     {
-        var bytes = await File.ReadAllBytesAsync(definition.File);
+        var file = await upgradeApp.Read(definition.File, CancellationToken.None);
+        if (file is null)
+            return false;
+        var bytes = file.Bytes.ToArray();
         if (TryDecode(bytes) is not { } decoded)
             return false;
         var content = decoded.Content;
@@ -545,7 +519,7 @@ internal static class DependentProjectsMigration
             content.AsSpan(valueStart + definition.Value.Length)
         );
 
-        flushEdits([WorkspaceEdit.Replace(definition.File, bytes, decoded.Encode(updated))]);
+        flushEdits([file.Replace(decoded.Encode(updated))]);
         return true;
     }
 
@@ -597,15 +571,4 @@ internal static class DependentProjectsMigration
             return null;
         }
     }
-
-    private static bool IsInside(string root, string path)
-    {
-        var relative = Path.GetRelativePath(root, path);
-        return !relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative);
-    }
-
-    // Compared without case on every platform: two project files differing only in case would be a
-    // broken repository on Windows and macOS anyway.
-    private static bool SamePath(string left, string right) =>
-        string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
 }

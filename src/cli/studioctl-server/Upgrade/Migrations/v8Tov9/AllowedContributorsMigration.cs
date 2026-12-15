@@ -31,7 +31,7 @@ internal static class AllowedContributorsMigration
                     UpgradeFinding.Manual(
                         "metadata.unreadableContributors",
                         $"Could not read {file} ({reason}); rename any {ContributorDeclaration.LegacyName} property to {ContributorDeclaration.Name} manually.",
-                        [new(source.RelativePath, 0, "dataTypes")]
+                        [source.Evidence(0, "dataTypes")]
                     ),
                 ]
             );
@@ -49,7 +49,7 @@ internal static class AllowedContributorsMigration
             return new MigrationResult();
 
         UpgradeEvidence At((int Index, string? DataTypeId, int LegacyNames, int CurrentNames) list) =>
-            new(source.RelativePath, 0, $"dataTypes[{list.Index}].{ContributorDeclaration.LegacyName}");
+            source.Evidence(0, $"dataTypes[{list.Index}].{ContributorDeclaration.LegacyName}");
 
         static string ContributorIds(
             IEnumerable<(int Index, string? DataTypeId, int LegacyNames, int CurrentNames)> items
@@ -89,7 +89,7 @@ internal static class AllowedContributorsMigration
                     UpgradeFinding.Failed(
                         "metadata.fileVerificationFailed",
                         $"The proposed change to {file} did not preserve the expected data type declarations.",
-                        [new(source.RelativePath, 0, "dataTypes")]
+                        [source.Evidence(0, "dataTypes")]
                     ),
                 ]
             );

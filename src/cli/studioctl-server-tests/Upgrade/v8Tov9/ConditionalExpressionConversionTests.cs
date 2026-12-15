@@ -4,6 +4,7 @@ using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.Models;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -245,11 +246,11 @@ public sealed class ConditionalExpressionConversionTests
     public void HelperBody_IsParsedAndItsParameterIsRebound()
     {
         using var app = new TempAppFolder();
-        var path = app.Write(
+        app.Write(
             "ui/form/RuleHandler.js",
             "var conditionalRuleHandlerObject = { nested: function(other) { let result = false; if(other.answer === 'yes') result = true; return result; }, outer: function(values) { return conditionalRuleHandlerObject.nested(values); } };"
         );
-        var parser = new RuleHandlerParser(path);
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
         var converter = new ExpressionConverter(parser.GetGlobalConstants(), parser.GetAllConditionalFunctions());
         var converted = converter.Convert(
@@ -273,9 +274,9 @@ public sealed class ConditionalExpressionConversionTests
 
     private static async Task<ConditionalRuleInputMetadata> ReadMetadata(TempAppFolder app)
     {
-        var workspace = await LayoutMigrationWorkspace.Load(app.Root, TestContext.Current.CancellationToken);
+        var workspace = await LayoutMigrationWorkspace.Load(app.App, TestContext.Current.CancellationToken);
         Assert.NotNull(workspace);
-        using var reader = RuleLayoutReader.ForConditions(app.Root, _ => { });
+        using var reader = RuleLayoutReader.ForConditions(app.App, _ => { });
         return new ConditionalRuleInputMetadata(
             new LegacyRuleInputs(app.App),
             "form",
@@ -371,11 +372,11 @@ public sealed class ConditionalExpressionConversionTests
     public void GlobalNull_IsPreservedAndMutableGlobalsAreNotInlined()
     {
         using var app = new TempAppFolder();
-        var path = app.Write(
+        app.Write(
             "ui/form/RuleHandler.js",
             "var absent = null; var changing = 1; var stable = 2; var conditionalRuleHandlerObject = { first: function(values) { changing = 3; return true; }, second: function(values) { return changing === 1; } };"
         );
-        var parser = new RuleHandlerParser(path);
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
         Assert.Null(parser.GetGlobalConstants()["absent"]);
         Assert.Equal(2d, parser.GetGlobalConstants()["stable"]);
@@ -451,12 +452,11 @@ public sealed class ConditionalExpressionConversionTests
     public void ZeroParameterHelper_ResolvesItsGlobalInsteadOfASyntheticInput()
     {
         using var app = new TempAppFolder();
-        var parser = new RuleHandlerParser(
-            app.Write(
-                "ui/form/RuleHandler.js",
-                "const obj = false; var conditionalRuleHandlerObject = { check: () => obj };"
-            )
+        app.Write(
+            "ui/form/RuleHandler.js",
+            "const obj = false; var conditionalRuleHandlerObject = { check: () => obj };"
         );
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
         var converter = new ExpressionConverter(parser.GetGlobalConstants(), parser.GetAllConditionalFunctions());
         AssertExpression(
@@ -473,9 +473,8 @@ public sealed class ConditionalExpressionConversionTests
     public void HelperNamedIncludes_DoesNotBecomeABooleanTypeCheck()
     {
         using var app = new TempAppFolder();
-        var parser = new RuleHandlerParser(
-            app.Write("ui/form/RuleHandler.js", "var conditionalRuleHandlerObject = { includes: obj => 'yes' };")
-        );
+        app.Write("ui/form/RuleHandler.js", "var conditionalRuleHandlerObject = { includes: obj => 'yes' };");
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
         var converter = new ExpressionConverter(parser.GetGlobalConstants(), parser.GetAllConditionalFunctions());
         Assert.Equal(
@@ -500,14 +499,13 @@ public sealed class ConditionalExpressionConversionTests
     public void GlobalConstants_IgnoreOnlyWritesToShadowingBindings(string body, bool keepGlobal)
     {
         using var app = new TempAppFolder();
-        var parser = new RuleHandlerParser(
-            app.Write(
-                "ui/form/RuleHandler.js",
-                "var flag = true; var conditionalRuleHandlerObject = { original: obj => flag, other: function(obj) { "
-                    + body
-                    + " return flag; } };"
-            )
+        app.Write(
+            "ui/form/RuleHandler.js",
+            "var flag = true; var conditionalRuleHandlerObject = { original: obj => flag, other: function(obj) { "
+                + body
+                + " return flag; } };"
         );
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
         Assert.Equal(keepGlobal, parser.GetGlobalConstants().ContainsKey("flag"));
     }
@@ -521,12 +519,11 @@ public sealed class ConditionalExpressionConversionTests
             helpers.Add(
                 $"h{index}: function(values) {{ if (conditionalRuleHandlerObject.h{index - 1}(values) || conditionalRuleHandlerObject.h{index - 1}(values)) return true; return false; }}"
             );
-        var parser = new RuleHandlerParser(
-            app.Write(
-                "ui/form/RuleHandler.js",
-                "var conditionalRuleHandlerObject = { " + string.Join(",", helpers) + " };"
-            )
+        app.Write(
+            "ui/form/RuleHandler.js",
+            "var conditionalRuleHandlerObject = { " + string.Join(",", helpers) + " };"
         );
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
         var converter = new ExpressionConverter(parser.GetGlobalConstants(), parser.GetAllConditionalFunctions());
         var result = converter.Convert(
@@ -607,12 +604,8 @@ public sealed class ConditionalExpressionConversionTests
     public void HelperInlining_RequiresAStableHandlerDefinition(string mutation, bool succeeds)
     {
         using var app = new TempAppFolder();
-        var parser = new RuleHandlerParser(
-            app.Write(
-                "ui/form/RuleHandler.js",
-                "var conditionalRuleHandlerObject = { check: values => true };" + mutation
-            )
-        );
+        app.Write("ui/form/RuleHandler.js", "var conditionalRuleHandlerObject = { check: values => true };" + mutation);
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
         var result = new ExpressionConverter(parser.GetGlobalConstants(), parser.GetAllConditionalFunctions()).Convert(
             "function(values) { return conditionalRuleHandlerObject.check(values); }",
@@ -632,12 +625,11 @@ public sealed class ConditionalExpressionConversionTests
         var helpers = new List<string> { "h0: values => values.answer === 'yes'" };
         for (var i = 1; i <= depth; i++)
             helpers.Add($"h{i}: values => !conditionalRuleHandlerObject.h{i - 1}(values)");
-        var parser = new RuleHandlerParser(
-            app.Write(
-                "ui/form/RuleHandler.js",
-                "var conditionalRuleHandlerObject = { " + string.Join(",", helpers) + " };"
-            )
+        app.Write(
+            "ui/form/RuleHandler.js",
+            "var conditionalRuleHandlerObject = { " + string.Join(",", helpers) + " };"
         );
+        var parser = new RuleHandlerParser(app.App, AppPath.Parse("App/ui/form/RuleHandler.js"));
         parser.Parse();
         var result = new ExpressionConverter(parser.GetGlobalConstants(), parser.GetAllConditionalFunctions()).Convert(
             $"function(values) {{ return conditionalRuleHandlerObject.h{depth}(values){comparison}; }}",

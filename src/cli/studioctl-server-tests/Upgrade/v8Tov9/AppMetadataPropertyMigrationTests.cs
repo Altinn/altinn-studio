@@ -50,14 +50,17 @@ public sealed class AppMetadataPropertyMigrationTests : IDisposable
         Assert.All(result.Findings, f => Assert.Equal("csharp.rewrite.readMetadataProperties", f.Code));
         var summary = result.Findings[0];
         Assert.Equal(4, summary.Evidence.Count);
-        Assert.Equal(new UpgradeEvidence("App/logic/Handler.cs", 10, "GetApplicationXACMLPolicy"), summary.Evidence[1]);
+        Assert.Equal(
+            UpgradeEvidence.File("App/logic/Handler.cs", 10, "GetApplicationXACMLPolicy"),
+            summary.Evidence[1]
+        );
         Assert.Contains(
             "Handler.cs:10: this._appMetadata.GetApplicationXACMLPolicy() -> this._appMetadata.XacmlPolicy",
             result.Findings[2].Message,
             StringComparison.Ordinal
         );
         Assert.Equal(
-            new UpgradeEvidence("App/logic/Handler.cs", 10, "GetApplicationXACMLPolicy"),
+            UpgradeEvidence.File("App/logic/Handler.cs", 10, "GetApplicationXACMLPolicy"),
             Assert.Single(result.Findings[2].Evidence)
         );
         Assert.Equal(4, result.Warnings.Count(w => w.Contains("Handler.cs:", StringComparison.Ordinal)));

@@ -15,7 +15,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.Root));
+    private Task<MigrationResult> Migrate() => _app.ApplyAsync(RequiredIndicatorTextMigration.Plan(_app.App));
 
     private static IEnumerable<UpgradeFinding> Removals(MigrationResult result) =>
         result.Findings.Where(finding => finding.Code == "layouts.requiredLabelsRemoved");
@@ -108,7 +108,7 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         var decision = Assert.Single(Removals(result));
         Assert.Empty(ReadResourceIds(_app.Read("config/texts/resource.nb.json")));
         Assert.Equal(UpgradeFindingKind.Warning, decision.Kind);
-        Assert.Equal("App/config/texts/resource.nb.json", Assert.Single(decision.Evidence).Path);
+        Assert.Equal("App/config/texts/resource.nb.json", Assert.Single(decision.Evidence).Path.Value);
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("resource.nb.json", warning, StringComparison.Ordinal);
         Assert.Contains($"'{value}'", warning, StringComparison.Ordinal);

@@ -10,9 +10,9 @@ namespace Altinn.Studio.Cli.Upgrade;
 internal sealed class NuGetLockFile
 {
     private readonly string _root;
-    private readonly IReadOnlyList<(string Relative, byte[]? Before)> _entries;
+    private readonly IReadOnlyList<(AppPath Path, byte[]? Before)> _entries;
 
-    private NuGetLockFile(string root, IReadOnlyList<(string Relative, byte[]? Before)> entries)
+    private NuGetLockFile(string root, IReadOnlyList<(AppPath Path, byte[]? Before)> entries)
     {
         _root = root;
         _entries = entries;
@@ -21,20 +21,17 @@ internal sealed class NuGetLockFile
     internal static NuGetLockFile Capture(string root, string projectFile)
     {
         var project = Path.GetFullPath(projectFile, root);
-        var seen = new HashSet<string>(
-            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-                ? StringComparer.OrdinalIgnoreCase
-                : StringComparer.Ordinal
-        );
-        var relatives = new List<string>();
+        var caseInsensitive = UpgradeWorkspace.IsCaseInsensitive(root);
+        var seen = new HashSet<string>(caseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var paths = new List<AppPath>();
         void AddDirectory(string? directory)
         {
             if (directory is null)
                 return;
             var lockPath = Path.Join(directory, AppPaths.PackagesLockFileName);
             var relative = Path.GetRelativePath(root, lockPath).Replace(Path.DirectorySeparatorChar, '/');
-            if (seen.Add(relative))
-                relatives.Add(relative);
+            if (AppPath.TryParse(relative, out var appPath) && seen.Add(appPath.Value))
+                paths.Add(appPath);
         }
 
         AddDirectory(Path.GetDirectoryName(project));
@@ -44,45 +41,45 @@ internal sealed class NuGetLockFile
                 AddDirectory(Path.GetDirectoryName(csproj));
         }
 
-        relatives.Sort(StringComparer.Ordinal);
-        var entries = relatives
-            .Select(relative => (relative, Read(UpgradeWorkspace.ResolvePath(root, relative))))
-            .ToArray();
+        paths.Sort();
+        var entries = paths.Select(path => (path, Read(UpgradeWorkspace.ResolvePath(root, path)))).ToArray();
         return new NuGetLockFile(root, entries);
     }
 
-    internal void Collect(Action<string, byte[]?, byte[]>? recordWrite)
+    internal void Collect(Action<AppPath, byte[]?, byte[]>? recordWrite)
     {
         List<WorkspaceEdit>? rollbacks = null;
-        foreach (var (relative, before) in _entries)
+        foreach (var (appPath, before) in _entries)
         {
-            var path = UpgradeWorkspace.ResolvePath(_root, relative);
-            var after = Read(path);
+            var fullPath = UpgradeWorkspace.ResolvePath(_root, appPath);
+            var after = Read(fullPath);
             if (
                 after is null && before is null
                 || after is not null && before is not null && after.AsSpan().SequenceEqual(before)
             )
                 continue;
             if (after is null || !IsLockFile(after))
-                throw new InvalidDataException($"Restore deleted or invalidated {relative}.");
+                throw new InvalidDataException($"Restore deleted or invalidated {appPath.Value}.");
 
             if (recordWrite is null)
             {
                 rollbacks ??= [];
                 rollbacks.Add(
-                    before is null ? WorkspaceEdit.Delete(path, after) : WorkspaceEdit.Replace(path, after, before)
+                    before is null
+                        ? WorkspaceEdit.Delete(appPath, after)
+                        : WorkspaceEdit.Replace(appPath, after, before)
                 );
             }
             else
             {
                 // Dependency resolution owns the lockfile update: record the already-on-disk transition directly.
-                recordWrite(path, before, after);
+                recordWrite(appPath, before, after);
             }
         }
 
         // Analysis restores have no edit owner: roll back NuGet's lockfile writes so the workspace stays untouched.
         if (rollbacks is { Count: > 0 })
-            UpgradeWorkspace.ApplyDirect(rollbacks);
+            UpgradeWorkspace.ApplyDirect(_root, rollbacks);
     }
 
     private static IEnumerable<string> EnumerateProjects(string root)

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
@@ -9,7 +10,7 @@ internal sealed class LayoutFileManager
 {
     private readonly LayoutMigrationWorkspace.LayoutDocument[] _layoutFiles;
 
-    public LayoutFileManager(LayoutMigrationWorkspace workspace, string layoutsDirectory)
+    public LayoutFileManager(LayoutMigrationWorkspace workspace, AppPath layoutsDirectory)
     {
         _layoutFiles = workspace.DocumentsIn(layoutsDirectory).ToArray();
     }

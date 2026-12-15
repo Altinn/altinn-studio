@@ -70,7 +70,7 @@ internal sealed class UnlockWriteRelockInProcessDataReadScenario : IKnownScenari
         if (runs.Count == 0)
             return new MigrationResult();
 
-        var findings = runs.OrderBy(static run => run.File.RelativePath.Replace('\\', '/'), StringComparer.Ordinal)
+        var findings = runs.OrderBy(static run => run.File.RelativePath, StringComparer.Ordinal)
             .ThenBy(static run => run.Statements[0].SpanStart)
             .Select(static run =>
             {

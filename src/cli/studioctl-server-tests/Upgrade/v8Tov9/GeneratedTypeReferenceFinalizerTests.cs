@@ -25,7 +25,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
     )
     {
         var plan = await GeneratedTypeReferenceFinalizer.Plan(scanner, projects, cancellationToken);
-        UpgradeWorkspace.ApplyDirect(plan.Edits);
+        UpgradeWorkspace.ApplyDirect(scanner.App.Root, plan.Edits);
         return plan;
     }
 
@@ -38,7 +38,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
     // Only the placeholder is migration-generated. Existing qualified references deliberately have no marker.
     private CSharpSourceScanner Rewrite(string fullName = TokenName)
     {
-        var scanner = new CSharpSourceScanner(AppFolder);
+        var scanner = _app.Scan();
         foreach (var file in scanner.Files.ToArray())
         {
             var references = file
@@ -58,7 +58,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
             }
         }
 
-        UpgradeWorkspace.ApplyDirect(scanner.Complete().Edits);
+        _app.Apply(scanner.Complete());
         return scanner;
     }
 
@@ -214,7 +214,7 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
 
         Assert.Equal(2, result.Edits.Count);
         Assert.Equal(before, _app.Read("First.cs"));
-        UpgradeWorkspace.ApplyDirect(result.Edits);
+        UpgradeWorkspace.ApplyDirect(_app.Root, result.Edits);
         foreach (var file in new[] { "First.cs", "Second.cs" })
         {
             var text = _app.Read(file);

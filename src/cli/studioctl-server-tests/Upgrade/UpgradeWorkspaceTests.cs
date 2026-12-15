@@ -19,8 +19,8 @@ public sealed class UpgradeWorkspaceTests
         app.Write("a.txt", "original");
         var locked = app.Write("b.txt", "keep");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        WriteText(workspace, "rule", Path.Join(workspace.Root, "App/a.txt"), "updated");
-        var second = Path.Join(workspace.Root, "App/b.txt");
+        WriteText(workspace, "rule", "App/a.txt", "updated");
+        const string second = "App/b.txt";
         if (delete)
             DeleteFile(workspace, "rule", second);
         else
@@ -54,7 +54,7 @@ public sealed class UpgradeWorkspaceTests
         using var app = new TempAppFolder();
         var path = app.Write("old.txt", "original");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        DeleteFile(workspace, "rule", Path.Join(workspace.Root, "App/old.txt"));
+        DeleteFile(workspace, "rule", "App/old.txt");
         var candidate = workspace.InspectCandidate(CancellationToken.None);
 
         using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
@@ -70,8 +70,8 @@ public sealed class UpgradeWorkspaceTests
         app.Write("ui/z/layouts/Page.json", "{}");
         app.Write("ui/layout-sets.json", "{}");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        DeleteFile(workspace, "move", Path.Join(workspace.Root, "App/ui/z/layouts/Page.json"));
-        DeleteFile(workspace, "move", Path.Join(workspace.Root, "App/ui/layout-sets.json"));
+        DeleteFile(workspace, "move", "App/ui/z/layouts/Page.json");
+        DeleteFile(workspace, "move", "App/ui/layout-sets.json");
         var candidate = workspace.InspectCandidate(CancellationToken.None);
 
         Assert.Throws<OperationCanceledException>(() =>
@@ -105,11 +105,11 @@ public sealed class UpgradeWorkspaceTests
         using var app = new TempAppFolder();
         app.Write("ui/old/layouts/Page.json", "{}");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        var candidateFolder = Path.Join(workspace.Root, "App/ui/old");
+        var candidateFolder = AppPath.Parse("App/ui/old");
         workspace.ApplyEdits(
             "move",
             [
-                WorkspaceEdit.Delete(Path.Join(candidateFolder, "layouts/Page.json"), "{}"u8.ToArray()),
+                WorkspaceEdit.Delete(candidateFolder.Combine("layouts/Page.json"), "{}"u8.ToArray()),
                 WorkspaceEdit.DeleteDirectory(candidateFolder, recursive: true),
             ]
         );
@@ -174,8 +174,8 @@ public sealed class UpgradeWorkspaceTests
             Assert.False(Directory.Exists(Path.Join(scratch, "App", "obj")));
             var file = Path.Join(scratch, "App", "Program.cs");
             Assert.Equal("local edit", File.ReadAllText(file));
-            WriteText(workspace, "preview", file, "proposed edit");
-            DeleteFile(workspace, "preview", Path.Join(scratch, "App", "untracked.json"));
+            WriteText(workspace, "preview", "App/Program.cs", "proposed edit");
+            DeleteFile(workspace, "preview", "App/untracked.json");
             var plan = workspace.InspectCandidate(CancellationToken.None);
             Assert.NotEqual(workspace.Source.Files, plan.Files);
             Assert.Equal(["replace", "delete"], plan.Changes.Select(change => change.Operation));
@@ -194,7 +194,7 @@ public sealed class UpgradeWorkspaceTests
         using var app = new TempAppFolder();
         app.Write("App.csproj", "<Project/>");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        var file = Path.Join(workspace.Root, "App", "App.csproj");
+        const string file = AppPaths.Project;
         if (invalid is null)
             DeleteFile(workspace, "project", file);
         else
@@ -209,8 +209,8 @@ public sealed class UpgradeWorkspaceTests
         using var app = new TempAppFolder();
         app.Write("old", "original");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        DeleteFile(workspace, "move", Path.Join(workspace.Root, "App", "old"));
-        WriteText(workspace, "move", Path.Join(workspace.Root, "App", "new"), "original");
+        DeleteFile(workspace, "move", "App/old");
+        WriteText(workspace, "move", "App/new", "original");
         var plan = workspace.InspectCandidate(CancellationToken.None);
         var applied = new List<string>();
         workspace.Apply(plan, CancellationToken.None, applied.Add);
@@ -228,8 +228,8 @@ public sealed class UpgradeWorkspaceTests
         using var app = new TempAppFolder();
         app.Write("a", "original");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        var file = Path.Join(workspace.Root, "App", "a");
-        var temporary = file + ".tmp";
+        const string file = "App/a";
+        const string temporary = file + ".tmp";
         WriteText(workspace, "first", file, "one");
         WriteText(workspace, "first", temporary, "transient");
         WriteText(workspace, "second", file, "two");
@@ -257,7 +257,7 @@ public sealed class UpgradeWorkspaceTests
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         var file = Path.Join(workspace.Root, "App", "a");
         if (operation == "after-rule")
-            WriteText(workspace, "rule", file, "owned");
+            WriteText(workspace, "rule", "App/a", "owned");
         if (operation == "deleted")
             File.Delete(file);
         else
@@ -274,7 +274,7 @@ public sealed class UpgradeWorkspaceTests
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
         var file = Path.Join(workspace.Root, "App", "a");
         File.WriteAllText(file, "foreign");
-        Assert.Throws<InvalidDataException>(() => WriteText(workspace, "next", file, "claimed"));
+        Assert.Throws<InvalidDataException>(() => WriteText(workspace, "next", "App/a", "claimed"));
         Assert.Equal("foreign", File.ReadAllText(file));
     }
 
@@ -284,15 +284,15 @@ public sealed class UpgradeWorkspaceTests
         using var app = new TempAppFolder();
         app.Write("a", "original");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        var file = Path.Join(workspace.Root, "App", "a");
-        var create = WorkspaceEdit.Create(file + ".new", [1]);
+        var file = AppPath.Parse("App/a");
+        var create = WorkspaceEdit.Create(AppPath.Parse("App/a.new"), [1]);
         var stale = WorkspaceEdit.Replace(file, [2], [3]);
-        var outside = WorkspaceEdit.Create(Path.Join(app.Root, "new"), [4]);
+        var reserved = WorkspaceEdit.Create(AppPath.Parse(".git/new"), [4]);
         Assert.Throws<InvalidDataException>(() => workspace.ApplyEdits("rule", [create, stale]));
-        Assert.Throws<InvalidDataException>(() => workspace.ApplyEdits("rule", [create, outside]));
+        Assert.Throws<InvalidDataException>(() => workspace.ApplyEdits("rule", [create, reserved]));
         Assert.Throws<InvalidDataException>(() => workspace.ApplyEdits("rule", [create, create]));
-        Assert.False(File.Exists(create.Path));
-        Assert.False(File.Exists(outside.Path));
+        Assert.False(File.Exists(UpgradeWorkspace.ResolvePath(workspace.Root, create.Path)));
+        Assert.False(File.Exists(Path.Join(workspace.Root, ".git", "new")));
         Assert.Empty(workspace.InspectCandidate(CancellationToken.None).Changes);
     }
 
@@ -304,7 +304,7 @@ public sealed class UpgradeWorkspaceTests
         var actual = app.Write("config/ApplicationMetadata.json", "original");
         var source = UpgradeWorkspace.HashFiles(app.Root, TestContext.Current.CancellationToken);
         using var workspace = UpgradeWorkspace.ForDirectory(app.Root, source, caseInsensitive: true);
-        var lowercase = Path.Join(app.Root, "App", "config", "applicationmetadata.json");
+        var lowercase = AppPath.Parse("App/config/applicationmetadata.json");
 
         // Editing through a different casing updates the observed on-disk path cleanly.
         workspace.ApplyEdits("rule", [WorkspaceEdit.Replace(lowercase, original, "updated"u8.ToArray())]);
@@ -322,8 +322,8 @@ public sealed class UpgradeWorkspaceTests
             workspace.ApplyEdits(
                 "batch",
                 [
-                    WorkspaceEdit.Create(Path.Join(app.Root, "App", "new.txt"), [1]),
-                    WorkspaceEdit.Create(Path.Join(app.Root, "App", "NEW.txt"), [2]),
+                    WorkspaceEdit.Create(AppPath.Parse("App/new.txt"), [1]),
+                    WorkspaceEdit.Create(AppPath.Parse("App/NEW.txt"), [2]),
                 ]
             )
         );
@@ -336,7 +336,7 @@ public sealed class UpgradeWorkspaceTests
         var original = "v1"u8.ToArray();
         app.Write("a", "v1");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        var file = Path.Join(workspace.Root, "App", "a");
+        var file = AppPath.Parse("App/a");
         var first = "keep:v2"u8.ToArray();
         var compatible = "keep:v3"u8.ToArray();
 
@@ -353,7 +353,7 @@ public sealed class UpgradeWorkspaceTests
             workspace.ApplyEdits("delete", [WorkspaceEdit.Delete(file, compatible)])
         );
 
-        Assert.Equal("keep:v3", File.ReadAllText(file));
+        Assert.Equal("keep:v3", File.ReadAllText(UpgradeWorkspace.ResolvePath(workspace.Root, file)));
         var change = Assert.Single(workspace.InspectCandidate(CancellationToken.None).Changes);
         Assert.Equal(["guard", "compatible"], change.Owners);
     }
@@ -387,9 +387,9 @@ public sealed class UpgradeWorkspaceTests
         app.Write("a.txt", "before");
         app.Write("b.txt", "keep");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        WriteText(workspace, "rule", Path.Join(workspace.Root, "App", "a.txt"), "upgraded-a");
-        WriteText(workspace, "rule", Path.Join(workspace.Root, "App", "b.txt"), "upgraded-b");
-        WriteText(workspace, "rule", Path.Join(workspace.Root, "App", "new.txt"), "created");
+        WriteText(workspace, "rule", "App/a.txt", "upgraded-a");
+        WriteText(workspace, "rule", "App/b.txt", "upgraded-b");
+        WriteText(workspace, "rule", "App/new.txt", "created");
         var candidate = workspace.InspectCandidate(CancellationToken.None);
 
         // Developer saves b.txt while the upgrade was planning.
@@ -407,18 +407,53 @@ public sealed class UpgradeWorkspaceTests
         Assert.Equal("developer-new", app.Read("new.txt"));
     }
 
-    private static void WriteText(UpgradeWorkspace workspace, string owner, string path, string text) =>
+    [Fact]
+    public void ApplyDirectRejectsCaseCollidingTargetsWhenCaseInsensitive()
+    {
+        using var app = new TempAppFolder();
+        var first = WorkspaceEdit.Create(AppPath.Parse("App/new.txt"), [1]);
+        var second = WorkspaceEdit.Create(AppPath.Parse("App/NEW.txt"), [2]);
+
+        Assert.Throws<InvalidDataException>(() =>
+            UpgradeWorkspace.ApplyDirect(app.Root, [first, second], caseInsensitive: true)
+        );
+        Assert.False(File.Exists(Path.Join(app.Root, "App", "new.txt")));
+        Assert.False(File.Exists(Path.Join(app.Root, "App", "NEW.txt")));
+
+        app.Write("existing.txt", "before");
+        var replace = WorkspaceEdit.Replace(
+            AppPath.Parse("App/existing.txt"),
+            "before"u8.ToArray(),
+            "after"u8.ToArray()
+        );
+        var delete = WorkspaceEdit.Delete(AppPath.Parse("App/EXISTING.txt"), "before"u8.ToArray());
+
+        Assert.Throws<InvalidDataException>(() =>
+            UpgradeWorkspace.ApplyDirect(app.Root, [replace, delete], caseInsensitive: true)
+        );
+        Assert.Equal("before", app.Read("existing.txt"));
+    }
+
+    private static void WriteText(UpgradeWorkspace workspace, string owner, string relativePath, string text)
+    {
+        var path = AppPath.Parse(relativePath);
+        var full = UpgradeWorkspace.ResolvePath(workspace.Root, path);
         workspace.ApplyEdits(
             owner,
             [
                 new WorkspaceEdit.WriteFile(
                     path,
-                    File.Exists(path) ? File.ReadAllBytes(path) : null,
+                    File.Exists(full) ? File.ReadAllBytes(full) : null,
                     Encoding.UTF8.GetBytes(text)
                 ),
             ]
         );
+    }
 
-    private static void DeleteFile(UpgradeWorkspace workspace, string owner, string path) =>
-        workspace.ApplyEdits(owner, [WorkspaceEdit.Delete(path, File.ReadAllBytes(path))]);
+    private static void DeleteFile(UpgradeWorkspace workspace, string owner, string relativePath)
+    {
+        var path = AppPath.Parse(relativePath);
+        var full = UpgradeWorkspace.ResolvePath(workspace.Root, path);
+        workspace.ApplyEdits(owner, [WorkspaceEdit.Delete(path, File.ReadAllBytes(full))]);
+    }
 }

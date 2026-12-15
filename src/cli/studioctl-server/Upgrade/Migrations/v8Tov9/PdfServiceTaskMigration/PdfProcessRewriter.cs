@@ -29,9 +29,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 /// </summary>
 internal sealed class PdfProcessRewriter
 {
+    private static readonly AppPath _processPath = AppPath.Parse(AppPaths.Process);
+
     private readonly XDocument _doc;
-    private readonly string _processFile;
-    private readonly byte[] _source;
+    private readonly AppFile _processFile;
     private readonly XNamespace _altinnNs = FormsProcess.AltinnNamespace;
     private readonly XNamespace _bpmndiNs = FormsProcess.BpmnDiagramNamespace;
     private readonly XNamespace _dcNs = FormsProcess.DiagramCoordinatesNamespace;
@@ -49,10 +50,9 @@ internal sealed class PdfProcessRewriter
     private const int PdfShapeHeight = 80;
     private const int PdfShapeVerticalGap = 60;
 
-    public PdfProcessRewriter(string processFile, byte[] source, Utf8Text decoded)
+    public PdfProcessRewriter(AppFile processFile, Utf8Text decoded)
     {
         _processFile = processFile;
-        _source = source;
         _sourceHadBom = decoded.HadBom;
         _newline = decoded.Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         _hadTrailingNewline = decoded.Text.EndsWith('\n');
@@ -157,7 +157,7 @@ internal sealed class PdfProcessRewriter
                     "pdf.processCount",
                     $"process.bpmn contains {processes.Count} <process> element(s) (expected exactly 1); skipped "
                         + "automatic PDF service task insertion - please add the 'pdf' service task(s) manually.",
-                    [new UpgradeEvidence(AppPaths.Process)]
+                    [new UpgradeEvidence(_processPath)]
                 )
             );
             _skippedTasks.AddRange(tasks.Select(t => t.TaskId));
@@ -181,7 +181,7 @@ internal sealed class PdfProcessRewriter
                     "The process has a BPMN diagram. Diagram shapes for the inserted PDF service task(s) were "
                         + "added below the task or gateway each follows, with best-effort placement - open the process "
                         + "in Altinn Studio Designer to auto-arrange the layout if desired.",
-                    [.. _insertedTasks.Select(id => new UpgradeEvidence(AppPaths.Process, 0, PdfTaskIdFor(id)))]
+                    [.. _insertedTasks.Select(id => new UpgradeEvidence(_processPath, 0, PdfTaskIdFor(id)))]
                 )
             );
         }
@@ -206,7 +206,7 @@ internal sealed class PdfProcessRewriter
                         : $"The id '{taskId}' occurs {matchingTasks.Count} times in the process file. Skipped PDF "
                             + "service task insertion - please make the ids unique and add a 'pdf' service task "
                             + "manually.",
-                    [new UpgradeEvidence(AppPaths.Process, 0, taskId)]
+                    [new UpgradeEvidence(_processPath, 0, taskId)]
                 )
             );
             _skippedTasks.Add(taskId);
@@ -226,7 +226,7 @@ internal sealed class PdfProcessRewriter
                     $"The id '{taskId}' in applicationmetadata.json refers to a <{task.Name.LocalName}>, not a task, "
                         + "in the process file. Skipped PDF service task insertion - please verify the taskId and add "
                         + "a 'pdf' service task manually.",
-                    [new UpgradeEvidence(AppPaths.Process, 0, taskId)]
+                    [new UpgradeEvidence(_processPath, 0, taskId)]
                 )
             );
             _skippedTasks.Add(taskId);
@@ -245,7 +245,7 @@ internal sealed class PdfProcessRewriter
                     "pdf.outgoingFlows",
                     $"Task '{taskId}' has {outgoingFlows.Count} outgoing sequence flows (expected exactly 1). "
                         + "Skipped automatic PDF service task insertion - please add a 'pdf' service task manually.",
-                    [new UpgradeEvidence(AppPaths.Process, 0, taskId)]
+                    [new UpgradeEvidence(_processPath, 0, taskId)]
                 )
             );
             _skippedTasks.Add(taskId);
@@ -266,7 +266,7 @@ internal sealed class PdfProcessRewriter
                     UpgradeFinding.Warning(
                         "pdf.alreadyPresent",
                         $"An element with id '{pdfTaskId}' already exists; treating task '{taskId}' as already migrated.",
-                        [new UpgradeEvidence(AppPaths.Process, 0, pdfTaskId)]
+                        [new UpgradeEvidence(_processPath, 0, pdfTaskId)]
                     )
                 );
                 return;
@@ -279,7 +279,7 @@ internal sealed class PdfProcessRewriter
                     "pdf.taskIdCollision",
                     $"An element with id '{pdfTaskId}' already exists but is not a PDF service task. Skipped PDF "
                         + "service task insertion - please resolve the id collision and add a 'pdf' service task manually.",
-                    [new UpgradeEvidence(AppPaths.Process, 0, pdfTaskId)]
+                    [new UpgradeEvidence(_processPath, 0, pdfTaskId)]
                 )
             );
             _skippedTasks.Add(taskId);
@@ -306,7 +306,7 @@ internal sealed class PdfProcessRewriter
                             + "service task between them would replace with its own action. Skipped PDF service task "
                             + $"insertion - add a 'pdf' service task '{pdfTaskId}' {mode} on the "
                             + $"branch of '{unsupported.GatewayId}' that should produce the PDF.",
-                        [new UpgradeEvidence(AppPaths.Process, 0, unsupported.GatewayId)]
+                        [new UpgradeEvidence(_processPath, 0, unsupported.GatewayId)]
                     )
                 );
                 _skippedTasks.Add(taskId);
@@ -331,7 +331,7 @@ internal sealed class PdfProcessRewriter
                     "pdf.flowIdCollision",
                     $"A sequence flow id '{newFlowId}' already exists. Skipped PDF service task insertion to avoid a "
                         + "duplicate id - please resolve the collision and add a 'pdf' service task manually.",
-                    [new UpgradeEvidence(AppPaths.Process, 0, newFlowId)]
+                    [new UpgradeEvidence(_processPath, 0, newFlowId)]
                 )
             );
             _skippedTasks.Add(taskId);
@@ -347,8 +347,8 @@ internal sealed class PdfProcessRewriter
                         + $"routes on gatewayAction after signing task '{taskId}'. As in v8, signing makes the PDF and "
                         + "rejecting does not.",
                     [
-                        new UpgradeEvidence(AppPaths.Process, 0, signGatewayId),
-                        new UpgradeEvidence(AppPaths.Process, 0, pdfTaskId),
+                        new UpgradeEvidence(_processPath, 0, signGatewayId),
+                        new UpgradeEvidence(_processPath, 0, pdfTaskId),
                     ]
                 )
             );
@@ -604,7 +604,7 @@ internal sealed class PdfProcessRewriter
                                 + $"from task '{sourceTaskId}', which the inserted PDF service task now precedes. The "
                                 + "data type could not be determined from applicationmetadata.json - please set "
                                 + "<altinn:connectedDataTypeId> on the gateway manually.",
-                            [new UpgradeEvidence(AppPaths.Process, 0, gatewayId)]
+                            [new UpgradeEvidence(_processPath, 0, gatewayId)]
                         )
                     );
                 }
@@ -636,7 +636,7 @@ internal sealed class PdfProcessRewriter
                                 + $"<altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> on the "
                                 + "gateway to preserve that behavior - adjust it if the gateway expressions target "
                                 + "a different data model.",
-                            [new UpgradeEvidence(AppPaths.Process, 0, gatewayId)]
+                            [new UpgradeEvidence(_processPath, 0, gatewayId)]
                         )
                     );
                 }
@@ -678,7 +678,7 @@ internal sealed class PdfProcessRewriter
                     $"Could not find a diagram shape for {(source.Name.LocalName == "exclusiveGateway" ? "gateway" : "task")} '{sourceId}', so the diagram in process.bpmn is out of "
                         + $"date; skipped adding a shape for '{pdfTaskId}'. The process is valid but the diagram is "
                         + "incomplete - regenerate the layout in Designer.",
-                    [new UpgradeEvidence(AppPaths.Process, 0, sourceId)]
+                    [new UpgradeEvidence(_processPath, 0, sourceId)]
                 )
             );
             return;
@@ -811,6 +811,6 @@ internal sealed class PdfProcessRewriter
         if (_hadTrailingNewline)
             await buffer.WriteAsync(Encoding.UTF8.GetBytes(_newline));
 
-        return WorkspaceEdit.Replace(_processFile, _source, buffer.ToArray());
+        return _processFile.Replace(buffer.ToArray());
     }
 }

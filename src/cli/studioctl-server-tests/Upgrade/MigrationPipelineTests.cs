@@ -1,5 +1,6 @@
 using System.Text;
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Common.Domain.App;
 using Studioctl.Tests.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade;
@@ -15,7 +16,8 @@ public sealed class MigrationPipelineTests
         app.Write("value", "input");
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
-        var file = Path.Combine(workspace.Root, "App", "value");
+        var path = AppPath.Parse("App/value");
+        var file = UpgradeWorkspace.ResolvePath(workspace.Root, path);
         var pipeline = new MigrationPipeline(UpgradeApp.From(workspace), workspace, new UpgradeReport(), token);
         string? observed = null;
         var rule = Migration.Define(
@@ -23,7 +25,7 @@ public sealed class MigrationPipelineTests
             "Batch",
             _ =>
             {
-                var edit = WorkspaceEdit.Replace(file, File.ReadAllBytes(file), "candidate"u8.ToArray());
+                var edit = WorkspaceEdit.Replace(path, File.ReadAllBytes(file), "candidate"u8.ToArray());
                 observed = File.ReadAllText(file);
                 if (fail)
                     throw new InvalidDataException("A later transformation was unsafe");
@@ -46,14 +48,15 @@ public sealed class MigrationPipelineTests
         var token = TestContext.Current.CancellationToken;
         using var workspace = UpgradeWorkspace.Create(app.Root, token);
         var pipeline = new MigrationPipeline(UpgradeApp.From(workspace), workspace, new UpgradeReport(), token);
-        var path = Path.Join(workspace.Root, "value");
+        var path = AppPath.Parse("value");
+        var file = UpgradeWorkspace.ResolvePath(workspace.Root, path);
         var rule = Migration.Define(
             "restore",
             "Restore",
             async context =>
             {
                 context.Flush([WorkspaceEdit.CreateText(path, "first")]);
-                var input = await File.ReadAllTextAsync(path, context.CancellationToken);
+                var input = await File.ReadAllTextAsync(file, context.CancellationToken);
                 context.Flush([
                     WorkspaceEdit.Replace(path, "first"u8.ToArray(), Encoding.UTF8.GetBytes(input + " second")),
                 ]);
@@ -67,7 +70,7 @@ public sealed class MigrationPipelineTests
         await pipeline.Run(rule);
 
         Assert.Equal(MigrationStatus.Completed, pipeline.Status);
-        Assert.Equal("first second", await File.ReadAllTextAsync(path, token));
+        Assert.Equal("first second", await File.ReadAllTextAsync(file, token));
         Assert.Equal(["restore"], Assert.Single(workspace.InspectCandidate(token).Changes).Owners);
         Assert.False(File.Exists(Path.Join(app.Root, "value")));
     }
@@ -78,7 +81,8 @@ public sealed class MigrationPipelineTests
         using var app = new TempAppFolder();
         app.Write("value", "1");
         using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
-        var path = Path.Join(workspace.Root, "App", "value");
+        var path = AppPath.Parse("App/value");
+        var file = UpgradeWorkspace.ResolvePath(workspace.Root, path);
         var report = new UpgradeReport();
         var pipeline = new MigrationPipeline(UpgradeApp.From(workspace), workspace, report, CancellationToken.None);
         var manual = UpgradeFinding.Manual("settings.chooseValue", "Choose a value");
@@ -89,7 +93,7 @@ public sealed class MigrationPipelineTests
                 id,
                 _ =>
                 {
-                    var bytes = File.ReadAllBytes(path);
+                    var bytes = File.ReadAllBytes(file);
                     return new MigrationResult(
                         edits: [WorkspaceEdit.Replace(path, bytes, [(byte)(bytes[0] + 1)])],
                         findings: requiresReview ? [manual] : []
@@ -103,7 +107,7 @@ public sealed class MigrationPipelineTests
         Assert.Equal(manual with { RuleId = "one" }, Assert.Single(report.Findings));
         Assert.Equal(["one", "two"], report.Steps.Select(s => s.RuleId));
         Assert.Equal(["one", "two"], Assert.Single(workspace.InspectCandidate(CancellationToken.None).Changes).Owners);
-        Assert.Equal("3", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        Assert.Equal("3", await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
         Assert.Equal("1", app.Read("value"));
     }
 
@@ -127,15 +131,16 @@ public sealed class MigrationPipelineTests
                 "Cleanup",
                 context =>
                 {
-                    var path = Path.Join(context.Root, "App", "old");
-                    return new MigrationResult(edits: [WorkspaceEdit.Delete(path, File.ReadAllBytes(path))]);
+                    var path = AppPath.Parse("App/old");
+                    var file = context.App.ResolveOsPath(path);
+                    return new MigrationResult(edits: [WorkspaceEdit.Delete(path, File.ReadAllBytes(file))]);
                 }
             )
             .Requires(convert);
         var independent = Migration.Define(
             "independent",
             "Independent",
-            context => new MigrationResult(edits: [WorkspaceEdit.Create(Path.Join(context.Root, "new"), [1])])
+            _ => new MigrationResult(edits: [WorkspaceEdit.Create(AppPath.Parse("new"), [1])])
         );
 
         await pipeline.Run([convert, cleanup, independent]);
@@ -225,10 +230,10 @@ public sealed class MigrationPipelineTests
         var migration = Migration.Define(
             "create",
             "Create",
-            context =>
+            _ =>
             {
                 cancellation.Cancel();
-                return new MigrationResult(edits: [WorkspaceEdit.Create(Path.Join(context.Root, "new"), [1])]);
+                return new MigrationResult(edits: [WorkspaceEdit.Create(AppPath.Parse("new"), [1])]);
             }
         );
 

@@ -36,12 +36,12 @@ internal sealed class V8Tov9Upgrade(
     )
     {
         using var sdk = report.Start("sdk.check", "Checking .NET SDK", token);
-        var project = Path.Combine(source, AppPaths.Project);
-        if (!File.Exists(project))
+        var app = UpgradeApp.Open(source, projectPath: AppPath.Parse(AppPaths.Project));
+        if (!app.Exists(app.ProjectPath))
         {
             report.Problem = UpgradeFinding.Failed(
                 "checkout.missingProject",
-                $"Project file does not exist: {project}"
+                $"Project file does not exist: {app.DisplayPath(app.ProjectPath)}"
             );
             sdk.End(UpgradeProgressState.Failed);
             return UpgradeOutcome.Failed;
@@ -49,7 +49,7 @@ internal sealed class V8Tov9Upgrade(
 
         // SDK selection can differ between the upgrade and the directory used to run the app.
         var probe = findSdkProblem ?? V9SdkRequirement.FindProblem;
-        foreach (var directory in new[] { source, Path.GetDirectoryName(project) ?? source })
+        foreach (var directory in app.SdkProbeDirectories())
         {
             if (await probe(directory, V9SdkRequirement.MinimumVersion, token) is { } problem)
             {
@@ -95,8 +95,11 @@ internal sealed class V8Tov9Upgrade(
         }
 
         var app = UpgradeApp.From(workspace);
-        if (!File.Exists(app.ProjectFile))
-            return Reject("checkout.missingProject", $"Project file does not exist: {app.ProjectFile}");
+        if (!app.Exists(app.ProjectPath))
+            return Reject(
+                "checkout.missingProject",
+                $"Project file does not exist: {app.DisplayPath(app.ProjectPath)}"
+            );
 
         var studioRoot = mode is V9UpgradeMode.UseStudioProjects studio ? studio.Root : null;
         var projectChecks = ProjectChecks.ForApp(app, studioRoot);
@@ -203,7 +206,7 @@ internal sealed class V8Tov9Upgrade(
                 yield return rule;
             foreach (var rule in appMigrations.BeforeLayouts())
                 yield return rule;
-            foreach (var rule in new LayoutMigrations(app.Root, source.Scanner).Rules())
+            foreach (var rule in new LayoutMigrations(app, source.Scanner).Rules())
                 yield return rule;
             foreach (var rule in appMigrations.AfterLayouts(project.RestoredApi, restore))
                 yield return rule;

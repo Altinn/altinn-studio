@@ -17,16 +17,14 @@ internal static class AppTargetFrameworkMigration
 
     internal sealed record Inspection(Plan? Plan, MigrationResult Result);
 
-    internal static Inspection Inspect(
-        string projectFile,
-        string targetFramework,
-        string projectPath = AppPaths.Project,
-        string? repositoryRoot = null
-    )
+    internal static Inspection Inspect(UpgradeApp app, string targetFramework)
     {
-        var project = XDocument.Load(projectFile);
+        var projectFile =
+            app.Read(app.ProjectPath)
+            ?? throw new FileNotFoundException("Project file not found.", app.DisplayPath(app.ProjectPath));
+        var project = LoadXml(projectFile.Bytes.ToArray());
         var frameworks = project.Descendants("TargetFramework").ToList();
-        if (HasDeclarationIssue(projectFile, repositoryRoot, project, frameworks))
+        if (HasDeclarationIssue(app, project, frameworks))
             return ManualAction(
                 "project.frameworkDeclaration",
                 $"The app's target framework is inherited, conditional, or uses a custom import. Set one explicit, unconditional TargetFramework to {targetFramework} in the project and resolve imported framework settings manually before updating its packages, Dockerfile, and dependent projects."
@@ -58,18 +56,13 @@ internal static class AppTargetFrameworkMigration
 
         Inspection ManualAction(string code, string message)
         {
-            var site = UpgradeEvidence.File(projectPath, symbol: "TargetFramework");
+            var site = UpgradeEvidence.File(app.EvidencePath(app.ProjectPath), symbol: "TargetFramework");
             var finding = UpgradeFinding.Manual(code, message, [site]);
             return new Inspection(null, new MigrationResult(findings: [finding]));
         }
     }
 
-    private static bool HasDeclarationIssue(
-        string projectFile,
-        string? repositoryRoot,
-        XDocument project,
-        IReadOnlyList<XElement> frameworks
-    )
+    private static bool HasDeclarationIssue(UpgradeApp app, XDocument project, IReadOnlyList<XElement> frameworks)
     {
         if (frameworks.Count != 1 || project.Descendants("TargetFrameworks").Any())
             return true;
@@ -78,7 +71,7 @@ internal static class AppTargetFrameworkMigration
             return true;
         if (framework.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null))
             return true;
-        return HasCustomFrameworkSetup(project) || HasImportedFrameworkSetup(projectFile, repositoryRoot);
+        return HasCustomFrameworkSetup(project) || HasImportedFrameworkSetup(app);
     }
 
     internal static string BaseFramework(string framework) =>
@@ -97,41 +90,28 @@ internal static class AppTargetFrameworkMigration
                         or "ImportDirectoryBuildTargets"
             );
 
-    private static bool HasImportedFrameworkSetup(string projectFile, string? repositoryRoot)
+    private static bool HasImportedFrameworkSetup(UpgradeApp app)
     {
         // Only inspect the two standard directory imports up to the repository boundary.
         // Walking above the workspace would inspect unrelated directories such as /tmp or /.
-        var stopAt = repositoryRoot is null
-            ? null
-            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot));
-        foreach (var fileName in new[] { AppPaths.BuildPropsName, AppPaths.BuildTargetsName })
-        {
-            for (
-                var directory = Path.GetDirectoryName(Path.GetFullPath(projectFile));
-                directory is not null;
-                directory = Path.GetDirectoryName(directory)
+        foreach (
+            var imported in app.ReadNearestBuildFiles(
+                [AppPaths.BuildPropsName, AppPaths.BuildTargetsName],
+                stopAtRoot: true,
+                searchSourceCheckout: true
             )
-            {
-                var path = Path.Combine(directory, fileName);
-                if (File.Exists(path))
-                {
-                    var document = XDocument.Load(path);
-                    if (document.Descendants("TargetFramework").Any() || HasCustomFrameworkSetup(document))
-                        return true;
-                    break;
-                }
-
-                if (
-                    stopAt is not null
-                    && string.Equals(
-                        Path.TrimEndingDirectorySeparator(directory),
-                        stopAt,
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
-                    break;
-            }
+        )
+        {
+            var document = LoadXml(imported.Bytes);
+            if (document.Descendants("TargetFramework").Any() || HasCustomFrameworkSetup(document))
+                return true;
         }
         return false;
+    }
+
+    private static XDocument LoadXml(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes, writable: false);
+        return XDocument.Load(stream);
     }
 }

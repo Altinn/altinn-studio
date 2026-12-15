@@ -19,14 +19,13 @@ public sealed class EFormidlingClientNamespaceMigrationTests : IDisposable
 
     private void Migrate()
     {
-        var projectFile = Path.Combine(_app.Root, "App", "App.csproj");
-        var scanner = CSharpSourceScanner.ForProject(projectFile);
+        var scanner = CSharpSourceScanner.ForProject(_app.App);
         var migration = new UsingNamespaceMigration(scanner, new MigrationResultBuilder());
         foreach (var (oldNamespace, newNamespace) in CSharpMigrations.EFormidlingNamespaces)
         {
             migration.Migrate(oldNamespace, newNamespace, AllCs);
         }
-        UpgradeWorkspace.ApplyDirect(scanner.Complete().Edits);
+        _app.Apply(scanner.Complete());
     }
 
     [Theory]

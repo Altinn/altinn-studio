@@ -30,7 +30,7 @@ internal static partial class CalculationMigration
         public string? Target { get; set; }
         public JsonNode? Expression { get; set; }
         public string? Problem { get; set; }
-        public string? SchemaPath { get; set; }
+        public AppPath? SchemaPath { get; set; }
         public bool Manual { get; set; }
         public bool NeedsNullableSchema { get; set; }
         public List<Candidate> Connected { get; } = [];
@@ -40,10 +40,10 @@ internal static partial class CalculationMigration
     // processors must not independently own the same field or a connected chain of fields.
     public static CalculationMigrationResult Plan(LegacyRuleInputs inputs, Action<UpgradeFinding>? warn = null)
     {
-        var projectFolder = inputs.Root;
+        var app = inputs.App;
         var edits = new List<WorkspaceEdit>();
         var candidates = new List<Candidate>();
-        using var reader = RuleLayoutReader.ForCalculations(projectFolder);
+        using var reader = RuleLayoutReader.ForCalculations(app);
         foreach (var set in inputs.Sets)
         {
             if (set.Rules?.RuleConnection is not { Count: > 0 } rules)
@@ -61,11 +61,7 @@ internal static partial class CalculationMigration
                 candidates.Add(candidate);
                 try
                 {
-                    if (
-                        string.IsNullOrWhiteSpace(model.DataType)
-                        || model.DataType.Contains('/')
-                        || model.DataType.Contains('\\')
-                    )
+                    if (string.IsNullOrWhiteSpace(model.DataType) || !AppPath.IsSingleSegment(model.DataType))
                         throw new CalculationRejectedException(CalculationIssue.InvalidModel);
                     if (
                         rule.OutParams?.Count != 1
@@ -126,16 +122,18 @@ internal static partial class CalculationMigration
 
         foreach (var group in candidates.GroupBy(c => c.Model, StringComparer.Ordinal))
         {
+            if (string.IsNullOrWhiteSpace(group.Key) || !AppPath.IsSingleSegment(group.Key))
+                continue;
             var rules = group.ToArray();
             DeduplicateRepeatingRules(rules);
-            var schema = CalculationSchema.Load(projectFolder, group.Key);
+            var schema = CalculationSchema.Load(app, group.Key);
             foreach (var rule in rules)
                 if (rule.NeedsNullableSchema && rule.Target is { } target && !schema.CanAllowNull(target))
                 {
-                    var schemaPath = UpgradeEvidence.Relative(projectFolder, schema.FilePath);
+                    var schemaPath = app.EvidencePath(schema.FilePath);
                     rule.SchemaPath = schemaPath;
                     rule.Problem =
-                        $"Nullable calculation output could not be resolved in the model schema '{schemaPath.Replace('/', Path.DirectorySeparatorChar)}'.";
+                        $"Nullable calculation output could not be resolved in the model schema '{schemaPath.Value}'.";
                 }
             for (var i = 0; i < rules.Length; i++)
             {
@@ -173,12 +171,15 @@ internal static partial class CalculationMigration
                 }
             }
 
-            var filePath = Path.Combine(projectFolder, AppPaths.Models, group.Key + ".calculation.json");
-            var original = File.Exists(filePath) ? File.ReadAllBytes(filePath) : null;
+            var filePath = app.InApp("models").Combine(group.Key + ".calculation.json");
+            var existingFile = app.Read(filePath);
+            if (existingFile is not null)
+                filePath = existingFile.Path;
+            var original = existingFile?.Bytes.ToArray();
             string? sourceText = null;
-            if (original is not null)
+            if (existingFile is not null)
             {
-                if (!AppFile.TryDecodeUtf8(original, out var decoded))
+                if (!existingFile.TryDecodeUtf8(out var decoded))
                 {
                     foreach (var rule in rules)
                     {
@@ -246,14 +247,17 @@ internal static partial class CalculationMigration
                 if (rule.Target == null)
                     continue;
                 var processorPath = DataProcessorFile.FilePath(
-                    projectFolder,
+                    app,
                     CSharpCodeGenerator.ProcessorClassName(rule.Layout)
                 );
-                if (File.Exists(processorPath))
+                if (app.Exists(processorPath))
                 {
                     if (!alreadyConverted.Contains(rule.Target))
                         rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ExistingProcessor);
-                    else if (ProcessorMayWrite(processorPath, rule.Target))
+                    else if (
+                        app.Read(processorPath) is { } processorFile
+                        && ProcessorMayWrite(processorFile, rule.Target)
+                    )
                     {
                         rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ProcessorConflict);
                         rule.Manual = true;
@@ -481,9 +485,10 @@ internal static partial class CalculationMigration
         return path;
     }
 
-    private static bool ProcessorMayWrite(string path, string target)
+    private static bool ProcessorMayWrite(AppFile file, string target)
     {
-        var syntax = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
+        using var stream = new StreamReader(new MemoryStream(file.Bytes.ToArray(), writable: false));
+        var syntax = CSharpSyntaxTree.ParseText(stream.ReadToEnd()).GetRoot();
         if (syntax.ContainsDiagnostics)
             return true;
         foreach (var invocation in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())

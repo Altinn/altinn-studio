@@ -18,7 +18,7 @@ public sealed class SemanticDetectionTests : IDisposable
 
     private string AppFolder => Path.Combine(_app.Root, "App");
 
-    private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
+    private CSharpSourceScanner SyntaxScanner() => _app.Scan();
 
     private static readonly Lazy<MetadataReference> _coreStub = new(static () =>
         SemanticScannerFactory.EmitStubAssembly(
@@ -430,11 +430,11 @@ public sealed class SemanticDetectionTests : IDisposable
             "Altinn.App.Core.Features.Process",
             new System.Text.RegularExpressions.Regex(@"\.cs$")
         );
-        UpgradeWorkspace.ApplyDirect(scanner.Complete().Edits);
+        UpgradeWorkspace.ApplyDirect(scanner.App.Root, scanner.Complete().Edits);
         var correspondence = scanner.ApplyCorrespondence();
         Assert.Contains(correspondence.Warnings, static w => w.Contains("WithSender"));
 
-        var result = CSharpMigrations.RemovedApis(scanner, ProjectFile());
+        var result = CSharpMigrations.RemovedApis(scanner, _app.App);
 
         // Semantic detector on the pristine view: still reports the removed factory.
         Assert.Contains(result.Warnings, warning => warning.Contains("MyTask.cs:5: FailedAbortProcessNext"));
@@ -620,7 +620,7 @@ public sealed class SemanticDetectionTests : IDisposable
         );
         WriteProjectWithoutExternalPackage();
 
-        var result = CSharpMigrations.RemovedApis(SemanticScanner(), ProjectFile());
+        var result = CSharpMigrations.RemovedApis(SemanticScanner(), _app.App);
 
         var lines = result.Warnings.Select(warning => warning.Replace('\\', '/'));
         Assert.Single(lines, static line => line.Contains("logic/Events.cs:3: DefaultAppEvents"));
@@ -656,8 +656,6 @@ public sealed class SemanticDetectionTests : IDisposable
         var result = new ServiceTaskResultApiDetector(scanner).Detect();
         Assert.Contains(result.Warnings, static w => w.Contains("FailedAbortProcessNext"));
     }
-
-    private string ProjectFile() => Path.Combine(AppFolder, "App.csproj");
 
     private void WriteProjectWithoutExternalPackage() =>
         _app.Write(
