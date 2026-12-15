@@ -110,7 +110,8 @@ sealed class V8RuleConfigurationParser
         return true;
     }
 
-    private static string WithoutRowPlaceholders(string id)
+    // The id of the component a field of selectedFields names, without the row of a repeating group.
+    internal static string WithoutRowPlaceholders(string id)
     {
         var without = new System.Text.StringBuilder(id);
         foreach (string placeholder in _rowPlaceholders)

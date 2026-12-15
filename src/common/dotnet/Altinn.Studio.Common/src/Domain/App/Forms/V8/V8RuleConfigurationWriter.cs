@@ -34,4 +34,43 @@ sealed class V8RuleConfigurationWriter
 
         _edit.Json.Remove(rule.Rules, rule.Property);
     }
+
+    /// <summary>
+    /// Makes a rule of when components are hidden no longer hide or show a component: removes each of its
+    /// <c>selectedFields</c> that names the component, in a row of a repeating group or not. The others stay.
+    /// </summary>
+    public void RemoveComponent(RuleEntry rule, string id)
+    {
+        SerializationCompat.ThrowIfNull(rule, nameof(rule));
+        SerializationCompat.ThrowIfNull(id, nameof(id));
+        if (!ReferenceEquals(rule.Document, _edit.Document))
+        {
+            throw new ArgumentException("The rule is not from the document being changed.", nameof(rule));
+        }
+
+        if (
+            rule.Node.Type != NanoJsonType.Object
+            || AppFileJson.Find(
+                rule.Node,
+                V8RuleConfigurationParser.SelectedFieldsName,
+                out NanoJsonProperty fields,
+                exactCase: true
+            ) != 1
+            || fields.Value.Type != NanoJsonType.Object
+        )
+        {
+            return;
+        }
+
+        foreach (NanoJsonProperty field in fields.Value.EnumerateObject())
+        {
+            if (
+                field.Value.TryGetString(out string named)
+                && V8RuleConfigurationParser.WithoutRowPlaceholders(named) == id
+            )
+            {
+                _edit.Json.Remove(fields.Value, field);
+            }
+        }
+    }
 }

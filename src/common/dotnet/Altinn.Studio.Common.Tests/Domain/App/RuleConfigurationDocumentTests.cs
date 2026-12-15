@@ -213,6 +213,27 @@ public sealed class RuleConfigurationDocumentTests
     }
 
     [Fact]
+    public void AWriterMakesARuleNoLongerHideAComponentInAnyRowAndLeavesTheOthers()
+    {
+        var document = Rules(
+            (
+                "hide",
+                """{ "selectedFunction": "isYes", "selectedFields": { "a": "details", "b": "gone", "c": "details[{0}]" } }"""
+            )
+        );
+        var edit = document.Edit();
+
+        new V8RuleConfigurationWriter(edit).RemoveComponent(document.ConditionalRendering[0], "details");
+
+        Assert.True(FormsRuleConfigurationDocument.TryParse(edit.ToContent(), out var changed, out _));
+        Assert.True(
+            new V8RuleConfigurationParser(changed).TryParse(changed.ConditionalRendering[0], out var rule, out _)
+        );
+        Assert.Equal(["gone"], rule.Components);
+        Assert.Contains("\"selectedFunction\": \"isYes\"", edit.ToContent().Value, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AParserAndAWriterTakeOnlyRulesOfTheirOwnDocument()
     {
         var document = Rules(("a", """{"selectedFunction":"f"}"""));
@@ -223,6 +244,9 @@ public sealed class RuleConfigurationDocumentTests
         );
         Assert.Throws<ArgumentException>(() =>
             new V8RuleConfigurationWriter(document.Edit()).RemoveRule(other.ConditionalRendering[0])
+        );
+        Assert.Throws<ArgumentException>(() =>
+            new V8RuleConfigurationWriter(document.Edit()).RemoveComponent(other.ConditionalRendering[0], "a")
         );
     }
 }
