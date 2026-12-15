@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using Altinn.Studio.Common.Serialization;
+
+namespace Altinn.Studio.Common.Domain.App;
+
+/// <summary>
+/// Writes what MSBuild reads in a project file, into an <see cref="AppFileEdit"/>. Everything it does not change stays
+/// as written. What it adds is written as the file's own elements are, in the namespace of the file.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class ProjectFileWriter
+{
+    private readonly AppFileEdit _edit;
+    private readonly ProjectFileDocument _document;
+    private readonly HashSet<XmlSourceElement> _removed = [];
+
+    /// <summary>A writer into the changes of one document.</summary>
+    public ProjectFileWriter(AppFileEdit edit)
+    {
+        SerializationCompat.ThrowIfNull(edit, nameof(edit));
+        _edit = edit;
+        _document =
+            edit.Document as ProjectFileDocument
+            ?? throw new ArgumentException("The changes are not to a project file.", nameof(edit));
+    }
+
+    /// <summary>
+    /// Removes every <c>PackageReference</c> item that includes a package, and an item group that is left with nothing
+    /// in it. Returns whether the file had one.
+    /// </summary>
+    /// <param name="packageId">The ID of the package, in any case, as NuGet reads it.</param>
+    public bool RemovePackageReference(string packageId)
+    {
+        SerializationCompat.ThrowIfNull(packageId, nameof(packageId));
+        var groups = new List<XmlSourceElement>();
+        foreach (ProjectItemEntry reference in _document.PackageReferences)
+        {
+            if (
+                _removed.Contains(reference.Node)
+                || !string.Equals(Include(reference.Node), packageId, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                continue;
+            }
+
+            _removed.Add(reference.Node);
+            _edit.Xml.Remove(reference.Node);
+            if (!groups.Contains(reference.Group))
+            {
+                groups.Add(reference.Group);
+            }
+        }
+
+        foreach (XmlSourceElement group in groups)
+        {
+            if (HoldsNothingElse(group))
+            {
+                _removed.Add(group);
+                _edit.Xml.Remove(group);
+            }
+        }
+
+        return groups.Count > 0;
+    }
+
+    /// <summary>
+    /// Sets a property to a value: in every property group that sets it, whatever its condition, and otherwise in the
+    /// first property group without a condition, or in a new one at the start of the file.
+    /// </summary>
+    /// <param name="name">The name of the property, in any case, as MSBuild reads it.</param>
+    /// <param name="value">The value, which is written as text.</param>
+    public void SetProperty(string name, string value)
+    {
+        SerializationCompat.ThrowIfNull(name, nameof(name));
+        SerializationCompat.ThrowIfNull(value, nameof(value));
+        bool set = false;
+        foreach (ProjectPropertyEntry property in _document.Properties)
+        {
+            if (!ProjectFileDocument.Is(property.Node, name))
+            {
+                continue;
+            }
+
+            set = true;
+            if (
+                property.Node.Children.Count > 0
+                || !string.Equals(property.Node.Text.Trim(), value, StringComparison.Ordinal)
+            )
+            {
+                _edit.Xml.SetText(property.Node, value);
+            }
+        }
+
+        if (set)
+        {
+            return;
+        }
+
+        var added = Element(name, value);
+        if (FirstGroup(ProjectFileDocument.PropertyGroup) is { } group)
+        {
+            _edit.Xml.Append(group, added);
+        }
+        else
+        {
+            AddFirst(Element(ProjectFileDocument.PropertyGroup).With(added));
+        }
+    }
+
+    /// <summary>
+    /// Adds a <c>Using</c> item for a namespace, which the SDK makes a <c>global using</c> directive of. It joins the
+    /// first item group without a condition that has <c>Using</c> items. Otherwise it is in a new item group after the
+    /// first property group without a condition, or at the start of the file.
+    /// </summary>
+    public void AddGlobalUsing(string @namespace)
+    {
+        SerializationCompat.ThrowIfNull(@namespace, nameof(@namespace));
+        var item = Element("Using").With("Include", @namespace);
+        foreach (ProjectItemEntry existing in _document.Usings)
+        {
+            if (!ProjectFileDocument.HasCondition(existing.Group) && !_removed.Contains(existing.Group))
+            {
+                _edit.Xml.Append(existing.Group, item);
+                return;
+            }
+        }
+
+        var group = Element(ProjectFileDocument.ItemGroup).With(item);
+        if (FirstGroup(ProjectFileDocument.PropertyGroup) is { } properties)
+        {
+            _edit.Xml.InsertAfter(properties, group);
+        }
+        else
+        {
+            AddFirst(group);
+        }
+    }
+
+    private XmlNewElement Element(string name, string? text = null) =>
+        new(_document.Root.NamespaceUri, name, text: text);
+
+    private void AddFirst(XmlNewElement element)
+    {
+        foreach (XmlSourceElement child in _document.Root.Children)
+        {
+            if (!_removed.Contains(child))
+            {
+                _edit.Xml.InsertBefore(child, element);
+                return;
+            }
+        }
+
+        _edit.Xml.Append(_document.Root, element);
+    }
+
+    private XmlSourceElement? FirstGroup(string name)
+    {
+        foreach (XmlSourceElement group in _document.Root.Children)
+        {
+            if (
+                ProjectFileDocument.Is(group, name)
+                && !ProjectFileDocument.HasCondition(group)
+                && !_removed.Contains(group)
+            )
+            {
+                return group;
+            }
+        }
+
+        return null;
+    }
+
+    // Whether everything in a group has been removed, and nothing is written in it but whitespace: a comment keeps it.
+    private bool HoldsNothingElse(XmlSourceElement group)
+    {
+        string text = _document.Content.Value;
+        int at = group.StartTagEnd;
+        foreach (XmlSourceElement child in group.Children)
+        {
+            if (!_removed.Contains(child) || !IsWhitespace(text, at, child.Start))
+            {
+                return false;
+            }
+
+            at = child.End;
+        }
+
+        return IsWhitespace(text, at, group.EndTagStart);
+    }
+
+    private static bool IsWhitespace(string text, int start, int end)
+    {
+        for (int i = start; i < end; i++)
+        {
+            if (!char.IsWhiteSpace(text[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string? Include(XmlSourceElement item)
+    {
+        foreach (XmlSourceAttribute attribute in item.Attributes)
+        {
+            if (string.Equals(attribute.LocalName, "Include", StringComparison.OrdinalIgnoreCase))
+            {
+                return attribute.Value.Trim();
+            }
+        }
+
+        return null;
+    }
+}

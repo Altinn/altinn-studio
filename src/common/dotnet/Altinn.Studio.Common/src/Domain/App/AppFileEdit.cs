@@ -18,6 +18,7 @@ sealed class AppFileEdit
     private readonly TextContent _content;
     private readonly NanoJsonEdit? _json;
     private readonly XmlSourceEdit? _xml;
+    private readonly bool _ignoresDocumentType;
 
     // The changes to a JSON file.
     internal AppFileEdit(object document, TextContent content)
@@ -33,6 +34,7 @@ sealed class AppFileEdit
         Document = document;
         _content = content;
         _xml = new XmlSourceEdit(xml);
+        _ignoresDocumentType = xml.IgnoresDocumentType;
     }
 
     // The document the changes are made to, so that a writer can refuse a place in another document.
@@ -53,7 +55,7 @@ sealed class AppFileEdit
             }
 
             string changed = _xml.Apply();
-            return XmlSource.TryRead(changed, out _, out XmlReadError problem)
+            return XmlSource.TryRead(changed, _ignoresDocumentType, out _, out XmlReadError problem)
                 ? _content.WithText(changed)
                 : throw new InvalidOperationException($"The changes did not leave XML: {problem.Message}");
         }

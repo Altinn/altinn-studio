@@ -229,4 +229,18 @@ public sealed class XmlSourceEditTests
 
         Assert.Throws<InvalidOperationException>(() => edit.Append(source.Root, new XmlNewElement(P, "b")));
     }
+
+    [Fact]
+    public void RemovingAnElementTakesWhatWasRemovedInsideIt()
+    {
+        const string text = "<a>\n  <b>\n    <c/>\n    <d/>\n  </b>\n  <e/>\n</a>";
+        Assert.True(XmlSource.TryRead(text, out XmlSource? source, out _));
+        XmlSourceElement b = source.Root.Children[0];
+
+        var edit = new XmlSourceEdit(source);
+        edit.Remove(b.Children[0]);
+        edit.Remove(b);
+
+        Assert.Equal("<a>\n  <e/>\n</a>", edit.Apply());
+    }
 }

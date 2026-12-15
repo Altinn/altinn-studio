@@ -1,49 +1,53 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
-using System.Xml;
+using Altinn.Studio.Common.Serialization;
 using static Altinn.Studio.Common.Domain.App.ProjectReferenceItems;
 
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// The properties, package references and central package versions of an MSBuild file, such as a <c>.csproj</c> or
-/// <c>Directory.Packages.props</c>, as written and in the order they are written.
+/// What an MSBuild file, such as a <c>.csproj</c> or <c>Directory.Packages.props</c>, says in its
+/// <see cref="ProjectFileDocument"/>: its properties, package references and central package versions, as written and
+/// in the order they are written.
 /// </summary>
 /// <remarks>
 /// It does not evaluate the file as MSBuild does. It ignores targets, notes only that the file imports another, and
 /// notes only that a condition applies to a property or an item, so that whoever resolves the values can take such a
 /// one for unknown.
 /// </remarks>
-internal sealed class ProjectFile
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class ProjectFile
 {
     // No version or target framework is longer, and a limit keeps properties that repeat each other from growing.
     private const int MaxValueLength = 4096;
 
-    private static readonly XmlReaderSettings s_settings = new()
+    private ProjectFile(ProjectFileDocument document)
     {
-        DtdProcessing = DtdProcessing.Ignore,
-        XmlResolver = null,
-        IgnoreComments = true,
-        IgnoreProcessingInstructions = true,
-        CloseInput = false,
-    };
+        ImportsFiles = document.ImportsFiles;
+        var properties = new List<Property>(document.Properties.Count);
+        foreach (ProjectPropertyEntry entry in document.Properties)
+        {
+            bool conditional =
+                ProjectFileDocument.HasCondition(entry.Group) || ProjectFileDocument.HasCondition(entry.Node);
+            properties.Add(new Property(entry.Node.LocalName, Text(entry.Node), conditional));
+        }
 
-    private ProjectFile(
-        List<Property> properties,
-        List<Item> packageReferences,
-        List<Item> packageVersions,
-        List<Item> projectReferences,
-        bool importsFiles
-    )
-    {
-        ImportsFiles = importsFiles;
         Properties = properties;
-        References = new ProjectReferenceItems([.. packageReferences], [.. projectReferences]);
-        PackageVersions = packageVersions;
+        References = new ProjectReferenceItems(Items(document.PackageReferences), Items(document.ProjectReferences));
+        PackageVersions = Items(document.PackageVersions);
+        var usings = new List<GlobalUsing>();
+        foreach (ProjectItemEntry entry in document.Usings)
+        {
+            ReadUsing(entry, usings);
+        }
+
+        Usings = usings;
     }
 
     /// <summary>
@@ -60,100 +64,55 @@ internal sealed class ProjectFile
     /// <summary>The <c>PackageVersion</c> elements of central package management, in order.</summary>
     public IReadOnlyList<Item> PackageVersions { get; }
 
+    /// <summary>
+    /// The global usings the file's <c>Using</c> items declare, in order, one for each name an item lists.
+    /// </summary>
+    public IReadOnlyList<GlobalUsing> Usings { get; }
+
     /// <summary>A property as written in the file, before the properties it refers to are resolved.</summary>
     /// <param name="Name">The name of the element.</param>
     /// <param name="Value">The text of the element.</param>
     /// <param name="Conditional">Whether a condition decides if it is set.</param>
+    [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "MSBuild's term.")]
     public sealed record Property(string Name, string Value, bool Conditional);
 
-    /// <summary>Parses a file's bytes, or returns <c>false</c> when it is not well-formed XML.</summary>
-    public static bool TryParse(ReadOnlyMemory<byte> content, [NotNullWhen(true)] out ProjectFile? file)
+    /// <summary>
+    /// A name in a <c>Using</c> item, which the SDK makes a <c>global using</c> directive of, before properties are
+    /// resolved.
+    /// </summary>
+    /// <param name="Operation">What the item does.</param>
+    /// <param name="Name">One of the names the item lists: a namespace, or a type when it is static.</param>
+    /// <param name="Aliased">Whether the item gives it an alias, so that its types are not in scope by their names.</param>
+    /// <param name="Static">Whether the item makes the members of a type, not a namespace, in scope.</param>
+    /// <param name="Conditional">Whether a condition decides if the item applies, or what it says.</param>
+    public sealed record GlobalUsing(Operation Operation, string Name, bool Aliased, bool Static, bool Conditional);
+
+    /// <summary>What a document says.</summary>
+    public static ProjectFile Read(ProjectFileDocument document)
     {
-        using MemoryStream stream =
-            MemoryMarshal.TryGetArray(content, out ArraySegment<byte> segment) && segment.Array is { } array
-                ? new MemoryStream(array, segment.Offset, segment.Count, writable: false)
-                : new MemoryStream(content.ToArray(), writable: false);
-        return TryParse(stream, out file);
+        SerializationCompat.ThrowIfNull(document, nameof(document));
+        return new ProjectFile(document);
     }
 
-    /// <summary>Parses a file from a stream, which it leaves open, or returns <c>false</c> when it is not XML.</summary>
-    public static bool TryParse(Stream content, [NotNullWhen(true)] out ProjectFile? file)
+    /// <summary>Parses a file's bytes, or returns <c>false</c> when it is not well-formed XML in UTF-8.</summary>
+    internal static bool TryParse(ReadOnlyMemory<byte> content, [NotNullWhen(true)] out ProjectFile? file)
     {
-        try
-        {
-            using var reader = XmlReader.Create(content, s_settings);
-            file = Parse(reader);
-        }
-        catch (XmlException)
-        {
-            file = null;
-        }
-
+        file = ProjectFileDocument.TryParse(content.Span, out ProjectFileDocument? document, out _)
+            ? new ProjectFile(document)
+            : null;
         return file is not null;
     }
 
     /// <summary>Parses a file's text, or returns <c>false</c> when it is not well-formed XML.</summary>
-    public static bool TryParse(string content, [NotNullWhen(true)] out ProjectFile? file)
+    internal static bool TryParse(string content, [NotNullWhen(true)] out ProjectFile? file)
     {
-        try
-        {
-            using var text = new StringReader(content.TrimStart('\uFEFF'));
-            using var reader = XmlReader.Create(text, s_settings);
-            file = Parse(reader);
-        }
-        catch (XmlException)
-        {
-            file = null;
-        }
-
+        // A host that decoded the file may have kept its byte order mark.
+        file =
+            TextContent.TryFrom(content.TrimStart('\uFEFF'), out TextContent? text)
+            && ProjectFileDocument.TryParse(text, out ProjectFileDocument? document, out _)
+                ? new ProjectFile(document)
+                : null;
         return file is not null;
-    }
-
-    private static ProjectFile Parse(XmlReader reader)
-    {
-        var properties = new List<Property>();
-        var packageReferences = new List<Item>();
-        var packageVersions = new List<Item>();
-        var projectReferences = new List<Item>();
-        string? group = null;
-        bool groupIsConditional = false;
-        bool importsFiles = false;
-        while (reader.Read())
-        {
-            if (reader.NodeType != XmlNodeType.Element)
-            {
-                continue;
-            }
-
-            if (reader.Depth == 1)
-            {
-                importsFiles |= Is(reader.LocalName, "Import") || Is(reader.LocalName, "ImportGroup");
-                group = reader.LocalName;
-                groupIsConditional = HasCondition(reader);
-            }
-            else if (reader.Depth == 2 && Is(group, "PropertyGroup"))
-            {
-                string name = reader.LocalName;
-                bool conditional = groupIsConditional || HasCondition(reader);
-                properties.Add(new Property(name, ReadText(reader), conditional));
-            }
-            else if (reader.Depth == 2 && Is(group, "ItemGroup"))
-            {
-                List<Item>? items = reader.LocalName switch
-                {
-                    var name when Is(name, "PackageReference") => packageReferences,
-                    var name when Is(name, "PackageVersion") => packageVersions,
-                    var name when Is(name, "ProjectReference") => projectReferences,
-                    _ => null,
-                };
-                if (items is not null)
-                {
-                    ReadItem(reader, groupIsConditional, items);
-                }
-            }
-        }
-
-        return new ProjectFile(properties, packageReferences, packageVersions, projectReferences, importsFiles);
     }
 
     /// <summary>
@@ -162,7 +121,7 @@ internal sealed class ProjectFile
     /// when the property is set but to something unknown, which is so for one that a condition decides. Returns
     /// <c>false</c> when the budget does not cover the properties and the values they get.
     /// </summary>
-    public bool SetProperties(Dictionary<string, string?> resolved, WorkBudget budget)
+    internal bool SetProperties(Dictionary<string, string?> resolved, WorkBudget budget)
     {
         foreach (Property property in Properties)
         {
@@ -183,7 +142,7 @@ internal sealed class ProjectFile
     /// property is not set or not known, when the value calls a property function, or when the result is longer
     /// than any value this model reads, since the result would then be unknown.
     /// </summary>
-    public static string? Expand(string? value, IReadOnlyDictionary<string, string?> resolved)
+    internal static string? Expand(string? value, IReadOnlyDictionary<string, string?> resolved)
     {
         if (value is null || value.Length > MaxValueLength)
         {
@@ -245,123 +204,139 @@ internal sealed class ProjectFile
         return true;
     }
 
-    private static void ReadItem(XmlReader reader, bool groupIsConditional, List<Item> items)
+    private static ValueList<Item> Items(ValueList<ProjectItemEntry> entries)
     {
-        string? name = null;
-        var operation = Operation.Include;
-        bool conditional = groupIsConditional;
+        var items = new List<Item>(entries.Count);
+        foreach (ProjectItemEntry entry in entries)
+        {
+            if (ReadItem(entry) is { } item)
+            {
+                items.Add(item);
+            }
+        }
+
+        return [.. items];
+    }
+
+    // The attribute of an item that names what it includes, updates or removes, as MSBuild reads them: the last one.
+    private static (Operation Operation, string Name)? Target(XmlSourceElement item)
+    {
+        (Operation, string)? target = null;
+        foreach (XmlSourceAttribute attribute in item.Attributes)
+        {
+            Operation? operation =
+                Is(attribute.LocalName, "Include") ? Operation.Include
+                : Is(attribute.LocalName, "Update") ? Operation.Update
+                : Is(attribute.LocalName, "Remove") ? Operation.Remove
+                : null;
+            if (operation is { } found)
+            {
+                target = (found, attribute.Value.Trim());
+            }
+        }
+
+        return target;
+    }
+
+    // An item without a name to include, update or remove is not read.
+    private static Item? ReadItem(ProjectItemEntry entry)
+    {
+        XmlSourceElement node = entry.Node;
+        bool conditional = ProjectFileDocument.HasCondition(entry.Group);
         string? version = null;
         string? versionOverride = null;
         bool versionAttribute = false;
-        while (reader.MoveToNextAttribute())
+        foreach (XmlSourceAttribute attribute in node.Attributes)
         {
-            if (Is(reader.LocalName, "Include"))
-            {
-                (name, operation) = (reader.Value.Trim(), Operation.Include);
-            }
-            else if (Is(reader.LocalName, "Update"))
-            {
-                (name, operation) = (reader.Value.Trim(), Operation.Update);
-            }
-            else if (Is(reader.LocalName, "Remove"))
-            {
-                (name, operation) = (reader.Value.Trim(), Operation.Remove);
-            }
-            else if (Is(reader.LocalName, "Condition"))
+            if (Is(attribute.LocalName, "Condition"))
             {
                 conditional = true;
             }
-            else if (Is(reader.LocalName, "Version"))
+            else if (Is(attribute.LocalName, "Version"))
             {
-                version = reader.Value.Trim();
+                version = attribute.Value.Trim();
                 versionAttribute = true;
             }
-            else if (Is(reader.LocalName, "VersionOverride"))
+            else if (Is(attribute.LocalName, "VersionOverride"))
             {
-                versionOverride = reader.Value.Trim();
+                versionOverride = attribute.Value.Trim();
             }
         }
 
-        reader.MoveToElement();
-        if (!reader.IsEmptyElement)
+        // Metadata written as an element comes after the attributes, and so replaces what an attribute says.
+        foreach (XmlSourceElement metadata in node.Children)
         {
-            int depth = reader.Depth;
-            reader.Read();
-            while (!reader.EOF && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth))
+            if (Is(metadata.LocalName, "Version"))
             {
-                if (reader.NodeType == XmlNodeType.Element && Is(reader.LocalName, "Version"))
-                {
-                    conditional |= HasCondition(reader);
-                    version = ReadText(reader);
-                    versionAttribute = false;
-                }
-                else if (reader.NodeType == XmlNodeType.Element && Is(reader.LocalName, "VersionOverride"))
-                {
-                    conditional |= HasCondition(reader);
-                    versionOverride = ReadText(reader);
-                }
-                else if (reader.NodeType == XmlNodeType.Element)
-                {
-                    reader.Skip();
-                    continue;
-                }
-
-                reader.Read();
+                conditional |= ProjectFileDocument.HasCondition(metadata);
+                version = Text(metadata);
+                versionAttribute = false;
+            }
+            else if (Is(metadata.LocalName, "VersionOverride"))
+            {
+                conditional |= ProjectFileDocument.HasCondition(metadata);
+                versionOverride = Text(metadata);
             }
         }
 
-        if (name is not null && name.Length > 0)
-        {
-            items.Add(new Item(operation, name, version, versionOverride, conditional, versionAttribute));
-        }
+        return Target(node) is ({ } operation, { Length: > 0 } name)
+            ? new Item(operation, name, version, versionOverride, conditional, versionAttribute)
+            : null;
     }
 
-    // Leaves the reader on the element.
-    private static bool HasCondition(XmlReader reader)
+    // A Using item lists its names as MSBuild lists items: separated by semicolons.
+    private static void ReadUsing(ProjectItemEntry entry, List<GlobalUsing> usings)
     {
-        bool has = false;
-        while (reader.MoveToNextAttribute())
+        if (Target(entry.Node) is not ({ } operation, { } names))
         {
-            has |= Is(reader.LocalName, "Condition");
+            return;
         }
 
-        reader.MoveToElement();
-        return has;
-    }
-
-    // Reads an element's text and leaves the reader on its end, or on the element itself when it is empty.
-    private static string ReadText(XmlReader reader)
-    {
-        if (reader.IsEmptyElement)
+        XmlSourceElement node = entry.Node;
+        bool conditional = ProjectFileDocument.HasCondition(entry.Group) || ProjectFileDocument.HasCondition(node);
+        string? alias = null;
+        string? isStatic = null;
+        foreach (XmlSourceAttribute attribute in node.Attributes)
         {
-            return string.Empty;
-        }
-
-        int depth = reader.Depth;
-        var text = new StringBuilder();
-        reader.Read();
-        while (!reader.EOF && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth))
-        {
-            switch (reader.NodeType)
+            if (Is(attribute.LocalName, "Alias"))
             {
-                case XmlNodeType.Text
-                or XmlNodeType.CDATA
-                or XmlNodeType.Whitespace
-                or XmlNodeType.SignificantWhitespace:
-                    text.Append(reader.Value);
-                    reader.Read();
-                    break;
-                case XmlNodeType.Element:
-                    reader.Skip();
-                    break;
-                default:
-                    reader.Read();
-                    break;
+                alias = attribute.Value;
+            }
+            else if (Is(attribute.LocalName, "Static"))
+            {
+                isStatic = attribute.Value;
             }
         }
 
-        return text.ToString().Trim();
+        foreach (XmlSourceElement metadata in node.Children)
+        {
+            if (Is(metadata.LocalName, "Alias"))
+            {
+                conditional |= ProjectFileDocument.HasCondition(metadata);
+                alias = metadata.Text;
+            }
+            else if (Is(metadata.LocalName, "Static"))
+            {
+                conditional |= ProjectFileDocument.HasCondition(metadata);
+                isStatic = metadata.Text;
+            }
+        }
+
+        // The SDK writes an alias when the metadata is not empty, and a static using when it is true.
+        bool aliased = alias is not null && alias.Trim().Length > 0;
+        bool @static = Is(isStatic?.Trim(), "true");
+        foreach (string name in names.Split(';'))
+        {
+            string trimmed = name.Trim();
+            if (trimmed.Length > 0)
+            {
+                usings.Add(new GlobalUsing(operation, trimmed, aliased, @static, conditional));
+            }
+        }
     }
+
+    // The text an element holds, without its child elements.
+    private static string Text(XmlSourceElement element) => element.Text.Trim();
 
     private static bool Is(string? name, string expected) =>
         string.Equals(name, expected, StringComparison.OrdinalIgnoreCase);

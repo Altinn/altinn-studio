@@ -116,4 +116,33 @@ public sealed class XmlSourceTests
         Assert.False(XmlSource.TryRead(text, out _, out XmlReadError error));
         Assert.NotEmpty(error.Message);
     }
+
+    [Theory]
+    [InlineData("<a> x </a>", " x ")]
+    [InlineData("<a>\n  <b/>\n</a>", "")]
+    [InlineData("<a>\n  <b/>\n  x<!--c-->  <!--d-->y\n  <b/>\n</a>", "\n  x  y\n  ")]
+    [InlineData("<a>  <![CDATA[x]]>  </a>", "x")]
+    public void TheTextOfAnElementRunsFromItsFirstTextToItsLast(string text, string expected) =>
+        Assert.Equal(expected, Read(text).Root.Text);
+
+    [Fact]
+    public void ADocumentTypeDeclarationIsReadPastWhenAskedAndNothingItDeclaresIsKnown()
+    {
+        const string text = "<!DOCTYPE a [<!ENTITY e \"x\">]>\n<a><b/></a>";
+
+        Assert.False(XmlSource.TryRead(text, out _, out _));
+        Assert.True(XmlSource.TryRead(text, ignoreDocumentType: true, out XmlSource? source, out _));
+        Assert.True(source.IgnoresDocumentType);
+        Assert.Equal("<b/>", Written(source, source.Root.Children[0].Start, source.Root.Children[0].End));
+        Assert.False(XmlSource.TryRead("<!DOCTYPE a [<!ENTITY e \"x\">]><a>&e;</a>", true, out _, out _));
+    }
+
+    [Fact]
+    public void ANameWithoutAPrefixIsInNoNamespaceWhereNoDefaultNamespaceIsDeclared()
+    {
+        XmlSource source = Read("<a><b xmlns=\"urn:d\"><c/></b></a>");
+
+        Assert.Equal("", source.Root.PrefixOf(""));
+        Assert.Null(source.Root.Children[0].Children[0].PrefixOf(""));
+    }
 }

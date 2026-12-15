@@ -91,7 +91,10 @@ internal sealed class XmlSourceEdit
         _splices.Add(new Splice(slash, element.End, ">" + escaped + "</" + name + ">"));
     }
 
-    /// <summary>Removes an element, with its line when it has the line to itself.</summary>
+    /// <summary>
+    /// Removes an element, with its line when it has the line to itself. What was removed inside it before is removed
+    /// with it.
+    /// </summary>
     public void Remove(XmlSourceElement element)
     {
         int start = element.Start;
@@ -102,6 +105,9 @@ internal sealed class XmlSourceEdit
             end = lineEnd;
         }
 
+        _splices.RemoveAll(splice =>
+            splice.Text.Length == 0 && splice.Start < splice.End && splice.Start >= start && splice.End <= end
+        );
         _splices.Add(new Splice(start, end, string.Empty));
     }
 

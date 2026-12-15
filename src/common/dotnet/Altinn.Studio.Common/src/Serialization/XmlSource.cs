@@ -19,10 +19,11 @@ internal sealed class XmlSource
 {
     internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
 
-    private XmlSource(string text, XmlSourceElement root)
+    private XmlSource(string text, XmlSourceElement root, bool ignoresDocumentType)
     {
         Text = text;
         Root = root;
+        IgnoresDocumentType = ignoresDocumentType;
     }
 
     /// <summary>The text as written.</summary>
@@ -31,8 +32,24 @@ internal sealed class XmlSource
     /// <summary>The element that holds all others.</summary>
     public XmlSourceElement Root { get; }
 
+    /// <summary>Whether a document type declaration was read past rather than refused.</summary>
+    public bool IgnoresDocumentType { get; }
+
     /// <summary>Reads a text, or says where it is not XML. A document type declaration is refused.</summary>
-    public static bool TryRead(string text, [NotNullWhen(true)] out XmlSource? source, out XmlReadError error)
+    public static bool TryRead(string text, [NotNullWhen(true)] out XmlSource? source, out XmlReadError error) =>
+        TryRead(text, ignoreDocumentType: false, out source, out error);
+
+    /// <summary>
+    /// Reads a text, or says where it is not XML. A document type declaration is refused, or read past without
+    /// using it, as MSBuild reads a project file. Nothing it declares is then known, so a reference to an entity it
+    /// declares is not XML.
+    /// </summary>
+    public static bool TryRead(
+        string text,
+        bool ignoreDocumentType,
+        [NotNullWhen(true)] out XmlSource? source,
+        out XmlReadError error
+    )
     {
         SerializationCompat.ThrowIfNull(text, nameof(text));
         source = null;
@@ -43,7 +60,11 @@ internal sealed class XmlSource
             using var input = new StringReader(text);
             using var reader = XmlReader.Create(
                 input,
-                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit }
+                new XmlReaderSettings
+                {
+                    DtdProcessing = ignoreDocumentType ? DtdProcessing.Ignore : DtdProcessing.Prohibit,
+                    XmlResolver = null,
+                }
             );
             var position = (IXmlLineInfo)reader;
             XmlSourceElement? root = null;
@@ -69,6 +90,9 @@ internal sealed class XmlSource
                     case XmlNodeType.Text or XmlNodeType.CDATA when current is not null:
                         current.AddText(reader.Value);
                         break;
+                    case XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace when current is not null:
+                        current.AddWhitespace(reader.Value);
+                        break;
                 }
             }
 
@@ -78,7 +102,7 @@ internal sealed class XmlSource
                 return false;
             }
 
-            source = new XmlSource(text, root);
+            source = new XmlSource(text, root, ignoreDocumentType);
             return true;
         }
         catch (XmlException exception)
@@ -237,6 +261,7 @@ internal sealed class XmlSourceElement
     private readonly List<XmlSourceElement> _children = [];
     private IReadOnlyList<XmlSourceAttribute> _attributes = [];
     private string? _text;
+    private string? _whitespace;
 
     internal XmlSourceElement(
         XmlSourceElement? parent,
@@ -291,7 +316,11 @@ internal sealed class XmlSourceElement
     /// <summary>The elements written directly in it, in order.</summary>
     public IReadOnlyList<XmlSourceElement> Children => _children;
 
-    /// <summary>The text written directly in it, as the reader gives it. Empty when it has none.</summary>
+    /// <summary>
+    /// The text written directly in it, as the reader gives it, from its first text to its last: the whitespace
+    /// between two texts is part of it, and the whitespace that only sets elements apart is not. Empty when it has
+    /// none.
+    /// </summary>
     public string Text => _text ?? string.Empty;
 
     /// <summary>The first element directly in it with a name, or <c>null</c>.</summary>
@@ -331,7 +360,7 @@ internal sealed class XmlSourceElement
 
     /// <summary>
     /// The prefix that stands for a namespace here: empty for the default namespace, and <c>null</c> when no prefix
-    /// in scope stands for it.
+    /// in scope stands for it. A name without a prefix is in no namespace where no default namespace is declared.
     /// </summary>
     public string? PrefixOf(string namespaceUri)
     {
@@ -355,12 +384,19 @@ internal sealed class XmlSourceElement
             }
         }
 
-        return null;
+        return namespaceUri.Length == 0 && !hidden.Contains(string.Empty) ? string.Empty : null;
     }
 
     internal void AddChild(XmlSourceElement child) => _children.Add(child);
 
-    internal void AddText(string text) => _text += text;
+    internal void AddText(string text)
+    {
+        // Whitespace before the first text is not part of it, and whitespace after the last one is never added.
+        _text = _text is null ? text : _text + _whitespace + text;
+        _whitespace = null;
+    }
+
+    internal void AddWhitespace(string whitespace) => _whitespace += whitespace;
 
     internal void Open(IReadOnlyList<XmlSourceAttribute> attributes, int startTagEnd, bool empty)
     {
