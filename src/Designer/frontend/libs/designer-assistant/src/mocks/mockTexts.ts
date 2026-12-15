@@ -75,6 +75,5 @@ export const mockTexts: AssistantTexts = {
   securityNoticeAlert: securityNoticeAlertTexts,
   permissionPrompt: permissionPromptTexts,
   sourcesLabel: 'sourcesLabel',
-  filesChangedLabel: 'filesChangedLabel',
   messagePosition: (position: number, total: number) => `messagePosition ${position} ${total}`,
 };

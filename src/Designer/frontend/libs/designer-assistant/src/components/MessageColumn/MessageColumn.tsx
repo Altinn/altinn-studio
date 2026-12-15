@@ -4,6 +4,7 @@ import { Messages } from './Messages/Messages';
 import { PlaceholderMessage } from './PlaceholderMessage';
 import type { UserFeedback } from '../../types/UserFeedback';
 import { UserInput } from './UserInput/UserInput';
+import { useScrollToBottom } from './useScrollToBottom';
 import classes from './MessageColumn.module.css';
 import type { Message } from '../../types/ChatThread';
 import type { AssistantTexts } from '../../types/AssistantTexts';
@@ -43,9 +44,10 @@ export function MessageColumn({
 }: MessageColumnProps): ReactElement {
   const workflowIsActive = workflowStatus?.isActive === true;
   const hasMessages = messages.length > 0;
+  const { scrollRef, onScroll } = useScrollToBottom(messages, workflowStatus);
 
   return (
-    <div className={classes.messageColumn}>
+    <div ref={scrollRef} className={classes.messageColumn} onScroll={onScroll}>
       <div className={cn(classes.messagesWrapper, { [classes.hasMessages]: hasMessages })}>
         {hasMessages ? (
           <Messages

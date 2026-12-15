@@ -18,7 +18,7 @@ export function UserMessage({ message, currentUser }: UserMessageProps): ReactEl
 
   return (
     <MessageRow label={userLabel} variant='user'>
-      <StudioCard className={classes.userMessage}>
+      <StudioCard data-color='info' variant='tinted' className={classes.userMessage}>
         {message.content && (
           <StudioParagraph className={classes.messageBody}>{message.content}</StudioParagraph>
         )}

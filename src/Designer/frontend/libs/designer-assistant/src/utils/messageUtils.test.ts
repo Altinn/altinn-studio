@@ -167,7 +167,14 @@ describe('messageUtils', () => {
 
     it('converts markdown links to anchor tags', () => {
       const result = formatAssistantMessageContent('[Altinn](https://altinn.no)');
-      expect(result).toContain('<a href="https://altinn.no">Altinn</a>');
+      expect(result).toContain('<a href="https://altinn.no"');
+      expect(result).toContain('>Altinn</a>');
+    });
+
+    it('opens links in a new tab', () => {
+      const result = formatAssistantMessageContent('[Altinn](https://altinn.no)');
+      expect(result).toContain('target="_blank"');
+      expect(result).toContain('rel="noopener noreferrer"');
     });
 
     it('strips "Kilder" sections and standalone [Source: ...] lines', () => {

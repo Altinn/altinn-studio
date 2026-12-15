@@ -1,5 +1,4 @@
 import type { ReactElement } from 'react';
-import { useEffect, useRef } from 'react';
 import type { User } from '../../../types/User';
 import { MessageAuthor } from '../../../types/MessageAuthor';
 import classes from './Messages.module.css';
@@ -34,39 +33,35 @@ export function Messages({
   const showLoadingBubble = workflowStatus?.isActive === true;
   const trailSteps = resolveTrailSteps(workflowStatus);
   const permissionRequest = workflowStatus?.isActive ? workflowStatus.permissionRequest : undefined;
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    container?.scrollTo?.({ top: container.scrollHeight, behavior: 'smooth' });
-  }, [messages, showLoadingBubble, permissionRequest]);
 
   return (
-    <div ref={containerRef} className={classes.messagesContainer}>
-      {messages.map((message, index) => (
-        <article key={index} aria-label={texts.messagePosition(index + 1, messages.length)}>
-          {message.role === MessageAuthor.User ? (
-            <UserMessage message={message} currentUser={currentUser} />
-          ) : (
-            <AssistantMessage
-              message={message}
-              texts={texts}
-              onMessageFeedback={onMessageFeedback}
-              onClearMessageFeedback={onClearMessageFeedback}
-            />
-          )}
-        </article>
-      ))}
-      {showLoadingBubble && (
-        <AssistantLoadingBubble steps={trailSteps} assistantName={texts.heading} />
-      )}
-      {permissionRequest && onPermissionResponse && (
-        <PermissionPrompt
-          message={permissionRequest.message}
-          texts={texts.permissionPrompt}
-          onRespond={(granted) => onPermissionResponse(permissionRequest.requestId, granted)}
-        />
-      )}
+    <div className={classes.messagesContainer}>
+      <div className={classes.messages}>
+        {messages.map((message, index) => (
+          <article key={index} aria-label={texts.messagePosition(index + 1, messages.length)}>
+            {message.role === MessageAuthor.User ? (
+              <UserMessage message={message} currentUser={currentUser} />
+            ) : (
+              <AssistantMessage
+                message={message}
+                texts={texts}
+                onMessageFeedback={onMessageFeedback}
+                onClearMessageFeedback={onClearMessageFeedback}
+              />
+            )}
+          </article>
+        ))}
+        {showLoadingBubble && (
+          <AssistantLoadingBubble steps={trailSteps} assistantName={texts.heading} />
+        )}
+        {permissionRequest && onPermissionResponse && (
+          <PermissionPrompt
+            message={permissionRequest.message}
+            texts={texts.permissionPrompt}
+            onRespond={(granted) => onPermissionResponse(permissionRequest.requestId, granted)}
+          />
+        )}
+      </div>
     </div>
   );
 }

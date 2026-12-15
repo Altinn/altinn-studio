@@ -11,7 +11,6 @@ import { MessageRow } from '../MessageRow';
 import { SourceList } from './SourceList';
 import { CriticalFileAlert } from './CriticalFileAlert';
 import { SecurityNoticeAlert } from './SecurityNoticeAlert';
-import { FilesChangedList } from './FilesChangedList';
 import classes from './AssistantMessage.module.css';
 
 export type AssistantMessageProps = {
@@ -29,8 +28,7 @@ export function AssistantMessage({
 }: AssistantMessageProps): ReactElement {
   const { traceId } = message;
   const sources = message.sources ?? [];
-  const filesChanged = message.filesChanged ?? [];
-  const criticalFiles = filterCriticalFileNames(filesChanged);
+  const criticalFiles = filterCriticalFileNames(message.filesChanged ?? []);
   const showFeedback = traceId && onMessageFeedback;
 
   return (
@@ -42,9 +40,6 @@ export function AssistantMessage({
         />
       </div>
       {sources.length > 0 && <SourceList sources={sources} label={texts.sourcesLabel} />}
-      {filesChanged.length > 0 && (
-        <FilesChangedList filePaths={filesChanged} label={texts.filesChangedLabel} />
-      )}
       {criticalFiles.length > 0 && (
         <CriticalFileAlert criticalFiles={criticalFiles} texts={texts.criticalFileAlert} />
       )}

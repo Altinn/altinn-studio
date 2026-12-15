@@ -130,76 +130,78 @@ export function UserInput({
 
   return (
     <div className={classes.inputContainer}>
-      <StudioTextarea
-        ref={textareaRef}
-        className={classes.textareaContainer}
-        value={messageContent}
-        onChange={(e) => setMessageContent(e.target.value)}
-        onKeyDown={handleKeyDown}
-        placeholder={texts.textarea.placeholder}
-      />
-      <div className={classes.actionsRow}>
-        <div className={classes.actionsRowLeft}>
-          {!enableCompactInterface && (
-            <>
-              <input
-                accept={allowedAttachmentFileExtensions}
-                multiple
-                onChange={handleAttachmentChange}
-                ref={fileInputRef}
-                type='file'
-                className={classes.hiddenFileInput}
-                aria-label={texts.addAttachment}
+      <div className={classes.inputContent}>
+        <StudioTextarea
+          ref={textareaRef}
+          className={classes.textareaContainer}
+          value={messageContent}
+          onChange={(e) => setMessageContent(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={texts.textarea.placeholder}
+        />
+        <div className={classes.actionsRow}>
+          <div className={classes.actionsRowLeft}>
+            {!enableCompactInterface && (
+              <>
+                <input
+                  accept={allowedAttachmentFileExtensions}
+                  multiple
+                  onChange={handleAttachmentChange}
+                  ref={fileInputRef}
+                  type='file'
+                  className={classes.hiddenFileInput}
+                  aria-label={texts.addAttachment}
+                />
+                <StudioButton
+                  variant='secondary'
+                  title={texts.addAttachment}
+                  aria-label={texts.addAttachment}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <PaperclipIcon />
+                </StudioButton>
+              </>
+            )}
+            {!enableCompactInterface && (
+              <StudioSwitch
+                checked={allowAppChanges}
+                disabled={false}
+                onChange={(e) => setAllowAppChanges(e.target.checked)}
+                label={texts.allowAppChangesSwitch}
               />
-              <StudioButton
-                variant='secondary'
-                title={texts.addAttachment}
-                aria-label={texts.addAttachment}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <PaperclipIcon />
-              </StudioButton>
-            </>
-          )}
-          {!enableCompactInterface && (
-            <StudioSwitch
-              checked={allowAppChanges}
-              disabled={false}
-              onChange={(e) => setAllowAppChanges(e.target.checked)}
-              label={texts.allowAppChangesSwitch}
-            />
+            )}
+          </div>
+          {workflowIsActive && onCancelWorkflow ? (
+            <StudioButton onClick={onCancelWorkflow} variant='secondary'>
+              {texts.cancel} <XMarkIcon />
+            </StudioButton>
+          ) : (
+            <StudioButton onClick={handleSubmit} disabled={!hasTextContent || !canSubmit}>
+              {texts.send} <PaperplaneFillIcon />
+            </StudioButton>
           )}
         </div>
-        {workflowIsActive && onCancelWorkflow ? (
-          <StudioButton onClick={onCancelWorkflow} variant='secondary'>
-            {texts.cancel} <XMarkIcon />
-          </StudioButton>
-        ) : (
-          <StudioButton onClick={handleSubmit} disabled={!hasTextContent || !canSubmit}>
-            {texts.send} <PaperplaneFillIcon />
-          </StudioButton>
+        {attachmentsTooLarge && (
+          <StudioValidationMessage>{texts.attachmentsTooLarge}</StudioValidationMessage>
         )}
+        {attachments.length > 0 && (
+          <ul className={classes.attachmentList}>
+            {attachments.map((attachment, index) => (
+              <li key={`${attachment.name}-${attachment.size}-${index}`}>
+                <StudioChip.Removable
+                  className={classes.attachmentChip}
+                  onClick={() => handleRemoveAttachment(index)}
+                >
+                  {attachment.name}
+                </StudioChip.Removable>
+              </li>
+            ))}
+          </ul>
+        )}
+        <StudioParagraph data-size='xs' className={classes.privacyNotice}>
+          {texts.privacyNotice}
+        </StudioParagraph>
       </div>
-      {attachmentsTooLarge && (
-        <StudioValidationMessage>{texts.attachmentsTooLarge}</StudioValidationMessage>
-      )}
-      {attachments.length > 0 && (
-        <ul className={classes.attachmentList}>
-          {attachments.map((attachment, index) => (
-            <li key={`${attachment.name}-${attachment.size}-${index}`}>
-              <StudioChip.Removable
-                className={classes.attachmentChip}
-                onClick={() => handleRemoveAttachment(index)}
-              >
-                {attachment.name}
-              </StudioChip.Removable>
-            </li>
-          ))}
-        </ul>
-      )}
-      <StudioParagraph data-size='xs' className={classes.privacyNotice}>
-        {texts.privacyNotice}
-      </StudioParagraph>
     </div>
   );
 }

@@ -13,7 +13,7 @@ export function MessageRow({ label, variant, children }: MessageRowProps): React
   return (
     <div className={cn(classes.row, classes[variant])}>
       <div className={classes.content}>
-        <StudioHeading level={3} data-size='2xs' className={classes.meta}>
+        <StudioHeading level={3} className='ds-sr-only'>
           {label}
         </StudioHeading>
         {children}

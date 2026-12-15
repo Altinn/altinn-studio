@@ -23,7 +23,6 @@ export type AssistantTexts = {
   securityNoticeAlert: SecurityNoticeAlertTexts;
   permissionPrompt: PermissionPromptTexts;
   sourcesLabel: string;
-  filesChangedLabel: string;
   messagePosition: (position: number, total: number) => string;
 };
 

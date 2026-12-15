@@ -8,6 +8,8 @@
 }
 
 .content {
+  /* Keeps the visually hidden heading inside the scroll area. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--ds-size-2);
@@ -21,11 +23,4 @@
 .assistant .content {
   max-width: 100%;
   width: 100%;
-}
-
-.meta {
-  font-weight: var(--ds-font-weight-medium);
-  color: var(--ds-color-text-subtle);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }

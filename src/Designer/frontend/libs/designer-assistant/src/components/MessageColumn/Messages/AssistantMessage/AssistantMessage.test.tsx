@@ -42,17 +42,6 @@ describe('AssistantMessage', () => {
     );
   });
 
-  it('renders the files changed list when the message has changed files', () => {
-    const fileName = 'layout.json';
-    renderAssistantMessage({
-      message: createAssistantMessage({ filesChanged: [`App/ui/${fileName}`] }),
-    });
-
-    expect(screen.getByRole('list', { name: mockTexts.filesChangedLabel })).toHaveTextContent(
-      fileName,
-    );
-  });
-
   it('renders the critical file alert when a critical file is changed', () => {
     renderAssistantMessage({
       message: createAssistantMessage({

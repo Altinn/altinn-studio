@@ -13,7 +13,6 @@
   min-height: var(--ds-size-5);
   position: relative;
   padding: var(--ds-size-1) var(--ds-size-2);
-  border-radius: var(--ds-border-radius-small);
   animation: trail-step-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -91,13 +90,12 @@
 }
 
 .labelActive {
-  color: var(--ds-color-text-primary);
+  color: inherit;
   font-weight: var(--ds-font-weight-medium);
 }
 
 .timestamp {
   flex: 0 0 auto;
-  font-size: var(--ds-font-size-xsmall);
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum';
   color: var(--ds-color-text-subtle);

@@ -1,11 +1,24 @@
 .inputContainer {
-  display: flex;
-  flex-direction: column;
   box-sizing: border-box;
   width: 100%;
-  padding: var(--ds-size-4);
+  padding: 0 var(--ds-size-4) var(--ds-size-4);
+  background-color: var(--ds-color-neutral-background-default);
+}
+
+/* In a low window, a fixed input field would leave no room for the messages. */
+@media (min-height: 30rem) {
+  .inputContainer {
+    position: sticky;
+    bottom: 0;
+  }
+}
+
+.inputContent {
+  display: flex;
+  flex-direction: column;
   gap: var(--ds-size-4);
-  border-top: var(--ds-border-width-default) solid var(--ds-color-neutral-border-subtle);
+  max-width: var(--message-column-content-max-width);
+  margin-inline: auto;
 }
 
 .textareaContainer textarea {
@@ -33,6 +46,7 @@
 }
 
 .privacyNotice {
+  text-align: center;
   color: var(--ds-color-neutral-text-subtle);
 }
 
