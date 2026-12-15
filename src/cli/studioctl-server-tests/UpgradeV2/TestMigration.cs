@@ -29,6 +29,9 @@ internal static class Names
     public static AppFile<FormsApplicationMetadataDocument> File(string path) =>
         new(path, FormsApplicationMetadataDocument.TryParse);
 
+    public static AppFileSet<FormsApplicationMetadataDocument> FileSet(string pattern) =>
+        new(pattern, FormsApplicationMetadataDocument.TryParse);
+
     public static TestApp App(params string[] paths) =>
         paths.Aggregate(TestApp.Empty(), (app, path) => app.WithFile(path, None));
 
@@ -62,4 +65,17 @@ internal static class Names
                 );
             }
         );
+}
+
+/// <summary>An upgrade made up for a test of the engine.</summary>
+internal sealed class TestUpgrade(params IMigration[] migrations) : IUpgrade
+{
+    public Finding? Refusal { get; init; }
+    public Finding? Problem { get; init; }
+
+    public Task<Finding?> Preflight(string appFolder, CancellationToken token) => Task.FromResult(Refusal);
+
+    public IReadOnlyList<IMigration> Migrations(AppDescription source) => migrations;
+
+    public Finding? Verify(AppDescription before, AppDescription after) => Problem;
 }

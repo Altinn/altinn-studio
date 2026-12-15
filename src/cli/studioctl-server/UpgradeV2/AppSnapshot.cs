@@ -92,6 +92,9 @@ internal sealed class AppSnapshot
     public AppSnapshot With(AppPath path, AppFileContent content) =>
         new(_files.SetItem(path.Value, new SnapshotFile(Find(path)?.Path ?? path, content)));
 
+    /// <summary>The snapshot without the file at a path.</summary>
+    public AppSnapshot Without(AppPath path) => new(_files.Remove(path.Value));
+
     private AppDescription Describe()
     {
         var reader = new AppDescriptionReader();

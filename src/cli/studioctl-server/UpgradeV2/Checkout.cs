@@ -36,8 +36,9 @@ internal sealed class Checkout
 
     /// <summary>
     /// Writes the changes of a plan. Every file is checked before the first one is written: it must be as the plan
-    /// read it, and it must be possible to replace. A file is replaced in one step, so a reader sees the old file or
-    /// the new one.
+    /// read it, and it must be possible to write. A file is replaced in one step, so a reader sees the old file or
+    /// the new one. Files are written before files are deleted, and a folder that deleting leaves empty is deleted
+    /// too. No other folder is, since an empty folder that was there belongs to the person.
     /// </summary>
     public void Apply(IReadOnlyList<FileWrite> writes, Action<AppPath>? applied, CancellationToken token)
     {
@@ -46,49 +47,75 @@ internal sealed class Checkout
         {
             token.ThrowIfCancellationRequested();
             var file = Resolve(write.Path);
-            if (!File.Exists(file) || Hash(file) != write.Before.Hash)
+            if (
+                Directory.Exists(file)
+                || (write.Before is null ? File.Exists(file) : !File.Exists(file) || Hash(file) != write.Before.Hash)
+            )
                 throw new IOException($"File changed since the upgrade was planned: {write.Path}");
-            if ((File.GetAttributes(file) & FileAttributes.ReadOnly) != 0)
-                throw new UnauthorizedAccessException($"Cannot replace the read-only file {write.Path}.");
-            if (OperatingSystem.IsWindows())
-            {
-                // Replacing a file fails on Windows while another program has it open, so find that out now.
-                using var probe = new FileInfo(file).Create(
-                    FileMode.Open,
-                    FileSystemRights.Delete,
-                    FileShare.None,
-                    bufferSize: 1,
-                    FileOptions.None,
-                    fileSecurity: null
-                );
-            }
+            if (write.Before is not null)
+                Writable(file, write);
             targets.Add((write, file));
         }
 
-        foreach (var (write, file) in targets)
+        foreach (var (write, file) in targets.OrderBy(target => target.Write.After is null))
         {
             token.ThrowIfCancellationRequested();
-            Replace(file, write.After.Bytes.Span);
+            if (write.After is null)
+            {
+                File.Delete(file);
+                DeleteEmptied(Path.GetDirectoryName(file));
+            }
+            else
+                Write(file, write.After.Bytes.Span, replaces: write.Before is not null);
             applied?.Invoke(write.Path);
         }
     }
 
-    private static void Replace(string file, ReadOnlySpan<byte> content)
+    private static void Writable(string file, FileWrite write)
     {
-        var temporary = Path.Combine(
-            Path.GetDirectoryName(file) ?? throw new IOException(file),
-            Path.GetRandomFileName()
-        );
+        if ((File.GetAttributes(file) & FileAttributes.ReadOnly) != 0)
+            throw new UnauthorizedAccessException($"Cannot change the read-only file {write.Path}.");
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows refuses to replace a file that another program has open, and to delete one that a program has
+            // open without sharing that. Find it out before anything is written.
+            using var probe = new FileInfo(file).Create(
+                FileMode.Open,
+                FileSystemRights.Delete,
+                write.After is null ? FileShare.ReadWrite | FileShare.Delete : FileShare.None,
+                bufferSize: 1,
+                FileOptions.None,
+                fileSecurity: null
+            );
+        }
+    }
+
+    private static void Write(string file, ReadOnlySpan<byte> content, bool replaces)
+    {
+        var folder = Directory.CreateDirectory(Path.GetDirectoryName(file) ?? throw new IOException(file));
+        var temporary = Path.Combine(folder.FullName, Path.GetRandomFileName());
         try
         {
             File.WriteAllBytes(temporary, content);
-            if (!OperatingSystem.IsWindows())
+            if (replaces && !OperatingSystem.IsWindows())
                 File.SetUnixFileMode(temporary, File.GetUnixFileMode(file));
-            File.Move(temporary, file, overwrite: true);
+            File.Move(temporary, file, overwrite: replaces);
         }
         finally
         {
             File.Delete(temporary);
+        }
+    }
+
+    // Deletes a folder that a deleted file left empty, and the folders that this leaves empty, up to the app's own.
+    private void DeleteEmptied(string? folder)
+    {
+        while (
+            folder is not null && folder.Length > _root.Length && !Directory.EnumerateFileSystemEntries(folder).Any()
+        )
+        {
+            Directory.Delete(folder);
+            folder = Path.GetDirectoryName(folder);
         }
     }
 

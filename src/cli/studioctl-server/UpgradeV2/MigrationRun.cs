@@ -5,8 +5,9 @@ namespace Altinn.Studio.Cli.UpgradeV2;
 
 /// <summary>
 /// One run of a migration: the files it declared, opened from the snapshots it runs on, and what it reports. A
-/// migration changes nothing here. It writes through writers into the files it opened, and the engine collects that
-/// when the run is over.
+/// migration changes nothing here. It writes through writers into the files it opened, and says which files to
+/// create, delete and move. The engine collects that when the run is over, so a run does not see its own changes in
+/// what it opens next.
 /// </summary>
 internal sealed class MigrationRun
 {
@@ -17,6 +18,7 @@ internal sealed class MigrationRun
 
     // By the handle that opened them, so that a file opened twice is one file with one set of changes.
     private readonly Dictionary<object, ValueList<Opened>> _opened = [];
+    private readonly List<Opened> _created = [];
 
     internal MigrationRun(MigrationDefinition definition, AppSnapshot app, AppSnapshot source, CancellationToken token)
     {
@@ -51,24 +53,76 @@ internal sealed class MigrationRun
     public ValueList<OpenFile<T>> Open<T>(FileSetEdit<T> edit)
         where T : class, IAppDocument => Open<T>(edit, edit.Declared.By, edit.Declared.Kind);
 
+    /// <summary>Creates the file, which the app must not have, with a text that is then changed through writers.</summary>
+    public OpenFile<T> Create<T>(FileEdit<T> edit, TextContent content)
+        where T : class, IAppDocument =>
+        Create<T>(edit.Declared.By, edit.Declared.Kind, AppPath.Parse(edit.Declared.Kind.Pattern.Value), content);
+
+    /// <summary>
+    /// Creates a file of the set at a path, which the app must have no file at, with a text that is then changed
+    /// through writers.
+    /// </summary>
+    public OpenFile<T> Create<T>(FileSetEdit<T> edit, AppPath path, TextContent content)
+        where T : class, IAppDocument => Create<T>(edit.Declared.By, edit.Declared.Kind, path, content);
+
+    /// <summary>Deletes a file this run opened or created.</summary>
+    public void Delete<T>(OpenFile<T> file)
+        where T : class, IAppDocument => Find(file).Deleted = true;
+
+    /// <summary>
+    /// Moves a file this run opened or created to another path of its kind, which the app must have no file at. What
+    /// writers change in the file moves with it.
+    /// </summary>
+    public void Move<T>(OpenFile<T> file, AppPath to)
+        where T : class, IAppDocument
+    {
+        var opened = Find(file);
+        Free(opened.Kind, to);
+        opened.Target = to;
+    }
+
     public void Report(Finding finding) => _findings.Add(finding);
 
-    // Each file the run left with another text than it had.
-    internal ValueList<FileWrite> Writes() =>
-        [
-            .. _opened
-                .Values.SelectMany(files => files)
-                .Select(opened => (opened, After: opened.File.Edit.ToContent()))
-                .Where(file => !file.After.Equals(file.opened.File.Content))
-                .Select(file => new FileWrite(file.opened.File.Path, file.opened.Before, new(file.After))),
-        ];
+    // What the run leaves otherwise than it found it: each file with the content it had, or none when the run created
+    // it, and the content it has now, or none when the run deleted it.
+    internal ValueList<FileWrite> Writes()
+    {
+        var writes = new List<FileWrite>();
+        foreach (var opened in _opened.Values.SelectMany(files => files).Concat(_created))
+        {
+            var path = opened.File.Path;
+            if (opened.Deleted)
+            {
+                if (opened.Before is not null)
+                    writes.Add(new FileWrite(path, opened.Before, null));
+                continue;
+            }
+
+            var text = opened.File.Edit.ToContent();
+            var changed = !text.Equals(opened.File.Content);
+            if (opened.Before is null)
+            {
+                writes.Add(new FileWrite(opened.Target, null, new(text)));
+            }
+            else if (opened.Target != path)
+            {
+                writes.Add(new FileWrite(path, opened.Before, null));
+                writes.Add(new FileWrite(opened.Target, null, changed ? new(text) : opened.Before));
+            }
+            else if (changed)
+            {
+                writes.Add(new FileWrite(path, opened.Before, new(text)));
+            }
+        }
+        return [.. writes];
+    }
 
     private ValueList<ReadFile<T>> Read<T>(MigrationBuilder declaredBy, AppFileKind kind, bool fromSource)
         where T : class, IAppDocument
     {
         Declared(declaredBy);
         var app = fromSource ? _source : _app;
-        return [.. app.Find(kind.Pattern).Select(file => new ReadFile<T>(file.Path, Document<T>(kind, file)))];
+        return [.. app.Find(kind.Pattern).Select(file => new ReadFile<T>(file.Path, Document<T>(kind, file.Content)))];
     }
 
     private ValueList<OpenFile<T>> Open<T>(object handle, MigrationBuilder declaredBy, AppFileKind kind)
@@ -82,13 +136,24 @@ internal sealed class MigrationRun
                 .. _app.Find(kind.Pattern)
                     .Select(file =>
                     {
-                        var document = Document<T>(kind, file);
-                        return new Opened(new OpenFile<T>(file.Path, document, document.Edit()), file.Content);
+                        var document = Document<T>(kind, file.Content);
+                        return new Opened(new OpenFile<T>(file.Path, document, document.Edit()), kind, file.Content);
                     }),
             ];
             _opened.Add(handle, opened);
         }
         return [.. opened.Select(file => (OpenFile<T>)file.File)];
+    }
+
+    private OpenFile<T> Create<T>(MigrationBuilder declaredBy, AppFileKind kind, AppPath path, TextContent content)
+        where T : class, IAppDocument
+    {
+        Declared(declaredBy);
+        Free(kind, path);
+        var document = Document<T>(kind, new AppFileContent(content));
+        var file = new OpenFile<T>(path, document, document.Edit());
+        _created.Add(new Opened(file, kind, null));
+        return file;
     }
 
     private void Declared(MigrationBuilder by)
@@ -97,12 +162,46 @@ internal sealed class MigrationRun
             throw new InvalidOperationException($"Migration '{_definition.Id}' did not declare that file.");
     }
 
-    // The engine opens every declared file before a migration runs, and does not run it when one cannot be opened.
-    private static T Document<T>(AppFileKind kind, SnapshotFile file)
-        where T : class, IAppDocument =>
-        file.Content.Open(kind) as T ?? throw new InvalidOperationException($"{file.Path} cannot be opened.");
+    private Opened Find(IOpenFile file) =>
+        _opened
+            .Values.SelectMany(files => files)
+            .Concat(_created)
+            .FirstOrDefault(opened => ReferenceEquals(opened.File, file))
+        ?? throw new InvalidOperationException($"This run did not open {file.Path}.");
 
-    private sealed record Opened(IOpenFile File, AppFileContent Before);
+    // A path is free for a file of a kind when it is a path of that kind and nothing is or will be there.
+    private void Free(AppFileKind kind, AppPath path)
+    {
+        if (!kind.Pattern.Matches(path, ignoreCase: true))
+            throw new InvalidOperationException(
+                $"{path} is not a path of {kind.Pattern}, which the migration declared."
+            );
+        if (
+            _app.Find(path) is not null
+            || _opened
+                .Values.SelectMany(files => files)
+                .Concat(_created)
+                .Any(opened => !opened.Deleted && opened.Target == path)
+        )
+            throw new InvalidOperationException($"The app has a file at {path}.");
+    }
+
+    // The engine opens every declared file before a migration runs, and does not run it when one cannot be opened.
+    private static T Document<T>(AppFileKind kind, AppFileContent content)
+        where T : class, IAppDocument =>
+        content.Open(kind) as T ?? throw new InvalidOperationException($"The content is not a file of {kind.Pattern}.");
+
+    // A file of the run: as it was opened or created, and what the run asked to become of it.
+    private sealed class Opened(IOpenFile file, AppFileKind kind, AppFileContent? before)
+    {
+        public IOpenFile File { get; } = file;
+        public AppFileKind Kind { get; } = kind;
+
+        // The content the app has for it, or null for a file the run created.
+        public AppFileContent? Before { get; } = before;
+        public AppPath Target { get; set; } = file.Path;
+        public bool Deleted { get; set; }
+    }
 }
 
 /// <summary>A file a migration reads: the path the app has it at, and its document.</summary>
@@ -126,5 +225,8 @@ internal interface IOpenFile
     AppFileEdit Edit { get; }
 }
 
-/// <summary>One file as a migration run left it.</summary>
-internal sealed record FileWrite(AppPath Path, AppFileContent Before, AppFileContent After);
+/// <summary>
+/// One file as a migration run left it: the content it had, or none when the run created it, and the content it has
+/// now, or none when the run deleted it.
+/// </summary>
+internal sealed record FileWrite(AppPath Path, AppFileContent? Before, AppFileContent? After);

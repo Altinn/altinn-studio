@@ -7,18 +7,6 @@ namespace Studioctl.Tests.UpgradeV2;
 
 public sealed class UpgradeEngineTests
 {
-    private sealed class TestUpgrade(params IMigration[] migrations) : IUpgrade
-    {
-        public Finding? Refusal { get; init; }
-        public Finding? Problem { get; init; }
-
-        public Task<Finding?> Preflight(string appFolder, CancellationToken token) => Task.FromResult(Refusal);
-
-        public IReadOnlyList<IMigration> Migrations(AppDescription source) => migrations;
-
-        public Finding? Verify(AppDescription before, AppDescription after) => Problem;
-    }
-
     private static Task<UpgradePlan> Plan(AppFolder app, IUpgrade upgrade, Action<UpgradeProgress>? progress = null) =>
         new UpgradeEngine().Plan(
             new UpgradeRequest(app.Root, upgrade),
@@ -36,7 +24,10 @@ public sealed class UpgradeEngineTests
 
         Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
         Assert.Null(plan.Problem);
-        Assert.Equal([new FileChange(AppPath.Parse(AppPaths.Metadata), ["app.dataTypeTaskIds"])], plan.Changes);
+        Assert.Equal(
+            [new FileChange(AppPath.Parse(AppPaths.Metadata), FileOperation.Replace, ["app.dataTypeTaskIds"])],
+            plan.Changes
+        );
         Assert.Equal(before, app.Text(AppPaths.Metadata));
         Assert.True(plan.CanApply);
 
@@ -62,8 +53,8 @@ public sealed class UpgradeEngineTests
 
         Assert.Equal(
             [
-                new FileChange(AppPath.Parse("a.json"), ["one", "two"]),
-                new FileChange(AppPath.Parse("b.json"), ["other"]),
+                new FileChange(AppPath.Parse("a.json"), FileOperation.Replace, ["one", "two"]),
+                new FileChange(AppPath.Parse("b.json"), FileOperation.Replace, ["other"]),
             ],
             plan.Changes
         );

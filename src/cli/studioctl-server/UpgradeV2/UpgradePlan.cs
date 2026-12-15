@@ -19,8 +19,16 @@ internal enum UpgradeOutcome
     Failed,
 }
 
+/// <summary>What applying a plan does to a file.</summary>
+internal enum FileOperation
+{
+    Create,
+    Replace,
+    Delete,
+}
+
 /// <summary>One file that applying a plan changes, and the migrations that changed it, in order.</summary>
-internal sealed record FileChange(AppPath Path, ValueList<string> ChangedBy);
+internal sealed record FileChange(AppPath Path, FileOperation Operation, ValueList<string> ChangedBy);
 
 /// <summary>
 /// What an upgrade found and what it would change. The app's folder is as it was until <see cref="Apply"/>.

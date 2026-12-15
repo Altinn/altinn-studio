@@ -102,12 +102,18 @@ internal sealed class UpgradeEngine
         var changes = new List<(FileChange, FileWrite)>();
         foreach (var (path, changedBy) in schedule.ChangedBy.OrderBy(file => file.Key))
         {
-            if (
-                source.Find(path) is { } before
-                && schedule.Result.Find(path) is { } after
-                && before.Content.Hash != after.Content.Hash
-            )
-                changes.Add((new FileChange(path, changedBy), new FileWrite(path, before.Content, after.Content)));
+            var before = source.Find(path)?.Content;
+            var after = schedule.Result.Find(path)?.Content;
+            if (before?.Hash == after?.Hash)
+                continue;
+
+            var operation = (before, after) switch
+            {
+                (null, _) => FileOperation.Create,
+                (_, null) => FileOperation.Delete,
+                _ => FileOperation.Replace,
+            };
+            changes.Add((new FileChange(path, operation, changedBy), new FileWrite(path, before, after)));
         }
         return [.. changes];
     }

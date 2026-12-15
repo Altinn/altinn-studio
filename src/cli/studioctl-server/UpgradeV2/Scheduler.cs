@@ -88,10 +88,10 @@ internal sealed class Scheduler(MigrationGraph graph, AppSnapshot source, Report
         {
             foreach (var write in ran.Writes)
             {
-                // Nothing that ran beside it may have changed a file it edits.
+                // Nothing that ran beside it may have changed a file it edits, or put one where it creates one.
                 if (!ReferenceEquals(_current.Find(write.Path)?.Content, write.Before))
                     throw new InvalidOperationException($"{write.Path} changed while '{step.Id}' was editing it.");
-                _current = _current.With(write.Path, write.After);
+                _current = write.After is null ? _current.Without(write.Path) : _current.With(write.Path, write.After);
                 if (!_changedBy.TryGetValue(write.Path, out var migrations))
                 {
                     migrations = [];
