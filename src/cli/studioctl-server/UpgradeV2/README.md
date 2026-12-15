@@ -24,6 +24,7 @@ Copy the shape of a sample and its test.
 | Changes C# code             | [MovedNamespaces](V8ToV9/MovedNamespaces.cs), [test](../../studioctl-server-tests/UpgradeV2/MovedNamespacesTests.cs)                                  |
 | Asks what a C# name means   | [AppResourcesParameterNames](V8ToV9/AppResourcesParameterNames.cs), [test](../../studioctl-server-tests/UpgradeV2/AppResourcesParameterNamesTests.cs) |
 | Changes layout pages        | [Headings](V8ToV9/Headings.cs), [test](../../studioctl-server-tests/UpgradeV2/HeadingsTests.cs)                                                       |
+| Changes the project file    | [RemovedPackage](V8ToV9/RemovedPackage.cs), [test](../../studioctl-server-tests/UpgradeV2/RemovedPackageTests.cs)                                     |
 | Removes settings            | [ObsoleteSettings](V8ToV9/ObsoleteSettings.cs), [test](../../studioctl-server-tests/UpgradeV2/ObsoleteSettingsTests.cs)                               |
 | Checks, and changes nothing | [DataTypes](V8ToV9/DataTypes.cs), [test](../../studioctl-server-tests/UpgradeV2/DataTypesTests.cs)                                                    |
 
