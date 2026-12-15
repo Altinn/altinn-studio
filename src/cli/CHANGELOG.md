@@ -32,6 +32,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- On Windows, `studioctl app upgrade` stops before changing any files if another program has locked a file it needs to replace or delete. Close the named file and try again.
 - `studioctl app upgrade v9` no longer misses text resource files whose `resources`, `id`, or `value` JSON property names use different casing (such as `Resources` or `Id`). ([#22594](https://github.com/Altinn/altinn-studio/pull/22594))
 - `studioctl app upgrade v9` gives a `Heading` without a `size` the size `S`, which was the default in v8. v9 requires `size`, and LocalTest, TT02 and Altinn Studio's preview show a configuration error in place of a heading without one. A heading an earlier upgrade left without a size gets it too.
 - `studioctl app upgrade v9` moves `Altinn.Codelists` to its newest version 9 release. An app that kept a version for v8 built, but stopped at startup with a `TypeLoadException` for `GetAppOptions`.

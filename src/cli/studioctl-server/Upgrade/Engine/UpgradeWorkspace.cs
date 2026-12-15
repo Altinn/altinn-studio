@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using Altinn.Studio.Common.Domain.App;
 
@@ -305,6 +306,19 @@ internal sealed class UpgradeWorkspace : AppSource, IDisposable
             if (Hash(path) != change.BeforeHash)
                 throw new IOException($"File changed since the upgrade was planned: {change.Path}");
             EnsureWritable(path);
+            if (OperatingSystem.IsWindows() && change.BeforeHash is not null)
+            {
+                // File.Delete can coexist with readers that share delete access. File.Move with
+                // overwrite needs the destination closed even when those readers share deletion.
+                using var probe = new FileInfo(path).Create(
+                    FileMode.Open,
+                    FileSystemRights.Delete,
+                    change.AfterHash is null ? FileShare.ReadWrite | FileShare.Delete : FileShare.None,
+                    bufferSize: 1,
+                    FileOptions.None,
+                    fileSecurity: null
+                );
+            }
         }
 
         foreach (var change in candidate.Changes.OrderBy(change => change.AfterHash is null))

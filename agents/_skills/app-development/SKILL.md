@@ -77,6 +77,9 @@ Altinn Studio platform developers may use `dev` or `staging`.
 `studioctl app upgrade v9` migrates the app and reports what it will not change for you. Read its output before
 changing anything yourself; it names every file and configuration path it found.
 
+On Windows, the upgrade checks for locked files before changing the app. If it stops at this check, close the
+program holding the named file and run the upgrade again.
+
 For navigation validation TODOs, keep the reported settings until you have reviewed the intended behavior. In v9,
 explicit component settings take priority over page, task and app validation. Keep a component setting if its
 validation is intended, or remove the reported forward setting to inherit validation again. Removing the reported
