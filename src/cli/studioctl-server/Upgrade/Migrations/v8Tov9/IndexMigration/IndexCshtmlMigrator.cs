@@ -24,8 +24,8 @@ internal sealed class IndexCshtmlMigrator
     public IndexCshtmlMigrator(string projectFolder)
     {
         _projectFolder = projectFolder;
-        _indexCshtmlPath = Path.Combine(projectFolder, AppPaths.Index);
-        _configOutputPath = Path.Combine(projectFolder, AppPaths.Assets);
+        _indexCshtmlPath = Path.GetFullPath(Path.Combine(projectFolder, AppPaths.Index));
+        _configOutputPath = Path.GetFullPath(Path.Combine(projectFolder, AppPaths.Assets));
     }
 
     // Run the same collision and markup checks without applying the proposed assets or

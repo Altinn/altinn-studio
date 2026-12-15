@@ -14,7 +14,7 @@ internal sealed class InlineContentExtractor(string projectFolder, Categorizatio
 
     private List<InlineExtraction> Extract(List<InlineBlock> blocks, string folder, string name, string extension)
     {
-        var directory = Path.Combine(projectFolder, AppPaths.WebRoot, folder);
+        var directory = Path.GetFullPath(Path.Combine(projectFolder, AppPaths.WebRoot, folder));
         var edits = new List<InlineExtraction>(blocks.Count);
         for (var i = 0; i < blocks.Count; i++)
         {

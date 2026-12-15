@@ -107,7 +107,7 @@ internal sealed class TempAppFolder : IDisposable
 
     private static string PreparePath(params ReadOnlySpan<string> segments)
     {
-        var path = Path.Combine(segments);
+        var path = Path.GetFullPath(Path.Combine(segments));
         if (Path.GetDirectoryName(path) is { } directory)
             Directory.CreateDirectory(directory);
         return path;

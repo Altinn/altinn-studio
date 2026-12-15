@@ -294,7 +294,7 @@ internal sealed class UpgradeApp
     {
         var directory = new DirectoryInfo(folder);
         var project = directory.Name == AppPaths.App && !Directory.Exists(Path.Combine(folder, AppPaths.App));
-        return Path.Combine(folder, project ? AppPaths.ProjectRelative(AppPaths.Ui) : AppPaths.Ui);
+        return Path.GetFullPath(Path.Combine(folder, project ? AppPaths.ProjectRelative(AppPaths.Ui) : AppPaths.Ui));
     }
 
     internal static string? Find(string repository, string path) =>
