@@ -55,6 +55,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new CancellationTokenParameters(),
             new CorrespondenceApis(),
             new PlatformHttpExceptionApis(),
+            new NotificationClients(),
             new ExclusiveGatewaySignature(),
             new ProcessTaskLifecycle(),
             new AsyncSuffixApis(),
