@@ -72,6 +72,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new RemovedTextService(),
             new AppMetadataProperties(),
             new AppResourcesParameterNames(),
+            new RedundantUsings(),
             new Application(),
             new DataTypes(),
             new TextResources(),
