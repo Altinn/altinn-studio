@@ -63,6 +63,38 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     public Task GenerateAndStorePdf(string taskId) => Task.CompletedTask;
                 }
             }
+
+            namespace Altinn.App.Core.Internal.App
+            {
+                public interface IAppResources
+                {
+                    string GetLayouts();
+                }
+            }
+
+            namespace Altinn.App.Core.Implementation
+            {
+                {{visibility}} class AppResourcesSI : Altinn.App.Core.Internal.App.IAppResources
+                {
+                    public string GetLayouts() => "";
+                }
+            }
+
+            namespace Altinn.App.Core.Internal.Profile
+            {
+                public interface IProfileClient
+                {
+                    Task<object?> GetUserProfile(int userId);
+                }
+            }
+
+            namespace Altinn.App.Core.Infrastructure.Clients.Profile
+            {
+                {{visibility}} class ProfileClient : Altinn.App.Core.Internal.Profile.IProfileClient
+                {
+                    public Task<object?> GetUserProfile(int userId) => Task.FromResult<object?>(null);
+                }
+            }
             """;
     }
 
@@ -122,8 +154,9 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     public static void RegisterCustomAppServices(IServiceCollection services)
                     {
                         services.AddTransient<IDataClient, DataClient>();
-                        services.TryAddSingleton<IPdfService, PdfService>();
+                        services.TryAddTransient<IPdfService, PdfService>();
                         services.AddHttpClient<IDataClient, Altinn.App.Core.Infrastructure.Clients.Storage.DataClient>();
+                        services.AddSingleton<Altinn.App.Core.Internal.App.IAppResources, Altinn.App.Core.Implementation.AppResourcesSI>();
                     }
                 }
                 """
@@ -134,12 +167,80 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
         var program = _app.Read("Program.cs");
         Assert.DoesNotContain("DataClient>", program);
         Assert.DoesNotContain("PdfService>", program);
+        Assert.DoesNotContain("AppResourcesSI", program);
         AssertCompilesAgainstV9();
         Assert.Contains(
             result.Warnings,
             static w => w.Contains("Program.cs:12: services.AddTransient<IDataClient, DataClient>()")
         );
         Assert.False(result.RequiresManualFollowUp);
+    }
+
+    [Theory]
+    [InlineData("services.AddSingleton<IPdfService, PdfService>();")]
+    [InlineData("services.AddSingleton<DataClient>();")]
+    [InlineData("services.AddScoped<IDataClient, DataClient>();")]
+    [InlineData(
+        "services.AddTransient<Altinn.App.Core.Internal.App.IAppResources, Altinn.App.Core.Implementation.AppResourcesSI>();"
+    )]
+    public void RegistrationWithAnotherLifetimeThanTheLibrarys_IsLeftAlone(string registration)
+    {
+        // The app registers before the libraries do, so its lifetime can be the one in effect.
+        var source =
+            Usings
+            + $$"""
+                public static class Program
+                {
+                    public static void RegisterCustomAppServices(IServiceCollection services)
+                    {
+                        {{registration}}
+                    }
+                }
+                """;
+        Write("Program.cs", source);
+        var scanner = Scanner();
+
+        var result = Migrate(scanner);
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+        var reported = new InternalizedServiceTypeDetector(scanner.PristineView, liveView: scanner).Detect();
+        Assert.True(reported.RequiresManualFollowUp);
+    }
+
+    [Fact]
+    public void ProfileClient_IsLeftAlone()
+    {
+        // IProfileClient resolves to a client that caches profiles, which the class does not.
+        var source =
+            Usings
+            + """
+                using Altinn.App.Core.Infrastructure.Clients.Profile;
+
+                public static class Program
+                {
+                    public static void RegisterCustomAppServices(IServiceCollection services)
+                    {
+                        services.AddTransient<ProfileClient>();
+                        services.AddTransient<ProfileLookup>();
+                    }
+                }
+
+                public sealed class ProfileLookup(ProfileClient client)
+                {
+                    public Task<object?> Read(int userId) => client.GetUserProfile(userId);
+                }
+                """;
+        Write("Program.cs", source);
+        var scanner = Scanner();
+
+        var result = Migrate(scanner);
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+        var reported = new InternalizedServiceTypeDetector(scanner.PristineView, liveView: scanner).Detect();
+        Assert.True(reported.RequiresManualFollowUp);
+        Assert.Contains(reported.Warnings, static w => w.Contains("ProfileClient (implements IProfileClient, which"));
     }
 
     [Fact]
@@ -158,7 +259,7 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     public Handler(DataClient dataClient, IServiceProvider services)
                     {
                         ArgumentNullException.ThrowIfNull(dataClient);
-                        _dataClient = dataClient;
+                        _dataClient = dataClient ?? throw new ArgumentNullException(nameof(dataClient));
                         _pdf = services.GetService<PdfService>();
                     }
 
@@ -189,6 +290,11 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
         Assert.DoesNotContain("DataClient", program);
         AssertCompilesAgainstV9();
         Assert.Contains(result.Warnings, static w => w.Contains("Handler.cs:10: DataClient -> IDataClient"));
+        // The comment above the registration is not part of what the report quotes.
+        Assert.Contains(
+            result.Warnings,
+            static w => w.EndsWith(": services.AddTransient<IDataClient, DataClient>()", StringComparison.Ordinal)
+        );
 
         // Nothing of the class is left to report.
         var reported = new InternalizedServiceTypeDetector(scanner.PristineView, liveView: scanner).Detect();
@@ -351,6 +457,8 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
 
     [Theory]
     [InlineData("services.AddTransient<IDataClient, DataClient>().AddTransient<Program>();")]
+    [InlineData("services.AddTransient<Program>().AddTransient<IDataClient, DataClient>();")]
+    [InlineData("services.AddTransient<Program>().AddTransient<DataClient>();")]
     [InlineData("if (services.Count == 0) services.AddTransient<IDataClient, DataClient>();")]
     [InlineData(
         "services.AddTransient<IDataClient, DataClient>();\n#if LEGACY\nservices.AddTransient<DataClient>();\n#endif"
@@ -377,6 +485,45 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
 
         Assert.Empty(result.Findings);
         Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("Program.cs"));
+    }
+
+    [Fact]
+    public void FileTheScannerCannotEdit_KeepsTheClassEverywhere()
+    {
+        // The comment is not ASCII, and it would go with the registration it follows.
+        var program = _app.WriteBytes(
+            "Program.cs",
+            System.Text.Encoding.Latin1.GetBytes(
+                (
+                    Usings
+                    + """
+                    public static class Program
+                    {
+                        public static void RegisterCustomAppServices(IServiceCollection services)
+                        {
+                            services.AddTransient<DataClient>(); // Dataklienten vår
+                        }
+                    }
+                    """
+                ).ReplaceLineEndings("\n")
+            )
+        );
+        var programBefore = File.ReadAllBytes(program);
+        var handler =
+            Usings
+            + """
+                public class Handler(DataClient dataClient)
+                {
+                    public Task<object> Run(Guid instance) => dataClient.GetFormData(instance, typeof(object));
+                }
+                """;
+        Write("logic/Handler.cs", handler);
+
+        var result = Migrate();
+
+        Assert.Equal("v9.csharp.encoding", Assert.Single(result.Findings).Code);
+        Assert.Equal(programBefore, File.ReadAllBytes(program));
+        Assert.Equal(handler.ReplaceLineEndings("\n"), _app.Read("logic/Handler.cs"));
     }
 
     [Fact]

@@ -36,8 +36,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// </summary>
 internal sealed class RemovedAppResourcesApiDetector
 {
-    private const string AppResourcesTypeName = "IAppResources";
-    private const string DataClientTypeName = "IDataClient";
+    // A call can also reach the member through the class that implements the interface in v8.
+    private static readonly string[] _appResourcesTypeNames = ["IAppResources", "AppResourcesSI"];
+    private static readonly string[] _dataClientTypeNames = ["IDataClient", "DataClient"];
     private const string HttpRequestTypeName = "HttpRequest";
     private const string UpdateBinaryDataMethodName = "UpdateBinaryData";
     private const string RequestArgumentName = "Request";
@@ -76,23 +77,18 @@ internal sealed class RemovedAppResourcesApiDetector
     {
         var appResourcesMatches = _scanner.Files.SelectMany(file =>
             file.SemanticModel is { } semanticModel
-                ? CSharpSemanticQueries.InvokedAltinnMethods(
-                    file,
-                    semanticModel,
-                    _appResourcesMethodNames,
-                    containingTypeName: AppResourcesTypeName
-                )
+                ? InvokedOn(_appResourcesTypeNames, file, semanticModel, _appResourcesMethodNames)
                 : CSharpSyntaxQueries.InvokedMethodsWithArity(file, "GetApplication", argumentCount: 0)
         );
 
         var updateBinaryDataMatches = _scanner.Files.SelectMany(file =>
             file.SemanticModel is { } semanticModel
-                ? CSharpSemanticQueries.InvokedAltinnMethods(
+                ? InvokedOn(
+                    _dataClientTypeNames,
                     file,
                     semanticModel,
                     _updateBinaryDataMethodNames,
-                    containingTypeName: DataClientTypeName,
-                    predicate: method => method.Parameters.Any(p => p.Type.Name == HttpRequestTypeName)
+                    method => method.Parameters.Any(p => p.Type.Name == HttpRequestTypeName)
                 )
                 : SyntaxUpdateBinaryDataMatches(file)
         );
@@ -100,12 +96,7 @@ internal sealed class RemovedAppResourcesApiDetector
         // No surviving method shares the name, so the syntax-only path can match it by name and arity.
         var calculationConfigurationMatches = _scanner.Files.SelectMany(file =>
             file.SemanticModel is { } semanticModel
-                ? CSharpSemanticQueries.InvokedAltinnMethods(
-                    file,
-                    semanticModel,
-                    _calculationConfigurationMethodNames,
-                    containingTypeName: AppResourcesTypeName
-                )
+                ? InvokedOn(_appResourcesTypeNames, file, semanticModel, _calculationConfigurationMethodNames)
                 : CSharpSyntaxQueries.InvokedMethodsWithArity(
                     file,
                     GetCalculationConfigurationMethodName,
@@ -119,6 +110,17 @@ internal sealed class RemovedAppResourcesApiDetector
             WarnOnlyDetector.Report(ApiAction.GetCalculationConfig, calculationConfigurationMatches)
         );
     }
+
+    private static IEnumerable<CSharpApiMatch> InvokedOn(
+        string[] containingTypeNames,
+        ScannedCSharpFile file,
+        SemanticModel semanticModel,
+        IReadOnlySet<string> methodNames,
+        Func<IMethodSymbol, bool>? predicate = null
+    ) =>
+        containingTypeNames.SelectMany(typeName =>
+            CSharpSemanticQueries.InvokedAltinnMethods(file, semanticModel, methodNames, typeName, predicate)
+        );
 
     /// <summary>
     /// Without a semantic model, arity alone cannot separate the removed overloads from the surviving

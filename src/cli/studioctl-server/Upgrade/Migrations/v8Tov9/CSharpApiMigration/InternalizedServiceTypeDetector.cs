@@ -26,7 +26,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// </remarks>
 internal sealed class InternalizedServiceTypeDetector
 {
-    private sealed record InternalizedType(string Namespace, string? Interface);
+    /// <param name="Namespace">The namespace of the class.</param>
+    /// <param name="Interface">The interface to inject instead, if there is one.</param>
+    /// <param name="Note">What the app gets through the interface that it did not get from the class.</param>
+    private sealed record InternalizedType(string Namespace, string? Interface, string? Note = null);
 
     private static readonly IReadOnlyDictionary<string, InternalizedType> _types = new Dictionary<
         string,
@@ -70,6 +73,7 @@ internal sealed class InternalizedServiceTypeDetector
         ["FormBootstrapService"] = new("Altinn.App.Core.Features.Bootstrap", null),
         ["InstanceAppOptionsFactory"] = new("Altinn.App.Core.Features.Options", null),
         ["InstanceDataListsFactory"] = new("Altinn.App.Core.Features.DataLists", null),
+        ["InstanceClient"] = new("Altinn.App.Core.Infrastructure.Clients.Storage", "IInstanceClient"),
         ["InstanceEventClient"] = new("Altinn.App.Core.Infrastructure.Clients.Storage", "IInstanceEventClient"),
         ["JoinedAppOptionsProvider"] = new("Altinn.App.Core.Features.Options", "IAppOptionsProvider"),
         ["LayoutEvaluatorStateInitializer"] = new(
@@ -86,7 +90,11 @@ internal sealed class InternalizedServiceTypeDetector
         ["ProcessNavigator"] = new("Altinn.App.Core.Internal.Process", "IProcessNavigator"),
         ["ProcessReader"] = new("Altinn.App.Core.Internal.Process", "IProcessReader"),
         ["ProfileClientCachingDecorator"] = new("Altinn.App.Core.Infrastructure.Clients.Profile", "IProfileClient"),
-        ["ProfileClient"] = new("Altinn.App.Core.Infrastructure.Clients.Profile", "IProfileClient"),
+        ["ProfileClient"] = new(
+            "Altinn.App.Core.Infrastructure.Clients.Profile",
+            "IProfileClient",
+            "which serves user profiles from a cache where the class read a fresh one each time"
+        ),
         ["RegisterERClient"] = new("Altinn.App.Core.Infrastructure.Clients.Register", "IOrganizationClient"),
         ["RequiredLayoutValidator"] = new("Altinn.App.Core.Features.Validation.Default", "IValidator"),
         ["SecretsClient"] = new("Altinn.App.Core.Infrastructure.Clients.KeyVault", "ISecretsClient"),
@@ -241,13 +249,14 @@ internal sealed class InternalizedServiceTypeDetector
     /// <summary>Keep the recommended interface separate from the referenced type.</summary>
     private static CSharpApiMatch WithReplacement(CSharpApiMatch match)
     {
-        var replacement = _types[match.BaseType ?? match.Symbol].Interface;
-        return replacement is null
-            ? match
-            : match with
-            {
-                DisplaySymbol = $"{match.Symbol} (implements {replacement})",
-            };
+        var type = _types[match.BaseType ?? match.Symbol];
+        if (type.Interface is null)
+        {
+            return match;
+        }
+
+        var note = type.Note is null ? "" : $", {type.Note}";
+        return match with { DisplaySymbol = $"{match.Symbol} (implements {type.Interface}{note})" };
     }
 
     private static string LastSegment(string qualifiedName)

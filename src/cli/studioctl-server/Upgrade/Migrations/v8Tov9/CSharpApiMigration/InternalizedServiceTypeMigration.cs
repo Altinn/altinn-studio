@@ -21,6 +21,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// statement and passes no factory or instance: the class for its own interface, or the class by itself. Anything
 /// else names the class in a way an interface cannot stand in for, such as <c>new</c>, a base list, a cast or
 /// <c>typeof</c>.</p>
+/// <p>A registration is removed only when it gives the class the lifetime the libraries give it. An app registers
+/// its services before the libraries register theirs, so one with another lifetime can decide how long the service
+/// lives, and the app has to choose what replaces it.</p>
 /// <p>Every value of the class must also be used as the interface allows: only members that implement the interface
 /// with the same parameter names and defaults, and handed on only where the interface is accepted and no type
 /// parameter is inferred from it. The rewritten source must then bind against the v8 packages without a new error,
@@ -29,12 +32,18 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// the interface in any other way, the interface may resolve to something other than the class, and a wrapper that
 /// took the class would be handed itself. Such an app keeps the report.</p>
 /// <p>The list holds the classes the libraries register for their interface in v9 under the name the interface had
-/// in v8. <c>IProfileClient</c> resolves to the cached client that wraps <c>ProfileClient</c>, as it does in an app
-/// that registers nothing.</p>
+/// in v8, so the interface resolves to the class. <c>ProfileClient</c> is not in it: <c>IProfileClient</c> resolves
+/// to a client that caches user profiles, where code that took the class read a fresh one each time.</p>
 /// </remarks>
 internal sealed class InternalizedServiceTypeMigration
 {
-    private sealed record ServiceType(string Class, string Interface)
+    /// <param name="Class">The class that is internal in v9.</param>
+    /// <param name="Interface">The interface the libraries register the class for.</param>
+    /// <param name="Singleton">
+    /// Whether the libraries register the class as a singleton. They register the others to be created each time one
+    /// is resolved.
+    /// </param>
+    private sealed record ServiceType(string Class, string Interface, bool Singleton = false)
     {
         public string ClassName { get; } = Class[(Class.LastIndexOf('.') + 1)..];
 
@@ -45,9 +54,13 @@ internal sealed class InternalizedServiceTypeMigration
 
     private static readonly ServiceType[] _serviceTypes =
     [
-        new("Altinn.App.Core.Implementation.AppResourcesSI", "Altinn.App.Core.Internal.App.IAppResources"),
+        new(
+            "Altinn.App.Core.Implementation.AppResourcesSI",
+            "Altinn.App.Core.Internal.App.IAppResources",
+            Singleton: true
+        ),
         new(ClientsNamespace + ".Register.AltinnPartyClient", "Altinn.App.Core.Internal.Registers.IAltinnPartyClient"),
-        new("Altinn.App.Core.Internal.App.AppMetadata", "Altinn.App.Core.Internal.App.IAppMetadata"),
+        new("Altinn.App.Core.Internal.App.AppMetadata", "Altinn.App.Core.Internal.App.IAppMetadata", Singleton: true),
         new(
             "Altinn.App.Core.Features.Options.AppOptionsFileHandler",
             "Altinn.App.Core.Features.Options.IAppOptionsFileHandler"
@@ -88,6 +101,7 @@ internal sealed class InternalizedServiceTypeMigration
             "Altinn.App.Core.Internal.Validation.FileValidatorFactory",
             "Altinn.App.Core.Internal.Validation.IFileValidatorFactory"
         ),
+        new(ClientsNamespace + ".Storage.InstanceClient", "Altinn.App.Core.Internal.Instances.IInstanceClient"),
         new(
             ClientsNamespace + ".Storage.InstanceEventClient",
             "Altinn.App.Core.Internal.Instances.IInstanceEventClient"
@@ -101,8 +115,11 @@ internal sealed class InternalizedServiceTypeMigration
         new("Altinn.App.Core.Implementation.PrefillSI", "Altinn.App.Core.Internal.Prefill.IPrefill"),
         new(ClientsNamespace + ".Storage.ProcessClient", "Altinn.App.Core.Internal.Process.IProcessClient"),
         new("Altinn.App.Core.Internal.Process.ProcessNavigator", "Altinn.App.Core.Internal.Process.IProcessNavigator"),
-        new("Altinn.App.Core.Internal.Process.ProcessReader", "Altinn.App.Core.Internal.Process.IProcessReader"),
-        new(ClientsNamespace + ".Profile.ProfileClient", "Altinn.App.Core.Internal.Profile.IProfileClient"),
+        new(
+            "Altinn.App.Core.Internal.Process.ProcessReader",
+            "Altinn.App.Core.Internal.Process.IProcessReader",
+            Singleton: true
+        ),
         new(ClientsNamespace + ".Register.RegisterERClient", "Altinn.App.Core.Internal.Registers.IOrganizationClient"),
         new(ClientsNamespace + ".Storage.SignClient", "Altinn.App.Core.Internal.Sign.ISignClient"),
         new("Altinn.App.Core.Implementation.UserTokenProvider", "Altinn.App.Core.Internal.Auth.IUserTokenProvider"),
@@ -116,15 +133,19 @@ internal sealed class InternalizedServiceTypeMigration
         ),
     ];
 
-    private static readonly IReadOnlySet<string> _registrationMethods = new HashSet<string>(StringComparer.Ordinal)
+    /// <summary>
+    /// The registration methods a removable registration can call, and whether each registers a singleton. The
+    /// libraries register no listed class as scoped.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, bool> _registersSingleton = new Dictionary<string, bool>(
+        StringComparer.Ordinal
+    )
     {
-        "AddTransient",
-        "AddScoped",
-        "AddSingleton",
-        "TryAddTransient",
-        "TryAddScoped",
-        "TryAddSingleton",
-        "AddHttpClient",
+        ["AddTransient"] = false,
+        ["TryAddTransient"] = false,
+        ["AddHttpClient"] = false,
+        ["AddSingleton"] = true,
+        ["TryAddSingleton"] = true,
     };
 
     private static readonly IReadOnlySet<string> _resolutionMethods = new HashSet<string>(StringComparer.Ordinal)
@@ -249,8 +270,10 @@ internal sealed class InternalizedServiceTypeMigration
                         retypes.Add((file, node));
                     }
                     else if (
-                        _registrationMethods.Contains(method)
+                        _registersSingleton.TryGetValue(method, out var singleton)
+                        && singleton == type.Singleton
                         && invocation.ArgumentList.Arguments.Count == 0
+                        && IsCalledOnTheCollection(invocation)
                         && invocation.Parent
                             is ExpressionStatementSyntax { Parent: BlockSyntax or GlobalStatementSyntax } statement
                         && RegistersOnlyTheService(arguments, node, model, contract, cancellationToken)
@@ -331,7 +354,7 @@ internal sealed class InternalizedServiceTypeMigration
                 foreach (var statement in removals)
                 {
                     var site = file.At(statement);
-                    var call = statement.Expression.NormalizeWhitespace().ToFullString();
+                    var call = statement.Expression.WithoutTrivia().NormalizeWhitespace().ToFullString();
                     removedHere.Add((site, type.ClassName, $"{site.Format()}: {call}"));
                 }
 
@@ -349,6 +372,21 @@ internal sealed class InternalizedServiceTypeMigration
 
         if (IntroducesErrors(roots))
         {
+            return;
+        }
+
+        // A file in another encoding than UTF-8 takes ASCII edits only. The scanner reports the files it refuses,
+        // and the class keeps its report.
+        var refused = roots
+            .Where(static edit => !edit.Key.IsUtf8 && !AsciiSourceEdits.TryRewrite(edit.Key, edit.Value, out _))
+            .ToList();
+        if (refused.Count > 0)
+        {
+            foreach (var (file, root) in refused)
+            {
+                _scanner.Update(file, root);
+            }
+
             return;
         }
 
@@ -470,6 +508,14 @@ internal sealed class InternalizedServiceTypeMigration
         model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol method
         && (method.ReducedFrom ?? method).ContainingNamespace?.ToDisplayString() is { } ns
         && ns.StartsWith(DependencyInjectionNamespace, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether the registration is called on the service collection itself. One that continues a chain of calls
+    /// shares its statement with them, and removing the statement would remove the app's own registrations too.
+    /// </summary>
+    private static bool IsCalledOnTheCollection(InvocationExpressionSyntax invocation) =>
+        invocation.Expression is MemberAccessExpressionSyntax access
+        && !access.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any();
 
     /// <summary>
     /// Whether the registration is the class by itself or the class for its own interface, which is what the
@@ -622,6 +668,9 @@ internal sealed class InternalizedServiceTypeMigration
             case ReturnStatementSyntax:
             case ArrowExpressionClauseSyntax:
                 return ConvertsAsContract(expression, model, service, contract, cancellationToken);
+            case ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call }
+                when model.GetOperation(call, cancellationToken) is INameOfOperation:
+                return true;
             case ArgumentSyntax argument:
                 return model.GetOperation(argument, cancellationToken)
                         is IArgumentOperation { Parameter: { } parameter }
