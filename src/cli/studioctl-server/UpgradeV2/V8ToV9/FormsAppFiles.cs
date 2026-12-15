@@ -40,8 +40,34 @@ internal static class FormsAppFiles
         FormsLayoutDocument.TryParse
     );
 
+    /// <summary>
+    /// Which folder of <c>App/ui</c> has the pages of which tasks in a v8 app, and which data type they fill in.
+    /// </summary>
+    public static readonly AppFile<FormsLayoutSetsDocument> LayoutSets = new(
+        AppPaths.LayoutSets,
+        FormsLayoutSetsDocument.TryParse
+    );
+
+    /// <summary>
+    /// The rules of each layout set of a v8 app: when components are hidden, and what is written into the data model
+    /// when a field changes.
+    /// </summary>
+    public static readonly AppFileSet<FormsRuleConfigurationDocument> RuleConfigurations = new(
+        AppPaths.Ui + "/*/RuleConfiguration.json",
+        FormsRuleConfigurationDocument.TryParse
+    );
+
+    /// <summary>
+    /// The functions the rules of each layout set call. They are JavaScript, which only a migration that converts
+    /// them reads.
+    /// </summary>
+    public static readonly RawFiles RuleHandlers = new(AppPaths.Ui + "/*/RuleHandler.js");
+
     /// <summary>The code of the app, compiled as its project compiled it before the upgrade.</summary>
     public static readonly CSharpFiles Code = new(AppPaths.App + "/**/*.cs", compiledAs: V8Project.Value);
+
+    /// <summary>The classes of the data models.</summary>
+    public static readonly CSharpFiles DataModels = Code.Only(AppPaths.Models + "/**/*.cs");
 
     /// <summary>The file the app starts in, and registers its services in.</summary>
     public static readonly CSharpFiles Program = Code.Only(AppPaths.Program);

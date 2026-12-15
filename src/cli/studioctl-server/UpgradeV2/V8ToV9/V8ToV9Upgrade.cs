@@ -77,6 +77,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new TextResources(),
             new ProcessTasks(),
             new LayoutComponents(),
+            new RuleConfigurations(),
             new PolicyRules(),
             new Calculations(),
             // Before every migration that reads the tasks of the process, so that they read them as v9 does.
@@ -100,6 +101,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new BackButtons(),
             new InvalidValidations(),
             new DeprecatedLayoutProperties(),
+            new ConditionalRendering(),
             new OptionalIndicators(),
             new CalculationLists(),
             new DataTypeTaskIds(),
