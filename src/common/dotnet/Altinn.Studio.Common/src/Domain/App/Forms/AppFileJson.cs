@@ -30,4 +30,27 @@ internal static class AppFileJson
 
         return (value, repeated);
     }
+
+    // How many properties of an object have a name, ignoring case as the app does, and the last of them, which is
+    // the one the app reads.
+    internal static int Find(NanoJsonValue container, string name, out NanoJsonProperty last)
+    {
+        last = default;
+        if (container.Type != NanoJsonType.Object)
+        {
+            return 0;
+        }
+
+        int count = 0;
+        foreach (NanoJsonProperty property in container.EnumerateObject())
+        {
+            if (property.IsPropertyNameIgnoreCase(name.AsSpan()))
+            {
+                last = property;
+                count++;
+            }
+        }
+
+        return count;
+    }
 }

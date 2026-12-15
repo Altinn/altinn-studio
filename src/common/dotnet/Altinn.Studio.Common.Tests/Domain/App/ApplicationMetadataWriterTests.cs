@@ -1,0 +1,124 @@
+using System;
+using System.Text;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
+using Xunit;
+
+namespace Altinn.Studio.Common.Tests.Domain.App;
+
+using Assert = Xunit.Assert;
+
+public sealed class ApplicationMetadataWriterTests
+{
+    [Theory]
+    [InlineData("""{"id":"a","taskId":""}""", """{"id":"a"}""")]
+    [InlineData("""{"TaskId": "", "id":"a"}""", """{"id":"a"}""")]
+    [InlineData("""{"taskId":null,}""", """{}""")]
+    [InlineData("""{"id":"a"/*,*/, /*:*/ "taskId":null}""", """{"id":"a"/*,*/ /*:*/ }""")]
+    [InlineData("""{"taskId":/*a*//*b*/""/*,*/, "id":"a"}""", """{/*a*//*b*//*,*/ "id":"a"}""")]
+    [InlineData("{\r\n  \"id\":\"a\",\r\n  \"taskId\":null\r\n}", "{\r\n  \"id\":\"a\"\r\n}")]
+    [InlineData("{\"taskId\":null //,\n,\"id\":\"a\"}", "{ //,\n\"id\":\"a\"}")]
+    [InlineData("""{"taskId":null,"taskIds":[]}""", """{"taskIds":[]}""")]
+    [InlineData("""{"taskId":{"not":"a task"},"id":"a"}""", """{"id":"a"}""")]
+    public void TheV8TaskIsRemovedWithNothingElseTouched(string item, string expected)
+    {
+        var document = Items(item);
+        var edit = document.Edit();
+        Assert.True(new V8ApplicationMetadataWriter(edit).RemoveTaskId(document.DataTypes[0]));
+        Assert.Equal(Items(expected).Content.Value, edit.ToContent().Value);
+    }
+
+    [Fact]
+    public void RemovingATaskThatIsNotWrittenChangesNothing()
+    {
+        var document = Items("""{"id":"a"}, 5""");
+        var edit = document.Edit();
+        var writer = new V8ApplicationMetadataWriter(edit);
+        Assert.False(writer.RemoveTaskId(document.DataTypes[0]));
+        Assert.False(writer.RemoveTaskId(document.DataTypes[1]));
+        Assert.Same(document.Content, edit.ToContent());
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a"}""", """{"id":"a","taskIds":["Task_1", "ø\"2"]}""")]
+    [InlineData(
+        "{\n      \"id\": \"a\"\n    }",
+        "{\n      \"id\": \"a\",\n      \"taskIds\": [\"Task_1\", \"ø\\\"2\"]\n    }"
+    )]
+    [InlineData("""{"id":"a","taskIds":"Task_1"}""", """{"id":"a","taskIds":["Task_1", "ø\"2"]}""")]
+    [InlineData("""{"TaskIds" : null,"id":"a"}""", """{"TaskIds" : ["Task_1", "ø\"2"],"id":"a"}""")]
+    [InlineData("""{"taskIds":[ "old" ],"id":"a"}""", """{"taskIds":["Task_1", "ø\"2"],"id":"a"}""")]
+    public void TheV9TasksAreSetWhereTheyAreWrittenOrAddedLast(string item, string expected)
+    {
+        var document = Items(item);
+        var edit = document.Edit();
+        new V9ApplicationMetadataWriter(edit).SetTaskIds(document.DataTypes[0], ["Task_1", "ø\"2"]);
+        Assert.Equal(Items(expected).Content.Value, edit.ToContent().Value);
+    }
+
+    [Fact]
+    public void MovingFromTheV8TaskToTheV9TasksChangesOnePlace()
+    {
+        var document = Items(
+            """
+            {"id":"ø🚲", "taskId" :/*x*/ "Task_1"},
+            {"taskId":1},{"id":"b","TaskId":"b","taskIds":["b"]}
+            """
+        );
+        var edit = document.Edit();
+        var v8 = new V8ApplicationMetadataWriter(edit);
+        new V9ApplicationMetadataWriter(edit).SetTaskIds(document.DataTypes[0], ["Task_1"]);
+        v8.RemoveTaskId(document.DataTypes[0]);
+        v8.RemoveTaskId(document.DataTypes[2]);
+        Assert.Equal(
+            Items(
+                """
+                {"id":"ø🚲", "taskIds" :/*x*/ ["Task_1"]},
+                {"taskId":1},{"id":"b","taskIds":["b"]}
+                """
+            ).Content.Value,
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void AByteOrderMarkAndLineEndingsStay()
+    {
+        const string before = "﻿{\r\n  \"dataTypes\": [\r\n    {\"id\":\"a\",\"taskId\":\"T\"}\r\n  ]\r\n}\r\n";
+        const string after = "﻿{\r\n  \"dataTypes\": [\r\n    {\"id\":\"a\",\"taskIds\":[\"T\"]}\r\n  ]\r\n}\r\n";
+        Assert.True(FormsApplicationMetadataDocument.TryParse(Encoding.UTF8.GetBytes(before), out var document, out _));
+        var edit = document.Edit();
+        new V9ApplicationMetadataWriter(edit).SetTaskIds(document.DataTypes[0], ["T"]);
+        new V8ApplicationMetadataWriter(edit).RemoveTaskId(document.DataTypes[0]);
+        Assert.Equal(Encoding.UTF8.GetBytes(after), edit.ToContent().Encode());
+    }
+
+    [Fact]
+    public void AWriterDoesNotChooseBetweenTwoPlaces()
+    {
+        var document = Items("""{"taskId":"a","TaskId":"b","taskIds":[],"TASKIDS":[]}""");
+        var edit = document.Edit();
+        var entry = document.DataTypes[0];
+        Assert.Throws<InvalidOperationException>(() => new V8ApplicationMetadataWriter(edit).RemoveTaskId(entry));
+        Assert.Throws<InvalidOperationException>(() => new V9ApplicationMetadataWriter(edit).SetTaskIds(entry, ["a"]));
+        Assert.Same(document.Content, edit.ToContent());
+    }
+
+    [Fact]
+    public void AWriterChangesOnlyTheDocumentItsEditCameFrom()
+    {
+        var (one, other) = (Items("""{"taskId":"a"}, 5"""), Items("""{"taskId":"a"}"""));
+        var edit = one.Edit();
+        var v9 = new V9ApplicationMetadataWriter(edit);
+        Assert.Throws<ArgumentException>(() => new V8ApplicationMetadataWriter(edit).RemoveTaskId(other.DataTypes[0]));
+        Assert.Throws<ArgumentException>(() => v9.SetTaskIds(other.DataTypes[0], []));
+        Assert.Throws<InvalidOperationException>(() => v9.SetTaskIds(one.DataTypes[1], []));
+    }
+
+    private static FormsApplicationMetadataDocument Items(string items)
+    {
+        var text = TextContent.From($$"""{"dataTypes":[{{items}}]}""");
+        Assert.True(FormsApplicationMetadataDocument.TryParse(text, out var document, out _));
+        return document;
+    }
+}

@@ -1,0 +1,158 @@
+using System;
+using System.Linq;
+using System.Text;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
+using Xunit;
+
+namespace Altinn.Studio.Common.Tests.Domain.App;
+
+using Assert = Xunit.Assert;
+
+public sealed class ApplicationMetadataDocumentTests
+{
+    [Fact]
+    public void AFileThatCannotBeParsedSaysWhy()
+    {
+        byte[] latin1 = Encoding.Latin1.GetBytes("""{"title":"søknad"}""");
+        Assert.False(FormsApplicationMetadataDocument.TryParse(latin1, out _, out var notUtf8));
+        Assert.IsType<AppFileError.NotUtf8>(notUtf8);
+
+        var broken = TextContent.From("{\n  \"dataTypes\": [\n");
+        Assert.False(FormsApplicationMetadataDocument.TryParse(broken, out _, out var notJson));
+        Assert.Equal(3, Assert.IsType<AppFileError.NotJson>(notJson).Position.Line);
+
+        Assert.False(FormsApplicationMetadataDocument.TryParse(TextContent.From("[]"), out _, out var notAnObject));
+        Assert.IsType<AppFileError.NotAnObject>(notAnObject);
+    }
+
+    [Theory]
+    [InlineData("""{}""", 0, null)]
+    [InlineData("""{"dataTypes":null}""", 0, null)]
+    [InlineData("""{"dataTypes":[]}""", 0, null)]
+    [InlineData("""{/* c */"DataTypes":[{}, 5,],}""", 2, null)]
+    [InlineData("""{"dataTypes":{}}""", 0, "WrongType /dataTypes")]
+    [InlineData("""{"dataTypes":[{}],"DataTypes":[{},{}]}""", 0, "Repeated /dataTypes")]
+    public void TheDocumentFindsTheDataTypesOrSaysWhyItCannot(string text, int count, string? problem)
+    {
+        var document = Parse(text);
+        Assert.Equal(Enumerable.Range(0, count), document.DataTypes.Select(dataType => dataType.Index));
+        Assert.Equal(problem, document.Problems.Select(p => $"{p.Kind} {p.Path}").SingleOrDefault());
+    }
+
+    [Fact]
+    public void AnEntryKnowsWhereItIsWritten()
+    {
+        var document = Parse("{\n  \"dataTypes\": [\n    {\"id\": \"a\"},\n    5\n  ]\n}");
+        Assert.Equal(new TextPosition(3, 5), document.DataTypes[0].Range.Start);
+        Assert.Equal(new TextPosition(4, 5), document.DataTypes[1].Range.Start);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"model"}""", "model", null)]
+    [InlineData("""{"ID":"model","taskId":"Task_1"}""", "model", "Task_1")]
+    [InlineData("""{"id":"model","TaskId":""}""", "model", null)]
+    [InlineData("""{"id":"model","taskId":null}""", "model", null)]
+    [InlineData("""{"id":"model","taskId":"Task_1","taskIds":["other", 5]}""", "model", "Task_1")]
+    public void V8ParsesTheOneTaskOfADataType(string item, string id, string? taskId)
+    {
+        var document = Items(item);
+        Assert.True(new V8ApplicationMetadataParser(document).TryParse(document.DataTypes[0], out var dataType, out _));
+        Assert.Equal(id, dataType.Id);
+        Assert.Equal(taskId, dataType.TaskId);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"model"}""", null)]
+    [InlineData("""{"id":"model","taskIds":null}""", null)]
+    [InlineData("""{"id":"model","TaskIds":[]}""", "")]
+    [InlineData("""{"id":"model","taskIds":["a", "b"]}""", "a,b")]
+    [InlineData("""{"id":"model","taskIds":["a"],"taskId":5}""", "a")]
+    public void V9ParsesTheTasksOfADataTypeAndNeverTheV8Task(string item, string? taskIds)
+    {
+        var document = Items(item);
+        Assert.True(new V9ApplicationMetadataParser(document).TryParse(document.DataTypes[0], out var dataType, out _));
+        Assert.Equal("model", dataType.Id);
+        Assert.Equal(taskIds, dataType.TaskIds is { } tasks ? string.Join(",", tasks) : null);
+    }
+
+    [Theory]
+    [InlineData("5", "WrongType /dataTypes/0", "WrongType /dataTypes/0")]
+    [InlineData("""{}""", "Missing /dataTypes/0/id", "Missing /dataTypes/0/id")]
+    [InlineData("""{"id":null}""", "Missing /dataTypes/0/id", "Missing /dataTypes/0/id")]
+    [InlineData("""{"id":""}""", "Missing /dataTypes/0/id", "Missing /dataTypes/0/id")]
+    [InlineData("""{"id":5}""", "WrongType /dataTypes/0/id", "WrongType /dataTypes/0/id")]
+    [InlineData("""{"id":"a","Id":"b"}""", "Repeated /dataTypes/0/id", "Repeated /dataTypes/0/id")]
+    [InlineData("""{"id":"a","taskId":5}""", "WrongType /dataTypes/0/taskId", null)]
+    [InlineData("""{"id":"a","taskId":"x","TaskId":"y"}""", "Repeated /dataTypes/0/taskId", null)]
+    [InlineData("""{"id":"a","taskIds":"x"}""", null, "WrongType /dataTypes/0/taskIds")]
+    [InlineData("""{"id":"a","taskIds":["x", null]}""", null, "WrongType /dataTypes/0/taskIds/1")]
+    [InlineData("""{"id":"a","taskIds":[],"TASKIDS":["x"]}""", null, "Repeated /dataTypes/0/taskIds")]
+    public void ADataTypeThatDoesNotParseGivesItsProblem(string item, string? v8, string? v9)
+    {
+        var document = Items(item);
+        var entry = document.DataTypes[0];
+        Assert.Equal(v8 is null, new V8ApplicationMetadataParser(document).TryParse(entry, out _, out var first));
+        Assert.Equal(v8, first is null ? null : $"{first.Kind} {first.Path}");
+        Assert.Equal(v9 is null, new V9ApplicationMetadataParser(document).TryParse(entry, out _, out var second));
+        Assert.Equal(v9, second is null ? null : $"{second.Kind} {second.Path}");
+    }
+
+    [Fact]
+    public void AProblemSaysWhereItIsAndOneBadDataTypeDoesNotStopTheNext()
+    {
+        var document = Parse("{\"dataTypes\":[\n{\"id\":\"a\",\n\"taskId\":7},\n{\"id\":\"b\",\"taskId\":\"T\"}]}");
+        var parser = new V8ApplicationMetadataParser(document);
+        Assert.False(parser.TryParse(document.DataTypes[0], out _, out var problem));
+        Assert.Equal(new TextPosition(3, 10), problem.Range.Start);
+        Assert.True(parser.TryParse(document.DataTypes[1], out var second, out _));
+        Assert.Equal("T", second.TaskId);
+    }
+
+    [Fact]
+    public void AVersionReadsOnlyItsOwnPropertyFromTheSameDocument()
+    {
+        var legacy = Parse(TaskBindingApps.Legacy.ReadText(AppPaths.Metadata));
+        Assert.True(new V8ApplicationMetadataParser(legacy).TryParse(legacy.DataTypes[0], out var v8, out _));
+        Assert.True(new V9ApplicationMetadataParser(legacy).TryParse(legacy.DataTypes[0], out var v9, out _));
+        Assert.Equal("Task_1", v8.TaskId);
+        Assert.Null(v9.TaskIds);
+
+        var conflicting = Parse(TaskBindingApps.Conflicting.ReadText(AppPaths.Metadata));
+        Assert.True(new V8ApplicationMetadataParser(conflicting).TryParse(conflicting.DataTypes[0], out v8, out _));
+        Assert.True(new V9ApplicationMetadataParser(conflicting).TryParse(conflicting.DataTypes[0], out v9, out _));
+        Assert.Equal("Task_1", v8.TaskId);
+        Assert.Equal(["Task_2"], v9.TaskIds);
+    }
+
+    [Fact]
+    public void ParsedDataTypesCompareByWhatTheySay()
+    {
+        var (one, other) = (Items("""{"id":"a","taskIds":["x"]}"""), Items("""{ "taskIds" : [ "x" ], "ID":"a" }"""));
+        Assert.True(new V9ApplicationMetadataParser(one).TryParse(one.DataTypes[0], out var first, out _));
+        Assert.True(new V9ApplicationMetadataParser(other).TryParse(other.DataTypes[0], out var second, out _));
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void AParserParsesOnlyItsOwnDocument()
+    {
+        var (one, other) = (Items("{}"), Items("{}"));
+        Assert.Throws<ArgumentException>(() =>
+            new V8ApplicationMetadataParser(one).TryParse(other.DataTypes[0], out _, out _)
+        );
+        Assert.Throws<ArgumentException>(() =>
+            new V9ApplicationMetadataParser(one).TryParse(other.DataTypes[0], out _, out _)
+        );
+    }
+
+    private static FormsApplicationMetadataDocument Items(string items) => Parse($$"""{"dataTypes":[{{items}}]}""");
+
+    private static FormsApplicationMetadataDocument Parse(string text)
+    {
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(text), out var document, out var error));
+        Assert.Null(error);
+        return document;
+    }
+}
