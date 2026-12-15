@@ -83,6 +83,17 @@ public sealed class V8PackageCheckTests : IDisposable
     }
 
     [Fact]
+    public void SaysWhenTheBuildLeftNoRestoreToCheck()
+    {
+        WriteProject(("Altinn.App.Api", "9.0.0"), ("Altinn.App.Core", "9.0.0"));
+
+        var message = Assert.Single(V8Tov9Upgrade.CheckV8Packages(ProjectFile, readRestoreResult: true).Messages);
+
+        Assert.Equal("SKIP", message.Status);
+        Assert.StartsWith("No Altinn.App package in App.csproj is on a v8 version. Run dotnet build", message.Text);
+    }
+
+    [Fact]
     public void ReportsAPackageThatDependsOnAV8AltinnAppPackage()
     {
         WriteProject(("Altinn.App.Core", "9.0.0"), ("Altinn.Codelists", "2.0.0"));

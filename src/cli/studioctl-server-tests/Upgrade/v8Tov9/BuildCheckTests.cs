@@ -61,6 +61,24 @@ public sealed class BuildCheckTests
     }
 
     [Fact]
+    public void MakesPathsRelativeWhenTheAppIsBehindALink()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a link on Windows needs extra rights.");
+        using var app = new TempAppFolder();
+        Directory.CreateDirectory(Path.Combine(app.Root, "target", "copy"));
+        Directory.CreateSymbolicLink(Path.Combine(app.Root, "link"), Path.Combine(app.Root, "target"));
+        // The temporary folder on macOS is itself behind a link, to the same path under /private.
+        var root = Directory.Exists("/private" + app.Root) ? "/private" + app.Root : app.Root;
+
+        var errors = BuildCheck.FindErrors(
+            $"{root}/target/copy/App/A.cs(1,1): error CS0001: x\n{app.Root}/link/copy/App/B.cs(1,1): error CS0001: x",
+            Path.Combine(app.Root, "link", "copy")
+        );
+
+        Assert.Equal(["App/A.cs(1,1): error CS0001: x", "App/B.cs(1,1): error CS0001: x"], errors);
+    }
+
+    [Fact]
     public async Task CutsALongListShort()
     {
         var output = string.Join(

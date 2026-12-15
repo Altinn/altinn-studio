@@ -63,14 +63,30 @@ internal static class BuildCheck
     /// </summary>
     public static IReadOnlyList<string> FindErrors(string output, string projectFolder)
     {
-        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectFolder)) + Path.DirectorySeparatorChar;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectFolder));
+        // MSBuild prints paths with links resolved, and the temporary folder on macOS is behind one.
+        string[] folders = [folder + Path.DirectorySeparatorChar, RealPath(folder) + Path.DirectorySeparatorChar];
         return output
             .Split('\n')
             .Select(static line => line.Trim())
             .Where(DotnetRestore.IsErrorLine)
             .Select(line => _projectSuffix.Replace(line, ""))
-            .Select(line => line.StartsWith(folder, StringComparison.Ordinal) ? line[folder.Length..] : line)
+            .Select(line =>
+                Array.Find(folders, f => line.StartsWith(f, StringComparison.Ordinal)) is { } f
+                    ? line[f.Length..]
+                    : line
+            )
             .Distinct(StringComparer.Ordinal)
             .ToList();
+    }
+
+    private static string RealPath(string path)
+    {
+        if (Path.GetDirectoryName(path) is not { } parent)
+            return path;
+        var full = Path.Combine(RealPath(parent), Path.GetFileName(path));
+        return Directory.Exists(full) && Directory.ResolveLinkTarget(full, returnFinalTarget: true) is { } target
+            ? RealPath(target.FullName)
+            : full;
     }
 }

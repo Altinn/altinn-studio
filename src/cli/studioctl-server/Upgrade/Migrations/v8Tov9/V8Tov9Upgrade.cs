@@ -211,12 +211,8 @@ internal sealed class V8Tov9Upgrade(
                     .Check(
                         "project.v8Packages",
                         "Packages built for v8",
-                        _ => V8PackageRule(app.ProjectFile, built),
-                        cleanMessage: built
-                            ? "No package is built for v8"
-                            : $"No Altinn.App package in {Path.GetFileName(app.ProjectFile)} is on a v8 version. Run "
-                                + "dotnet build and the upgrade again to check the packages that come in through other "
-                                + "packages too."
+                        _ => CheckV8Packages(app.ProjectFile, readRestoreResult: built),
+                        cleanMessage: "No package is built for v8"
                     )
                     .Requires(framework)
             );
@@ -252,8 +248,26 @@ internal sealed class V8Tov9Upgrade(
         }
     }
 
-    private static MigrationResult V8PackageRule(string projectFile, bool readRestoreResult) =>
-        V8PackageCheck.Check(projectFile, readRestoreResult).Result;
+    /// <summary>
+    /// Lists the packages still built for v8, and says so when there was no restore to find the ones that come in
+    /// through other packages.
+    /// </summary>
+    internal static MigrationResult CheckV8Packages(string projectFile, bool readRestoreResult)
+    {
+        var (result, readRestore) = V8PackageCheck.Check(projectFile, readRestoreResult);
+        if (readRestore || result.Findings.Count > 0)
+            return result;
+        return new MigrationResult(
+            findings:
+            [
+                UpgradeFinding.Skip(
+                    "project.v8PackagesNotRestored",
+                    $"No Altinn.App package in {Path.GetFileName(projectFile)} is on a v8 version. Run dotnet build "
+                        + "and the upgrade again to check the packages that come in through other packages too."
+                ),
+            ]
+        );
+    }
 
     private static Migration BuildRule(
         UpgradeApp app,
