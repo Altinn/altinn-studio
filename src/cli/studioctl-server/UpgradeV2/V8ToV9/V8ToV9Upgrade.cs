@@ -87,6 +87,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new LaunchSettings(),
             new TextResourceKeys(),
             new RequiredIndicatorTexts(),
+            new Datepickers(),
             new Headings(),
             new FileUploadsWithTags(),
             new CalculationLists(),
