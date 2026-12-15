@@ -21,6 +21,8 @@ sealed class V9ApplicationMetadataParser
     internal const string AllowedContentTypesName = "allowedContentTypes";
     internal const string IdName = "id";
     internal const string AutoDeleteOnProcessEndName = "autoDeleteOnProcessEnd";
+    internal const string OnProcessEndName = "onProcessEnd";
+    internal const string ConfirmName = "confirm";
 
     private readonly FormsApplicationMetadataDocument _document;
 
@@ -119,12 +121,64 @@ sealed class V9ApplicationMetadataParser
             return false;
         }
 
-        value = new V9Application(identifier, autoDelete);
-        problem = null;
+        if (!TryParseConfirm(root, out bool? confirm, out problem))
+        {
+            return false;
+        }
+
+        value = new V9Application(identifier, autoDelete, confirm);
         return true;
 
         AppFileProblem Problem(AppFileProblemKind kind, NanoJsonValue where) =>
             new(kind, "/" + AutoDeleteOnProcessEndName, _document.Range(where));
+    }
+
+    // What onProcessEnd says of confirming, which is nothing where it or its confirm is not written or is null.
+    private bool TryParseConfirm(
+        NanoJsonValue root,
+        out bool? confirm,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        confirm = null;
+        problem = null;
+        const string Path = "/" + OnProcessEndName;
+        int count = AppFileJson.Find(root, OnProcessEndName, out NanoJsonProperty onProcessEnd);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, Path, _document.Range(onProcessEnd.Value));
+            return false;
+        }
+
+        if (count == 0 || onProcessEnd.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (onProcessEnd.Value.Type != NanoJsonType.Object)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, Path, _document.Range(onProcessEnd.Value));
+            return false;
+        }
+
+        count = AppFileJson.Find(onProcessEnd.Value, ConfirmName, out NanoJsonProperty written);
+        if (count == 0 || written.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (count == 1 && written.Value.TryGetBool(out bool value))
+        {
+            confirm = value;
+            return true;
+        }
+
+        problem = new AppFileProblem(
+            count > 1 ? AppFileProblemKind.Repeated : AppFileProblemKind.WrongType,
+            Path + "/" + ConfirmName,
+            _document.Range(written.Value)
+        );
+        return false;
     }
 }
 
@@ -136,10 +190,11 @@ internal
 #endif
 sealed record V9Application
 {
-    internal V9Application(AppIdentifier id, bool autoDeleteOnProcessEnd)
+    internal V9Application(AppIdentifier id, bool autoDeleteOnProcessEnd, bool? confirmOnProcessEnd)
     {
         Id = id;
         AutoDeleteOnProcessEnd = autoDeleteOnProcessEnd;
+        ConfirmOnProcessEnd = confirmOnProcessEnd;
     }
 
     /// <summary>The org and the name of the app.</summary>
@@ -150,6 +205,12 @@ sealed record V9Application
     /// has ended.
     /// </summary>
     public bool AutoDeleteOnProcessEnd { get; }
+
+    /// <summary>
+    /// Whether the app confirms an instance as complete for the service owner when its process ends, as
+    /// <c>onProcessEnd.confirm</c> says. <c>null</c> when the file does not say, and the app then does not.
+    /// </summary>
+    public bool? ConfirmOnProcessEnd { get; }
 }
 
 /// <summary>A data type of a v9 app: valid, as <see cref="V9ApplicationMetadataParser"/> gave it.</summary>

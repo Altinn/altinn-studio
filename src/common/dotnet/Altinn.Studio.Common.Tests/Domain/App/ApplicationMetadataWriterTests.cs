@@ -215,4 +215,44 @@ public sealed class ApplicationMetadataWriterTests
         Assert.True(FormsApplicationMetadataDocument.TryParse(text, out var document, out _));
         return document;
     }
+
+    [Theory]
+    [InlineData(
+        "{\r\n    \"id\": \"ttd/app\",\r\n    \"dataTypes\": [\r\n        { \"id\": \"model\" }\r\n    ]\r\n}\r\n",
+        "{\r\n    \"id\": \"ttd/app\",\r\n    \"dataTypes\": [\r\n        { \"id\": \"model\" }\r\n    ],\r\n    \"onProcessEnd\": { \"confirm\": true }\r\n}\r\n"
+    )]
+    [InlineData(
+        """{ "id": "ttd/app", "onProcessEnd": null }""",
+        """{ "id": "ttd/app", "onProcessEnd": { "confirm": true } }"""
+    )]
+    [InlineData(
+        """{ "id": "ttd/app", "onProcessEnd": {} }""",
+        """{ "id": "ttd/app", "onProcessEnd": {"confirm": true} }"""
+    )]
+    [InlineData(
+        "{\n  \"id\": \"ttd/app\",\n  \"onProcessEnd\": {\n    \"delete\": false\n  }\n}",
+        "{\n  \"id\": \"ttd/app\",\n  \"onProcessEnd\": {\n    \"delete\": false,\n    \"confirm\": true\n  }\n}"
+    )]
+    [InlineData("""{ "OnProcessEnd": { "Confirm": false } }""", """{ "OnProcessEnd": { "Confirm": true } }""")]
+    public void ConfirmingAtProcessEndIsSetWhereItIsWrittenOrAddedLast(string text, string expected)
+    {
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(text), out var document, out _));
+        var edit = document.Edit();
+
+        new V9ApplicationMetadataWriter(edit).SetConfirmOnProcessEnd(true);
+
+        Assert.Equal(expected, edit.ToContent().Value);
+    }
+
+    [Theory]
+    [InlineData("""{ "onProcessEnd": true }""")]
+    [InlineData("""{ "onProcessEnd": { "confirm": true, "confirm": false } }""")]
+    public void ConfirmingIsNotSetWhereTheApplicationDoesNotParse(string text)
+    {
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(text), out var document, out _));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new V9ApplicationMetadataWriter(document.Edit()).SetConfirmOnProcessEnd(true)
+        );
+    }
 }

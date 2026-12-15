@@ -238,4 +238,31 @@ public sealed class ApplicationMetadataDocumentTests
         Assert.Null(error);
         return document;
     }
+
+    [Theory]
+    [InlineData("""{"id":"ttd/myapp"}""", null)]
+    [InlineData("""{"id":"ttd/myapp","onProcessEnd":null}""", null)]
+    [InlineData("""{"id":"ttd/myapp","onProcessEnd":{}}""", null)]
+    [InlineData("""{"id":"ttd/myapp","onProcessEnd":{"confirm":null}}""", null)]
+    [InlineData("""{"id":"ttd/myapp","OnProcessEnd":{"Confirm":true}}""", true)]
+    [InlineData("""{"id":"ttd/myapp","onProcessEnd":{"confirm":false}}""", false)]
+    public void V9ParsesWhetherTheAppConfirmsItsInstancesAtProcessEnd(string text, bool? confirm)
+    {
+        Assert.True(new V9ApplicationMetadataParser(Parse(text)).TryParseApplication(out var application, out _));
+        Assert.Equal(confirm, application.ConfirmOnProcessEnd);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"ttd/myapp","onProcessEnd":true}""", "WrongType /onProcessEnd")]
+    [InlineData("""{"id":"ttd/myapp","onProcessEnd":{},"OnProcessEnd":{}}""", "Repeated /onProcessEnd")]
+    [InlineData("""{"id":"ttd/myapp","onProcessEnd":{"confirm":"true"}}""", "WrongType /onProcessEnd/confirm")]
+    [InlineData(
+        """{"id":"ttd/myapp","onProcessEnd":{"confirm":true,"Confirm":true}}""",
+        "Repeated /onProcessEnd/confirm"
+    )]
+    public void AnOnProcessEndThatIsNotAnObjectWithATrueOrFalseConfirmGivesAProblem(string text, string problem)
+    {
+        Assert.False(new V9ApplicationMetadataParser(Parse(text)).TryParseApplication(out _, out var found));
+        Assert.Equal(problem, $"{found.Kind} {found.Path}");
+    }
 }

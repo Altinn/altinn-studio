@@ -47,6 +47,49 @@ sealed class V9ApplicationMetadataWriter
     public void SetAllowedContentTypes(DataTypeEntry dataType, ValueList<string> contentTypes) =>
         Set(dataType, V9ApplicationMetadataParser.AllowedContentTypesName, contentTypes);
 
+    /// <summary>
+    /// Sets whether the app confirms an instance as complete when its process ends, under <c>onProcessEnd</c>, in
+    /// place of what is written there, if anything.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// <c>onProcessEnd</c> or its <c>confirm</c> is written more than once, or <c>onProcessEnd</c> is not an object,
+    /// so the application did not parse.
+    /// </exception>
+    public void SetConfirmOnProcessEnd(bool confirm)
+    {
+        if (_edit.Document is not FormsApplicationMetadataDocument document)
+        {
+            throw new InvalidOperationException("The changes are not to application metadata.");
+        }
+
+        string value = confirm ? "true" : "false";
+        const string Confirm = V9ApplicationMetadataParser.ConfirmName;
+        NanoJsonValue root = document.Root;
+        switch (AppFileJson.Find(root, V9ApplicationMetadataParser.OnProcessEndName, out NanoJsonProperty written))
+        {
+            case 0:
+                _edit.Json.Add(root, V9ApplicationMetadataParser.OnProcessEndName, $"{{ \"{Confirm}\": {value} }}");
+                return;
+            case 1 when written.Value.Type == NanoJsonType.Null:
+                _edit.Json.Replace(written.Value, $"{{ \"{Confirm}\": {value} }}");
+                return;
+            case 1 when written.Value.Type == NanoJsonType.Object:
+                switch (AppFileJson.Find(written.Value, Confirm, out NanoJsonProperty confirmed))
+                {
+                    case 0:
+                        _edit.Json.Add(written.Value, Confirm, value);
+                        return;
+                    case 1:
+                        _edit.Json.Replace(confirmed.Value, value);
+                        return;
+                }
+
+                break;
+        }
+
+        throw new InvalidOperationException("'onProcessEnd' is not one object with one 'confirm'.");
+    }
+
     // A list that is set to one that begins with what it says keeps what is written, and gets the rest added.
     private void Set(DataTypeEntry dataType, string name, ValueList<string> values)
     {

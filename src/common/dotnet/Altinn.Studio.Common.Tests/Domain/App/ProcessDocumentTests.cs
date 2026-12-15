@@ -426,4 +426,43 @@ public sealed class ProcessDocumentTests
         Assert.True(new V9ProcessParser(document).TryParse(document.Tasks[0], out var task, out _));
         Assert.Equal(dataType, task.PdfDataType);
     }
+
+    private static string EFormidling(string disabled) =>
+        "<bpmn:serviceTask id=\"send\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>eFormidling</altinn:taskType>"
+        + $"<altinn:eFormidlingConfig>{disabled}<altinn:receiver>910075918</altinn:receiver></altinn:eFormidlingConfig>"
+        + "</altinn:taskExtension></bpmn:extensionElements></bpmn:serviceTask>";
+
+    [Theory]
+    [InlineData("<altinn:disabled>true</altinn:disabled>", true)]
+    [InlineData(
+        "<altinn:disabled env=\"\"> True </altinn:disabled><altinn:disabled env=\"prod\">true</altinn:disabled>",
+        true
+    )]
+    [InlineData("", false)]
+    [InlineData("<altinn:disabled>false</altinn:disabled>", false)]
+    [InlineData("<altinn:disabled env=\"local\">true</altinn:disabled>", false)]
+    [InlineData("<altinn:disabled>true</altinn:disabled><altinn:disabled env=\"prod\">false</altinn:disabled>", false)]
+    [InlineData("<altinn:disabled>true</altinn:disabled><altinn:disabled env=\"prod\"></altinn:disabled>", false)]
+    public void V8ReadsWhetherAnEFormidlingTaskIsDisabledInEveryEnvironment(string disabled, bool expected)
+    {
+        var document = Process(EFormidling(disabled), Typed("other", "data"));
+        var v8 = new V8ProcessParser(document);
+
+        Assert.True(v8.TryParse(document.Tasks[0], out var task, out _));
+        Assert.Equal(expected, task.DisabledEverywhere);
+        Assert.True(v8.TryParse(document.Tasks[1], out var other, out _));
+        Assert.False(other.DisabledEverywhere);
+    }
+
+    [Fact]
+    public void AnEFormidlingTaskDisabledByNeitherTrueNorFalseIsAProblem()
+    {
+        var document = Process(EFormidling("<altinn:disabled env=\"tt02\">yes</altinn:disabled>"));
+
+        Assert.False(new V8ProcessParser(document).TryParse(document.Tasks[0], out _, out var problem));
+        Assert.Equal(
+            (nameof(AppFileProblemKind.WrongType), "/definitions/process/task[1]/eFormidlingConfig/disabled", 4),
+            (problem.Kind.ToString(), problem.Path, problem.Range.Start.Line)
+        );
+    }
 }

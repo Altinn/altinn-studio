@@ -16,6 +16,8 @@ internal
 #endif
 sealed class V8ProcessParser
 {
+    private const string EFormidling = "eFormidling";
+
     private readonly FormsProcessDocument _document;
 
     /// <summary>A parser of the tasks of a document.</summary>
@@ -38,10 +40,71 @@ sealed class V8ProcessParser
             throw new ArgumentException("The task is not from the document this parser reads.", nameof(task));
         }
 
-        value = ProcessTaskParsing.TryParse(task, out string? id, out string? taskType, out problem)
-            ? new V8ProcessTask(id, taskType, task.Element)
-            : null;
-        return value is not null;
+        value = null;
+        if (
+            !ProcessTaskParsing.TryParse(task, out string? id, out string? taskType, out problem)
+            || !TryParseDisabledEverywhere(task, taskType, out bool disabledEverywhere, out problem)
+        )
+        {
+            return false;
+        }
+
+        value = new V8ProcessTask(id, taskType, task.Element, disabledEverywhere);
+        return true;
+    }
+
+    // An eFormidling task is disabled in an environment by the disabled element for that environment, or else by the
+    // one for none. v8 fails the task in an environment whose element is neither empty, true nor false.
+    private static bool TryParseDisabledEverywhere(
+        ProcessTaskEntry task,
+        string? taskType,
+        out bool disabledEverywhere,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        disabledEverywhere = false;
+        problem = null;
+        XmlSourceElement? configuration =
+            taskType == EFormidling
+                ? task
+                    .Node.Child(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements)
+                    ?.Child(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension)
+                    ?.Child(FormsProcess.AltinnNamespace, "eFormidlingConfig")
+                : null;
+        bool? everywhere = null;
+        bool inEachEnvironment = true;
+        foreach (XmlSourceElement element in configuration?.Children ?? [])
+        {
+            if (!element.Is(FormsProcess.AltinnNamespace, "disabled"))
+            {
+                continue;
+            }
+
+            string text = element.Text.Trim();
+            bool disabled = false;
+            if (text.Length > 0 && !bool.TryParse(text, out disabled))
+            {
+                problem = new AppFileProblem(
+                    AppFileProblemKind.WrongType,
+                    ProcessTaskParsing.Path(task) + "/eFormidlingConfig/disabled",
+                    task.Document.Range(element)
+                );
+                return false;
+            }
+
+            string? environment = element.Attribute(string.Empty, "env")?.Value;
+            if (environment is null || environment.Trim().Length == 0)
+            {
+                everywhere = disabled;
+            }
+            else
+            {
+                inEachEnvironment &= disabled;
+            }
+        }
+
+        disabledEverywhere = everywhere == true && inEachEnvironment;
+        return true;
     }
 }
 
@@ -53,11 +116,12 @@ internal
 #endif
 sealed record V8ProcessTask
 {
-    internal V8ProcessTask(string id, string? taskType, ProcessTaskElement element)
+    internal V8ProcessTask(string id, string? taskType, ProcessTaskElement element, bool disabledEverywhere)
     {
         Id = id;
         TaskType = taskType;
         Element = element;
+        DisabledEverywhere = disabledEverywhere;
     }
 
     /// <summary>The id of the task.</summary>
@@ -71,4 +135,10 @@ sealed record V8ProcessTask
 
     /// <summary>The element the task is written as. v8 reads either as the same task.</summary>
     public ProcessTaskElement Element { get; }
+
+    /// <summary>
+    /// Whether an eFormidling task is disabled in every environment, so that it sends nothing: it is disabled for no
+    /// environment in particular, and in each environment it names. <c>false</c> for a task of another type.
+    /// </summary>
+    public bool DisabledEverywhere { get; }
 }
