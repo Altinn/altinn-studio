@@ -18,11 +18,13 @@ Copy the shape of a sample and its test.
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Changes one file            | [DataTypeTaskIds](V8ToV9/DataTypeTaskIds.cs), [test](../../studioctl-server-tests/UpgradeV2/DataTypeTaskIdsTests.cs)    |
 | Changes every file of a set | [TextResourceKeys](V8ToV9/TextResourceKeys.cs), [test](../../studioctl-server-tests/UpgradeV2/TextResourceKeysTests.cs) |
+| Changes an XML file         | [LegacyTaskTypes](V8ToV9/LegacyTaskTypes.cs), [test](../../studioctl-server-tests/UpgradeV2/ProcessMigrationsTests.cs)  |
 | Checks, and changes nothing | [DataTypes](V8ToV9/DataTypes.cs), [test](../../studioctl-server-tests/UpgradeV2/DataTypesTests.cs)                      |
 
 - **Read what the version being left says with its parser, and write what the next version reads with its writer.** A parser gives a valid value or a problem. A migration checks nothing about how a file is written.
 - **What a migration needs from a file goes into the domain model**, as a member of a parser or a writer. Designer and the analyzers read the same files. A migration that takes a document apart itself has put that knowledge where they cannot use it.
 - **Leave a part that does not parse as it is, without a word.** One check for each file reports those parts, so that a person is told once.
+- **Read what a still older version said with its parser too**, when that is what tells the next version's value. [LegacyTaskTypes](V8ToV9/LegacyTaskTypes.cs) reads a task type that only v7 read.
 - **Read the app before the upgrade** (`ReadsSource`) for what a later migration removes. A migration that reads it waits for no other.
 - **Say what was changed in a finding**, one for each thing changed, with the path the app has the file at.
 - **A migration does the same when it is run again.** [UpgradeRun](../../studioctl-server-tests/UpgradeV2/UpgradeRun.cs) runs a migration in a test as the engine does, on an app that exists only in memory, and checks this.
