@@ -25,7 +25,20 @@ sealed class V9ApplicationMetadataWriter
     /// <exception cref="InvalidOperationException">
     /// The list is written more than once, or the item is not an object, so the data type did not parse.
     /// </exception>
-    public void SetTaskIds(DataTypeEntry dataType, ValueList<string> taskIds)
+    public void SetTaskIds(DataTypeEntry dataType, ValueList<string> taskIds) =>
+        Set(dataType, V9ApplicationMetadataParser.TaskIdsName, taskIds);
+
+    /// <summary>
+    /// Sets who may contribute to a data type, under <c>allowedContributors</c>, in place of what is written there, if
+    /// anything.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The list is written more than once, or the item is not an object, so the data type did not parse.
+    /// </exception>
+    public void SetAllowedContributors(DataTypeEntry dataType, ValueList<string> contributors) =>
+        Set(dataType, V9ApplicationMetadataParser.AllowedContributorsName, contributors);
+
+    private void Set(DataTypeEntry dataType, string name, ValueList<string> values)
     {
         SerializationCompat.ThrowIfNull(dataType, nameof(dataType));
         if (!ReferenceEquals(dataType.Document, _edit.Document))
@@ -39,13 +52,12 @@ sealed class V9ApplicationMetadataWriter
         }
 
         var json = new StringBuilder("[");
-        for (int i = 0; i < taskIds.Count; i++)
+        for (int i = 0; i < values.Count; i++)
         {
-            json.Append(i > 0 ? ", " : string.Empty).Append(NanoJsonEdit.Quote(taskIds[i]));
+            json.Append(i > 0 ? ", " : string.Empty).Append(NanoJsonEdit.Quote(values[i]));
         }
 
         string list = json.Append(']').ToString();
-        const string name = V9ApplicationMetadataParser.TaskIdsName;
         switch (AppFileJson.Find(dataType.Node, name, out NanoJsonProperty written))
         {
             case 0:

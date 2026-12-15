@@ -42,6 +42,51 @@ internal static class DataTypeParsing
         return false;
     }
 
+    // A list of strings under a name: null when it has none there, or has null.
+    internal static bool TryParseStrings(
+        DataTypeEntry dataType,
+        string name,
+        out ValueList<string>? list,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        list = null;
+        problem = null;
+        int count = AppFileJson.Find(dataType.Node, name, out NanoJsonProperty property);
+        if (count > 1)
+        {
+            problem = Problem(dataType, AppFileProblemKind.Repeated, name, property.Value);
+            return false;
+        }
+
+        if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.Type != NanoJsonType.Array)
+        {
+            problem = Problem(dataType, AppFileProblemKind.WrongType, name, property.Value);
+            return false;
+        }
+
+        var items = new string[property.Value.Count];
+        int index = 0;
+        foreach (NanoJsonValue item in property.Value.EnumerateArray())
+        {
+            if (!item.TryGetString(out string text))
+            {
+                problem = Problem(dataType, AppFileProblemKind.WrongType, name + "/" + index, item);
+                return false;
+            }
+
+            items[index++] = text;
+        }
+
+        list = new ValueList<string>(items);
+        return true;
+    }
+
     internal static AppFileProblem Problem(
         DataTypeEntry dataType,
         AppFileProblemKind kind,

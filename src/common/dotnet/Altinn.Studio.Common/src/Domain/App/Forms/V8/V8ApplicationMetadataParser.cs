@@ -17,6 +17,7 @@ internal
 sealed class V8ApplicationMetadataParser
 {
     internal const string TaskIdName = "taskId";
+    internal const string AllowedContributorsName = "allowedContributers";
 
     private readonly FormsApplicationMetadataDocument _document;
 
@@ -60,8 +61,20 @@ sealed class V8ApplicationMetadataParser
             return false;
         }
 
+        if (
+            !DataTypeParsing.TryParseStrings(
+                dataType,
+                AllowedContributorsName,
+                out ValueList<string>? contributors,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
         // An empty task is no task.
-        value = new V8DataType(id, taskId is { Length: > 0 } ? taskId : null);
+        value = new V8DataType(id, taskId is { Length: > 0 } ? taskId : null, contributors);
         return true;
     }
 }
@@ -74,10 +87,11 @@ internal
 #endif
 sealed record V8DataType
 {
-    internal V8DataType(string id, string? taskId)
+    internal V8DataType(string id, string? taskId, ValueList<string>? allowedContributors)
     {
         Id = id;
         TaskId = taskId;
+        AllowedContributors = allowedContributors;
     }
 
     /// <summary>The ID, which is never empty. IDs are case-sensitive.</summary>
@@ -88,4 +102,11 @@ sealed record V8DataType
     /// <c>taskId</c> as none, and does not read <c>taskIds</c>.
     /// </summary>
     public string? TaskId { get; }
+
+    /// <summary>
+    /// Who may add and change data elements of the type, as written under the misspelled <c>allowedContributers</c>,
+    /// or <c>null</c> when no list is written there. An empty list, like none, lets anyone. From 8.6, a v8 app reads
+    /// <c>allowedContributors</c> when this list is empty or not written, as v9 does.
+    /// </summary>
+    public ValueList<string>? AllowedContributors { get; }
 }

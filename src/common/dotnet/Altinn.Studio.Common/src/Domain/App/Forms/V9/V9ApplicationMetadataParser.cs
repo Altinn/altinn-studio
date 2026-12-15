@@ -17,6 +17,7 @@ internal
 sealed class V9ApplicationMetadataParser
 {
     internal const string TaskIdsName = "taskIds";
+    internal const string AllowedContributorsName = "allowedContributors";
 
     private readonly FormsApplicationMetadataDocument _document;
 
@@ -46,44 +47,27 @@ sealed class V9ApplicationMetadataParser
             return false;
         }
 
-        ValueList<string>? taskIds = null;
-        int count = AppFileJson.Find(dataType.Node, TaskIdsName, out NanoJsonProperty property);
-        if (count > 1)
+        if (
+            !DataTypeParsing.TryParseStrings(dataType, TaskIdsName, out ValueList<string>? taskIds, out problem)
+            || !DataTypeParsing.TryParseStrings(
+                dataType,
+                AllowedContributorsName,
+                out ValueList<string>? contributors,
+                out problem
+            )
+            // v9 still reads the list v8 reads, so it has to be one.
+            || !DataTypeParsing.TryParseStrings(
+                dataType,
+                V8ApplicationMetadataParser.AllowedContributorsName,
+                out _,
+                out problem
+            )
+        )
         {
-            problem = DataTypeParsing.Problem(dataType, AppFileProblemKind.Repeated, TaskIdsName, property.Value);
             return false;
         }
 
-        if (count == 1 && property.Value.Type != NanoJsonType.Null)
-        {
-            if (property.Value.Type != NanoJsonType.Array)
-            {
-                problem = DataTypeParsing.Problem(dataType, AppFileProblemKind.WrongType, TaskIdsName, property.Value);
-                return false;
-            }
-
-            var tasks = new string[property.Value.Count];
-            int index = 0;
-            foreach (NanoJsonValue item in property.Value.EnumerateArray())
-            {
-                if (!item.TryGetString(out string task))
-                {
-                    problem = DataTypeParsing.Problem(
-                        dataType,
-                        AppFileProblemKind.WrongType,
-                        TaskIdsName + "/" + index,
-                        item
-                    );
-                    return false;
-                }
-
-                tasks[index++] = task;
-            }
-
-            taskIds = new ValueList<string>(tasks);
-        }
-
-        value = new V9DataType(id, taskIds);
+        value = new V9DataType(id, taskIds, contributors);
         return true;
     }
 }
@@ -96,10 +80,11 @@ internal
 #endif
 sealed record V9DataType
 {
-    internal V9DataType(string id, ValueList<string>? taskIds)
+    internal V9DataType(string id, ValueList<string>? taskIds, ValueList<string>? allowedContributors)
     {
         Id = id;
         TaskIds = taskIds;
+        AllowedContributors = allowedContributors;
     }
 
     /// <summary>The ID, which is never empty. IDs are case-sensitive.</summary>
@@ -110,4 +95,12 @@ sealed record V9DataType
     /// <c>taskId</c>.
     /// </summary>
     public ValueList<string>? TaskIds { get; }
+
+    /// <summary>
+    /// Who may add and change data elements of the type, as written under <c>allowedContributors</c>, or <c>null</c>
+    /// when no list is written there. A v9 app still reads the list a v8 app reads (see
+    /// <see cref="V8DataType.AllowedContributors"/>), and uses that one in place of this one when it lists anyone.
+    /// An empty list, like none, lets anyone.
+    /// </summary>
+    public ValueList<string>? AllowedContributors { get; }
 }

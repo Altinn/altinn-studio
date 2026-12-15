@@ -78,6 +78,25 @@ public sealed class ApplicationMetadataDocumentTests
     }
 
     [Theory]
+    [InlineData("""{"id":"model"}""", null, null)]
+    [InlineData("""{"id":"model","allowedContributers":null,"allowedContributors":null}""", null, null)]
+    [InlineData("""{"id":"model","AllowedContributers":["app:owned"]}""", "app:owned", null)]
+    [InlineData("""{"id":"model","allowedContributors":[]}""", null, "")]
+    [InlineData(
+        """{"id":"model","allowedContributers":["org:ttd"],"allowedContributors":["app:owned", "orgno:1"]}""",
+        "org:ttd",
+        "app:owned,orgno:1"
+    )]
+    public void EachVersionParsesTheContributorsUnderItsOwnSpelling(string item, string? v8, string? v9)
+    {
+        var document = Items(item);
+        Assert.True(new V8ApplicationMetadataParser(document).TryParse(document.DataTypes[0], out var before, out _));
+        Assert.True(new V9ApplicationMetadataParser(document).TryParse(document.DataTypes[0], out var after, out _));
+        Assert.Equal(v8, before.AllowedContributors is { } legacy ? string.Join(",", legacy) : null);
+        Assert.Equal(v9, after.AllowedContributors is { } current ? string.Join(",", current) : null);
+    }
+
+    [Theory]
     [InlineData("5", "WrongType /dataTypes/0", "WrongType /dataTypes/0")]
     [InlineData("""{}""", "Missing /dataTypes/0/id", "Missing /dataTypes/0/id")]
     [InlineData("""{"id":null}""", "Missing /dataTypes/0/id", "Missing /dataTypes/0/id")]
@@ -89,6 +108,23 @@ public sealed class ApplicationMetadataDocumentTests
     [InlineData("""{"id":"a","taskIds":"x"}""", null, "WrongType /dataTypes/0/taskIds")]
     [InlineData("""{"id":"a","taskIds":["x", null]}""", null, "WrongType /dataTypes/0/taskIds/1")]
     [InlineData("""{"id":"a","taskIds":[],"TASKIDS":["x"]}""", null, "Repeated /dataTypes/0/taskIds")]
+    [InlineData(
+        """{"id":"a","allowedContributers":"app:owned"}""",
+        "WrongType /dataTypes/0/allowedContributers",
+        "WrongType /dataTypes/0/allowedContributers"
+    )]
+    [InlineData(
+        """{"id":"a","allowedContributers":[],"ALLOWEDCONTRIBUTERS":["x"]}""",
+        "Repeated /dataTypes/0/allowedContributers",
+        "Repeated /dataTypes/0/allowedContributers"
+    )]
+    [InlineData("""{"id":"a","allowedContributors":{}}""", null, "WrongType /dataTypes/0/allowedContributors")]
+    [InlineData("""{"id":"a","allowedContributors":[1]}""", null, "WrongType /dataTypes/0/allowedContributors/0")]
+    [InlineData(
+        """{"id":"a","allowedContributors":[],"AllowedContributors":[]}""",
+        null,
+        "Repeated /dataTypes/0/allowedContributors"
+    )]
     public void ADataTypeThatDoesNotParseGivesItsProblem(string item, string? v8, string? v9)
     {
         var document = Items(item);

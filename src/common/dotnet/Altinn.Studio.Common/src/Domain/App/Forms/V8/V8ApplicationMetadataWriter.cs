@@ -24,7 +24,17 @@ sealed class V8ApplicationMetadataWriter
     /// Removes the task a data type belongs to. Returns whether one was written, which includes an empty one.
     /// </summary>
     /// <exception cref="InvalidOperationException">It is written more than once, so the data type did not parse.</exception>
-    public bool RemoveTaskId(DataTypeEntry dataType)
+    public bool RemoveTaskId(DataTypeEntry dataType) => Remove(dataType, V8ApplicationMetadataParser.TaskIdName);
+
+    /// <summary>
+    /// Removes the list of who may contribute to a data type, as v8 spells it. Returns whether one was written, which
+    /// includes an empty one.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once, so the data type did not parse.</exception>
+    public bool RemoveAllowedContributors(DataTypeEntry dataType) =>
+        Remove(dataType, V8ApplicationMetadataParser.AllowedContributorsName);
+
+    private bool Remove(DataTypeEntry dataType, string name)
     {
         SerializationCompat.ThrowIfNull(dataType, nameof(dataType));
         if (!ReferenceEquals(dataType.Document, _edit.Document))
@@ -32,7 +42,6 @@ sealed class V8ApplicationMetadataWriter
             throw new ArgumentException("The data type is not from the document being changed.", nameof(dataType));
         }
 
-        const string name = V8ApplicationMetadataParser.TaskIdName;
         switch (AppFileJson.Find(dataType.Node, name, out NanoJsonProperty written))
         {
             case 0:

@@ -81,6 +81,62 @@ public sealed class ApplicationMetadataWriterTests
         );
     }
 
+    [Theory]
+    [InlineData("""{"id":"a","allowedContributers":null}""", """{"id":"a"}""")]
+    [InlineData(
+        """{"AllowedContributers":["x"],"id":"a","allowedContributors":["x"]}""",
+        """{"id":"a","allowedContributors":["x"]}"""
+    )]
+    public void TheV8ContributorsAreRemovedWithNothingElseTouched(string item, string expected)
+    {
+        var document = Items(item);
+        var edit = document.Edit();
+        Assert.True(new V8ApplicationMetadataWriter(edit).RemoveAllowedContributors(document.DataTypes[0]));
+        Assert.Equal(Items(expected).Content.Value, edit.ToContent().Value);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a"}""", """{"id":"a","allowedContributors":["app:owned"]}""")]
+    [InlineData("""{"allowedContributors":null,"id":"a"}""", """{"allowedContributors":["app:owned"],"id":"a"}""")]
+    public void TheV9ContributorsAreSetWhereTheyAreWrittenOrAddedLast(string item, string expected)
+    {
+        var document = Items(item);
+        var edit = document.Edit();
+        new V9ApplicationMetadataWriter(edit).SetAllowedContributors(document.DataTypes[0], ["app:owned"]);
+        Assert.Equal(Items(expected).Content.Value, edit.ToContent().Value);
+    }
+
+    [Fact]
+    public void MovingTheContributorsToTheV9SpellingChangesOneLine()
+    {
+        var document = Items(
+            """
+
+                {
+                  "id": "a",
+                  "allowedContributers": [ "org:ttd" ],
+                  "taskIds": []
+                }
+            """
+        );
+        var edit = document.Edit();
+        new V9ApplicationMetadataWriter(edit).SetAllowedContributors(document.DataTypes[0], ["org:ttd"]);
+        new V8ApplicationMetadataWriter(edit).RemoveAllowedContributors(document.DataTypes[0]);
+        Assert.Equal(
+            Items(
+                """
+
+                    {
+                      "id": "a",
+                      "allowedContributors": ["org:ttd"],
+                      "taskIds": []
+                    }
+                """
+            ).Content.Value,
+            edit.ToContent().Value
+        );
+    }
+
     [Fact]
     public void AByteOrderMarkAndLineEndingsStay()
     {
@@ -96,11 +152,16 @@ public sealed class ApplicationMetadataWriterTests
     [Fact]
     public void AWriterDoesNotChooseBetweenTwoPlaces()
     {
-        var document = Items("""{"taskId":"a","TaskId":"b","taskIds":[],"TASKIDS":[]}""");
+        var document = Items(
+            """{"taskId":"a","TaskId":"b","taskIds":[],"TASKIDS":[],"allowedContributers":[],"ALLOWEDCONTRIBUTERS":[],"allowedContributors":[],"AllowedContributors":[]}"""
+        );
         var edit = document.Edit();
         var entry = document.DataTypes[0];
-        Assert.Throws<InvalidOperationException>(() => new V8ApplicationMetadataWriter(edit).RemoveTaskId(entry));
-        Assert.Throws<InvalidOperationException>(() => new V9ApplicationMetadataWriter(edit).SetTaskIds(entry, ["a"]));
+        var (v8, v9) = (new V8ApplicationMetadataWriter(edit), new V9ApplicationMetadataWriter(edit));
+        Assert.Throws<InvalidOperationException>(() => v8.RemoveTaskId(entry));
+        Assert.Throws<InvalidOperationException>(() => v9.SetTaskIds(entry, ["a"]));
+        Assert.Throws<InvalidOperationException>(() => v8.RemoveAllowedContributors(entry));
+        Assert.Throws<InvalidOperationException>(() => v9.SetAllowedContributors(entry, ["a"]));
         Assert.Same(document.Content, edit.ToContent());
     }
 
