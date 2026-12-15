@@ -37,6 +37,9 @@ internal sealed class V8ToV9Upgrade : IUpgrade
                 FormsAppFiles.Code,
                 ("Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks", "Altinn.App.Core.Features.Process")
             ),
+            // Before the eFormidling namespaces move. Receiver is then in a namespace v8 does not have, and the
+            // compiler no longer finds the methods that implement the receivers.
+            new EFormidlingHookSignatures(),
             // The client for eFormidling is part of Altinn.App.Core in v9. Altinn.EFormidlingClient.Extensions has no
             // namespace to move to.
             new MovedNamespaces(
