@@ -1,5 +1,4 @@
 import type {
-  AboutAssistantDialogTexts,
   AssistantTexts,
   MessageFeedbackTexts,
   EmptyThreadTexts,
@@ -9,15 +8,6 @@ import type {
   PermissionPromptTexts,
   ThreadSelectorTexts,
 } from '../types/AssistantTexts';
-
-const aboutAssistantDialogTexts: AboutAssistantDialogTexts = {
-  heading: 'aboutAssistantHeading',
-  intro: 'aboutAssistantIntro',
-  assistantDocsInfo: 'aboutAssistantDocsInfo',
-  assistantDocsLink: 'aboutAssistantDocsLink',
-  disclaimer: 'aboutAssistantDisclaimer',
-  privacyDataHandling: 'aboutAssistantPrivacyDataHandling',
-};
 
 export const threadSelectorTexts: ThreadSelectorTexts = {
   deleteThread: 'deleteThread',
@@ -66,15 +56,18 @@ export const mockTexts: AssistantTexts = {
   fileBrowser: 'fileBrowser',
   toolColumnMode: 'toolColumnMode',
   hideThreads: 'hideThreads',
+  hideThreadsShort: 'hideThreadsShort',
   showThreads: 'showThreads',
   newThread: 'newThread',
   previousThreads: 'previousThreads',
   threadSelector: threadSelectorTexts,
-  aboutAssistantDialog: aboutAssistantDialogTexts,
+  aboutAssistant: 'aboutAssistant',
   emptyThread: emptyThreadTexts,
   textarea: textAreaTexts,
   addAttachment: 'addAttachment',
   attachmentsTooLarge: 'attachmentsTooLarge',
+  connectionLost: 'connectionLost',
+  privacyNotice: 'privacyNotice',
   allowAppChangesSwitch: 'allowAppChangesSwitch',
   send: 'send',
   cancel: 'cancel',
@@ -84,5 +77,5 @@ export const mockTexts: AssistantTexts = {
   securityNoticeAlert: securityNoticeAlertTexts,
   permissionPrompt: permissionPromptTexts,
   sourcesLabel: 'sourcesLabel',
-  filesChangedLabel: 'filesChangedLabel',
+  messagePosition: (position: number, total: number) => `messagePosition ${position} ${total}`,
 };

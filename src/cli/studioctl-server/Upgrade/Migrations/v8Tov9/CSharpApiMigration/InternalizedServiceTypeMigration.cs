@@ -384,7 +384,7 @@ internal sealed partial class InternalizedServiceTypeMigration
                     )
                     .Select(static statement => statement.Parent as GlobalStatementSyntax ?? (SyntaxNode)statement)
                     .ToList();
-                root = UnusedPdfFormatterMigration.RemoveLines(root, current);
+                root = SyntaxEditing.RemoveLines(root, current);
             }
 
             roots[file] = root;

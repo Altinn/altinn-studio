@@ -77,6 +77,15 @@ Altinn Studio platform developers may use `dev` or `staging`.
 `studioctl app upgrade v9` migrates the app and reports what it will not change for you. Read its output before
 changing anything yourself; it names every file and configuration path it found.
 
+Check that each converted handler is registered once per hook, in the original order. Verify that
+`ShouldRunForTask` selects the intended tasks for each handler.
+
+A retry runs the entire hook again. All handlers in the step share a `StepId`. Build each outbound call's
+idempotency key from `StepId` and a stable name unique across handlers.
+
+A process-ended handler runs after the process has ended. Validate user input before the final transition is
+accepted. A permanent workflow failure does not let the user correct a submission.
+
 For navigation validation TODOs, keep the reported settings until you have reviewed the intended behavior. In v9,
 explicit component settings take priority over page, task and app validation. Keep a component setting if its
 validation is intended, or remove the reported forward setting to inherit validation again. Removing the reported

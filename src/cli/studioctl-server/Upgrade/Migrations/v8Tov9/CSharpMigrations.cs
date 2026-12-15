@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration.ProcessHooks;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
@@ -179,6 +180,24 @@ internal sealed class CSharpMigrations(UpgradeApp app)
                             UpgradeFinding.Skip(
                                 "csharp.rewrite.scenariosNotChecked",
                                 "Not checked without the app's v8 compilation"
+                            ),
+                        ]
+                    )
+        );
+        // Known scenarios take the hooks they can replace completely. The remaining hooks still bind against v8.
+        yield return Rule(
+            "csharp.processHooks",
+            "Process hooks and Storage calls",
+            "No v8 process hooks or Storage calls to port",
+            context =>
+                scanner.HasSemanticModels
+                    ? new ProcessHookPortMigration(scanner).Migrate(context.CancellationToken)
+                    : new MigrationResult(
+                        findings:
+                        [
+                            UpgradeFinding.Skip(
+                                "csharp.rewrite.hooksNotPorted",
+                                "Not ported without the app's v8 compilation. The removed APIs are listed below."
                             ),
                         ]
                     )

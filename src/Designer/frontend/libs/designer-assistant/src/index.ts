@@ -4,7 +4,6 @@ export type { ChatThread, UserMessage, UserAttachment, Source, Message } from '.
 export { Assistant } from './Assistant/Assistant';
 export type {
   AssistantTexts,
-  AboutAssistantDialogTexts,
   MessageFeedbackTexts,
   PermissionPromptTexts,
 } from './types/AssistantTexts';

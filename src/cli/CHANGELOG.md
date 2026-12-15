@@ -12,6 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - `studioctl app upgrade v9` replaces service classes that v9 makes internal, such as `DataClient` and `PdfService`, with their interface, and removes registrations like `AddTransient<IDataClient, DataClient>()` that repeat the libraries' own. It still lists uses it cannot replace, such as `new DataClient(...)`. ([#22610](https://github.com/Altinn/altinn-studio/pull/22610))
+- `studioctl app upgrade v9` converts v8 task and process hooks to separate v9 handlers and keeps their registration order, even when several run for the same task. The upgrade requires Altinn.App 9.0.0-preview.18 or later. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 - `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
 - `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says which version 9 handler the code moves to. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
@@ -35,11 +36,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- `studioctl app upgrade v9` preserves the UTF-8 byte order mark in C# files it rewrites. ([#21488](https://github.com/Altinn/altinn-studio/pull/21488))
 - On Windows, `studioctl app upgrade` stops before changing any files if another program has locked a file it needs to replace or delete. Close the named file and try again. ([#22595](https://github.com/Altinn/altinn-studio/pull/22595))
 - `studioctl app upgrade v9` no longer misses text resource files whose `resources`, `id`, or `value` JSON property names use different casing (such as `Resources` or `Id`). ([#22594](https://github.com/Altinn/altinn-studio/pull/22594))
 - `studioctl app upgrade v9` gives the `data` task type to a task that only has the old `altinn:tasktype="data"` attribute, and warns you to check it. v8 ignored the attribute and ran the task without a type. v9 stops at startup while a task has no type. The upgrade lists other tasks without a type for you to fix.
 - `studioctl app upgrade v9` gives a `Heading` without a `size` the size `S`, which was the default in v8. v9 requires `size`, and LocalTest, TT02 and Altinn Studio's preview show a configuration error in place of a heading without one. A heading an earlier upgrade left without a size gets it too.
 - `studioctl app upgrade v9` keeps one source of options per component: the one app-frontend uses, `source` before a non-empty `optionsId` before `options`. A form whose layout named more than one, such as an empty `optionsId` next to `options`, failed to open in v9. The upgrade warns where it removes a source that held something.
+- `studioctl app upgrade v9` removes component properties set to `null`, such as `"hidden": null`, which app-frontend reads as left out. Where v9 validates layouts, in LocalTest, TT02 and Altinn Studio's preview, it showed a configuration error in place of such a component. A `null` inside an expression stays.
 - `studioctl app upgrade v9` removes layout properties app-frontend never read: `autocomplete` on Dropdown and similar components, `isCompact` in a Summary2 override, and repeating-group texts and bindings on a Group. Altinn Studio's preview showed a configuration error in place of such a component.
 - `studioctl app upgrade v9` moves `Altinn.Codelists` to its newest version 9 release. An app that kept a version for v8 built, but stopped at startup with a `TypeLoadException` for `GetAppOptions`.
 - `studioctl app upgrade v9` no longer leaves partial edits on failure or repeats edits on rerun: ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))

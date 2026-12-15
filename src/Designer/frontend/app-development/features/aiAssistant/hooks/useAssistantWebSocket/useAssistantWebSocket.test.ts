@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { WorkflowEvent } from '@designer/assistant';
+import type { ConnectionStatus, WorkflowEvent } from '@designer/assistant';
 import { useAssistantWebSocket } from './useAssistantWebSocket';
 import { WSConnector } from 'app-shared/websockets/WSConnector';
 
@@ -79,6 +79,16 @@ describe('useAssistantWebSocket', () => {
     const { result } = renderUseAssistantWebSocket();
 
     expect(result.current.connectionStatus).toBe('connecting');
+  });
+
+  it('never reports disconnected before the hub connection has started', () => {
+    mockConnection = createMockConnection('Connecting');
+    mockConnections = [mockConnection];
+    const statuses: ConnectionStatus[] = [];
+
+    renderUseAssistantWebSocket((status) => statuses.push(status));
+
+    expect(statuses).not.toContain('disconnected');
   });
 
   it('reports connecting again while SignalR is reconnecting', () => {
@@ -188,4 +198,9 @@ describe('useAssistantWebSocket', () => {
   });
 });
 
-const renderUseAssistantWebSocket = () => renderHook(() => useAssistantWebSocket());
+const renderUseAssistantWebSocket = (onRender?: (status: ConnectionStatus) => void) =>
+  renderHook(() => {
+    const result = useAssistantWebSocket();
+    onRender?.(result.connectionStatus);
+    return result;
+  });
