@@ -1080,6 +1080,51 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     }
 
     [Fact]
+    public void AReadInAnInterpolatedString_IsRewrittenOnOneLine_WhichCSharp10Compiles()
+    {
+        const string email = "form.Email = profile.Email;";
+        const string traced = "\n                form.TraceId = $\"Prefilled for user {";
+        var source = Replace(Prefill, email, email + traced + Read + "}\";");
+
+        AssertRewritten(
+            Sdk.V8,
+            source,
+            Replace(
+                Prefilled,
+                email,
+                email
+                    + traced
+                    + "(_authenticationContext.Current switch { "
+                    + "global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId, "
+                    + "global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId, "
+                    + "_ => null, })}\";"
+            ),
+            Warning(source, Read, Replaced),
+            Warning(source, "form.TraceId")
+        );
+        // The compiler, not the parser, rejects a line break in the hole before C# 11.
+        var csharp10 = CSharpCompilation.Create(
+            "App",
+            Directory
+                .EnumerateFiles(AppFolder, "*.cs", SearchOption.AllDirectories)
+                .Select(static path =>
+                    CSharpSyntaxTree.ParseText(
+                        File.ReadAllText(path),
+                        new CSharpParseOptions(LanguageVersion.CSharp10),
+                        path,
+                        cancellationToken: TestContext.Current.CancellationToken
+                    )
+                ),
+            [.. SemanticScannerFactory.RuntimeReferences, Stub(Sdk.V9), _fiks.Value],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        Assert.DoesNotContain(
+            csharp10.GetDiagnostics(TestContext.Current.CancellationToken),
+            static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error
+        );
+    }
+
+    [Fact]
     public void TwoReadsInOneClass_AreBothRewritten_WithTheConstructorChangeSaidOnce()
     {
         const string helper = """

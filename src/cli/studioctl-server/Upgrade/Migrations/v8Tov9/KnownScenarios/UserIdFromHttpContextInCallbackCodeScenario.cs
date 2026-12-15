@@ -980,25 +980,13 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                 : null;
 
         /// <summary>
-        /// The switch that replaces the read, on the dependency named <paramref name="dependency"/>, laid out from the
-        /// indentation of the line the read starts on, and in parentheses where its parent needs them. In place of a
-        /// read that gives 0 without a user id, it falls back to 0, and in place of the claim's value, it gives the
-        /// id's digits.
+        /// The switch that replaces the read, on the dependency named <paramref name="dependency"/>, laid out as
+        /// <see cref="Layout"/> says, and in parentheses where its parent needs them. In place of a read that gives 0
+        /// without a user id, it falls back to 0, and in place of the claim's value, it gives the id's digits.
         /// </summary>
         public ExpressionSyntax Replacement(ClassDeclarationSyntax declaration, string dependency)
         {
-            var text = Expression.SyntaxTree.GetText();
-            var line = text.Lines.GetLineFromPosition(Expression.SpanStart).ToString();
-            var indentation = line[..(line.Length - line.TrimStart().Length)];
-            var unit = indentation.Contains('\t') ? "\t" : "    ";
-            var newLine = Expression
-                .SyntaxTree.GetRoot()
-                .DescendantTrivia()
-                .FirstOrDefault(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))
-                .ToString()
-                is { Length: > 0 } found
-                ? found
-                : "\n";
+            var (indentation, unit, newLine) = Layout();
             var taken = TakenNames(declaration);
             var user = Free("user", taken);
             var app = Free("app", taken);
@@ -1022,6 +1010,43 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
             return (
                 NeedsParentheses(Expression) ? SyntaxFactory.ParenthesizedExpression(replacement) : replacement
             ).WithTriviaFrom(Expression);
+        }
+
+        /// <summary>
+        /// How the switch is laid out: the indentation of the line the read starts on, the unit its arms are indented
+        /// by more, and the file's line break. In a hole of a <c>$"..."</c> string, which takes no line break before
+        /// C# 11, it is on one line.
+        /// </summary>
+        private (string Indentation, string Unit, string NewLine) Layout()
+        {
+            if (
+                Expression
+                    .Ancestors()
+                    .OfType<InterpolationSyntax>()
+                    .Any(static hole =>
+                        hole.Parent
+                            is InterpolatedStringExpressionSyntax
+                            {
+                                StringStartToken.RawKind: (int)SyntaxKind.InterpolatedStringStartToken
+                            }
+                    )
+            )
+            {
+                return ("", "", " ");
+            }
+
+            var text = Expression.SyntaxTree.GetText();
+            var line = text.Lines.GetLineFromPosition(Expression.SpanStart).ToString();
+            var indentation = line[..(line.Length - line.TrimStart().Length)];
+            var newLine = Expression
+                .SyntaxTree.GetRoot()
+                .DescendantTrivia()
+                .FirstOrDefault(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))
+                .ToString()
+                is { Length: > 0 } found
+                ? found
+                : "\n";
+            return (indentation, indentation.Contains('\t') ? "\t" : "    ", newLine);
         }
 
         /// <summary>
