@@ -30,6 +30,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade` stops before changing any files when Git ignores a destination path. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` leaves the app untouched when it cannot select a target version, while still reporting independent checks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
+- `studioctl app upgrade v9` no longer tells you to register only one `IOnProcessEndedHandler` when it reports `IProcessEnd` or `IAppEvents`, since version 9 now runs every one an app registers. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
 
 ### Fixed
 

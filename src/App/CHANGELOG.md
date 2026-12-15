@@ -19,6 +19,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `AppSettings.EncryptWorkflowEngineData` encrypts the state, command payloads and mailbox messages an app hands the workflow engine, so its database holds none in readable form. The request context stays readable. When not set, it is off in development and on elsewhere, TT02 included. Apps read encrypted and plain values, so changing it does not break running workflows. ([#22187](https://github.com/Altinn/altinn-studio/issues/22187))
 - New setting `requiredIndicatorStyle` marks required fields with `*` and a banner that explains it, instead of the "Må fylles ut" tag. Set it to `asterisk` in `App/ui/Settings.json` for the whole app, or under `pages` in `App/ui/<folder>/Settings.json` for a task or subform. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 - `ValidateWithoutHiddenData` in `AppSettings` validates the data model and XSD as if data from hidden components were removed, but keeps the data. Use it when `RemoveHiddenData` is off. The removed data can cause new errors, such as a missing element the XSD requires, or `0` in a hidden number field. ([Altinn/app-lib-dotnet#1913](https://github.com/Altinn/app-lib-dotnet/issues/1913))
+- Several `IOnTaskStartingHandler`, `IOnTaskEndingHandler` or `IOnTaskAbandoningHandler` can run for the same task, and an app can register several `IOnProcessEndedHandler`. They run in registration order in one workflow step: a failure stops the step, and a retry runs all of them again. Register each handler type only once per hook, or the app does not start. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
+- Handlers that run in the same hook step share its `StepId`, so two that call the same receiver need different idempotency keys. The `StepOptions` of the first handler that declares any apply to all of them together, and what the others declare is ignored. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
 
 ### Changed
 
@@ -45,6 +47,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: A service task step that saves through `OverrideAuthenticationMethod`, with a token that does not carry the organization that owns the instance, now fails. Storage lets only that organization store a step's result. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - Breaking: A step that the workflow engine runs again after a failed, timed-out or interrupted attempt first asks Storage whether its save is committed. This needs a Storage and LocalTest that answer that question. With an older one, such a step fails. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
 - If an overlapping attempt replaces or deletes a file or model, the workflow follows the matching save even when the handler catches the read error. Without a matching save, the workflow retries when content is missing and fails permanently on a version mismatch. ([#22339](https://github.com/Altinn/altinn-studio/pull/22339))
+- When a handler fails in a process hook step, the step's error message now starts with the handler's class name. A handler that read a missing or changed data element still gives the read error, without the name. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
 
 ### Fixed
 
