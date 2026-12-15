@@ -99,6 +99,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new SaveWhileTyping(),
             new BackButtons(),
             new InvalidValidations(),
+            new DeprecatedLayoutProperties(),
             new OptionalIndicators(),
             new CalculationLists(),
             new DataTypeTaskIds(),
