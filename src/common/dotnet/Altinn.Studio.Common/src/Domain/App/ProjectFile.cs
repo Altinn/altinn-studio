@@ -30,6 +30,14 @@ sealed class ProjectFile
     private ProjectFile(ProjectFileDocument document)
     {
         ImportsFiles = document.ImportsFiles;
+        foreach (XmlSourceAttribute attribute in document.Root.Attributes)
+        {
+            if (Is(attribute.LocalName, "Sdk"))
+            {
+                Sdk = attribute.Value.Trim();
+            }
+        }
+
         var properties = new List<Property>(document.Properties.Count);
         foreach (ProjectPropertyEntry entry in document.Properties)
         {
@@ -54,6 +62,12 @@ sealed class ProjectFile
     /// Whether the file has an <c>Import</c>, which can set properties and items that this does not read.
     /// </summary>
     public bool ImportsFiles { get; }
+
+    /// <summary>
+    /// The SDKs the <c>Project</c> element names, as written, such as <c>Microsoft.NET.Sdk.Web</c>, or <c>null</c>
+    /// for a file that names none. The SDK decides which namespaces implicit usings import.
+    /// </summary>
+    public string? Sdk { get; }
 
     /// <summary>The properties the file sets, in order. A later one of the same name replaces an earlier one.</summary>
     public IReadOnlyList<Property> Properties { get; }

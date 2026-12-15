@@ -169,6 +169,13 @@ public sealed class ProjectFileDocumentTests
         Assert.False(file.ImportsFiles);
     }
 
+    [Theory]
+    [InlineData("<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>", "Microsoft.NET.Sdk.Web")]
+    [InlineData("<Project sdk=\" Microsoft.NET.Sdk/1.0 \"></Project>", "Microsoft.NET.Sdk/1.0")]
+    [InlineData("<Project></Project>", null)]
+    public void TheSdkIsWhatTheProjectElementNames(string text, string? sdk) =>
+        Assert.Equal(sdk, ProjectFile.Read(Document(text)).Sdk);
+
     [Fact]
     public void AUsingItemGivesAGlobalUsingForEachNameItLists()
     {
