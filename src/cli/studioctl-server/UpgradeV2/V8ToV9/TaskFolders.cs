@@ -42,10 +42,8 @@ internal sealed class TaskFolders : IMigration
         var settings = migration.Edits(FormsAppFiles.UiFolderSettings);
         var global = migration.Edits(FormsAppFiles.UiSettings);
         var pages = migration.Reads(FormsAppFiles.Layouts);
-        // The data types and the tasks are as v8 has them. Reading them as later migrations leave them would hold
-        // those back while the move waits for a person.
-        var metadata = migration.ReadsSource(FormsAppFiles.Metadata);
-        var process = migration.ReadsSource(FormsAppFiles.Process);
+        var metadata = migration.Reads(FormsAppFiles.Metadata);
+        var process = migration.Reads(FormsAppFiles.Process);
         foreach (var id in _layoutWork)
             migration.Requires(id);
         migration.Runs(run =>
@@ -158,15 +156,10 @@ internal sealed class TaskFolders : IMigration
             var types = new Dictionary<string, string>(StringComparer.Ordinal);
             if (process is not null)
             {
-                var v7 = new V7ProcessParser(process.Document);
-                var v8 = new V8ProcessParser(process.Document);
+                var v9 = new V9ProcessParser(process.Document);
                 foreach (var entry in process.Document.Tasks)
                 {
-                    // The legacy task types migration gives a data task that only v7 says is one its type.
-                    if (!v8.TryParse(entry, out var task, out _))
-                        continue;
-                    var legacy = task.Element == ProcessTaskElement.Task && v7.TaskType(entry) == "data";
-                    if ((task.TaskType ?? (legacy ? "data" : null)) is { } type)
+                    if (v9.TryParse(entry, out var task, out _) && task.TaskType is { } type)
                         types.TryAdd(task.Id, type);
                 }
             }
