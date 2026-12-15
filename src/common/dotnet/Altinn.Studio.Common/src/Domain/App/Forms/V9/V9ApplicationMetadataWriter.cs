@@ -38,6 +38,16 @@ sealed class V9ApplicationMetadataWriter
     public void SetAllowedContributors(DataTypeEntry dataType, ValueList<string> contributors) =>
         Set(dataType, V9ApplicationMetadataParser.AllowedContributorsName, contributors);
 
+    /// <summary>
+    /// Sets the content types a data element of the type may have, in place of what is written there, if anything.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The list is written more than once, or the item is not an object, so the data type did not parse.
+    /// </exception>
+    public void SetAllowedContentTypes(DataTypeEntry dataType, ValueList<string> contentTypes) =>
+        Set(dataType, V9ApplicationMetadataParser.AllowedContentTypesName, contentTypes);
+
+    // A list that is set to one that begins with what it says keeps what is written, and gets the rest added.
     private void Set(DataTypeEntry dataType, string name, ValueList<string> values)
     {
         SerializationCompat.ThrowIfNull(dataType, nameof(dataType));
@@ -63,11 +73,37 @@ sealed class V9ApplicationMetadataWriter
             case 0:
                 _edit.Json.Add(dataType.Node, name, list);
                 break;
+            case 1 when Extends(written.Value, values):
+                for (int i = written.Value.Count; i < values.Count; i++)
+                {
+                    _edit.Json.AddItem(written.Value, NanoJsonEdit.Quote(values[i]));
+                }
+
+                break;
             case 1:
                 _edit.Json.Replace(written.Value, list);
                 break;
             default:
                 throw new InvalidOperationException($"'{name}' is written more than once.");
         }
+    }
+
+    private static bool Extends(NanoJsonValue written, ValueList<string> values)
+    {
+        if (written.Type != NanoJsonType.Array || written.Count == 0 || written.Count > values.Count)
+        {
+            return false;
+        }
+
+        int index = 0;
+        foreach (NanoJsonValue item in written.EnumerateArray())
+        {
+            if (!item.TryGetString(out string text) || !string.Equals(text, values[index++], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

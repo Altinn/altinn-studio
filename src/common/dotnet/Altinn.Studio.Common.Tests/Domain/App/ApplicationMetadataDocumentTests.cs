@@ -97,6 +97,21 @@ public sealed class ApplicationMetadataDocumentTests
     }
 
     [Theory]
+    [InlineData("""{"id":"model"}""", null)]
+    [InlineData("""{"id":"model","allowedContentTypes":null}""", null)]
+    [InlineData("""{"id":"model","allowedContentTypes":[]}""", "")]
+    [InlineData(
+        """{"id":"model","AllowedContentTypes":["application/pdf", "Application/JSON"]}""",
+        "application/pdf,Application/JSON"
+    )]
+    public void V9ParsesTheContentTypesAsWritten(string item, string? contentTypes)
+    {
+        var document = Items(item);
+        Assert.True(new V9ApplicationMetadataParser(document).TryParse(document.DataTypes[0], out var dataType, out _));
+        Assert.Equal(contentTypes, dataType.AllowedContentTypes is { } allowed ? string.Join(",", allowed) : null);
+    }
+
+    [Theory]
     [InlineData("5", "WrongType /dataTypes/0", "WrongType /dataTypes/0")]
     [InlineData("""{}""", "Missing /dataTypes/0/id", "Missing /dataTypes/0/id")]
     [InlineData("""{"id":null}""", "Missing /dataTypes/0/id", "Missing /dataTypes/0/id")]
@@ -125,6 +140,12 @@ public sealed class ApplicationMetadataDocumentTests
         null,
         "Repeated /dataTypes/0/allowedContributors"
     )]
+    [InlineData(
+        """{"id":"a","allowedContentTypes":"application/pdf"}""",
+        null,
+        "WrongType /dataTypes/0/allowedContentTypes"
+    )]
+    [InlineData("""{"id":"a","allowedContentTypes":[false]}""", null, "WrongType /dataTypes/0/allowedContentTypes/0")]
     public void ADataTypeThatDoesNotParseGivesItsProblem(string item, string? v8, string? v9)
     {
         var document = Items(item);

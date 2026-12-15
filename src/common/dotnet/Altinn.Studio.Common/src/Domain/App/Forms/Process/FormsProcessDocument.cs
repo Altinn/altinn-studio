@@ -28,6 +28,8 @@ sealed class FormsProcessDocument : IAppDocument
         _xml = xml;
         var problems = new List<AppFileProblem>();
         var tasks = new List<ProcessTaskEntry>();
+        var flows = new List<SequenceFlowEntry>();
+        var gateways = new List<ExclusiveGatewayEntry>();
         if (!xml.Root.Is(FormsProcess.BpmnNamespace, Definitions))
         {
             problems.Add(new AppFileProblem(AppFileProblemKind.WrongType, "/", Range(xml.Root)));
@@ -67,10 +69,20 @@ sealed class FormsProcessDocument : IAppDocument
                 {
                     tasks.Add(new ProcessTaskEntry(this, child, kind, tasks.Count, Range(child)));
                 }
+                else if (child.Is(FormsProcess.BpmnNamespace, SequenceFlowEntry.Element))
+                {
+                    flows.Add(new SequenceFlowEntry(this, child, flows.Count, Range(child)));
+                }
+                else if (child.Is(FormsProcess.BpmnNamespace, ExclusiveGatewayEntry.Element))
+                {
+                    gateways.Add(new ExclusiveGatewayEntry(this, child, gateways.Count, Range(child)));
+                }
             }
         }
 
         Tasks = [.. tasks];
+        SequenceFlows = [.. flows];
+        ExclusiveGateways = [.. gateways];
         Problems = [.. problems];
     }
 
@@ -82,6 +94,18 @@ sealed class FormsProcessDocument : IAppDocument
     /// <see cref="Problems"/> says why the process could not be found.
     /// </summary>
     public ValueList<ProcessTaskEntry> Tasks { get; }
+
+    /// <summary>
+    /// The sequence flows of the process, which lead an instance from one element to the next, in the order they are
+    /// written. Empty when <see cref="Problems"/> says why the process could not be found.
+    /// </summary>
+    public ValueList<SequenceFlowEntry> SequenceFlows { get; }
+
+    /// <summary>
+    /// The exclusive gateways of the process, in the order they are written. The app library reads no other kind of
+    /// gateway. Empty when <see cref="Problems"/> says why the process could not be found.
+    /// </summary>
+    public ValueList<ExclusiveGatewayEntry> ExclusiveGateways { get; }
 
     /// <summary>
     /// What kept the document from finding its parts: a file that is not a process definition, or one with no process
@@ -192,4 +216,68 @@ sealed class ProcessTaskEntry
     internal XmlSourceElement Node { get; }
 
     internal ProcessTaskElement Element { get; }
+}
+
+/// <summary>
+/// One sequence flow of the process in a process file: a place to read from. What it says is for the parser of a
+/// version to give.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class SequenceFlowEntry
+{
+    internal const string Element = "sequenceFlow";
+
+    internal SequenceFlowEntry(FormsProcessDocument document, XmlSourceElement node, int index, TextRange range)
+    {
+        Document = document;
+        Node = node;
+        Index = index;
+        Range = range;
+    }
+
+    /// <summary>The position among the sequence flows, from 0.</summary>
+    public int Index { get; }
+
+    /// <summary>Where the sequence flow is written.</summary>
+    public TextRange Range { get; }
+
+    internal FormsProcessDocument Document { get; }
+
+    internal XmlSourceElement Node { get; }
+}
+
+/// <summary>
+/// One exclusive gateway of the process in a process file: a place to read from. What it says is for the parser of a
+/// version to give.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class ExclusiveGatewayEntry
+{
+    internal const string Element = "exclusiveGateway";
+
+    internal ExclusiveGatewayEntry(FormsProcessDocument document, XmlSourceElement node, int index, TextRange range)
+    {
+        Document = document;
+        Node = node;
+        Index = index;
+        Range = range;
+    }
+
+    /// <summary>The position among the gateways, from 0.</summary>
+    public int Index { get; }
+
+    /// <summary>Where the gateway is written.</summary>
+    public TextRange Range { get; }
+
+    internal FormsProcessDocument Document { get; }
+
+    internal XmlSourceElement Node { get; }
 }

@@ -128,7 +128,7 @@ public sealed class ApplicationMetadataWriterTests
 
                     {
                       "id": "a",
-                      "allowedContributors": ["org:ttd"],
+                      "allowedContributors": [ "org:ttd" ],
                       "taskIds": []
                     }
                 """
@@ -174,6 +174,39 @@ public sealed class ApplicationMetadataWriterTests
         Assert.Throws<ArgumentException>(() => new V8ApplicationMetadataWriter(edit).RemoveTaskId(other.DataTypes[0]));
         Assert.Throws<ArgumentException>(() => v9.SetTaskIds(other.DataTypes[0], []));
         Assert.Throws<InvalidOperationException>(() => v9.SetTaskIds(one.DataTypes[1], []));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a"}""", """{"id":"a","allowedContentTypes":["text/plain", "application/pdf"]}""")]
+    [InlineData(
+        """{"id":"a","allowedContentTypes":["application/json"]}""",
+        """{"id":"a","allowedContentTypes":["text/plain", "application/pdf"]}"""
+    )]
+    [InlineData(
+        """{"id":"a","allowedContentTypes":["text/plain"]}""",
+        """{"id":"a","allowedContentTypes":["text/plain","application/pdf"]}"""
+    )]
+    [InlineData(
+        """{"id":"a","allowedContentTypes":[ "text/plain", /* kept */ ]}""",
+        """{"id":"a","allowedContentTypes":[ "text/plain", "application/pdf", /* kept */ ]}"""
+    )]
+    [InlineData(
+        "{\n  \"id\": \"a\",\n  \"allowedContentTypes\": [\n    \"text/plain\"\n  ]\n}",
+        "{\n  \"id\": \"a\",\n  \"allowedContentTypes\": [\n    \"text/plain\",\n    \"application/pdf\"\n  ]\n}"
+    )]
+    [InlineData(
+        """{"id":"a","allowedContentTypes":["text/plain", "application/pdf"]}""",
+        """{"id":"a","allowedContentTypes":["text/plain", "application/pdf"]}"""
+    )]
+    public void TheContentTypesAreSetAndAListThatIsExtendedKeepsWhatIsWritten(string item, string expected)
+    {
+        var document = Items(item);
+        var edit = document.Edit();
+        new V9ApplicationMetadataWriter(edit).SetAllowedContentTypes(
+            document.DataTypes[0],
+            ["text/plain", "application/pdf"]
+        );
+        Assert.Equal(Items(expected).Content.Value, edit.ToContent().Value);
     }
 
     private static FormsApplicationMetadataDocument Items(string items)

@@ -6,9 +6,9 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// Parses the tasks of a <see cref="FormsProcessDocument"/> as v9 of the app library reads them. A task either parses
-/// into a valid <see cref="V9ProcessTask"/> or gives an <see cref="AppFileProblem"/>, and one that does not parse does
-/// not keep the others from being parsed. v9 does not start an app with a task that does not parse.
+/// Parses the tasks, sequence flows and exclusive gateways of a <see cref="FormsProcessDocument"/> as v9 of the app library reads
+/// them. Each either parses into a valid value or gives an <see cref="AppFileProblem"/>, and one that does not parse
+/// does not keep the others from being parsed. v9 does not start an app with a task that does not parse.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -17,6 +17,11 @@ internal
 #endif
 sealed class V9ProcessParser
 {
+    private const string Process = "/definitions/process/";
+
+    // The data type every PDF and subform PDF service task stores its PDFs in. The process does not name it.
+    private const string PdfDataType = "ref-data-as-pdf";
+
     private readonly FormsProcessDocument _document;
 
     /// <summary>A parser of the tasks of a document.</summary>
@@ -63,8 +68,110 @@ sealed class V9ProcessParser
             return false;
         }
 
-        value = new V9ProcessTask(id, taskType, task.Element);
+        XmlSourceElement? extension = task
+            .Node.Child(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements)
+            ?.Child(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension);
+        XmlSourceElement? signing =
+            taskType == "signing" ? extension?.Child(FormsProcess.AltinnNamespace, "signatureConfig") : null;
+        XmlSourceElement? payment =
+            taskType == "payment" ? extension?.Child(FormsProcess.AltinnNamespace, "paymentConfig") : null;
+
+        // A signing task signs by delegation, and keeps the state of its signees, only when it names a signee
+        // provider too.
+        string? signeeStates = signing?.Child(FormsProcess.AltinnNamespace, "signeeProviderId") is null
+            ? null
+            : DataType(signing, "signeeStatesDataTypeId");
+
+        value = new V9ProcessTask(
+            id,
+            taskType,
+            task.Element,
+            DataType(signing, "signingPdfDataType"),
+            signeeStates,
+            DataType(payment, "paymentReceiptPdfDataType"),
+            taskType is "pdf" or "subformPdf" ? PdfDataType : null
+        );
         return true;
+    }
+
+    /// <summary>Parses one sequence flow, or says what is wrong with it and where.</summary>
+    public bool TryParse(
+        SequenceFlowEntry flow,
+        [NotNullWhen(true)] out V9SequenceFlow? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        SerializationCompat.ThrowIfNull(flow, nameof(flow));
+        if (!ReferenceEquals(flow.Document, _document))
+        {
+            throw new ArgumentException("The sequence flow is not from the document this parser reads.", nameof(flow));
+        }
+
+        value = null;
+        string path = Process + SequenceFlowEntry.Element + "[" + (flow.Index + 1) + "]";
+        if (
+            !TryParseReference(flow.Node, "sourceRef", path, flow.Range, out string? source, out problem)
+            || !TryParseReference(flow.Node, "targetRef", path, flow.Range, out string? target, out problem)
+        )
+        {
+            return false;
+        }
+
+        value = new V9SequenceFlow(source, target);
+        return true;
+    }
+
+    /// <summary>Parses one exclusive gateway, or says what is wrong with it and where.</summary>
+    public bool TryParse(
+        ExclusiveGatewayEntry gateway,
+        [NotNullWhen(true)] out V9ExclusiveGateway? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        SerializationCompat.ThrowIfNull(gateway, nameof(gateway));
+        if (!ReferenceEquals(gateway.Document, _document))
+        {
+            throw new ArgumentException(
+                "The exclusive gateway is not from the document this parser reads.",
+                nameof(gateway)
+            );
+        }
+
+        string path = Process + ExclusiveGatewayEntry.Element + "[" + (gateway.Index + 1) + "]";
+        value = TryParseReference(gateway.Node, "id", path, gateway.Range, out string? id, out problem)
+            ? new V9ExclusiveGateway(id)
+            : null;
+        return value is not null;
+    }
+
+    // An attribute that names an element of the process, which has to name one.
+    private static bool TryParseReference(
+        XmlSourceElement node,
+        string name,
+        string path,
+        TextRange range,
+        [NotNullWhen(true)] out string? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        value = node.Attribute(string.Empty, name)?.Value;
+        if (value is null || value.Length == 0)
+        {
+            value = null;
+            problem = new AppFileProblem(AppFileProblemKind.Missing, path + "/@" + name, range);
+            return false;
+        }
+
+        problem = null;
+        return true;
+    }
+
+    // The data type a configuration names under an element, or null when it names none. v9 compares the id with the
+    // ids of the data types exactly as written.
+    private static string? DataType(XmlSourceElement? configuration, string name)
+    {
+        string? text = configuration?.Child(FormsProcess.AltinnNamespace, name)?.Text;
+        return text is null || text.Length == 0 ? null : text;
     }
 }
 
@@ -76,11 +183,23 @@ internal
 #endif
 sealed record V9ProcessTask
 {
-    internal V9ProcessTask(string id, string taskType, ProcessTaskElement element)
+    internal V9ProcessTask(
+        string id,
+        string taskType,
+        ProcessTaskElement element,
+        string? signingPdfDataType,
+        string? signeeStatesDataType,
+        string? paymentReceiptDataType,
+        string? pdfDataType
+    )
     {
         Id = id;
         TaskType = taskType;
         Element = element;
+        SigningPdfDataType = signingPdfDataType;
+        SigneeStatesDataType = signeeStatesDataType;
+        PaymentReceiptDataType = paymentReceiptDataType;
+        PdfDataType = pdfDataType;
     }
 
     /// <summary>The id of the task.</summary>
@@ -91,4 +210,69 @@ sealed record V9ProcessTask
 
     /// <summary>The element the task is written as.</summary>
     public ProcessTaskElement Element { get; }
+
+    /// <summary>
+    /// The data type a signing task stores the PDF of what was signed in, as application/pdf, when the task ends.
+    /// <c>null</c> when it names none, and for a task of another type.
+    /// </summary>
+    public string? SigningPdfDataType { get; }
+
+    /// <summary>
+    /// The data type a signing task keeps the state of its signees in, as application/json. <c>null</c> when it
+    /// names none or names no signee provider, and for a task of another type.
+    /// </summary>
+    public string? SigneeStatesDataType { get; }
+
+    /// <summary>
+    /// The data type a payment task stores its receipt in, as application/pdf. <c>null</c> when it names none, and
+    /// for a task of another type.
+    /// </summary>
+    public string? PaymentReceiptDataType { get; }
+
+    /// <summary>
+    /// The data type a PDF or subform PDF service task stores its PDFs in, as application/pdf, which is always
+    /// <c>ref-data-as-pdf</c>. <c>null</c> for a task of another type.
+    /// </summary>
+    public string? PdfDataType { get; }
+}
+
+/// <summary>A sequence flow of the process as v9 of the app library reads it. Only the parser creates one.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9SequenceFlow
+{
+    internal V9SequenceFlow(string source, string target)
+    {
+        Source = source;
+        Target = target;
+    }
+
+    /// <summary>The id of the element an instance leaves by the flow.</summary>
+    public string Source { get; }
+
+    /// <summary>The id of the element the flow leads to.</summary>
+    public string Target { get; }
+}
+
+/// <summary>
+/// An exclusive gateway of the process as v9 of the app library reads it, which leads an instance on by one of the
+/// flows that leave it. Only the parser creates one.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9ExclusiveGateway
+{
+    internal V9ExclusiveGateway(string id)
+    {
+        Id = id;
+    }
+
+    /// <summary>The id of the gateway.</summary>
+    public string Id { get; }
 }

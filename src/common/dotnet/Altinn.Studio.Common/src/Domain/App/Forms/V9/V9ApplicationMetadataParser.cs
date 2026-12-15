@@ -18,6 +18,7 @@ sealed class V9ApplicationMetadataParser
 {
     internal const string TaskIdsName = "taskIds";
     internal const string AllowedContributorsName = "allowedContributors";
+    internal const string AllowedContentTypesName = "allowedContentTypes";
 
     private readonly FormsApplicationMetadataDocument _document;
 
@@ -62,12 +63,18 @@ sealed class V9ApplicationMetadataParser
                 out _,
                 out problem
             )
+            || !DataTypeParsing.TryParseStrings(
+                dataType,
+                AllowedContentTypesName,
+                out ValueList<string>? contentTypes,
+                out problem
+            )
         )
         {
             return false;
         }
 
-        value = new V9DataType(id, taskIds, contributors);
+        value = new V9DataType(id, taskIds, contributors, contentTypes);
         return true;
     }
 }
@@ -80,11 +87,17 @@ internal
 #endif
 sealed record V9DataType
 {
-    internal V9DataType(string id, ValueList<string>? taskIds, ValueList<string>? allowedContributors)
+    internal V9DataType(
+        string id,
+        ValueList<string>? taskIds,
+        ValueList<string>? allowedContributors,
+        ValueList<string>? allowedContentTypes
+    )
     {
         Id = id;
         TaskIds = taskIds;
         AllowedContributors = allowedContributors;
+        AllowedContentTypes = allowedContentTypes;
     }
 
     /// <summary>The ID, which is never empty. IDs are case-sensitive.</summary>
@@ -103,4 +116,11 @@ sealed record V9DataType
     /// An empty list, like none, lets anyone.
     /// </summary>
     public ValueList<string>? AllowedContributors { get; }
+
+    /// <summary>
+    /// The content types a data element of the type may have, or <c>null</c> when no list is written. A v9 app
+    /// compares them exactly as written, and refuses to store a file the app itself makes when a nonempty list does
+    /// not have its content type. An empty list, like none, allows any.
+    /// </summary>
+    public ValueList<string>? AllowedContentTypes { get; }
 }

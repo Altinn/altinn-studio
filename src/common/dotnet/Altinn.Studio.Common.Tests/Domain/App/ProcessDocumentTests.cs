@@ -300,4 +300,103 @@ public sealed class ProcessDocumentTests
         Assert.Throws<ArgumentException>(() => new V8ProcessParser(document).TryParse(other.Tasks[0], out _, out _));
         Assert.Throws<ArgumentException>(() => new V7ProcessParser(document).TaskType(other.Tasks[0]));
     }
+
+    [Fact]
+    public void ADocumentGivesTheSequenceFlowsAndExclusiveGatewaysAsPlacesThatV9Parses()
+    {
+        var document = Process(
+            "<bpmn:sequenceFlow id=\"f1\" sourceRef=\"start\" targetRef=\"g\" />",
+            "<bpmn:exclusiveGateway id=\"g\" />",
+            "<bpmn:parallelGateway id=\"p\" />",
+            "<bpmn:sequenceFlow sourceRef=\"g\" targetRef=\"end\" />",
+            "<bpmn:sequenceFlow id=\"f3\" targetRef=\"end\" />",
+            "<bpmn:exclusiveGateway />"
+        );
+        var v9 = new V9ProcessParser(document);
+
+        Assert.Equal([4, 7, 8], document.SequenceFlows.Select(flow => flow.Range.Start.Line));
+        Assert.Equal([5, 9], document.ExclusiveGateways.Select(gateway => gateway.Range.Start.Line));
+        Assert.True(v9.TryParse(document.SequenceFlows[0], out var first, out _));
+        Assert.Equal(("start", "g"), (first.Source, first.Target));
+        Assert.True(v9.TryParse(document.SequenceFlows[1], out var second, out _));
+        Assert.Equal(("g", "end"), (second.Source, second.Target));
+        Assert.False(v9.TryParse(document.SequenceFlows[2], out _, out var noSource));
+        Assert.Equal(
+            (nameof(AppFileProblemKind.Missing), "/definitions/process/sequenceFlow[3]/@sourceRef"),
+            (noSource.Kind.ToString(), noSource.Path)
+        );
+        Assert.True(v9.TryParse(document.ExclusiveGateways[0], out var gateway, out _));
+        Assert.Equal("g", gateway.Id);
+        Assert.False(v9.TryParse(document.ExclusiveGateways[1], out _, out var noId));
+        Assert.Equal("/definitions/process/exclusiveGateway[2]/@id", noId.Path);
+    }
+
+    [Theory]
+    [InlineData(
+        "signing",
+        "<altinn:signatureConfig><altinn:signingPdfDataType>pdf</altinn:signingPdfDataType><altinn:signeeProviderId>p</altinn:signeeProviderId><altinn:signeeStatesDataTypeId>states</altinn:signeeStatesDataTypeId></altinn:signatureConfig>",
+        "pdf",
+        "states",
+        null
+    )]
+    [InlineData(
+        "signing",
+        "<altinn:signatureConfig><altinn:signeeProviderId /><altinn:signeeStatesDataTypeId>states</altinn:signeeStatesDataTypeId></altinn:signatureConfig>",
+        null,
+        "states",
+        null
+    )]
+    [InlineData(
+        "signing",
+        "<altinn:signatureConfig><altinn:signingPdfDataType /><altinn:signeeStatesDataTypeId>states</altinn:signeeStatesDataTypeId></altinn:signatureConfig>",
+        null,
+        null,
+        null
+    )]
+    [InlineData(
+        "payment",
+        "<altinn:paymentConfig><altinn:paymentDataType>info</altinn:paymentDataType><altinn:paymentReceiptPdfDataType>receipt</altinn:paymentReceiptPdfDataType></altinn:paymentConfig>",
+        null,
+        null,
+        "receipt"
+    )]
+    [InlineData(
+        "data",
+        "<altinn:signatureConfig><altinn:signingPdfDataType>pdf</altinn:signingPdfDataType></altinn:signatureConfig><altinn:paymentConfig><altinn:paymentReceiptPdfDataType>receipt</altinn:paymentReceiptPdfDataType></altinn:paymentConfig>",
+        null,
+        null,
+        null
+    )]
+    public void V9ReadsTheDataTypesASigningOrPaymentTaskStoresFilesIn(
+        string type,
+        string configuration,
+        string? signingPdf,
+        string? signeeStates,
+        string? paymentReceipt
+    )
+    {
+        var document = Process(
+            $"<bpmn:task id=\"t\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>{type}</altinn:taskType>{configuration}</altinn:taskExtension></bpmn:extensionElements></bpmn:task>"
+        );
+
+        Assert.True(new V9ProcessParser(document).TryParse(document.Tasks[0], out var task, out _));
+        Assert.Equal(
+            (signingPdf, signeeStates, paymentReceipt),
+            (task.SigningPdfDataType, task.SigneeStatesDataType, task.PaymentReceiptDataType)
+        );
+    }
+
+    [Theory]
+    [InlineData("pdf", "ref-data-as-pdf")]
+    [InlineData("subformPdf", "ref-data-as-pdf")]
+    [InlineData("eFormidling", null)]
+    public void V9ReadsThatAPdfServiceTaskStoresItsPdfsInRefDataAsPdf(string type, string? dataType)
+    {
+        var document = Process(
+            $"<bpmn:serviceTask id=\"t\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>{type}</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:serviceTask>"
+        );
+
+        Assert.True(new V9ProcessParser(document).TryParse(document.Tasks[0], out var task, out _));
+        Assert.Equal(dataType, task.PdfDataType);
+    }
 }

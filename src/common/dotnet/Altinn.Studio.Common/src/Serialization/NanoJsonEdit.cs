@@ -10,7 +10,8 @@ namespace Altinn.Studio.Common.Serialization;
 /// </summary>
 /// <remarks>
 /// A property added to an object takes the place of a property removed from the same object, so replacing one property
-/// with another changes one line. A property added otherwise goes last, written as the property before it is written.
+/// with another changes one line. A property added otherwise goes last, written as the property before it is written,
+/// and so does an item added to a list.
 /// A property or an item that is removed takes its comma with it, and its line when it has one to itself. A value
 /// that is replaced by what it already says stays as it is written, with its spacing and comments.
 /// </remarks>
@@ -78,6 +79,13 @@ internal sealed class NanoJsonEdit
         SerializationCompat.ThrowIfNull(name, nameof(name));
         SerializationCompat.ThrowIfNull(json, nameof(json));
         Changes(container, NanoJsonType.Object).Added.Add((Quote(name), json));
+    }
+
+    /// <summary>Adds an item to the end of a list, as JSON text.</summary>
+    public void AddItem(NanoJsonValue list, string json)
+    {
+        SerializationCompat.ThrowIfNull(json, nameof(json));
+        Changes(list, NanoJsonType.Array).Added.Add((string.Empty, json));
     }
 
     /// <summary>Writes a string as JSON text.</summary>
@@ -286,7 +294,10 @@ internal sealed class NanoJsonEdit
             for (int i = from; i < changes.Added.Count; i++)
             {
                 (string name, string json) = changes.Added[i];
-                text.Append(i > from ? ", " : string.Empty).Append(name).Append(": ").Append(json);
+                text.Append(i > from ? ", " : string.Empty)
+                    .Append(name)
+                    .Append(name.Length > 0 ? ": " : string.Empty)
+                    .Append(json);
             }
 
             splices.Add(new Splice(open, open, text.ToString()));

@@ -190,6 +190,25 @@ public sealed class NanoJsonEditTests
         Assert.Throws<ArgumentException>(() => edit.Add(a.GetProperty("x"), "y", "1"));
     }
 
+    [Theory]
+    [InlineData("""[]""", """["x", "y"]""")]
+    [InlineData("""[ ]""", """["x", "y" ]""")]
+    [InlineData("""["a"]""", """["a","x","y"]""")]
+    [InlineData("""["a", "b"]""", """["a", "b", "x", "y"]""")]
+    [InlineData("[\r\n  \"a\"\r\n]", "[\r\n  \"a\",\r\n  \"x\",\r\n  \"y\"\r\n]")]
+    public void AnItemAddedGoesLastWrittenAsTheItemBeforeIt(string original, string expected) =>
+        Assert.Equal(
+            expected,
+            Change(
+                original,
+                (edit, root) =>
+                {
+                    edit.AddItem(root, "\"x\"");
+                    edit.AddItem(root, "\"y\"");
+                }
+            )
+        );
+
     private static string Change(string json, Action<NanoJsonEdit, NanoJsonValue> change)
     {
         using NanoJsonReader reader = Reader();
