@@ -72,6 +72,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new ProcessTasks(),
             new LayoutComponents(),
             new PolicyRules(),
+            new Calculations(),
             // Before every migration that reads the tasks of the process, so that they read them as v9 does.
             new LegacyTaskTypes(),
             new ServiceTaskElements(),
@@ -81,6 +82,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new TextResourceKeys(),
             new RequiredIndicatorTexts(),
             new Headings(),
+            new CalculationLists(),
             new DataTypeTaskIds(),
             new ServiceOwnerPolicy(),
             // After the migrations that put PDF and eFormidling service tasks into the process.

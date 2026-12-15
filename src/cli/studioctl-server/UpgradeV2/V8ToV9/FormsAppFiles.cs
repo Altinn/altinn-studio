@@ -19,6 +19,12 @@ internal static class FormsAppFiles
         FormsTextResourcesDocument.TryParse
     );
 
+    /// <summary>The calculations of the data models, one file for each data type that has any.</summary>
+    public static readonly AppFileSet<FormsCalculationsDocument> Calculations = new(
+        AppPaths.Models + "/" + AppPaths.CalculationFilePattern,
+        FormsCalculationsDocument.TryParse
+    );
+
     /// <summary>The process: the tasks an instance goes through, and the order it goes through them in.</summary>
     public static readonly AppFile<FormsProcessDocument> Process = new(AppPaths.Process, FormsProcessDocument.TryParse);
 
