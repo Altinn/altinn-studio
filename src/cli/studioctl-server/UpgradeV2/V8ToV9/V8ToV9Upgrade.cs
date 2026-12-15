@@ -88,6 +88,8 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new ObsoleteSettings(),
             new LaunchSettings(),
             new TextResourceKeys(),
+            // After the renaming of text keys, so that a description moves to the key its text has now.
+            new ValidationTextKeys(),
             new RequiredIndicatorTexts(),
             new OrganizationLookups(),
             new BindingNames(),
