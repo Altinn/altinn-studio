@@ -1,7 +1,7 @@
 .inputContainer {
   box-sizing: border-box;
   width: 100%;
-  padding: 0 var(--ds-size-4) var(--ds-size-3);
+  padding: 0 var(--ds-size-4) var(--ds-size-4);
   background-color: var(--ds-color-neutral-background-default);
 }
 

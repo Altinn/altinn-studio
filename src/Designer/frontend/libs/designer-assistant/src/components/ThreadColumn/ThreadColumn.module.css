@@ -39,5 +39,5 @@
   flex-direction: column;
   align-items: center;
   margin-top: auto;
-  padding: var(--ds-size-4) var(--ds-size-4) var(--ds-size-3);
+  padding: var(--ds-size-4);
 }
