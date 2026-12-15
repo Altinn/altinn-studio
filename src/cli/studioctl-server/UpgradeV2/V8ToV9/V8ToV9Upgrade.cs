@@ -53,6 +53,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             ),
             new EFormidlingRegistration(),
             new CancellationTokenParameters(),
+            new CorrespondenceApis(),
             new PlatformHttpExceptionApis(),
             new ExclusiveGatewaySignature(),
             new AsyncSuffixApis(),
