@@ -83,11 +83,11 @@ public sealed class ProcessDocumentTests
 
         Assert.True(v8.TryParse(document.Tasks[0], out var typed, out _));
         Assert.Equal(
-            ("Task_1", "data", nameof(ProcessTaskElement.Task)),
+            ("Task_1", " data ", nameof(ProcessTaskElement.Task)),
             (typed.Id, typed.TaskType, typed.Element.ToString())
         );
         Assert.True(v9.TryParse(document.Tasks[0], out var typedInV9, out _));
-        Assert.Equal(("Task_1", "data"), (typedInV9.Id, typedInV9.TaskType));
+        Assert.Equal(("Task_1", " data "), (typedInV9.Id, typedInV9.TaskType));
 
         foreach (var untyped in new[] { document.Tasks[1], document.Tasks[2] })
         {

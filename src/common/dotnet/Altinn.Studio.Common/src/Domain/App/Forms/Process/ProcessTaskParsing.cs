@@ -10,7 +10,7 @@ internal static class ProcessTaskParsing
     internal const string TaskExtension = "taskExtension";
     internal const string TaskType = "taskType";
 
-    // The id, which a task must have, and the task type it is given, or null when it is given none or an empty one.
+    // The id, which a task must have, and the task type it is given, or null when it is given none or only spaces.
     internal static bool TryParse(
         ProcessTaskEntry task,
         [NotNullWhen(true)] out string? id,
@@ -65,7 +65,8 @@ internal static class ProcessTaskParsing
             }
         }
 
-        taskType = string.IsNullOrWhiteSpace(found?.Text) ? null : found?.Text.Trim();
+        // The app compares the type as it is written, so spaces around it are part of it.
+        taskType = string.IsNullOrWhiteSpace(found?.Text) ? null : found?.Text;
         problem = null;
         return true;
     }
