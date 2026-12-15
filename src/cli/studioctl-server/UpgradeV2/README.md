@@ -23,6 +23,7 @@ Copy the shape of a sample and its test.
 | Changes an XML file         | [LegacyTaskTypes](V8ToV9/LegacyTaskTypes.cs), [test](../../studioctl-server-tests/UpgradeV2/ProcessMigrationsTests.cs)                                |
 | Changes C# code             | [MovedNamespaces](V8ToV9/MovedNamespaces.cs), [test](../../studioctl-server-tests/UpgradeV2/MovedNamespacesTests.cs)                                  |
 | Asks what a C# name means   | [AppResourcesParameterNames](V8ToV9/AppResourcesParameterNames.cs), [test](../../studioctl-server-tests/UpgradeV2/AppResourcesParameterNamesTests.cs) |
+| Changes layout pages        | [Headings](V8ToV9/Headings.cs), [test](../../studioctl-server-tests/UpgradeV2/HeadingsTests.cs)                                                       |
 | Removes settings            | [ObsoleteSettings](V8ToV9/ObsoleteSettings.cs), [test](../../studioctl-server-tests/UpgradeV2/ObsoleteSettingsTests.cs)                               |
 | Checks, and changes nothing | [DataTypes](V8ToV9/DataTypes.cs), [test](../../studioctl-server-tests/UpgradeV2/DataTypesTests.cs)                                                    |
 
@@ -30,6 +31,7 @@ Copy the shape of a sample and its test.
 - **What a migration needs from a file goes into the domain model**, as a member of a parser or a writer. Designer and the analyzers read the same files. A migration that takes a document apart itself has put that knowledge where they cannot use it.
 - **Leave a part that does not parse as it is, without a word.** One check for each file reports those parts, so that a person is told once.
 - **Read what a still older version said with its parser too**, when that is what tells the next version's value. [LegacyTaskTypes](V8ToV9/LegacyTaskTypes.cs) reads a task type that only v7 read.
+- **A layout page is its components.** A migration works on the components of a page, and on the places inside a component that the app frontend reads. It does not search a page for any object that has some name.
 - **C# code is the exception to parsers and writers.** A migration gets a C# file as the compiler's syntax tree and gives it another tree. Leave everything a change does not need as it is in the tree, so that comments and spacing stay.
 - **A C# file comes with what its names mean when the app's project could be loaded.** `Semantics` is the compiler's semantic model of the app as the migration sees it, or `null`. A migration must do something safe without it: decide from what the file itself says, or leave the code and tell a person. It never guesses that a name is the app library's.
 - **Read the app before the upgrade** (`ReadsSource`) for what a later migration removes. A migration that reads it waits for no other.
