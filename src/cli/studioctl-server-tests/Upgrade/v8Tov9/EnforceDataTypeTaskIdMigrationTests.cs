@@ -1,4 +1,4 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -8,7 +8,7 @@ public sealed class EnforceDataTypeTaskIdMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => EnforceDataTypeTaskIdMigration.Migrate(Path.Combine(_app.Root, "App"));
+    private Task<MigrationResult> Migrate() => AppSettingsMigrationTests.Apply(_app);
 
     [Theory]
     [InlineData("true", false)]

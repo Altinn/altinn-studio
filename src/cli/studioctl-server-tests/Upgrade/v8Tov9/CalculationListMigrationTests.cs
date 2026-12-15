@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -10,6 +11,8 @@ public sealed class CalculationListMigrationTests : IDisposable
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
+
+    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(CalculationListMigration.Plan(_app.Root));
 
     [Fact]
     public async Task ConvertsCalculationsKeyedByFieldAndKeepsCommentsAndFormatting()
@@ -32,7 +35,7 @@ public sealed class CalculationListMigrationTests : IDisposable
             """
         );
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(
             """
@@ -74,7 +77,7 @@ public sealed class CalculationListMigrationTests : IDisposable
     {
         _app.Write("models/model.calculation.json", content);
 
-        await CalculationListMigration.Migrate(_app.Root);
+        await Migrate();
 
         Assert.Equal(expected, ReadConverted("models/model.calculation.json"));
     }
@@ -94,7 +97,7 @@ public sealed class CalculationListMigrationTests : IDisposable
     {
         _app.Write("models/model.calculation.json", content);
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(expected, ReadConverted("models/model.calculation.json"));
         Assert.Single(result.Messages);
@@ -107,9 +110,16 @@ public sealed class CalculationListMigrationTests : IDisposable
         var content = """{"calculations":{"a":{"expression":1},"b":{ },"c":{ /* todo */ }}}""";
         _app.Write("models/model.calculation.json", content);
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read("models/model.calculation.json"));
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("layouts.calculationListProblems", finding.Code);
+        Assert.Equal(UpgradeFindingKind.Manual, finding.Kind);
+        Assert.Equal(
+            UpgradeEvidence.File("App/models/model.calculation.json", symbol: "calculations"),
+            Assert.Single(finding.Evidence)
+        );
         var todo = Assert.Single(result.Todos);
         Assert.Contains("models/model.calculation.json", todo);
         Assert.Contains("the calculation for \"b\" has no \"expression\"", todo);
@@ -148,7 +158,7 @@ public sealed class CalculationListMigrationTests : IDisposable
     {
         _app.Write("models/model.calculation.json", content);
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read("models/model.calculation.json"));
         var todo = Assert.Single(result.Todos);
@@ -164,7 +174,7 @@ public sealed class CalculationListMigrationTests : IDisposable
     {
         _app.Write("models/model.calculation.json", content);
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read("models/model.calculation.json"));
         var todo = Assert.Single(result.Todos);
@@ -179,7 +189,7 @@ public sealed class CalculationListMigrationTests : IDisposable
     {
         _app.Write("models/model.calculation.json", content);
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read("models/model.calculation.json"));
         Assert.Empty(result.Messages);
@@ -201,10 +211,10 @@ public sealed class CalculationListMigrationTests : IDisposable
             }
             """
         );
-        await CalculationListMigration.Migrate(_app.Root);
+        await Migrate();
         var converted = _app.ReadBytes("models/model.calculation.json");
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(converted, _app.ReadBytes("models/model.calculation.json"));
         Assert.Empty(result.Messages);
@@ -218,7 +228,7 @@ public sealed class CalculationListMigrationTests : IDisposable
         _app.WriteBytes("models/first.calculation.json", [.. Encoding.UTF8.Preamble, .. withBom]);
         _app.Write("models/second.calculation.json", """{"calculations":{"b":{"expression":2}}}""");
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(
             [.. Encoding.UTF8.Preamble, .. """{"calculations":[{"field": "a","expression":1}]}"""u8.ToArray()],
@@ -241,7 +251,7 @@ public sealed class CalculationListMigrationTests : IDisposable
         var content = """{"calculations":{"a":{"expression":1}}}""";
         _app.Write(path, content);
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Equal(content, _app.Read(path));
         Assert.Empty(result.Messages);
@@ -252,7 +262,7 @@ public sealed class CalculationListMigrationTests : IDisposable
     {
         _app.Write("config/applicationmetadata.json", "{}");
 
-        var result = await CalculationListMigration.Migrate(_app.Root);
+        var result = await Migrate();
 
         Assert.Empty(result.Messages);
     }

@@ -1,5 +1,5 @@
 .PHONY: help build test test-e2e test-verbose test-coverage test-race clean tidy fmt lint lint-fix lint-config check
-.PHONY: run run-monitoring stop diagnostics golangci-lint
+.PHONY: run run-monitoring stop diagnostics update-runtime-cluster golangci-lint
 .DEFAULT_GOAL := help
 
 CACHE_DIR := .cache
@@ -85,6 +85,9 @@ stop: ## Stop the standard variant of the container runtime fixture
 
 diagnostics: ## Collect diagnostics for an unhealthy runtime fixture
 	@./scripts/fixture-diagnostics.sh
+
+update-runtime-cluster: ## Take the platform packages' versions from their ring into runtime-cluster.json
+	@go run ./cmd/runtimecluster
 
 ##@ Dependencies
 

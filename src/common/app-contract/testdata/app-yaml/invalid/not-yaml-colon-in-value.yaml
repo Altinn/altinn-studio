@@ -1,0 +1,9 @@
+# expect: / 9:19-9:19 NotYaml reason=NeedsQuotes
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      fixed:
+        requests:
+          memory: 512Mi: at least

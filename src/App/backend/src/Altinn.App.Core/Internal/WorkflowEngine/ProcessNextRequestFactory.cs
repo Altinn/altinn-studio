@@ -87,6 +87,17 @@ internal sealed class ProcessNextRequestFactory
     internal const string PrimaryOperationIdPrefix = "Process next:";
 
     /// <summary>
+    /// How long a step of the workflow that creates an instance is retried, so that a step that keeps failing fails
+    /// the workflow while the request that creates the instance waits for it.
+    /// </summary>
+    internal static readonly TimeSpan InstantiationStepRetryDuration = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The longest one attempt of a step of the workflow that creates an instance may take.
+    /// </summary>
+    internal static readonly TimeSpan InstantiationStepMaxExecutionTime = TimeSpan.FromSeconds(20);
+
+    /// <summary>
     /// OperationId prefix for the auxiliary workflows (one single-step workflow per auxiliary step,
     /// enqueued as an atomic batch after the task start by <see cref="EnqueueAuxiliaryWorkflows"/>; each
     /// OperationId carries the command key as a suffix). A human-readable naming convention for ops queries
@@ -332,9 +343,22 @@ internal sealed class ProcessNextRequestFactory
         // once the entered task has started, so they go before slow post-commit work such as a service
         // task. A process end is complete only after its post-commit steps release the instance, so they
         // wait for those.
+        List<StepRequest> throughTaskStart = assembled.ThroughTaskStart;
+        List<StepRequest> primaryPostCommit = assembled.PrimaryPostCommit;
+        if (isInstantiation)
+        {
+            // A service task that is the first task runs in this workflow too, and keeps its own retries
+            throughTaskStart = [.. throughTaskStart.Select(WithInstantiationLimits)];
+            auxiliary = [.. auxiliary.Select(WithInstantiationLimits)];
+            primaryPostCommit =
+            [
+                .. primaryPostCommit.Select(step => IsServiceTaskStep(step) ? step : WithInstantiationLimits(step)),
+            ];
+        }
+
         List<StepRequest> steps = assembled.EndsProcess
-            ? [.. assembled.ThroughTaskStart, .. assembled.PrimaryPostCommit, .. auxiliary]
-            : [.. assembled.ThroughTaskStart, .. auxiliary, .. assembled.PrimaryPostCommit];
+            ? [.. throughTaskStart, .. primaryPostCommit, .. auxiliary]
+            : [.. throughTaskStart, .. auxiliary, .. primaryPostCommit];
 
         List<WorkflowRequest> workflows =
         [
@@ -692,6 +716,39 @@ internal sealed class ProcessNextRequestFactory
             EnqueueAuxiliaryWorkflows.Key,
             new EnqueueAuxiliaryWorkflowsPayload(auxiliaryEnqueueRequest)
         );
+
+    private static bool IsServiceTaskStep(StepRequest step) =>
+        step.OperationId.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
+        || step.OperationId.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Limits a step of the workflow that creates an instance to <see cref="InstantiationStepRetryDuration"/> of
+    /// retries and <see cref="InstantiationStepMaxExecutionTime"/> an attempt, or less when the step asks for less.
+    /// </summary>
+    private static StepRequest WithInstantiationLimits(StepRequest step) =>
+        step with
+        {
+            Command = step.Command with
+            {
+                MaxExecutionTime =
+                    step.Command.MaxExecutionTime is { } ownTime && ownTime < InstantiationStepMaxExecutionTime
+                        ? ownTime
+                        : InstantiationStepMaxExecutionTime,
+            },
+            RetryStrategy = step.RetryStrategy is { } strategy
+                ? strategy with
+                {
+                    MaxDuration =
+                        strategy.MaxDuration is { } ownDuration && ownDuration < InstantiationStepRetryDuration
+                            ? ownDuration
+                            : InstantiationStepRetryDuration,
+                }
+                : RetryStrategy.Exponential(
+                    baseInterval: TimeSpan.FromSeconds(1),
+                    maxDelay: TimeSpan.FromSeconds(10),
+                    maxDuration: InstantiationStepRetryDuration
+                ),
+        };
 
     /// <summary>
     /// A step of the transition's own, which runs for no task and declares no options, so it gets the command's

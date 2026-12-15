@@ -1,4 +1,4 @@
-# expect: /spec/environments/TT02 UnknownEnvironment name=TT02
+# expect: /spec/environments/TT02 6:5-6:9 UnknownEnvironment name=TT02
 apiVersion: altinn.studio/v1
 kind: App
 spec:

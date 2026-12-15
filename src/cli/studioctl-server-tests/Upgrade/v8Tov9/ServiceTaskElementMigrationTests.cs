@@ -1,4 +1,5 @@
 using System.Text;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
@@ -12,7 +13,7 @@ public sealed class ServiceTaskElementMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private Task<MigrationResult> Migrate() => ServiceTaskElementMigration.Migrate(_app.Root);
+    private Task<MigrationResult> Migrate() => TempAppFolder.ApplyAsync(ServiceTaskElementMigration.Plan(_app.Root));
 
     [Theory]
     [InlineData("pdf")]
@@ -44,6 +45,12 @@ public sealed class ServiceTaskElementMigrationTests : IDisposable
             ),
             _app.Read(ProcessPath)
         );
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.renamedServiceTasks", decision.Code);
+        var site = Assert.Single(decision.Evidence);
+        Assert.Equal("App/config/process/process.bpmn", site.Path);
+        Assert.Equal("Task_Send", site.Symbol);
+        Assert.True(site.Line > 0);
         var warning = Assert.Single(result.Warnings);
         Assert.Equal(
             $"Changed task(s) 'Task_Send' ({taskType}) in config/process/process.bpmn from bpmn:task to "

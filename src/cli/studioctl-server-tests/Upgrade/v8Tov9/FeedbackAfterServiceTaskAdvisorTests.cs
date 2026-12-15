@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
@@ -31,8 +32,15 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
             )
         );
 
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.removeReceiptWait", decision.Code);
+        Assert.Equal(UpgradeFindingKind.Manual, decision.Kind);
+        Assert.Equal(["Task_Wait", "Task_Send"], decision.Evidence.Select(site => site.Symbol));
+        Assert.True(decision.RequiresManualWork);
+
         var todo = Assert.Single(result.Todos);
         Assert.Contains("'Task_Wait'", todo, StringComparison.Ordinal);
+        Assert.Contains("eFormidling", todo, StringComparison.Ordinal);
         Assert.Contains("'Task_Send'", todo, StringComparison.Ordinal);
         Assert.Empty(result.Warnings);
     }

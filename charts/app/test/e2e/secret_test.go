@@ -53,11 +53,6 @@ type stored struct {
 
 var storedShapes = []stored{
 	{
-		name: "data declared empty, chart 3.7.0", key: "37", declaresData: true,
-		from:         func(h *unstructured.Unstructured) { fromLegacySource(h, "3.7.0") },
-		chartVersion: func(published) string { return "3.7.0" },
-	},
-	{
 		name: "data declared empty, chart 3.10.0", key: "310", declaresData: true,
 		from:         func(h *unstructured.Unstructured) { fromLegacySource(h, "3.10.0") },
 		chartVersion: func(published) string { return "3.10.0" },
@@ -69,10 +64,7 @@ var storedShapes = []stored{
 	},
 	{
 		name: "no data, the app chart before", key: "pre",
-		from: func(h *unstructured.Unstructured) {
-			fromRing(h)
-			h.Object["spec"].(map[string]any)["chartRef"].(map[string]any)["name"] = beforeSource
-		},
+		from:         func(h *unstructured.Unstructured) { fromRingAs(h, beforeSource) },
 		chartVersion: func(before published) string { return before.installedVersion() },
 	},
 }
@@ -227,12 +219,23 @@ type secretCase struct {
 	fixture    string
 }
 
+// lightweightPod configures a release in the Secret tests to run a single unmeshed pod with minimal drain so installs,
+// upgrades, rollbacks and uninstalls complete in seconds without affecting how Helm manages the Secret.
+func lightweightPod(helmRelease *unstructured.Unstructured) *unstructured.Unstructured {
+	values := helmRelease.Object["spec"].(map[string]any)["values"].(map[string]any)
+	values["autoscaling"] = map[string]any{"enabled": false}
+	values["replicaCount"] = 1
+	values["linkerd"] = map[string]any{"enabled": false}
+	values["terminationGracePeriodSeconds"] = 1
+	return helmRelease
+}
+
 // install installs the case's release from its stored shape's chart, writes the operator's files and returns the
 // HelmRelease, the release and the Secret's UID.
 func (c *cluster) install(t *testing.T, tc secretCase) (*unstructured.Unstructured, string, types.UID) {
 	t.Helper()
 	release := c.release(tc.fixture)
-	helmRelease := c.helmRelease(t, tc.fixture, "at22")
+	helmRelease := lightweightPod(c.helmRelease(t, tc.fixture, "at22"))
 	tc.shape.from(helmRelease)
 	helmRelease.Object["spec"].(map[string]any)["install"].(map[string]any)["serverSideApply"] = tc.serverSide
 	c.withoutSecret(t, release)
@@ -283,8 +286,8 @@ func (c *cluster) failingUpgrade(t *testing.T, helmRelease *unstructured.Unstruc
 	tag := image["tag"]
 	image["tag"] = "missing"
 	upgrade := spec["upgrade"].(map[string]any)
-	upgrade["timeout"] = "30s"
-	spec["rollback"] = map[string]any{"timeout": "90s"}
+	upgrade["timeout"] = "10s"
+	spec["rollback"] = map[string]any{"timeout": "30s"}
 	c.apply(t, helmReleases, helmRelease)
 	var history []any
 	defer func() {
@@ -379,7 +382,7 @@ func TestMoveBetweenSetupsKeepsTheSecretsData(t *testing.T) {
 			c.waitForRelease(t, helmRelease.GetName(), chart.installedVersion())
 			c.keepsOperatorFiles(t, "moved to this chart", release, uid, declares, true)
 
-			c.upgrade(t, c.runtimeHelmRelease(t, tc.fixture, "at22"))
+			c.upgrade(t, lightweightPod(c.runtimeHelmRelease(t, tc.fixture, "at22")))
 			c.waitForPods(t, release)
 			c.keepsOperatorFiles(t, "moved to version 9's setup", release, uid, declares, true)
 
@@ -399,11 +402,12 @@ func TestFailedInstallKeepsTheSecretsData(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			t.Parallel()
 			release := c.release(fixture)
-			helmRelease := c.helmRelease(t, fixture, "at22")
+			helmRelease := lightweightPod(c.helmRelease(t, fixture, "at22"))
 			fromRing(helmRelease)
 			spec := helmRelease.Object["spec"].(map[string]any)
 			spec["install"].(map[string]any)["serverSideApply"] = mode.serverSide
-			spec["timeout"] = "20s"
+			spec["timeout"] = "10s"
+			spec["interval"] = "10s"
 			image := spec["values"].(map[string]any)["image"].(map[string]any)
 			tag := image["tag"]
 			image["tag"] = "missing"

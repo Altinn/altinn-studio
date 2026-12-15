@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml;
+using static Altinn.Studio.Common.Domain.App.ProjectReferenceItems;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -41,22 +42,8 @@ internal sealed class ProjectFile
     {
         ImportsFiles = importsFiles;
         Properties = properties;
-        PackageReferences = packageReferences;
+        References = new ProjectReferenceItems([.. packageReferences], [.. projectReferences]);
         PackageVersions = packageVersions;
-        ProjectReferences = projectReferences;
-    }
-
-    /// <summary>What an item element does to the items of its kind.</summary>
-    public enum Operation
-    {
-        /// <summary><c>Include</c> adds an item.</summary>
-        Include,
-
-        /// <summary><c>Update</c> changes an item that an earlier element included.</summary>
-        Update,
-
-        /// <summary><c>Remove</c> takes an item away.</summary>
-        Remove,
     }
 
     /// <summary>
@@ -67,41 +54,17 @@ internal sealed class ProjectFile
     /// <summary>The properties the file sets, in order. A later one of the same name replaces an earlier one.</summary>
     public IReadOnlyList<Property> Properties { get; }
 
-    /// <summary>The <c>PackageReference</c> elements of the file, in order.</summary>
-    public IReadOnlyList<Item> PackageReferences { get; }
+    /// <summary>The package and project reference declarations in this file.</summary>
+    public ProjectReferenceItems References { get; }
 
     /// <summary>The <c>PackageVersion</c> elements of central package management, in order.</summary>
     public IReadOnlyList<Item> PackageVersions { get; }
-
-    /// <summary>The <c>ProjectReference</c> elements of the file, in order, whose name is the path of a project.</summary>
-    public IReadOnlyList<Item> ProjectReferences { get; }
 
     /// <summary>A property as written in the file, before the properties it refers to are resolved.</summary>
     /// <param name="Name">The name of the element.</param>
     /// <param name="Value">The text of the element.</param>
     /// <param name="Conditional">Whether a condition decides if it is set.</param>
     public sealed record Property(string Name, string Value, bool Conditional);
-
-    /// <summary>A package or project item as written in the file, before properties are resolved.</summary>
-    /// <param name="Operation">What the element does.</param>
-    /// <param name="Name">
-    /// What <c>Include</c>, <c>Update</c> or <c>Remove</c> names: a package ID, or the path of a project.
-    /// </param>
-    /// <param name="Version">
-    /// The <c>Version</c> attribute or element, which is empty when the file sets it to nothing and <c>null</c> when
-    /// the file does not set it. An update with an empty value clears the version, and one without leaves it.
-    /// </param>
-    /// <param name="VersionOverride">The <c>VersionOverride</c> attribute or element, in the same way.</param>
-    /// <param name="Conditional">
-    /// Whether a condition decides if the element applies, or what its version or version override is.
-    /// </param>
-    public sealed record Item(
-        Operation Operation,
-        string Name,
-        string? Version,
-        string? VersionOverride,
-        bool Conditional
-    );
 
     /// <summary>Parses a file's bytes, or returns <c>false</c> when it is not well-formed XML.</summary>
     public static bool TryParse(ReadOnlyMemory<byte> content, [NotNullWhen(true)] out ProjectFile? file)
@@ -289,6 +252,7 @@ internal sealed class ProjectFile
         bool conditional = groupIsConditional;
         string? version = null;
         string? versionOverride = null;
+        bool versionAttribute = false;
         while (reader.MoveToNextAttribute())
         {
             if (Is(reader.LocalName, "Include"))
@@ -310,6 +274,7 @@ internal sealed class ProjectFile
             else if (Is(reader.LocalName, "Version"))
             {
                 version = reader.Value.Trim();
+                versionAttribute = true;
             }
             else if (Is(reader.LocalName, "VersionOverride"))
             {
@@ -328,6 +293,7 @@ internal sealed class ProjectFile
                 {
                     conditional |= HasCondition(reader);
                     version = ReadText(reader);
+                    versionAttribute = false;
                 }
                 else if (reader.NodeType == XmlNodeType.Element && Is(reader.LocalName, "VersionOverride"))
                 {
@@ -346,7 +312,7 @@ internal sealed class ProjectFile
 
         if (name is not null && name.Length > 0)
         {
-            items.Add(new Item(operation, name, version, versionOverride, conditional));
+            items.Add(new Item(operation, name, version, versionOverride, conditional, versionAttribute));
         }
     }
 

@@ -3,6 +3,7 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
 
@@ -99,7 +100,9 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
     }
 
     private async Task<MigrationResult> Migrate(CSharpSourceScanner? code = null) =>
-        await new PdfServiceTaskMigrator(_app.Root, code ?? SyntaxScanner()).Migrate();
+        await TempAppFolder.ApplyAsync(
+            new PdfServiceTaskMigrator(_app.App, code ?? SyntaxScanner()).Plan(TestContext.Current.CancellationToken)
+        );
 
     private IReadOnlyList<string> PdfTasks()
     {
@@ -114,7 +117,7 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
     }
 
     private static string? Info(MigrationResult result) =>
-        result.Messages.SingleOrDefault(m => m.Status == UpgradeMessageStatus.Info)?.Text;
+        result.Messages.SingleOrDefault(m => m.Status == "INFO")?.Text;
 
     [Fact]
     public async Task NothingCreatesTheDataType_NoPdfTask_AndInfo()
@@ -270,6 +273,10 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
 
         Assert.Equal(["PdfTask_Task_1", "PdfTask_Task_2"], PdfTasks());
         Assert.Null(Info(result));
+        var decision = Assert.Single(result.Findings, f => f.Code == "pdf.reviewCreation");
+        var creation = Assert.Single(decision.Evidence);
+        Assert.Equal("App/logic/Creator.cs", creation.Path);
+        Assert.Equal(10, creation.Line);
         var todo = Assert.Single(result.Todos);
         Assert.Equal(
             "PDF service task 'PdfTask_Task_2' may be unwanted: v8 made the PDF of task 'Task_2' only when the "
@@ -278,6 +285,34 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
                 + "If nothing creates one, remove the PDF service task from the process.",
             todo
         );
+    }
+
+    [Fact]
+    public async Task AnExistingAutoPdfDoesNotProveThatALegacyFlagNeededReview()
+    {
+        WriteApp();
+        _app.Write(
+            "logic/Creator.cs",
+            "class Creator { void Add(string id) => mutator.AddFormDataElement(id, data); }"
+        );
+        var revision = await _app.App.Read(AppPaths.Metadata, TestContext.Current.CancellationToken);
+        UpgradeWorkspace.ApplyDirect(DataTypeTaskIdsMigration.Plan(revision).Edits);
+
+        var first = await Migrate();
+        var review = Assert.Single(first.Findings, decision => decision.RequiresManualWork);
+        Assert.Equal("pdf.reviewCreation", review.Code);
+        Assert.Contains("task 'Task_2'", review.Message, StringComparison.Ordinal);
+        var metadata = _app.Read("config/applicationmetadata.json");
+        var process = _app.Read("config/process/process.bpmn");
+        Assert.DoesNotContain("enablePdfCreation", metadata, StringComparison.Ordinal);
+        Assert.Contains("Flow_PdfTask_Task_2_to_EndEvent_1", process, StringComparison.Ordinal);
+
+        // A v9 template already uses these task and flow IDs. Only the first report can tell us
+        // which model used to request the PDF. The new process alone cannot justify reopening the review.
+        var repeated = await Migrate();
+        Assert.Empty(repeated.Findings);
+        Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+        Assert.Equal(process, _app.Read("config/process/process.bpmn"));
     }
 
     [Theory]
@@ -445,6 +480,35 @@ public sealed class PdfServiceTaskDataElementCreationTests : IDisposable
 
         Assert.Equal(["PdfTask_Task_1"], PdfTasks());
         Assert.NotNull(Info(result));
+    }
+
+    [Fact]
+    public async Task UnsupportedEncodingCSharpFile_BlocksUncreatedTaskAndPreservesMetadataFlag()
+    {
+        WriteApp();
+        _app.Write("logic/Other.cs", "class Other { }");
+        var utf16 = System
+            .Text.Encoding.Unicode.GetPreamble()
+            .Concat(
+                System.Text.Encoding.Unicode.GetBytes(
+                    Usings
+                        + "class Creator { void Create(IInstanceDataMutator m) => m.AddFormDataElement(\"signing\", new object()); }"
+                )
+            )
+            .ToArray();
+        _app.WriteBytes("logic/Creator.cs", utf16);
+
+        var scanner = SemanticScanner();
+        // Force a rewrite so PristineView snapshots the scanner before PDF migration runs.
+        var other = scanner.Files.Single(file => file.RelativePath.EndsWith("Other.cs", StringComparison.Ordinal));
+        scanner.Update(other, other.Root);
+
+        var result = await Migrate(scanner.PristineView);
+
+        Assert.Equal(["PdfTask_Task_1"], PdfTasks());
+        Assert.Contains(result.Findings, finding => finding.Code == "pdf.unreadableCSharpEncoding");
+        Assert.Contains(result.Findings, finding => finding.Code == "pdf.insertTasks");
+        Assert.Contains("\"enablePdfCreation\": true", _app.Read("config/applicationmetadata.json"));
     }
 
     private void WriteSubformLayouts()

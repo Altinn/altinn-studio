@@ -169,12 +169,13 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             );
         }
 
-        return await WaitForWorkflowCollectionAndRefetchInstance(
+        ProcessNextWorkflowResult result = await WaitForWorkflowCollectionAndRefetchInstance(
             instance,
             collectionKey,
             sinceWorkflowId: enqueuedWorkflowId,
             cancellationToken
         );
+        return result with { EnqueuedWorkflowId = enqueuedWorkflowId };
     }
 
     public async Task<WorkflowTaskStatus> ResolveWorkflowTaskStatus(

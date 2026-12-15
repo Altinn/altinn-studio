@@ -2,7 +2,13 @@
 
 - Ask before you change the JSON of the callback state, a command's key or payload, or the shape of the steps a
   workflow is enqueued with. Workflows already in flight still carry what the previous version wrote, as
-  [in-flight workflows](../../../../docs/workflow-engine-integration.md#in-flight-workflows) explains.
+  [in-flight workflows](../../../../docs/workflow-engine-integration.md#in-flight-workflows) explains. In short:
+  - Only add fields to the callback state and command payloads. Never remove or rename one. Mark a field a pod
+    cannot do without `required`, and give a new field a default instead.
+  - Keep `[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]` on the state and payload types, and
+    leave the Storage types they carry lenient.
+  - Do not change the stages of a built-in service task. Add new behavior as a new command or service task.
+  - Keep the callback token's actor, the signed envelope and the encryption format readable by the previous version.
 - Some types here and in `Features/Process` look redundant and are deliberate, such as the enums that come in pairs.
   Do not merge them in passing.
 - Keep each step of a service task's pipeline the last step of its own workflow, with nothing before it but an
