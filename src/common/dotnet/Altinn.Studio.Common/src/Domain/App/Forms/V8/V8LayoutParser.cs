@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Altinn.Studio.Common.Serialization;
 
@@ -29,6 +30,8 @@ sealed class V8LayoutParser
     internal const string XlName = "xl";
     internal const string ShowBackButtonName = "showBackButton";
     internal const string SaveWhileTypingName = "saveWhileTyping";
+    internal const string DataModelBindingsName = "dataModelBindings";
+    internal const string TextResourceBindingsName = "textResourceBindings";
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
@@ -110,6 +113,37 @@ sealed class V8LayoutParser
                 }
 
                 value = new V8TypingComponent(common, saveWhileTyping);
+                break;
+            case V8OrganisationLookup.OldType or V8OrganisationLookup.NewType:
+                if (
+                    !TryReadNames(
+                        component,
+                        DataModelBindingsName,
+                        out ValueList<string> organisationBindings,
+                        out problem
+                    )
+                )
+                {
+                    return false;
+                }
+
+                value = new V8OrganisationLookup(common, organisationBindings);
+                break;
+            case V8PersonLookup.ComponentType:
+                if (!TryReadNames(component, DataModelBindingsName, out ValueList<string> personBindings, out problem))
+                {
+                    return false;
+                }
+
+                value = new V8PersonLookup(common, personBindings);
+                break;
+            case V8RepeatingGroup.ComponentType:
+                if (!TryReadNames(component, TextResourceBindingsName, out ValueList<string> texts, out problem))
+                {
+                    return false;
+                }
+
+                value = new V8RepeatingGroup(common, texts);
                 break;
             default:
                 value = common;
@@ -243,6 +277,47 @@ sealed class V8LayoutParser
                 problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(written));
                 return false;
         }
+    }
+
+    // The names of what an object under a name has, in the order they are written. Empty when it is not written.
+    private bool TryReadNames(
+        LayoutComponentEntry component,
+        string name,
+        out ValueList<string> names,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        names = [];
+        string path = component.Path + "/" + name;
+        if (!TryReadMember(component.Node, name, path, NanoJsonType.Object, out NanoJsonValue written, out problem))
+        {
+            return false;
+        }
+
+        if (written.Type == NanoJsonType.Undefined)
+        {
+            return true;
+        }
+
+        var read = new List<string>();
+        foreach (NanoJsonProperty property in written.EnumerateObject())
+        {
+            string each = property.Name;
+            if (read.Contains(each))
+            {
+                problem = new AppFileProblem(
+                    AppFileProblemKind.Repeated,
+                    path + "/" + each,
+                    _document.Range(property.Value)
+                );
+                return false;
+            }
+
+            read.Add(each);
+        }
+
+        names = [.. read];
+        return true;
     }
 
     // The true or false a component has under a name. Null when it has none there.
@@ -454,4 +529,81 @@ sealed record V8TypingComponent : V8LayoutComponent
     /// <c>null</c> when nothing is written, and when how long to wait is: then it is saved while it is typed.
     /// </summary>
     public bool? SaveWhileTyping { get; }
+}
+
+/// <summary>
+/// A lookup of an organisation by its number. v8 knows it by the type <c>OrganisationLookup</c> and its data model
+/// bindings by names in snake case, and v9 knows it by <c>OrganizationLookup</c> and its bindings by names in camel
+/// case. A page written for a test version of v9 spells the type and the bindings with a z, and the bindings in snake
+/// case.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8OrganisationLookup : V8LayoutComponent
+{
+    /// <summary>The type that v9 does not know.</summary>
+    public const string OldType = "OrganisationLookup";
+
+    /// <summary>The type that v9 knows.</summary>
+    public const string NewType = "OrganizationLookup";
+
+    internal V8OrganisationLookup(V8LayoutComponent component, ValueList<string> dataModelBindingNames)
+        : base(component)
+    {
+        DataModelBindingNames = dataModelBindingNames;
+    }
+
+    /// <summary>The names of its data model bindings, in the order they are written.</summary>
+    public ValueList<string> DataModelBindingNames { get; }
+}
+
+/// <summary>
+/// A lookup of a person by their national identity number. v8 knows its data model bindings by names in snake case,
+/// and v9 by names in camel case.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8PersonLookup : V8LayoutComponent
+{
+    /// <summary>The type of a person lookup.</summary>
+    public const string ComponentType = "PersonLookup";
+
+    internal V8PersonLookup(V8LayoutComponent component, ValueList<string> dataModelBindingNames)
+        : base(component)
+    {
+        DataModelBindingNames = dataModelBindingNames;
+    }
+
+    /// <summary>The names of its data model bindings, in the order they are written.</summary>
+    public ValueList<string> DataModelBindingNames { get; }
+}
+
+/// <summary>
+/// A group of components that is repeated for each item of a list. v8 knows the texts of its buttons by names in
+/// snake case, and v9 by names in camel case.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8RepeatingGroup : V8LayoutComponent
+{
+    /// <summary>The type of a repeating group.</summary>
+    public const string ComponentType = "RepeatingGroup";
+
+    internal V8RepeatingGroup(V8LayoutComponent component, ValueList<string> textResourceBindingNames)
+        : base(component)
+    {
+        TextResourceBindingNames = textResourceBindingNames;
+    }
+
+    /// <summary>The names of its text resource bindings, in the order they are written.</summary>
+    public ValueList<string> TextResourceBindingNames { get; }
 }

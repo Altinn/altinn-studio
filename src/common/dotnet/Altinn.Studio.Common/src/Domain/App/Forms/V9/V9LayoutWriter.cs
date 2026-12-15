@@ -57,6 +57,43 @@ sealed class V9LayoutWriter
     public void SetSaveWhileTyping(LayoutComponentEntry component, int milliseconds) =>
         Set(component, V8LayoutParser.SaveWhileTypingName, milliseconds.ToString(CultureInfo.InvariantCulture));
 
+    /// <summary>Gives a data model binding of a component the name v9 knows it by.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// The binding is not written once, or one is already written with the name.
+    /// </exception>
+    public void RenameDataModelBinding(LayoutComponentEntry component, string name, string newName) =>
+        Rename(component, V8LayoutParser.DataModelBindingsName, name, newName);
+
+    /// <summary>Gives a text resource binding of a component the name v9 knows it by.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// The binding is not written once, or one is already written with the name.
+    /// </exception>
+    public void RenameTextResourceBinding(LayoutComponentEntry component, string name, string newName) =>
+        Rename(component, V8LayoutParser.TextResourceBindingsName, name, newName);
+
+    private void Rename(LayoutComponentEntry component, string bindings, string name, string newName)
+    {
+        CheckDocument(component);
+        SerializationCompat.ThrowIfNull(name, nameof(name));
+        SerializationCompat.ThrowIfNull(newName, nameof(newName));
+        if (AppFileJson.Find(component.Node, bindings, out NanoJsonProperty written, exactCase: true) != 1)
+        {
+            throw new InvalidOperationException($"'{bindings}' is not written once.");
+        }
+
+        if (AppFileJson.Find(written.Value, name, out NanoJsonProperty binding, exactCase: true) != 1)
+        {
+            throw new InvalidOperationException($"'{name}' is not written once.");
+        }
+
+        if (AppFileJson.Find(written.Value, newName, out _, exactCase: true) != 0)
+        {
+            throw new InvalidOperationException($"'{newName}' is already written.");
+        }
+
+        _edit.Json.Rename(written.Value, binding, newName);
+    }
+
     private void SetText(LayoutComponentEntry component, string name, string text)
     {
         SerializationCompat.ThrowIfNull(text, nameof(text));

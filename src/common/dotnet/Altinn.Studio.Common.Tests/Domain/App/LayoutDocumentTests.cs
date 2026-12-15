@@ -162,6 +162,21 @@ public sealed class LayoutDocumentTests
         "/data/layout/0/saveWhileTyping"
     )]
     [InlineData(
+        """{"id":"a","type":"PersonLookup","dataModelBindings":[]}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/dataModelBindings"
+    )]
+    [InlineData(
+        """{"id":"a","type":"OrganisationLookup","dataModelBindings":{"orgnr":"a","orgnr":"b"}}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/dataModelBindings/orgnr"
+    )]
+    [InlineData(
+        """{"id":"a","type":"RepeatingGroup","textResourceBindings":{"add_button":"a","add_button":"b"}}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/textResourceBindings/add_button"
+    )]
+    [InlineData(
         """{"id":"a","type":"Datepicker","format":1}""",
         nameof(AppFileProblemKind.WrongType),
         "/data/layout/0/format"
@@ -395,6 +410,59 @@ public sealed class LayoutDocumentTests
             """{"data":{"layout":[{"id":"a","type":"Input"},{"id":"b","type":"Input","saveWhileTyping":4000},{"id":"c","type":"Input"}]}}""",
             edit.ToContent().Value
         );
+    }
+
+    [Fact]
+    public void LookupsHaveTheNamesOfTheirDataModelBindingsAndARepeatingGroupThoseOfItsTexts()
+    {
+        var document = Page(
+            """{"id":"old","type":"OrganisationLookup","dataModelBindings":{"organisation_lookup_orgnr":"a","Name":"b"}}""",
+            """{"id":"new","type":"OrganizationLookup"}""",
+            """{"id":"person","type":"PersonLookup","dataModelBindings":{"person_lookup_ssn":"a"}}""",
+            """{"id":"group","type":"RepeatingGroup","textResourceBindings":{"add_button":"a","title":"b"}}""",
+            """{"id":"list","type":"Dropdown","dataModelBindings":{"a":"a","a":"b"},"textResourceBindings":7}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        var read = document
+            .Components.Select(component =>
+                parser.TryParse(component, out var value, out _) ? value : throw new InvalidOperationException()
+            )
+            .ToArray();
+
+        Assert.Equal(
+            ["organisation_lookup_orgnr", "Name"],
+            Assert.IsType<V8OrganisationLookup>(read[0]).DataModelBindingNames
+        );
+        Assert.Empty(Assert.IsType<V8OrganisationLookup>(read[1]).DataModelBindingNames);
+        Assert.Equal(["person_lookup_ssn"], Assert.IsType<V8PersonLookup>(read[2]).DataModelBindingNames);
+        Assert.Equal(["add_button", "title"], Assert.IsType<V8RepeatingGroup>(read[3]).TextResourceBindingNames);
+        Assert.Equal(typeof(V8LayoutComponent), read[4].GetType());
+    }
+
+    [Fact]
+    public void AWriterGivesABindingTheNameV9KnowsItByAndLeavesItsValueAsWritten()
+    {
+        var document = Page(
+            """{"id":"org","type":"OrganisationLookup","dataModelBindings":{ "organisation_lookup_orgnr" : "Org.Nr" }}""",
+            """{"id":"group","type":"RepeatingGroup","textResourceBindings":{"add_button":"add","addButton":"x"}}"""
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.RenameDataModelBinding(document.Components[0], "organisation_lookup_orgnr", "orgnr");
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"org","type":"OrganisationLookup","dataModelBindings":{ "orgnr" : "Org.Nr" }},{"id":"group","type":"RepeatingGroup","textResourceBindings":{"add_button":"add","addButton":"x"}}]}}""",
+            edit.ToContent().Value
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            writer.RenameTextResourceBinding(document.Components[1], "add_button", "addButton")
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            writer.RenameTextResourceBinding(document.Components[1], "save_button", "saveButton")
+        );
+        Assert.Throws<InvalidOperationException>(() => writer.RenameDataModelBinding(document.Components[1], "a", "b"));
     }
 
     [Fact]
