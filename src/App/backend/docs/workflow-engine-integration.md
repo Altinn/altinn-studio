@@ -61,12 +61,13 @@ in those workflows rely on this path because the instance may have moved on or b
 | 200                     | The step succeeded. The engine passes the returned state to the next step.                       |
 | 200 with a `defer` part | The step waits. The engine parks the workflow and runs the step again later.                     |
 | 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command.    |
-| 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                     |
 | 409                     | A handler reported a version conflict from a separate unit of work.                              |
 | 422                     | A permanent failure, such as invalid state, a stale save or a stale read with no save to follow. |
 | 500                     | A retryable failure, including an exception that a command throws.                               |
 
-- The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
+- A pod that cannot read the callback, such as one with no command for the key, defers the step, as
+  [in-flight workflows](#in-flight-workflows) explains.
+- The 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
   than 408, 418 and 429, but retries a 404 without the marker, since that means no route matched: a pod on an app
   version without callbacks, during a rolling deploy or after a rollback. After a rollback to such a version, deploying
   one with callbacks within the step's retry budget, a day by default, lets the workflow continue. A wrong callback URL
@@ -405,12 +406,46 @@ delivers messages.
 ## In-flight workflows
 
 A workflow runs its later steps on whatever app version is running then, with the callback token, callback state,
-command keys, payloads and step lists that the enqueueing version wrote. A change to any of them decides whether those
-workflows keep working or fail with a permanent error that names the problem.
+command keys, payloads and step lists that the enqueueing version wrote. During a rolling deploy a step can reach a pod
+on either version, and after a rollback the older one.
 
-A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. The
-[authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app developer, and the
-app does not guard against it. Names would not help either, since a redeploy can change what a stage does.
+A pod that cannot read a callback defers the step, so the engine runs it again until a pod that can read it answers.
+It cannot read a command key it has no command for, a service task type it has no service task for, or callback state
+or a command payload with a field it does not know, without a field it needs, or that is not JSON. The pod hands the
+state back as it came.
+
+- The first deferral waits 5 seconds, and each next one twice as long, up to 5 minutes.
+- A deferral is not a retry, so a step with no retries left waits too, such as a receive step that a late reply
+  releases.
+- When the step's wait budget runs out, a day by default, the engine fails the step, and a resume runs it again.
+
+The library changes what it writes in these ways only:
+
+- The callback state and command payloads gain fields, and never lose or rename one. A field a pod cannot do without
+  is `required`. A new field never is: it has a default that does what the version before it did, since steps enqueued
+  before the deploy lack it.
+- The library's own state and payload types reject fields they do not know, with
+  `[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]`. The Storage types they carry, such as
+  `Instance` and `DataElement`, do not, since Storage adds fields to them.
+- The stages of a built-in service task never change, and a built-in service task is never removed.
+  `BuiltInServiceTaskStagesTests` fails on a change. New behavior comes as a new command or service task.
+- The callback token's actor, the signed envelope and the format of encrypted values stay readable by the previous
+  version, since a pod reads them before it can tell whether it reads the rest.
+
+Some limits remain:
+
+- During a deploy, a command whose meaning changed but whose shape did not can run with the old meaning.
+- After a rollback, steps that the newer version wrote wait until the budget runs out, and need a resume once a version
+  that reads them runs.
+- A command that no running version has any more waits out the budget too, where it used to fail at once. So does a
+  service task type, which used to fail once the step's retries ran out.
+- Only pods with this rule defer. A pod on an earlier v9 version fails a callback it cannot read, so the first rollout
+  from such a version can still fail steps that the newer version wrote.
+
+A step names its pipeline item by position, so reshaping an app's own pipeline in flight is a problem of the same
+kind. The [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app
+developer, and the app does not guard against it. Names would not help either, since a redeploy can change what a
+stage does.
 
 - A step whose item no longer fits fails permanently with a code that names the index. It never moves to a neighboring
   item, which could read another stage's message.

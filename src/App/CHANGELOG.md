@@ -59,6 +59,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Service task retries use the first committed result and data while Storage retains the save. All callback enqueues use the step ID, so changing the result cannot start a second successor while the engine retains the key. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177))
 - In apps with more than one pod, notification condition checks and Nets payment webhooks no longer fail shortly after the platform rotates the app's callback codes. Apps start using a new notification or payment code an hour after it is issued. ([#21897](https://github.com/Altinn/altinn-studio/pull/21897))
 - If the engine loses a response after a step commits, a retry skips the handler while Storage retains the save. ([#22336](https://github.com/Altinn/altinn-studio/pull/22336))
+- A workflow step that reaches a pod that cannot read it, such as a pod on the older version during a rolling deploy, now waits for a pod that can, for up to a day by default. It used to fail for good, and the process with it. ([#21866](https://github.com/Altinn/altinn-studio/issues/21866))
 - With cached form data, a workflow no longer reports a failed event registration or instantiation notification just because the instance has changed or been deleted. ([#22553](https://github.com/Altinn/altinn-studio/pull/22553))
 
 ### Removed
