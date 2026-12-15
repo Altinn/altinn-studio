@@ -1997,8 +1997,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             string collectionKey,
             string state,
             DateTimeOffset executionReferenceTime,
-            string? action = null,
-            string? idempotencyKey = null,
+            string? action,
+            string idempotencyKey,
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
     }

@@ -36,29 +36,15 @@ public sealed class V8Tov9UpgradeRemoveHiddenDataSettingWiringTests : IDisposabl
         );
 
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
         return report;
     }
 
     private static IReadOnlyList<string> StepMessages(UpgradeReport report) =>
         [
             .. Assert
-                .Single(report.Steps, step => step.Name == "Hidden data removal")
-                .Messages.Where(message => message.Status != UpgradeMessageStatus.Skip)
+                .Single(report.RenderedSteps, step => step.Name == "Hidden data removal")
+                .Messages.Where(message => message.Status != "SKIP")
                 .Select(message => message.Text),
         ];
 

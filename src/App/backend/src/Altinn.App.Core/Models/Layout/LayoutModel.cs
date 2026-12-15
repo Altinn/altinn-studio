@@ -55,6 +55,16 @@ public sealed class LayoutModel
         return pageContexts;
     }
 
+    /// <summary>
+    /// The folder of the task, whose pages are the layout of the task
+    /// </summary>
+    internal UiFolderComponent DefaultFolder => _defaultFolder;
+
+    /// <summary>
+    /// Every folder, including those of the subforms in the task
+    /// </summary>
+    internal IEnumerable<UiFolderComponent> Folders => _layoutsLookup.Values;
+
     internal DataElementIdentifier? GetDefaultDataElementId(Instance instance)
     {
         return _defaultFolder.GetDefaultDataElementId(instance);

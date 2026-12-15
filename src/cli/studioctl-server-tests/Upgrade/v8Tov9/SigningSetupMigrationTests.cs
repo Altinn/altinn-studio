@@ -16,20 +16,8 @@ public sealed class SigningSetupMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> Migrate() => await SigningSetupMigration.Migrate(_app.Root);
-
-    /// <summary>Runs the step with the writes numbered <paramref name="failing"/>, from 1, failing.</summary>
-    private async Task<MigrationResult> MigrateWithFailingWrites(params int[] failing)
-    {
-        var writes = 0;
-        return await SigningSetupMigration.Migrate(
-            _app.Root,
-            (file, bytes) =>
-                failing.Contains(++writes)
-                    ? throw new IOException("The disk is full.")
-                    : Utf8TextFile.WriteBytes(file, bytes)
-        );
-    }
+    private async Task<MigrationResult> Migrate() =>
+        await TempAppFolder.ApplyAsync(SigningSetupMigration.Plan(_app.Root));
 
     [Fact]
     public async Task MakesTheDataTypesOfASigningTaskAppOwnedAndRestricted()
@@ -916,7 +904,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
             _app.Read(MetadataPath)
         );
         var message = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
+        Assert.Equal("WARN", message.Status);
         Assert.Equal(
             "Signing task 'Task_2' now requires a signature before the instance can move on: the upgrade set "
                 + "minCount to 1 on data type 'signatures' in config/applicationmetadata.json. Change it back if an "
@@ -958,7 +946,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
             _app.Read(MetadataPath)
         );
         var message = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Todo, message.Status);
+        Assert.Equal("TODO", message.Status);
         Assert.Equal(
             "Check signing task 'Task_2': it now requires a signature from every signee that its signee provider "
                 + "names, and at least one signature, before the instance can move on. The upgrade added "
@@ -1446,7 +1434,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(process, _app.Read(ProcessPath));
         Assert.Equal(Metadata(Configured("signatures", propertiesAfter, added)), _app.Read(MetadataPath));
         var message = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
+        Assert.Equal("WARN", message.Status);
         Assert.Equal(
             "Signing task 'Task_2' now requires a signature before the instance can move on: the upgrade set "
                 + $"taskIds to [\"Task_2\"]{(setsMinCount ? " and minCount to 1" : "")} on data type 'signatures' in "
@@ -1480,12 +1468,12 @@ public sealed class SigningSetupMigrationTests : IDisposable
         var message = Assert.Single(result.Messages);
         if (limit is null)
         {
-            Assert.Equal(UpgradeMessageStatus.Warning, message.Status);
+            Assert.Equal("WARN", message.Status);
             Assert.DoesNotContain("has a maxCount", message.Text, StringComparison.Ordinal);
             return;
         }
 
-        Assert.Equal(UpgradeMessageStatus.Todo, message.Status);
+        Assert.Equal("TODO", message.Status);
         Assert.StartsWith("Check signing task 'Task_2': it now requires a signature", message.Text);
         Assert.EndsWith(
             $" Change it back if an instance is meant to leave the task unsigned. The data type has a maxCount of "
@@ -1504,7 +1492,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
 
         var result = await Migrate();
 
-        Assert.Equal(UpgradeMessageStatus.Warning, Assert.Single(result.Messages).Status);
+        Assert.Equal("WARN", Assert.Single(result.Messages).Status);
     }
 
     [Fact]
@@ -1550,7 +1538,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
 
         Assert.Equal(metadata, _app.Read(MetadataPath));
         var todo = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Equal("TODO", todo.Status);
         Assert.Contains(
             "since the data type 'signatures' has no taskIds, and signing task(s) 'Task_3' use it as well: taskIds "
                 + "would have to list them too, and the minCount would then apply in them. If the same minCount is "
@@ -1585,7 +1573,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(metadata, _app.Read(MetadataPath));
         Assert.Equal(process, _app.Read(ProcessPath));
         var todo = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Equal("TODO", todo.Status);
         Assert.StartsWith("Nothing in the configuration of signing task 'Task_2' requires a signature", todo.Text);
         Assert.EndsWith(
             "The upgrade does not change that, since task(s) 'Task_1', of another type than signing, keep "
@@ -1633,7 +1621,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(process, _app.Read(ProcessPath));
         Assert.Equal(metadata, _app.Read(MetadataPath));
         var todo = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Equal("TODO", todo.Status);
         Assert.Equal(
             "Nothing in the configuration of signing task 'Task_2' requires a signature: the minCount of the data "
                 + "type 'signatures' applies in a task only when the data type's taskIds lists the task or "
@@ -1645,6 +1633,20 @@ public sealed class SigningSetupMigrationTests : IDisposable
                 + "and set its minCount, unless a validator of the app's own requires the signatures.",
             todo.Text
         );
+    }
+
+    [Fact]
+    public async Task ADataTypeWithATaskIdAndNoTaskIds_IsReadAsListingThatTask()
+    {
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", "", signeeStates: null)));
+        _app.Write(PolicyPath, PolicyGranting("signature-access"));
+        var metadata = Metadata(Configured("signatures", "\"taskId\": \"Task_2\", \"minCount\": 1"));
+        _app.Write(MetadataPath, metadata);
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Messages);
+        Assert.Equal(metadata, _app.Read(MetadataPath));
     }
 
     [Theory]
@@ -1915,7 +1917,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(process, _app.Read(ProcessPath));
         Assert.Equal(metadata, _app.Read(MetadataPath));
         var todo = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Equal("TODO", todo.Status);
         Assert.StartsWith(
             "Nothing in the configuration of signing task 'Task_2' requires a signature: ",
             todo.Text,
@@ -1942,7 +1944,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
         Assert.Equal(process, _app.Read(ProcessPath));
         Assert.Equal(metadata, _app.Read(MetadataPath));
         var todo = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Equal("TODO", todo.Status);
         Assert.Contains(
             "since <altinn:runDefaultValidator> is written out as false. Set <altinn:runDefaultValidator> in "
                 + "the task's <altinn:signatureConfig> to true, which requires every signee to sign, unless a "
@@ -2034,7 +2036,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
 
         Assert.Equal(metadata, _app.Read(MetadataPath));
         var todo = Assert.Single(result.Messages);
-        Assert.Equal(UpgradeMessageStatus.Todo, todo.Status);
+        Assert.Equal("TODO", todo.Status);
         Assert.Equal(
             $"Signing task 'Task_2' names the data type 'nope' in <altinn:{setting}>, and "
                 + "config/applicationmetadata.json has no data type with that id, so the upgrade could not set it up. "
@@ -2164,173 +2166,16 @@ public sealed class SigningSetupMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task PolicyThatCannotBeWritten_GetsATodoThatNamesTheActions()
+    public async Task ARunThatChangesTheProcessOnly_ProposesNoOtherFile()
     {
-        if (Environment.IsPrivilegedProcess)
-            Assert.Skip("A privileged process can write a read-only file.");
-
-        _app.Write(ProcessPath, Process(SigningTask("Task_2", RunDefaultValidator)));
-        var policy = PolicyWithoutSigningAction();
-        var policyFile = _app.Write(PolicyPath, policy);
-        _app.Write(MetadataPath, Metadata("""{ "id": "signatures", "minCount": 1 }""", """{ "id": "signeeStates" }"""));
-        File.SetAttributes(policyFile, FileAttributes.ReadOnly);
-        try
-        {
-            var result = await Migrate();
-
-            Assert.Equal(policy, _app.Read(PolicyPath));
-            Assert.Contains("\"actionRequiredToRead\": \"signature-access\"", _app.Read(MetadataPath));
-            Assert.Equal(
-                "Grant the app owner 'ttd' the action(s) [signature-access] on ttd/myapp in policy.xml by hand, which "
-                    + "the app needs to read and write the signatures and signee states of its signing tasks.",
-                Assert.Single(result.Todos)
-            );
-            Assert.Contains(result.Warnings, w => w.StartsWith("Could not write policy.xml", StringComparison.Ordinal));
-        }
-        finally
-        {
-            File.SetAttributes(policyFile, FileAttributes.Normal);
-        }
-    }
-
-    [Theory]
-    [InlineData(MetadataPath)]
-    [InlineData(ProcessPath)]
-    public async Task AFileThatCannotBeWritten_GetsATodo_AndLeavesBothFilesAsTheyWere(string readOnly)
-    {
-        if (Environment.IsPrivilegedProcess)
-            Assert.Skip("A privileged process can write a read-only file.");
-
-        var process = Process(SigningTask("Task_2", SigneeProvider));
-        var processFile = _app.Write(ProcessPath, process);
-        _app.Write(PolicyPath, PolicyWithoutSigningAction());
-        var metadata = Metadata("""{ "id": "signatures" }""", """{ "id": "signeeStates" }""");
-        var metadataFile = _app.Write(MetadataPath, metadata);
-        var file = readOnly == MetadataPath ? metadataFile : processFile;
-        File.SetAttributes(file, FileAttributes.ReadOnly);
-        try
-        {
-            var result = await Migrate();
-
-            Assert.Equal(process, _app.Read(ProcessPath));
-            Assert.Equal(metadata, _app.Read(MetadataPath));
-            Assert.StartsWith("Added a policy rule", Assert.Single(result.Warnings));
-            var todo = Assert.Single(result.Todos);
-            Assert.StartsWith($"Could not write {readOnly} (", todo);
-            Assert.Contains(
-                "so the upgrade left config/applicationmetadata.json and config/process/process.bpmn as they were. "
-                    + "Run the upgrade again when the file can be written",
-                todo,
-                StringComparison.Ordinal
-            );
-        }
-        finally
-        {
-            File.SetAttributes(file, FileAttributes.Normal);
-        }
-    }
-
-    [Theory]
-    [InlineData(1, MetadataPath)]
-    [InlineData(2, ProcessPath)]
-    public async Task AWriteThatFails_LeavesBothFilesAsTheyWere(int failing, string file)
-    {
-        var process = Process(SigningTask("Task_2", SigneeProvider));
-        _app.Write(ProcessPath, process);
-        _app.Write(PolicyPath, PolicyWithoutSigningAction());
-        var metadata = Metadata("""{ "id": "signatures" }""", """{ "id": "signeeStates" }""");
-        _app.Write(MetadataPath, metadata);
-
-        var result = await MigrateWithFailingWrites(failing);
-
-        Assert.Equal(process, _app.Read(ProcessPath));
-        Assert.Equal(metadata, _app.Read(MetadataPath));
-        Assert.StartsWith("Added a policy rule", Assert.Single(result.Warnings));
-        Assert.StartsWith(
-            $"Could not write {file} (The disk is full.), so the upgrade left config/applicationmetadata.json and "
-                + "config/process/process.bpmn as they were.",
-            Assert.Single(result.Todos)
-        );
-    }
-
-    [Fact]
-    public async Task AMetadataFileThatCannotBePutBack_GetsATodoThatSaysSo()
-    {
-        var process = Process(SigningTask("Task_2", SigneeProvider));
-        _app.Write(ProcessPath, process);
-        _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        _app.Write(MetadataPath, Metadata("""{ "id": "signatures" }""", """{ "id": "signeeStates" }"""));
-
-        var result = await MigrateWithFailingWrites(2, 3);
-
-        Assert.Equal(process, _app.Read(ProcessPath));
-        Assert.Contains("\"minCount\": 1", _app.Read(MetadataPath));
-        Assert.Empty(result.Warnings);
-        Assert.Equal(
-            "Could not write config/process/process.bpmn (The disk is full.) after it had changed "
-                + "config/applicationmetadata.json, which it could not put back. Make the changes it had planned for "
-                + "config/process/process.bpmn by hand, since a new run of the upgrade does not plan them again: add "
-                + "<altinn:runDefaultValidator>true</altinn:runDefaultValidator> to the <altinn:signatureConfig> of "
-                + "signing task(s) 'Task_2', unless a validator of the app's own requires the signatures.",
-            Assert.Single(result.Todos)
-        );
-    }
-
-    [Fact]
-    public async Task AMetadataFileThatCannotBePutBack_GetsATodoThatNamesTheDataTypeTheProcessWasToName()
-    {
-        var process = Process(
-            SigningTask("Task_2", "", signeeStates: null),
-            SigningTask("Task_3", "", signeeStates: null, actions: ["reject"]),
-            StartEvent("StartEvent_1"),
-            Gateway("Gateway_1", "Flow_2", "Flow_4"),
-            EndEvent("EndEvent_1"),
-            Flow("Flow_0", "StartEvent_1", "Task_2"),
-            Flow("Flow_1", "Task_2", "Gateway_1"),
-            ConditionalFlow("Flow_2", "Gateway_1", "Task_3", "[\"equals\", [\"gatewayAction\"], \"reject\"]"),
-            Flow("Flow_3", "Task_3", "Task_2"),
-            ConditionalFlow("Flow_4", "Gateway_1", "EndEvent_1", "[\"equals\", [\"gatewayAction\"], \"sign\"]")
-        );
-        _app.Write(ProcessPath, process);
-        _app.Write(PolicyPath, PolicyGranting("signature-access"));
-        _app.Write(MetadataPath, Metadata(Configured("signatures", "\"taskIds\": [\"Task_2\"]")));
-
-        var result = await MigrateWithFailingWrites(2, 3);
-
-        Assert.Equal(process, _app.Read(ProcessPath));
-        Assert.Contains("\"id\": \"signatures-Task_3\"", _app.Read(MetadataPath), StringComparison.Ordinal);
-        Assert.EndsWith(
-            "by hand, since a new run of the upgrade does not plan them again: name the data type "
-                + "'signatures-Task_3' in <altinn:signatureDataType> of signing task 'Task_3'.",
-            Assert.Single(result.Todos),
-            StringComparison.Ordinal
-        );
-    }
-
-    [Fact]
-    public async Task AProcessWriteThatFails_WritesNoMetadataThatTheUpgradeLeftAsItWas()
-    {
-        var process = Process(SigningTask("Task_2", SigneeProvider));
-        _app.Write(ProcessPath, process);
+        _app.Write(ProcessPath, Process(SigningTask("Task_2", SigneeProvider)));
         _app.Write(PolicyPath, PolicyGranting("signature-access"));
         _app.Write(MetadataPath, Metadata(Configured("signatures", "\"minCount\": 2"), Configured("signeeStates", "")));
-        var written = new List<string?>();
 
-        var result = await SigningSetupMigration.Migrate(
-            _app.Root,
-            (file, _) =>
-            {
-                written.Add(Path.GetFileName(file));
-                throw new IOException("The disk is full.");
-            }
-        );
+        var result = await SigningSetupMigration.Plan(_app.Root);
 
-        Assert.Equal(["process.bpmn"], written);
-        Assert.StartsWith(
-            "Could not write config/process/process.bpmn (The disk is full.), so the upgrade left "
-                + "config/applicationmetadata.json and config/process/process.bpmn as they were.",
-            Assert.Single(result.Todos)
-        );
+        var edit = Assert.IsType<WorkspaceEdit.WriteFile>(Assert.Single(result.Edits));
+        Assert.Equal("process.bpmn", Path.GetFileName(edit.Path));
     }
 
     [Fact]
@@ -2439,7 +2284,7 @@ public sealed class SigningSetupMigrationTests : IDisposable
     /// and <paramref name="after"/> after its signature configuration. It lists the sign and reject actions,
     /// unless <paramref name="actions"/> says otherwise.
     /// </summary>
-    private static string SigningTask(
+    internal static string SigningTask(
         string id,
         string signatureConfig,
         string? signeeStates = "signeeStates",

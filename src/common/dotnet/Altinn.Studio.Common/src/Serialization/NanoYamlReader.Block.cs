@@ -21,7 +21,7 @@ sealed partial class NanoYamlReader
 
         if (IsExplicitKeyIndicator())
         {
-            return NoNode("Explicit mapping keys are not supported.", _pos);
+            return NoNode(NanoReadErrorKind.Unsupported, "Explicit mapping keys are not supported.", _pos);
         }
 
         char c = _input[_pos];
@@ -159,7 +159,7 @@ sealed partial class NanoYamlReader
 
             if (currentIndent > indent)
             {
-                return NoNode("Unexpected indentation in mapping.", _pos);
+                return NoNode(NanoReadErrorKind.Indentation, "Unexpected indentation in mapping.", _pos);
             }
 
             if (IsBlockSequenceIndicator())
@@ -169,7 +169,7 @@ sealed partial class NanoYamlReader
 
             if (IsExplicitKeyIndicator())
             {
-                return NoNode("Explicit mapping keys are not supported.", _pos);
+                return NoNode(NanoReadErrorKind.Unsupported, "Explicit mapping keys are not supported.", _pos);
             }
 
             int key = ReadBlockMappingKey();
@@ -196,7 +196,7 @@ sealed partial class NanoYamlReader
     {
         if (!AtMappingColon)
         {
-            return Fail("Expected ':' after mapping key.", _pos);
+            return Fail(NanoReadErrorKind.MissingColon, "Expected ':' after mapping key.", _pos);
         }
 
         _pos++;
@@ -242,7 +242,7 @@ sealed partial class NanoYamlReader
 
             if (currentIndent > indent)
             {
-                return NoNode("Unexpected indentation in sequence.", _pos);
+                return NoNode(NanoReadErrorKind.Indentation, "Unexpected indentation in sequence.", _pos);
             }
 
             if (!IsBlockSequenceIndicator())
@@ -281,7 +281,7 @@ sealed partial class NanoYamlReader
             if (IsBlockMappingLine())
             {
                 return isMappingValue
-                    ? NoNode("A mapping cannot start on the same line as its key.", _pos)
+                    ? NoCollectionOnThisLine("mapping", afterDocumentMarker: false, _pos)
                     : ReadBlockMapping(CurrentIndent, depth, properties: -1, _pos, firstKey: -1);
             }
 
@@ -430,13 +430,15 @@ sealed partial class NanoYamlReader
         return FinishPlainScalar(parentIndent, start, end, properties);
     }
 
+    // After a key, it is most often a string that needs quotes, such as one with a colon and a space in it.
     private int NoCollectionOnThisLine(string collection, bool afterDocumentMarker, int position) =>
-        NoNode(
-            afterDocumentMarker
-                ? $"A {collection} cannot start on the line of the document marker."
-                : $"A {collection} cannot start on the same line as its key.",
-            position
-        );
+        afterDocumentMarker
+            ? NoNode($"A {collection} cannot start on the line of the document marker.", position)
+            : NoNode(
+                NanoReadErrorKind.NeedsQuotes,
+                $"A {collection} cannot start on the same line as its key.",
+                position
+            );
 
     // A key in a block mapping is written on one line, which YAML asks of every key that has no "? " before it.
     private const string KeyOverLines = "A mapping key cannot span lines.";
@@ -472,7 +474,11 @@ sealed partial class NanoYamlReader
                 return properties < 0 ? ReadAlias() : NoNode("Aliases cannot have anchors or tags.", _pos);
             case '[':
             case '{':
-                return NoNode("A mapping or sequence as a mapping key is not supported.", _pos);
+                return NoNode(
+                    NanoReadErrorKind.Unsupported,
+                    "A mapping or sequence as a mapping key is not supported.",
+                    _pos
+                );
             default:
                 int start = _pos;
                 return CheckPlainScalarStart() && ScanPlainLine(inFlow: false, stopAtColon: true, out int end, out _)

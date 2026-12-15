@@ -97,8 +97,9 @@ func test() error {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	// Arguments after test go to go test, such as -run.
-	args := append([]string{"test", "-tags", "e2e", "-count=1", "-timeout", "40m", "-v", "./e2e/"}, os.Args[2:]...)
+	// Arguments after test go to go test, such as -run. Match devenv's helm-controller concurrency (8) rather than
+	// defaulting to GOMAXPROCS, since the e2e tests spend almost all their time waiting on Kubernetes and Flux.
+	args := append([]string{"test", "-tags", "e2e", "-count=1", "-parallel", "8", "-timeout", "40m", "-v", "./e2e/"}, os.Args[2:]...)
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = filepath.Join(root, chartPath, "test")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -146,6 +147,9 @@ func setupRuntime() (*kind.KindContainerRuntime, error) {
 		ContextPath: dotnetApp,
 		Dockerfile:  filepath.Join(dotnetApp, "chiseled.Dockerfile"),
 		Tag:         "app-chart-stand-in-chiseled:latest",
+		// Both Dockerfiles have the same .NET build stage; building chiseled after alpine reuses its layer cache
+		// instead of running dotnet restore and publish twice in parallel.
+		DependsOn: []resource.ResourceRef{resource.Ref(alpine)},
 	}
 	resources := []resource.Resource{alpine, chiseled}
 	for ref, source := range map[string]*resource.BuiltImage{alpineImage: alpine, chiseledImage: chiseled} {

@@ -164,15 +164,13 @@ public class RequiredValidatorTests
             dataMutator,
             DataAccessorFixture.TaskId,
             changes,
-            [],
-            "test-language"
+            []
         );
         var fullIssues = await validationService.ValidateInstanceAtTask(
             dataMutator,
             DataAccessorFixture.TaskId,
             [],
-            null,
-            "test-language"
+            null
         );
 
         await Verify(new { IncrementalIssues = incrementalIssues, FullIssues = fullIssues });

@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
@@ -28,6 +29,10 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
 
         var result = await Analyze();
 
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.customTaskTypes", decision.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, decision.Kind);
+        Assert.Equal(["Task_Sftp", "Task_Sign1", "Task_Sign2"], decision.Evidence.Select(entry => entry.Symbol));
         var warning = Assert.Single(result.Warnings);
         Assert.Equal(
             "The process uses the custom task type(s) 'sftp' (Task_Sftp), 'parallel_signing' (Task_Sign1, Task_Sign2). "
@@ -58,17 +63,19 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
         var result = await Analyze();
 
         Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
     }
 
-    [Fact]
-    public async Task TypeDifferingFromABuiltInOnlyInCase_IsCustom()
+    [Theory]
+    [InlineData("Data")]
+    [InlineData(" data ")]
+    public async Task ADeviatingSpellingIsReportedAsWritten(string type)
     {
-        // The app matches the type as written, so 'Data' is no data task.
-        _app.Write(ProcessPath, Process(Task("Task_1", "Data")));
+        _app.Write(ProcessPath, Process(Task("Task_1", type)));
 
         var result = await Analyze();
 
-        Assert.Contains("'Data' (Task_1)", Assert.Single(result.Warnings), StringComparison.Ordinal);
+        Assert.Contains($"'{type}' (Task_1)", Assert.Single(result.Warnings), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -79,6 +86,7 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
         var result = await Analyze();
 
         Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
     }
 
     [Fact]
@@ -87,6 +95,7 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
         var result = await Analyze();
 
         Assert.Empty(result.Messages);
+        Assert.Empty(result.Findings);
     }
 
     [Fact]

@@ -99,18 +99,14 @@ public static class LayoutEvaluator
     /// <summary>
     /// Remove fields that are only referenced from hidden fields from the data object in the state.
     /// </summary>
-    public static async Task RemoveHiddenData(
-        LayoutEvaluatorState state,
-        RowRemovalOption rowRemovalOption,
-        bool evaluateRemoveWhenHidden
-    )
+    public static async Task RemoveHiddenData(LayoutEvaluatorState state, bool evaluateRemoveWhenHidden)
     {
         var fields = await GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden);
 
         // Ensure fields with higher row numbers are removed before fields with lower row numbers.
         foreach (var dataReference in OrderByListIndexReverse(fields))
         {
-            await state.RemoveDataField(dataReference, rowRemovalOption);
+            await state.RemoveDataField(dataReference);
         }
     }
 

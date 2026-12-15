@@ -1,4 +1,4 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.PolicyMigration;
 using static Studioctl.Tests.Upgrade.v8Tov9.PolicyXmlBuilder;
 
@@ -19,7 +19,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
             _app.Write("config/applicationmetadata.json", metadata);
 
         var migrator = new ServiceOwnerPolicyMigrator(_app.Root);
-        return await migrator.Migrate();
+        return await TempAppFolder.ApplyAsync(migrator.Plan());
     }
 
     private async Task<IReadOnlyList<string>> Migrate(string policy, string? metadata = Metadata) =>
@@ -345,28 +345,6 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
     {
         var policy = Policy(
             Rule(
-                "1",
-                AnyOf(AllOf(SubjectOrg("ttd"))),
-                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
-                AnyOf(AllOf(Action("instantiate")))
-            )
-        );
-
-        var firstWarnings = await Migrate(policy);
-        var afterFirst = PolicyAfter();
-
-        var secondWarnings = (await new ServiceOwnerPolicyMigrator(_app.Root).Migrate()).Warnings;
-
-        Assert.Contains(firstWarnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
-        Assert.DoesNotContain(secondWarnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
-        Assert.Equal(afterFirst, PolicyAfter());
-    }
-
-    [Fact]
-    public async Task InsertedRuleContinuesTheRuleIdSequence()
-    {
-        var policy = Policy(
-            Rule(
                 "7",
                 AnyOf(AllOf(SubjectOrg("ttd"))),
                 AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"))),
@@ -374,9 +352,27 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
             )
         );
 
-        await Migrate(policy);
+        var first = await MigrateResult(policy);
+        var afterFirst = PolicyAfter();
 
-        Assert.Contains("urn:altinn:example:ruleid:8", PolicyAfter(), StringComparison.Ordinal);
+        var second = await TempAppFolder.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.Root).Plan());
+
+        var added = Assert.Single(first.Findings);
+        Assert.Equal("policy.addedOwnerGrant", added.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, added.Kind);
+        Assert.Equal(
+            new UpgradeEvidence("App/config/authorization/policy.xml", 0, "Rule"),
+            Assert.Single(added.Evidence)
+        );
+        Assert.Contains("urn:altinn:example:ruleid:8", afterFirst, StringComparison.Ordinal);
+        Assert.Contains(
+            first.Warnings,
+            w =>
+                w.Contains("Added a policy rule", StringComparison.Ordinal)
+                && w.Contains("[read, write, complete]", StringComparison.Ordinal)
+        );
+        Assert.Empty(second.Findings);
+        Assert.Equal(afterFirst, PolicyAfter());
     }
 
     [Fact]
@@ -396,7 +392,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         );
         _app.Write("config/applicationmetadata.json", Metadata);
 
-        await new ServiceOwnerPolicyMigrator(_app.Root).Migrate();
+        await TempAppFolder.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.Root).Plan());
 
         var bytes = _app.ReadBytes("config/authorization/policy.xml");
         Assert.True(bytes is [0xEF, 0xBB, 0xBF, ..], "expected the UTF-8 BOM to be preserved");
@@ -488,7 +484,7 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         _app.Write("config/applicationmetadata.json", Metadata);
         var bytesBefore = _app.ReadBytes("config/authorization/policy.xml");
 
-        var todos = (await new ServiceOwnerPolicyMigrator(_app.Root).Migrate()).Todos;
+        var todos = (await TempAppFolder.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.Root).Plan())).Todos;
 
         Assert.Contains(todos, t => t.Contains("not valid UTF-8", StringComparison.Ordinal));
         Assert.Equal(bytesBefore, _app.ReadBytes("config/authorization/policy.xml"));
@@ -514,6 +510,10 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
 
         var result = await MigrateResult(policy);
 
+        Assert.Equal(["policy.addOwnerGrant", "policy.addOwnerGrant"], result.Findings.Select(f => f.Code));
+        var action = Assert.Single(result.Findings, f => f.RequiresManualWork);
+        Assert.True(Assert.Single(action.Evidence).Line > 0);
+        Assert.Equal(["WARN", "TODO"], result.Messages.Select(message => message.Status));
         Assert.Contains(result.Warnings, w => w.Contains("inside a comment", StringComparison.Ordinal));
         Assert.Contains(result.Todos, t => t.Contains("Grant is still missing", StringComparison.Ordinal));
         Assert.DoesNotContain(result.Warnings, w => w.Contains("Added a policy rule", StringComparison.Ordinal));
@@ -543,6 +543,12 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
 
         var result = await MigrateResult(policy);
 
+        var review = Assert.Single(result.Findings);
+        Assert.Equal("policy.verifyOwnerGrant", review.Code);
+        var denySite = Assert.Single(review.Evidence);
+        Assert.Equal("App/config/authorization/policy.xml", denySite.Path);
+        Assert.True(denySite.Line > 0);
+        Assert.Equal("Rule", denySite.Symbol);
         Assert.Contains(
             result.Todos,
             t =>
@@ -643,6 +649,44 @@ public sealed class ServiceOwnerPolicyMigratorTests : IDisposable
         var warnings = await Migrate(policy);
 
         Assert.Contains("[read, write, complete] on ttd/myapp", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FailedProcessRead_RemainsActionableAfterTheMissingGrantIsAdded()
+    {
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"), ResourceEndEvent("EndEvent_1"))),
+                AnyOf(AllOf(Action("complete")))
+            )
+        );
+        _app.Write("config/process/process.bpmn", "<invalid");
+
+        var first = await MigrateResult(policy);
+        var afterFirst = PolicyAfter();
+        var second = await TempAppFolder.ApplyAsync(new ServiceOwnerPolicyMigrator(_app.Root).Plan());
+
+        Assert.Equal(
+            ["policy.checkEndEvents", "policy.addedOwnerGrant"],
+            first.Findings.Select(finding => finding.Code)
+        );
+        var repeated = Assert.Single(second.Findings);
+        Assert.True(repeated.RequiresManualWork);
+        Assert.Equal("policy.checkEndEvents", repeated.Code);
+        Assert.Equal(first.Findings[0], repeated);
+        Assert.Collection(
+            repeated.Evidence,
+            process => Assert.Equal(new UpgradeEvidence("App/config/process/process.bpmn"), process),
+            match =>
+            {
+                Assert.Equal("App/config/authorization/policy.xml", match.Path);
+                Assert.True(match.Line > 0);
+                Assert.Equal("urn:altinn:end-event", match.Symbol);
+            }
+        );
+        Assert.Equal(afterFirst, PolicyAfter());
     }
 
     [Fact]

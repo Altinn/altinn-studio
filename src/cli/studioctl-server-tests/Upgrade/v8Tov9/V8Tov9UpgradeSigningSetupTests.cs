@@ -6,8 +6,8 @@ using static Studioctl.Tests.Upgrade.v8Tov9.PolicyXmlBuilder;
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
 /// <summary>
-/// Runs the whole upgrade on a v8 app with a signing task, to show that the signing step reads the data types
-/// as the taskIds and allowedContributors steps leave them.
+/// Runs the signing step and the taskIds and allowedContributors steps in the order the upgrade has them, to show
+/// that the signing step reads a v8 data type as those steps leave it, and that they accept what it changes.
 /// </summary>
 public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
 {
@@ -16,7 +16,7 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     [Fact]
-    public async Task SigningStepSeesTheTaskIdsAndContributorsOfTheEarlierSteps()
+    public async Task SigningStepReadsTheTaskIdAndContributorsThatTheLaterStepsRename()
     {
         WriteApp(
             """
@@ -46,17 +46,17 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
             StringComparison.Ordinal
         );
 
-        // The minCount applies in the task through the taskIds that replaced taskId, so the task is left alone.
+        // The minCount applies in the task through the taskIds that replace taskId, so the task is left alone.
         Assert.StartsWith(
             "Set actionRequiredToRead and actionRequiredToWrite",
-            Assert.Single(step.Messages).Text,
+            Assert.Single(step.Findings).Message,
             StringComparison.Ordinal
         );
         Assert.DoesNotContain("runDefaultValidator", _app.Read("config/process/process.bpmn"));
     }
 
     [Fact]
-    public async Task SigningStepSeesThatTheReplacedTaskIdBindsTheDataTypeToAnotherTask()
+    public async Task SigningStepSeesThatTheTaskIdBindsTheDataTypeToAnotherTask()
     {
         WriteApp(
             """
@@ -72,18 +72,73 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
 
         var step = await SigningStepOfTheUpgrade();
 
-        var todo = Assert.Single(step.Messages, message => message.Status == UpgradeMessageStatus.Todo);
+        var todo = Assert.Single(step.Findings, finding => finding.Kind == UpgradeFindingKind.Manual);
         Assert.Contains(
             "since the taskIds of the data type 'signatures' do not list the task",
-            todo.Text,
+            todo.Message,
             StringComparison.Ordinal
         );
         Assert.DoesNotContain("minCount", _app.Read("config/applicationmetadata.json"));
         Assert.DoesNotContain("runDefaultValidator", _app.Read("config/process/process.bpmn"));
     }
 
+    [Fact]
+    public async Task LaterStepsAcceptTheTaskIdsAndContributorsThatTheSigningStepAdds()
+    {
+        WriteApp(
+            """    { "id": "model", "taskId": "Task_1", "allowedContributers": ["org:ttd"] }""",
+            """    { "id": "signatures" }"""
+        );
+
+        await SigningStepOfTheUpgrade();
+
+        Assert.Equal(
+            Metadata(
+                """    { "id": "model", "taskIds": ["Task_1"], "allowedContributors": ["org:ttd"] }""",
+                """    { "id": "signatures", "allowedContributors": ["app:owned"], "actionRequiredToRead": "signature-access", "actionRequiredToWrite": "signature-access", "taskIds": ["Task_2"], "minCount": 1 }"""
+            ),
+            _app.Read("config/applicationmetadata.json")
+        );
+    }
+
+    [Fact]
+    public async Task LaterStepsAcceptTheDataTypeThatTheSigningStepAdds()
+    {
+        WriteApp(
+            """    { "id": "model", "taskId": "Task_1", "allowedContributers": ["org:ttd"] }""",
+            """    { "id": "signatures", "taskId": "Task_2", "minCount": 1 }"""
+        );
+        // The second signing task is reached only by rejecting the first, and an instance goes on from it to the first.
+        _app.Write(
+            "config/process/process.bpmn",
+            Process(
+                SigningSetupMigrationTests.SigningTask("Task_2", "", signeeStates: null),
+                SigningSetupMigrationTests.SigningTask("Task_3", "", signeeStates: null, actions: ["reject"]),
+                StartEvent("Start"),
+                Gateway("Gateway_1", "f2", "f4"),
+                EndEvent("End"),
+                Flow("f0", "Start", "Task_2"),
+                Flow("f1", "Task_2", "Gateway_1"),
+                ConditionalFlow("f2", "Gateway_1", "Task_3", "[\"equals\", [\"gatewayAction\"], \"reject\"]"),
+                Flow("f3", "Task_3", "Task_2"),
+                ConditionalFlow("f4", "Gateway_1", "End", "[\"equals\", [\"gatewayAction\"], \"sign\"]")
+            )
+        );
+
+        await SigningStepOfTheUpgrade();
+
+        Assert.Equal(
+            Metadata(
+                """    { "id": "model", "taskIds": ["Task_1"], "allowedContributors": ["org:ttd"] }""",
+                """    { "id": "signatures", "taskIds": ["Task_2"], "minCount": 1, "allowedContributors": ["app:owned"], "actionRequiredToRead": "signature-access", "actionRequiredToWrite": "signature-access" }""",
+                """    { "id": "signatures-Task_3", "allowedContentTypes": ["application/json"], "allowedContributors": ["app:owned"], "actionRequiredToRead": "signature-access", "actionRequiredToWrite": "signature-access", "taskIds": ["Task_3"], "maxCount": 0, "minCount": 0 }"""
+            ),
+            _app.Read("config/applicationmetadata.json")
+        );
+    }
+
     /// <summary>A v8 app with a data task and a signing task that lists the sign action.</summary>
-    private void WriteApp(string signatureDataType)
+    private void WriteApp(params string[] dataTypes)
     {
         _app.Write(
             "App.csproj",
@@ -138,28 +193,23 @@ public sealed class V8Tov9UpgradeSigningSetupTests : IDisposable
                 )
             )
         );
-        _app.Write("config/applicationmetadata.json", Metadata(signatureDataType));
+        _app.Write("config/applicationmetadata.json", Metadata(dataTypes));
     }
 
     private async Task<UpgradeStep> SigningStepOfTheUpgrade()
     {
-        var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: new StringWriter(),
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        string[] steps = ["app.signingSetup", "app.dataTypeTaskIds", "app.allowedContributors"];
+        var rules = new AppMigrations(_app.App, new CSharpMigrations(_app.App))
+            .AfterLayouts(api: null, restore: null)
+            .Where(rule => steps.Contains(rule.Id))
+            .ToList();
+        Assert.Equal(steps, rules.Select(rule => rule.Id));
 
-        return Assert.Single(report.Steps, step => step.Name == "Signing tasks");
+        var report = new UpgradeReport();
+        await _app.Pipeline(report, TestContext.Current.CancellationToken).Run(rules);
+
+        Assert.Equal(steps, report.Steps.Select(step => step.RuleId));
+        Assert.DoesNotContain(report.Findings, finding => finding.IsFailure);
+        return report.Steps[0];
     }
 }

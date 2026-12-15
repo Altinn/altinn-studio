@@ -48,7 +48,9 @@ extend-exclude = [
     "**/bin/[Dd]ebug/**", "**/bin/[Rr]elease/**", "**/obj/**", "**/dist/**",
     "**/node_modules/**", "**/.yarn/**",
     "**/gen/**", "*.g.cs", "*.Designer.cs", "*.generated.ts",
-    "*.verified.*", "**/Migrations/**",
+    "*.verified.*",
+    "src/Designer/backend/src/Designer/Migrations/**",
+    "src/Runtime/workflow-engine/src/WorkflowEngine.Data/Migrations/**",
     "src/common/ts/layout-contract/docs/**/*.generated.md",
     "src/Runtime/workflow-engine/docs/presentation/**",
 
