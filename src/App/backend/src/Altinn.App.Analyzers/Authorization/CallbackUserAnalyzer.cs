@@ -131,8 +131,18 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool IsWritten(IOperation operation) =>
-        operation.Parent is ISimpleAssignmentOperation assignment && assignment.Target == operation;
+    // Assigned, as P = x, or a target of a deconstruction, as (P, y) = (x, z), and not read.
+    private static bool IsWritten(IOperation operation)
+    {
+        var target = operation;
+        while (target.Parent is ITupleOperation tuple)
+        {
+            target = tuple;
+        }
+
+        return target.Parent is ISimpleAssignmentOperation or IDeconstructionAssignmentOperation
+            && ReferenceEquals(((IAssignmentOperation)target.Parent).Target, target);
+    }
 
     /// <summary>
     /// The code of one type: what it reads, what it tests the caller for, and which members of the type it calls. At
@@ -345,11 +355,11 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
         private static IEnumerable<IMethodSymbol?> Accessors(IPropertyReferenceOperation reference)
         {
             var parent = reference.Parent;
-            var assigned = parent is ISimpleAssignmentOperation simple && simple.Target == reference;
+            var assigned = IsWritten(reference);
             var readAndWritten =
-                parent is ICompoundAssignmentOperation compound && compound.Target == reference
-                || parent is ICoalesceAssignmentOperation coalesce && coalesce.Target == reference
-                || parent is IIncrementOrDecrementOperation increment && increment.Target == reference;
+                parent is ICompoundAssignmentOperation compound && ReferenceEquals(compound.Target, reference)
+                || parent is ICoalesceAssignmentOperation coalesce && ReferenceEquals(coalesce.Target, reference)
+                || parent is IIncrementOrDecrementOperation increment && ReferenceEquals(increment.Target, reference);
 
             if (!assigned)
                 yield return reference.Property.GetMethod;
@@ -524,8 +534,9 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                     if (
                         method.Name == "TryGetValue"
                         && IsHeaderDictionary(invocation.Instance?.Type)
-                        && invocation.Arguments.Length > 0
-                        && IsAuthorizationName(invocation.Arguments[0].Value)
+                        // Arguments come in evaluation order, so a named key may not be the first.
+                        && invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == 0) is { } key
+                        && IsAuthorizationName(key.Value)
                     )
                         return new UserRead(ReadsAuthorizationHeader, false);
 

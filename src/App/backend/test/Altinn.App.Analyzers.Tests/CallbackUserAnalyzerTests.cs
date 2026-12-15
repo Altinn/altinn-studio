@@ -302,6 +302,10 @@ public class CallbackUserAnalyzerTests
                 "_ = context.Request.Headers.TryGetValue(\"Authorization\", out var value);",
                 "context.Request.Headers.TryGetValue(\"Authorization\", out var value)"
             },
+            {
+                "_ = context.Request.Headers.TryGetValue(value: out var value, key: \"Authorization\");",
+                "context.Request.Headers.TryGetValue(value: out var value, key: \"Authorization\")"
+            },
             { "_ = await context.GetTokenAsync(\"access_token\");", "context.GetTokenAsync(\"access_token\")" },
             { "_ = await userHelper.GetUserContext(context);", "userHelper.GetUserContext(context)" },
             { "_ = AuthenticationHelper.GetUserId(context);", "AuthenticationHelper.GetUserId(context)" },
@@ -335,6 +339,7 @@ public class CallbackUserAnalyzerTests
                 _ = context.Request.Headers.TryGetValue("Accept", out var accept);
                 _ = context.Request.Headers.Accept;
                 context.User = new ClaimsPrincipal();
+                (context.User, var count) = (new ClaimsPrincipal(), 1);
                 _ = new ClaimsPrincipal().GetUserIdAsInt();
                 """
             )
@@ -749,11 +754,18 @@ public class CallbackUserAnalyzerTests
                         set => _ = new HttpContextAccessor().HttpContext?.User;
                     }
 
+                    private string Title
+                    {
+                        get => "";
+                        set => _ = new HttpContextAccessor().HttpContext?.User;
+                    }
+
                     public Task<HandlerResult> Execute(OnTaskStartingContext context)
                     {
                         Label += "x";
                         Count++;
                         Name ??= "x";
+                        (Title, var count) = ("x", 1);
                         return Task.FromResult(HandlerResult.Success());
                     }
 
@@ -763,7 +775,12 @@ public class CallbackUserAnalyzerTests
         );
 
         Assert.Equal(
-            [(_callbackRead, "'Hook.Label'"), (_callbackRead, "'Hook.Count'"), (_callbackRead, "'Hook.Name'")],
+            [
+                (_callbackRead, "'Hook.Label'"),
+                (_callbackRead, "'Hook.Count'"),
+                (_callbackRead, "'Hook.Name'"),
+                (_callbackRead, "'Hook.Title'"),
+            ],
             diagnostics.Select(d => (d.Id, d.GetMessage().Substring(0, d.GetMessage().IndexOf(' ')))).ToList()
         );
     }
