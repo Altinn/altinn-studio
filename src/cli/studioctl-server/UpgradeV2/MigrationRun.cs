@@ -41,6 +41,15 @@ internal sealed class MigrationRun
     public ValueList<ReadFile<T>> Read<T>(FileSetInput<T> input)
         where T : class, IAppDocument => Read<T>(input.Declared.By, input.Declared.Kind, input.FromSource);
 
+    /// <summary>The C# files of the set that the app has, in the order of their paths.</summary>
+    public ValueList<CSharpSource> Read(CSharpInput input)
+    {
+        Declared(input.Declared.By);
+        var kind = input.Declared.Kind;
+        var app = input.FromSource ? _source : _app;
+        return [.. app.Find(kind.Pattern).Select(file => new CSharpSource(file.Path, CSharp(kind, file.Content).Root))];
+    }
+
     /// <summary>The file, with the changes made to it in this run, or <c>null</c> when the app has none.</summary>
     public OpenFile<T>? Open<T>(FileEdit<T> edit)
         where T : class, IAppDocument =>
@@ -52,6 +61,30 @@ internal sealed class MigrationRun
     /// </summary>
     public ValueList<OpenFile<T>> Open<T>(FileSetEdit<T> edit)
         where T : class, IAppDocument => Open<T>(edit, edit.Declared.By, edit.Declared.Kind);
+
+    /// <summary>
+    /// The C# files of the set that the app has, in the order of their paths, each with the tree this run has given
+    /// it.
+    /// </summary>
+    public ValueList<CSharpFile> Open(CSharpEdit edit)
+    {
+        Declared(edit.Declared.By);
+        var kind = edit.Declared.Kind;
+        if (!_opened.TryGetValue(edit, out var opened))
+        {
+            opened =
+            [
+                .. _app.Find(kind.Pattern)
+                    .Select(file => new Opened(
+                        new CSharpFile(file.Path, kind, CSharp(kind, file.Content)),
+                        kind,
+                        file.Content
+                    )),
+            ];
+            _opened.Add(edit, opened);
+        }
+        return [.. opened.Select(file => (CSharpFile)file.File)];
+    }
 
     /// <summary>Creates the file, which the app must not have, with a text that is then changed through writers.</summary>
     public OpenFile<T> Create<T>(FileEdit<T> edit, TextContent content)
@@ -65,9 +98,24 @@ internal sealed class MigrationRun
     public OpenFile<T> Create<T>(FileSetEdit<T> edit, AppPath path, TextContent content)
         where T : class, IAppDocument => Create<T>(edit.Declared.By, edit.Declared.Kind, path, content);
 
+    /// <summary>Creates a C# file of the set at a path, which the app must have no file at.</summary>
+    public CSharpFile Create(CSharpEdit edit, AppPath path, string code)
+    {
+        Declared(edit.Declared.By);
+        var kind = edit.Declared.Kind;
+        Free(kind, path);
+        var created = new AppFileContent(TextContent.From(code));
+        var file = new CSharpFile(path, kind, CSharp(kind, created));
+        _created.Add(new Opened(file, kind, null) { Created = created });
+        return file;
+    }
+
     /// <summary>Deletes a file this run opened or created.</summary>
     public void Delete<T>(OpenFile<T> file)
         where T : class, IAppDocument => Find(file).Deleted = true;
+
+    /// <summary>Deletes a C# file this run opened or created.</summary>
+    public void Delete(CSharpFile file) => Find(file).Deleted = true;
 
     /// <summary>
     /// Moves a file this run opened or created to another path of its kind, which the app must have no file at. What
@@ -98,20 +146,19 @@ internal sealed class MigrationRun
                 continue;
             }
 
-            var text = opened.File.Edit.ToContent();
-            var changed = !text.Equals(opened.File.Content);
+            var changed = opened.File.Changed();
             if (opened.Before is null)
             {
-                writes.Add(new FileWrite(opened.Target, null, new(text)));
+                writes.Add(new FileWrite(opened.Target, null, changed ?? opened.Created));
             }
             else if (opened.Target != path)
             {
                 writes.Add(new FileWrite(path, opened.Before, null));
-                writes.Add(new FileWrite(opened.Target, null, changed ? new(text) : opened.Before));
+                writes.Add(new FileWrite(opened.Target, null, changed ?? opened.Before));
             }
-            else if (changed)
+            else if (changed is not null)
             {
-                writes.Add(new FileWrite(path, opened.Before, new(text)));
+                writes.Add(new FileWrite(path, opened.Before, changed));
             }
         }
         return [.. writes];
@@ -150,9 +197,10 @@ internal sealed class MigrationRun
     {
         Declared(declaredBy);
         Free(kind, path);
-        var document = Document<T>(kind, new AppFileContent(content));
+        var created = new AppFileContent(content);
+        var document = Document<T>(kind, created);
         var file = new OpenFile<T>(path, document, document.Edit());
-        _created.Add(new Opened(file, kind, null));
+        _created.Add(new Opened(file, kind, null) { Created = created });
         return file;
     }
 
@@ -191,6 +239,9 @@ internal sealed class MigrationRun
         where T : class, IAppDocument =>
         content.Open(kind) as T ?? throw new InvalidOperationException($"The content is not a file of {kind.Pattern}.");
 
+    private static CSharpDocument CSharp(CSharpFiles kind, AppFileContent content) =>
+        content.Open(kind) as CSharpDocument ?? throw new InvalidOperationException("The content is not C# source.");
+
     // A file of the run: as it was opened or created, and what the run asked to become of it.
     private sealed class Opened(IOpenFile file, AppFileKind kind, AppFileContent? before)
     {
@@ -199,6 +250,9 @@ internal sealed class MigrationRun
 
         // The content the app has for it, or null for a file the run created.
         public AppFileContent? Before { get; } = before;
+
+        // The content a file the run created was created with.
+        public AppFileContent? Created { get; init; }
         public AppPath Target { get; set; } = file.Path;
         public bool Deleted { get; set; }
     }
@@ -215,14 +269,17 @@ internal sealed record ReadFile<T>(AppPath Path, T Document)
 internal sealed record OpenFile<T>(AppPath Path, T Document, AppFileEdit Edit) : IOpenFile
     where T : class, IAppDocument
 {
-    TextContent IOpenFile.Content => Document.Content;
+    AppFileContent? IOpenFile.Changed() =>
+        Edit.ToContent() is var text && text.Equals(Document.Content) ? null : new AppFileContent(text);
 }
 
+/// <summary>A file a run opened or created, whatever kind of document it has.</summary>
 internal interface IOpenFile
 {
     AppPath Path { get; }
-    TextContent Content { get; }
-    AppFileEdit Edit { get; }
+
+    /// <summary>The content the run gave the file, or <c>null</c> when it left the file as it was.</summary>
+    AppFileContent? Changed();
 }
 
 /// <summary>

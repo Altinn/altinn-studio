@@ -9,6 +9,35 @@ internal sealed class V8ToV9Upgrade : IUpgrade
 
     public IReadOnlyList<IMigration> Migrations(AppDescription source) =>
         [
+            new MovedNamespaces(
+                "csharp.openApiNamespace",
+                "OpenAPI namespace",
+                FormsAppFiles.Program,
+                ("Microsoft.OpenApi.Models", "Microsoft.OpenApi")
+            ),
+            new MovedNamespaces(
+                "csharp.serviceTaskNamespace",
+                "IServiceTask namespace",
+                FormsAppFiles.Code,
+                ("Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks", "Altinn.App.Core.Features.Process")
+            ),
+            // The client for eFormidling is part of Altinn.App.Core in v9. Altinn.EFormidlingClient.Extensions has no
+            // namespace to move to.
+            new MovedNamespaces(
+                "csharp.eFormidlingClientNamespaces",
+                "eFormidling client namespaces",
+                FormsAppFiles.Code,
+                ("Altinn.Common.EFormidlingClient", "Altinn.App.Core.EFormidling.Interface"),
+                ("Altinn.Common.EFormidlingClient.Configuration", "Altinn.App.Core.EFormidling.Configuration"),
+                ("Altinn.Common.EFormidlingClient.Models", "Altinn.App.Core.EFormidling.Models"),
+                ("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD")
+            ),
+            new MovedNamespaces(
+                "csharp.fileAnalysisNamespace",
+                "FileAnalysis namespace",
+                FormsAppFiles.Code,
+                ("Altinn.App.Core.Features.FileAnalyzis", "Altinn.App.Core.Features.FileAnalysis")
+            ),
             new DataTypes(),
             new TextResources(),
             new ProcessTasks(),

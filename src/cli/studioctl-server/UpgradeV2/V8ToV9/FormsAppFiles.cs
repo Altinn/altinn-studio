@@ -24,4 +24,10 @@ internal static class FormsAppFiles
         AppPaths.App + "/" + AppPaths.AppSettingsFilePattern,
         AppSettingsDocument.TryParse
     );
+
+    /// <summary>The code of the app.</summary>
+    public static readonly CSharpFiles Code = new(AppPaths.App + "/**/*.cs");
+
+    /// <summary>The file the app starts in, and registers its services in.</summary>
+    public static readonly CSharpFiles Program = new(AppPaths.Program);
 }

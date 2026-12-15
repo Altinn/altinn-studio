@@ -26,6 +26,13 @@ internal sealed class AppFileContent
     public AppFileContent(TextContent text)
         : this(text.Encode) { }
 
+    /// <summary>Content whose document of a kind is at hand, so that it is not opened from the bytes again.</summary>
+    public AppFileContent(byte[] bytes, AppFileKind kind, object document)
+        : this(() => bytes)
+    {
+        _opened[kind] = document;
+    }
+
     public ReadOnlyMemory<byte> Bytes => _bytes.Value;
 
     /// <summary>Names the bytes, to tell whether a file on disk still has them.</summary>

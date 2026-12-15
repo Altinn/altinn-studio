@@ -50,17 +50,23 @@ internal sealed class MigrationBuilder
     public FileSetInput<T> Reads<T>(AppFileSet<T> files)
         where T : class, IAppDocument => new(Declare(_reads, files), fromSource: false);
 
+    public CSharpInput Reads(CSharpFiles files) => new(Declare(_reads, files), fromSource: false);
+
     public FileInput<T> ReadsSource<T>(AppFile<T> file)
         where T : class, IAppDocument => new(Declare(_sourceReads, file), fromSource: true);
 
     public FileSetInput<T> ReadsSource<T>(AppFileSet<T> files)
         where T : class, IAppDocument => new(Declare(_sourceReads, files), fromSource: true);
 
+    public CSharpInput ReadsSource(CSharpFiles files) => new(Declare(_sourceReads, files), fromSource: true);
+
     public FileEdit<T> Edits<T>(AppFile<T> file)
         where T : class, IAppDocument => new(Declare(_edits, file));
 
     public FileSetEdit<T> Edits<T>(AppFileSet<T> files)
         where T : class, IAppDocument => new(Declare(_edits, files));
+
+    public CSharpEdit Edits(CSharpFiles files) => new(Declare(_edits, files));
 
     /// <summary>
     /// Names a migration that must have completed. When it has not, this one is blocked: it still runs, to say what
