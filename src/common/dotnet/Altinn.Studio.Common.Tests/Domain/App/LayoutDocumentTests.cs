@@ -181,6 +181,41 @@ public sealed class LayoutDocumentTests
         nameof(AppFileProblemKind.WrongType),
         "/data/layout/0/format"
     )]
+    [InlineData(
+        """{"id":"a","type":"Input","showValidations":"Schema"}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/showValidations"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Input","showValidations":["Schema",1]}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/showValidations/1"
+    )]
+    [InlineData(
+        """{"id":"a","type":"RepeatingGroup","validateOnSaveRow":{}}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/validateOnSaveRow"
+    )]
+    [InlineData(
+        """{"id":"a","type":"NavigationButtons","validateOnNext":["Schema"]}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/validateOnNext"
+    )]
+    [InlineData(
+        """{"id":"a","type":"NavigationBar","validateOnBackward":{"show":"All"}}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/validateOnBackward/show"
+    )]
+    [InlineData(
+        """{"id":"a","type":"CustomButton","actions":[{"id":"nextPage"},7]}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/actions/1"
+    )]
+    [InlineData(
+        """{"id":"a","type":"CustomButton","actions":[{"validation":{"show":["All"],"show":[]}}]}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/actions/0/validation/show"
+    )]
     public void AComponentThatCannotBeReadIsAProblemAndDoesNotKeepTheOthersFromBeingParsed(
         string component,
         string kind,
@@ -463,6 +498,120 @@ public sealed class LayoutDocumentTests
             writer.RenameTextResourceBinding(document.Components[1], "save_button", "saveButton")
         );
         Assert.Throws<InvalidOperationException>(() => writer.RenameDataModelBinding(document.Components[1], "a", "b"));
+    }
+
+    [Fact]
+    public void ComponentsHaveTheValidationsTheyShowWhereTheAppFrontendReadsThem()
+    {
+        var document = Page(
+            """{"id":"input","type":"Input","showValidations":["Schema","Required"],"validateOnSaveRow":7}""",
+            """{"id":"group","type":"RepeatingGroup","validateOnSaveRow":["All"]}""",
+            """{"id":"buttons","type":"NavigationButtons","validateOnNext":{"page":"current","show":["Schema"]},"validateOnPrevious":{"page":"all"}}""",
+            """{"id":"bar","type":"NavigationBar","validateOnForward":{"show":[]},"validateOnBackward":null}""",
+            """{"id":"custom","type":"CustomButton","actions":[{"id":"nextPage","validation":{"show":["Component"]}},{"id":"x"}]}""",
+            """{"id":"plain","type":"Input"}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        var read = document
+            .Components.Select(component =>
+                parser.TryParse(component, out var value, out _) ? value : throw new InvalidOperationException()
+            )
+            .ToArray();
+
+        Assert.Equal(["Schema", "Required"], read[0].ShowValidations?.Types);
+        Assert.Equal("/data/layout/0/showValidations", read[0].ShowValidations?.Path);
+        Assert.Equal(["All"], Assert.IsType<V8RepeatingGroup>(read[1]).ValidateOnSaveRow?.Types);
+        var buttons = Assert.IsType<V8NavigationButtons>(read[2]);
+        Assert.Equal(["Schema"], buttons.ValidateOnNext?.Types);
+        Assert.Equal("/data/layout/2/validateOnNext/show", buttons.ValidateOnNext?.Path);
+        Assert.Null(buttons.ValidateOnPrevious);
+        var bar = Assert.IsType<V8NavigationBar>(read[3]);
+        Assert.Equal(0, bar.ValidateOnForward?.Types.Count);
+        Assert.Null(bar.ValidateOnBackward);
+        var custom = Assert.IsType<V8CustomButton>(read[4]);
+        Assert.Equal(["Component"], Assert.Single(custom.ActionValidations).Types);
+        Assert.Null(read[5].ShowValidations);
+    }
+
+    [Theory]
+    [InlineData("""{"data":{"layout":[]}}""", null)]
+    [InlineData("""{"data":{"layout":[],"validationOnNavigation":{"page":"current"}}}""", null)]
+    [InlineData("""{"data":{"layout":[],"validationOnNavigation":{"show":["Schema"]}}}""", "Schema")]
+    [InlineData("""{"data":[]}""", null)]
+    public void APageHasTheValidationsShownWhenAPersonLeavesIt(string text, string? shown)
+    {
+        var parser = new V8LayoutParser(Document(text));
+
+        Assert.True(parser.TryParsePage(out var page, out _));
+
+        Assert.Equal(shown, page.ValidationOnNavigation?.Types.Single());
+    }
+
+    [Fact]
+    public void APageThatCannotBeReadIsAProblem()
+    {
+        var parser = new V8LayoutParser(Document("""{"data":{"validationOnNavigation":{"show":[2]}}}"""));
+
+        Assert.False(parser.TryParsePage(out _, out var problem));
+
+        Assert.Equal(
+            (nameof(AppFileProblemKind.WrongType), "/data/validationOnNavigation/show/0"),
+            (problem.Kind.ToString(), problem.Path)
+        );
+    }
+
+    [Fact]
+    public void AWriterSaysWhichValidationsAPlaceShows()
+    {
+        var document = Document(
+            """
+            {
+              "data": {
+                "validationOnNavigation": { "show": [ "Schema" ] },
+                "layout": [
+                  {
+                    "id": "a",
+                    "type": "Input",
+                    "showValidations": [
+                      "Schema",
+                      "Required"
+                    ]
+                  }
+                ]
+              }
+            }
+            """
+        );
+        var parser = new V8LayoutParser(document);
+        Assert.True(parser.TryParsePage(out var page, out _));
+        Assert.True(parser.TryParse(document.Components[0], out var input, out _));
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.SetShownValidations(page.ValidationOnNavigation!, ["Schema", "Invalid"]);
+        writer.SetShownValidations(input.ShowValidations!, ["Schema", "Invalid", "Required"]);
+
+        Assert.Equal(
+            """
+            {
+              "data": {
+                "validationOnNavigation": { "show": ["Schema", "Invalid"] },
+                "layout": [
+                  {
+                    "id": "a",
+                    "type": "Input",
+                    "showValidations": ["Schema", "Invalid", "Required"]
+                  }
+                ]
+              }
+            }
+            """,
+            edit.ToContent().Value
+        );
+        var other = Page("""{"id":"a","type":"Input","showValidations":[]}""");
+        Assert.True(new V8LayoutParser(other).TryParse(other.Components[0], out var elsewhere, out _));
+        Assert.Throws<ArgumentException>(() => writer.SetShownValidations(elsewhere.ShowValidations!, []));
     }
 
     [Fact]

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -70,6 +72,19 @@ sealed class V9LayoutWriter
     /// </exception>
     public void RenameTextResourceBinding(LayoutComponentEntry component, string name, string newName) =>
         Rename(component, V8LayoutParser.TextResourceBindingsName, name, newName);
+
+    /// <summary>Says which types of validation a place of the page shows, in the order given.</summary>
+    public void SetShownValidations(V8ShownValidations shown, IEnumerable<string> types)
+    {
+        SerializationCompat.ThrowIfNull(shown, nameof(shown));
+        SerializationCompat.ThrowIfNull(types, nameof(types));
+        if (!ReferenceEquals(shown.Document, _edit.Document))
+        {
+            throw new ArgumentException("The list is not from the document being changed.", nameof(shown));
+        }
+
+        _edit.Json.Replace(shown.List, "[" + string.Join(", ", types.Select(NanoJsonEdit.Quote)) + "]");
+    }
 
     private void Rename(LayoutComponentEntry component, string bindings, string name, string newName)
     {

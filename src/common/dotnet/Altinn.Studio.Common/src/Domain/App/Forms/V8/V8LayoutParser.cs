@@ -32,6 +32,16 @@ sealed class V8LayoutParser
     internal const string SaveWhileTypingName = "saveWhileTyping";
     internal const string DataModelBindingsName = "dataModelBindings";
     internal const string TextResourceBindingsName = "textResourceBindings";
+    internal const string ShowValidationsName = "showValidations";
+    internal const string ValidateOnSaveRowName = "validateOnSaveRow";
+    internal const string ValidateOnNextName = "validateOnNext";
+    internal const string ValidateOnPreviousName = "validateOnPrevious";
+    internal const string ValidateOnForwardName = "validateOnForward";
+    internal const string ValidateOnBackwardName = "validateOnBackward";
+    internal const string ValidationOnNavigationName = "validationOnNavigation";
+    internal const string ActionsName = "actions";
+    internal const string ValidationName = "validation";
+    internal const string ShowName = "show";
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
@@ -70,13 +80,14 @@ sealed class V8LayoutParser
             !TryReadText(component, IdName, required: true, out string? id, out problem)
             || !TryReadText(component, TypeName, required: true, out string? type, out problem)
             || !TryReadGrid(component, out V8Grid? grid, out problem)
+            || !TryReadShown(component.Node, ShowValidationsName, component.Path, out var showValidations, out problem)
         )
         {
             return false;
         }
 
         // Required, so neither is null here.
-        var common = new V8LayoutComponent(id ?? string.Empty, type ?? string.Empty, grid);
+        var common = new V8LayoutComponent(id ?? string.Empty, type ?? string.Empty, grid, showValidations);
         switch (common.Type)
         {
             case V8Header.OldType or V8Header.NewType:
@@ -99,12 +110,35 @@ sealed class V8LayoutParser
                 value = new V8Datepicker(common, timeStamp, format);
                 break;
             case V8NavigationButtons.ComponentType:
-                if (!TryReadBool(component, ShowBackButtonName, out bool? showBackButton, out problem))
+                if (
+                    !TryReadBool(component, ShowBackButtonName, out bool? showBackButton, out problem)
+                    || !TryReadPageValidation(component, ValidateOnNextName, out var onNext, out problem)
+                    || !TryReadPageValidation(component, ValidateOnPreviousName, out var onPrevious, out problem)
+                )
                 {
                     return false;
                 }
 
-                value = new V8NavigationButtons(common, showBackButton);
+                value = new V8NavigationButtons(common, showBackButton, onNext, onPrevious);
+                break;
+            case V8NavigationBar.ComponentType:
+                if (
+                    !TryReadPageValidation(component, ValidateOnForwardName, out var onForward, out problem)
+                    || !TryReadPageValidation(component, ValidateOnBackwardName, out var onBackward, out problem)
+                )
+                {
+                    return false;
+                }
+
+                value = new V8NavigationBar(common, onForward, onBackward);
+                break;
+            case V8CustomButton.ComponentType:
+                if (!TryReadActionValidations(component, out var actions, out problem))
+                {
+                    return false;
+                }
+
+                value = new V8CustomButton(common, actions);
                 break;
             case "Input" or "TextArea" or "Address":
                 if (!TryReadSaveWhileTyping(component, out bool? saveWhileTyping, out problem))
@@ -138,12 +172,15 @@ sealed class V8LayoutParser
                 value = new V8PersonLookup(common, personBindings);
                 break;
             case V8RepeatingGroup.ComponentType:
-                if (!TryReadNames(component, TextResourceBindingsName, out ValueList<string> texts, out problem))
+                if (
+                    !TryReadNames(component, TextResourceBindingsName, out ValueList<string> texts, out problem)
+                    || !TryReadShown(component.Node, ValidateOnSaveRowName, component.Path, out var onSave, out problem)
+                )
                 {
                     return false;
                 }
 
-                value = new V8RepeatingGroup(common, texts);
+                value = new V8RepeatingGroup(common, texts, onSave);
                 break;
             default:
                 value = common;
@@ -151,6 +188,148 @@ sealed class V8LayoutParser
         }
 
         problem = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Parses what the page says beside its components, or says what is wrong with it and where. A page whose
+    /// components cannot be found has nothing more to read, which <see cref="FormsLayoutDocument.Problems"/> says.
+    /// </summary>
+    public bool TryParsePage(
+        [NotNullWhen(true)] out V8LayoutPage? page,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        page = null;
+        if (
+            !TryReadPageValidation(
+                _document.Data,
+                ValidationOnNavigationName,
+                "/" + FormsLayoutDocument.DataName,
+                out var onNavigation,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
+        page = new V8LayoutPage(onNavigation);
+        return true;
+    }
+
+    // The validations shown when a person leaves the page in a way a component names.
+    private bool TryReadPageValidation(
+        LayoutComponentEntry component,
+        string name,
+        out V8ShownValidations? shown,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    ) => TryReadPageValidation(component.Node, name, component.Path, out shown, out problem);
+
+    // The validations a page validation shows, which it has as a list under show. Null when the container has no
+    // page validation under the name, or one without that list.
+    private bool TryReadPageValidation(
+        NanoJsonValue container,
+        string name,
+        string path,
+        out V8ShownValidations? shown,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        shown = null;
+        path += "/" + name;
+        if (!TryReadMember(container, name, path, NanoJsonType.Object, out NanoJsonValue validation, out problem))
+        {
+            return false;
+        }
+
+        return TryReadShown(validation, ShowName, path, out shown, out problem);
+    }
+
+    // The validations that each action of a custom button shows when it leaves the page, for the actions that say.
+    private bool TryReadActionValidations(
+        LayoutComponentEntry component,
+        out ValueList<V8ShownValidations> shown,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        shown = [];
+        string path = component.Path + "/" + ActionsName;
+        if (
+            !TryReadMember(
+                component.Node,
+                ActionsName,
+                path,
+                NanoJsonType.Array,
+                out NanoJsonValue actions,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
+        var read = new List<V8ShownValidations>();
+        int index = 0;
+        foreach (NanoJsonValue action in actions.EnumerateArray())
+        {
+            string at = path + "/" + index++;
+            if (action.Type != NanoJsonType.Object)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, at, _document.Range(action));
+                return false;
+            }
+
+            if (!TryReadPageValidation(action, ValidationName, at, out V8ShownValidations? each, out problem))
+            {
+                return false;
+            }
+
+            if (each is not null)
+            {
+                read.Add(each);
+            }
+        }
+
+        shown = [.. read];
+        return true;
+    }
+
+    // The validations a list under a name says to show, each by the name of its type. Null when there is none.
+    private bool TryReadShown(
+        NanoJsonValue container,
+        string name,
+        string path,
+        out V8ShownValidations? shown,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        shown = null;
+        path += "/" + name;
+        if (!TryReadMember(container, name, path, NanoJsonType.Array, out NanoJsonValue list, out problem))
+        {
+            return false;
+        }
+
+        if (list.Type == NanoJsonType.Undefined)
+        {
+            return true;
+        }
+
+        var types = new string[list.Count];
+        int index = 0;
+        foreach (NanoJsonValue item in list.EnumerateArray())
+        {
+            if (!item.TryGetString(out string type))
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, path + "/" + index, _document.Range(item));
+                return false;
+            }
+
+            types[index++] = type;
+        }
+
+        shown = new V8ShownValidations(_document, list, path, new ValueList<string>(types));
         return true;
     }
 
@@ -387,11 +566,12 @@ internal
 #endif
 record V8LayoutComponent
 {
-    internal V8LayoutComponent(string id, string type, V8Grid? grid)
+    internal V8LayoutComponent(string id, string type, V8Grid? grid, V8ShownValidations? showValidations)
     {
         Id = id;
         Type = type;
         Grid = grid;
+        ShowValidations = showValidations;
     }
 
     /// <summary>The id of the component, which other components and expressions refer to it by.</summary>
@@ -402,6 +582,72 @@ record V8LayoutComponent
 
     /// <summary>How wide the component is on screens of each size, or <c>null</c> when that is not written.</summary>
     public V8Grid? Grid { get; }
+
+    /// <summary>
+    /// The validations shown on the component, or <c>null</c> when that is not written, and all but those of
+    /// required fields are.
+    /// </summary>
+    public V8ShownValidations? ShowValidations { get; }
+}
+
+/// <summary>What a layout page says beside its components, as the app frontend of a v8 app reads it.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8LayoutPage
+{
+    internal V8LayoutPage(V8ShownValidations? validationOnNavigation)
+    {
+        ValidationOnNavigation = validationOnNavigation;
+    }
+
+    /// <summary>
+    /// The validations shown when a person leaves the page, or <c>null</c> when the page does not say, and the
+    /// settings of the layout set do.
+    /// </summary>
+    public V8ShownValidations? ValidationOnNavigation { get; }
+}
+
+/// <summary>
+/// A list of the types of validation a place on a layout page shows, such as <c>Schema</c> and <c>Required</c>.
+/// v8 shows input that cannot be saved, such as letters in a number field, as a validation of the schema. v9 has a
+/// type of its own for it, <c>Invalid</c>, and shows it only where that is listed.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8ShownValidations
+{
+    /// <summary>The validations of the data model's schema.</summary>
+    public const string Schema = "Schema";
+
+    /// <summary>The type v9 shows input that cannot be saved as.</summary>
+    public const string Invalid = "Invalid";
+
+    internal V8ShownValidations(FormsLayoutDocument document, NanoJsonValue list, string path, ValueList<string> types)
+    {
+        Document = document;
+        List = list;
+        Path = path;
+        Types = types;
+    }
+
+    /// <summary>Where the list is written, as a JSON pointer.</summary>
+    public string Path { get; }
+
+    /// <summary>Where the list is written in the text of the page.</summary>
+    public TextRange Range => Document.Range(List);
+
+    /// <summary>The types of validation shown, in the order they are written.</summary>
+    public ValueList<string> Types { get; }
+
+    internal FormsLayoutDocument Document { get; }
+
+    internal NanoJsonValue List { get; }
 }
 
 /// <summary>
@@ -497,14 +743,84 @@ sealed record V8NavigationButtons : V8LayoutComponent
     /// <summary>The type of navigation buttons.</summary>
     public const string ComponentType = "NavigationButtons";
 
-    internal V8NavigationButtons(V8LayoutComponent component, bool? showBackButton)
+    internal V8NavigationButtons(
+        V8LayoutComponent component,
+        bool? showBackButton,
+        V8ShownValidations? validateOnNext,
+        V8ShownValidations? validateOnPrevious
+    )
         : base(component)
     {
         ShowBackButton = showBackButton;
+        ValidateOnNext = validateOnNext;
+        ValidateOnPrevious = validateOnPrevious;
     }
 
     /// <summary>Whether the back button is shown, or <c>null</c> when that is not written, and it is not.</summary>
     public bool? ShowBackButton { get; }
+
+    /// <summary>The validations shown when a person goes to the next page, or <c>null</c> when none are listed.</summary>
+    public V8ShownValidations? ValidateOnNext { get; }
+
+    /// <summary>
+    /// The validations shown when a person goes to the page before, or <c>null</c> when none are listed.
+    /// </summary>
+    public V8ShownValidations? ValidateOnPrevious { get; }
+}
+
+/// <summary>The list of the pages of a form, which a person goes to another page with.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8NavigationBar : V8LayoutComponent
+{
+    /// <summary>The type of a navigation bar.</summary>
+    public const string ComponentType = "NavigationBar";
+
+    internal V8NavigationBar(
+        V8LayoutComponent component,
+        V8ShownValidations? validateOnForward,
+        V8ShownValidations? validateOnBackward
+    )
+        : base(component)
+    {
+        ValidateOnForward = validateOnForward;
+        ValidateOnBackward = validateOnBackward;
+    }
+
+    /// <summary>The validations shown when a person goes to a later page, or <c>null</c> when none are listed.</summary>
+    public V8ShownValidations? ValidateOnForward { get; }
+
+    /// <summary>
+    /// The validations shown when a person goes to an earlier page, or <c>null</c> when none are listed.
+    /// </summary>
+    public V8ShownValidations? ValidateOnBackward { get; }
+}
+
+/// <summary>A button that runs actions, some of which leave the page.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8CustomButton : V8LayoutComponent
+{
+    /// <summary>The type of a custom button.</summary>
+    public const string ComponentType = "CustomButton";
+
+    internal V8CustomButton(V8LayoutComponent component, ValueList<V8ShownValidations> actionValidations)
+        : base(component)
+    {
+        ActionValidations = actionValidations;
+    }
+
+    /// <summary>
+    /// The validations its actions show before they run, for each action that lists them, in the order the actions
+    /// are written.
+    /// </summary>
+    public ValueList<V8ShownValidations> ActionValidations { get; }
 }
 
 /// <summary>
@@ -598,12 +914,22 @@ sealed record V8RepeatingGroup : V8LayoutComponent
     /// <summary>The type of a repeating group.</summary>
     public const string ComponentType = "RepeatingGroup";
 
-    internal V8RepeatingGroup(V8LayoutComponent component, ValueList<string> textResourceBindingNames)
+    internal V8RepeatingGroup(
+        V8LayoutComponent component,
+        ValueList<string> textResourceBindingNames,
+        V8ShownValidations? validateOnSaveRow
+    )
         : base(component)
     {
         TextResourceBindingNames = textResourceBindingNames;
+        ValidateOnSaveRow = validateOnSaveRow;
     }
 
     /// <summary>The names of its text resource bindings, in the order they are written.</summary>
     public ValueList<string> TextResourceBindingNames { get; }
+
+    /// <summary>
+    /// The validations shown when a person saves and closes an item, or <c>null</c> when none are listed.
+    /// </summary>
+    public V8ShownValidations? ValidateOnSaveRow { get; }
 }
