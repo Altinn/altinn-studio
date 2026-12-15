@@ -157,6 +157,7 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                         services.TryAddTransient<IPdfService, PdfService>();
                         services.AddHttpClient<IDataClient, Altinn.App.Core.Infrastructure.Clients.Storage.DataClient>();
                         services.AddSingleton<Altinn.App.Core.Internal.App.IAppResources, Altinn.App.Core.Implementation.AppResourcesSI>();
+                        services.AddHttpClient("reports");
                     }
                 }
                 """
@@ -435,14 +436,6 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
         return compilation;
     }
 
-    private const string AppBuilder = """
-
-        public sealed class AppBuilder
-        {
-            public IServiceCollection Services { get; } = new ServiceCollection();
-        }
-        """;
-
     [Fact]
     public void RegistrationAmongTopLevelStatements_IsRemoved()
     {
@@ -450,11 +443,10 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
             "Program.cs",
             Usings
                 + """
-                var builder = new AppBuilder();
+                var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(args);
                 builder.Services.AddTransient<IDataClient, DataClient>();
                 Console.WriteLine(builder.Services.Count);
                 """
-                + AppBuilder
         );
         // Top-level statements need an executable, which the shared factory does not build.
         var compilation = CompileApp(OutputKind.ConsoleApplication);
@@ -465,23 +457,27 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
             (
                 Usings
                 + """
-                var builder = new AppBuilder();
+                var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(args);
                 Console.WriteLine(builder.Services.Count);
                 """
-                + AppBuilder
             ).ReplaceLineEndings("\n"),
             _app.Read("Program.cs")
         );
     }
 
-    [Fact]
-    public void ClassNamedInAFileOutsideTheAppFolder_IsLeftAlone()
+    [Theory]
+    [InlineData("public class Shared(DataClient dataClient) { public DataClient Client => dataClient; }")]
+    [InlineData("#if LEGACY\npublic class Shared(DataClient dataClient) { }\n#endif")]
+    [InlineData(
+        "public static class Shared { public static void Clear(IServiceCollection services) => services.RemoveAll<IDataClient>(); }"
+    )]
+    public void FileOutsideTheAppFolderThatTheRewriteDependsOn_KeepsTheClass(string shared)
     {
         // The app compiles the linked file, but the upgrade cannot rewrite it.
         Write("Program.cs", ProgramWithBothRegistrations);
         Write("logic/Handler.cs", "public class Handler { }");
         var linked = CSharpSyntaxTree.ParseText(
-            Usings + "public class Shared(DataClient dataClient) { public DataClient Client => dataClient; }",
+            Usings + shared,
             path: Path.Combine(_app.Root, "Shared", "Shared.cs"),
             cancellationToken: TestContext.Current.CancellationToken
         );
@@ -506,6 +502,7 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
     [InlineData("var builder = services.AddHttpClient<IDataClient, DataClient>();")]
     [InlineData("services.AddHttpClient<DataClient>();")]
     [InlineData("var own = new ServiceCollection();\nown.AddTransient<IDataClient, DataClient>();")]
+    [InlineData("var own = new ServiceCollection();\nvar mine = own;\nmine.AddTransient<IDataClient, DataClient>();")]
     [InlineData(
         "services.AddTransient<IDataClient, DataClient>();\n_ = ((IServiceProvider)null!).GetServices<IDataClient>();"
     )]
@@ -513,6 +510,13 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
         "services.AddTransient<IDataClient, DataClient>();\n#if LEGACY\nservices.AddTransient<D\\u0061taClient>();\n#endif"
     )]
     [InlineData("services.AddTransient<IDataClient, DataClient>();\nRegistry.Default.AddTransient<DataClient>();")]
+    [InlineData(
+        "services.AddTransient<IDataClient, DataClient>();\n#if LEGACY\n_ = $\"{nameof(DataClient)}\";\n#endif"
+    )]
+    [InlineData(
+        "services.AddTransient<IDataClient, DataClient>();\nservices.AddSingleton(new System.Net.Http.HttpClient());"
+    )]
+    [InlineData("services.AddTransient<IDataClient, DataClient>();\nservices.AddHttpClient(string.Empty);")]
     public void RegistrationThatDoesMoreThanRepeatTheLibrary_IsLeftAlone(string registration)
     {
         var source =

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -24,6 +25,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// <p>A registration is removed only when it gives the class the lifetime the libraries give it. With another
 /// lifetime it can be the one that decides how long the service lives, as it is when the app registers before the
 /// libraries do, and the app has to choose what replaces it.</p>
+/// <p>The libraries give each of their HTTP client classes a client named after its interface. An app that registers
+/// such a class with <c>AddTransient</c> gives it the client without a name instead, so that registration stays when
+/// the app registers an HTTP client of its own or gives the client without a name settings.</p>
 /// <p>Every value of the class must also be used as the interface allows: only members that implement the interface
 /// with the same parameter names and defaults, and handed on only where the interface is accepted and no type
 /// parameter is inferred from it. The rewritten source must then bind against the v8 packages without a new error,
@@ -35,7 +39,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// in v8, so the interface resolves to the class. <c>ProfileClient</c> is not in it: <c>IProfileClient</c> resolves
 /// to a client that caches user profiles, where code that took the class read a fresh one each time.</p>
 /// </remarks>
-internal sealed class InternalizedServiceTypeMigration
+internal sealed partial class InternalizedServiceTypeMigration
 {
     /// <param name="Class">The class that is internal in v9.</param>
     /// <param name="Interface">The interface the libraries register the class for.</param>
@@ -48,6 +52,12 @@ internal sealed class InternalizedServiceTypeMigration
         public string ClassName { get; } = Class[(Class.LastIndexOf('.') + 1)..];
 
         public string InterfaceName { get; } = Interface[(Interface.LastIndexOf('.') + 1)..];
+
+        /// <summary>
+        /// Whether the libraries register the class with <c>AddHttpClient</c>, as they do every class in the clients
+        /// namespace. The class then gets an HTTP client named after its interface.
+        /// </summary>
+        public bool TypedClient { get; } = Class.StartsWith(ClientsNamespace + ".", StringComparison.Ordinal);
     }
 
     private const string ClientsNamespace = "Altinn.App.Core.Infrastructure.Clients";
@@ -223,7 +233,7 @@ internal sealed class InternalizedServiceTypeMigration
         if (
             naming.Count == 0
             || naming.Any(static file => file.SemanticModel is null)
-            || files.Any(file => NamesInDisabledCode(file, type.ClassName))
+            || files.Any(file => NamesInDisabledCode(file.Root, type.ClassName))
         )
         {
             return null;
@@ -240,11 +250,13 @@ internal sealed class InternalizedServiceTypeMigration
             return null;
         }
 
-        if (IsNamedOutsideTheScannedFiles(compilation, type.ClassName, cancellationToken))
+        var outside = RootsOutsideTheScannedFiles(compilation, cancellationToken);
+        if (outside.Any(root => Names(root, type.ClassName) || NamesInDisabledCode(root, type.ClassName)))
         {
             return null;
         }
 
+        var takesTheUnnamedHttpClient = false;
         var retypes = new List<(ScannedCSharpFile File, TypeSyntax Node)>();
         var removals = new List<(ScannedCSharpFile File, ExpressionStatementSyntax Statement)>();
         foreach (var file in naming)
@@ -282,6 +294,7 @@ internal sealed class InternalizedServiceTypeMigration
                 else if (RemovableRegistration(call, node, type, model, contract, cancellationToken) is { } statement)
                 {
                     removals.Add((file, statement));
+                    takesTheUnnamedHttpClient |= type.TypedClient && call is { Method: not "AddHttpClient" };
                 }
                 else
                 {
@@ -296,17 +309,25 @@ internal sealed class InternalizedServiceTypeMigration
         }
 
         var removedStatements = removals.Select(static removal => removal.Statement).ToHashSet();
-        foreach (var file in files)
+        var sources = files
+            .Select(static file => (Root: (SyntaxNode)file.Root, Model: file.SemanticModel))
+            .Concat(
+                outside.Select(root =>
+                    (Root: root, Model: (SemanticModel?)compilation.GetSemanticModel(root.SyntaxTree))
+                )
+            );
+        foreach (var (root, model) in sources)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (file.SemanticModel is not { } model)
+            if (model is null)
             {
                 continue;
             }
 
             if (
-                AppProvidesContract(file, model, contract, removedStatements, cancellationToken)
-                || !UsesOnlyContract(file, model, service, contract, cancellationToken)
+                AppProvidesContract(root, model, contract, removedStatements, cancellationToken)
+                || !UsesOnlyContract(root, model, service, contract, cancellationToken)
+                || (takesTheUnnamedHttpClient && SetsUpTheUnnamedHttpClient(root, model, cancellationToken))
             )
             {
                 return null;
@@ -433,31 +454,38 @@ internal sealed class InternalizedServiceTypeMigration
 
     /// <summary>
     /// Whether the class is named in code a preprocessor directive leaves out, which the compilation cannot check.
+    /// The text is searched as it stands, because a name inside an interpolated string is no token of its own there.
     /// </summary>
-    private static bool NamesInDisabledCode(ScannedCSharpFile file, string className) =>
-        file
-            .Root.DescendantTrivia(descendIntoTrivia: true)
-            .Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
-            .SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
-            .Any(IsNamed(className));
+    private static bool NamesInDisabledCode(SyntaxNode root, string className) =>
+        root.DescendantTrivia(descendIntoTrivia: true)
+            .Any(trivia =>
+                trivia.IsKind(SyntaxKind.DisabledTextTrivia)
+                && UnicodeEscape().Replace(trivia.ToString(), Unescaped).Contains(className, StringComparison.Ordinal)
+            );
+
+    [GeneratedRegex(@"\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})")]
+    private static partial Regex UnicodeEscape();
+
+    private static string Unescaped(Match escape)
+    {
+        var code = int.Parse(escape.ValueSpan[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return code is > 0x10FFFF or (>= 0xD800 and <= 0xDFFF) ? escape.Value : char.ConvertFromUtf32(code);
+    }
 
     /// <summary>
-    /// Whether the app compiles a file that names the class and that the scanner does not hold, such as one linked
-    /// in from outside the app folder. The rule could not rewrite it.
+    /// The files the app compiles that the scanner does not hold, such as one linked in from outside the app folder.
+    /// The rule cannot rewrite them, so what they hold can only stop a rewrite.
     /// </summary>
-    private bool IsNamedOutsideTheScannedFiles(
-        Compilation compilation,
-        string className,
-        CancellationToken cancellationToken
-    )
+    private List<SyntaxNode> RootsOutsideTheScannedFiles(Compilation compilation, CancellationToken cancellationToken)
     {
         var scanned = _scanner
             .Files.Select(static file => file.SemanticModel?.SyntaxTree)
             .OfType<SyntaxTree>()
             .ToHashSet();
-        return compilation.SyntaxTrees.Any(tree =>
-            !scanned.Contains(tree) && Names(tree.GetRoot(cancellationToken), className)
-        );
+        return compilation
+            .SyntaxTrees.Where(tree => !scanned.Contains(tree))
+            .Select(tree => tree.GetRoot(cancellationToken))
+            .ToList();
     }
 
     /// <summary>
@@ -524,7 +552,7 @@ internal sealed class InternalizedServiceTypeMigration
             node.Parent is not TypeArgumentListSyntax { Parent: GenericNameSyntax generic } arguments
             || InvocationOf(generic) is not { } invocation
             || model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol method
-            || !_dependencyInjectionTypes.Contains((method.ReducedFrom ?? method).ContainingType.ToDisplayString())
+            || !IsDependencyInjectionMethod(method)
         )
         {
             return null;
@@ -532,6 +560,9 @@ internal sealed class InternalizedServiceTypeMigration
 
         return new ServiceCall(generic.Identifier.ValueText, arguments, invocation);
     }
+
+    private static bool IsDependencyInjectionMethod(IMethodSymbol method) =>
+        _dependencyInjectionTypes.Contains((method.ReducedFrom ?? method).ContainingType.ToDisplayString());
 
     private static bool IsResolvedService(ServiceCall? call) =>
         call is { TypeArguments.Arguments.Count: 1 } && _resolutionMethods.Contains(call.Method);
@@ -559,32 +590,20 @@ internal sealed class InternalizedServiceTypeMigration
             : null;
 
     /// <summary>
-    /// Whether the registration is called on the service collection itself, and the app did not create that
-    /// collection. One that continues a chain of calls shares its statement with them, and removing the statement
-    /// would remove the app's own registrations too. A collection the app creates is not the one the libraries
-    /// register on, so the registration is the only one there.
+    /// Whether the registration is called on the service collection itself, and that collection is handed to the
+    /// code: a parameter, as in <c>RegisterCustomAppServices</c>, or a property, as in <c>builder.Services</c>. One
+    /// that continues a chain of calls shares its statement with them, and removing the statement would remove the
+    /// app's own registrations too. A variable can hold a collection the app created, where the libraries register
+    /// nothing, and is not followed to where its value comes from.
     /// </summary>
     private static bool IsCalledOnTheLibrariesCollection(
         InvocationExpressionSyntax invocation,
         SemanticModel model,
         CancellationToken cancellationToken
-    )
-    {
-        if (
-            invocation.Expression is not MemberAccessExpressionSyntax { Expression: var collection }
-            || collection.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any()
-        )
-        {
-            return false;
-        }
-
-        var variable = model.GetSymbolInfo(collection, cancellationToken).Symbol;
-        return variable is not (ILocalSymbol or IFieldSymbol)
-            || !variable.DeclaringSyntaxReferences.Any(reference =>
-                reference.GetSyntax(cancellationToken)
-                    is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax }
-            );
-    }
+    ) =>
+        invocation.Expression is MemberAccessExpressionSyntax { Expression: var collection }
+        && !collection.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any()
+        && model.GetSymbolInfo(collection, cancellationToken).Symbol is IParameterSymbol or IPropertySymbol;
 
     /// <summary>
     /// Whether the registration is the class by itself or the class for its own interface, which is what the
@@ -618,14 +637,14 @@ internal sealed class InternalizedServiceTypeMigration
     /// enumerates the interface's registrations counts too: it gets every registration, not only the one that wins.
     /// </summary>
     private static bool AppProvidesContract(
-        ScannedCSharpFile file,
+        SyntaxNode root,
         SemanticModel model,
         INamedTypeSymbol contract,
         IReadOnlySet<ExpressionStatementSyntax> removedStatements,
         CancellationToken cancellationToken
     )
     {
-        foreach (var declaration in file.Root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+        foreach (var declaration in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
         {
             if (
                 model.GetDeclaredSymbol(declaration, cancellationToken) is { } declared
@@ -636,7 +655,7 @@ internal sealed class InternalizedServiceTypeMigration
             }
         }
 
-        foreach (var name in file.Root.DescendantNodes().OfType<SimpleNameSyntax>())
+        foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>())
         {
             if (
                 name.Identifier.ValueText != contract.Name
@@ -667,17 +686,68 @@ internal sealed class InternalizedServiceTypeMigration
     }
 
     /// <summary>
+    /// Whether the file decides which HTTP client a class gets when the app registers the class itself: it puts an
+    /// HTTP client of its own in the container, or gives settings to the client that has no name. The libraries give
+    /// each of their classes a client named after its interface, which neither reaches.
+    /// </summary>
+    private static bool SetsUpTheUnnamedHttpClient(
+        SyntaxNode root,
+        SemanticModel model,
+        CancellationToken cancellationToken
+    )
+    {
+        foreach (var node in root.DescendantNodes())
+        {
+            switch (node)
+            {
+                case IdentifierNameSyntax { Identifier.ValueText: "HttpClientFactoryOptions" }:
+                case TypeOfExpressionSyntax typeOf
+                    when IsHttpClient(model.GetTypeInfo(typeOf.Type, cancellationToken).Type):
+                case InvocationExpressionSyntax invocation
+                    when model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol method
+                        && (
+                            (method.TypeArguments.Any(IsHttpClient) && !_resolutionMethods.Contains(method.Name))
+                            || (
+                                method.Name == "AddHttpClient"
+                                && MayNameTheUnnamedClient(model, invocation, cancellationToken)
+                            )
+                        ):
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsHttpClient(ITypeSymbol? type) =>
+        type is { Name: "HttpClient" } && type.ContainingNamespace?.ToDisplayString() == "System.Net.Http";
+
+    /// <summary>
+    /// Whether the call takes a client name that is not known to be a name: an empty one is the client without a name.
+    /// </summary>
+    private static bool MayNameTheUnnamedClient(
+        SemanticModel model,
+        InvocationExpressionSyntax invocation,
+        CancellationToken cancellationToken
+    ) =>
+        model.GetOperation(invocation, cancellationToken) is IInvocationOperation operation
+        && operation.Arguments.Any(static argument =>
+            argument.Parameter is { Name: "name", Type.SpecialType: SpecialType.System_String }
+            && argument.Value.ConstantValue is not { HasValue: true, Value: string { Length: > 0 } }
+        );
+
+    /// <summary>
     /// Whether every value of the class in the file is used in a way the interface allows.
     /// </summary>
     private static bool UsesOnlyContract(
-        ScannedCSharpFile file,
+        SyntaxNode root,
         SemanticModel model,
         INamedTypeSymbol service,
         INamedTypeSymbol contract,
         CancellationToken cancellationToken
     )
     {
-        foreach (var expression in file.Root.DescendantNodes().OfType<ExpressionSyntax>())
+        foreach (var expression in root.DescendantNodes().OfType<ExpressionSyntax>())
         {
             if (
                 !SymbolEqualityComparer.Default.Equals(model.GetTypeInfo(expression, cancellationToken).Type, service)
