@@ -85,7 +85,8 @@ internal static class ReadSemantics
         {
             if (
                 write.Syntax.SpanStart <= read.Syntax.Span.End
-                || write.Use.Kind is not (CallUseKind.Statement or CallUseKind.Discard or CallUseKind.Assignment)
+                || write.Use.Kind is not (CallUseKind.Statement or CallUseKind.Discard)
+                || InLambda(write.Syntax)
                 || write.Use.Statement is not { } writeStatement
                 || !sameElement(read, write)
                 || Model(write) is not { } model

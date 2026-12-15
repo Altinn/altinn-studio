@@ -5,12 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration.ProcessHooks;
 
 /// <summary>An element a rewritten add creates, held in a local that later code may use.</summary>
-internal sealed record AddedElement(
-    ILocalSymbol Local,
-    StorageClientCall Add,
-    ExpressionSyntax DataType,
-    ISymbol? Model
-);
+internal sealed record AddedElement(ILocalSymbol Local, StorageClientCall Add, ExpressionSyntax DataType);
 
 /// <summary>A form add in a method that <paramref name="Entry"/> reaches.</summary>
 internal sealed record FormAdd(WindowEntry Entry, StorageClientCall Add);

@@ -287,6 +287,47 @@ public sealed class StorageCallRewriterTests : IDisposable
                     """
             },
             {
+                // pat/patent App/logic/TaskProcessor/ProcessTaskEnd.cs:132-134.
+                "unlock, write, lock: the write alone (C-ML1)",
+                """
+                    public class AllocatedCaseNumber { public string? CaseNumber { get; set; } }
+
+                    public class ProcessTaskEnd(IDataClient dataClient) : IProcessTaskEnd
+                    {
+                        public async Task End(string taskId, Instance instance)
+                        {
+                            var modelData = instance.Data.Single(x => x.DataType == "AllocatedCaseNumber");
+                            InstanceIdentifier instanceIdentifier = new(instance);
+                            var modelDataId = Guid.Parse(modelData.Id);
+                            var model = new AllocatedCaseNumber { CaseNumber = "1" };
+                            await dataClient.UnlockDataElement(instanceIdentifier, modelDataId);
+                            await dataClient.UpdateData(model, instanceIdentifier.InstanceGuid, typeof(AllocatedCaseNumber), instance.Org, instance.AppId, instanceIdentifier.InstanceOwnerPartyId, modelDataId);
+                            await dataClient.LockDataElement(instanceIdentifier, modelDataId);
+                        }
+                    }
+                    """,
+                $$"""
+                    public class AllocatedCaseNumber { public string? CaseNumber { get; set; } }
+
+                    public class ProcessTaskEnd : {{IOnTaskEndingHandler}}
+                    {
+                        public bool ShouldRunForTask(string taskId) => true;
+
+                        public async Task<{{HandlerResult}}> Execute({{OnTaskEndingContext}} context)
+                        {
+                            {{IInstanceDataMutator}} dataMutator = context.InstanceDataMutator;
+                            Instance instance = dataMutator.Instance;
+                            var modelData = instance.Data.Single(x => x.DataType == "AllocatedCaseNumber");
+                            InstanceIdentifier instanceIdentifier = new(instance);
+                            var modelDataId = Guid.Parse(modelData.Id);
+                            var model = new AllocatedCaseNumber { CaseNumber = "1" };
+                            await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, new {{DataElementIdentifier}}(modelDataId), model);
+                            return {{HandlerResult}}.Success();
+                        }
+                    }
+                    """
+            },
+            {
                 // skd/mva-melding-innsending (stand-in -test) App/logic/TaskProcessing/Steg/OpprettBetalingsinformasjon.cs:122.
                 "InsertBinaryData of another stream: copied into bytes first",
                 """
@@ -513,6 +554,44 @@ public sealed class StorageCallRewriterTests : IDisposable
                             var language = dataMutator.Language;
                             (dataMutator.Instance.DataValues ??= new())["language"] = language;
                             return {{HandlerResult}}.Success();
+                        }
+                    }
+                    """
+            },
+            {
+                "a fire-and-forget form write in a synchronous helper",
+                """
+                    public class ProcessTaskEnd(IDataClient dataClient) : IProcessTaskEnd
+                    {
+                        public async Task End(string taskId, Instance instance)
+                        {
+                            Save(instance, new object(), instance.Data[0]);
+                            await Task.CompletedTask;
+                        }
+
+                        private void Save(Instance instance, object model, DataElement el)
+                        {
+                            dataClient.UpdateFormData(instance, model, el);
+                        }
+                    }
+                    """,
+                $$"""
+                    public class ProcessTaskEnd : {{IOnTaskEndingHandler}}
+                    {
+                        public bool ShouldRunForTask(string taskId) => true;
+
+                        public async Task<{{HandlerResult}}> Execute({{OnTaskEndingContext}} context)
+                        {
+                            {{IInstanceDataMutator}} dataMutator = context.InstanceDataMutator;
+                            Instance instance = dataMutator.Instance;
+                            Save(dataMutator, new object(), instance.Data[0]);
+                            await Task.CompletedTask;
+                            return {{HandlerResult}}.Success();
+                        }
+
+                        private void Save({{IInstanceDataMutator}} dataMutator, object model, DataElement el)
+                        {
+                            {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, el, model).GetAwaiter().GetResult();
                         }
                     }
                     """
@@ -818,7 +897,7 @@ public sealed class StorageCallRewriterTests : IDisposable
                     }
                     """,
                 "await dataClient.UpdateFormData(instance, model, element);",
-                "DataClientWrapper.UpdateDataModel writes dataType right after Hook.End added it; in v9 an added element is saved as it is at the end of the step. Give the add path its own code that changes the object it passes to AddFormDataElement."
+                "DataClientWrapper.UpdateDataModel writes dataType right after Hook.End added it; in v9 an added element is saved as it is at the end of the step, and ReplaceFormData cannot target it. Give the add path its own code that changes the object it passes to AddFormDataElement."
             },
             {
                 "a read with an authentication method the code passes on",
@@ -884,7 +963,7 @@ public sealed class StorageCallRewriterTests : IDisposable
                     }
                     """,
                 "await dataClient.UpdateFormData(instance, model, element, StorageAuthenticationMethod.CurrentUser());",
-                "IDataClient.UpdateFormData still writes to Storage directly in Hook.End, which v9 refuses while the process is transitioning: use the object dataMutator.GetFormData returns. The engine saves as the app. Use dataMutator.OverrideAuthenticationMethod(dataType, …) only if this data type needs another token."
+                "IDataClient.UpdateFormData still writes to Storage directly in Hook.End, which v9 refuses while the process is transitioning: use dataMutator.ReplaceFormData. The engine saves as the app. Use dataMutator.OverrideAuthenticationMethod(dataType, …) only if this data type needs another token."
             },
         };
 
@@ -1532,6 +1611,154 @@ public sealed class StorageCallRewriterTests : IDisposable
             ),
             result.Messages
         );
+        AssertCompilesAgainstV9(AppFolder);
+    }
+
+    [Fact]
+    public void ReplaceFormData_CompilesInAHelperWithoutTheFeaturesUsing()
+    {
+        _app.Write(
+            HookPath,
+            InApp(
+                """
+                public class Hook(Service service) : IProcessTaskEnd
+                {
+                    public async Task End(string taskId, Instance instance)
+                    {
+                        await service.Save(instance, new object());
+                    }
+                }
+                """
+            )
+        );
+        const string helper = "logic/Service.cs";
+        _app.Write(
+            helper,
+            """
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Internal.Data;
+            using Altinn.Platform.Storage.Interface.Models;
+
+            namespace App.Logic;
+
+            public class Service(IDataClient client)
+            {
+                public async Task Save(Instance instance, object model)
+                {
+                    await client.UpdateFormData(instance, model, instance.Data[0]);
+                }
+            }
+            """
+        );
+
+        var result = Port(AppFolder);
+
+        Assert.Empty(result.Todos);
+        Assert.Contains(".ReplaceFormData(", _app.Read(helper), StringComparison.Ordinal);
+        AssertCompilesAgainstV9(AppFolder);
+    }
+
+    [Fact]
+    public void ReplaceFormData_DropsAnUnusedResultAndEvaluatesTheElementOnce()
+    {
+        _app.Write(
+            HookPath,
+            InApp(
+                """
+                public class Hook(IDataClient client) : IProcessTaskEnd
+                {
+                    public async Task End(string taskId, Instance instance)
+                    {
+                        int index = 0;
+                        var model = new object();
+                        var dataElement = await client.UpdateFormData(instance, model, instance.Data[index++]);
+                    }
+                }
+                """
+            )
+        );
+
+        Port(AppFolder);
+
+        var code = _app.Read(HookPath);
+        Assert.Contains("ReplaceFormData(dataMutator, instance.Data[index++], model);", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetDataElement", code, StringComparison.Ordinal);
+        AssertCompilesAgainstV9(AppFolder);
+    }
+
+    [Theory]
+    [InlineData("var @event = await $call; Console.WriteLine(@event.Id);")]
+    [InlineData("var saved = await $call; Console.WriteLine(saved.Filename);")]
+    [InlineData("var other = new Hook(client); other.element = await $call;")]
+    [InlineData(
+        "int index = 0; var hooks = new[] { this }; hooks[index++].element = await client.UpdateFormData(instance, model, instance.Data[index]);"
+    )]
+    [InlineData("Action save = () => { $call; }; save();")]
+    [InlineData("void Save() { $call; } Save();")]
+    [InlineData("var saved = await $call; Func<string> id = () => saved.Id;")]
+    [InlineData("var other = new Hook(client); other.element = await $call;", true)]
+    [InlineData("Action save = () => { $call; }; save();", true)]
+    public void ReplaceFormData_LeavesResultUsesAndNestedWritesForManualReview(string body, bool tracked = false)
+    {
+        const string call = "client.UpdateFormData(instance, model, element)";
+        var write = body.Replace("$call", call, StringComparison.Ordinal);
+        var model = tracked ? "await client.GetFormData<object>(instance, element)" : "new object()";
+        _app.Write(
+            HookPath,
+            InApp(
+                $$"""
+                public class Hook(IDataClient client) : IProcessTaskEnd
+                {
+                    private DataElement element;
+
+                    public async Task End(string taskId, Instance instance)
+                    {
+                        element = instance.Data[0];
+                        var model = {{model}};
+                        {{write}}
+                        await Task.CompletedTask;
+                    }
+                }
+                """
+            )
+        );
+
+        var result = Port(AppFolder);
+
+        Assert.Contains(write, _app.Read(HookPath), StringComparison.Ordinal);
+        Assert.Contains("ReplaceFormData", Assert.Single(result.Todos), StringComparison.Ordinal);
+        AssertCompilesAgainstV9(AppFolder);
+    }
+
+    [Theory]
+    [InlineData("Action save = () => { client.UpdateFormData(instance, model, added); }; save();")]
+    [InlineData("var saved = await client.UpdateFormData(instance, model, added); Console.WriteLine(saved.Id);")]
+    [InlineData("await client.UpdateFormData(instance, new object(), added);")]
+    public void ReplaceFormData_KeepsTheInsertWhenTheWriteNeedsItsDataElement(string write)
+    {
+        const string insert = "var added = await client.InsertFormData(instance, \"model\", model);";
+        _app.Write(
+            HookPath,
+            InApp(
+                $$"""
+                public class Hook(IDataClient client) : IProcessTaskEnd
+                {
+                    public async Task End(string taskId, Instance instance)
+                    {
+                        var model = new object();
+                        {{insert}}
+                        {{write}}
+                    }
+                }
+                """
+            )
+        );
+
+        var result = Port(AppFolder);
+
+        Assert.Contains(insert, _app.Read(HookPath), StringComparison.Ordinal);
+        Assert.Contains(write, _app.Read(HookPath), StringComparison.Ordinal);
+        Assert.Contains("ReplaceFormData", Assert.Single(result.Todos), StringComparison.Ordinal);
         AssertCompilesAgainstV9(AppFolder);
     }
 

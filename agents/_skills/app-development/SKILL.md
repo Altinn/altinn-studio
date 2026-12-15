@@ -95,6 +95,9 @@ uses the resulting document. A change staged and reversed in one step never reac
 A process-ended handler runs after the process has ended. Validate user input before the final transition is
 accepted. A permanent workflow failure does not let the user correct a submission.
 
+When replacing a form with `ReplaceFormData`, check whether the app used the `DataElement` returned by
+the v8 write. The mutator cannot provide updated metadata such as the new size before the step saves.
+
 The upgrade leaves `IDataClient.UpdateBinaryData` calls in process hooks and service tasks for manual review.
 Use `IInstanceDataMutator.UpdateBinaryDataElement` only when the filename and content type stay the same.
 
