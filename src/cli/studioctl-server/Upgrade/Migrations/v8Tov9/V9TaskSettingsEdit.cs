@@ -61,11 +61,15 @@ internal abstract record V9TaskSettingsEdit
         string? taskId,
         string? dataType,
         ReadOnlyMemory<byte>? document,
-        string? layoutType = null
-    ) =>
-        bindings.CheckDefaultDataType(taskId, dataType) is { } issue
-            ? new InvalidBinding(issue)
-            : Edit(document, dataType, layoutType);
+        string? layoutType = null,
+        bool isSubform = false
+    )
+    {
+        var issue = isSubform
+            ? bindings.CheckSubformDefaultDataType(dataType)
+            : bindings.CheckDefaultDataType(taskId, dataType);
+        return issue is { } invalid ? new InvalidBinding(invalid) : Edit(document, dataType, layoutType);
+    }
 
     private static V9TaskSettingsEdit Edit(ReadOnlyMemory<byte>? document, string? dataType, string? layoutType)
     {

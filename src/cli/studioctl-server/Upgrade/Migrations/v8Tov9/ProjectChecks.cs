@@ -1,5 +1,3 @@
-using System.Xml;
-using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -214,75 +212,9 @@ internal sealed class ProjectChecks
     {
         try
         {
-            var document = XDocument.Load(path);
-            var packages = new List<ProjectReferenceItems.Item>();
-            var projects = new List<ProjectReferenceItems.Item>();
-            foreach (var element in document.Descendants())
-            {
-                var local = element.Name.LocalName;
-                if (local is not ("PackageReference" or "ProjectReference"))
-                    continue;
-                var conditional = element.AncestorsAndSelf().Any(node => node.Attribute("Condition") is not null);
-                ProjectReferenceItems.Operation operation;
-                string? rawName;
-                if (element.Attribute("Include") is { } include)
-                {
-                    operation = ProjectReferenceItems.Operation.Include;
-                    rawName = include.Value;
-                }
-                else if (element.Attribute("Update") is { } update)
-                {
-                    operation = ProjectReferenceItems.Operation.Update;
-                    rawName = update.Value;
-                }
-                else if (element.Attribute("Remove") is { } remove)
-                {
-                    operation = ProjectReferenceItems.Operation.Remove;
-                    rawName = remove.Value;
-                }
-                else
-                {
-                    continue;
-                }
-
-                var versionAttr = AltinnPackageReferences.VersionAttribute(element);
-                var versionElem = element
-                    .Elements()
-                    .FirstOrDefault(e => e.Name.LocalName.Equals("Version", StringComparison.OrdinalIgnoreCase));
-                var version = versionAttr?.Value ?? versionElem?.Value;
-                var versionOverride =
-                    element.Attribute("VersionOverride")?.Value
-                    ?? element
-                        .Elements()
-                        .FirstOrDefault(e =>
-                            e.Name.LocalName.Equals("VersionOverride", StringComparison.OrdinalIgnoreCase)
-                        )
-                        ?.Value;
-
-                foreach (
-                    var name in rawName.Split(
-                        ';',
-                        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
-                    )
-                )
-                {
-                    var item = new ProjectReferenceItems.Item(
-                        operation,
-                        name,
-                        version,
-                        versionOverride,
-                        conditional,
-                        versionAttr is not null
-                    );
-                    if (local == "PackageReference")
-                        packages.Add(item);
-                    else
-                        projects.Add(item);
-                }
-            }
-            return new ProjectReferenceItems([.. packages], [.. projects]);
+            return ProjectReferenceItems.TryParse(File.ReadAllBytes(path), out var items) ? items : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null;
         }

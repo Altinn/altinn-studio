@@ -265,13 +265,17 @@ internal sealed class LayoutSetMigration
                 : set.Source.DataType;
         V9TaskSettingsEdit Bind(byte[]? bytes)
         {
-            if (set.IsSubform && string.IsNullOrWhiteSpace(dataType))
-                return new V9TaskSettingsEdit.InvalidBinding(V9UiBindingIssue.MissingDataType);
-
             ReadOnlyMemory<byte>? content = null;
             if (bytes is not null)
                 content = new ReadOnlyMemory<byte>(bytes);
-            return V9TaskSettingsEdit.EnsureDefaultDataType(_bindings, taskId, dataType, content, set.Source.Type);
+            return V9TaskSettingsEdit.EnsureDefaultDataType(
+                _bindings,
+                taskId,
+                dataType,
+                content,
+                set.Source.Type,
+                isSubform: set.IsSubform
+            );
         }
 
         var current = target ?? source;
