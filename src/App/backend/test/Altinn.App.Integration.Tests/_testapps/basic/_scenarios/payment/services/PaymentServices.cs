@@ -53,7 +53,8 @@ internal sealed class IntegrationPaymentProcessor : IPaymentProcessor, IEndpoint
     ) =>
         Task.FromResult(
             _payments.TryUpdate(
-                paymentInformation.PaymentDetails!.PaymentId,
+                paymentInformation.PaymentDetails?.PaymentId
+                    ?? throw new InvalidOperationException("The payment to terminate has no payment ID."),
                 PaymentStatus.Cancelled,
                 PaymentStatus.Created
             )
@@ -84,9 +85,15 @@ internal sealed class QuantityOrderCalculator(IDataClient dataClient) : IOrderDe
     {
         DataElement modelElement = instance.Data.Single(dataElement => dataElement.DataType == "model");
         object model = await dataClient.GetFormData(instance, modelElement, cancellationToken: cancellationToken);
-        decimal quantity = (decimal)model.GetType().GetProperty("quantity")!.GetValue(model)!;
-        if (quantity is < 0 or > 1000 || quantity != decimal.Truncate(quantity))
-            throw new InvalidOperationException($"The quantity must be a whole number from 0 to 1000, not {quantity}.");
+        object? quantityValue = model.GetType().GetProperty("quantity")?.GetValue(model);
+        if (
+            quantityValue is not decimal quantity
+            || quantity is < 0 or > 1000
+            || quantity != decimal.Truncate(quantity)
+        )
+            throw new InvalidOperationException(
+                $"The quantity must be a whole number from 0 to 1000, not {quantityValue ?? "missing"}."
+            );
 
         return new OrderDetails
         {
