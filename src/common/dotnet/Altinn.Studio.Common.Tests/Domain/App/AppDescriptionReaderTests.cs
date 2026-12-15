@@ -62,9 +62,9 @@ public sealed class AppDescriptionReaderTests
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", "9.0.0"));
         Read(reader, "App/ui/Task_2/Settings.json", "{}");
         Read(reader, "App/ui/Task_1/Settings.json", "{}");
-        Assert.False(reader.Needs(TestAppSource.Path("App/ui/Task_1/layouts/Side1.json")));
-        Assert.False(reader.Needs(TestAppSource.Path("App/ui/Settings.json")));
-        Assert.False(reader.Needs(TestAppSource.Path("App/ui/a/b/Settings.json")));
+        Assert.False(reader.Needs(AppPath.Parse("App/ui/Task_1/layouts/Side1.json")));
+        Assert.False(reader.Needs(AppPath.Parse("App/ui/Settings.json")));
+        Assert.False(reader.Needs(AppPath.Parse("App/ui/a/b/Settings.json")));
 
         var description = Assert.IsType<AppDescription.FormsApp.LibraryV9OrLater>(reader.Build());
 
@@ -720,7 +720,7 @@ public sealed class AppDescriptionReaderTests
             "App/App.csproj",
             "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"
         );
-        Assert.False(reader.Needs(TestAppSource.Path("directory.build.props")));
+        Assert.False(reader.Needs(AppPath.Parse("directory.build.props")));
 
         Assert.IsType<AppDescription.Unrecognized>(reader.Build());
     }
@@ -807,7 +807,7 @@ public sealed class AppDescriptionReaderTests
     public void Build_DescribesAnAppWithOnlyASpecFileAsACustomApp()
     {
         var reader = new AppDescriptionReader();
-        Assert.False(reader.Needs(TestAppSource.Path("Dockerfile")));
+        Assert.False(reader.Needs(AppPath.Parse("Dockerfile")));
         Read(reader, AppSpec.FilePath, SpecFile);
 
         var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
@@ -879,7 +879,7 @@ public sealed class AppDescriptionReaderTests
     public void Read_GivesAFileThatIsNotUtf8AsInvalid()
     {
         var reader = new AppDescriptionReader();
-        reader.Read(TestAppSource.Path(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
+        reader.Read(AppPath.Parse(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
 
         var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
 
@@ -1140,7 +1140,7 @@ public sealed class AppDescriptionReaderTests
         foreach ((string path, string content) in files)
         {
             Read(fromBytes, path, content);
-            var parsed = TestAppSource.Path(path);
+            var parsed = AppPath.Parse(path);
             Assert.True(fromText.Needs(parsed));
             fromText.Read(parsed, content);
         }
@@ -1203,7 +1203,7 @@ public sealed class AppDescriptionReaderTests
     [InlineData("App/config/applicationmetadata.json", false)]
     public void Needs_OnlyTheFilesItReads(string path, bool expected)
     {
-        Assert.Equal(expected, new AppDescriptionReader().Needs(TestAppSource.Path(path)));
+        Assert.Equal(expected, new AppDescriptionReader().Needs(AppPath.Parse(path)));
     }
 
     private static (string, string, int) Package(AppDescription description) =>
@@ -1280,7 +1280,7 @@ public sealed class AppDescriptionReaderTests
 
     private static void Read(AppDescriptionReader reader, string path, string content)
     {
-        var parsed = TestAppSource.Path(path);
+        var parsed = AppPath.Parse(path);
         Assert.True(reader.Needs(parsed));
         reader.Read(parsed, new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(content)));
     }

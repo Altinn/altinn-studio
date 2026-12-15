@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
@@ -122,7 +121,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 }
 
                 hasRepository = true;
-                if (!GiteaAppSource.TryPath(relativePath, out AppFilePath? path) || !reader.Needs(path))
+                if (!AppPath.TryParse(relativePath, out AppPath? path) || !reader.Needs(path))
                 {
                     continue;
                 }
@@ -190,7 +189,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         new(ReleaseErrorCodes.RuntimeVersionUnclear, problems);
 
     // A file that cannot be read leaves unclear what the file decides: the app spec, or the runtime version.
-    private static string CodeFor(AppFilePath path) =>
+    private static string CodeFor(AppPath path) =>
         string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal)
             ? ReleaseErrorCodes.AppSpecInvalid
             : ReleaseErrorCodes.RuntimeVersionUnclear;
@@ -214,12 +213,6 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         }
 
         return content;
-    }
-
-    private sealed class GiteaAppSource : AppSource
-    {
-        public static bool TryPath(string? relativePath, [NotNullWhen(true)] out AppFilePath? path) =>
-            TryCreatePath(relativePath, out path);
     }
 
     // The decompressed archive, which counts what is read and stops past the most it reads, so that one large header

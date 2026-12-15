@@ -328,22 +328,22 @@ internal
 #endif
 abstract record ProjectDescription
 {
-    private ProjectDescription(AppFilePath path)
+    private ProjectDescription(AppPath path)
     {
         Path = path;
     }
 
     /// <summary>The project file.</summary>
-    public AppFilePath Path { get; }
+    public AppPath Path { get; }
 
     /// <summary>A project file that is well-formed XML.</summary>
     public sealed record WellFormed : ProjectDescription
     {
         internal WellFormed(
-            AppFilePath path,
+            AppPath path,
             ValueList<string> targetFrameworks,
             ValueList<PackageReference> packageReferences,
-            ValueList<AppFilePath> projectReferences,
+            ValueList<AppPath> projectReferences,
             ProjectReferenceItems declarations,
             ProjectReferenceItems? buildPropsReferences
         )
@@ -372,13 +372,13 @@ abstract record ProjectDescription
         /// The projects in the repository that the project references without a condition, in the order they are
         /// declared.
         /// </summary>
-        public ValueList<AppFilePath> ProjectReferences { get; }
+        public ValueList<AppPath> ProjectReferences { get; }
     }
 
     /// <summary>A project file that is not well-formed XML, so nothing can be read from it.</summary>
     public sealed record Malformed : ProjectDescription
     {
-        internal Malformed(AppFilePath path)
+        internal Malformed(AppPath path)
             : base(path) { }
     }
 
@@ -388,7 +388,7 @@ abstract record ProjectDescription
     /// </summary>
     public sealed record NotRead : ProjectDescription
     {
-        internal NotRead(AppFilePath path)
+        internal NotRead(AppPath path)
             : base(path) { }
     }
 }

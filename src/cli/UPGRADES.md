@@ -27,7 +27,7 @@ The server owns execution. The CLI still uses its buffered response. Preview, st
 
 A forms app has several independent versions. Its backend library determines how the app interprets metadata. Its frontend and deployment contract answer different questions. Common owns the read-side rules for each supported library major. The server owns the transition between majors, surgical document edits and SDK dependencies. [UpgradeMigrations.For](studioctl-server/Upgrade/Migrations/UpgradeMigrations.cs) selects one migration family. A new target supplies its prerequisites, rule order, final checks and interpretation of the resulting project version. For example, [v9](studioctl-server/Upgrade/Migrations/v8Tov9/V8Tov9Upgrade.cs) checks SDK selection before copying the checkout and verifies the package references after the last edit.
 
-[AppPaths](../common/dotnet/Altinn.Studio.Common/src/Domain/App/AppPaths.cs) defines where a file belongs. [AppFilePath](../common/dotnet/Altinn.Studio.Common/src/Domain/App/AppFilePath.cs) describes an observed file. Use the latter for edits and evidence. A missing file under `App/` must never redirect an edit to a similarly named file at the repository root.
+[AppPaths](../common/dotnet/Altinn.Studio.Common/src/Domain/App/AppPaths.cs) defines where a file belongs. [AppPath](../common/dotnet/Altinn.Studio.Common/src/Domain/App/AppPath.cs) represents a validated canonical path inside an app. Use observed file paths for edits and evidence. A missing file under `App/` must never redirect an edit to a similarly named file at the repository root.
 
 ## Read a forms app before changing it
 

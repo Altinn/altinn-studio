@@ -8,6 +8,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration;
 /// </summary>
 internal sealed class LayoutSetsToTaskUiMigrator(UpgradeApp app)
 {
+    private static readonly AppPath _uiPath = AppPath.Parse(AppPaths.Ui);
+
     public MigrationResult Plan() => ToResult(ReadLayoutPlan());
 
     internal LayoutSetPlan ReadLayoutPlan()
@@ -69,7 +71,7 @@ internal sealed class LayoutSetsToTaskUiMigrator(UpgradeApp app)
             var relative = Path.GetRelativePath(ui, file).Replace(Path.DirectorySeparatorChar, '/');
             if (relative == AppPaths.LayoutSetsFileName)
                 continue;
-            if (!UpgradeWorkspace.TryCreateAppPath($"{AppPaths.Ui}/{relative}", out _))
+            if (!_uiPath.TryCombine(relative, out _))
                 throw new IOException($"Invalid layout document path: {relative}");
             files.Add(relative, File.ReadAllBytes(file));
         }

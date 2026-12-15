@@ -11,15 +11,15 @@ public sealed class V9UiBindingsTests
 {
     private static V9UiBindings Read(TestApp app)
     {
-        AppFilePath? metadataPath = null;
+        AppPath? metadataPath = null;
         FormsApplicationMetadata? metadata = null;
-        AppFilePath? processPath = null;
+        AppPath? processPath = null;
         FormsProcess? process = null;
 
         foreach (var file in app.Paths)
         {
-            var path = TestAppSource.Path(file);
-            if (path.Is(AppPaths.Metadata))
+            var path = AppPath.Parse(file);
+            if (path.Equals(AppPaths.Metadata, StringComparison.OrdinalIgnoreCase))
             {
                 metadata =
                     metadataPath is null && AppFileText.TryDecode(app.ReadBytes(file), out var text, out _)
@@ -27,7 +27,7 @@ public sealed class V9UiBindingsTests
                         : null;
                 metadataPath = path;
             }
-            else if (path.Is(AppPaths.Process))
+            else if (path.Equals(AppPaths.Process, StringComparison.OrdinalIgnoreCase))
             {
                 process =
                     processPath is null && AppFileText.TryDecode(app.ReadBytes(file), out var text, out _)

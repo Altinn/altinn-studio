@@ -12,9 +12,9 @@ public sealed class V9TaskSettingsTests
     {
         var app = TaskBindingApps.SingleTask(type);
         return V9UiBindings.From(
-            TestAppSource.Path(AppPaths.Metadata),
+            AppPath.Parse(AppPaths.Metadata),
             FormsApplicationMetadata.Parse(app.ReadText(AppPaths.Metadata)),
-            TestAppSource.Path(AppPaths.Process),
+            AppPath.Parse(AppPaths.Process),
             FormsProcess.TryParse(app.ReadText(AppPaths.Process))
         );
     }
