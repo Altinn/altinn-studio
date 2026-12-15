@@ -31,7 +31,8 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 /// an app on 8.6 or later may have. Otherwise it adds one next to the accessor: a parameter after it in the primary
 /// constructor, or in the one constructor that assigns it, with a <c>private readonly</c> field and its assignment.
 /// When nothing else uses the accessor afterwards, it is removed, or replaced where the new one is added. The
-/// constructor changes only when the app neither constructs the class nor derives from it.
+/// constructor changes only when the app neither constructs the class, with <c>new</c> or through
+/// <c>ActivatorUtilities</c>, nor derives from it.
 /// </para>
 /// <para>
 /// Left alone, without a message: a class that implements none of these, such as a gateway or a payment processor,
@@ -74,6 +75,7 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
     private const string AccessorTypeName = "Microsoft.AspNetCore.Http.IHttpContextAccessor";
     private const string HttpContextTypeName = "Microsoft.AspNetCore.Http.HttpContext";
     private const string ExpressionTypeName = "System.Linq.Expressions.Expression";
+    private const string ActivatorUtilitiesName = "Microsoft.Extensions.DependencyInjection.ActivatorUtilities";
     private const string AuthenticationContextName = "Altinn.App.Core.Features.Auth.IAuthenticationContext";
     private const string AuthenticatedName = "Altinn.App.Core.Features.Auth.Authenticated";
     private const string InitiatingClientName = "Altinn.App.Core.Features.Auth.InitiatingClient";
@@ -181,7 +183,8 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
             : [];
 
     /// <summary>
-    /// The app's types that it constructs with <c>new</c> or derives from, whose constructors must stay.
+    /// The app's types that it constructs with <c>new</c> or through <c>ActivatorUtilities</c>, or derives from, whose
+    /// constructors must stay.
     /// </summary>
     private static HashSet<INamedTypeSymbol> ConstructedTypes(CSharpSourceScanner scanner)
     {
@@ -199,6 +202,7 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                 {
                     BaseObjectCreationExpressionSyntax creation => model.GetTypeInfo(creation).Type,
                     BaseTypeSyntax baseType => model.GetTypeInfo(baseType.Type).Type,
+                    InvocationExpressionSyntax invocation => ActivatedType(model, invocation),
                     _ => null,
                 };
                 if (type is INamedTypeSymbol named)
@@ -210,6 +214,22 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
 
         return types;
     }
+
+    /// <summary>
+    /// The type an <c>ActivatorUtilities</c> call constructs, named by its type argument or with <c>typeof</c>. The
+    /// call may pass constructor arguments of its own, such as the accessor, which a changed constructor would no
+    /// longer take.
+    /// </summary>
+    private static ITypeSymbol? ActivatedType(SemanticModel model, InvocationExpressionSyntax invocation) =>
+        model.GetOperation(invocation) is IInvocationOperation operation
+        && operation.TargetMethod.ContainingType.ToDisplayString() == ActivatorUtilitiesName
+            ? operation.TargetMethod.TypeArguments.FirstOrDefault()
+                ?? operation
+                    .Arguments.Select(static argument => argument.Value)
+                    .OfType<ITypeOfOperation>()
+                    .FirstOrDefault()
+                    ?.TypeOperand
+            : null;
 
     private static CompilationUnitSyntax Rewrite(CompilationUnitSyntax root, IReadOnlyList<Plan> plans)
     {

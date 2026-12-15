@@ -1662,6 +1662,23 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         AssertLeftAlone(Sdk.V8, Prefill);
     }
 
+    [Theory]
+    [InlineData("ActivatorUtilities.CreateInstance<Altinn.App.logic.InstantiationProcessor>(services, accessor)")]
+    [InlineData(
+        "ActivatorUtilities.CreateInstance(services, typeof(Altinn.App.logic.InstantiationProcessor), accessor)"
+    )]
+    public void AClassTheAppConstructsThroughActivatorUtilities_IsLeftAlone(string creation)
+    {
+        _app.Write(
+            "Program.cs",
+            "using System; using Microsoft.AspNetCore.Http; using Microsoft.Extensions.DependencyInjection; "
+                + "namespace Altinn.App { public static class Factory { "
+                + $"public static object Create(IServiceProvider services, IHttpContextAccessor accessor) => {creation}; }} }}"
+        );
+
+        AssertLeftAlone(Sdk.V8, Prefill);
+    }
+
     [Fact]
     public void AClassTheAppDerivesFrom_IsLeftAlone()
     {
