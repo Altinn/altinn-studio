@@ -100,6 +100,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         FileUploadWithTagLayoutMigration.Apply(workspace);
         var properties = ComponentFormPropertiesMigration.Apply(workspace);
         var optionSources = OptionSourceMigration.Apply(workspace);
+        var unreadProperties = UnreadLayoutPropertiesMigration.Apply(workspace);
         DatepickerFormatMigration.Apply(workspace);
         GridXlMigration.Apply(workspace);
         var saveDelay = SaveWhileTypingMigration.Apply(workspace);
@@ -129,6 +130,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
             );
         pages.AddRange(properties.Report.Findings);
         pages.AddRange(optionSources.Report.Findings);
+        pages.AddRange(unreadProperties.Report.Findings);
         if (saveDelay is not null)
             pages.Add(saveDelay);
         var retained = new HashSet<string>(rules.RetainedSets, StringComparer.Ordinal);
