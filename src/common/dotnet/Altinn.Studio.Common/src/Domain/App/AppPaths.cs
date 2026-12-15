@@ -55,6 +55,9 @@ static class AppPaths
     /// <summary>The directory of generated data models.</summary>
     public const string Models = App + "/models";
 
+    /// <summary>The file pattern for the calculations of a data model, named for its data type.</summary>
+    public const string CalculationFilePattern = "*.calculation.json";
+
     /// <summary>The directory of option lists.</summary>
     public const string Options = App + "/options";
 

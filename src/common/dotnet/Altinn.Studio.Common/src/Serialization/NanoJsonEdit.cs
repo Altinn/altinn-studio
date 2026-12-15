@@ -108,6 +108,61 @@ internal sealed class NanoJsonEdit
         Changes(container, NanoJsonType.Object).Added.Add((Quote(name), json));
     }
 
+    /// <summary>
+    /// Adds a property to an object ahead of the others, with its value as JSON text. It is written after the spacing
+    /// that follows the opening brace, and followed by that spacing, so it is laid out as the property after it.
+    /// </summary>
+    public void AddFirst(NanoJsonValue container, string name, string json)
+    {
+        SerializationCompat.ThrowIfNull(name, nameof(name));
+        SerializationCompat.ThrowIfNull(json, nameof(json));
+        if (container.Type != NanoJsonType.Object)
+        {
+            throw new ArgumentException("The value is not a JSON object.", nameof(container));
+        }
+
+        int open = container.Start + 1;
+        int first = open;
+        while (_source[first] is ' ' or '\t' or '\r' or '\n')
+        {
+            first++;
+        }
+
+        var property = new StringBuilder().Append(Quote(name)).Append(": ").Append(json);
+        if (container.Count > 0)
+        {
+            property.Append(',').Append(_source, open, first - open);
+        }
+
+        _replacements.Add(new Splice(first, first, property.ToString()));
+    }
+
+    /// <summary>
+    /// Writes an object as the list of its values, in their order. Each value stays as it is written, with what is
+    /// written ahead of its name. The names go, with their colons and the spacing after them.
+    /// </summary>
+    public void ToList(NanoJsonValue container)
+    {
+        if (container.Type != NanoJsonType.Object)
+        {
+            throw new ArgumentException("The value is not a JSON object.", nameof(container));
+        }
+
+        _replacements.Add(new Splice(container.Start, container.Start + 1, "["));
+        foreach (NanoJsonProperty property in container.EnumerateObject())
+        {
+            int value = SkipTrivia(property.Key.End) + 1;
+            while (_source[value] is ' ' or '\t' or '\r' or '\n')
+            {
+                value++;
+            }
+
+            _replacements.Add(new Splice(property.Key.Start, value, string.Empty));
+        }
+
+        _replacements.Add(new Splice(container.End - 1, container.End, "]"));
+    }
+
     /// <summary>Adds an item to the end of a list, as JSON text.</summary>
     public void AddItem(NanoJsonValue list, string json)
     {

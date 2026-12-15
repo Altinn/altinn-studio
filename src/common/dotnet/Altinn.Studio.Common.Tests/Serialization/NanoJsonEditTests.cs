@@ -292,6 +292,24 @@ public sealed class NanoJsonEditTests
         return updated;
     }
 
+    [Theory]
+    [InlineData("""{"a":1}""", """{"k": 0,"a":1}""")]
+    [InlineData("""{ "a":1}""", """{ "k": 0, "a":1}""")]
+    [InlineData("{\n  // a\n  \"a\": 1\n}", "{\n  \"k\": 0,\n  // a\n  \"a\": 1\n}")]
+    [InlineData("""{}""", """{"k": 0}""")]
+    [InlineData("""{ }""", """{ "k": 0}""")]
+    public void AddingAPropertyFirstLaysItOutAsTheOneAfterIt(string original, string expected) =>
+        Assert.Equal(expected, Change(original, (edit, root) => edit.AddFirst(root, "k", "0")));
+
+    [Theory]
+    [InlineData("""{"a":{"x":1},"b":2}""", """[{"x":1},2]""")]
+    [InlineData("{\n  \"a\" : 1,\n  \"b\":\n    2\n}", "[\n  1,\n  2\n]")]
+    [InlineData("""{"a": /* c */ 1}""", """[/* c */ 1]""")]
+    [InlineData("""{"a":1,}""", """[1,]""")]
+    [InlineData("""{}""", """[]""")]
+    public void WritingAnObjectAsAListKeepsItsValuesAsWritten(string original, string expected) =>
+        Assert.Equal(expected, Change(original, (edit, root) => edit.ToList(root)));
+
     private static NanoJsonReader Reader() =>
         new(allowTrailingCommas: true, allowComments: true, allowDuplicateKeys: true);
 
