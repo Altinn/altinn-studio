@@ -199,6 +199,63 @@ public sealed class RequiredIndicatorTextMigrationTests : IDisposable
         Assert.Equal(bytesAfterFirst, _app.ReadBytes("config/texts/resource.nb.json"));
     }
 
+    [Fact]
+    public async Task RemovesRequiredLabelOverrideWhenPropertyNamesUsePascalCase()
+    {
+        const string path = "config/texts/resource.nb.json";
+        _app.Write(
+            path,
+            """
+            {
+              "Language": "nb",
+              "Resources": [
+                { "Id": "form_filler.required_label", "Value": "(må fylles ut)" },
+                { "Id": "appName", "Value": "Test" }
+              ]
+            }
+            """
+        );
+
+        var result = await Migrate();
+
+        var removal = Assert.Single(Removals(result));
+        Assert.Contains("'(må fylles ut)'", removal.Message, StringComparison.Ordinal);
+        var updated = _app.Read(path);
+        Assert.DoesNotContain("form_filler.required_label", updated, StringComparison.Ordinal);
+        Assert.Contains("\"appName\"", updated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WarnsAndSkipsWhenResourcesOrIdRepeatWithDifferentCasing()
+    {
+        const string path = "config/texts/resource.nb.json";
+        const string content = """{"resources":[{"id":"form_filler.required_label","Id":"other","value":"*"}]}""";
+        _app.Write(path, content);
+
+        var result = await Migrate();
+
+        Assert.Empty(Removals(result));
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("layouts.textInvalid", finding.Code);
+        Assert.Equal(content, _app.Read(path));
+    }
+
+    [Fact]
+    public async Task WarnsAndSkipsWhenValueRepeatsWithDifferentCasing()
+    {
+        const string path = "config/texts/resource.nb.json";
+        const string content = """{"Resources":[{"Id":"form_filler.required_label","Value":"*","value":"Required"}]}""";
+        _app.Write(path, content);
+
+        var result = await Migrate();
+
+        Assert.Empty(Removals(result));
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("layouts.textInvalid", finding.Code);
+        Assert.Contains("'value'", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(content, _app.Read(path));
+    }
+
     private static List<string> ReadResourceIds(string content)
     {
         using var _ = JsonDocument.Parse(content);

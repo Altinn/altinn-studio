@@ -155,13 +155,15 @@ internal static class TextResourceKeyMigration
         if (!reader.TryRead(source, out var root, out _) || root.Type != NanoJsonType.Object)
             return null;
 
-        var resources = root.GetProperty("resources");
+        if (!TryReadUniqueProperty(root, "resources", out var resources))
+            return null;
         var spans = new List<(string Value, int Start, int End)>(resources.Count);
         if (resources.Type == NanoJsonType.Array)
         {
             foreach (var entry in resources.EnumerateArray())
             {
-                var id = entry.GetProperty("id");
+                if (!TryReadUniqueProperty(entry, "id", out var id))
+                    return null;
                 if (id.TryGetString(out var value))
                     spans.Add((value, id.Start, id.End));
             }
@@ -196,6 +198,23 @@ internal static class TextResourceKeyMigration
                 return null;
         }
         return updated;
+    }
+
+    private static bool TryReadUniqueProperty(NanoJsonValue parent, string name, out NanoJsonValue value)
+    {
+        value = default;
+        foreach (var property in parent.EnumerateObject())
+        {
+            if (!property.IsPropertyNameIgnoreCase(name.AsSpan()))
+                continue;
+            if (value.Type != NanoJsonType.Undefined)
+            {
+                value = default;
+                return false;
+            }
+            value = property.Value;
+        }
+        return true;
     }
 
     private static ILookup<string, (TextResourceId Id, int Index)> BuiltInIds(FormsTextResources document) =>

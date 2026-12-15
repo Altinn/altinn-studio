@@ -330,4 +330,51 @@ public sealed class TextResourceKeyMigrationTests : IDisposable
 
         Assert.Equal(content, _app.Read("config/texts/resource.nb.json"));
     }
+
+    [Fact]
+    public async Task MatchesResourcesAndIdPropertiesCaseInsensitivelyWhileKeepingValuesCaseSensitive()
+    {
+        const string file = "config/texts/resource.nb.json";
+        const string before = """
+            {
+              "Language": "nb",
+              "Resources": [
+                { "Id": "backend.pdf_default_file_name", "Value": "Custom" },
+                { "ID": "PDFPreviewText", "Value": "Unchanged" }
+              ]
+            }
+            """;
+        const string after = """
+            {
+              "Language": "nb",
+              "Resources": [
+                { "Id": "pdf.default_file_name", "Value": "Custom" },
+                { "ID": "PDFPreviewText", "Value": "Unchanged" }
+              ]
+            }
+            """;
+        _app.Write(file, before);
+
+        var result = await Migrate();
+
+        Assert.Single(result.Edits);
+        Assert.Equal(after, _app.Read(file));
+        Assert.Empty((await Migrate()).Edits);
+    }
+
+    [Fact]
+    public async Task RejectsRepeatedResourcesOrIdPropertiesWithDifferentCasing()
+    {
+        const string file = "config/texts/resource.nb.json";
+        const string content = """{"Resources":[],"resources":[{"id":"pdfPreviewText"}]}""";
+        _app.Write(file, content);
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Edits);
+        Assert.Equal(content, _app.Read(file));
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("texts.invalidDocument", finding.Code);
+        Assert.True(finding.RequiresManualWork);
+    }
 }
