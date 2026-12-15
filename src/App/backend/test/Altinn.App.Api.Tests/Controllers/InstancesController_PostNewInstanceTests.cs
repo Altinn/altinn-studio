@@ -666,6 +666,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         root.GetProperty("recommendedAction").GetString().Should().Be("retryInstanceCreation");
         root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
+        workflowFailure.TryGetProperty("retryAction", out _).Should().BeFalse();
+        workflowFailure.TryGetProperty("retryTargetWorkflowId", out _).Should().BeFalse();
         workflowFailure.GetProperty("kind").GetString().Should().Be("stepFailed");
         workflowFailure.GetProperty("stepOperationId").GetString().Should().Be("StartTask");
         workflowFailure
@@ -713,6 +715,53 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             new FailingWorkflow("StartTask"),
             services => services.AddTransientUserActionAuthorizerForActionInAllTasks<UnavailableAuthorizer>("delete")
         );
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsAnInstanceThatChangedAfterItsWorkflowFailed()
+    {
+        await AssertTheInstanceIsKept(
+            new FailingWorkflow("StartTask"),
+            services => services.AddTransientUserActionAuthorizerForActionInAllTasks<ReleaseAndClaimAgain>("delete")
+        );
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_PointsToTheInstanceWhenItIsReleasedButNotDeleted()
+    {
+        string org = "tdd";
+        string app = "permissive-app";
+        int instanceOwnerPartyId = 501337;
+        using HttpClient client = CreateClientWithFailingWorkflow(
+            org,
+            app,
+            instanceOwnerPartyId,
+            new FailingWorkflow("StartTask")
+        );
+        client.DefaultRequestHeaders.Add(InstanceClientMockSi.FailDeleteHeader, "true");
+
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
+        string createResponseContent = await createResponse.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(createResponseContent);
+
+        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        using JsonDocument document = JsonDocument.Parse(createResponseContent);
+        JsonElement root = document.RootElement;
+        string instanceId = root.GetProperty("instanceId").GetString()!;
+        Instance storedInstance = await TestData.GetInstance(
+            org,
+            app,
+            instanceOwnerPartyId,
+            Guid.Parse(instanceId.Split('/')[1])
+        );
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+
+        root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
+        root.GetProperty("instanceDeleted").GetBoolean().Should().BeFalse();
+        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
+        root.GetProperty("detail").GetString().Should().Contain("could not delete it");
+        storedInstance.Process.Status.Should().Be(ProcessStatus.Idle);
+        storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
     }
 
     private async Task AssertTheInstanceIsKept(
@@ -766,6 +815,27 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         bool FailsInALaterWorkflow = false,
         bool ClaimsTheInstance = true
     );
+
+    /// <summary>
+    /// Another request releases the instance and claims it again while its delete right is checked.
+    /// </summary>
+    private sealed class ReleaseAndClaimAgain(IInstanceClientWithStorageMetadata storage) : IUserActionAuthorizer
+    {
+        public async Task<bool> AuthorizeAction(UserActionAuthorizerContext context)
+        {
+            InstanceWithStorageMetadata held = await storage.GetInstanceWithStorageMetadata(
+                "permissive-app",
+                "tdd",
+                context.InstanceIdentifier.InstanceOwnerPartyId,
+                context.InstanceIdentifier.InstanceGuid
+            );
+            held.Instance.Process.Status = ProcessStatus.Idle;
+            await storage.UpdateProcessAndEventsWithStorageMetadata(held.Instance, []);
+            held.Instance.Process.Status = ProcessStatus.Processing;
+            await storage.UpdateProcessAndEventsWithStorageMetadata(held.Instance, []);
+            return true;
+        }
+    }
 
     private sealed class UnavailableAuthorizer : IUserActionAuthorizer
     {

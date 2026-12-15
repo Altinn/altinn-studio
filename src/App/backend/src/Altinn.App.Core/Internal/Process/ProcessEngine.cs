@@ -220,7 +220,8 @@ internal class ProcessEngine : IProcessEngine
             failure.WorkflowFailure,
             failure.ProcessStateCommitted,
             CreateWorkflowFailureMessage(failure.WorkflowFailure),
-            result.EnqueuedWorkflowId
+            result.EnqueuedWorkflowId,
+            result.InstanceVersions
         );
     }
 

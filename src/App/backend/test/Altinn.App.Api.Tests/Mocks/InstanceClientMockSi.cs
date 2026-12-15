@@ -15,6 +15,9 @@ namespace Altinn.App.Api.Tests.Mocks;
 
 internal sealed class InstanceClientMockSi : IInstanceClient, IInstanceClientWithStorageMetadata
 {
+    /// <summary>A request with this header fails to delete an instance.</summary>
+    public const string FailDeleteHeader = "X-Test-Fail-Instance-Delete";
+
     private readonly ILogger _logger;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ApiTestStorageMetadata _storageMetadata;
@@ -571,6 +574,11 @@ internal sealed class InstanceClientMockSi : IInstanceClient, IInstanceClientWit
         CancellationToken cancellationToken = default
     )
     {
+        if (_httpContextAccessor.HttpContext?.Request.Headers.ContainsKey(FailDeleteHeader) is true)
+        {
+            throw new HttpRequestException("Storage did not complete the delete.");
+        }
+
         string instancePath = GetInstancePath(instanceOwnerPartyId, instanceGuid);
         if (!File.Exists(instancePath))
         {

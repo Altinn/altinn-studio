@@ -1176,6 +1176,46 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
+    public async Task Create_InstantiationStraightToTheEnd_LimitsTheProcessEndSteps()
+    {
+        var factory = CreateFactory(
+            configureServices: AddEveryHookHandler,
+            onProcessEnd: new OnProcessEnd { Confirm = true }
+        );
+        var ended = new ProcessState { StartEvent = "StartEvent_1", EndEvent = "EndEvent_1" };
+        var stateChange = new ProcessStateChange
+        {
+            OldProcessState = new ProcessState { CurrentTask = null },
+            NewProcessState = ended,
+            Events =
+            [
+                new InstanceEvent { EventType = InstanceEventType.process_StartEvent.ToString() },
+                new InstanceEvent { EventType = InstanceEventType.process_EndEvent.ToString(), ProcessInfo = ended },
+            ],
+        };
+
+        var bundle = await factory.CreateChainInitiating(
+            TestInstance,
+            stateChange,
+            "key",
+            SignedTestState,
+            isInstantiation: true
+        );
+
+        Assert.All(
+            Assert.Single(bundle.Request.Workflows).Steps,
+            step =>
+            {
+                Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration);
+                Assert.Equal(
+                    ProcessNextRequestFactory.InstantiationStepMaxExecutionTime,
+                    step.Command.MaxExecutionTime
+                );
+            }
+        );
+    }
+
+    [Fact]
     public async Task Create_InstantiationIntoAServiceTask_LeavesTheServiceTaskItsOwnRetries()
     {
         var factory = CreateFactory(serviceTasks: new FakeServiceTask("signing"));

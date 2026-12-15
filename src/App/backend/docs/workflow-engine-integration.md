@@ -344,14 +344,15 @@ deletes the instance, so that the caller can create it again, as in v8.
   that asks for less keeps its own limits. A step that keeps failing or hangs therefore fails the workflow while the
   request waits, and the answer names the step and its last error. A service task that is the first task keeps its
   own retries, since it may take longer.
-- When the workflow the request enqueued failed before the instance was created, the request releases the instance
-  as the service owner, at the versions it read, and then deletes it as the caller. Storage deletes only an `idle`
-  instance. The caller needs the `delete` right, which the default policy gives end users but not the service owner.
+- When the workflow the request enqueued failed before the instance was created, the request releases the instance as
+  the service owner, at the versions read once the workflow failed, and then deletes it as the caller. Storage deletes
+  only an `idle` instance. The caller needs the `delete` right, which the default policy gives end users but not the
+  service owner.
 - The instance counts as created, and is kept for a resume, once the failed step is the enqueue of the auxiliary
-  workflows or the release, since the events and the notification may have gone out. So it is when the first task is
-  a service task that has started, when a later workflow of the chain failed, when the instance is no longer held,
-  for example after a resume, and when the wait ran out while the workflow still runs. A caller without the `delete`
-  right, or a rights check that fails, keeps it too.
+  workflows or the release, since the events and the notification may have gone out. So it is when the first task is a
+  service task that has started, when a later workflow of the chain failed, when the instance is no longer held or has
+  changed since the workflow failed, and when the wait ran out while the workflow still runs. A caller without the
+  `delete` right, or a rights check that fails, keeps it too.
 
 ## Recovering from failures
 
@@ -444,7 +445,8 @@ app does not guard against it. Names would not help either, since a redeploy can
 ## Known gaps
 
 - The workflow of an instance that was deleted because its creation failed stays as a failed workflow. When the
-  delete fails after the release, the instance is left `idle` and half-created, and its workflow cannot be resumed.
+  delete fails after the release, the instance is left `idle` and half-created, its workflow cannot be resumed, and
+  the answer recommends `inspectInstance`.
 - A resume of that failed workflow, for example from the admin panel, that starts while the create request cleans up
   can lose the instance: the request releases and deletes it under the running resume. Closing this needs an engine
   operation that claims a failed workflow, so that the cleanup and a resume cannot both win.
