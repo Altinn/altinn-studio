@@ -11,7 +11,8 @@ namespace Altinn.Studio.Common.Serialization;
 /// <remarks>
 /// A property added to an object takes the place of a property removed from the same object, so replacing one property
 /// with another changes one line. A property added otherwise goes last, written as the property before it is written.
-/// A property or an item that is removed takes its comma with it, and its line when it has one to itself.
+/// A property or an item that is removed takes its comma with it, and its line when it has one to itself. A value
+/// that is replaced by what it already says stays as it is written, with its spacing and comments.
 /// </remarks>
 internal sealed class NanoJsonEdit
 {
@@ -33,7 +34,10 @@ internal sealed class NanoJsonEdit
     public void Replace(NanoJsonValue value, string json)
     {
         SerializationCompat.ThrowIfNull(json, nameof(json));
-        _replacements.Add(new Splice(value.Start, value.End, json));
+        if (!SaysTheSame(value.Start, value.End, json))
+        {
+            _replacements.Add(new Splice(value.Start, value.End, json));
+        }
     }
 
     /// <summary>Removes a property from the object it is written in.</summary>
@@ -161,8 +165,15 @@ internal sealed class NanoJsonEdit
             {
                 Member old = members[i];
                 (string name, string json) = changes.Added[added++];
-                string between = _source.Substring(old.NameEnd, old.ValueStart - old.NameEnd);
-                splices.Add(new Splice(old.Start, old.End, name + between + json));
+                if (SaysTheSame(old.ValueStart, old.End, json))
+                {
+                    splices.Add(new Splice(old.Start, old.NameEnd, name));
+                }
+                else
+                {
+                    string between = _source.Substring(old.NameEnd, old.ValueStart - old.NameEnd);
+                    splices.Add(new Splice(old.Start, old.End, name + between + json));
+                }
             }
             else
             {
@@ -306,6 +317,82 @@ internal sealed class NanoJsonEdit
         }
 
         splices.Add(new Splice(last.End, last.End, text.ToString()));
+    }
+
+    // Whether a value as it is written says what a JSON text says: the same characters, apart from spacing and
+    // comments between them.
+    private bool SaysTheSame(int start, int end, string json)
+    {
+        int written = start;
+        int other = 0;
+        while (true)
+        {
+            written = SkipTrivia(_source, written, end);
+            other = SkipTrivia(json, other, json.Length);
+            if (written == end || other == json.Length)
+            {
+                return written == end && other == json.Length;
+            }
+
+            if (_source[written] != json[other])
+            {
+                return false;
+            }
+
+            // A string is compared as it is written, with the spaces in it.
+            if (_source[written] == '"')
+            {
+                int close = written + 1;
+                while (close < end && _source[close] != '"')
+                {
+                    close += _source[close] == '\\' ? 2 : 1;
+                }
+
+                int length = close + 1 - written;
+                if (string.CompareOrdinal(_source, written, json, other, length) != 0 || other + length > json.Length)
+                {
+                    return false;
+                }
+
+                written += length;
+                other += length;
+            }
+            else
+            {
+                written++;
+                other++;
+            }
+        }
+    }
+
+    // The index of the first character from the offset that is neither whitespace nor part of a comment, or the end.
+    private static int SkipTrivia(string text, int offset, int end)
+    {
+        while (offset < end)
+        {
+            if (text[offset] is ' ' or '\t' or '\r' or '\n')
+            {
+                offset++;
+            }
+            else if (text[offset] == '/' && offset + 1 < end && text[offset + 1] == '/')
+            {
+                while (offset < end && text[offset] is not ('\r' or '\n'))
+                {
+                    offset++;
+                }
+            }
+            else if (text[offset] == '/' && offset + 1 < end && text[offset + 1] == '*')
+            {
+                int close = text.IndexOf("*/", offset + 2, StringComparison.Ordinal);
+                offset = close < 0 ? end : close + 2;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return offset;
     }
 
     // The index of the first character at or after the offset that is neither whitespace nor part of a comment. The

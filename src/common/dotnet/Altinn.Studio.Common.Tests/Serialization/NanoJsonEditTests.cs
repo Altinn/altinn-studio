@@ -67,6 +67,31 @@ public sealed class NanoJsonEditTests
     public void APropertyAddedOtherwiseGoesLastWrittenAsTheOneBeforeIt(string original, string expected) =>
         Assert.Equal(expected, Change(original, (edit, root) => edit.Add(root, "y", "2")));
 
+    [Theory]
+    [InlineData("{\"x\": [ \"a\",\n  \"b\" /* last */ ]}", "[\"a\", \"b\"]", "{\"y\": [ \"a\",\n  \"b\" /* last */ ]}")]
+    [InlineData("{\"x\": {\"k\" : \"a b\"}}", "{\"k\":\"a b\"}", "{\"y\": {\"k\" : \"a b\"}}")]
+    [InlineData("{\"x\": [\"a b\"]}", "[\"ab\"]", "{\"y\": [\"ab\"]}")]
+    [InlineData("{\"x\": [\"a\"]}", "[\"a\", \"b\"]", "{\"y\": [\"a\", \"b\"]}")]
+    [InlineData("{\"x\":  \"a\\\"b\" }", "\"a\\\"b\"", "{\"y\":  \"a\\\"b\" }")]
+    public void AValueThatIsReplacedByWhatItSaysStaysAsItIsWritten(string original, string json, string expected)
+    {
+        Assert.Equal(
+            expected,
+            Change(
+                original,
+                (edit, root) =>
+                {
+                    edit.Remove(root, Property(root, "x"));
+                    edit.Add(root, "y", json);
+                }
+            )
+        );
+        Assert.Equal(
+            expected.Replace("\"y\"", "\"x\"", StringComparison.Ordinal),
+            Change(original, (edit, root) => edit.Replace(root.GetProperty("x"), json))
+        );
+    }
+
     [Fact]
     public void ChangesToDifferentPlacesAreMadeTogether()
     {
