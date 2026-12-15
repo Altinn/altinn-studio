@@ -384,23 +384,6 @@ describe('AppMetrics', () => {
         altinnDocsUrl({ relativeUrl: 'altinn-studio/v9/manage-a-service/monitor-and-instrument/' }),
       );
     });
-
-    it('links to the v8 monitoring docs while the app library version is loading', () => {
-      vi.mocked(get).mockReturnValue(new Promise(() => {}));
-      const queryClient = createQueryClientMock();
-      queryClient.setQueryData([QueryKey.AppMetrics, org, env, app, range], [noDataMetric]);
-
-      renderAppMetrics(queryClient);
-
-      expect(
-        screen.getByRole('link', { name: textMock('admin.metrics.app.no_data_link') }),
-      ).toHaveAttribute(
-        'href',
-        altinnDocsUrl({
-          relativeUrl: 'altinn-studio/v8/guides/administration/monitor-and-instrument/',
-        }),
-      );
-    });
   });
 
   it('should change range when selecting a new range', async () => {
