@@ -26,7 +26,7 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 /// </remarks>
 internal sealed class CorrespondenceApis : IMigration
 {
-    private const string Builders = "Altinn.App.Core.Features.Correspondence.Builder";
+    private const string Builders = CorrespondenceBuilders.Namespace;
     private const string Models = "Altinn.App.Core.Features.Correspondence.Models";
     private const string AuthenticationType = "CorrespondenceAuthenticationMethod";
     private const string Authorisation = "CorrespondenceAuthorisation";
@@ -439,48 +439,8 @@ internal sealed class CorrespondenceApis : IMigration
     {
         private const int Depth = 4;
 
-        // A call of a builder of the library.
-        public bool IsBuilderCall(InvocationExpressionSyntax call, ExpressionSyntax receiver)
-        {
-            if (semantics is not null)
-            {
-                var info = semantics.GetSymbolInfo(call);
-                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol method)
-                    return AppLibrary.Declares(method) && InNamespace(method.ContainingType, Builders);
-            }
-            return IsBuilder(receiver, depth: 0);
-        }
-
-        // A chain of calls that starts at a builder of the library, or at a name declared as one. Following a local
-        // to what it was given stops, should code give a name itself.
-        private bool IsBuilder(ExpressionSyntax receiver, int depth)
-        {
-            var start = receiver;
-            while (true)
-            {
-                if (start is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access })
-                    start = access.Expression;
-                else if (start is ParenthesizedExpressionSyntax parenthesized)
-                    start = parenthesized.Expression;
-                else
-                    break;
-            }
-            if (Simple(start) is not { } name)
-                return false;
-            if (name.EndsWith("Builder", StringComparison.Ordinal) && names.Refers(start, $"{Builders}.{name}"))
-                return true;
-            if (depth >= Depth)
-                return false;
-            var declared = Declared(start);
-            var given = Initializers(start);
-            return declared.Count > 0
-                && declared.All(type =>
-                    type is null
-                        ? given.Count > 0
-                        : Simple(type) is { } typeName && names.Refers(type, $"{Builders}.{typeName}")
-                )
-                && given.All(value => IsBuilder(value, depth + 1));
-        }
+        public bool IsBuilderCall(InvocationExpressionSyntax call, ExpressionSyntax receiver) =>
+            CorrespondenceBuilders.IsCall(call, receiver, semantics, names);
 
         public bool IsSenderStep(IdentifierNameSyntax name)
         {
@@ -536,12 +496,12 @@ internal sealed class CorrespondenceApis : IMigration
                         };
                     }
                 }
-                else if (!IsBuilder(receiver, depth: 0))
+                else if (!CorrespondenceBuilders.Starts(receiver, names))
                 {
                     return Payload.Stream;
                 }
             }
-            else if (!IsBuilder(receiver, depth: 0))
+            else if (!CorrespondenceBuilders.Starts(receiver, names))
             {
                 return Payload.Stream;
             }
@@ -575,11 +535,11 @@ internal sealed class CorrespondenceApis : IMigration
                 case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }:
                     return Returned(access);
                 case IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }:
-                    var declared = Declared(data);
+                    var declared = CorrespondenceBuilders.Declared(data);
                     var kinds = declared
                         .OfType<TypeSyntax>()
                         .Select(Of)
-                        .Concat(Initializers(data).Select(value => Written(value, depth + 1)))
+                        .Concat(CorrespondenceBuilders.Initializers(data).Select(value => Written(value, depth + 1)))
                         .Distinct()
                         .ToList();
                     return declared.Count > 0 && kinds is [var kind] ? kind : Payload.Unknown;
@@ -605,7 +565,7 @@ internal sealed class CorrespondenceApis : IMigration
         }
 
         private bool IsDataClient(ExpressionSyntax client) =>
-            Declared(client) is { Count: > 0 } declared
+            CorrespondenceBuilders.Declared(client) is { Count: > 0 } declared
             && declared.All(type =>
                 type is not null && names.Refers(type, "Altinn.App.Core.Internal.Data.IDataClient")
             );
@@ -627,38 +587,6 @@ internal sealed class CorrespondenceApis : IMigration
                 _ when Simple(type)?.EndsWith("Stream", StringComparison.Ordinal) == true => Payload.Stream,
                 _ => Payload.Unknown,
             };
-
-        // The types a name is declared with where it is used. A declaration without a type gives null.
-        private static List<TypeSyntax?> Declared(ExpressionSyntax name) =>
-            name switch
-            {
-                IdentifierNameSyntax identifier => CSharpNames.Declarations(
-                    identifier,
-                    identifier.Identifier.Text,
-                    inMember: true
-                ),
-                MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: var member } =>
-                    CSharpNames.Declarations(member, member.Identifier.Text, inMember: false),
-                _ => [],
-            };
-
-        // What the locals of the name that are declared with var are given, in the member the name is used in.
-        private static List<ExpressionSyntax> Initializers(ExpressionSyntax name) =>
-            name is IdentifierNameSyntax identifier
-            && name.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault() is { } member
-                ?
-                [
-                    .. member
-                        .DescendantNodes()
-                        .OfType<VariableDeclaratorSyntax>()
-                        .Where(variable =>
-                            variable.Identifier.Text == identifier.Identifier.Text
-                            && variable.Parent is VariableDeclarationSyntax { Type.IsVar: true }
-                        )
-                        .Select(variable => variable.Initializer?.Value)
-                        .OfType<ExpressionSyntax>(),
-                ]
-                : [];
 
         public TypeSyntax TypeAt(SyntaxNode at, string @namespace, string name) =>
             TypeNames.Written($"{@namespace}.{name}", at, semantics, names);
