@@ -78,7 +78,7 @@ public sealed class UpgradeEngineTests
             ],
             plan.Changes
         );
-        Assert.Contains("""["one", "two"]""", app.Text("a.json"), StringComparison.Ordinal);
+        Assert.Contains("""["one","two"]""", app.Text("a.json"), StringComparison.Ordinal);
     }
 
     [Fact]

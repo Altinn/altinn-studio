@@ -3,14 +3,14 @@ using Altinn.Studio.Common.Domain.App;
 namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 
 /// <summary>
-/// Says which tasks of the process cannot be read. The migrations that go through the tasks leave out one they
-/// cannot parse without a word, because this check is where a person is told.
+/// Says which tasks, sequence flows and exclusive gateways of the process cannot be read. The migrations that go
+/// through them leave out one they cannot parse without a word, because this check is where a person is told.
 /// </summary>
 internal sealed class ProcessTasks : IMigration
 {
     public string Id => "app.processTasks";
     public string Name => "Process tasks";
-    public string CleanMessage => "Every task of the process can be read";
+    public string CleanMessage => "Every task, sequence flow and exclusive gateway of the process can be read";
 
     public void Define(MigrationBuilder migration)
     {
@@ -24,6 +24,20 @@ internal sealed class ProcessTasks : IMigration
             foreach (var task in file.Document.Tasks)
             {
                 if (!v8.TryParse(task, out _, out var problem))
+                    run.Report(Finding.Unreadable(file.Path, problem));
+            }
+
+            // v8 reads the sequence flows and exclusive gateways as v9 does.
+            var v9 = new V9ProcessParser(file.Document);
+            foreach (var flow in file.Document.SequenceFlows)
+            {
+                if (!v9.TryParse(flow, out _, out var problem))
+                    run.Report(Finding.Unreadable(file.Path, problem));
+            }
+
+            foreach (var gateway in file.Document.ExclusiveGateways)
+            {
+                if (!v9.TryParse(gateway, out _, out var problem))
                     run.Report(Finding.Unreadable(file.Path, problem));
             }
         });

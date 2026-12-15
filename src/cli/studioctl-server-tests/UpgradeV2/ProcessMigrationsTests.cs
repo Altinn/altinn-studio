@@ -143,4 +143,24 @@ public sealed class ProcessMigrationsTests
             step => Assert.Equal(StepStatus.Blocked, step.Status)
         );
     }
+
+    [Fact]
+    public async Task ASequenceFlowOrGatewayThatCannotBeReadIsReportedByTheProcessCheck()
+    {
+        var run = await Run(
+            Process(
+                Typed("Task_Send", "eFormidling", "serviceTask"),
+                Typed("Task_Wait", "feedback"),
+                "<bpmn:sequenceFlow id=\"f\" targetRef=\"Task_Wait\" />",
+                "<bpmn:exclusiveGateway />"
+            ),
+            new ProcessTasks()
+        );
+
+        var step = run.Step("app.processTasks");
+        Assert.Equal(
+            ["/definitions/process/sequenceFlow[1]/@sourceRef", "/definitions/process/exclusiveGateway[1]/@id"],
+            step.Findings.Select(finding => finding.Evidence[0].Symbol)
+        );
+    }
 }

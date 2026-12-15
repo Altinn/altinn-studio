@@ -66,7 +66,10 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new RequiredIndicatorTexts(),
             new Headings(),
             new DataTypeTaskIds(),
+            new FeedbackTasksBehindServiceTasks(),
+            new CustomTaskTypes(),
             new AllowedContributors(),
+            new GeneratedFileContentTypes(),
         ];
 
     public Finding? Verify(AppDescription before, AppDescription after) => null;
