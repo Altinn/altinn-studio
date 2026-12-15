@@ -49,6 +49,8 @@ public sealed partial class DesignTests
                 "NanoJsonReader reader",
                 "Process.Start(tool)",
                 "Environment.GetEnvironmentVariable(name)",
+                "using System.IO;",
+                "System.IO.File.Delete(path)",
             }
         )
             Assert.Matches(OutsideTheApp(), forbidden);
@@ -56,6 +58,8 @@ public sealed partial class DesignTests
             OutsideTheApp(),
             "run.Report(Finding.Unreadable(file.Path, problem)); var value = file.Path.Value;"
         );
+        // A migration can name a namespace or a type of the framework that the code of an app uses.
+        Assert.DoesNotMatch(OutsideTheApp(), "TypeNames.Written(\"System.IO.MemoryStream\", at, semantics, names)");
     }
 
     private static IEnumerable<string> Files(SearchOption depth) =>
@@ -77,7 +81,7 @@ public sealed partial class DesignTests
 
     [GeneratedRegex(
         @"(?<![.\w])(File|Directory|Path|Environment|Process)\.|\b(FileInfo|DirectoryInfo|FileStream|StreamReader|StreamWriter)\b"
-            + @"|System\.IO|System\.Text\.Json|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer)\b|\bNanoJson"
+            + @"|using\s+(static\s+)?System\.IO\b|System\.IO\.(File|Directory|Path)\w*\b|System\.Text\.Json|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer)\b|\bNanoJson"
     )]
     private static partial Regex OutsideTheApp();
 }
