@@ -68,7 +68,7 @@ export function CompleteInterface({
           minimumSize={200}
           maximumSize={350}
           collapsed={isThreadColumnCollapsed}
-          collapsedSize={80}
+          collapsedSize={64}
         >
           {isThreadColumnCollapsed ? (
             <ThreadColumnCollapsed

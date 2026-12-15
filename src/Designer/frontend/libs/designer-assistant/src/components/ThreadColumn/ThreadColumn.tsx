@@ -35,11 +35,23 @@ export function ThreadColumn({
   return (
     <div className={classes.threadColumn}>
       <div className={classes.threadButtons}>
-        <StudioButton variant='secondary' onClick={onToggleCollapse} fullWidth>
+        <StudioButton
+          variant='tertiary'
+          className={classes.threadButton}
+          onClick={onToggleCollapse}
+          aria-label={texts.hideThreads}
+          fullWidth
+        >
           <SidebarLeftIcon />
-          {texts.hideThreads}
+          {texts.hideThreadsShort}
         </StudioButton>
-        <StudioButton ref={newThreadButtonRef} onClick={onCreateThread} fullWidth>
+        <StudioButton
+          ref={newThreadButtonRef}
+          variant='tertiary'
+          className={classes.threadButton}
+          onClick={onCreateThread}
+          fullWidth
+        >
           <PlusIcon />
           {texts.newThread}
         </StudioButton>

@@ -19,14 +19,19 @@ export function ThreadColumnCollapsed({
     <div className={classes.threadColumnCollapsed}>
       <div className={classes.buttons}>
         <StudioButton
-          variant='secondary'
+          variant='tertiary'
           onClick={onToggleCollapse}
           aria-label={texts.showThreads}
           title={texts.showThreads}
         >
           <SidebarLeftIcon />
         </StudioButton>
-        <StudioButton onClick={onCreateThread} aria-label={texts.newThread} title={texts.newThread}>
+        <StudioButton
+          variant='tertiary'
+          onClick={onCreateThread}
+          aria-label={texts.newThread}
+          title={texts.newThread}
+        >
           <PlusIcon />
         </StudioButton>
       </div>

@@ -10,6 +10,7 @@ export const useAssistantTexts = (): AssistantTexts => {
     fileBrowser: t('ai_assistant.file_browser'),
     toolColumnMode: t('ai_assistant.tool_column_mode'),
     hideThreads: t('ai_assistant.hide_threads'),
+    hideThreadsShort: t('ai_assistant.hide_threads_short'),
     showThreads: t('ai_assistant.show_threads'),
     newThread: t('ai_assistant.new_thread'),
     previousThreads: t('ai_assistant.threads'),

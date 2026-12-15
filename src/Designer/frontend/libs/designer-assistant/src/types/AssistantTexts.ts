@@ -4,6 +4,7 @@ export type AssistantTexts = {
   fileBrowser: string;
   toolColumnMode: string;
   hideThreads: string;
+  hideThreadsShort: string;
   showThreads: string;
   newThread: string;
   previousThreads: string;

@@ -56,6 +56,7 @@ export const mockTexts: AssistantTexts = {
   fileBrowser: 'fileBrowser',
   toolColumnMode: 'toolColumnMode',
   hideThreads: 'hideThreads',
+  hideThreadsShort: 'hideThreadsShort',
   showThreads: 'showThreads',
   newThread: 'newThread',
   previousThreads: 'previousThreads',
