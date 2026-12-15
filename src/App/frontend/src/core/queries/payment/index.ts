@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { HttpError } from '@studio/http-client';
 
 import { useAppMutations } from 'src/core/queries/AppQueriesProvider';
+import { useInvalidateInstanceDataCache } from 'src/core/queries/instance';
 import { mutationResult } from 'src/core/queries/mutationResult';
 import {
   OrderDetailsProvider,
@@ -19,6 +20,7 @@ export function useInvalidatePaymentInformation(instanceId?: string) {
 
 export const usePerformPayActionMutation = (partyId?: string, instanceGuid?: string) => {
   const refreshPayment = useInvalidatePaymentInformation(`${partyId}/${instanceGuid}`);
+  const refreshInstance = useInvalidateInstanceDataCache();
   const { doPerformAction } = useAppMutations();
   const selectedLanguage = useCurrentLanguage();
   const mutation = useMutation({
@@ -30,8 +32,9 @@ export const usePerformPayActionMutation = (partyId?: string, instanceGuid?: str
     },
     onError: (error: HttpError) => {
       window.logError('Error performing pay action', error);
+      // A conflict can also mean another session moved the process on, so the instance is refreshed too.
       if (error.response?.status === 409) {
-        return refreshPayment();
+        return Promise.all([refreshPayment(), refreshInstance()]);
       }
     },
     onSuccess: (data) => {

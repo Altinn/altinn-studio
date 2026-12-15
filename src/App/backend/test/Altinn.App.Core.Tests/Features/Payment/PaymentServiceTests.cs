@@ -339,13 +339,14 @@ public sealed class PaymentServiceTests
     public async Task StartPayment_WhenTheCheckoutWasPaidBeforeCancellation_KeepsIt()
     {
         var existing = CreatePaymentInformation();
+        var details = CreatePaymentDetails();
         _fixture.Mock<IOrderDetailsCalculator>();
         var processor = _fixture.Mock<IPaymentProcessor>();
         processor.Setup(p => p.PaymentProcessorId).Returns(existing.OrderDetails.PaymentProcessorId);
         processor.Setup(p => p.TerminatePayment(_instance, It.IsAny<PaymentInformation>())).ReturnsAsync(false);
         processor
-            .Setup(p => p.GetPaymentStatus(_instance, existing.PaymentDetails!.PaymentId, 0m, Language))
-            .ReturnsAsync((PaymentStatus.Paid, existing.PaymentDetails!));
+            .Setup(p => p.GetPaymentStatus(_instance, details.PaymentId, 0m, Language))
+            .ReturnsAsync((PaymentStatus.Paid, details));
 
         await using var sp = _fixture.BuildServiceProvider();
         var dataService = sp.GetRequiredService<IDataService>();
@@ -368,12 +369,13 @@ public sealed class PaymentServiceTests
     public async Task StartPayment_UnconfirmedCancellationLeavesTheStoredPaymentIntact()
     {
         var payment = CreatePaymentInformation();
+        var details = CreatePaymentDetails();
         SetupPaymentProcessor(payment.OrderDetails);
         var processor = _fixture.Mock<IPaymentProcessor>();
         processor.Setup(p => p.TerminatePayment(_instance, It.IsAny<PaymentInformation>())).ReturnsAsync(false);
         processor
-            .Setup(p => p.GetPaymentStatus(_instance, payment.PaymentDetails!.PaymentId, 0m, Language))
-            .ReturnsAsync((PaymentStatus.Created, payment.PaymentDetails!));
+            .Setup(p => p.GetPaymentStatus(_instance, details.PaymentId, 0m, Language))
+            .ReturnsAsync((PaymentStatus.Created, details));
         await using var sp = _fixture.BuildServiceProvider();
         var dataService = sp.GetRequiredService<IDataService>();
         var original = await dataService.InsertJsonObject(
@@ -694,7 +696,7 @@ public sealed class PaymentServiceTests
     public async Task StartPayment_StagesTheCheckoutEvenIfThePayerDisconnects()
     {
         var order = CreateOrderDetails();
-        var details = CreatePaymentInformation().PaymentDetails;
+        var details = CreatePaymentDetails();
         using var cts = new CancellationTokenSource();
         SetupPaymentProcessor(order);
         _fixture
@@ -703,7 +705,7 @@ public sealed class PaymentServiceTests
             .ReturnsAsync(() =>
             {
                 cts.Cancel();
-                return details!;
+                return details;
             });
         await using var sp = _fixture.BuildServiceProvider();
         var data = await PaymentData(sp);
@@ -712,7 +714,7 @@ public sealed class PaymentServiceTests
         await data.SaveChanges(data.GetDataElementChanges(false), requireInstanceVersion: true);
         var (_, stored) = await sp.GetRequiredService<IDataService>()
             .GetByType<PaymentInformation>(_instance, PaymentDataTypeId);
-        Assert.Equal(details!.PaymentId, stored?.PaymentDetails?.PaymentId);
+        Assert.Equal(details.PaymentId, stored?.PaymentDetails?.PaymentId);
     }
 
     private async Task<InstanceDataUnitOfWork> PaymentData(WrappedServiceProvider sp)
@@ -736,9 +738,12 @@ public sealed class PaymentServiceTests
                 OrderLines = [],
                 Receiver = new PaymentReceiver(),
             },
-            PaymentDetails = new PaymentDetails { RedirectUrl = "Redirect URL", PaymentId = "paymentId" },
+            PaymentDetails = CreatePaymentDetails(),
         };
     }
+
+    private static PaymentDetails CreatePaymentDetails() =>
+        new() { RedirectUrl = "Redirect URL", PaymentId = "paymentId" };
 
     private static OrderDetails CreateOrderDetails()
     {

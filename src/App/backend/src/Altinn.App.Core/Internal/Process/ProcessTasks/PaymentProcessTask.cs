@@ -174,7 +174,10 @@ internal sealed class PaymentProcessTask : IProcessTask
         }
 
         var payment = await CancelPayment(implementations, data, elements[0], cancellationToken);
-        return payment.Status == PaymentStatus.Paid ? BuiltInValidationIssues.PaymentAlreadyCompleted() : null;
+        // A payment task sharing the data type can leave its paid record here. That payment does not hold this task.
+        return payment.TaskId == taskId && payment.Status == PaymentStatus.Paid
+            ? BuiltInValidationIssues.PaymentAlreadyCompleted()
+            : null;
     }
 
     private static async Task<PaymentInformation> CancelPayment(

@@ -363,6 +363,26 @@ public class PaymentProcessTaskTests
     }
 
     [Fact]
+    public async Task PrepareAbandon_PaidRecordOfAnotherTask_LetsTheTaskBeLeft()
+    {
+        var (data, _) = StoredPayment(PaymentStatus.Paid);
+        _processReaderMock
+            .Setup(r => r.GetAltinnTaskExtension("Task_2"))
+            .Returns(new AltinnTaskExtension { PaymentConfiguration = CreatePaymentConfiguration() });
+
+        var issue = await PaymentProcessTask.PrepareAbandon(
+            _processReaderMock.Object,
+            _implementations,
+            data.Object,
+            "Task_2",
+            CancellationToken.None
+        );
+
+        Assert.Null(issue);
+        _paymentProcessorMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task PrepareAbandon_DuplicateRecords_RefusesBeforeCancellingEither()
     {
         var (data, _) = StoredPayment(PaymentStatus.Created);

@@ -59,6 +59,27 @@ describe('PaymentComponent', () => {
     expect(screen.queryByText(/Betalingen feilet/)).not.toBeInTheDocument();
   });
 
+  it('refetches the instance when Pay conflicts, since another session may have moved the process on', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'logError').mockImplementation(() => {});
+    const getInstance = vi.fn(getPaymentInstance);
+    await render({
+      queries: {
+        getInstance,
+        fetchPaymentInformationForTask: async () => ({ ...paymentResponsePayload, status: PaymentStatus.Created }),
+      },
+      mutations: {
+        doPerformAction: async () => {
+          throw createHttpErrorMock(409, { title: 'Instance changed' });
+        },
+      },
+    });
+
+    const callsBeforePay = getInstance.mock.calls.length;
+    await user.click(await screen.findByRole('button', { name: 'Betal' }));
+    await waitFor(() => expect(getInstance.mock.calls.length).toBeGreaterThan(callsBeforePay));
+  });
+
   it('offers Next when Back discovers payment has already completed', async () => {
     const user = userEvent.setup();
     const doProcessNext = vi
