@@ -5,7 +5,12 @@ using System.Linq;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>Whether Designer accepts a release of an app, and what an accepted release is.</summary>
-public abstract record ReleaseDecision
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record ReleaseDecision
 {
     private ReleaseDecision() { }
 
@@ -67,7 +72,12 @@ public abstract record ReleaseDecision
 /// <summary>
 /// A release Designer accepted: a release without a runtime version, or one on a runtime version.
 /// </summary>
-public abstract record AcceptedRelease
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record AcceptedRelease
 {
     private readonly ImageLabels _labels;
 

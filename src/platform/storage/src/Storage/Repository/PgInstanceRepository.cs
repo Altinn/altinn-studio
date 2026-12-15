@@ -745,11 +745,8 @@ public class PgInstanceRepository : IInstanceRepository
     }
 
     private static RepositoryException CreateInstanceNotFoundException(string instanceId = null) =>
-        new(
-            instanceId is null
-                ? "Instance was not found."
-                : $"Instance {instanceId} was not found.",
-            System.Net.HttpStatusCode.NotFound
+        new InstanceNotFoundException(
+            instanceId is null ? "Instance was not found." : $"Instance {instanceId} was not found."
         );
 
     private static UnreachableException CreateMissingUpdateResultException(string functionName) =>

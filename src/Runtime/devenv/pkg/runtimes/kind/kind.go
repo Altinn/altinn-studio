@@ -28,6 +28,7 @@ import (
 	kubernetesbackend "altinn.studio/devenv/pkg/resource/executor/kubernetes"
 	localbackend "altinn.studio/devenv/pkg/resource/executor/local"
 	ocibackend "altinn.studio/devenv/pkg/resource/executor/oci"
+	"altinn.studio/devenv/pkg/runtimecluster"
 	"altinn.studio/devenv/pkg/runtimes/kind/manifests"
 )
 
@@ -116,8 +117,8 @@ type KindContainerRuntimeOptions struct {
 
 	// IncludeApps controls whether the cluster gives apps what a runtime cluster does, so that tests deploy apps on
 	// this checkout's app chart. When true, the chart is in the cluster's registry and the syncroot's OCIRepository
-	// follows it, and the cluster has the syncroot's startup values of runtime version 9, AppsEnvironment's
-	// apps-config, the volumes apps mount, the platform proxy's namespace and AppStandInImage. It needs the Altinn
+	// follows it, and the cluster has AppsEnvironment's apps-config, with the startup values of runtime version 9,
+	// the volumes apps mount, the platform proxy's namespace and AppStandInImage. It needs the Altinn
 	// Studio repository, which it finds from the working directory. An app's HelmRelease depends on AppsRef.
 	IncludeApps bool
 
@@ -193,6 +194,7 @@ func (r *KindContainerRuntime) Graph() (*resource.Graph, error) {
 
 	fluxInstall := &resource.FluxInstallation{
 		Name:       r.clusterName,
+		Version:    runtimecluster.Current().Flux.Version,
 		Cluster:    resource.Ref(cluster),
 		Components: fluxComponents(r.options),
 	}
@@ -257,25 +259,20 @@ func baseInfrastructureObjectSet(
 }
 
 func baseInfrastructureReadiness(options KindContainerRuntimeOptions) []resource.KubernetesReadinessCheck {
-	checks := make([]resource.KubernetesReadinessCheck, 0, 5)
+	checks := make([]resource.KubernetesReadinessCheck, 0, 4)
 	if options.IncludeLinkerd {
-		checks = append(checks, resource.KubernetesReadinessCheck{
-			Kind:      resource.KubernetesReadinessFluxHelmRelease,
-			Namespace: "linkerd",
-			Name:      "linkerd-crds",
-		})
-	}
-	checks = append(checks, resource.KubernetesReadinessCheck{
-		Kind:      resource.KubernetesReadinessFluxHelmRelease,
-		Namespace: "traefik",
-		Name:      "traefik-crds",
-	})
-	if options.IncludeLinkerd {
-		checks = append(checks, resource.KubernetesReadinessCheck{
-			Kind:      resource.KubernetesReadinessFluxHelmRelease,
-			Namespace: "linkerd",
-			Name:      "linkerd-control-plane",
-		})
+		checks = append(checks,
+			resource.KubernetesReadinessCheck{
+				Kind:      resource.KubernetesReadinessFluxHelmRelease,
+				Namespace: "linkerd",
+				Name:      "linkerd-crds",
+			},
+			resource.KubernetesReadinessCheck{
+				Kind:      resource.KubernetesReadinessFluxHelmRelease,
+				Namespace: "linkerd",
+				Name:      "linkerd-control-plane",
+			},
+		)
 	}
 	checks = append(checks,
 		resource.KubernetesReadinessCheck{

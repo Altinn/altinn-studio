@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
@@ -11,7 +12,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
+    private CSharpSourceScanner Scanner() => _app.Scan();
 
     /// <summary>
     /// The reported <c>path:line: symbol</c> lines only, excluding the leading guidance summary. Negative
@@ -150,6 +151,38 @@ public sealed class CSharpApiMigrationTests : IDisposable
 
         Assert.Empty(result.Todos);
         Assert.Empty(result.Warnings);
+    }
+
+    // --- RemovedAppEventsInterfaceDetector -------------------------------------------------------
+
+    [Fact]
+    public void AppEventsDetector_FlagsImplementationsAndDiRegistrations()
+    {
+        _app.Write(
+            "logic/MyAppEvents.cs",
+            """
+            using Altinn.App.Core.Internal.App;
+            public class MyAppEvents : IAppEvents
+            {
+                public Task OnStartAppEvent(string startEvent, Instance instance) => Task.CompletedTask;
+                public Task OnEndAppEvent(string endEvent, Instance instance) => Task.CompletedTask;
+            }
+            """
+        );
+        _app.Write(
+            "Program.cs",
+            """
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddTransient<IAppEvents, MyAppEvents>();
+            """
+        );
+
+        var result = new RemovedAppEventsInterfaceDetector(Scanner()).Detect();
+
+        Assert.NotEmpty(result.Todos);
+        Assert.Contains(Summaries(result), s => s.Contains("IOnProcessEndedHandler"));
+        Assert.Contains(Locations(result), w => w.Contains("MyAppEvents.cs") && w.Contains("MyAppEvents : IAppEvents"));
+        Assert.Contains(Locations(result), w => w.Contains("Program.cs") && w.Contains("IAppEvents"));
     }
 
     // --- RemovedPdfFormatterDetector ------------------------------------------------------------
@@ -873,7 +906,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     private async Task<string> MigrateCorrespondence(string relativePath, string source)
     {
         var path = _app.Write(relativePath, source);
-        var result = new CorrespondenceApiMigration(Scanner()).Migrate(TestContext.Current.CancellationToken);
+        var result = Scanner().ApplyCorrespondence();
         _lastMigrationWarnings = result.Warnings;
         _lastMigrationTodos = result.Todos;
 
@@ -1012,7 +1045,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
             """
         );
 
-        var result = new CorrespondenceApiMigration(Scanner()).Migrate(TestContext.Current.CancellationToken);
+        var result = Scanner().ApplyCorrespondence();
 
         // Each is resolved from its own scope, so both are handled correctly rather than conflated.
         Assert.Contains("WithData(payload)", await File.ReadAllTextAsync(pathB, TestContext.Current.CancellationToken));
@@ -1048,7 +1081,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
             """
         );
 
-        var result = new CorrespondenceApiMigration(Scanner()).Migrate(TestContext.Current.CancellationToken);
+        var result = Scanner().ApplyCorrespondence();
 
         Assert.Contains(
             "WithData(vedlegg.Innhold)",
@@ -1970,7 +2003,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
     private string MigrateTextService(string relativePath, string source, out MigrationResult result)
     {
         var path = _app.Write(relativePath, source);
-        result = new TextServiceMigration(Scanner()).Migrate();
+        result = Scanner().RunAndApply(scanner => new TextServiceMigration(scanner).Migrate());
 
         var migrated = File.ReadAllText(path).ReplaceLineEndings("\n");
 
@@ -2099,7 +2132,7 @@ public sealed class CSharpApiMigrationTests : IDisposable
             """
         );
 
-        var result = new TextServiceMigration(Scanner()).Migrate();
+        var result = Scanner().RunAndApply(scanner => new TextServiceMigration(scanner).Migrate());
 
         Assert.Empty(result.Todos);
         Assert.Empty(result.Warnings);

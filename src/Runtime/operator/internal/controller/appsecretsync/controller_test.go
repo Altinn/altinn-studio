@@ -124,6 +124,7 @@ func helmReleaseOf(t *testing.T, appName, secrets string) *helmv2.HelmRelease {
 		Environment:       environment.MustParse("tt02"),
 		StudioEnvironment: "prod",
 		Image:             apprelease.Image{Repository: "registry/ttd-" + appName, Tag: "v1"},
+		Commit:            "commit",
 		Deploy:            apprelease.Deploy{DeploymentID: "1", BuildID: "2"},
 	}, "")
 	if err != nil {

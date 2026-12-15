@@ -12,7 +12,6 @@ on:
       - 'charts/app/**'
       - 'infra/runtime/apps-config/**'
       - 'infra/runtime/syncroot/base/app-chart.yaml'
-      - 'infra/runtime/syncroot/base/app-runtime-9.yaml'
       - 'infra/runtime/syncroot/base/platform-proxy.yaml'
       - '.github/workflows/runtime-operator-build.yml'
       - 'src/App/azure-pipelines/deploy-app.yaml'
@@ -33,7 +32,7 @@ jobs:
   test:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
     name: Build and test
-    runs-on: ubuntu-latest
+    runs-on: self-hosted-ubuntu
     timeout-minutes: 30
 
     defaults:
@@ -68,7 +67,7 @@ jobs:
   test-e2e:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
     name: Build and test - e2e
-    runs-on: ubuntu-latest
+    runs-on: self-hosted-ubuntu
     timeout-minutes: 30
 
     defaults:

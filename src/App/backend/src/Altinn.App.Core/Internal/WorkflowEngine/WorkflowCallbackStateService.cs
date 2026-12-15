@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
@@ -7,6 +9,8 @@ using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
 
@@ -20,13 +24,18 @@ internal sealed class WorkflowCallbackStateService
     private readonly IAppMetadata _appMetadata;
     private readonly IAppModel _appModel;
     private readonly WorkflowStateSigner _stateSigner;
+    private readonly WorkflowDataEncryptor _encryptor;
+    private readonly bool _cacheFormData;
 
     public WorkflowCallbackStateService(
         InstanceDataUnitOfWorkInitializer unitOfWorkInitializer,
         ModelSerializationService modelSerializationService,
         IAppMetadata appMetadata,
         IAppModel appModel,
-        WorkflowStateSigner stateSigner
+        WorkflowStateSigner stateSigner,
+        WorkflowDataEncryptor encryptor,
+        IOptions<AppSettings> appSettings,
+        IHostEnvironment hostEnvironment
     )
     {
         _unitOfWorkInitializer = unitOfWorkInitializer;
@@ -34,6 +43,10 @@ internal sealed class WorkflowCallbackStateService
         _appMetadata = appMetadata;
         _appModel = appModel;
         _stateSigner = stateSigner;
+        _encryptor = encryptor;
+        _cacheFormData =
+            appSettings.Value.CacheFormDataInWorkflowState
+            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment) is HostingEnvironment.Development;
     }
 
     /// <summary>
@@ -57,8 +70,16 @@ internal sealed class WorkflowCallbackStateService
             );
         }
 
-        var rawFormData = await unitOfWork.CaptureFormData(_modelSerializationService);
-        var formData = rawFormData
+        // Without cached form data, the next callback reads each data model from Storage at the blob version the
+        // instance metadata in this blob lists, so it sees the same data either way. A data model without a blob
+        // version has no version to read, and a retry after a committed save would see what that save wrote, so
+        // it stays in the blob.
+        List<FormDataEntry> formData = (
+            await unitOfWork.CaptureFormData(
+                _modelSerializationService,
+                _cacheFormData ? null : dataElement => string.IsNullOrEmpty(dataElement.BlobVersionId)
+            )
+        )
             .Select(x => new FormDataEntry
             {
                 Id = x.Id,
@@ -81,10 +102,13 @@ internal sealed class WorkflowCallbackStateService
     }
 
     /// <summary>
-    /// Signs callback state without creating a unit of work.
+    /// Encrypts, when the app is set to, and signs callback state without creating a unit of work.
     /// </summary>
     public string SealState(WorkflowCallbackState callbackState) =>
-        _stateSigner.Sign(JsonSerializer.Serialize(callbackState), SigningDomain.CallbackState);
+        _stateSigner.Sign(
+            _encryptor.Protect(JsonSerializer.Serialize(callbackState), WorkflowDataKind.CallbackState),
+            SigningDomain.CallbackState
+        );
 
     /// <summary>
     /// Restores workflow callback state from a previously captured state string.
@@ -158,10 +182,16 @@ internal sealed class WorkflowCallbackStateService
     /// same instance.
     /// </param>
     /// <param name="state">The opaque state blob captured at enqueue time.</param>
+    /// <exception cref="WorkflowCallbackUnreadableException">
+    /// The state has a field this pod does not know, lacks one it needs, or is not JSON.
+    /// </exception>
     public WorkflowCallbackState ReadState(InstanceIdentifier expectedInstance, string state)
     {
         // The callback token alone must not authorize a forged state blob.
-        string payload = _stateSigner.Verify(state, SigningDomain.CallbackState);
+        string payload = _encryptor.Unprotect(
+            _stateSigner.Verify(state, SigningDomain.CallbackState),
+            WorkflowDataKind.CallbackState
+        );
 
         WorkflowCallbackState callbackState;
         try
@@ -174,10 +204,7 @@ internal sealed class WorkflowCallbackStateService
         }
         catch (JsonException exception)
         {
-            throw new WorkflowCallbackStateException(
-                "Failed to deserialize complete workflow callback state from callback payload.",
-                exception
-            );
+            throw new WorkflowCallbackUnreadableException("This pod cannot read the callback state.", exception);
         }
 
         ValidateInstanceIdentity(callbackState.Instance, expectedInstance, "Workflow callback state");

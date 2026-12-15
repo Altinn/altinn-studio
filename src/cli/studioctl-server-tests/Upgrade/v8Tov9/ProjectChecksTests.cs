@@ -1,14 +1,22 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9.ProjectChecks;
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
-public sealed class ProjectChecksTests : IDisposable
+public sealed class ProjectChecksTests
 {
-    private readonly TempAppFolder _app = new();
+    private static ProjectChecks Inspect(string project, string? buildProps = null)
+    {
+        var app = TestApp.Empty().WithFile(AppPaths.Project, project);
+        if (buildProps is not null)
+            app = app.WithFile(AppPaths.BuildPropsName, buildProps);
+        return new ProjectChecks(TestAppSource.Describe(app));
+    }
 
-    public void Dispose() => _app.Dispose();
-
-    private string CreateTempProject(string apiVersion, string? coreVersion = null)
+    private static ProjectChecks Packages(string apiVersion, string? coreVersion = null, string? buildProps = null)
     {
         var coreReference = coreVersion is null
             ? ""
@@ -21,29 +29,88 @@ public sealed class ProjectChecksTests : IDisposable
               </ItemGroup>
             </Project>
             """;
-        return CreateTempFile(xml);
+        return Inspect(xml, buildProps);
     }
 
-    private string CreateTempFile(string xml) => _app.Write("App.csproj", xml);
+    [Theory]
+    [InlineData("8.12.13", "9.0.5", "9.0.5", true)]
+    [InlineData("8.12.13", "9.0.7", "9.0.5", true)]
+    [InlineData("8.12.13", "8.12.13", "9.0.5", false)]
+    [InlineData("8.12.13", "9.0.5", "8.12.13", false)]
+    [InlineData("8.12.13", "9.0.5", null, false)]
+    [InlineData("8.12.13", "9.0.5", "10.0.0", false)]
+    [InlineData("8.12.13", "9.0.4", "9.0.5", false)]
+    [InlineData("8.12.13", "9.*", "9.0.5", false)]
+    [InlineData("9.0.6", "9.0.5", "9.0.6", false)]
+    [InlineData("9.0.6", "9.0.6", "9.0.7", true)]
+    public void FinalProjectMustPreserveEachPackageAndItsFloor(
+        string sourceVersion,
+        string api,
+        string? core,
+        bool accepted
+    )
+    {
+        static AppDescription Describe(string api, string? core, bool reverse)
+        {
+            var a = $"""<PackageReference Include="Altinn.App.Api" version="{api}" />""";
+            var b = core is null ? "" : $"""<PackageReference Include="Altinn.App.Core" Version="{core}" />""";
+            var project = $"<Project><ItemGroup>{(reverse ? b + a : a + b)}</ItemGroup></Project>";
+            return TestAppSource.Describe(TestApp.Empty().WithFile(AppPaths.Project, project));
+        }
+
+        var source = Describe(sourceVersion, sourceVersion, false);
+        var candidate = Describe(api, core, true);
+        var problem = V8Tov9Upgrade.VerifyTarget(SemanticVersion.Parse("9.0.5"), source, candidate);
+        if (accepted)
+        {
+            Assert.Null(problem);
+            return;
+        }
+
+        Assert.NotNull(problem);
+        Assert.True(problem.IsFailure);
+        Assert.Equal("project.packageTargetMismatch", problem.Code);
+        Assert.Equal(AppPaths.Project, Assert.Single(problem.Evidence).Path);
+        Assert.Contains("9.0.5", problem.Message, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData("[8.11.3]")]
+    [InlineData(" [ 08.11.3.0 ] ")]
+    [InlineData("8.11")]
+    [InlineData("[8.5,8.99]")]
     [InlineData("[8.0,9.0)")]
+    [InlineData("[8.0,9.0.0-0)")]
     [InlineData("8.*")]
     [InlineData("8.11.3")]
     public void SupportedSourceVersion_AcceptsVariousNuGetVersionSyntaxes_WhenBothPackagesDeclared(string apiVersion)
     {
-        var path = CreateTempProject(apiVersion, coreVersion: apiVersion);
-        var checks = new ProjectChecks(path);
+        var checks = Packages(apiVersion, coreVersion: apiVersion);
 
         Assert.True(checks.SupportedSourceVersion());
     }
 
     [Fact]
+    public void AResolvedPropertyDoesNotMakeTheDeclarationEditable()
+    {
+        var checks = Inspect(
+            """
+            <Project>
+              <PropertyGroup><AppVersion>8.11.3</AppVersion></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="$(AppVersion)" /></ItemGroup>
+            </Project>
+            """
+        );
+
+        Assert.Equal(8, checks.DeclaredLibrary?.Major);
+        Assert.False(checks.SupportedSourceVersion());
+        Assert.Equal("8.11.3", checks.UneditableSourceVersion);
+    }
+
+    [Fact]
     public void SupportedSourceVersion_AcceptsApiOnly_WhenCoreIsNotExplicitlyDeclared()
     {
-        var path = CreateTempProject("[8.11.3]");
-        var checks = new ProjectChecks(path);
+        var checks = Packages("[8.11.3]");
 
         Assert.True(checks.SupportedSourceVersion());
     }
@@ -51,10 +118,27 @@ public sealed class ProjectChecksTests : IDisposable
     [Fact]
     public void SupportedSourceVersion_StillValidatesCore_WhenExplicitlyDeclaredAndOutOfRange()
     {
-        var path = CreateTempProject("8.11.3", coreVersion: "7.5.0");
-        var checks = new ProjectChecks(path);
+        var checks = Packages("8.11.3", coreVersion: "7.5.0");
 
         Assert.False(checks.SupportedSourceVersion());
+    }
+
+    [Theory]
+    [InlineData("8.11.3", "9.0.0")]
+    [InlineData("9.0.0", "8.11.3")]
+    public void MixedMajorVersionsRemainUnsupportedWhenCoreHasDifferentCasing(string apiVersion, string coreVersion)
+    {
+        var checks = Inspect(
+            $"""
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api" Version="{apiVersion}" />
+              <PackageReference Include="altinn.app.core" Version="{coreVersion}" />
+            </ItemGroup></Project>
+            """
+        );
+
+        Assert.False(checks.SupportedSourceVersion());
+        Assert.False(checks.IsTargetVersion());
     }
 
     [Fact]
@@ -67,8 +151,7 @@ public sealed class ProjectChecksTests : IDisposable
               </ItemGroup>
             </Project>
             """;
-        var path = CreateTempFile(xml);
-        var checks = new ProjectChecks(path);
+        var checks = Inspect(xml);
 
         Assert.False(checks.SupportedSourceVersion());
     }
@@ -79,11 +162,16 @@ public sealed class ProjectChecksTests : IDisposable
     [InlineData("[7.0,8.0)")]
     [InlineData("[8.0,9.0]")]
     [InlineData("[8.0,10.0)")]
+    [InlineData("[8.0,9.0.0-preview.2)")]
+    [InlineData(" [8.0,10.0) ")]
     [InlineData("[8.0,)")]
-    public void SupportedSourceVersion_Rejects_WhenApiIsOutsideThe8xRange(string apiVersion)
+    [InlineData("(,9.0)")]
+    [InlineData("[8.*,10)")]
+    [InlineData("8.5.0.1")]
+    [InlineData("$(Version)")]
+    public void SupportedSourceVersion_Rejects_WhenApiDoesNotEstablishAV8Target(string apiVersion)
     {
-        var path = CreateTempProject(apiVersion);
-        var checks = new ProjectChecks(path);
+        var checks = Packages(apiVersion);
 
         Assert.False(checks.SupportedSourceVersion());
     }
@@ -99,8 +187,7 @@ public sealed class ProjectChecksTests : IDisposable
               </ItemGroup>
             </Project>
             """;
-        var path = CreateTempFile(xml);
-        var checks = new ProjectChecks(path);
+        var checks = Inspect(xml);
 
         Assert.True(checks.SupportedSourceVersion());
     }
@@ -108,9 +195,8 @@ public sealed class ProjectChecksTests : IDisposable
     [Fact]
     public void SupportedSourceVersion_Accepts_WhenProjectReferencesComeFromDirectoryBuildProps()
     {
-        using var app = new TempAppFolder();
-        File.WriteAllText(
-            Path.Combine(app.Root, "Directory.Build.props"),
+        var checks = Inspect(
+            """<Project Sdk="Microsoft.NET.Sdk.Web" />""",
             """
             <Project>
               <ItemGroup>
@@ -119,9 +205,8 @@ public sealed class ProjectChecksTests : IDisposable
             </Project>
             """
         );
-        var path = app.Write("App.csproj", """<Project Sdk="Microsoft.NET.Sdk.Web" />""");
 
-        Assert.True(new ProjectChecks(path).SupportedSourceVersion());
+        Assert.True(checks.SupportedSourceVersion());
     }
 
     [Theory]
@@ -131,8 +216,7 @@ public sealed class ProjectChecksTests : IDisposable
     [InlineData("[9.0,10.0)")]
     public void IsTargetVersion_AcceptsV9ForSafeUpgradeReruns(string version)
     {
-        var path = CreateTempProject(version, coreVersion: version);
-        var checks = new ProjectChecks(path);
+        var checks = Packages(version, coreVersion: version);
 
         Assert.True(checks.IsTargetVersion());
     }
@@ -141,55 +225,47 @@ public sealed class ProjectChecksTests : IDisposable
     [InlineData("8.8.0", "9.0.0")]
     [InlineData("9.0.0", "8.8.0")]
     [InlineData("10.0.0", "10.0.0")]
+    [InlineData("[9,11)", "9.*")]
+    [InlineData("9.*", "[9,10]")]
     public void IsTargetVersion_RejectsMixedOrDifferentMajorVersions(string apiVersion, string coreVersion)
     {
-        var path = CreateTempProject(apiVersion, coreVersion);
-        var checks = new ProjectChecks(path);
+        var checks = Packages(apiVersion, coreVersion);
 
         Assert.False(checks.IsTargetVersion());
     }
 
     [Theory]
     [InlineData("9.0.0-preview.8", "9.0.0-preview.8")]
-    [InlineData("9.0.0-preview.9", "9.0.0-preview.9")]
+    [InlineData("[9.0.0-preview.9]", "9.0.0-preview.9")]
     [InlineData("9.0-preview.8", "9.0.0-preview.8")]
     [InlineData("9.0.0.0-preview.8", "9.0.0-preview.8")]
-    [InlineData("[9.0.0-preview.8]", "9.0.0-preview.8")]
-    [InlineData("[9.0.0-preview.9]", "9.0.0-preview.9")]
-    [InlineData("[9.0-preview.8]", "9.0.0-preview.8")]
-    [InlineData("[9.0.0.0-preview.8]", "9.0.0-preview.8")]
-    public void AppPackageVersion_NormalizesCompatibleExactPins(string declaredVersion, string schemaVersion)
+    public void DeclaredLibrary_NormalizesCompatibleExactPins(string declaredVersion, string normalizedVersion)
     {
-        var checks = new ProjectChecks(CreateTempProject(declaredVersion, coreVersion: declaredVersion));
-
-        Assert.Equal(schemaVersion, checks.AppPackageVersion());
-        Assert.False(checks.HasAmbiguousPackageVersions());
+        foreach (
+            var checks in new[] { Packages(declaredVersion, coreVersion: declaredVersion), Packages(declaredVersion) }
+        )
+        {
+            Assert.Equal(normalizedVersion, checks.DeclaredLibrary?.SemanticVersion?.Value);
+            Assert.False(checks.HasAmbiguousPackageVersions());
+        }
     }
 
     [Theory]
     [InlineData("9.*")]
     [InlineData("[9.0.0-preview.7,9.0.0-preview.10)")]
-    public void TargetVersion_RangesCannotSupplyACompatiblePinOrSchemaVersion(string version)
+    public void DeclaredLibrary_RangesDoNotProveAnExactVersion(string version)
     {
-        var checks = new ProjectChecks(CreateTempProject(version));
+        var checks = Packages(version);
 
         Assert.True(checks.IsTargetVersion());
         Assert.True(checks.HasAmbiguousPackageVersions());
-        Assert.Null(checks.AppPackageVersion());
+        Assert.Null(checks.DeclaredLibrary?.SemanticVersion?.Value);
     }
 
     [Fact]
-    public void AppPackageVersion_UsesApiWithoutExplicitCore()
+    public void ConditionalApiDeclarationsDoNotAuthorizeEditing()
     {
-        var checks = new ProjectChecks(CreateTempProject("9.0.0-preview.8"));
-
-        Assert.Equal("9.0.0-preview.8", checks.AppPackageVersion());
-    }
-
-    [Fact]
-    public void AppPackageVersion_RequiresConditionalApiDeclarationsToAgree()
-    {
-        var path = CreateTempFile(
+        var checks = Inspect(
             """
             <Project><ItemGroup>
               <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.8" Condition="'$(Configuration)' == 'Debug'" />
@@ -198,7 +274,8 @@ public sealed class ProjectChecksTests : IDisposable
             """
         );
 
-        Assert.Null(new ProjectChecks(path).AppPackageVersion());
+        Assert.Null(checks.DeclaredLibrary);
+        Assert.False(checks.IsTargetVersion());
     }
 
     [Theory]
@@ -211,12 +288,10 @@ public sealed class ProjectChecksTests : IDisposable
     [InlineData("[9.0.0-preview.9]", false)]
     public void HasUnsupportedInheritedPackageVersions_RequiresCompatibleExactV9Pins(string version, bool unsupported)
     {
-        var path = CreateTempProject("9.0.0-preview.8");
-        _app.Write(
-            "../Directory.Build.props",
-            $"""<Project><ItemGroup><PackageReference Include="Altinn.App.Core" Version="{version}" /></ItemGroup></Project>"""
+        var checks = Packages(
+            "9.0.0-preview.8",
+            buildProps: $"""<Project><ItemGroup><PackageReference Include="Altinn.App.Core" Version="{version}" /></ItemGroup></Project>"""
         );
-        var checks = new ProjectChecks(path);
 
         Assert.Equal(unsupported, checks.HasUnsupportedInheritedPackageVersions("9.0.0-preview.8"));
         Assert.True(checks.HasInheritedAltinnPackageReferences());
@@ -242,12 +317,10 @@ public sealed class ProjectChecksTests : IDisposable
     )
     {
         var packages = """<PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.8" />""";
-        var project = CreateTempFile(
-            $"<Project><ItemGroup>{packages}{(inherited ? "" : sourceReference)}</ItemGroup></Project>"
+        var checks = Inspect(
+            $"<Project><ItemGroup>{packages}{(inherited ? "" : sourceReference)}</ItemGroup></Project>",
+            inherited ? $"<Project><ItemGroup>{sourceReference}</ItemGroup></Project>" : null
         );
-        if (inherited)
-            _app.Write("../Directory.Build.props", $"<Project><ItemGroup>{sourceReference}</ItemGroup></Project>");
-        var checks = new ProjectChecks(project);
 
         Assert.True(checks.HasMixedAltinnReferences());
         Assert.Equal(conditional, checks.HasConditionalAltinnProjectReferences());
@@ -256,16 +329,64 @@ public sealed class ProjectChecksTests : IDisposable
     [Fact]
     public void HasConditionalAltinnProjectReferences_DetectsConditionOnTheItemGroup()
     {
-        var project = CreateTempFile(
+        var checks = Inspect(
             """
             <Project><ItemGroup Condition="'$(UseLocalAltinn)' == 'true'">
               <ProjectReference Include="../Library/Altinn.App.Api.csproj" />
             </ItemGroup></Project>
             """
         );
-        var checks = new ProjectChecks(project);
 
         Assert.True(checks.HasConditionalAltinnProjectReferences());
         Assert.False(checks.HasMixedAltinnReferences());
+    }
+
+    [Fact]
+    public void ForApp_DiscoversParentDirectoryBuildPropsWithinRepositoryOrStudioBoundary()
+    {
+        var root = Directory.CreateTempSubdirectory("studioctl-parent-props-");
+        try
+        {
+            var studio = root.FullName;
+            var appsDir = Path.Join(studio, "src", "test", "apps");
+            var appRoot = Path.Join(appsDir, "frontend-test");
+            Directory.CreateDirectory(Path.Join(appRoot, "App"));
+            File.WriteAllText(
+                Path.Join(appsDir, "Directory.Build.props"),
+                """
+                <Project>
+                  <ItemGroup>
+                    <ProjectReference Include="../../App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj" />
+                    <ProjectReference Include="../../App/backend/src/Altinn.App.Core/Altinn.App.Core.csproj" />
+                  </ItemGroup>
+                </Project>
+                """
+            );
+            File.WriteAllText(
+                Path.Join(appRoot, "App", "App.csproj"),
+                """<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"""
+            );
+
+            using var workspace = UpgradeWorkspace.Create(appRoot, TestContext.Current.CancellationToken);
+            var app = UpgradeApp.From(workspace);
+
+            // Without a .git or Studio boundary, does not walk above the app directory.
+            Assert.False(ProjectChecks.ForApp(app).SupportedSourceVersion());
+
+            // With Studio root boundary, inherits the shared parent Directory.Build.props.
+            var viaStudio = ProjectChecks.ForApp(app, studio);
+            Assert.True(viaStudio.HasAltinnProjectReferences());
+            Assert.True(viaStudio.SupportedSourceVersion());
+
+            // With a .git boundary at the enclosing repo root, discovers it without an explicit studioRoot too.
+            Directory.CreateDirectory(Path.Join(studio, ".git"));
+            var viaGit = ProjectChecks.ForApp(app);
+            Assert.True(viaGit.HasAltinnProjectReferences());
+            Assert.True(viaGit.SupportedSourceVersion());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 }

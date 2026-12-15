@@ -16,5 +16,18 @@ export interface ApiError {
 export interface ApiProblem {
   kind: string;
   path?: string | null;
+  range?: ApiTextRange | null;
   values?: Record<string, string | number | string[]>;
+}
+
+/** A part of a file's text, from `start` up to `end`, which is the place after its last character. */
+export interface ApiTextRange {
+  start: ApiTextPosition;
+  end: ApiTextPosition;
+}
+
+/** A place in a file's text. Lines and columns count from 1. */
+export interface ApiTextPosition {
+  line: number;
+  column: number;
 }

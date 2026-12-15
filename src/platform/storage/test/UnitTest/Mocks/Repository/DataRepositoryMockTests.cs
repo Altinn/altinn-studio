@@ -244,9 +244,15 @@ public class DataRepositoryMockTests
             CreateDataElement(ownerInstanceGuid, dataElementId, currentVersion)
         );
 
-        RepositoryException updateException = await Assert.ThrowsAsync<RepositoryException>(() =>
-            AttachBlobVersion(repository, otherInstanceGuid, dataElementId, otherInstanceVersion)
-        );
+        DataElementNotFoundException updateException =
+            await Assert.ThrowsAsync<DataElementNotFoundException>(() =>
+                AttachBlobVersion(
+                    repository,
+                    otherInstanceGuid,
+                    dataElementId,
+                    otherInstanceVersion
+                )
+            );
         var scanResult = await repository.UpdateFileScanStatus(
             otherInstanceGuid,
             dataElementId,
@@ -613,7 +619,8 @@ public class DataRepositoryMockTests
 
     private static async Task AssertDataElementNotFound(Guid dataElementId, Func<Task> action)
     {
-        RepositoryException exception = await Assert.ThrowsAsync<RepositoryException>(action);
+        DataElementNotFoundException exception =
+            await Assert.ThrowsAsync<DataElementNotFoundException>(action);
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCodeSuggestion);
         Assert.Equal($"Data element {dataElementId} was not found.", exception.Message);
     }

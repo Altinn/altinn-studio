@@ -60,6 +60,7 @@ func BuildRuntimeHelmRelease(app App) (map[string]any, error) {
 		"--out", out,
 		"--org", app.Org, "--app", app.Name, "--environment", app.Environment, "--studio-environment", "prod",
 		"--image-repository", app.Org+"altinnregistry01.azurecr.io/"+release, "--image-tag", "release-tag",
+		"--commit", "app-commit",
 		"--deployment-id", "deployment-id", "--build-id", "1",
 	)
 	cmd.Env = append(os.Environ(), "SUBSCRIPTION_KEY="+SubscriptionKey)

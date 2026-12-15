@@ -16,7 +16,12 @@ namespace Altinn.Studio.Common.Cdn;
 /// It reads what it can and says what it left out, in <see cref="Skipped"/> and <see cref="UnknownEnvironments"/>, so
 /// that one bad entry does not take the other service owners with it and does not go unnoticed either.
 /// </remarks>
-public sealed class AltinnOrgsRegistry : ServiceOwnerRegistry
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class AltinnOrgsRegistry : ServiceOwnerRegistry
 {
     private readonly Dictionary<ServiceOwnerCode, ServiceOwner> _serviceOwners;
 
@@ -141,4 +146,9 @@ public sealed class AltinnOrgsRegistry : ServiceOwnerRegistry
 /// <summary>An environment that the document lists for a service owner code, but whose name is not an environment's.</summary>
 /// <param name="Code">The service owner code.</param>
 /// <param name="Name">The name as the document has it.</param>
-public sealed record UnknownEnvironment(ServiceOwnerCode Code, string Name);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record UnknownEnvironment(ServiceOwnerCode Code, string Name);

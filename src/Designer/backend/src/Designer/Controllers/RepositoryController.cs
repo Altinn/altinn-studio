@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
@@ -84,7 +85,8 @@ public class RepositoryController : ControllerBase
     /// <remarks>
     /// All parameters create the search parameters. With <paramref name="excludeNonAppRepos"/>, the shared
     /// repositories ({owner}-datamodels, {owner}-content and {owner}-resources) are left out of the page and the
-    /// total count, and the page count stays Gitea's. It can't be combined with a keyword.
+    /// total count, and the page count stays Gitea's. It can't be combined with a keyword. Archived repositories are
+    /// left out unless <paramref name="includeArchived"/> is set.
     /// </remarks>
     /// <returns>List of filtered repositories that user has access to.</returns>
     [AllowApiKey]
@@ -97,7 +99,8 @@ public class RepositoryController : ControllerBase
         [FromQuery] string? order,
         [FromQuery] int page,
         [FromQuery] int limit,
-        [FromQuery] bool excludeNonAppRepos = false
+        [FromQuery] bool excludeNonAppRepos = false,
+        [FromQuery] bool includeArchived = false
     )
     {
         if (excludeNonAppRepos && !string.IsNullOrEmpty(keyword))
@@ -113,6 +116,7 @@ public class RepositoryController : ControllerBase
             Order = order,
             Page = page,
             Limit = limit,
+            IncludeArchived = includeArchived,
         };
         return excludeNonAppRepos
             ? await _appRepositorySearchService.SearchApps(searchOptions)
@@ -190,15 +194,12 @@ public class RepositoryController : ControllerBase
         {
             return (false, BadRequest($"{targetOrg} is not a valid name for an organization."));
         }
-        try
-        {
-            Guard.AssertValidAppRepoName(targetRepository);
-        }
-        catch (ArgumentException)
+        if (!AppName.TryParse(targetRepository, out _))
         {
             return (false, BadRequest($"{targetRepository} is an invalid repository name."));
         }
 
+        // The source is an app that exists, so it may have a name a new app may not have.
         try
         {
             Guard.AssertValidAppRepoName(sourceRepository);
@@ -243,11 +244,7 @@ public class RepositoryController : ControllerBase
     [Route("create-app")]
     public async Task<ActionResult<RepositoryModel>> CreateApp([FromBody] CreateAppRequest request)
     {
-        try
-        {
-            Guard.AssertValidAppRepoName(request.Repository);
-        }
-        catch (ArgumentException)
+        if (!AppName.TryParse(request.Repository, out _))
         {
             return BadRequest($"{request.Repository} is an invalid repository name.");
         }

@@ -9,6 +9,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
 using Altinn.Platform.Storage.Repository;
 using Altinn.Platform.Storage.Services;
+using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Xunit;
 
@@ -212,10 +213,9 @@ public class ApplicationServiceTests
         // Assert
         Assert.Null(app);
         Assert.NotNull(error);
-        ServiceError notFoundResult = Assert.IsType<ServiceError>(error);
-
-        Assert.Equal(404, notFoundResult.ErrorCode);
-        Assert.Equal($"Did not find application with appId={appId}", notFoundResult.ErrorMessage);
+        Assert.Equal(404, error.Status);
+        Assert.Equal("application_not_found", error.Type);
+        Assert.Equal($"Cannot find application {appId} in storage", error.Detail);
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public class ApplicationServiceTests
 
         // Act
         Application app = null;
-        ServiceError serviceError = null;
+        ProblemDetails serviceError = null;
         Exception resultingException = null;
 
         try

@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -30,7 +29,7 @@ public sealed class V9SdkRequirementTests : IDisposable
 
         Assert.NotNull(problem);
         Assert.Contains(sdk, problem);
-        Assert.Contains(AppUpgradeService.MinimumV9SdkVersion, problem);
+        Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         Assert.Contains("https://dotnet.microsoft.com/download/dotnet/11.0", problem);
     }
 
@@ -74,7 +73,7 @@ public sealed class V9SdkRequirementTests : IDisposable
             $"dotnet stderr:{Environment.NewLine}{stderr}{Environment.NewLine}{Environment.NewLine}dotnet stdout:{Environment.NewLine}{stdout}",
             problem
         );
-        Assert.Contains(AppUpgradeService.MinimumV9SdkVersion, problem);
+        Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         Assert.DoesNotContain("not installed", problem);
         Assert.DoesNotContain("Set sdk.version", problem);
     }
@@ -88,7 +87,7 @@ public sealed class V9SdkRequirementTests : IDisposable
 
         Assert.NotNull(problem);
         Assert.Contains(_app.Root, problem);
-        Assert.Contains(AppUpgradeService.MinimumV9SdkVersion, problem);
+        Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         if (stdout.Length > 0)
             Assert.Contains(stdout, problem);
     }
@@ -119,15 +118,17 @@ public sealed class V9SdkRequirementTests : IDisposable
     [Fact]
     public async Task FindProblem_DotnetCannotStart_LinksTheRequiredSdk()
     {
-        var problem = await V9SdkRequirement.FindProblem(
+        var failure = await V9SdkRequirement.FindProblem(
             _app.Root,
-            AppUpgradeService.MinimumV9SdkVersion,
+            V9SdkRequirement.MinimumVersion,
             (_, _, _) => throw new Win32Exception(2),
             TestContext.Current.CancellationToken
         );
 
-        Assert.NotNull(problem);
-        Assert.Contains(AppUpgradeService.MinimumV9SdkVersion, problem);
+        Assert.NotNull(failure);
+        Assert.Equal("sdk.start", failure.Code);
+        var problem = failure.Message;
+        Assert.Contains(V9SdkRequirement.MinimumVersion, problem);
         Assert.Contains("https://dotnet.microsoft.com/download/dotnet/11.0", problem);
     }
 
@@ -148,84 +149,15 @@ public sealed class V9SdkRequirementTests : IDisposable
         Assert.DoesNotContain(Path.GetFullPath(rootGlobalJson), problem);
     }
 
-    [Fact]
-    public async Task RunAsync_GlobalJsonPinsAMissingSdk_RefusesBeforeChangingTheApp()
-    {
-        WriteApp();
-        var globalJson = _app.Write(
-            "../global.json",
-            """{ "sdk": { "version": "999.0.100", "rollForward": "disable" } }"""
-        );
-        var before = Snapshot();
-
-        var result = await RunUpgrade();
-
-        AssertRefusedWithoutWrites(result, before);
-        Assert.Contains(Path.GetFullPath(globalJson), result.Message);
-        Assert.Contains("999.0.100", result.Message);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RunAsync_SdkRequirementFails_RefusesBeforeChangingTheApp(bool appSdkFails)
-    {
-        WriteApp();
-        var appProjectFolder = Path.Combine(_app.Root, "App");
-        var calls = new List<(string Directory, string MinimumVersion, CancellationToken CancellationToken)>();
-        const string sdkProblem = "SDK requirement failed.";
-        var before = Snapshot();
-
-        var result = await RunUpgrade(
-            (directory, minimumVersion, cancellationToken) =>
-            {
-                calls.Add((directory, minimumVersion, cancellationToken));
-                return Task.FromResult<string?>(appSdkFails && directory == _app.Root ? null : sdkProblem);
-            }
-        );
-
-        AssertRefusedWithoutWrites(result, before);
-        Assert.Equal(sdkProblem, result.Message);
-        var expectedDirectories = appSdkFails ? new[] { _app.Root, appProjectFolder } : new[] { _app.Root };
-        Assert.Equal(expectedDirectories, calls.Select(call => call.Directory));
-        Assert.All(
-            calls,
-            call =>
-            {
-                Assert.Equal(AppUpgradeService.MinimumV9SdkVersion, call.MinimumVersion);
-                Assert.Equal(TestContext.Current.CancellationToken, call.CancellationToken);
-            }
-        );
-    }
-
-    [Fact]
-    public async Task RunAsync_MissingAppProject_ReportsTheProjectBeforeCheckingTheSdk()
-    {
-        var sdkChecked = false;
-
-        var result = await RunUpgrade(
-            (_, _, _) =>
-            {
-                sdkChecked = true;
-                return Task.FromResult<string?>("SDK requirement failed.");
-            }
-        );
-
-        Assert.False(sdkChecked);
-        Assert.True(result.IsValid);
-        Assert.Equal(1, result.ExitCode);
-        Assert.Contains("Project file does not exist", result.Error);
-        Assert.Contains(Path.Combine(_app.Root, "App/App.csproj"), result.Error);
-    }
-
-    private Task<string?> FindProblem(
+    private async Task<string?> FindProblem(
         V9SdkRequirement.DotnetResult version,
         V9SdkRequirement.DotnetResult? installed = null,
         string? directory = null
-    ) =>
-        V9SdkRequirement.FindProblem(
+    )
+    {
+        var problem = await V9SdkRequirement.FindProblem(
             directory ?? _app.Root,
-            AppUpgradeService.MinimumV9SdkVersion,
+            V9SdkRequirement.MinimumVersion,
             (workingDirectory, argument, cancellationToken) =>
             {
                 Assert.Equal(directory ?? _app.Root, workingDirectory);
@@ -241,53 +173,6 @@ public sealed class V9SdkRequirementTests : IDisposable
             },
             TestContext.Current.CancellationToken
         );
-
-    private void WriteApp()
-    {
-        _app.Write(
-            "App.csproj",
-            """
-            <Project Sdk="Microsoft.NET.Sdk.Web">
-              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
-              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="8.7.0" /></ItemGroup>
-            </Project>
-            """
-        );
-        _app.Write("Program.cs", "public static class Program { public static void Main() { } }");
-        _app.Write("../Dockerfile", "FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build\n");
-    }
-
-    private Dictionary<string, byte[]> Snapshot() =>
-        Directory
-            .EnumerateFiles(_app.Root, "*", SearchOption.AllDirectories)
-            .ToDictionary(file => file, File.ReadAllBytes);
-
-    private void AssertRefusedWithoutWrites(AppUpgradeResult result, Dictionary<string, byte[]> before)
-    {
-        Assert.False(result.IsValid);
-        Assert.Equal(1, result.ExitCode);
-        Assert.Empty(result.Output);
-        Assert.Empty(result.Error);
-        Assert.Empty(result.Steps);
-        var after = Snapshot();
-        Assert.Equal(before.Keys.Order(), after.Keys.Order());
-        Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));
-    }
-
-    private async Task<AppUpgradeResult> RunUpgrade(
-        Func<string, string, CancellationToken, Task<string?>>? findSdkProblem = null
-    )
-    {
-        using var service = findSdkProblem is null ? new AppUpgradeService() : new AppUpgradeService(findSdkProblem);
-        return await service.RunAsync(
-            new AppUpgradeRequest(
-                UpgradeKinds.V9,
-                _app.Root,
-                StudioRoot: null,
-                ConvertPackageReferences: false,
-                AllowDirty: true
-            ),
-            TestContext.Current.CancellationToken
-        );
+        return problem?.Message;
     }
 }

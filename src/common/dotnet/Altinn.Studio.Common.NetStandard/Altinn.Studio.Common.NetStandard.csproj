@@ -1,29 +1,32 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Compiles the domain model for netstandard2.0, as a Roslyn analyzer would, so that it stays free of APIs newer than
-    that. Nothing runs it.
+    Compiles the domain model as the App backend's analyzers would, so that it stays within what they can compile.
+    Altinn.Studio.Common.NetStandard.Tests runs the tests on it.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>12</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
-    <!-- The netstandard2.0 reference assemblies have no nullable annotations, so flow analysis would only add noise. -->
-    <Nullable>annotations</Nullable>
+    <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
+    <AltinnStudioCommonDomain>true</AltinnStudioCommonDomain>
   </PropertyGroup>
 
-  <!-- No central package management reaches this directory, so the versions are pinned here. -->
+  <Import Project="../Altinn.Studio.Common.Sources.props" />
+
+  <!--
+    No central package management reaches this directory, so the versions are pinned here.
+    Nullable.Extended.Analyzer is what refuses the ! operator in the App backend.
+  -->
   <ItemGroup>
-    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
-    <PackageReference Include="System.Memory" Version="4.6.3" />
-    <PackageReference Include="System.Text.Json" Version="10.0.0" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <InternalsVisibleTo Include="Altinn.Studio.Common.NetStandard.Tests" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../Altinn.Studio.Common/src/Domain/**/*.cs" LinkBase="Domain" />
+    <PackageReference Include="Nullable.Extended.Analyzer" Version="1.15.6581" PrivateAssets="all" />
+    <PackageReference Include="System.Memory" Version="4.6.3" />
   </ItemGroup>
 </Project>

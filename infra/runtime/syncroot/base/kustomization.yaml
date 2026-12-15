@@ -11,6 +11,5 @@ resources:
   - flux-config.yaml
   - altinn-charts.yaml
   - app-chart.yaml
-  - app-runtime-9.yaml
   - apps-syncroot.yaml
   - observability.yaml

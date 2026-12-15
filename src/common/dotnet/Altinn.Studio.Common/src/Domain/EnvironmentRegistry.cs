@@ -12,7 +12,12 @@ namespace Altinn.Studio.Common.Domain;
 /// This project asks no one. An implementation reads its source, such as the registry on Altinn's CDN. Code that takes
 /// a registry does not depend on where the environments and their host names are kept.
 /// </remarks>
-public abstract class EnvironmentRegistry
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract class EnvironmentRegistry
 {
     /// <summary>Lists every environment the registry has.</summary>
     public abstract Task<IReadOnlyCollection<RuntimeEnvironment>> List(CancellationToken cancellationToken);

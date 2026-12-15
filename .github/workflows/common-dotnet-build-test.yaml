@@ -50,6 +50,6 @@ jobs:
       - name: Test
         run: dotnet test
 
-      # The app model must also compile where an analyzer runs.
-      - name: Build the app model for netstandard2.0
-        run: dotnet build ../Altinn.Studio.Common.NetStandard
+      # The app model must also compile and behave the same where an analyzer runs.
+      - name: Test the app model as built for netstandard2.0
+        run: dotnet test ../Altinn.Studio.Common.NetStandard.Tests

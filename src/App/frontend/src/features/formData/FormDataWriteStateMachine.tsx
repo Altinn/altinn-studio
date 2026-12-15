@@ -1,15 +1,20 @@
 import dot from 'dot-object';
 import deepEqual from 'fast-deep-equal';
 import { applyPatch } from 'fast-json-patch';
+import { isDraft, original } from 'immer';
 import { v4 as uuidv4 } from 'uuid';
 import type { IDataModelReference } from '@app/layout-contract/generated/common.generated';
+import type { Draft } from 'immer';
 
 import { runCalculations } from 'src/features/formData/calculations';
 import { convertData } from 'src/features/formData/convertData';
 import { createPatch } from 'src/features/formData/jsonPatch/createPatch';
 import { DEFAULT_DEBOUNCE_TIMEOUT } from 'src/features/formData/types';
 import { getFeature } from 'src/features/toggles';
-import { mapBackendIssuesToFieldValidations } from 'src/features/validation/backendValidation/backendValidationUtils';
+import {
+  mapBackendIssuesToFieldValidations,
+  moveIssueWithItsRows,
+} from 'src/features/validation/backendValidation/backendValidationUtils';
 import { updateIncrementalValidations } from 'src/features/validation/backendValidation/useUpdateIncrementalValidations';
 import { deriveInvalidDataValidations } from 'src/features/validation/invalidDataValidation/InvalidDataValidation';
 import { deriveSchemaValidations } from 'src/features/validation/schemaValidation/SchemaValidation';
@@ -270,14 +275,17 @@ function makeActions(
     }
   }
 
+  // Reading through immer drafts is slow, and comparing saved data can read much of it
+  function withoutDraft<T extends object | undefined>(value: T): T {
+    return isDraft(value) ? (original(value as Draft<T>) as T) : value;
+  }
+
   function processChanges(state: FormStoreState, toProcess: FDSaveFinished) {
     const { validationIssues, savedData, newDataModels, instance } = toProcess;
     let hasBackendChanges = false;
     state.data.manualSaveRequested = false;
-
-    if (validationIssues) {
-      updateIncrementalValidations(validationIssues, state.validation.backendIssues, updateBackendValidations(state));
-    }
+    const lastSavedBefore: Record<string, object | undefined> = {};
+    const lastSavedAfter: Record<string, object | undefined> = {};
 
     if (instance) {
       changeInstance((prev) => ({ ...prev, ...instance, process: prev?.process }));
@@ -287,6 +295,9 @@ function makeActions(
       const next = dataElementId
         ? newDataModels.find((m) => m.dataElementId === dataElementId)?.data // Stateful apps
         : newDataModels.find((m) => m.dataType === dataType)?.data; // Stateless apps
+      // Nothing changes lastSavedData earlier in this update, so the draft's original is the data before the save
+      lastSavedBefore[dataElementId ?? dataType] = withoutDraft(state.data.models[dataType].lastSavedData);
+      lastSavedAfter[dataElementId ?? dataType] = withoutDraft(next ?? savedData[dataType]);
       if (next) {
         const backendChangesPatch = createPatch({
           prev: savedData[dataType],
@@ -299,6 +310,22 @@ function makeActions(
       } else {
         state.data.models[dataType].lastSavedData = savedData[dataType];
       }
+    }
+
+    if (validationIssues) {
+      // Compares saved data, as the issues are about the data that was saved when they were found
+      updateIncrementalValidations(
+        validationIssues,
+        state.validation.backendIssues,
+        updateBackendValidations(state),
+        state.validation.state.task,
+        (issue) =>
+          moveIssueWithItsRows(
+            issue,
+            issue.dataElementId ? lastSavedBefore[issue.dataElementId] : undefined,
+            issue.dataElementId ? lastSavedAfter[issue.dataElementId] : undefined,
+          ),
+      );
     }
     if (hasBackendChanges) {
       // When we've copied over changes into the current model from the backend, we should also debounce this

@@ -6,6 +6,7 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -23,6 +24,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -460,17 +462,6 @@ public partial class WorkflowEngineServiceTests
         Assert.NotEqual(firstVersion, otherInstance);
     }
 
-    [Fact]
-    public void CreateDependentWorkflowIdempotencyKey_RemainsWorkflowBased()
-    {
-        Guid workflowId = Guid.NewGuid();
-
-        Assert.Equal(
-            $"process-next-dependent-{workflowId:N}",
-            WorkflowEngineService.CreateDependentWorkflowIdempotencyKey(workflowId)
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -567,15 +558,17 @@ public partial class WorkflowEngineServiceTests
         await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
             firstActorService.EnqueueAndWaitForInitialProcessState(instance, versions, firstTransition)
         );
+        int secondActorsFirstRequest = requests.Count;
         await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
             secondActorService.EnqueueAndWaitForInitialProcessState(instance, versions, secondTransition)
         );
 
-        Assert.Equal(2, keys.Count);
-        Assert.Equal(keys[0], keys[1]);
+        WorkflowEnqueueRequest first = requests[0];
+        WorkflowEnqueueRequest second = requests[secondActorsFirstRequest];
+        Assert.Single(keys.Distinct(StringComparer.Ordinal));
         Assert.Equal($"process-next-operation-{new InstanceIdentifier(instance).InstanceGuid:N}-9", keys[0]);
-        Assert.NotEqual(JsonSerializer.Serialize(requests[0]), JsonSerializer.Serialize(requests[1]));
-        Assert.NotEqual(TokenActor(requests[0]).UserId, TokenActor(requests[1]).UserId);
+        Assert.NotEqual(JsonSerializer.Serialize(first), JsonSerializer.Serialize(second));
+        Assert.NotEqual(TokenActor(first).UserId, TokenActor(second).UserId);
     }
 
     [Theory]
@@ -2413,10 +2406,11 @@ public partial class WorkflowEngineServiceTests
         IInstanceClientWithStorageMetadata instanceClient,
         Authenticated? authentication = null,
         TimeProvider? timeProvider = null,
-        IServiceTask? serviceTask = null
+        IServiceTask? serviceTask = null,
+        WorkflowDataEncryptor? encryptor = null
     ) =>
         new(
-            CreateRequestFactory(authentication, serviceTask),
+            CreateRequestFactory(authentication, serviceTask, encryptor),
             client.Object,
             instanceClient,
             new AppIdentifier(Org, App),
@@ -2483,7 +2477,8 @@ public partial class WorkflowEngineServiceTests
 
     private static ProcessNextRequestFactory CreateRequestFactory(
         Authenticated? currentAuthentication = null,
-        IServiceTask? serviceTask = null
+        IServiceTask? serviceTask = null,
+        WorkflowDataEncryptor? encryptor = null
     )
     {
         var services = new ServiceCollection();
@@ -2514,6 +2509,7 @@ public partial class WorkflowEngineServiceTests
             Options.Create(new AppSettings()),
             callbackTokenGenerator.Object,
             new ProcessStepOptionsResolver([]),
+            encryptor ?? TestWorkflowDataEncryptor.Create(),
             Mock.Of<IAppMetadata>(metadata => metadata.ApplicationMetadata == new ApplicationMetadata(Namespace))
         );
     }

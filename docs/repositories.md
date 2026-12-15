@@ -41,9 +41,8 @@ The platform services that apps call each have their own repository:
 and [altinn-events](https://github.com/Altinn/altinn-events).
 
 [altinn-storage](https://github.com/Altinn/altinn-storage) is the old home of
-[Storage](../src/platform/storage/README.md). Its workflows still build and deploy Storage and publish the
-`Altinn.Platform.Storage.Interface` package, so a change here reaches no environment until the workflows move to this
-repository.
+[Storage](../src/platform/storage/README.md). Its workflows still deploy Storage to the platform cluster and publish
+the `Altinn.Platform.Storage.Interface` package. A change here is only deployed to DIS Core.
 
 [altinn-decision-log](https://github.com/Altinn/altinn-decision-log) records architecture and design decisions
 across Altinn's teams and products. Decisions for this repository are in [docs/adr/](adr/).

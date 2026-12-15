@@ -1116,6 +1116,50 @@ public class WorkflowHandlerTests
         Assert.Equal(_t0.AddMinutes(5), step.LastDeferredAt);
     }
 
+    /// <summary>
+    /// An app pod that cannot read a callback, such as one a newer version of the app planned, defers it until a pod
+    /// that can runs it. That holds for a step that allows no retries, and for one whose retry window ran out long
+    /// ago, as a receive step's does when a late reply releases it: a deferral is not a retry.
+    /// </summary>
+    [Fact]
+    public async Task Handle_StepWithNoRetriesLeft_DefersAgainAndAgain_ThenRuns()
+    {
+        var executor = MockExecutor(
+            ExecutionResult.Defer(TimeSpan.FromMinutes(5)),
+            ExecutionResult.Defer(TimeSpan.FromMinutes(5)),
+            ExecutionResult.Defer(TimeSpan.FromMinutes(5)),
+            ExecutionResult.Success()
+        );
+        var time = new FakeTimeProvider(_t0);
+        var handler = CreateHandler(executor.Object, timeProvider: time);
+        var step = new Step
+        {
+            OperationId = "receive",
+            ProcessingOrder = 0,
+            Command = CommandDefinition.Create("webhook"),
+            RetryStrategy = RetryStrategy.Constant(TimeSpan.FromMinutes(1), maxDuration: TimeSpan.FromDays(1)),
+            CreatedAt = _t0.AddDays(-3),
+        };
+        var workflow = CreateWorkflow(step);
+
+        for (var deferral = 1; deferral <= 3; deferral++)
+        {
+            workflow.Status = PersistentItemStatus.Processing;
+            await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+            Assert.Equal(PersistentItemStatus.Waiting, step.Status);
+            Assert.Equal(deferral, step.DeferCount);
+            Assert.Equal(0, step.RequeueCount);
+            Assert.Empty(step.ErrorHistory);
+            time.SetUtcNow(Assert.IsType<DateTimeOffset>(workflow.BackoffUntil));
+        }
+
+        workflow.Status = PersistentItemStatus.Processing;
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PersistentItemStatus.Completed, step.Status);
+    }
+
     [Fact]
     public async Task Handle_ErrorsAfterDeferral_RetryMaxDurationStillBinds()
     {

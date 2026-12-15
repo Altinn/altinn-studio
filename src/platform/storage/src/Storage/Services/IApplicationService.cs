@@ -3,6 +3,7 @@
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Models;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Altinn.Platform.Storage.Services;
 
@@ -25,11 +26,14 @@ public interface IApplicationService
     );
 
     /// <summary>
-    /// Get application or error message using the application id.
+    /// Gets the application with the id, or the problem to answer with when there is none.
     /// </summary>
     /// <param name="appId">The id of the application.</param>
-    /// <returns> Result of the operation. If application is null, the reason/error will be described in ServiceError</returns>
-    Task<(Application Application, ServiceError ServiceError)> GetApplicationOrErrorAsync(
+    /// <returns>
+    /// Exactly one of <c>Application</c> and <c>Problem</c> is set. The problem is the 404
+    /// <c>application_not_found</c>.
+    /// </returns>
+    Task<(Application Application, ProblemDetails Problem)> GetApplicationOrErrorAsync(
         string appId
     );
 }
