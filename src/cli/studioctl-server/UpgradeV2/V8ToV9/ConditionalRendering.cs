@@ -37,6 +37,7 @@ internal sealed class ConditionalRendering : IMigration
         var configurations = migration.Edits(FormsAppFiles.RuleConfigurations);
         var pages = migration.Edits(FormsAppFiles.Layouts);
         var handlers = migration.Reads(FormsAppFiles.RuleHandlers);
+        var optionFiles = migration.Reads(FormsAppFiles.Options);
         // What the fields can hold is what they could hold in v8, where the rules ran.
         var sourcePages = migration.ReadsSource(FormsAppFiles.Layouts);
         var layoutSets = migration.ReadsSource(FormsAppFiles.LayoutSets);
@@ -52,6 +53,7 @@ internal sealed class ConditionalRendering : IMigration
                 run.Open(pages),
                 run.Read(sourcePages),
                 run.Read(handlers),
+                run.Read(optionFiles),
                 DataTypes(run.Read(layoutSets), run.Read(metadata)),
                 [.. run.Read(models).Select(file => file.Root)]
             );
@@ -74,7 +76,11 @@ internal sealed class ConditionalRendering : IMigration
             return;
 
         var folder = file.Path.Parent ?? throw new InvalidOperationException("A rule configuration is in a folder.");
-        var set = app.LayoutSet(folder);
+        var neededFields = rules
+            .SelectMany(each => each.Rule?.Inputs ?? [])
+            .Select(input => RulePaths.Field(input.Field))
+            .ToHashSet(StringComparer.Ordinal);
+        var set = app.LayoutSet(folder, neededFields);
         foreach (var (entry, rule) in rules)
         {
             var at = new Evidence(file.Path, entry.Range.Start.Line, rule.Id);
@@ -192,33 +198,69 @@ internal sealed class ConditionalRendering : IMigration
     }
 
     // What the rules of every layout set of the app work on.
-    private sealed class AppRules(
-        ValueList<OpenFile<FormsLayoutDocument>> pages,
-        ValueList<ReadFile<FormsLayoutDocument>> sourcePages,
-        ValueList<RawSource> handlers,
-        Dictionary<string, (string DataType, string? ClassRef)> dataTypes,
-        ValueList<CompilationUnitSyntax> models
-    )
+    private sealed class AppRules
     {
-        public LayoutSetRules LayoutSet(AppPath folder)
+        private readonly ValueList<OpenFile<FormsLayoutDocument>> _pages;
+        private readonly ValueList<ReadFile<FormsLayoutDocument>> _sourcePages;
+        private readonly ValueList<RawSource> _handlers;
+        private readonly Dictionary<string, RawSource> _optionFiles;
+        private readonly Dictionary<string, ValueList<FormsOption>?> _parsedOptions = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (string DataType, string? ClassRef)> _dataTypes;
+        private readonly ValueList<CompilationUnitSyntax> _models;
+
+        public AppRules(
+            ValueList<OpenFile<FormsLayoutDocument>> pages,
+            ValueList<ReadFile<FormsLayoutDocument>> sourcePages,
+            ValueList<RawSource> handlers,
+            ValueList<RawSource> optionFiles,
+            Dictionary<string, (string DataType, string? ClassRef)> dataTypes,
+            ValueList<CompilationUnitSyntax> models
+        )
+        {
+            _pages = pages;
+            _sourcePages = sourcePages;
+            _handlers = handlers;
+            _optionFiles = optionFiles
+                .Where(file => file.Path.FileName.EndsWith(".json", StringComparison.Ordinal))
+                .ToDictionary(file => file.Path.FileName[..^5], StringComparer.Ordinal);
+            _dataTypes = dataTypes;
+            _models = models;
+        }
+
+        public LayoutSetRules LayoutSet(AppPath folder, HashSet<string> neededFields)
         {
             var layouts = folder.Combine(AppPaths.LayoutsFolderName).Value;
             var handlerPath = folder.Combine("RuleHandler.js");
             var handler = new HandlerScript(handlerPath, null, null);
-            if (handlers.FirstOrDefault(each => each.Path == handlerPath) is not { } raw)
+            if (_handlers.FirstOrDefault(each => each.Path == handlerPath) is not { } raw)
                 handler = null;
             else if (!TextContent.TryDecode(raw.Bytes.Span, out var script))
                 handler = handler with { Error = "it is not UTF-8" };
             else
                 handler = handler with { Read = RuleHandler.Read(script.Value, out var error), Error = error };
-            var model = dataTypes.TryGetValue(folder.FileName, out var found) ? found : default;
+            var model = _dataTypes.TryGetValue(folder.FileName, out var found) ? found : default;
             return new LayoutSetRules(
                 handler,
-                [.. pages.Where(page => page.Path.Directory == layouts)],
-                [.. sourcePages.Where(page => page.Path.Directory == layouts)],
+                [.. _pages.Where(page => page.Path.Directory == layouts)],
+                [.. _sourcePages.Where(page => page.Path.Directory == layouts)],
                 model.DataType,
-                model.ClassRef is { } classRef ? DataModelFields.Of(models, classRef) : null
+                model.ClassRef is { } classRef ? DataModelFields.Of(_models, classRef) : null,
+                neededFields,
+                OptionList
             );
+        }
+
+        private ValueList<FormsOption>? OptionList(string id)
+        {
+            if (id.Length == 0 || !_optionFiles.TryGetValue(id, out var raw))
+                return null;
+            if (_parsedOptions.TryGetValue(id, out var cached))
+                return cached;
+            ValueList<FormsOption>? parsed = FormsOptionsParser.TryParse(raw.Bytes.Span, out var options)
+                ? options
+                : null;
+            _parsedOptions.Add(id, parsed);
+            return parsed;
         }
     }
 
@@ -236,7 +278,9 @@ internal sealed class ConditionalRendering : IMigration
             IReadOnlyList<OpenFile<FormsLayoutDocument>> pages,
             IReadOnlyList<ReadFile<FormsLayoutDocument>> sourcePages,
             string? dataType,
-            DataModelFields? fields
+            DataModelFields? fields,
+            HashSet<string> neededFields,
+            Func<string, ValueList<FormsOption>?> optionList
         )
         {
             Handler = handler;
@@ -253,7 +297,7 @@ internal sealed class ConditionalRendering : IMigration
                         _components.Add(component.Id, new Target(page.Path, entry, component, writer));
                 }
             }
-            _options = Options(sourcePages, dataType);
+            _options = Options(sourcePages, dataType, neededFields, optionList);
         }
 
         // The handler of the layout set, or null when it has none.
@@ -311,9 +355,13 @@ internal sealed class ConditionalRendering : IMigration
         // listed options in fill in. A field that another component fills in can hold any text.
         private static Dictionary<string, IReadOnlyList<string>> Options(
             IReadOnlyList<ReadFile<FormsLayoutDocument>> pages,
-            string? dataType
+            string? dataType,
+            HashSet<string> neededFields,
+            Func<string, ValueList<FormsOption>?> optionList
         )
         {
+            if (neededFields.Count == 0)
+                return [];
             var options = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             var unbounded = new HashSet<string>(StringComparer.Ordinal);
             foreach (var page in pages)
@@ -330,7 +378,9 @@ internal sealed class ConditionalRendering : IMigration
                     )
                         continue;
                     var field = RulePaths.Field(binding.Field);
-                    if (ListedOptions(component) is not { } values)
+                    if (!neededFields.Contains(field) || unbounded.Contains(field))
+                        continue;
+                    if (KnownOptions(component, optionList) is not { } values)
                     {
                         unbounded.Add(field);
                         continue;
@@ -346,20 +396,40 @@ internal sealed class ConditionalRendering : IMigration
             return options;
         }
 
-        // The texts a person can choose among in a component, when it lists them and they are all texts. Options the app
-        // gives by an id can be any, since the upgrade does not read them.
-        private static IReadOnlyList<string>? ListedOptions(V8LayoutComponent component) =>
-            _choosingTypes.Contains(component.Type)
-            && component
-                is V8OptionsComponent
-                {
-                    UsedSource: ComponentOptionSource.Options,
-                    Options: { Count: > 0 } listed,
-                    RemovedInV9: null or { Mapping: null },
-                }
-            && listed.All(option => option.Value is not null)
-                ? [.. listed.Select(option => option.Value).OfType<string>()]
-                : null;
+        // The texts a person can choose among in a component, when its option source is a single known list of texts:
+        // inline options, or a local options file with no query parameters supplied. Components with source, mapping, or
+        // both options and optionsId have no known option list.
+        private static IReadOnlyList<string>? KnownOptions(
+            V8LayoutComponent component,
+            Func<string, ValueList<FormsOption>?> optionList
+        )
+        {
+            if (
+                !_choosingTypes.Contains(component.Type)
+                || component is not V8OptionsComponent { RemovedInV9: null or { Mapping: null } } chosen
+            )
+                return null;
+
+            if (chosen.Sources is [ComponentOptionSource.Options])
+            {
+                return chosen.Options is { Count: > 0 } listed && listed.All(option => option.Value is not null)
+                    ? [.. listed.Select(option => option.Value).OfType<string>()]
+                    : null;
+            }
+
+            if (
+                chosen.Sources is [ComponentOptionSource.OptionsId]
+                && chosen.QueryParameters is null or { Count: 0 }
+                && chosen.OptionsId is { Length: > 0 } id
+                && optionList(id) is { Count: > 0 } fileOptions
+                && fileOptions.All(option => option.Value is not null)
+            )
+            {
+                return [.. fileOptions.Select(option => option.Value).OfType<string>()];
+            }
+
+            return null;
+        }
     }
 
     // The functions of the rules of a layout set, or why they cannot be read.

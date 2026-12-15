@@ -324,15 +324,59 @@ public sealed class ConditionalRenderingTests
     }
 
     [Theory]
-    // A field a person can type anything into, or choose among options the upgrade does not read, can hold any text.
+    // A field a person can type anything into, or whose options cannot be resolved locally, can hold any text.
     [InlineData("""{"id":"other","type":"Input","dataModelBindings":{"simpleBinding":"model.answer"}}""", false)]
     [InlineData(
-        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers"}""",
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"missing"}""",
         false
     )]
     [InlineData(
         """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"options":[{"value":"2"}]}""",
         true
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"options":[{"value":"2"}],"queryParameters":{"k":"v"}}""",
+        true
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers"}""",
+        true
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers","queryParameters":{}}""",
+        true
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers","queryParameters":{"k":"v"}}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers","source":{"group":"g","label":"l","value":"v"}}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers","mapping":{"a":"b"}}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers","options":[{"value":"2"}]}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"","options":[{"value":"2"}]}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"broken"}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"notalist"}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"numeric"}""",
+        false
     )]
     [InlineData(
         """{"id":"other","type":"Input","dataModelBindings":{"simpleBinding":{"field":"model.answer","dataType":"another"}}}""",
@@ -341,13 +385,33 @@ public sealed class ConditionalRenderingTests
     public async Task TheOptionsOfEveryComponentThatFillsInAFieldSayWhatTextsItHolds(string component, bool converted)
     {
         var app = App(
-            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isEmpty","inputParams":{"value":"model.answer"},"selectedFields":{"a":"details"}}}}}""",
-            Choice("""{"id":"details","type":"Paragraph"}""", component)
-        );
+                """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isEmpty","inputParams":{"value":"model.answer"},"selectedFields":{"a":"details"}}}}}""",
+                Choice("""{"id":"details","type":"Paragraph"}""", component)
+            )
+            .WithFile("App/options/answers.json", """[{"label":"Two","value":"2"}]""")
+            .WithFile("App/options/broken.json", "[{")
+            .WithFile("App/options/notalist.json", """{"value":"2"}""")
+            .WithFile("App/options/numeric.json", """[{"label":"Two","value":2}]""");
 
         var run = await UpgradeRun.Of(Typed(app), new ConditionalRendering());
 
         Assert.Equal([converted ? "layouts.conditionalConverted hide" : "layouts.conditionalFailed hide"], Found(run));
+    }
+
+    [Fact]
+    public async Task AnUnreadableUnreferencedOptionFileDoesNotBlockTheMigration()
+    {
+        var app = App(
+                """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isEmpty","inputParams":{"value":"model.answer"},"selectedFields":{"a":"details"}}}}}""",
+                """{"data":{"layout":[{"id":"answer","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers"},{"id":"details","type":"Paragraph"}]}}"""
+            )
+            .WithFile("App/options/answers.json", """[{"label":"Yes","value":"yes"},{"label":"No","value":"no"}]""")
+            .WithFile("App/options/unused.json", "not json at all");
+
+        var run = await UpgradeRun.Of(Typed(app), new ConditionalRendering());
+
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.conditionalRendering").Status);
+        Assert.Equal(["layouts.conditionalConverted hide"], Found(run));
     }
 
     [Fact]

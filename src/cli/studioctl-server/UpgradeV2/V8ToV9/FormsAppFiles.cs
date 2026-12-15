@@ -81,6 +81,12 @@ internal static class FormsAppFiles
     /// </summary>
     public static readonly RawFiles RuleHandlers = new(AppPaths.Ui + "/*/RuleHandler.js");
 
+    /// <summary>
+    /// The lists of options the app serves by id. Read as raw files and parsed only when a rule needs their values, so
+    /// an unreadable file never blocks a migration.
+    /// </summary>
+    public static readonly RawFiles Options = new(AppPaths.Options + "/*.json");
+
     /// <summary>The code of the app, compiled as its project compiled it before the upgrade.</summary>
     public static readonly CSharpFiles Code = new(AppPaths.App + "/**/*.cs", compiledAs: V8Project.Value);
 
