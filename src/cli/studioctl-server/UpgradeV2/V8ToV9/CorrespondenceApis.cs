@@ -660,17 +660,8 @@ internal sealed class CorrespondenceApis : IMigration
                 ]
                 : [];
 
-        // The name of a type where it is written, without its namespace when the code there has it at hand.
-        public TypeSyntax TypeAt(SyntaxNode at, string @namespace, string name)
-        {
-            bool atHand = semantics is not null
-                ? semantics.LookupNamespacesAndTypes(at.SpanStart, name: name) is [INamedTypeSymbol type]
-                    && type.ContainingNamespace.ToDisplayString() == @namespace
-                : !names.Declares(name) && names.Imports(at, @namespace);
-            return atHand
-                ? SyntaxFactory.IdentifierName(name)
-                : SyntaxFactory.ParseName($"global::{@namespace}.{name}");
-        }
+        public TypeSyntax TypeAt(SyntaxNode at, string @namespace, string name) =>
+            TypeNames.Written($"{@namespace}.{name}", at, semantics, names);
 
         private static bool InNamespace(ISymbol symbol, string @namespace) =>
             symbol.ContainingNamespace?.ToDisplayString() == @namespace;

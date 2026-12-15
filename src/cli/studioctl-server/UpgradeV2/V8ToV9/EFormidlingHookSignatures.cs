@@ -348,16 +348,8 @@ internal sealed class EFormidlingHookSignatures : IMigration
             )
             ?.SettingToken.IsKind(SyntaxKind.EnableKeyword) == true;
 
-    // IInstanceDataAccessor where that name is the library's, and the full name elsewhere.
-    private static TypeSyntax AccessorTypeAt(CSharpFile file, MethodDeclarationSyntax method, CSharpNames names)
-    {
-        bool imported = file.Semantics is { } semantics
-            ? semantics.LookupNamespacesAndTypes(method.SpanStart, name: AccessorType) is [INamedTypeSymbol type]
-                && type.ToDisplayString() == Accessor
-                && AppLibrary.Declares(type)
-            : !names.Declares(AccessorType) && names.Imports(method, AccessorNamespace);
-        return imported ? SyntaxFactory.IdentifierName(AccessorType) : SyntaxFactory.ParseName("global::" + Accessor);
-    }
+    private static TypeSyntax AccessorTypeAt(CSharpFile file, MethodDeclarationSyntax method, CSharpNames names) =>
+        TypeNames.Written(Accessor, method, file.Semantics, names);
 
     // The method with the data accessor first, the receiver after it where it had none, and the instance read into a
     // local of the name the parameter had where the body uses that name.

@@ -7,10 +7,27 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 /// <summary>How to write the name of a type where code is added, so that the name means that type there.</summary>
 internal static class TypeNames
 {
+    // The namespaces every file of the app has at hand once the upgrade has run. The upgrade turns on implicit
+    // usings, with which the SDK imports the first seven everywhere, and adds the last as a global using. So a type of
+    // one of them is written as a person would write it, by its name alone, also in a file that does not import it.
+    private static readonly HashSet<string> _atHandAfterTheUpgrade = new(StringComparer.Ordinal)
+    {
+        "System",
+        "System.Collections.Generic",
+        "System.IO",
+        "System.Linq",
+        "System.Net.Http",
+        "System.Threading",
+        "System.Threading.Tasks",
+        "Altinn.App.Core.Features",
+    };
+
     /// <summary>
-    /// The type by its name alone where that name means it, and otherwise by its full name from <c>global::</c>. The
-    /// compiler says what the name means when the project is loaded. Without it, the name means the type where the
-    /// code imports its namespace and the app declares no type of that name.
+    /// The type by its name alone where that name means it, and otherwise by its full name from <c>global::</c>.
+    /// <para>
+    /// The name alone means the type where the code has its namespace at hand and nothing else there has that name:
+    /// no type the app declares, and with the project loaded, no type the compiler finds by it.
+    /// </para>
     /// </summary>
     /// <param name="fullName">The full name of the type, which has no type parameters and means the same in v8 and v9.</param>
     /// <param name="at">A node of the tree the file was opened with, where the name is written.</param>
@@ -19,11 +36,17 @@ internal static class TypeNames
     public static TypeSyntax Written(string fullName, SyntaxNode at, SemanticModel? semantics, CSharpNames names)
     {
         int dot = fullName.LastIndexOf('.');
+        string @namespace = fullName[..dot];
         string simple = fullName[(dot + 1)..];
-        bool alone = semantics is not null
-            ? semantics.LookupNamespacesAndTypes(at.SpanStart, name: simple) is [INamedTypeSymbol type]
-                && type.ToDisplayString() == fullName
-            : names.Imports(at, fullName[..dot]) && !names.Declares(simple);
+        bool atHand = _atHandAfterTheUpgrade.Contains(@namespace) || names.Imports(at, @namespace);
+        bool alone = semantics?.LookupNamespacesAndTypes(at.SpanStart, name: simple) switch
+        {
+            // The compiler finds one type by the name. It is the one, or the name is taken.
+            [INamedTypeSymbol type] => type.ToDisplayString() == fullName,
+            // It finds none, in the app before the upgrade. The upgrade brings the namespace.
+            null or [] => atHand && !names.Declares(simple),
+            _ => false,
+        };
         return alone ? SyntaxFactory.IdentifierName(simple) : SyntaxFactory.ParseName("global::" + fullName);
     }
 }
