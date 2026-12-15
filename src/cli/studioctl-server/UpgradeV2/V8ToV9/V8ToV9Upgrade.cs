@@ -81,6 +81,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new InsertedServiceTaskPolicy(),
             new FeedbackTasksBehindServiceTasks(),
             new CustomTaskTypes(),
+            new FiksArkivSettings(),
             new AllowedContributors(),
             new GeneratedFileContentTypes(),
         ];
