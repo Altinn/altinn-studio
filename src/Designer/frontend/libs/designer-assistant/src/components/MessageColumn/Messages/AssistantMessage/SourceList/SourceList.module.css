@@ -8,7 +8,6 @@
 
 .label {
   font-size: inherit;
-  color: var(--ds-color-neutral-text-subtle);
 }
 
 .chips {
