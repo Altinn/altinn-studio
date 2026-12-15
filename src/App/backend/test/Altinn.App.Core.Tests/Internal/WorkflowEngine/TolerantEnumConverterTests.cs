@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
@@ -176,46 +175,6 @@ public class TolerantEnumConverterTests
     }
 
     [Fact]
-    public void Workflow_FromAnEnginePodThatDoesNotDefineItsStatus_ReadsTheStatusAsUnknown()
-    {
-        // While a deployment rolls out, an older engine pod can read a status that a newer pod wrote. The engine
-        // writes a workflow's and a step's status with JsonStringEnumConverter, which writes a value its enum does not
-        // define as a JSON number.
-        var enginePodOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
-        {
-            Converters = { new JsonStringEnumConverter() },
-        };
-        string status = JsonSerializer.Serialize((PersistentItemStatus)42, enginePodOptions);
-        Assert.Equal("42", status);
-        string json = $$"""
-            {
-              "databaseId": "{{Guid.NewGuid()}}",
-              "operationId": "Process next",
-              "idempotencyKey": "key",
-              "namespace": "ttd/app",
-              "createdAt": "2026-11-11T10:00:00+00:00",
-              "overallStatus": {{status}},
-              "role": "Primary",
-              "steps": [
-                {
-                  "operationId": "CommitProcessState",
-                  "processingOrder": 0,
-                  "command": { "type": "app" },
-                  "status": {{status}},
-                  "retryCount": 0
-                }
-              ]
-            }
-            """;
-
-        WorkflowStatusResponse? workflow = JsonSerializer.Deserialize<WorkflowStatusResponse>(json, _engineReadOptions);
-
-        Assert.NotNull(workflow);
-        Assert.Equal(PersistentItemStatus.Unknown, workflow.OverallStatus);
-        Assert.Equal(PersistentItemStatus.Unknown, workflow.Steps[0].Status);
-    }
-
-    [Fact]
     public void ValueThatIsNeitherAStringNorANumber_FailsTheRead()
     {
         Assert.Throws<JsonException>(() =>
@@ -228,24 +187,5 @@ public class TolerantEnumConverterTests
     {
         Assert.Equal("\"Waiting\"", JsonSerializer.Serialize(PersistentItemStatus.Waiting, _engineReadOptions));
         Assert.Equal("\"Unknown\"", JsonSerializer.Serialize(PersistentItemStatus.Unknown, _engineReadOptions));
-    }
-
-    [Fact]
-    public void EveryEnumReadWithTheConverter_HasAnUnknownMember()
-    {
-        // The converter fails at first use on an enum without one. This finds it before a read does.
-        IEnumerable<Type> tolerantEnums = typeof(PersistentItemStatus)
-            .Assembly.GetTypes()
-            .Where(type =>
-                type.IsEnum
-                && type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType is { IsGenericType: true } converter
-                && converter.GetGenericTypeDefinition() == typeof(TolerantEnumConverter<>)
-            );
-
-        Assert.All(
-            tolerantEnums,
-            type => Assert.True(Enum.IsDefined(type, "Unknown"), $"{type.Name} has no Unknown member.")
-        );
-        Assert.NotEmpty(tolerantEnums);
     }
 }

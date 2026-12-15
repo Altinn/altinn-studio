@@ -1,3 +1,4 @@
+using Altinn.App.Core.Helpers;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
@@ -7,15 +8,14 @@ namespace Altinn.App.Core.Internal.WorkflowEngine;
 /// </summary>
 /// <remarks>
 /// <see cref="Models.Engine.TolerantEnumConverter{TEnum}"/> is the only place that sees an unknown value, and a JSON
-/// converter has no logger. It records the value here. The engine client logs what is new after each response it
-/// reads, and the callback controller after it binds a callback. Status reads are polled, so a warning per read would
-/// flood the log. One warning per value tells the operator that the engine is ahead of this version of the app.
+/// converter has no logger. It records the value here, and the engine client logs what is new after each response it
+/// reads. Status reads are polled, so a warning per read would flood the log. One warning per value tells the operator
+/// that the engine is ahead of this version of the app.
 /// </remarks>
 internal sealed class UnknownEngineValues
 {
     // Bounds the memory a misbehaving engine could take by sending ever-new values.
     private const int MaxValues = 100;
-    private const int MaxNameLength = 64;
 
     private readonly Lock _lock = new();
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
@@ -26,9 +26,7 @@ internal sealed class UnknownEngineValues
 
     internal void Record(string enumName, string value)
     {
-        // Only a value that could be a name or a number is logged as it came. Any other text could hold line breaks
-        // or data that does not belong in the log.
-        string qualified = IsPlainName(value) ? $"{enumName}.{value}" : $"a {enumName} that is not a plain name";
+        string qualified = $"{enumName}.{LogSanitizer.Sanitize(value)}";
         lock (_lock)
         {
             if (_seen.Count < MaxValues && _seen.Add(qualified))
@@ -62,8 +60,4 @@ internal sealed class UnknownEngineValues
             );
         }
     }
-
-    private static bool IsPlainName(string value) =>
-        value.Length is > 0 and <= MaxNameLength
-        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
 }
