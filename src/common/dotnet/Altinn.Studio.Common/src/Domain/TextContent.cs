@@ -45,9 +45,6 @@ sealed record TextContent
     /// <summary>Whether this text carries a leading UTF-8 BOM (<c>EF BB BF</c>) when encoded.</summary>
     public bool HasBom { get; }
 
-    /// <summary>The line-ending pattern actually observed in <see cref="Value"/>.</summary>
-    public ObservedLineEnding LineEndings => (ObservedLineEnding)((EnsureAnalyzed() >> 1) & 0x03);
-
     /// <summary>
     /// The dominant concrete line ending observed in <see cref="Value"/> (<see cref="LineEnding.CrLf"/> when
     /// <c>\r\n</c> outnumbers <c>\n</c>, otherwise <see cref="LineEnding.Lf"/>).
@@ -300,15 +297,7 @@ sealed record TextContent
             }
         }
 
-        ObservedLineEnding observed = (crlfCount, lfCount) switch
-        {
-            (0, 0) => ObservedLineEnding.None,
-            (0, > 0) => ObservedLineEnding.Lf,
-            (> 0, 0) => ObservedLineEnding.CrLf,
-            _ => ObservedLineEnding.Mixed,
-        };
-
-        byte computed = (byte)(AnalyzedFlag | ((int)observed << 1));
+        byte computed = AnalyzedFlag;
         if (crlfCount > lfCount)
         {
             computed |= DominantCrLfFlag;

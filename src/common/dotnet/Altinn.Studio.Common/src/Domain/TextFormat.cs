@@ -17,27 +17,6 @@ enum LineEnding
     CrLf,
 }
 
-/// <summary>The line-ending pattern actually observed in a <see cref="TextContent"/> value.</summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-enum ObservedLineEnding
-{
-    /// <summary>No <c>\n</c> or <c>\r\n</c> line endings were observed (empty or single-line text).</summary>
-    None,
-
-    /// <summary>Only <c>\n</c> line endings were observed.</summary>
-    Lf,
-
-    /// <summary>Only <c>\r\n</c> line endings were observed.</summary>
-    CrLf,
-
-    /// <summary>Both <c>\n</c> and <c>\r\n</c> line endings were observed.</summary>
-    Mixed,
-}
-
 /// <summary>Controls which wire-level formatting differences are ignored when comparing <see cref="TextContent"/>.</summary>
 [Flags]
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -79,15 +58,6 @@ internal
 #endif
 readonly record struct TextFormat
 {
-    /// <summary>Default format for newly generated files: UTF-8 without BOM, LF line endings, trailing newline.</summary>
-    public static TextFormat Default { get; } =
-        new()
-        {
-            HasBom = false,
-            LineEnding = LineEnding.Lf,
-            HasTrailingNewline = true,
-        };
-
     /// <summary>Whether the text carries a leading UTF-8 BOM (<c>EF BB BF</c>).</summary>
     public bool HasBom { get; init; }
 

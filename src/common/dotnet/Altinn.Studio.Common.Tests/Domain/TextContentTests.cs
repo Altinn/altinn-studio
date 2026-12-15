@@ -45,30 +45,24 @@ public sealed class TextContentTests
     }
 
     [Fact]
-    public void LineEndingObservation_DistinguishesNoneLfCrLfAndMixedMajority()
+    public void TheLineEndingOfMostLinesIsTheOneNewLinesGet()
     {
-        Assert.Equal(ObservedLineEnding.None, TextContent.Empty.LineEndings);
         Assert.Equal(LineEnding.Lf, TextContent.Empty.DominantLineEnding);
         Assert.False(TextContent.Empty.HasTrailingNewline);
         Assert.True(TextContent.Empty.Format.HasTrailingNewline);
-        Assert.Equal(TextFormat.Default, TextContent.Empty.Format);
 
         TextContent singleLine = TextContent.From("single line");
-        Assert.Equal(ObservedLineEnding.None, singleLine.LineEndings);
         Assert.Equal(LineEnding.Lf, singleLine.DominantLineEnding);
         Assert.False(singleLine.HasTrailingNewline);
 
         TextContent mostlyLf = TextContent.From("a\nb\nc\r\nd\n");
-        Assert.Equal(ObservedLineEnding.Mixed, mostlyLf.LineEndings);
         Assert.Equal(LineEnding.Lf, mostlyLf.DominantLineEnding);
 
         TextContent mostlyCrLf = TextContent.From("a\r\nb\r\nc\nd\r\n", hasBom: true);
-        Assert.Equal(ObservedLineEnding.Mixed, mostlyCrLf.LineEndings);
         Assert.Equal(LineEnding.CrLf, mostlyCrLf.DominantLineEnding);
         Assert.True(mostlyCrLf.HasBom);
 
         TextContent tied = TextContent.From("a\r\nb\n");
-        Assert.Equal(ObservedLineEnding.Mixed, tied.LineEndings);
         Assert.Equal(LineEnding.Lf, tied.DominantLineEnding);
     }
 
@@ -78,12 +72,10 @@ public sealed class TextContentTests
         byte[] mixedBytes = TextContent.From("line1\r\nline2\nline3\n", hasBom: true).Encode();
 
         Assert.True(TextContent.TryDecode(mixedBytes, out TextContent? content));
-        Assert.Equal(ObservedLineEnding.Mixed, content.LineEndings);
         Assert.Equal("line1\r\nline2\nline3\n", content.Value);
 
         TextContent surgical = content.WithText("line1\r\nLINE2\nline3\n");
         Assert.Equal(TextContent.From("line1\r\nLINE2\nline3\n", hasBom: true).Encode(), surgical.Encode());
-        Assert.Equal(ObservedLineEnding.Mixed, surgical.LineEndings);
         Assert.Same(content, content.WithText("line1\r\nline2\nline3\n"));
         Assert.True(content.TryWithText("line1\r\nline2\nline3\n", out TextContent? unchanged));
         Assert.Same(content, unchanged);
