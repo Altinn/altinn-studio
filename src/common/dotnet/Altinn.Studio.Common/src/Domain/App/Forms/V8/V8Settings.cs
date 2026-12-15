@@ -24,4 +24,25 @@ static class V8Settings
     /// </summary>
     public static AppSetting<bool> EnforceDataTypeTaskId { get; } =
         AppSetting.Flag("AppSettings:EnforceDataTypeTaskId");
+
+    /// <summary>The settings that told v8 where in the app its folders and files are.</summary>
+    public static ValueList<V8AppFileLocation> AppFileLocations { get; } =
+    [
+        new("AppSettings:AppBasePath", ""),
+        new("AppSettings:ConfigurationFolder", "config/"),
+        new("AppSettings:OptionsFolder", "options/"),
+        new("AppSettings:UiFolder", "ui/"),
+        new("AppSettings:ModelsFolder", "models/"),
+        new("AppSettings:TextFolder", "texts/"),
+        new("AppSettings:ProcessFolder", "process/"),
+        new("AppSettings:AuthorizationFolder", "authorization/"),
+        new("AppSettings:FormLayoutSettingsFileName", "Settings.json"),
+        new("AppSettings:FooterFileName", "footer.json"),
+        new("AppSettings:JsonSchemaFileName", "schema.json"),
+        new("AppSettings:ValidationConfigurationFileName", "validation.json"),
+        new("AppSettings:CalculationConfigurationFileName", "calculation.json"),
+        new("AppSettings:ApplicationMetadataFileName", "applicationmetadata.json"),
+        new("AppSettings:ApplicationXACMLPolicyFileName", "policy.xml"),
+        new("AppSettings:ProcessFileName", "process.bpmn"),
+    ];
 }
