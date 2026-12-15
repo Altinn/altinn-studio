@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -13,9 +12,7 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
 
     private async Task Migrate()
     {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        var exitCode = await HeadingLayoutMigration.Migrate(_app.Root);
-        Assert.Equal(0, exitCode);
+        await _app.ApplyLayouts(HeadingLayoutMigration.Apply);
     }
 
     [Fact]
@@ -209,13 +206,5 @@ public sealed class HeadingLayoutMigrationTests : IDisposable
         Assert.True(bytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         var after = Encoding.UTF8.GetString(bytes.AsSpan(Encoding.UTF8.GetPreamble().Length));
         Assert.Contains("\"type\": \"Heading\"", after, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ReturnsSuccessWhenNoUiDirectoryExists()
-    {
-        using var outputScope = UpgradeConsole.Use(TextWriter.Null, TextWriter.Null);
-        var exitCode = await HeadingLayoutMigration.Migrate(Path.Combine(_app.Root, "missing"));
-        Assert.Equal(0, exitCode);
     }
 }

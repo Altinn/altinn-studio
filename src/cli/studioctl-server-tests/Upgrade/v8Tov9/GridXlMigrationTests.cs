@@ -36,9 +36,9 @@ public sealed class GridXlMigrationTests : IDisposable
             """
         );
 
-        var result = await GridXlMigration.Migrate(_app.Root);
+        var result = await _app.ApplyLayouts(GridXlMigration.Apply);
 
-        Assert.Equal(2, result.PropertiesRemoved);
+        Assert.Equal(2, result.Changes);
         var grids = ReadComponentGrids("ui/Task_1/layouts/Side1.json");
         Assert.Equal(6, Assert.IsAssignableFrom<JsonValue>(grids[0]["md"]).GetValue<int>());
         Assert.False(grids[0].ContainsKey("lg"));
@@ -80,9 +80,9 @@ public sealed class GridXlMigrationTests : IDisposable
             """
         );
 
-        var result = await GridXlMigration.Migrate(_app.Root);
+        var result = await _app.ApplyLayouts(GridXlMigration.Apply);
 
-        Assert.Equal(5, result.PropertiesRemoved);
+        Assert.Equal(5, result.Changes);
         Assert.DoesNotContain("\"xl\"", _app.Read("ui/Task_1/layouts/Side1.json"), StringComparison.Ordinal);
     }
 
@@ -107,9 +107,9 @@ public sealed class GridXlMigrationTests : IDisposable
         _app.Write("ui/Task_1/layouts/Side1.json", layout);
         _app.Write("ui/Task_1/Settings.json", settings);
 
-        var result = await GridXlMigration.Migrate(_app.Root);
+        var result = await _app.ApplyLayouts(GridXlMigration.Apply);
 
-        Assert.Equal(0, result.PropertiesRemoved);
+        Assert.Equal(0, result.Changes);
         Assert.Equal(layout, _app.Read("ui/Task_1/layouts/Side1.json"));
         Assert.Equal(settings, _app.Read("ui/Task_1/Settings.json"));
     }
@@ -121,12 +121,12 @@ public sealed class GridXlMigrationTests : IDisposable
         var withBom = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(layout)).ToArray();
         _app.WriteBytes("ui/Task_1/layouts/Side1.json", withBom);
 
-        var first = await GridXlMigration.Migrate(_app.Root);
+        var first = await _app.ApplyLayouts(GridXlMigration.Apply);
         var bytesAfterFirst = _app.ReadBytes("ui/Task_1/layouts/Side1.json");
-        var second = await GridXlMigration.Migrate(_app.Root);
+        var second = await _app.ApplyLayouts(GridXlMigration.Apply);
 
-        Assert.Equal(1, first.PropertiesRemoved);
-        Assert.Equal(0, second.PropertiesRemoved);
+        Assert.Equal(1, first.Changes);
+        Assert.Equal(0, second.Changes);
         Assert.True(bytesAfterFirst.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         Assert.Equal(bytesAfterFirst, _app.ReadBytes("ui/Task_1/layouts/Side1.json"));
     }

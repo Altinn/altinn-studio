@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
@@ -151,14 +152,19 @@ public sealed class ExclusiveGatewaySignatureMigrationTests : IDisposable
         semantic ? SemanticScannerFactory.CreateScanner(AppFolder, _v8Sdk.Value) : new(AppFolder);
 
     private MigrationResult Migrate(bool semantic) =>
-        new ExclusiveGatewaySignatureMigration(Scanner(semantic)).Migrate(TestContext.Current.CancellationToken);
+        Scanner(semantic)
+            .RunAndApply(scanner =>
+                new ExclusiveGatewaySignatureMigration(scanner).Migrate(TestContext.Current.CancellationToken)
+            );
 
     /// <summary>Runs this step and the Async suffix step that follows it in the upgrade, on one scanner, as the upgrade does.</summary>
     private MigrationResult MigrateThroughAsyncSuffix(bool semantic)
     {
         var scanner = Scanner(semantic);
-        var result = new ExclusiveGatewaySignatureMigration(scanner).Migrate(TestContext.Current.CancellationToken);
-        new AsyncSuffixApiMigration(scanner).Migrate();
+        var result = scanner.RunAndApply(scan =>
+            new ExclusiveGatewaySignatureMigration(scan).Migrate(TestContext.Current.CancellationToken)
+        );
+        scanner.RunAndApply(scan => new AsyncSuffixApiMigration(scan).Migrate());
         return result;
     }
 
@@ -341,7 +347,18 @@ public sealed class ExclusiveGatewaySignatureMigrationTests : IDisposable
         var result = Migrate(semantic: true);
 
         Assert.Empty(result.Todos);
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.gateway.keepOverload", action.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, action.Kind);
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/logic/RoutingGateway.cs", 15, "RoutingGateway.FilterAsync"),
+                new UpgradeEvidence("App/logic/RoutingGateway.cs", 13, "RoutingGateway.FilterAsync"),
+            ],
+            action.Evidence
+        );
         var warning = Assert.Single(result.Warnings);
+        Assert.Contains("RoutingGateway.FilterAsync", warning);
         Assert.Contains("It stays as the app's own method", warning);
         Assert.Contains("RoutingGateway.cs:13", warning);
         Assert.Equal(before, await File.ReadAllTextAsync(gateway, TestContext.Current.CancellationToken));

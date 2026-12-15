@@ -2,6 +2,9 @@ using System.Text;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
+using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -11,31 +14,56 @@ namespace Studioctl.Tests.Upgrade.v8Tov9;
 /// </summary>
 public sealed class AssemblyNameMigrationTests : IDisposable
 {
-    private readonly string _app = Directory.CreateTempSubdirectory("assembly-name-").FullName;
+    private readonly TempAppFolder _app = new();
 
-    public void Dispose() => Directory.Delete(_app, recursive: true);
+    public void Dispose() => _app.Dispose();
 
-    private string ProjectFile => Path.Combine(_app, "App", "App.csproj");
+    private string ProjectFile => Path.Combine(_app.Root, AppPaths.Project);
 
-    private void Write(string file, string content)
-    {
-        var path = Path.Combine(_app, file);
-        Directory.CreateDirectory(Path.Combine(_app, Path.GetDirectoryName(file) ?? ""));
-        File.WriteAllText(path, content);
-    }
+    private void Write(string file, string content) => _app.WriteRepository(TestApp.Empty().WithFile(file, content));
 
-    private string Read(string file) => File.ReadAllText(Path.Combine(_app, file));
+    private string Read(string file) => File.ReadAllText(Path.Combine(_app.Root, file));
 
     private string? Property(string name) => XDocument.Load(ProjectFile).Descendants(name).SingleOrDefault()?.Value;
 
-    private async Task<(int ExitCode, string Output)> Migrate()
+    private Task<MigrationResult> Migrate() =>
+        TempAppFolder.ApplyAsync(
+            AssemblyNameMigration.Plan(_app.Root, ProjectFile, TestContext.Current.CancellationToken)
+        );
+
+    [Fact]
+    public async Task PlanningTheRenamePreservesAllInputsAndProposesTheProjectLast()
     {
-        using var output = new StringWriter();
-        using (UpgradeConsole.Use(output, TextWriter.Null))
+        var source = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Project,
+                "<Project><PropertyGroup><AssemblyName>Altinn.App</AssemblyName></PropertyGroup></Project>"
+            )
+            .WithFile(AppPaths.Dockerfile, "ENTRYPOINT [\"dotnet\", \"Altinn.App.dll\"]\n")
+            .WithFile(AppPaths.Program, "\uFEFFvar assembly = Assembly.Load(\"Altinn.App\");");
+        _app.WriteRepository(source);
+
+        var plan = await AssemblyNameMigration.Plan(_app.Root, ProjectFile, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [AppPaths.Dockerfile, AppPaths.Program, AppPaths.Project],
+            plan.Edits.Select(edit => UpgradeEvidence.Relative(_app.Root, edit.Path))
+        );
+        foreach (var edit in plan.Edits)
         {
-            var exitCode = await AssemblyNameMigration.Migrate(_app, ProjectFile);
-            return (exitCode, output.ToString());
+            var write = Assert.IsType<WorkspaceEdit.WriteFile>(edit);
+            var path = UpgradeEvidence.Relative(_app.Root, write.Path);
+            Assert.Equal(source.ReadBytes(path), write.Expected);
+            Assert.Equal(
+                write.Expected,
+                await File.ReadAllBytesAsync(write.Path, TestContext.Current.CancellationToken)
+            );
         }
+        var code = Assert.IsType<WorkspaceEdit.WriteFile>(
+            Assert.Single(plan.Edits, edit => UpgradeEvidence.Relative(_app.Root, edit.Path) == AppPaths.Program)
+        );
+        Assert.True(code.Proposed.AsSpan().StartsWith(Encoding.UTF8.Preamble));
     }
 
     [Fact]
@@ -54,12 +82,17 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             """
         );
 
-        var (exitCode, output) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.False(result.RequiresManualFollowUp);
         Assert.Equal("Altinn.Application", Property("AssemblyName"));
         Assert.Equal("Altinn.App", Property("RootNamespace"));
-        Assert.Contains("Assembly renamed from Altinn.App to Altinn.Application", output, StringComparison.Ordinal);
+        Assert.Contains(
+            result.Messages,
+            m =>
+                m.Status == "OK"
+                && m.Text.StartsWith("Assembly renamed from Altinn.App to Altinn.Application", StringComparison.Ordinal)
+        );
     }
 
     // The SDK gives a project without a root namespace its file's name, App, whatever the assembly is named.
@@ -97,7 +130,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         Write("App/Dockerfile", "CMD dotnet Altinn.App.dll\n");
         Write(".vscode/launch.json", """{ "program": "${workspaceFolder}/App/bin/Debug/net8.0/Altinn.App.dll" }""");
 
-        var (_, output) = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(
             "FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS final\nCOPY Altinn.App.Core.dll .\nENTRYPOINT [\"dotnet\", \"Altinn.Application.dll\"]\n",
@@ -108,7 +141,10 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             """{ "program": "${workspaceFolder}/App/bin/Debug/net8.0/Altinn.Application.dll" }""",
             Read(".vscode/launch.json")
         );
-        Assert.Contains("Dockerfile starts Altinn.Application.dll", output, StringComparison.Ordinal);
+        Assert.Contains(
+            new Endpoints.UpgradeMessageResponse("Dockerfile starts Altinn.Application.dll", "OK"),
+            result.Messages
+        );
     }
 
     [Fact]
@@ -142,7 +178,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         const string buildOutput = "var asm = \",Altinn.App\";";
         Write("Tests/obj/Debug/Generated.cs", buildOutput);
 
-        var (_, output) = await Migrate();
+        var result = await Migrate();
 
         Assert.Equal(
             """
@@ -166,11 +202,26 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             Read("Tests/PrefillTest.cs")
         );
         Assert.Equal(buildOutput, Read("Tests/obj/Debug/Generated.cs"));
+        var usages = result.Findings.Where(f => f.Code == "project.assemblyUsages").ToArray();
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/Configuration/XsdValidatorConfig.cs", 5, "Altinn.App"),
+                new UpgradeEvidence("App/Configuration/XsdValidatorConfig.cs", 6, "Altinn.App"),
+                new UpgradeEvidence("Tests/PrefillTest.cs", 2, "Altinn.App"),
+                new UpgradeEvidence("Tests/PrefillTest.cs", 3, "Altinn.App"),
+            ],
+            usages.Select(f => Assert.Single(f.Evidence))
+        );
+
         var configuration = Path.Combine("App", "Configuration", "XsdValidatorConfig.cs");
         var test = Path.Combine("Tests", "PrefillTest.cs");
-        Assert.Contains($"{configuration}:5 names the assembly Altinn.Application", output, StringComparison.Ordinal);
-        Assert.Contains($"{test}:2 names the assembly Altinn.Application", output, StringComparison.Ordinal);
-        Assert.Contains($"{test}:3 names the assembly Altinn.Application", output, StringComparison.Ordinal);
+        foreach (var location in new[] { $"{configuration}:5", $"{configuration}:6", $"{test}:2", $"{test}:3" })
+        {
+            Assert.Contains(
+                new Endpoints.UpgradeMessageResponse($"{location} names the assembly Altinn.Application", "OK"),
+                result.Messages
+            );
+        }
     }
 
     // The upgrade's C# steps write a file from the code they read before the first of them, so the step runs before the
@@ -204,23 +255,9 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         );
 
         var report = new UpgradeReport();
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: TextWriter.Null,
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
-        Assert.Equal("Assembly name", report.Steps[0].Name);
+        Assert.Equal("Assembly name", report.RenderedSteps[0].Name);
         Assert.Equal(
             """
             var assembly = Assembly.Load("Altinn.Application");
@@ -239,7 +276,7 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         );
         Write(".vscode/launch.json", """{ "program": "App/bin/Debug/net8.0/Altinn.App.dll" }""");
         Write("Dockerfile", "ENTRYPOINT [\"dotnet\", \"Altinn.App.dll\"]\n");
-        var dockerfile = Path.Combine(_app, "Dockerfile");
+        var dockerfile = Path.Combine(_app.Root, "Dockerfile");
         File.SetAttributes(dockerfile, FileAttributes.ReadOnly);
 
         await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Migrate());
@@ -262,20 +299,25 @@ public sealed class AssemblyNameMigrationTests : IDisposable
             "App/App.csproj",
             "<Project><PropertyGroup><AssemblyName>Altinn.App</AssemblyName></PropertyGroup></Project>"
         );
-        Directory.CreateDirectory(Path.Combine(_app, Path.GetDirectoryName(file) ?? ""));
         var latin1 = Encoding.Latin1.GetBytes(content);
-        await File.WriteAllBytesAsync(Path.Combine(_app, file), latin1, TestContext.Current.CancellationToken);
+        _app.WriteRepository(TestApp.Empty().WithFile(file, latin1));
 
-        var (exitCode, output) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(3, exitCode);
+        Assert.True(result.RequiresManualFollowUp);
+        var action = Assert.Single(result.Findings, finding => finding.RequiresManualWork);
+        Assert.Equal(
+            file == "Dockerfile" ? "project.assemblyLaunchEncoding" : "project.assemblySourceEncoding",
+            action.Code
+        );
+        Assert.Equal(file, Assert.Single(action.Evidence).Path);
         Assert.Equal(
             latin1,
-            await File.ReadAllBytesAsync(Path.Combine(_app, file), TestContext.Current.CancellationToken)
+            await File.ReadAllBytesAsync(Path.Combine(_app.Root, file), TestContext.Current.CancellationToken)
         );
         Assert.Contains(
             $"{file.Replace('/', Path.DirectorySeparatorChar)} is not UTF-8",
-            output,
+            Assert.Single(result.Todos),
             StringComparison.Ordinal
         );
         Assert.Equal("Altinn.Application", Property("AssemblyName"));
@@ -292,12 +334,15 @@ public sealed class AssemblyNameMigrationTests : IDisposable
         Write("Dockerfile", dockerfile);
         Write("App/Code.cs", code);
 
-        var (exitCode, output) = await Migrate();
+        var result = await Migrate();
 
-        Assert.Equal(0, exitCode);
+        Assert.False(result.RequiresManualFollowUp);
         Assert.Equal(project, Read("App/App.csproj"));
         Assert.Equal(dockerfile, Read("Dockerfile"));
         Assert.Equal(code, Read("App/Code.cs"));
-        Assert.Contains("The assembly is not named Altinn.App", output, StringComparison.Ordinal);
+        Assert.Equal(
+            new Endpoints.UpgradeMessageResponse("The assembly is not named Altinn.App", "SKIP"),
+            Assert.Single(result.Messages)
+        );
     }
 }
