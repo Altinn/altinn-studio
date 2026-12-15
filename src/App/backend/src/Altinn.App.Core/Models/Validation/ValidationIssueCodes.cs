@@ -19,6 +19,11 @@ public static class ValidationIssueCodes
         /// Gets a value that represents a validation issue where an instance have fewer elements of a given type than the application requires.
         /// </summary>
         public static string TooFewDataElementsOfType => nameof(TooFewDataElementsOfType);
+
+        /// <summary>
+        /// A payment task was submitted before its payment was paid, or skipped for an order that costs nothing.
+        /// </summary>
+        public static string PaymentNotCompleted => nameof(PaymentNotCompleted);
     }
 
     /// <summary>

@@ -125,6 +125,19 @@ An app changes one of these texts by adding a text resource with the same key.
 | `filename` | `customTextParameters` | Name of the file. Empty if the name is unknown. |
 | `dataType` | `customTextParameters` | Id of the data type. |
 
+## `validation_errors.payment_not_completed`
+
+| Language | Default text |
+|---|---|
+| nb | Betalingen er ikke fullført. |
+| nn | Betalinga er ikkje fullført. |
+| en | The payment is not completed. |
+
+| Variable | Source | Description |
+|---|---|---|
+| `status` | `customTextParameters` | Status of the stored payment, such as Created. Uninitialized when none is stored. |
+| `dataType` | `customTextParameters` | Id of the data type the payment is stored in. |
+
 ## `validation_errors.required`
 
 | Language | Default text |

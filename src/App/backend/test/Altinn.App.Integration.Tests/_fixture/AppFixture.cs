@@ -387,8 +387,9 @@ public sealed partial class AppFixture : IAsyncDisposable
                         pendingErrors.Clear();
                     }
 
-                    // Remove the fixture index as tests run with parallelism - use efficient slicing
-                    target.Add($"[{start[4..]}");
+                    // Remove the fixture index, which has more than two digits from the 100th fixture on, as tests run
+                    // with parallelism
+                    target.Add($"[{start[(start.IndexOf('/') + 1)..]}");
                 }
                 else if (isErrorMessage)
                 {
@@ -430,7 +431,7 @@ public sealed partial class AppFixture : IAsyncDisposable
     public Task<string> GetLocaltestStorageDirectory(CancellationToken cancellationToken = default) =>
         _studioctlEnvironmentLease.GetLocaltestStorageDirectory(cancellationToken);
 
-    private string ResolveAppEndpoint(string endpoint)
+    internal string ResolveAppEndpoint(string endpoint)
     {
         if (endpoint.StartsWith(OriginalAppPath, StringComparison.Ordinal))
             return AppPath + endpoint[OriginalAppPath.Length..];

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<bpmn:definitions id="Altinn_GatewayRouting_Process_Definition" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:altinn="http://altinn.no/process" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="GatewayRoutingProcess" isExecutable="false">
+    <bpmn:startEvent id="StartEvent_1">
+      <bpmn:outgoing>Flow_Start</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:task id="Task_1" name="Fill in">
+      <bpmn:incoming>Flow_Start</bpmn:incoming>
+      <bpmn:incoming>Flow_Again</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToRoute</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>data</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_Route" default="Flow_Standard">
+      <bpmn:incoming>Flow_ToRoute</bpmn:incoming>
+      <bpmn:outgoing>Flow_Fast</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Review</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Standard</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:gatewayExtension>
+          <altinn:connectedDataTypeId>model</altinn:connectedDataTypeId>
+        </altinn:gatewayExtension>
+      </bpmn:extensionElements>
+    </bpmn:exclusiveGateway>
+    <bpmn:exclusiveGateway id="Gateway_Review">
+      <bpmn:incoming>Flow_Review</bpmn:incoming>
+      <bpmn:outgoing>Flow_ReviewHigh</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ReviewLow</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:gatewayExtension>
+          <altinn:connectedDataTypeId>model</altinn:connectedDataTypeId>
+        </altinn:gatewayExtension>
+      </bpmn:extensionElements>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Task_Fast" name="Fast track">
+      <bpmn:incoming>Flow_Fast</bpmn:incoming>
+      <bpmn:outgoing>Flow_FastEnd</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>data</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:task id="Task_ReviewHigh" name="Review, large order">
+      <bpmn:incoming>Flow_ReviewHigh</bpmn:incoming>
+      <bpmn:outgoing>Flow_ReviewHighEnd</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>data</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:task id="Task_ReviewLow" name="Review, small order">
+      <bpmn:incoming>Flow_ReviewLow</bpmn:incoming>
+      <bpmn:outgoing>Flow_ReviewLowEnd</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>data</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:task id="Task_Standard" name="Standard">
+      <bpmn:incoming>Flow_Standard</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToLoop</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:taskExtension>
+          <altinn:taskType>data</altinn:taskType>
+        </altinn:taskExtension>
+      </bpmn:extensionElements>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_Loop" default="Flow_StandardEnd">
+      <bpmn:incoming>Flow_ToLoop</bpmn:incoming>
+      <bpmn:outgoing>Flow_Again</bpmn:outgoing>
+      <bpmn:outgoing>Flow_StandardEnd</bpmn:outgoing>
+      <bpmn:extensionElements>
+        <altinn:gatewayExtension>
+          <altinn:connectedDataTypeId>model</altinn:connectedDataTypeId>
+        </altinn:gatewayExtension>
+      </bpmn:extensionElements>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="EndEvent_1">
+      <bpmn:incoming>Flow_FastEnd</bpmn:incoming>
+      <bpmn:incoming>Flow_ReviewHighEnd</bpmn:incoming>
+      <bpmn:incoming>Flow_ReviewLowEnd</bpmn:incoming>
+      <bpmn:incoming>Flow_StandardEnd</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start" sourceRef="StartEvent_1" targetRef="Task_1" />
+    <bpmn:sequenceFlow id="Flow_ToRoute" sourceRef="Task_1" targetRef="Gateway_Route" />
+    <!-- "ambiguous" matches both conditioned flows, which an exclusive gateway must refuse. -->
+    <bpmn:sequenceFlow id="Flow_Fast" sourceRef="Gateway_Route" targetRef="Task_Fast">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">["or",["equals",["dataModel","property1"],"fast"],["equals",["dataModel","property1"],"ambiguous"]]</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Review" sourceRef="Gateway_Route" targetRef="Gateway_Review">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">["or",["equals",["dataModel","property1"],"review"],["equals",["dataModel","property1"],"ambiguous"]]</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Standard" sourceRef="Gateway_Route" targetRef="Task_Standard" />
+    <!-- Gateway_Review has no conditions: the app's IProcessExclusiveGateway for it picks the flow. -->
+    <bpmn:sequenceFlow id="Flow_ReviewHigh" sourceRef="Gateway_Review" targetRef="Task_ReviewHigh" />
+    <bpmn:sequenceFlow id="Flow_ReviewLow" sourceRef="Gateway_Review" targetRef="Task_ReviewLow" />
+    <bpmn:sequenceFlow id="Flow_ToLoop" sourceRef="Task_Standard" targetRef="Gateway_Loop" />
+    <bpmn:sequenceFlow id="Flow_Again" sourceRef="Gateway_Loop" targetRef="Task_1">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">["equals",["dataModel","property2"],"again"]</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_StandardEnd" sourceRef="Gateway_Loop" targetRef="EndEvent_1" />
+    <bpmn:sequenceFlow id="Flow_FastEnd" sourceRef="Task_Fast" targetRef="EndEvent_1" />
+    <bpmn:sequenceFlow id="Flow_ReviewHighEnd" sourceRef="Task_ReviewHigh" targetRef="EndEvent_1" />
+    <bpmn:sequenceFlow id="Flow_ReviewLowEnd" sourceRef="Task_ReviewLow" targetRef="EndEvent_1" />
+  </bpmn:process>
+</bpmn:definitions>
