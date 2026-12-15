@@ -67,6 +67,16 @@ sealed class FormsApplicationMetadata
     /// Reads decoded text without an encoding preamble. Returns <c>null</c> for invalid JSON or a root other
     /// than an object. An object without <c>dataTypes</c> can still be inspected.
     /// </summary>
+    public static FormsApplicationMetadata? Parse(TextContent content)
+    {
+        SerializationCompat.ThrowIfNull(content, nameof(content));
+        return Parse(content.Value);
+    }
+
+    /// <summary>
+    /// Reads decoded text without an encoding preamble. Returns <c>null</c> for invalid JSON or a root other
+    /// than an object. An object without <c>dataTypes</c> can still be inspected.
+    /// </summary>
     public static FormsApplicationMetadata? Parse(string text)
     {
         using var reader = AppFileJson.CreateReader();

@@ -39,12 +39,10 @@ internal sealed class AppSpecParser
         _text = text;
     }
 
-    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content)
-    {
-        return AppFileText.TryDecodeRaw(content, out var text)
-            ? Read(text)
+    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content) =>
+        TextContent.TryDecode(content.Span, out TextContent? text)
+            ? Read(text.Value)
             : AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/", null));
-    }
 
     public static AppSpecFile.Present Read(string text)
     {

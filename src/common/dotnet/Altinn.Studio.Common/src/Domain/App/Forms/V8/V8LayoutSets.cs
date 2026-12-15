@@ -47,6 +47,16 @@ sealed class V8LayoutSets
     /// Reads a decoded <c>layout-sets.json</c>. Returns null for malformed JSON, duplicate properties or
     /// an invalid mapping. A document with the wrong shape has no JSON syntax error.
     /// </summary>
+    public static V8LayoutSets? Parse(TextContent content, out NanoReadError error)
+    {
+        SerializationCompat.ThrowIfNull(content, nameof(content));
+        return Parse(content.Value, out error);
+    }
+
+    /// <summary>
+    /// Reads a decoded <c>layout-sets.json</c>. Returns null for malformed JSON, duplicate properties or
+    /// an invalid mapping. A document with the wrong shape has no JSON syntax error.
+    /// </summary>
     public static V8LayoutSets? Parse(string text, out NanoReadError error)
     {
         using var reader = AppFileJson.CreateReader(allowDuplicateKeys: false);

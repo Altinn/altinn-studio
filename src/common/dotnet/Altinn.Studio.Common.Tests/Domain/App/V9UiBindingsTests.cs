@@ -1,5 +1,6 @@
 using System;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
 
@@ -22,7 +23,7 @@ public sealed class V9UiBindingsTests
             if (path.Equals(AppPaths.Metadata, StringComparison.OrdinalIgnoreCase))
             {
                 metadata =
-                    metadataPath is null && AppFileText.TryDecode(app.ReadBytes(file), out var text, out _)
+                    metadataPath is null && TextContent.TryDecode(app.ReadBytes(file), out TextContent? text)
                         ? FormsApplicationMetadata.Parse(text)
                         : null;
                 metadataPath = path;
@@ -30,7 +31,7 @@ public sealed class V9UiBindingsTests
             else if (path.Equals(AppPaths.Process, StringComparison.OrdinalIgnoreCase))
             {
                 process =
-                    processPath is null && AppFileText.TryDecode(app.ReadBytes(file), out var text, out _)
+                    processPath is null && TextContent.TryDecode(app.ReadBytes(file), out TextContent? text)
                         ? FormsProcess.TryParse(text)
                         : null;
                 processPath = path;

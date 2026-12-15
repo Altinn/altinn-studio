@@ -2,6 +2,7 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -64,12 +65,27 @@ sealed class FormsProcess
 
     /// <summary>Reads decoded process XML. Element names, task types and IDs are case-sensitive.</summary>
     /// <exception cref="XmlException">The input is malformed XML or contains a document type declaration.</exception>
+    public static FormsProcess Parse(TextContent content)
+    {
+        SerializationCompat.ThrowIfNull(content, nameof(content));
+        return Parse(content.Value);
+    }
+
+    /// <summary>Reads decoded process XML. Element names, task types and IDs are case-sensitive.</summary>
+    /// <exception cref="XmlException">The input is malformed XML or contains a document type declaration.</exception>
     public static FormsProcess Parse(string content)
     {
         var body = content.Length > 0 && content[0] == '\uFEFF' ? content.Substring(1) : content;
         using var input = new StringReader(body);
         using var xml = XmlReader.Create(input, _xmlSettings);
         return new FormsProcess(XDocument.Load(xml).Root);
+    }
+
+    /// <summary>Reads decoded process XML, returning <c>null</c> when the XML is malformed or has a DTD.</summary>
+    public static FormsProcess? TryParse(TextContent content)
+    {
+        SerializationCompat.ThrowIfNull(content, nameof(content));
+        return TryParse(content.Value);
     }
 
     /// <summary>Reads decoded process XML, returning <c>null</c> when the XML is malformed or has a DTD.</summary>
