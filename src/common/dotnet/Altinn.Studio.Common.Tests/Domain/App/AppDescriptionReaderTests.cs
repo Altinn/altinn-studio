@@ -1242,6 +1242,36 @@ public sealed class AppDescriptionReaderTests
         Assert.Equal("4", description.FrontendVersion?.Value);
     }
 
+    [Fact]
+    public void ProjectReferenceItems_TryParseMatchesProjectFileRules()
+    {
+        const string xml = """
+            <Project>
+              <ItemGroup>
+                <ProjectReference include="..\Altinn.App.Api\Altinn.App.Api.csproj" />
+                <PackageReference Include="Altinn.App.Core" Version="8.12.0" />
+              </ItemGroup>
+              <Choose>
+                <Otherwise>
+                  <ItemGroup>
+                    <ProjectReference Include="..\Ignored\Ignored.csproj" />
+                  </ItemGroup>
+                </Otherwise>
+              </Choose>
+            </Project>
+            """;
+
+        Assert.True(ProjectReferenceItems.TryParse(Encoding.UTF8.GetBytes(xml), out var items));
+        var project = Assert.Single(items.Projects);
+        Assert.Equal(@"..\Altinn.App.Api\Altinn.App.Api.csproj", project.Name);
+        var package = Assert.Single(items.Packages);
+        Assert.Equal("Altinn.App.Core", package.Name);
+        Assert.Equal("8.12.0", package.Version);
+
+        Assert.False(ProjectReferenceItems.TryParse(Encoding.UTF8.GetBytes("<Project>"), out var invalid));
+        Assert.Null(invalid);
+    }
+
     private static string Project(string package, string version) =>
         $"<Project><ItemGroup><PackageReference Include=\"{package}\" Version=\"{version}\" /></ItemGroup></Project>";
 

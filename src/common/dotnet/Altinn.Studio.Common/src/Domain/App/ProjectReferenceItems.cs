@@ -1,3 +1,6 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>Reference declarations in one MSBuild file before properties, conditions or package management apply.</summary>
@@ -13,6 +16,23 @@ sealed record ProjectReferenceItems(
     ValueList<ProjectReferenceItems.Item> Projects
 )
 {
+    /// <summary>
+    /// Parses the package and project reference declarations from an MSBuild file such as
+    /// <c>.csproj</c> or <c>Directory.Build.props</c>, returning <c>false</c> when the bytes are
+    /// not well-formed XML.
+    /// </summary>
+    public static bool TryParse(ReadOnlyMemory<byte> content, [NotNullWhen(true)] out ProjectReferenceItems? items)
+    {
+        if (ProjectFile.TryParse(content, out var file))
+        {
+            items = file.References;
+            return true;
+        }
+
+        items = null;
+        return false;
+    }
+
     /// <summary>What an item element does to the items of its kind.</summary>
     public enum Operation
     {

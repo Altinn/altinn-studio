@@ -159,4 +159,23 @@ public sealed class V9UiBindingsTests
         Assert.Null(bindings.CheckDefaultDataType("Task_1", "a"));
         Assert.Equal(V9UiBindingIssue.UndeclaredDataType, bindings.CheckDefaultDataType("Task_1", "unknown"));
     }
+
+    [Fact]
+    public void SubformAlwaysRequiresADeclaredDataType()
+    {
+        var app = TaskBindingApps.SingleTask("data");
+        var bindings = Read(app);
+
+        Assert.Equal(V9UiBindingIssue.MissingDataType, bindings.CheckSubformDefaultDataType(null));
+        Assert.Equal(V9UiBindingIssue.MissingDataType, bindings.CheckSubformDefaultDataType(" "));
+        Assert.Equal(V9UiBindingIssue.UndeclaredDataType, bindings.CheckSubformDefaultDataType("unknown"));
+        Assert.Null(bindings.CheckSubformDefaultDataType("model"));
+
+        var withoutApp = V9UiBindings.From(null, null, null, null);
+        Assert.Equal(V9UiBindingIssue.MissingDataType, withoutApp.CheckSubformDefaultDataType(null));
+        Assert.Null(withoutApp.CheckSubformDefaultDataType("model"));
+
+        var unreadableMetadata = Read(app.WithFile(AppPaths.Metadata, "{"));
+        Assert.Equal(V9UiBindingIssue.MetadataUnavailable, unreadableMetadata.CheckSubformDefaultDataType("model"));
+    }
 }

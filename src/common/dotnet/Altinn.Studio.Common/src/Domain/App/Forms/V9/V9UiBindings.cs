@@ -112,10 +112,22 @@ sealed class V9UiBindings
         _tasks is not null && _tasks.TryGetValue(taskId, out var type) ? type : null;
 
     /// <summary>
-    /// Checks a v9 UI binding against the available declarations. A null task represents a standalone
-    /// UI folder such as a subform. Only a known task type can establish that a binding is optional.
+    /// Checks a v9 UI binding against the available declarations. A null task represents an optional
+    /// standalone UI folder such as a custom receipt; use <see cref="CheckSubformDefaultDataType"/>
+    /// for subforms, which always require a default data type. Only a known task type can establish
+    /// that a task binding is optional.
     /// </summary>
-    public V9UiBindingIssue? CheckDefaultDataType(string? taskId, string? dataType)
+    public V9UiBindingIssue? CheckDefaultDataType(string? taskId, string? dataType) =>
+        CheckDefaultDataType(taskId, dataType, requireDataType: false);
+
+    /// <summary>
+    /// Checks a v9 subform UI binding against the available declarations. Subforms always require a
+    /// declared default data type.
+    /// </summary>
+    public V9UiBindingIssue? CheckSubformDefaultDataType(string? dataType) =>
+        CheckDefaultDataType(taskId: null, dataType, requireDataType: true);
+
+    private V9UiBindingIssue? CheckDefaultDataType(string? taskId, string? dataType, bool requireDataType)
     {
         if (taskId is not null && Process is not null && _tasks is null)
         {
@@ -126,7 +138,7 @@ sealed class V9UiBindings
         bool? required = type is null ? null : V9BuiltInTaskTypes.RequiresDefaultDataType(type);
         if (dataType is null || string.IsNullOrWhiteSpace(dataType))
         {
-            if (taskId is null || required is false)
+            if (!requireDataType && (taskId is null || required is false))
             {
                 return null;
             }
