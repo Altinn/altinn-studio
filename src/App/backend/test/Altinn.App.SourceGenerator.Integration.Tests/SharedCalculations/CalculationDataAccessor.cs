@@ -9,6 +9,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.SourceGenerator.Integration.Tests.SharedCalculations;
@@ -65,6 +66,12 @@ internal sealed class CalculationDataAccessor(
         return Task.FromResult(createWrapper(_data[dataElement.Id], dataType, dataElement));
     }
 
+    public Task<string?> TranslateTextKey(
+        string key,
+        ComponentContext? context = null,
+        Dictionary<string, string>? customTextParameters = null
+    ) => translationService.TranslateTextKey(key, this, context, customTextParameters);
+
     public LayoutEvaluatorState GetLayoutEvaluatorState() =>
         new(this, null, translationService, new FrontEndSettings(), null, Language, TimeZoneInfo.Utc);
 
@@ -72,8 +79,7 @@ internal sealed class CalculationDataAccessor(
         Instance.Data.Find(dataElement => dataElement.Id == dataElementIdentifier.Id)
         ?? throw new InvalidOperationException($"Data element {dataElementIdentifier.Id} is not on the instance");
 
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull) =>
-        throw new NotSupportedException();
+    public ICleanInstanceDataAccessor GetCleanAccessor() => throw new NotSupportedException();
 
     public IInstanceDataAccessor GetPreviousDataAccessor() => throw new NotSupportedException();
 

@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Studioctl.Tests" />
+    <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
+    <ProjectReference Include="../common/dotnet/Altinn.Studio.AppDist/Altinn.Studio.AppDist.csproj" />
   </ItemGroup>
 
   <ItemGroup>

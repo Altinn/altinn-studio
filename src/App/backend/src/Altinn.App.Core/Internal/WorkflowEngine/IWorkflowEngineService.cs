@@ -52,8 +52,7 @@ internal interface IWorkflowEngineService
     );
 
     /// <summary>
-    /// Enqueues a dependent transition, keyed by its parent workflow unless <paramref name="idempotencyKey"/>
-    /// is supplied. Mailbox continuations use the key of the step that ends the task.
+    /// Enqueues the transition under the ID of the step that requested it.
     /// </summary>
     Task<Guid> EnqueueDependentProcessNext(
         Instance instance,
@@ -62,7 +61,7 @@ internal interface IWorkflowEngineService
         string collectionKey,
         string state,
         Actor actor,
-        string? idempotencyKey = null,
+        string idempotencyKey,
         CancellationToken cancellationToken = default
     );
 }

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Xml.Linq;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -12,33 +13,6 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     private readonly TempAppFolder _app = new();
 
     public void Dispose() => _app.Dispose();
-
-    private void WriteSourceApp(string framework)
-    {
-        var library = Path.Combine(_app.Root, "Library");
-        Directory.CreateDirectory(library);
-        File.WriteAllText(
-            Path.Combine(library, "Altinn.App.Api.csproj"),
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
-        );
-        File.WriteAllText(
-            Path.Combine(library, "Features.cs"),
-            "namespace Altinn.App.Core.Features { public sealed class Feature { } }"
-        );
-        _app.Write(
-            "App.csproj",
-            $"""
-            <Project Sdk="Microsoft.NET.Sdk.Web">
-              <PropertyGroup><TargetFramework>{framework}</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
-              <ItemGroup><ProjectReference Include="../Library/Altinn.App.Api.csproj" /></ItemGroup>
-              <ItemGroup><Using Include="Altinn.App.Core.Features" /></ItemGroup>
-            </Project>
-            """
-        );
-        _app.Write("Program.cs", "internal static class Program { public static void Main() { } }");
-        WriteOfflineSource();
-        WriteDockerfile("10.0-alpine");
-    }
 
     private void WritePackageApp(string framework, string version = "9.0.0-preview.7")
     {
@@ -134,6 +108,36 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         );
     }
 
+    [Fact]
+    public async Task PlanningDoesNotPopulateAnAbsolutePackageCacheInTheCheckout()
+    {
+        WritePackageApp("net10.0");
+        WritePackageVersion("9.0.0-preview.11");
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(_app.Root, UpgradeTarget.V9),
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+        Assert.True(plan.CanApply, plan.Error);
+        var framework = plan.Findings.Where(f => f.RuleId == "project.framework").ToArray();
+        Assert.Equal(["project.packageFloor", "project.frameworkMoved"], framework.Select(f => f.Code));
+        Assert.Equal(UpgradeFindingKind.Changed, framework[0].Kind);
+        Assert.All(framework, finding => Assert.Equal("App/App.csproj", Assert.Single(finding.Evidence).Path));
+        var docker = Assert.Single(plan.Findings, finding => finding.Code == "project.imageTagUpdated");
+        Assert.Equal([1, 2], docker.Evidence.Select(site => site.Line));
+        Assert.All(docker.Evidence, site => Assert.Equal("Dockerfile", site.Path));
+        Assert.Contains(
+            plan.Events,
+            e =>
+                e.Id == "project.dependencies"
+                && e.State is UpgradeProgressState.Completed or UpgradeProgressState.Skipped
+        );
+        Assert.Contains(plan.Changes, c => c.Path == "App/App.csproj");
+        Assert.DoesNotContain(plan.Changes, c => c.Path.Contains("packages", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "global-packages")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "obj")));
+        Assert.Contains("net10.0", _app.Read("App.csproj"), StringComparison.Ordinal);
+    }
+
     private void WriteDependentProject() =>
         _app.Write(
             "../Tests/Tests.csproj",
@@ -170,17 +174,26 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             ?.Value;
 
     private static string Report(AppUpgradeResult result) =>
-        string.Join("\n", result.Steps.SelectMany(step => step.Messages.Select(message => message.Text)))
-        + result.Error;
+        string.Join(
+            "\n",
+            Endpoints.ProjectSteps(result).SelectMany(step => step.Messages.Select(message => message.Text))
+        ) + result.Error;
 
     [Fact]
     public async Task DefaultUpgrade_InheritedSourceReferencesMoveToNet11()
     {
-        WriteSourceApp("net10.0");
-        var projectPath = Path.Combine(_app.Root, "App", "App.csproj");
-        var project = XDocument.Load(projectPath);
-        project.Descendants("ProjectReference").Single().Remove();
-        project.Save(projectPath);
+        _app.WriteSourceApp();
+        _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+              <ItemGroup><Using Include="Altinn.App.Core.Features" /></ItemGroup>
+            </Project>
+            """
+        );
+        WriteOfflineSource();
+        WriteDockerfile("10.0-alpine");
         _app.Write(
             "Directory.Build.props",
             """
@@ -240,10 +253,11 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken),
             StringComparison.Ordinal
         );
+        var steps = result.Steps;
         if (apiVersion.StartsWith("9.", StringComparison.Ordinal))
-            Assert.DoesNotContain(result.Steps, step => step.Name == "Semantic analysis");
+            Assert.DoesNotContain(steps, step => step.RuleId == "csharp.analysis");
         else
-            Assert.Contains(result.Steps, step => step.Name == "Semantic analysis");
+            Assert.Contains(steps, step => step.RuleId == "csharp.analysis");
     }
 
     [Theory]
@@ -277,6 +291,132 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     }
 
     [Fact]
+    public async Task UnresolvedDependencyKeepsManualWorkAndIndependentEditsButDoesNotPinSchemas()
+    {
+        WritePackageApp("net10.0", "9.0.0-preview.11");
+        var file = Path.Join(_app.Root, "App/App.csproj");
+        var project = XDocument.Load(file);
+        project
+            .Descendants("ItemGroup")
+            .Single()
+            .Add(
+                new XElement(
+                    "PackageReference",
+                    new XAttribute("Include", "Missing.Library"),
+                    new XAttribute("Version", "1.0.0")
+                )
+            );
+        project.Save(file);
+        const string schema = """{"$schema":"https://altinncdn.no/schemas/json/layout/layout.schema.v1.json"}""";
+        _app.Write("schema.json", schema);
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"model","taskId":"one"}]}""");
+
+        var result = await RunDefault();
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("net11.0", Framework());
+        Assert.Contains("\"taskIds\"", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
+        Assert.Equal(schema, _app.Read("schema.json"));
+        var restore = Endpoints.ToStepResponse(
+            Assert.Single(result.Steps, step => step.RuleId == "project.dependencies"),
+            result.Paths
+        );
+        Assert.Contains(restore.Messages, message => message.Status == "TODO");
+        Assert.Contains(result.Steps, step => step.RuleId == "app.dataTypeTaskIds");
+        Assert.Contains("Kept schema references", Report(result), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SchemaVersionComesFromTheRestoredApiEvenWhenTheProjectDeclaresTheSelectedFloor()
+    {
+        const string floor = "9.0.0-preview.10";
+        const string resolved = "9.0.0-preview.11";
+        WritePackageApp("net10.0", floor);
+        WritePackage("Altinn.App.Api", resolved);
+        _app.Write(
+            "Directory.Build.targets",
+            $"""<Project><ItemGroup><PackageReference Update="Altinn.App.Api" Version="{resolved}" /></ItemGroup></Project>"""
+        );
+        _app.Write("schema.json", """{"$schema":"https://altinncdn.no/schemas/json/layout/layout.schema.v1.json"}""");
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(_app.Root, UpgradeTarget.V9),
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.True(plan.CanApply, plan.Error);
+        Assert.Contains(
+            plan.Events,
+            e =>
+                e.Id == "project.dependencies"
+                && e.State is UpgradeProgressState.Completed or UpgradeProgressState.Skipped
+        );
+        plan.Apply(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Contains($"/app-dist/{resolved}/", _app.Read("schema.json"));
+        Assert.Contains($"Version=\"{floor}\"", _app.Read("App.csproj"));
+    }
+
+    [Fact]
+    public async Task SuccessfulRestoreWithoutAnApiPackageDoesNotAuthorizeASchemaEdit()
+    {
+        WritePackageApp("net10.0", "9.0.0-preview.10");
+        _app.Write(
+            "Directory.Build.targets",
+            """<Project><ItemGroup><PackageReference Remove="Altinn.App.Api" /></ItemGroup></Project>"""
+        );
+        const string schema = """{"$schema":"https://altinncdn.no/schemas/json/layout/layout.schema.v1.json"}""";
+        _app.Write("schema.json", schema);
+
+        using var plan = await new UpgradeEngine().Plan(
+            new UpgradeRequest(_app.Root, UpgradeTarget.V9),
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.True(plan.CanApply, plan.Error);
+        Assert.Contains(
+            plan.Events,
+            e =>
+                e.Id == "project.dependencies"
+                && e.State is UpgradeProgressState.Completed or UpgradeProgressState.Skipped
+        );
+        Assert.Contains(plan.Findings, f => f.Code == "schema.noVersion" && f.Kind == UpgradeFindingKind.Warning);
+        plan.Apply(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("net11.0", Framework());
+        Assert.Equal(schema, _app.Read("schema.json"));
+    }
+
+    [Fact]
+    public async Task ADependencyDiagnosticCannotChooseTheNextAppMajor()
+    {
+        const string target = "9.0.0-preview.10";
+        WritePackageApp("net10.0", target);
+        WritePackage("Altinn.App.Api", "10.0.0");
+        WritePackage("Fixture.Extension", "1.0.0", apiDependency: "10.0.0");
+        var path = Path.Combine(_app.Root, "App", "App.csproj");
+        var project = XDocument.Load(path);
+        project
+            .Descendants("ItemGroup")
+            .Single()
+            .Add(
+                new XElement(
+                    "PackageReference",
+                    new XAttribute("Include", "Fixture.Extension"),
+                    new XAttribute("Version", "1.0.0")
+                )
+            );
+        project.Save(path);
+
+        var result = await RunDefault();
+
+        Assert.Equal(3, result.ExitCode);
+        var remaining = Assert.Single(result.Findings, finding => finding.Code == "project.remainingDowngrades");
+        Assert.True(remaining.RequiresManualWork);
+        Assert.Equal("App/App.csproj", Assert.Single(remaining.Evidence).Path);
+        Assert.Contains("Package downgrades remain", remaining.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Findings, finding => finding.Code == "project.packageRaised");
+        Assert.Contains($"Include=\"Altinn.App.Api\" Version=\"{target}\"", _app.Read("App.csproj"));
+    }
+
+    [Fact]
     public async Task DefaultUpgrade_PreservesAnExactPinOfTheLatestVersionAndUsesItsSchemaVersionOnRerun()
     {
         const string version = "[9.0.0-preview.11]";
@@ -294,13 +434,15 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
 
         Assert.Equal(0, result.ExitCode);
         Assert.Equal(0, second.ExitCode);
+        var check = Assert.Single(second.Findings, finding => finding.Code == "project.packageFloor");
+        Assert.Equal(UpgradeFindingKind.Checked, check.Kind);
         Assert.Equal("net11.0", Framework());
         Assert.All(
             XDocument.Load(projectPath).Descendants("PackageReference"),
             reference => Assert.Equal(version, reference.Attribute("Version")?.Value)
         );
         Assert.Contains(
-            SchemaRefMigration.AppDistUrl(schemaVersion) + "/schemas/json/layout/layout.schema.v1.json",
+            $"https://altinn.studio/designer/app-dist/{schemaVersion}/schemas/json/layout/layout.schema.v1.json",
             _app.Read("schema.json"),
             StringComparison.Ordinal
         );
@@ -343,8 +485,14 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         var result = await RunDefault();
 
         Assert.Equal(expectedExitCode, result.ExitCode);
+        var repaired = Assert.Single(result.Findings, finding => finding.Code == "project.packageRaised");
+        Assert.Equal(UpgradeFindingKind.Warning, repaired.Kind);
+        Assert.Equal("App/App.csproj", Assert.Single(repaired.Evidence).Path);
         if (manualDockerfile)
-            Assert.Contains("No .NET base image found", Report(result), StringComparison.Ordinal);
+            Assert.Contains(
+                result.Findings,
+                finding => finding.Code == "project.noDotnetImage" && finding.RequiresManualWork
+            );
         Assert.Equal(
             "9.0.0-preview.11",
             XDocument
@@ -355,10 +503,60 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
                 ?.Value
         );
         Assert.Contains(
-            SchemaRefMigration.AppDistUrl("9.0.0-preview.11") + "/schemas/json/layout/layout.schema.v1.json",
+            "https://altinn.studio/designer/app-dist/9.0.0-preview.11/schemas/json/layout/layout.schema.v1.json",
             _app.Read("schema.json"),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task AReferencedProjectsDowngradeCannotBeFixedByChangingTheAppProject()
+    {
+        WriteOfflineSource();
+        WritePackage("Altinn.App.Api", "9.0.0-preview.10");
+        WritePackage("Altinn.App.Api", "9.0.0-preview.11");
+        WritePackage("Fixture.Extension", "1.0.0", apiDependency: "9.0.0-preview.11");
+        var project = _app.Write(
+            "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Library/Library.csproj" /></ItemGroup>
+            </Project>
+            """
+        );
+        _app.Write(
+            "../Library/Library.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework><WarningsAsErrors>NU1605</WarningsAsErrors></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.10" />
+                <PackageReference Include="Fixture.Extension" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        var before = _app.Read("App.csproj");
+
+        var (result, api, restored) = await new NuGetDowngradeResolver(
+            new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
+        ).Resolve(
+            _app.Root,
+            project,
+            TempAppFolder.DirectEdits,
+            (_, _, _) => { },
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Null(api);
+        Assert.False(restored);
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Equal(before, _app.Read("App.csproj"));
+        Assert.Equal(["project.addPackage", "project.restoreFailed"], result.Findings.Select(f => f.Code));
+        Assert.All(result.Findings, f => Assert.True(f.RequiresManualWork));
+        Assert.Contains("Altinn.App.Api", result.Findings[0].Message, StringComparison.Ordinal);
+        Assert.Contains("9.0.0-preview.11", result.Findings[0].Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -382,6 +580,10 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(3, result.ExitCode);
         Assert.Equal(declarations, FrameworkAndReferences());
         AssertUnchanged(companions);
+        var decision = Assert.Single(result.Findings, finding => finding.Code == "project.ambiguousVersions");
+        Assert.True(decision.RequiresManualWork);
+        Assert.Equal("App/App.csproj", Assert.Single(decision.Evidence).Path);
+        Assert.Contains("9.0.0-preview.10", decision.Message, StringComparison.Ordinal);
         Assert.Contains("floating or ranged Altinn.App v9 versions", Report(result), StringComparison.Ordinal);
     }
 
@@ -405,6 +607,9 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(3, result.ExitCode);
         Assert.Equal(declarations, FrameworkAndReferences());
         AssertUnchanged(companions);
+        var framework = Assert.Single(result.Findings, finding => finding.Code == "project.frameworkDeclaration");
+        Assert.True(framework.RequiresManualWork);
+        Assert.Contains("net11.0", framework.Message, StringComparison.Ordinal);
         Assert.Contains("manually before updating", Report(result), StringComparison.Ordinal);
     }
 
@@ -423,6 +628,26 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(1, result.ExitCode);
         Assert.Equal(declarations, FrameworkAndReferences());
         AssertUnchanged(companions);
+        var failure = Assert.Single(result.Findings, finding => finding.Code == "project.outsideStudioRoot");
+        Assert.True(failure.IsFailure);
+        Assert.Equal("App/App.csproj", Assert.Single(failure.Evidence).Path);
+    }
+
+    [Fact]
+    public async Task DefaultUpgrade_MissingSourceProjectIdentifiesThePackageAndRetainsItsReference()
+    {
+        WritePackageApp("net10.0");
+        WriteSourceProjects();
+        File.Delete(Path.Combine(_app.Root, "src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj"));
+        var original = _app.Read("App.csproj");
+
+        var result = await RunDefault(convertPackageReferences: true, studioRoot: _app.Root);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(original, _app.Read("App.csproj"));
+        var failure = Assert.Single(result.Findings, finding => finding.Code == "project.sourceProjectMissing");
+        Assert.Contains("Altinn.App.Api.csproj", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("Cannot convert Altinn.App.Api safely.", Report(result), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -468,38 +693,5 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         AssertUnchanged(companions);
         Assert.Contains("Altinn.App package references remain", Report(result), StringComparison.Ordinal);
         Assert.DoesNotContain("Target framework moved", Report(result), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Upgrade_SkipCsprojUpgradeLeavesFrameworkAndDockerfileAsTheyWere()
-    {
-        WriteSourceApp("net10.0");
-        var dockerfile = await File.ReadAllTextAsync(
-            Path.Combine(_app.Root, "Dockerfile"),
-            TestContext.Current.CancellationToken
-        );
-
-        var exitCode = await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                _app.Root,
-                "App/App.csproj",
-                9,
-                "net11.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                new UpgradeReport(),
-                new StringWriter(),
-                TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
-
-        Assert.Equal(0, exitCode);
-        Assert.Equal("net10.0", Framework());
-        Assert.Equal(
-            dockerfile,
-            await File.ReadAllTextAsync(Path.Combine(_app.Root, "Dockerfile"), TestContext.Current.CancellationToken)
-        );
     }
 }

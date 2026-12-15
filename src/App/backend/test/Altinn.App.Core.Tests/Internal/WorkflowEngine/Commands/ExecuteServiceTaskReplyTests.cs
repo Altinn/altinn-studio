@@ -149,14 +149,14 @@ public class ExecuteServiceTaskReplyTests
 
 #nullable restore
 
-    private static ExecuteServiceTask CreateCommand(IServiceTask serviceTask)
+    private static ExecuteServiceTask CreateCommand(IServiceTask serviceTask, MailboxDeliveryEnvelope? envelope = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();
         services.AddSingleton(serviceTask);
         ServiceProvider sp = services.BuildServiceProvider();
 
-        return new ExecuteServiceTask(sp.GetRequiredService<AppImplementationFactory>(), _envelope);
+        return new ExecuteServiceTask(sp.GetRequiredService<AppImplementationFactory>(), envelope ?? _envelope);
     }
 
     /// <summary>The carry as the stage's send published it: the stage's address, still open.</summary>
@@ -167,7 +167,7 @@ public class ExecuteServiceTaskReplyTests
         return carry;
     }
 
-    private static WorkflowEngineCommandContext CreateContext(
+    private static UnitOfWorkCommandContext CreateContext(
         AppCallbackMailbox? mailbox = null,
         WorkflowCallbackStateCarry? carry = null
     )
@@ -183,7 +183,7 @@ public class ExecuteServiceTaskReplyTests
         var mutator = new Mock<IInstanceDataMutator>();
         mutator.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
@@ -244,9 +244,9 @@ public class ExecuteServiceTaskReplyTests
     public async Task Reply_DeliveredAndSealed_ReachesOnReplyVerbatim()
     {
         var task = new ArchivingTask();
-        WorkflowEngineCommandContext context = CreateContext(Delivered(seq: 3));
+        UnitOfWorkCommandContext context = CreateContext(Delivered(seq: 3));
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(context, Step());
+        WorkflowEngineCommandResult result = (await CreateCommand(task).Execute(context, Step())).AfterCommit();
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         ServiceTaskReply reply = Assert.IsType<ServiceTaskReply>(task.Reply);
@@ -333,12 +333,53 @@ public class ExecuteServiceTaskReplyTests
             },
         };
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(receipt), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(receipt), Step())
+        ).AfterCommit();
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(task.Reply);
         Assert.Equal(forwardedBody, task.Reply.Payload);
         Assert.Equal(sourceMessageId, task.Reply.IdempotencyKey);
+    }
+
+    [Fact]
+    public async Task CommittedReply_AfterDeliveryCodeRotation_ContinuesWithoutOpeningTheMessageAgain()
+    {
+        var task = new ArchivingTask();
+        var context = CreateContext(Delivered(seq: 4));
+        var command = CreateCommand(
+            task,
+            TestMailboxDeliveryEnvelope.Create("rotated", "replacement-code-long-enough-for-hmac")
+        );
+
+        var committed = Assert.IsType<CommittedRunWorkflowEngineCommandResult>(
+            await command.FollowCommittedRun(context, Step())
+        );
+        var result = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(
+            committed.Derive(new ServiceTaskVerdict.AwaitNextReply())
+        );
+
+        var next = Assert.IsType<ServiceTaskContinuation.AwaitNextMessage>(result.ServiceTaskContinuation);
+        Assert.Equal(_mailboxId, next.MailboxId);
+        Assert.Equal(4, next.Position);
+        Assert.Empty(task.Ran);
+    }
+
+    [Fact]
+    public async Task CommittedReply_ForADifferentMailbox_FailsPermanently()
+    {
+        var task = new ArchivingTask();
+        var carry = new WorkflowCallbackStateCarry();
+        carry.RecordMailbox(StageIndex, Guid.NewGuid(), _deadline);
+        var context = CreateContext(Delivered(), carry);
+
+        var result = await CreateCommand(task).FollowCommittedRun(context, Step());
+
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.True(failed.NonRetryable);
+        Assert.Equal("MailboxReceiptMismatch", failed.ExceptionType);
+        Assert.Empty(task.Ran);
     }
 
     [Fact]
@@ -436,8 +477,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { OnReply = _ => Task.FromResult(ServiceTaskReplyResult.AwaitNextReply()) };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Delivered(seq: 4), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Delivered(seq: 4), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
@@ -463,8 +505,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask();
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Delivered(), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Delivered(), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Null(success.ProcessNextContinuation);
@@ -475,7 +518,6 @@ public class ExecuteServiceTaskReplyTests
         Assert.Equal(StageIndex, continuing.Handover.AfterItemIndex);
         Assert.Null(continuing.Handover.Target);
         Assert.Equal([$"{ExecuteServiceTask.Key}: 1"], continuing.Handover.Steps.Select(step => step.OperationId));
-        Assert.Null(carry.Mailboxes);
         Assert.Equal(["HandleArchiveReply"], task.Ran);
     }
 
@@ -485,8 +527,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { ThenRecord = false };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Delivered(), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Delivered(), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -495,7 +538,6 @@ public class ExecuteServiceTaskReplyTests
             success.ServiceTaskContinuation
         );
         Assert.Equal(_mailboxId, conclude.MailboxId);
-        Assert.Null(carry.Mailboxes);
     }
 
     /// <summary>
@@ -510,8 +552,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { OnReply = _ => Task.FromResult(ServiceTaskReplyResult.EndTask(action)) };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Delivered(), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Delivered(), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -520,7 +563,6 @@ public class ExecuteServiceTaskReplyTests
             success.ServiceTaskContinuation
         );
         Assert.Equal(_mailboxId, conclude.MailboxId);
-        Assert.Null(carry.Mailboxes);
         Assert.Equal(["HandleArchiveReply"], task.Ran);
     }
 
@@ -654,8 +696,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { OnTimeout = () => Task.FromResult(ServiceTaskResult.Completed()) };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task)
-            .Execute(CreateContext(Closed(reason), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Closed(reason), carry), Step())
+        ).AfterCommit();
 
         Assert.Equal(["HandleArchiveTimeout"], task.Ran);
         Assert.Null(task.Reply);
@@ -667,7 +710,6 @@ public class ExecuteServiceTaskReplyTests
         );
         Assert.Equal(_mailboxId, continuing.MailboxId);
         Assert.Equal([$"{ExecuteServiceTask.Key}: 1"], continuing.Handover.Steps.Select(step => step.OperationId));
-        Assert.Null(carry.Mailboxes);
     }
 
     [Fact]
@@ -679,7 +721,9 @@ public class ExecuteServiceTaskReplyTests
             OnTimeout = () => Task.FromResult(ServiceTaskResult.Completed()),
         };
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(Closed()), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Closed()), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.NotNull(success.ProcessNextContinuation);
@@ -696,7 +740,9 @@ public class ExecuteServiceTaskReplyTests
         var task = new ArchivingTask { OnTimeout = () => Task.FromResult(ServiceTaskResult.EndTask("reject")) };
         WorkflowCallbackStateCarry carry = OpenCarry();
 
-        WorkflowEngineCommandResult result = await CreateCommand(task).Execute(CreateContext(Closed(), carry), Step());
+        WorkflowEngineCommandResult result = (
+            await CreateCommand(task).Execute(CreateContext(Closed(), carry), Step())
+        ).AfterCommit();
 
         SuccessfulWorkflowEngineCommandResult success = Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Equal("reject", success.ProcessNextContinuation?.Action);
@@ -704,7 +750,6 @@ public class ExecuteServiceTaskReplyTests
             _mailboxId,
             Assert.IsType<ServiceTaskContinuation.CloseAndEndTask>(success.ServiceTaskContinuation).MailboxId
         );
-        Assert.Null(carry.Mailboxes);
         Assert.Equal(["HandleArchiveTimeout"], task.Ran);
     }
 

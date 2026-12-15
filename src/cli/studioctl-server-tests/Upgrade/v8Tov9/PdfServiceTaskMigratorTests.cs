@@ -1,11 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.PdfServiceTaskMigration;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
-using LayoutSetsToTaskUiMigrator = Altinn.Studio.Cli.Upgrade.v8Tov9.LayoutSetsMigration.LayoutSetsToTaskUiMigrator;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -16,7 +15,9 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> MigrateResult() =>
-        await new PdfServiceTaskMigrator(_app.Root, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate();
+        await TempAppFolder.ApplyAsync(
+            new PdfServiceTaskMigrator(_app.App, _app.Scan()).Plan(TestContext.Current.CancellationToken)
+        );
 
     private async Task<IReadOnlyList<string>> Migrate() => (await MigrateResult()).Warnings;
 
@@ -71,6 +72,77 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             _app.Read("config/applicationmetadata.json"),
             StringComparison.Ordinal
         );
+    }
+
+    [Theory]
+    [InlineData(""" "taskId":"Task_1" """)]
+    [InlineData(""" "id":42, "taskIds":["Task_1"] """)]
+    [InlineData(""" "id":"ok", "taskIds":["Task_1"] """)]
+    [InlineData(""" "id":"model", "taskId":"Task_1", "taskIds":["Task_2"] """)]
+    [InlineData(""" "id":"model", "taskId":"Task_1", "TaskId":"Task_1" """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1"], "taskIds":["Task_1"] """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1",null] """)]
+    [InlineData(""" "id":"model", "taskId":false """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1"], "EnablePdfCreation":false """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1"], "AppLogic":{} """)]
+    [InlineData(""" "id":"model", "taskIds":["Task_1"], "ID":"other" """)]
+    public async Task UnresolvedMetadataKeepsAllFlagsAndTheProcess(string properties)
+    {
+        var metadata = $$$"""
+            {
+              "dataTypes":[
+                {"id":"ok", "taskIds":["Task_1"], "enablePdfCreation":true, "appLogic":{"classRef":"OK","autoCreate":true}},
+                {"enablePdfCreation":true, "appLogic":{"classRef":"Form","autoCreate":true}, {{{properties}}}}
+              ]
+            }
+            """;
+        var process = Process(Task("Task_1", "data"), Flow("Flow_end", "Task_1", "EndEvent_1"), EndEvent("EndEvent_1"));
+        _app.Write("config/applicationmetadata.json", metadata);
+        _app.Write("config/process/process.bpmn", process);
+
+        var result = await MigrateResult();
+
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Equal("metadata.pdfBinding", Assert.Single(result.Findings).Code);
+        Assert.Equal(metadata, _app.Read("config/applicationmetadata.json"));
+        Assert.Equal(process, _app.Read("config/process/process.bpmn"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CommentsEscapesTrailingCommasAndEncodingSurviveTheMigration(bool bom)
+    {
+        const string source = """
+            {
+              "DataTypes": [
+                /* keep this example
+                   "enablePdfCreation": false,
+                */
+                {"ID":"model", "TaskIds":["Task_1",], "EnableP\u0064fCreation":true, "AppLogic":{"ClassRef":"A","AutoCreate":true}},
+              ],
+            }
+            """;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(source);
+        _app.WriteBytes("config/applicationmetadata.json", bom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes);
+        _app.Write(
+            "config/process/process.bpmn",
+            Process(Task("Task_1", "data"), Flow("Flow_end", "Task_1", "EndEvent_1"), EndEvent("EndEvent_1"))
+        );
+
+        Assert.False((await MigrateResult()).RequiresManualFollowUp);
+        Assert.NotNull(ElementById(ProcessAfter(), "PdfTask_Task_1"));
+        var process = _app.Read("config/process/process.bpmn");
+        var updated = _app.ReadBytes("config/applicationmetadata.json");
+        Assert.Equal(bom, updated is [0xEF, 0xBB, 0xBF, ..]);
+        Assert.Equal(
+            source.Replace("\"EnableP\\u0064fCreation\":true, ", "", StringComparison.Ordinal),
+            _app.Read("config/applicationmetadata.json")
+        );
+
+        Assert.False((await MigrateResult()).RequiresManualFollowUp);
+        Assert.Equal(updated, _app.ReadBytes("config/applicationmetadata.json"));
+        Assert.Equal(process, _app.Read("config/process/process.bpmn"));
     }
 
     [Fact]
@@ -266,6 +338,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
     [Theory]
     [InlineData("ui/Task_1/Settings.json", """{ "defaultDataType": "model" }""")]
+    [InlineData("ui/Task_1/Settings.json", """{ "DefaultDataType": "model" }""")]
     [InlineData("ui/layout-sets.json", """{ "sets": [{ "id": "form", "dataType": "model", "tasks": ["Task_1"] }] }""")]
     public async Task DownstreamGateway_IsPinnedToTheDataModelOfTheTasksUiSettings(string file, string content)
     {
@@ -321,10 +394,9 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         second.Write("config/process/process.bpmn", bpmn);
 
-        await new PdfServiceTaskMigrator(
-            second.Root,
-            new CSharpSourceScanner(Path.Combine(second.Root, "App"))
-        ).Migrate();
+        await TempAppFolder.ApplyAsync(
+            new PdfServiceTaskMigrator(second.App, second.Scan()).Plan(TestContext.Current.CancellationToken)
+        );
         Assert.False(
             second.ReadBytes("config/process/process.bpmn") is [0xEF, 0xBB, 0xBF, ..],
             "expected no UTF-8 BOM to be introduced"
@@ -1180,7 +1252,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         WriteTaskUi("ui/form", LayoutSettings(defaultDataType: null));
 
-        var layoutSets = new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+        var layoutSets = _app.MoveLayouts();
         var result = await MigrateResult();
 
         Assert.True(layoutSets.LayoutSetsDeleted);
@@ -1192,6 +1264,89 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Equal("pdfReceipt", settings["pages"]?["pdfLayoutName"]?.GetValue<string>());
         Assert.Null(Json($"{DataTaskFolder}/Settings.json")["pages"]?["pdfLayoutName"]);
         Assert.DoesNotContain("layouts/pdfReceipt.json", Files(DataTaskFolder).Keys);
+    }
+
+    private void WritePartialLayoutMigration(bool copyRequired)
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        _app.Write(
+            "ui/layout-sets.json",
+            """
+            { "sets": [
+              { "id": "form", "dataType": "datamodel", "tasks": ["Task_1"] },
+              { "id": "other", "tasks": ["other"] }
+            ] }
+            """
+        );
+        _app.Write("ui/other/Settings.json", "{}");
+        WriteTaskUi(
+            "ui/form",
+            LayoutSettings(defaultDataType: null),
+            copyRequired ? ["""{ "id": "nav", "type": "NavigationBar" }"""] : []
+        );
+
+        var plan = _app.MoveLayouts();
+        Assert.False(plan.LayoutSetsDeleted);
+        var finding = Assert.Single(plan.Findings);
+        Assert.Equal("layouts.missingDataType", finding.Code);
+        Assert.Equal("other", Assert.Single(finding.Evidence).Symbol);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CustomPdfUsesVerifiedTaskFolderWhileAnUnrelatedBindingIsPending(bool copyRequired)
+    {
+        WritePartialLayoutMigration(copyRequired);
+        var original = _app.ReadBytes("ui/form/layouts/pdfReceipt.json");
+
+        var result = await MigrateResult();
+
+        Assert.False(HasAutoPdfTaskIds(PdfTaskAfter("Task_1")));
+        Assert.Equal("datamodel", Json($"{PdfTaskFolder}/Settings.json")["defaultDataType"]?.GetValue<string>());
+        Assert.Equal(
+            "pdfReceipt",
+            Json($"{PdfTaskFolder}/Settings.json")["pages"]?["pdfLayoutName"]?.GetValue<string>()
+        );
+        Assert.DoesNotContain(
+            "enablePdfCreation",
+            _app.Read("config/applicationmetadata.json"),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(original, _app.ReadBytes("ui/form/layouts/pdfReceipt.json"));
+        Assert.Equal(original, _app.ReadBytes($"{DataTaskFolder}/layouts/pdfReceipt.json"));
+        Assert.Equal(copyRequired, result.RequiresManualFollowUp);
+        Assert.Empty(_app.MoveLayouts().Edits);
+        var servicePages = await ServiceTaskPageMigration.Plan(_app.App);
+        Assert.Empty(servicePages.Findings);
+        Assert.Empty(servicePages.Edits);
+        var repeat = await MigrateResult();
+        Assert.Empty(repeat.Edits);
+        Assert.Equal(copyRequired, repeat.RequiresManualFollowUp);
+        if (copyRequired)
+            Assert.Contains(repeat.Findings, f => f.Code == "pdf.reviewCopiedFolder");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CustomPdfWaitsWhenTheCopiedTaskFolderIsIncompleteOrDivergent(bool missing)
+    {
+        WritePartialLayoutMigration(copyRequired: false);
+        var page = $"{DataTaskFolder}/layouts/{_pageOrder[0]}.json";
+        if (missing)
+            File.Delete(Path.Combine(_app.Root, "App", page));
+        else
+            _app.Write(page, "{}");
+
+        var result = await MigrateResult();
+
+        Assert.Contains(result.Findings, f => f.Code == "pdf.pendingLayoutSet");
+        Assert.True(result.RequiresManualFollowUp);
+        Assert.Empty(result.Edits);
+        Assert.False(FolderExists(PdfTaskFolder));
+        Assert.Contains("enablePdfCreation", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1216,7 +1371,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         Assert.Contains(heldBack.Warnings, w => w.Contains("layout set 'form'", StringComparison.Ordinal));
         Assert.Contains(heldBack.Todos, t => t.Contains("[Task_1]", StringComparison.Ordinal));
 
-        new LayoutSetsToTaskUiMigrator(_app.Root).Migrate();
+        _app.MoveLayouts();
         var rerun = await MigrateResult();
 
         Assert.Empty(rerun.Todos);
@@ -1302,6 +1457,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
     [Theory]
     [InlineData("{ \"pages\": { \"pdfLayoutName\": \"pdfReceipt\" ", "not valid JSON")]
     [InlineData("{ \"pages\": { \"pdfLayoutName\": true } }", "not a string")]
+    [InlineData("""{"defaultDataType":"first","DefaultDataType":"second"}""", "ambiguous")]
     public async Task UnreadableTaskSettings_AreSkippedAndFlagKept(string settings, string reason)
     {
         // Without knowing whether the task customized its PDF, neither mode is known to be faithful.
@@ -1400,6 +1556,16 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             _app.Read("config/applicationmetadata.json"),
             StringComparison.Ordinal
         );
+        Assert.Equal(
+            taskFolderBefore.Keys.Where(path => path != "layouts/pdfReceipt.json"),
+            Files(DataTaskFolder).Keys
+        );
+        Assert.Null(Json($"{DataTaskFolder}/Settings.json")["pages"]?["pdfLayoutName"]);
+        var decision = Assert.Single(result.Findings, f => f.Code == "pdf.reviewCopiedFolder");
+        Assert.Equal(
+            new UpgradeEvidence($"App/{PdfTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
+            Assert.Single(decision.Evidence)
+        );
         var todo = Assert.Single(result.Todos);
         Assert.Contains(reason, todo, StringComparison.Ordinal);
         Assert.Contains(
@@ -1414,6 +1580,107 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         Assert.Contains("target.taskId", todo, StringComparison.Ordinal);
         Assert.Contains("https://docs.altinn.studio/", todo, StringComparison.Ordinal);
+
+        // The flag and the data task's PDF layout are gone. The copy still has the same dependency.
+        var afterFirst = Files("");
+        var second = await MigrateResult();
+        var review = Assert.Single(second.Findings, f => f.Code == "pdf.reviewCopiedFolder");
+        Assert.Equal(decision.Code, review.Code);
+        Assert.Equal(decision.Evidence, review.Evidence);
+        var outstanding = Assert.Single(second.Todos);
+        Assert.Contains(reason, outstanding, StringComparison.Ordinal);
+        Assert.Contains("App/ui/PdfTask_Task_1", outstanding, StringComparison.Ordinal);
+        Assert.Contains("target.taskId", outstanding, StringComparison.Ordinal);
+        Assert.DoesNotContain("Removed", outstanding, StringComparison.Ordinal);
+        Assert.Equal(afterFirst, Files(""));
+    }
+
+    [Fact]
+    public async Task RetargetedPdf_NoLongerNeedsFollowUpEvenIfExtraFilesRemain()
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(DataTaskFolder, LayoutSettings(), """{ "id": "nav", "type": "NavigationBar" }""");
+        Assert.Single((await MigrateResult()).Todos);
+
+        var settingsPath = $"{PdfTaskFolder}/Settings.json";
+        _app.Write(
+            settingsPath,
+            _app.Read(settingsPath).Replace("defaultDataType", "DefaultDataType", StringComparison.Ordinal)
+        );
+
+        // Removing the incompatible component alone leaves the summary on the copied pages.
+        _app.Write($"{PdfTaskFolder}/layouts/pdfReceipt.json", Layout("""{ "id": "summary", "type": "Summary2" }"""));
+        var outstanding = Assert.Single(await MigrateTodos());
+        Assert.DoesNotContain("NavigationBar", outstanding, StringComparison.Ordinal);
+        Assert.Contains("summaries", outstanding, StringComparison.Ordinal);
+
+        _app.Write(
+            $"{PdfTaskFolder}/layouts/pdfReceipt.json",
+            Layout("""{ "id": "summary", "type": "Summary2", "target": { "type": "layoutSet", "taskId": "Task_1" } }""")
+        );
+        var afterFix = Files("");
+
+        Assert.Empty((await MigrateResult()).Todos);
+        Assert.Equal(afterFix, Files(""));
+    }
+
+    [Fact]
+    public async Task CopyWithoutADataModel_StillNeedsOneAfterStrippingTheFlag()
+    {
+        _app.Write(
+            "config/applicationmetadata.json",
+            Metadata(
+                """
+                    {
+                      "appLogic": { "classRef": "Form" },
+                      "taskIds": ["Task_1"],
+                      "enablePdfCreation": true
+                    }
+                """
+            )
+        );
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(DataTaskFolder, LayoutSettings(defaultDataType: null));
+
+        Assert.Contains("no data model", Assert.Single(await MigrateTodos()), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "enablePdfCreation",
+            _app.Read("config/applicationmetadata.json"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains("defaultDataType", Assert.Single(await MigrateTodos()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StandaloneCustomPdf_IsNotACopyJustBecauseItsLayoutWouldBlockRetargeting()
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(DataTaskFolder, LayoutSettings());
+        Assert.Empty((await MigrateResult()).Todos);
+
+        _app.Write($"{PdfTaskFolder}/layouts/pdfReceipt.json", Layout("""{ "id": "nav", "type": "NavigationBar" }"""));
+        _app.Write($"{PdfTaskFolder}/layouts/01_Intro.json", Layout("""{ "id": "other", "type": "Heading" }"""));
+
+        Assert.Empty((await MigrateResult()).Todos);
+    }
+
+    [Theory]
+    [InlineData("Flow_PdfTask_Task_1_to_Task_2", "DifferentFlow")]
+    [InlineData("</altinn:taskExtension>", "<altinn:autoPdfTaskIds /></altinn:taskExtension>")]
+    public async Task CopiedPages_WithoutAMatchingCustomServiceTask_NeedNoFollowUp(string before, string after)
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(DataTaskFolder, LayoutSettings(), """{ "id": "nav", "type": "NavigationBar" }""");
+        Assert.Single((await MigrateResult()).Todos);
+
+        const string process = "config/process/process.bpmn";
+        Assert.Contains(before, _app.Read(process), StringComparison.Ordinal);
+        _app.Write(process, _app.Read(process).Replace(before, after, StringComparison.Ordinal));
+
+        Assert.Empty((await MigrateResult()).Todos);
     }
 
     [Fact]
@@ -1441,6 +1708,11 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             """{"pdfLayoutName":"pdfReceipt","order":[]}""",
             Json($"{PdfTaskFolder}/Settings.json")["pages"]?.ToJsonString()
         );
+
+        // Another task may have held the flag back. The existing copy still needs just one to-do.
+        WriteMetadataForTask1();
+        var rerun = await MigrateResult();
+        Assert.Contains("NavigationBar", Assert.Single(rerun.Todos), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1496,6 +1768,21 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
                     StringComparison.Ordinal
                 )
         );
+    }
+
+    [Fact]
+    public async Task PdfTaskSettings_UseTheDeclaredModelRegardlessOfPropertyCasing()
+    {
+        WriteMetadataForTask1();
+        WriteDataThenFeedbackProcess();
+        WriteTaskUi(
+            DataTaskFolder,
+            """{ "pages": { "pdfLayoutName": "pdfReceipt" }, "DefaultDataType": "SecondModel" }"""
+        );
+
+        await MigrateResult();
+
+        Assert.Equal("SecondModel", Json($"{PdfTaskFolder}/Settings.json")["defaultDataType"]?.GetValue<string>());
     }
 
     [Fact]
@@ -1585,8 +1872,10 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
     }
 
-    [Fact]
-    public async Task InterruptedFolderWrite_IsCompletedByTheNextRun()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedFolderWrite_IsCompletedByTheNextRun(bool hasLayout)
     {
         // A run that stopped part-way through writing the folder, before writing the process, left some of
         // its files; the next run completes the folder instead of reporting a collision.
@@ -1603,11 +1892,18 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         _app.Write("config/process/process.bpmn", processBefore);
         foreach (var (path, content) in taskFolderBefore)
             _app.WriteBytes($"{DataTaskFolder}/{path}", content);
-        File.Delete(Path.Combine(_app.Root, "App", PdfTaskFolder, "layouts", "pdfReceipt.json"));
+        var missingFile = hasLayout ? "Settings.json" : "layouts/pdfReceipt.json";
+        File.Delete(Path.Join(_app.Root, "App", PdfTaskFolder, missingFile));
         var result = await MigrateResult();
 
         Assert.Empty(result.Todos);
         Assert.Equal(completeFolder, Files(PdfTaskFolder));
+        var created = Assert.Single(result.Findings, f => f.Code == "pdf.createdLayoutSet");
+        Assert.Equal(
+            new UpgradeEvidence($"App/{DataTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
+            Assert.Single(created.Evidence)
+        );
+        Assert.DoesNotContain("layouts/pdfReceipt.json", Files(DataTaskFolder).Keys);
         Assert.False(HasAutoPdfTaskIds(PdfTaskAfter("Task_1")));
     }
 
@@ -1641,6 +1937,17 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         _app.Write("ui/Task_2/Settings.json", LayoutSettings(pdfLayoutName: null, defaultDataType: "model2"));
         var second = await MigrateResult();
 
+        var pending = Assert.Single(first.Findings, f => f.Code == "pdf.insertTasks");
+        Assert.Equal(
+            [
+                new UpgradeEvidence("App/config/process/process.bpmn", 0, "Task_2"),
+                new UpgradeEvidence("App/config/applicationmetadata.json", 0, "enablePdfCreation"),
+            ],
+            pending.Evidence
+        );
+        var failure = Assert.Single(first.Findings, f => f.Code == "pdf.unreadableSettings");
+        Assert.Contains("not valid JSON", failure.Message, StringComparison.Ordinal);
+        Assert.Equal("App/ui/Task_2/Settings.json", Assert.Single(failure.Evidence).Path);
         Assert.Contains(first.Todos, t => t.Contains("[Task_2]", StringComparison.Ordinal));
         Assert.Empty(second.Todos);
         Assert.Equal(_pdfTaskLayoutSet, layoutSetAfterFirst.Keys);
@@ -1672,6 +1979,11 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
         var result = await MigrateResult();
 
+        var created = Assert.Single(result.Findings, f => f.Code == "pdf.createdLayoutSet");
+        Assert.Equal(
+            new UpgradeEvidence($"App/{DataTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
+            Assert.Single(created.Evidence)
+        );
         Assert.Equal(_pdfTaskLayoutSet, Files(PdfTaskFolder).Keys);
         Assert.Equal(settings, _app.Read($"{DataTaskFolder}/Settings.json"));
         Assert.Contains("layouts/pdfReceipt.json", Files(DataTaskFolder).Keys);

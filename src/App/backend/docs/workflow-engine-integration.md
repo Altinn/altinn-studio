@@ -47,18 +47,24 @@ these rules:
 
 ## Callbacks
 
-A callback checks the callback token, restores the callback state, runs the command, saves what it staged in one save,
-and returns the re-signed state.
+A callback checks the token and verifies the signed state for the instance. A unit-of-work command can stage
+changes to the instance. The callback saves them in one Storage request and returns the re-signed state.
 
-| Response                | Meaning                                                                                       |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| 200                     | The step succeeded. The engine passes the returned state to the next step.                    |
-| 200 with a `defer` part | The step waits. The engine parks the workflow and runs the step again later.                  |
-| 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command. |
-| 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                  |
-| 409                     | A binary element changed and its captured version is gone. See [known gaps](#known-gaps).     |
-| 422                     | A permanent failure, such as invalid state or a stale save.                                   |
-| 500                     | A retryable failure, including an exception that a command throws.                            |
+A snapshot command runs from verified state without contacting Storage, even on retry. It can change only the
+workflow bookkeeping. `MintMailbox` adds the [mailbox](#mailboxes) to the state, and the callback signs it again
+with the original instance, versions and form data. When the bookkeeping is unchanged, the callback returns the
+incoming state byte for byte. The step that enqueues [auxiliary workflows](#auxiliary-workflows) and every step
+in those workflows rely on this path because the instance may have moved on or been deleted.
+
+| Response                | Meaning                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| 200                     | The step succeeded. The engine passes the returned state to the next step.                       |
+| 200 with a `defer` part | The step waits. The engine parks the workflow and runs the step again later.                     |
+| 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command.    |
+| 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                     |
+| 409                     | A handler reported a version conflict from a separate unit of work.                              |
+| 422                     | A permanent failure, such as invalid state, a stale save or a stale read with no save to follow. |
+| 500                     | A retryable failure, including an exception that a command throws.                               |
 
 - The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
   than 408, 418 and 429, but retries a 404 without the marker, since that means no route matched: a pod on an app
@@ -66,10 +72,10 @@ and returns the re-signed state.
   one with callbacks within the step's retry budget, a day by default, lets the workflow continue. A wrong callback URL
   is retried for that budget too, where it used to fail at once.
 - Every command is idempotent, because the engine retries steps.
-- A command reports a failure as a result. The callback does not catch a command's exception, so the engine gets a 500
-  and retries it as transient.
-- Commands and app hooks stage changes on the instance data unit of work and never write to Storage. While the
-  instance is processing, Storage rejects data and process writes that do not come from the workflow's own save.
+- An exception escaping a command normally gives the engine a retryable 500. If the callback's unit of work reports a
+  missing or replaced element, the callback first [looks up the committed save](#saving-to-storage).
+- Unit-of-work commands and app hooks leave the write to the callback. While the instance is processing, Storage rejects
+  data and process writes that do not come from the workflow's own save.
 - A deferral saves nothing and returns the incoming state, so the next attempt starts where this one did. A deferring
   step that changed data fails with a 422.
 
@@ -94,30 +100,68 @@ acquiring.
 
 ## Saving to Storage
 
-Each callback saves through Storage's aggregate mutation endpoint, with the engine's step ID as the `Idempotency-Key`.
+Unit-of-work commands save through Storage's aggregate mutation endpoint, with the step ID as the `Idempotency-Key`.
 Storage replays a save with the same key and previous instance version without comparing the body, since a retry can
-produce different bytes. On a replay the app rebuilds its state from Storage and goes on, so the first committed
-attempt wins. A callback with nothing to save skips Storage, which is safe because the same incoming state leads to
-the same decision.
+produce different bytes. On replay the callback discards its staged changes and uses the instance and versions
+returned with the committed save. A separate instance read could pick up a later write.
 
-A callback reads a binary element by the blob version its state lists, which Storage serves to the service owner. A
-step that runs again after its save was committed gets the state its first attempt got. That state lists the data
-elements as they were before the save, so an element the step deleted or replaced is no longer in Storage as the state
-lists it. The step still reads what its first attempt read, and its save reaches the replay.
+The engine sets `earlierAttemptUnsettled` when a previous attempt failed, timed out or was interrupted. That
+attempt may have committed before the engine lost contact. The flag stays set across deferrals. Without it,
+the callback skips the initial lookup.
+
+For a flagged unit-of-work command, the callback asks Storage for a save matching the step ID and the versions it would
+send on a write. On a match, the callback uses the committed result without running the handler or saving
+again. If there is no match, including when Storage returns 412 because the instance has advanced, the command
+runs. A read-only step can finish, and Storage checks the versions again on any write. Other lookup failures
+are retryable.
+
+A worker that loses its lease may still have a callback in progress. If the retry checks Storage before the
+first attempt commits, both attempts can run the handler. Use the step ID as the idempotency key for external
+calls to avoid repeating their effects.
+
+A service task stage, send, reply or timeout handler can reach a different decision each time it runs. The callback
+saves each successful result as `callerResult` in the same mutation as any data changes. It also saves the result
+when no data changed. On replay, Storage returns the first committed result. The callback uses that result to
+choose the next step and decide whether to close the mailbox.
+[ServiceTaskVerdictFormat](../src/Altinn.App.Core/Internal/WorkflowEngine/ServiceTaskVerdict.cs)
+defines the stored format.
+
+- An attempt that fails or defers before saving can still fail the step or make it wait even if another attempt
+  commits. A later retry that finds the committed result follows it.
+- If Storage returns a committed save without a result, the step fails permanently. An older app may have saved
+  without one, or Storage may need an upgrade. An unreadable result is retryable because the next attempt may
+  reach a newer app version that understands it.
+
+Other commands skip the save when they have no changes.
 
 The state carries the instance's data models unless `AppSettings.CacheFormDataInWorkflowState` is off. When not set, it
 is on only in development, where the engine's dashboard can then show what each step did to the data models. Staging
-environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs the same way,
-by the blob version the state lists, which keeps the data models out of the engine's database. A data model without a
-blob version stays in the state, since a step that runs again after its save was committed would otherwise read what
-that save wrote.
+environments such as TT02 leave them out, as production does. Without them, a callback reads each data model it needs
+from Storage, which keeps the data models out of the engine's database. A data model without a blob version stays in
+the state, since without a version to read by, a step that runs again after its save was committed would read what
+that save wrote without noticing.
 
-Every callback reads this way, not only a step that runs again. If something else replaced the element, the callback's
-save is refused as stale, so it cannot overwrite that change. When Storage does not have the version or refuses to
-serve it, the callback reads the element as it is now and fails if its content has changed.
+When a callback reads a file or an uncached model, it asks Storage for the current content with the captured
+blob version as a precondition, if present. If Storage cannot find the content (404) or the version no longer
+matches (412), the callback discards this attempt's changes and result, even if the handler caught the exception.
+It looks up the step's save before responding.
 
-Storage keeps a deleted or replaced version for seven days, and the record it replays a committed save from for 48
-hours by default. The engine retries a step for a day by default, which is inside both limits.
+- If Storage returns a matching save, the callback follows it.
+- If there is no matching save, including when the instance has advanced beyond it, the original read determines
+  the outcome. A version mismatch fails permanently with 422. A missing element fails retryably with 500 because
+  Storage also returns 404 when the element still exists but its blob is unavailable.
+- If the lookup itself fails, the engine retries. A 403 includes the service-owner diagnosis.
+
+The callback logs the lookup outcome and the handler exception's type and stack trace, even if the command returned
+the exception in a failure result or the lookup threw. Exception messages can contain Storage response bodies, so
+the callback omits them.
+
+While the instance is processing, only workflow saves can replace data elements. When capturing state, the callback
+fetches only uncached forms that have no blob version. The next step can read versioned forms on demand.
+After release, users can edit or delete forms again and no remaining step needs them, so capture reads none.
+
+Storage retains a save's idempotency record for 48 hours by default. Retention must cover the period in which
+a step can be retried or resumed. See [known gaps](#known-gaps) for what happens after expiry.
 
 - Storage allows standalone data value patches and read status updates while the instance is processing, without
   changing its versions. A patch changes only the keys it sends, so writers that need more than last-writer-wins own
@@ -141,11 +185,12 @@ A 403 on a callback's save, or on a call a command makes as the service owner, u
 those rights, and the callback logs which policy to check. A 403 from a platform call that an app's own handler makes
 can have another cause, so check which call was denied before changing the policy.
 
-The step stays retryable. Storage also answers 403 when Altinn Authorization fails to reach a decision, and its
-response does not distinguish that from a missing right, so a permanent failure would fail every step that saves
-during an Authorization outage. On the save the callback answers a 500, because the engine's
+Storage also returns 403 when Altinn Authorization cannot reach a decision. The callback normally returns 500
+on a denied save or lookup so the engine can retry. Its
 [default retry strategy](../../../Runtime/workflow-engine-app/src/WorkflowEngine.App/appsettings.json) stops on a 403.
-Storage commits nothing when it denies a save, so the same step saves once the cause is gone.
+
+One exception applies when the app saves a service task result with a custom token. Only the organization that
+owns the instance may store the result. The callback treats any 403 on that save as permanent and returns 422.
 
 The gateways also run as the service owner, through the data accessor they are given. A gateway that calls
 `IDataClient` directly acts as the caller, and the accessor does not see what it changes.
@@ -157,11 +202,13 @@ The gateways also run as the service owner, through the data accessor they are g
 - The engine leaves the workflow context, the state and the labels of workflows and steps out of its idempotency
   hash. Requests that differ only in actor or language share the acquire workflow, and the first request's language
   applies to the whole chain.
-- A retried callback can enqueue its continuation with different signed state, such as after an app code rotation or a
-  Storage replay. The retry joins the workflow its first attempt enqueued, which keeps the state of that attempt.
-- If a retry differs in anything else under the same key, such as its steps, the engine answers 409. For the
-  continuation of a transition, the app accepts the existing one when exactly one matches its key, source task visit
-  and parent.
+- A callback uses its step ID as the key for its save and for any successor enqueue. Each step enqueues at most
+  once, including the step that submits an entire auxiliary batch. A missing or empty step ID fails the callback
+  before the command runs.
+- A retry with different signed state joins the first enqueue and keeps its original state. If the request fingerprint
+  changes, the engine returns 409. The service task relay accepts an existing non-abandoned workflow under the step ID.
+  For a process transition, the app also checks that exactly one candidate matches the source task visit and that it
+  depends on the same parent.
 
 ## Concurrent requests
 
@@ -197,11 +244,8 @@ which makes it about a third larger.
 The same plaintext encrypts to the same value under the same app code, so a retried enqueue still matches the
 fingerprint the engine stored for its idempotency key. A retry that crosses the app's switch to a new code, which the
 paragraph on rotation below describes, or a deploy that changes the setting, sends different bytes, and the engine
-refuses it as a conflict, as it refuses a different transition at the same instance version. The user sees the transition already happened when
-they reload. A service task step that enqueues its successor treats a workflow under its own step id, which is the
-idempotency key, as its earlier attempt, so a conflict there is not a failure; that also covers a redeploy that
-reshapes the pipeline. A process-next a callback enqueues finds its earlier attempt by its idempotency key, labels and
-the workflow it depends on.
+refuses it as a conflict. For a user request, reloading shows the transition that already started. Callback
+enqueues follow the [conflict rules](#identity-and-idempotency) above.
 
 Only writing follows the setting. The app recognizes an encrypted value by its `enc.v1.` prefix and reads plain ones
 too, so turning it on or off does not break workflows in flight. A plain value that already starts with `enc.v1.` is
@@ -337,7 +381,8 @@ delivers messages.
 
 - An external stage is one pipeline item. A `MintMailbox` step creates its mailbox right before the send, keyed on its
   own step ID, so a retried send runs against the address it already published. The mailbox travels in the callback
-  state, keyed by the stage's index, because no later step can derive the mint's key.
+  state, keyed by the stage's index, because no later step can derive the mint's key. On retry, the same step ID
+  returns the original address and deadline.
 - The send shares its workflow only with the `MintMailbox` step before it. Each reply runs alone in a receive workflow
   parked on the mailbox, because the engine hands a message only to a workflow's first step. A reply step carries the
   same item index as the send, and the mailbox receipt in its callback tells the two apart. Every other item after
@@ -348,8 +393,9 @@ delivers messages.
 - Only the step that is done with the replies, or that ends the task, closes the mailbox, and it does so before it
   starts anything that follows. A failure closes nothing, so a resume runs the failed step against the same
   mailbox.
-- Each hop re-signs with the app code current then. A message that waits past the expiry of the code that sealed it
-  fails permanently, since a retry opens the same bytes.
+- Each hop re-signs with the current app code. If the code that sealed a message expires before the handler
+  can read it, the step fails permanently. A retry that finds a committed result checks the mailbox against
+  the signed state and continues without reopening the message.
 - `IServiceTaskReplyForwarder` seals a message in an envelope signed for the mailbox, the service task type and the
   idempotency key, so someone with access to the engine API cannot redirect or replay it. The forwarder does not check
   the mailbox's status first. The engine answers a key it already holds with 200 even after the mailbox closed, so a
@@ -383,17 +429,14 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
-- A retried step that reads a binary data element again, after the lost attempt deleted or replaced it, depends on
-  Storage still having the version the state lists. So does one that reads a data model the lost attempt changed or
-  deleted, when the state does not carry the data models. See [saving to Storage](#saving-to-storage). Once Storage has
-  cleaned the version up, the read fails: a 409 for replaced content, and a 500 that the engine retries for a deleted
-  element. A workflow resumed more than seven days after the lost attempt meets this. One resumed more than 48 hours
-  after it reads the version, but Storage no longer replays the committed save and refuses the new one as stale, which
-  the callback answers with a 422.
+- After the save's idempotency record expires, a step that reads a replaced element can no longer recover the
+  committed save and fails with a 422. A deleted element leads to retries until the engine gives up.
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
   after the commit of the final transition therefore shows only in the failure alert, and an operator resumes the
   workflow with the engine's [resume API](../../../Runtime/workflow-engine/docs/technical-guide.md#resume).
-- The recovery from a 409 on a retried enqueue does not cover the receive and continuation workflows of a mailbox
-  exchange.
 - If a service task's type is missing from dependency injection, its mint and service task steps fail as retryable
   and never succeed.
+- After the save's record expires, a retry of a service task that changed data fails the version check with a 422.
+  A result-only save leaves the version unchanged, so the handler can decide again. While the engine retains the
+  step ID, it prevents a second successor even if the handler chooses a different kind of workflow. Once both
+  records expire, a retry can start a second successor.

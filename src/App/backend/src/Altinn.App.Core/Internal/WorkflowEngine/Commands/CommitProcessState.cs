@@ -15,20 +15,20 @@ internal sealed record ProcessStateChangePayload(ProcessStateChange ProcessState
 /// The instance stays <c>processing</c>; <see cref="ReleaseProcessingStatus"/> or the continuation of a service task
 /// releases it.
 /// </summary>
-internal sealed class CommitProcessState : WorkflowEngineCommandBase<ProcessStateChangePayload>
+internal sealed class CommitProcessState : UnitOfWorkCommandBase<ProcessStateChangePayload>
 {
     public static string Key => "CommitProcessState";
 
     public override string GetKey() => Key;
 
-    protected override ProcessStateChangePayload? ResolvePayload(WorkflowEngineCommandContext context)
+    protected override ProcessStateChangePayload? ResolvePayload(UnitOfWorkCommandContext context)
     {
         ProcessStateChangePayload? payload = base.ResolvePayload(context);
         return payload?.ProcessStateChange is null ? null : payload;
     }
 
     public override Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ProcessStateChangePayload toStoragePayload
     )
     {

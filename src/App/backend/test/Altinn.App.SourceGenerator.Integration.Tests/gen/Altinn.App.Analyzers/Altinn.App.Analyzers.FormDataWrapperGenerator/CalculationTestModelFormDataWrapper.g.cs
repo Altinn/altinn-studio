@@ -2150,24 +2150,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
     #region Remove
 
     /// <inheritdoc />
-    public void RemoveField(
-        global::System.ReadOnlySpan<char> path,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
-    )
+    public void RemoveField(global::System.ReadOnlySpan<char> path)
     {
         if (path.IsEmpty)
         {
             return;
         }
 
-        RemoveRecursive(_dataModel, path, 0, rowRemovalOption);
+        RemoveRecursive(_dataModel, path, 0);
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestModel? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -2204,43 +2200,43 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                 model.Numbers = default;
                 break;
             case "numbers":
-                RemoveRecursive(model.Numbers, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Numbers, path, nextOffset, literalIndex);
                 break;
             case "nullableNumbers" when (nextOffset is -1) && (literalIndex is -1):
                 model.NullableNumbers = default;
                 break;
             case "nullableNumbers":
-                RemoveRecursive(model.NullableNumbers, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.NullableNumbers, path, nextOffset, literalIndex);
                 break;
             case "texts" when (nextOffset is -1) && (literalIndex is -1):
                 model.Texts = default;
                 break;
             case "texts":
-                RemoveRecursive(model.Texts, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Texts, path, nextOffset, literalIndex);
                 break;
             case "valueTypes" when (nextOffset is -1) && (literalIndex is -1):
                 model.ValueTypes = default;
                 break;
             case "valueTypes":
-                RemoveRecursive(model.ValueTypes, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.ValueTypes, path, nextOffset);
                 break;
             case "object" when (nextOffset is -1) && (literalIndex is -1):
                 model.Object = default;
                 break;
             case "object":
-                RemoveRecursive(model.Object, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.Object, path, nextOffset);
                 break;
             case "rows" when (nextOffset is -1) && (literalIndex is -1):
                 model.Rows = default;
                 break;
             case "rows":
-                RemoveRecursive(model.Rows, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Rows, path, nextOffset, literalIndex);
                 break;
             case "copies" when (nextOffset is -1) && (literalIndex is -1):
                 model.Copies = default;
                 break;
             case "copies":
-                RemoveRecursive(model.Copies, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Copies, path, nextOffset, literalIndex);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -2252,8 +2248,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         global::System.Collections.Generic.List<decimal>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -2266,15 +2261,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
     }
 
@@ -2282,8 +2269,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         global::System.Collections.Generic.List<decimal?>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -2296,15 +2282,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
     }
 
@@ -2312,8 +2290,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         global::System.Collections.Generic.List<string>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -2326,23 +2303,14 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestValueTypes? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -2375,8 +2343,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestObject? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -2395,7 +2362,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                 model.Nested = default;
                 break;
             case "nested":
-                RemoveRecursive(model.Nested, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.Nested, path, nextOffset);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -2406,8 +2373,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestNested? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -2432,8 +2398,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestRow>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -2446,28 +2411,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
         else
         {
             var item = model[index];
-            RemoveRecursive(item, path, offset, rowRemovalOption);
+            RemoveRecursive(item, path, offset);
         }
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestRow? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -2489,7 +2445,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                 model.Children = default;
                 break;
             case "children":
-                RemoveRecursive(model.Children, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Children, path, nextOffset, literalIndex);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -2501,8 +2457,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestChild>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -2515,28 +2470,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
         else
         {
             var item = model[index];
-            RemoveRecursive(item, path, offset, rowRemovalOption);
+            RemoveRecursive(item, path, offset);
         }
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestChild? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)

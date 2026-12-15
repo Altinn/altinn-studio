@@ -1,4 +1,4 @@
-using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -8,10 +8,10 @@ public sealed class AppSettingsRemovedKeysDetectorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private MigrationResult Detect() => new AppSettingsRemovedKeysDetector(Path.Combine(_app.Root, "App")).Detect();
+    private Task<MigrationResult> Migrate() => AppSettingsMigrationTests.Apply(_app);
 
     [Fact]
-    public void Reports_removed_keys_and_marks_values_that_are_not_the_default()
+    public async Task Reports_removed_keys_and_marks_values_that_are_not_the_default()
     {
         _app.Write(
             "appsettings.json",
@@ -33,7 +33,7 @@ public sealed class AppSettingsRemovedKeysDetectorTests : IDisposable
             """
         );
 
-        var result = Detect();
+        var result = await Migrate();
 
         Assert.False(result.RequiresManualFollowUp);
         Assert.Equal(
@@ -48,11 +48,19 @@ public sealed class AppSettingsRemovedKeysDetectorTests : IDisposable
     }
 
     [Fact]
-    public void Is_quiet_without_the_keys()
+    public async Task Is_quiet_without_removed_keys()
+    {
+        _app.Write("appsettings.json", """{ "AppSettings": { "AppOidcProvider": "altinn" } }""");
+
+        Assert.Empty((await Migrate()).Findings);
+    }
+
+    [Fact]
+    public async Task Reports_unreadable_json()
     {
         _app.Write("appsettings.json", """{ "AppSettings": { "AppOidcProvider": "altinn" } }""");
         _app.Write("appsettings.Staging.json", "not json");
 
-        Assert.Empty(Detect().Messages);
+        Assert.Equal(["settings.unreadable"], (await Migrate()).Findings.Select(f => f.Code));
     }
 }

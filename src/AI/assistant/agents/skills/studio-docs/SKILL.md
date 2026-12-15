@@ -71,11 +71,10 @@ do not cover it. Do not fetch more pages to look for it.
 ## v9 apps
 
 The v9 docs start with [Hvorfor v9?](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/), which explains why
-v9 exists and what it changes, and
-[the upgrade guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/), which explains how to upgrade
-and the main changes the upgrade makes in an app. Link both when a user asks about v9 or about upgrading from v8. The
-guide leaves out smaller changes, such as API renames and removed layout settings. `studioctl app upgrade v9` prints
-each change it makes and what it leaves to the developer.
+v9 exists and what it changes, [the upgrade guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/),
+and [what the upgrade changes](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/) in an app. Link
+them when a user asks about v9 or about upgrading from v8. They leave out smaller changes, such as API renames.
+`studioctl app upgrade v9` prints each change it makes and what it leaves to the developer.
 
 ## Example apps
 
@@ -104,5 +103,6 @@ instead, and give the user the link.
   docs.
 - [Hvorfor v9?](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/): why v9 exists and what it changes for
   service owners and app developers.
-- [Slik oppgraderer du appen fra v8 til v9](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/): how
-  to upgrade, and the main changes the upgrade makes in an app.
+- [Slik oppgraderer du appen fra v8 til v9](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/) and
+  [Dette endrer oppgraderingen i appen din](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/): how to
+  upgrade, and the main changes the upgrade makes in an app.

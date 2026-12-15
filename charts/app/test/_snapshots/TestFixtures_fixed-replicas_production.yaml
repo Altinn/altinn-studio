@@ -6,7 +6,7 @@ metadata:
   name: ttd-fixed-replicas-deployment
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-fixed-replicas
     heritage: Helm
 ---
@@ -32,7 +32,7 @@ metadata:
     "helm.sh/resource-policy": keep
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-fixed-replicas
     heritage: Helm
 type: Opaque
@@ -45,7 +45,7 @@ metadata:
   name: ttd-fixed-replicas-deployment
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-fixed-replicas
     heritage: Helm
 spec:
@@ -71,7 +71,7 @@ metadata:
   name: ttd-fixed-replicas-deployment-v2
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-fixed-replicas
     heritage: Helm
 spec:
@@ -239,7 +239,7 @@ metadata:
   name: ttd-fixed-replicas-deployment
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-fixed-replicas
     heritage: Helm
 spec:
@@ -257,7 +257,7 @@ metadata:
   name: ttd-fixed-replicas-deployment
   labels:
     app: ttd-fixed-replicas-deployment
-    chart: deployment-3.16.1
+    chart: deployment-3.16.2
     release: ttd-fixed-replicas
     heritage: Helm
 spec:

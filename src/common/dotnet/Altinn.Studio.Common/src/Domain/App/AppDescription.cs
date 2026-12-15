@@ -343,14 +343,24 @@ abstract record ProjectDescription
             AppFilePath path,
             ValueList<string> targetFrameworks,
             ValueList<PackageReference> packageReferences,
-            ValueList<AppFilePath> projectReferences
+            ValueList<AppFilePath> projectReferences,
+            ProjectReferenceItems declarations,
+            ProjectReferenceItems? buildPropsReferences
         )
             : base(path)
         {
             TargetFrameworks = targetFrameworks;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
+            Declarations = declarations;
+            BuildPropsReferences = buildPropsReferences;
         }
+
+        /// <summary>Reference declarations in the project, before expansion or evaluation.</summary>
+        public ProjectReferenceItems Declarations { get; }
+
+        /// <summary>Reference declarations in the nearest <c>Directory.Build.props</c>, if it exists and parses.</summary>
+        public ProjectReferenceItems? BuildPropsReferences { get; }
 
         /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
         public ValueList<string> TargetFrameworks { get; }
@@ -415,9 +425,15 @@ sealed record FormsAppLibrary
         Major = (versions.Exact ?? versions.Lowest)?.Major ?? 0;
     }
 
+    /// <summary>The primary API package name.</summary>
+    public const string ApiPackageName = "Altinn.App.Api";
+
+    /// <summary>The core library package name.</summary>
+    public const string CorePackageName = "Altinn.App.Core";
+
     /// <summary>The Altinn.App packages, in the order an app's package is chosen from.</summary>
     public static IReadOnlyList<string> PackageNames { get; } =
-    ["Altinn.App.Api", "Altinn.App.Api.Experimental", "Altinn.App.Core", "Altinn.App.Core.Experimental"];
+    [ApiPackageName, ApiPackageName + ExperimentalSuffix, CorePackageName, CorePackageName + ExperimentalSuffix];
 
     /// <summary>
     /// The packages that a version of the Altinn.App libraries is published as, <c>Altinn.App.Api</c> first, which
@@ -488,6 +504,12 @@ sealed record FormsAppLibrary
     internal PackageVersionRange Versions { get; }
 
     /// <summary>
+    /// Whether the reference targets a single conventional major version (including ranges ending just before the next
+    /// stable major, such as <c>[8.0,9.0)</c>, or floating <c>8.*</c>).
+    /// </summary>
+    public bool TargetsMajor(int major) => Versions.TargetMajor == major;
+
+    /// <summary>
     /// Reads a reference to one of <see cref="PackageNames"/> whose version NuGet reads: an exact version, a range in
     /// brackets or a floating version. A reference to any other package is not an Altinn.App package, whatever its
     /// version.
@@ -524,7 +546,7 @@ sealed record FormsAppLibrary
     /// Returns the name in <see cref="PackageNames"/> that a package ID is, in that casing, or <c>null</c> when the ID
     /// is not an Altinn.App package. NuGet compares package IDs without regard to case.
     /// </summary>
-    internal static string? FindName(string packageId)
+    public static string? FindName(string? packageId)
     {
         foreach (string name in PackageNames)
         {
