@@ -14,9 +14,7 @@ using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Process.Elements.Base;
-using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.Storage;
-using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
@@ -48,7 +46,6 @@ internal class ProcessEngine : IProcessEngine
     private readonly IProcessEngineAuthorizer _processEngineAuthorizer;
     private readonly ILogger<ProcessEngine> _logger;
     private readonly IValidationService _validationService;
-    private readonly ITranslationService _translationService;
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
     private readonly IWorkflowEngineService _workflowEngineService;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
@@ -78,7 +75,6 @@ internal class ProcessEngine : IProcessEngine
         _authenticationContext = authenticationContext;
         _processEngineAuthorizer = processEngineAuthorizer;
         _validationService = validationService;
-        _translationService = serviceProvider.GetRequiredService<ITranslationService>();
         _logger = logger;
         _workflowEngineService = workflowEngineService;
         _workflowCallbackStateService = serviceProvider.GetRequiredService<WorkflowCallbackStateService>();
@@ -522,19 +518,6 @@ internal class ProcessEngine : IProcessEngine
             await _authenticationContext.Current.GetLanguage(request.Language),
             StorageAuthenticationMethod.ServiceOwner()
         );
-        // A reject abandons the task even when it went through ordinary validation. Only completion needs a receipt.
-        if (
-            altinnTaskType == AltinnTaskTypes.Payment
-            && processNextAction is not "reject"
-            && await PaymentTaskValidation.ValidateCompletion(_processReader, transitionData, currentTaskId)
-                is { } paymentIssue
-        )
-        {
-            var paymentError = await PaymentValidationError(currentTaskId, paymentIssue, transitionData.Language);
-            activity?.SetProcessChangeResult(paymentError);
-            return paymentError;
-        }
-
         ProcessStateChange processStateChange;
         try
         {
@@ -746,36 +729,20 @@ internal class ProcessEngine : IProcessEngine
         );
 
         int errorCount = validationIssues.Count(v => v.Severity == ValidationIssueSeverity.Error);
-        return errorCount == 0 ? null : ValidationFailure(currentTaskId, validationIssues, errorCount);
-    }
+        if (errorCount == 0)
+        {
+            return null;
+        }
 
-    private async Task<ProcessChangeResult> PaymentValidationError(
-        string taskId,
-        ValidationIssue issue,
-        string? language
-    )
-    {
-        List<ValidationIssueWithSource> issues =
-        [
-            ValidationIssueWithSource.FromIssue(issue, nameof(PaymentTaskValidation), noIncrementalUpdates: true),
-        ];
-        await _translationService.TranslateValidationIssues(issues, language);
-        return ValidationFailure(taskId, issues, errorCount: 1);
-    }
-
-    private static ProcessChangeResult ValidationFailure(
-        string taskId,
-        List<ValidationIssueWithSource> issues,
-        int errorCount
-    ) =>
-        new()
+        return new ProcessChangeResult
         {
             Success = false,
             ErrorType = ProcessErrorType.Conflict,
             ErrorTitle = "Validation failed for task",
-            ErrorMessage = $"{errorCount} validation errors found for task {taskId}",
-            ValidationIssues = issues,
+            ErrorMessage = $"{errorCount} validation errors found for task {currentTaskId}",
+            ValidationIssues = validationIssues,
         };
+    }
 
     private async Task<(UserActionResult Result, InstanceWithStorageMetadata? RefreshedInstance)> HandleUserAction(
         Instance instance,

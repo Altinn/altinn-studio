@@ -182,15 +182,18 @@ internal sealed class PaymentProcessTask : IProcessTask
         ?? dataAccessor.Instance.Process?.CurrentTask?.ElementId
         ?? throw new InvalidOperationException("Process task requires a current task id.");
 
-    internal static async Task<PaymentInformation> ReadPaymentInformation(
+    private static async Task<PaymentInformation> ReadPaymentInformation(
         IInstanceDataAccessor dataAccessor,
         DataElement paymentDataElement
     )
     {
         ReadOnlyMemory<byte> paymentData = await dataAccessor.GetBinaryData(paymentDataElement);
-        return JsonSerializer.Deserialize<PaymentInformation>(paymentData.Span, _jsonSerializerOptions)
-            ?? throw new InvalidOperationException("Unable to deserialize stored payment information.");
+        return DeserializePaymentInformation(paymentData.Span);
     }
+
+    internal static PaymentInformation DeserializePaymentInformation(ReadOnlySpan<byte> paymentData) =>
+        JsonSerializer.Deserialize<PaymentInformation>(paymentData, _jsonSerializerOptions)
+        ?? throw new InvalidOperationException("Unable to deserialize stored payment information.");
 
     /// <summary>
     /// Whether the instance already holds a receipt this task generated. Receipts from earlier visits to the task

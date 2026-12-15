@@ -1,7 +1,6 @@
 using System.Net;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Features.Payment.Models;
-using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Models.Validation;
 using Altinn.App.Integration.Tests.WorkflowEngine;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -22,9 +21,9 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         using var session = await InstanceSession.Start(scope.Fixture);
         await EnterPayment(session);
 
-        AssertRefused(await session.Next("confirm"), "PaymentNotCompleted");
+        AssertPaymentNotCompleted((await session.Next("confirm")).ValidationIssues());
         Uri checkout = await Pay(session);
-        AssertRefused(await session.Next("confirm"), "PaymentNotCompleted");
+        AssertPaymentNotCompleted((await session.Next("confirm")).ValidationIssues());
         Instance waiting = await session.Reload();
         Assert.Equal(ProcessStatus.Idle, waiting.Process.Status);
         Assert.Equal("Task_Payment", waiting.Process.CurrentTask.ElementId);
@@ -45,8 +44,13 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         await EnterPayment(session, restricted: true);
         Uri checkout = await Pay(session);
         Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == "restrictedPayment");
-        Assert.DoesNotContain((await session.Validate()).Ok(), issue => issue.Code == "PaymentNotCompleted");
-        AssertRefused(await session.Next("confirm"), "PaymentNotCompleted");
+        var issue = AssertPaymentNotCompleted((await session.Validate()).Ok());
+        Assert.Equal("The payment is not complete.", issue.Description);
+        Assert.DoesNotContain(
+            (await session.Validate(onlyIncrementalValidators: true)).Ok(),
+            issue => issue.Code == "PaymentNotCompleted"
+        );
+        AssertPaymentNotCompleted((await session.Next("confirm")).ValidationIssues());
 
         await Complete(session, checkout);
         // Only the service owner can read this payment. The original user can still confirm it.
@@ -54,17 +58,26 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         using var response = await scope.Fixture.Generic.Get($"{session.InstancePath}/payment", owner);
         using var paid = await response.Read<PaymentInformation>();
         Assert.Equal(PaymentStatus.Paid, paid.Data.Model?.Status);
+        Assert.DoesNotContain((await session.Validate()).Ok(), issue => issue.Code == "PaymentNotCompleted");
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BackAbandonsAnUnpaidTaskEvenWhenRejectIsNotListed(bool restricted)
+    [Fact]
+    public async Task UnlistedRejectValidatesThePayment()
     {
         await using var scope = await GetFixture();
         using var session = await InstanceSession.Start(scope.Fixture);
-        await EnterPayment(session, restricted: restricted);
+        await EnterPayment(session, restricted: true);
+
+        AssertPaymentNotCompleted((await session.Next("reject")).ValidationIssues());
+    }
+
+    [Fact]
+    public async Task ConfiguredRejectAbandonsAnUnpaidTask()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session);
         Uri checkout = await Pay(session);
 
         Assert.Equal("Task_1", (await session.Next("reject")).Ok().CurrentTask?.ElementId);
@@ -108,11 +121,12 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         response.EnsureSuccessStatusCode();
     }
 
-    private static void AssertRefused(ApiResult<AppProcessState> result, string code)
+    private static ValidationIssueWithSource AssertPaymentNotCompleted(List<ValidationIssueWithSource> issues)
     {
-        var issues = result.ValidationIssues();
         var issue = Assert.Single(issues, i => i.Severity == ValidationIssueSeverity.Error);
-        Assert.Equal(code, issue.Code);
-        Assert.Null(issue.CustomTextParameters?.GetValueOrDefault("status"));
+        Assert.Equal("PaymentNotCompleted", issue.Code);
+        Assert.True(issue.NoIncrementalUpdates);
+        Assert.Null(issue.CustomTextParameters);
+        return issue;
     }
 }
