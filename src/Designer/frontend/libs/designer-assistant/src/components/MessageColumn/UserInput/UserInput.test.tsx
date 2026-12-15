@@ -14,6 +14,11 @@ describe('UserInput', () => {
     expect(getTextarea()).toBeInTheDocument();
   });
 
+  it('should show the privacy notice', () => {
+    renderUserInput();
+    expect(screen.getByText(mockTexts.privacyNotice)).toBeInTheDocument();
+  });
+
   it('should render send button', () => {
     renderUserInput();
     expect(getSendButton()).toBeInTheDocument();
@@ -63,6 +68,12 @@ describe('UserInput', () => {
     expect(getSendButton()).toBeDisabled();
     expect(onSubmitMessage).not.toHaveBeenCalled();
     expect(getTextarea()).toHaveValue('Test message');
+  });
+
+  it('should say that the connection is lost', () => {
+    renderUserInput({ connectionLost: true });
+
+    expect(screen.getByText(mockTexts.connectionLost)).toBeInTheDocument();
   });
 
   it('should disable send button when textarea is empty', () => {

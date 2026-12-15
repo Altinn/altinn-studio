@@ -38,13 +38,11 @@ describe('ThreadColumn', () => {
     expect(heading).toBeInTheDocument();
   });
 
-  it('should render the about assistant button', () => {
+  it('should link to the assistant documentation', () => {
     renderThreadColumn();
-    const aboutButton = screen.getByRole('button', {
-      name: mockTexts.aboutAssistantDialog.heading,
-    });
+    const aboutLink = screen.getByRole('link', { name: mockTexts.aboutAssistant });
 
-    expect(aboutButton).toBeInTheDocument();
+    expect(aboutLink).toHaveAttribute('href', aboutAssistantUrl);
   });
 
   it('should render all chat threads in the navigation named by the heading', () => {
@@ -78,8 +76,11 @@ describe('ThreadColumn', () => {
   });
 });
 
+const aboutAssistantUrl = 'https://docs.altinn.studio/assistant/';
+
 const defaultProps: ThreadColumnProps = {
   texts: mockTexts,
+  aboutAssistantUrl,
   chatThreads: [],
   onSelectThread,
   onToggleCollapse,
