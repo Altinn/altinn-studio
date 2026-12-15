@@ -103,7 +103,7 @@ export function CompleteInterface({
             threadId={activeThreadId}
             workflowStatus={currentThreadWorkflowStatus}
             canSubmit={canSubmit}
-            connectionLost={connectionStatus === 'error'}
+            connectionLost={connectionStatus === 'disconnected' || connectionStatus === 'error'}
             enableCompactInterface={false}
             currentUser={currentUser}
           />

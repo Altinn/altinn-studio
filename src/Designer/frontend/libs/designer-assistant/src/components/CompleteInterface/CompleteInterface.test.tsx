@@ -122,13 +122,16 @@ describe('CompleteInterface', () => {
     },
   );
 
-  it('should say that the connection is lost when the connection status is error', () => {
-    renderCompleteInterface({ connectionStatus: 'error' });
+  it.each(['disconnected', 'error'] as const)(
+    'should say that the connection is lost when the connection status is %s',
+    (connectionStatus) => {
+      renderCompleteInterface({ connectionStatus });
 
-    expect(screen.getByText(mockTexts.connectionLost)).toBeInTheDocument();
-  });
+      expect(screen.getByText(mockTexts.connectionLost)).toBeInTheDocument();
+    },
+  );
 
-  it.each(['connected', 'connecting', 'disconnected'] as const)(
+  it.each(['connected', 'connecting'] as const)(
     'should not say that the connection is lost when the connection status is %s',
     (connectionStatus) => {
       renderCompleteInterface({ connectionStatus });
