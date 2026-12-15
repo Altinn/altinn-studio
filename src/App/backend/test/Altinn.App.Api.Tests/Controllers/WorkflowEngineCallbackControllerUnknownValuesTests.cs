@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Altinn.App.Api.Controllers;
 using Altinn.App.Api.Infrastructure.Authentication;
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Api.Tests.Controllers;
 
@@ -30,8 +32,15 @@ public class WorkflowEngineCallbackControllerUnknownValuesTests
             JsonSerializerOptions.Web
         );
         var logger = new FakeLogger<WorkflowEngineCallbackController>();
+        IOptions<AppSettings> settings = Options.Create(
+            new AppSettings { CacheFormDataInWorkflowState = false, EncryptWorkflowEngineData = false }
+        );
+        var encryptor = new WorkflowDataEncryptor(null!, settings, null!);
         await using ServiceProvider services = new ServiceCollection()
-            .AddSingleton(new WorkflowCallbackStateService(null!, null!, null!, null!, null!))
+            .AddSingleton(encryptor)
+            .AddSingleton(
+                new WorkflowCallbackStateService(null!, null!, null!, null!, null!, encryptor, settings, null!)
+            )
             .BuildServiceProvider();
         var actor = new Actor
         {
