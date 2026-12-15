@@ -12,10 +12,11 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 /// <c>hidden</c>.
 /// </summary>
 /// <remarks>
-/// A rule is converted whole or not at all. Its function becomes an expression only when the expression gives the same
-/// answer for every value the fields can have, which the types of the data model and the options of the components
-/// that fill in the fields tell. A rule that is not converted stays in <c>RuleConfiguration.json</c>, and its
-/// components as they are, for a person. What is left in the file after the upgrade is what a person has to do.
+/// A function becomes an expression only when the expression gives the same answer for every value the fields can
+/// have, which the types of the data model and the options of the components that fill in the fields tell. A rule
+/// whose function is not converted stays in <c>RuleConfiguration.json</c>, and its components as they are, for a
+/// person. When it is, every component of the rule that a page has gets the expression, and the rule keeps only the
+/// components no page has, for a person. What is left in the file after the upgrade is what a person has to do.
 /// </remarks>
 internal sealed class ConditionalRendering : IMigration
 {
@@ -85,20 +86,27 @@ internal sealed class ConditionalRendering : IMigration
 
             var hidden = set.Hidden(rule);
             var evidence = new List<Evidence> { at };
-            foreach (var target in rule.Components.Select(set.Component))
+            var found = rule.Components.Where(id => set.Component(id) is not null).ToList();
+            foreach (var target in found.Select(set.Component))
             {
                 if (target?.Hide(hidden) is { } changed)
                     evidence.Add(changed);
             }
-            writer.RemoveRule(entry);
+            var all = found.Count == rule.Components.Count;
+            if (all)
+                writer.RemoveRule(entry);
+            else
+                found.ForEach(id => writer.RemoveComponent(entry, id));
             run.Report(
                 Finding.Changed(
                     "layouts.conditionalConverted",
-                    $"Wrote the rule '{rule.Id}' in {file.Path} as `hidden` on {Names(rule.Components)}, and removed "
-                        + "the rule.",
+                    $"Wrote the rule '{rule.Id}' in {file.Path} as `hidden` on {Names(found)}, and removed "
+                        + (all ? "the rule." : "them from the rule."),
                     [.. evidence]
                 )
             );
+            if (!all)
+                run.Report(Finding.Manual("layouts.conditionalTargets", Missing(rule, set, file.Path), [at]));
         }
         set.Write();
     }
@@ -122,13 +130,8 @@ internal sealed class ConditionalRendering : IMigration
                     + $"{handler.Error}. {Todo}"
             );
 
-        var missing = rule.Components.Where(id => set.Component(id) is null).ToList();
-        if (missing.Count > 0)
-            return (
-                "layouts.conditionalTargets",
-                $"{named} hides or shows {Names(missing)}, which no page of the layout set has that can be read. "
-                    + Todo
-            );
+        if (rule.Components.All(id => set.Component(id) is null))
+            return ("layouts.conditionalTargets", Missing(rule, set, path));
 
         if (set.Conversion(rule).Failure is { } failure)
             return (
@@ -138,6 +141,12 @@ internal sealed class ConditionalRendering : IMigration
             );
         return null;
     }
+
+    private static string Missing(V8ConditionalRendering rule, LayoutSetRules set, AppPath path) =>
+        $"The rule '{rule.Id}' in {path} hides or shows "
+        + Names(rule.Components.Where(id => set.Component(id) is null))
+        + ", which no page of the layout set has that can be read. Write when the components are hidden as `hidden` "
+        + "on them, and remove the rule.";
 
     private static string Names(IEnumerable<string> ids) => string.Join(", ", ids.Select(id => $"'{id}'"));
 

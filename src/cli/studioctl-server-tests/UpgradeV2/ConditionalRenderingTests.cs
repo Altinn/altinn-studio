@@ -206,7 +206,7 @@ public sealed class ConditionalRenderingTests
     }
 
     [Fact]
-    public async Task ARuleThatCannotBeConvertedWholeIsLeftWithThePagesAsTheyAreAndTheOthersAreConverted()
+    public async Task ARuleThatCannotBeConvertedIsLeftWithThePagesAsTheyAreAndTheOthersAreConverted()
     {
         const string rules = """
             {"data":{"conditionalRendering":{
@@ -231,30 +231,32 @@ public sealed class ConditionalRenderingTests
 
         Assert.Equal(
             Choice(
-                """{"id":"details","type":"Paragraph"}""",
+                """{"id":"details","type":"Paragraph","hidden":["equals", ["dataModel", "model.answer"], "yes"]}""",
                 """{"id":"text","type":"Input","dataModelBindings":{"simpleBinding":"model.text"}}""",
                 """{"id":"other","type":"Paragraph","hidden":["equals", ["dataModel", "model.answer"], "yes"]}"""
             ),
             run.Text(Page)
         );
-        Assert.DoesNotContain("works", run.Text(Rules), StringComparison.Ordinal);
         Assert.Equal(
-            rules.Replace(
-                """
-                  "empty":{"selectedFunction":"isYes","selectedFields":{}},
-                  "works":{"selectedFunction":"isYes","inputParams":{"value":"model.answer"},"selectedFields":{"a":"other"}}
-                """,
-                """
-                  "empty":{"selectedFunction":"isYes","selectedFields":{}}
-                """,
-                StringComparison.Ordinal
-            ),
+            rules
+                .Replace(""""a":"details","b":"gone"""", """"b":"gone"""", StringComparison.Ordinal)
+                .Replace(
+                    """
+                      "empty":{"selectedFunction":"isYes","selectedFields":{}},
+                      "works":{"selectedFunction":"isYes","inputParams":{"value":"model.answer"},"selectedFields":{"a":"other"}}
+                    """,
+                    """
+                      "empty":{"selectedFunction":"isYes","selectedFields":{}}
+                    """,
+                    StringComparison.Ordinal
+                ),
             run.Text(Rules)
         );
         var step = run.Step("layouts.conditionalRendering");
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Equal(
             [
+                "layouts.conditionalConverted missing",
                 "layouts.conditionalTargets missing",
                 "layouts.conditionalFailed date",
                 "layouts.conditionalFailed unknown",
@@ -265,13 +267,18 @@ public sealed class ConditionalRenderingTests
             Found(run)
         );
         Assert.Equal(
+            "Wrote the rule 'missing' in App/ui/form/RuleConfiguration.json as `hidden` on 'details', and removed "
+                + "them from the rule.",
+            step.Findings[0].Message
+        );
+        Assert.Equal(
             "The rule 'missing' in App/ui/form/RuleConfiguration.json hides or shows 'gone', which no page of the "
                 + "layout set has that can be read. Write when the components are hidden as `hidden` on them, and "
                 + "remove the rule.",
-            step.Findings[0].Message
+            step.Findings[1].Message
         );
-        Assert.Contains("'absent' not found in RuleHandler.js", step.Findings[2].Message, StringComparison.Ordinal);
-        Assert.Contains("bounded string values", step.Findings[3].Message, StringComparison.Ordinal);
+        Assert.Contains("'absent' not found in RuleHandler.js", step.Findings[3].Message, StringComparison.Ordinal);
+        Assert.Contains("bounded string values", step.Findings[4].Message, StringComparison.Ordinal);
     }
 
     [Theory]
