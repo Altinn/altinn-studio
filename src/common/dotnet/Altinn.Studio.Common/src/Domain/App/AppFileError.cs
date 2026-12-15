@@ -37,4 +37,20 @@ abstract record AppFileError
     {
         internal NotAnObject() { }
     }
+
+    /// <summary>The file is not XML. A file with a document type declaration is not read either.</summary>
+    public sealed record NotXml : AppFileError
+    {
+        internal NotXml(TextPosition position, string parserMessage)
+        {
+            Position = position;
+            ParserMessage = parserMessage;
+        }
+
+        /// <summary>Where the file stops being XML.</summary>
+        public TextPosition Position { get; }
+
+        /// <summary>The parser's own description, in English, for logs rather than for users.</summary>
+        public string ParserMessage { get; }
+    }
 }

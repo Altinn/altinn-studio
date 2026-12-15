@@ -1,0 +1,303 @@
+using System;
+using System.Linq;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
+using Xunit;
+
+namespace Altinn.Studio.Common.Tests.Domain.App;
+
+using Assert = Xunit.Assert;
+
+public sealed class ProcessDocumentTests
+{
+    private const string Namespaces =
+        "xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:altinn=\"http://altinn.no/process\"";
+
+    private static FormsProcessDocument Document(string text)
+    {
+        Assert.True(FormsProcessDocument.TryParse(TextContent.From(text), out var document, out _));
+        return document;
+    }
+
+    // A process with the tasks given, each on a line of its own.
+    private static FormsProcessDocument Process(params string[] tasks) =>
+        Document(
+            $"<bpmn:definitions {Namespaces}>\n  <bpmn:process id=\"p\">\n    <bpmn:startEvent id=\"start\" />\n"
+                + string.Concat(tasks.Select(task => "    " + task + "\n"))
+                + "  </bpmn:process>\n</bpmn:definitions>\n"
+        );
+
+    private static string Typed(string id, string type, string element = "task") =>
+        $"<bpmn:{element} id=\"{id}\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>{type}</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:{element}>";
+
+    [Fact]
+    public void ADocumentGivesTheTasksOfTheProcessAsPlacesInTheOrderTheyAreWritten()
+    {
+        var document = Process(
+            Typed("Task_1", "data"),
+            Typed("Task_2", "pdf", "serviceTask"),
+            "<bpmn:endEvent id=\"end\" />"
+        );
+
+        Assert.Empty(document.Problems);
+        Assert.Equal([0, 1], document.Tasks.Select(task => task.Index));
+        Assert.Equal([4, 5], document.Tasks.Select(task => task.Range.Start.Line));
+    }
+
+    [Theory]
+    [InlineData("<root />", nameof(AppFileProblemKind.WrongType), "/")]
+    [InlineData(
+        "<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" />",
+        nameof(AppFileProblemKind.Missing),
+        "/definitions/process"
+    )]
+    [InlineData(
+        "<d:definitions xmlns:d=\"http://www.omg.org/spec/BPMN/20100524/MODEL\"><d:process/><d:process/></d:definitions>",
+        nameof(AppFileProblemKind.Repeated),
+        "/definitions/process"
+    )]
+    public void AProcessThatCannotBeFoundIsAProblemOfTheDocument(string text, string kind, string path)
+    {
+        var document = Document(text);
+
+        Assert.Empty(document.Tasks);
+        var problem = Assert.Single(document.Problems);
+        Assert.Equal((kind, path), (problem.Kind.ToString(), problem.Path));
+    }
+
+    [Fact]
+    public void AFileThatIsNotXmlHasNoDocument()
+    {
+        Assert.False(FormsProcessDocument.TryParse(TextContent.From("<a><b></a>"), out _, out var error));
+        Assert.Equal(1, Assert.IsType<AppFileError.NotXml>(error).Position.Line);
+        Assert.False(FormsProcessDocument.TryParse([0xFF], out _, out var notUtf8));
+        Assert.IsType<AppFileError.NotUtf8>(notUtf8);
+    }
+
+    [Fact]
+    public void V8ReadsATaskWithOrWithoutATypeAndV9OnlyWithOne()
+    {
+        var document = Process(Typed("Task_1", " data "), "<bpmn:task id=\"Task_2\" />", Typed("Task_3", " "));
+        var v8 = new V8ProcessParser(document);
+        var v9 = new V9ProcessParser(document);
+
+        Assert.True(v8.TryParse(document.Tasks[0], out var typed, out _));
+        Assert.Equal(
+            ("Task_1", "data", nameof(ProcessTaskElement.Task)),
+            (typed.Id, typed.TaskType, typed.Element.ToString())
+        );
+        Assert.True(v9.TryParse(document.Tasks[0], out var typedInV9, out _));
+        Assert.Equal(("Task_1", "data"), (typedInV9.Id, typedInV9.TaskType));
+
+        foreach (var untyped in new[] { document.Tasks[1], document.Tasks[2] })
+        {
+            Assert.True(v8.TryParse(untyped, out var read, out _));
+            Assert.Null(read.TaskType);
+            Assert.False(v9.TryParse(untyped, out _, out var problem));
+            Assert.Equal(nameof(AppFileProblemKind.Missing), problem.Kind.ToString());
+            Assert.EndsWith("/taskType", problem.Path, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void V9ReadsATypeTheAppCarriesOutItselfOnlyOnAServiceTask()
+    {
+        var document = Process(
+            Typed("Task_1", "pdf"),
+            Typed("Task_2", "pdf", "serviceTask"),
+            Typed("Task_3", "custom")
+        );
+        var v8 = new V8ProcessParser(document);
+        var v9 = new V9ProcessParser(document);
+
+        Assert.True(v8.TryParse(document.Tasks[0], out var inV8, out _));
+        Assert.Equal(("pdf", nameof(ProcessTaskElement.Task)), (inV8.TaskType, inV8.Element.ToString()));
+        Assert.False(v9.TryParse(document.Tasks[0], out _, out var problem));
+        Assert.Equal(
+            (nameof(AppFileProblemKind.WrongType), "/definitions/process/task[1]"),
+            (problem.Kind.ToString(), problem.Path)
+        );
+        Assert.True(v9.TryParse(document.Tasks[1], out var service, out _));
+        Assert.Equal(nameof(ProcessTaskElement.ServiceTask), service.Element.ToString());
+        Assert.True(v9.TryParse(document.Tasks[2], out _, out _));
+    }
+
+    [Theory]
+    [InlineData("<bpmn:task />", nameof(AppFileProblemKind.Missing), "/definitions/process/task[2]/@id")]
+    [InlineData("<bpmn:task id=\"\" />", nameof(AppFileProblemKind.Missing), "/definitions/process/task[2]/@id")]
+    [InlineData(
+        "<bpmn:task id=\"t\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>a</altinn:taskType><altinn:taskType>b</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:task>",
+        nameof(AppFileProblemKind.Repeated),
+        "/definitions/process/task[2]/taskType"
+    )]
+    public void ATaskThatDoesNotParseGivesAProblemAndDoesNotKeepTheOthersBack(string task, string kind, string path)
+    {
+        var document = Process(Typed("first", "data"), task, Typed("last", "data"));
+        var v8 = new V8ProcessParser(document);
+
+        Assert.False(v8.TryParse(document.Tasks[1], out _, out var problem));
+        Assert.Equal((kind, path), (problem.Kind.ToString(), problem.Path));
+        Assert.False(new V9ProcessParser(document).TryParse(document.Tasks[1], out _, out var inV9));
+        Assert.Equal(problem, inV9);
+        Assert.True(v8.TryParse(document.Tasks[0], out _, out _));
+        Assert.True(v8.TryParse(document.Tasks[2], out _, out _));
+    }
+
+    [Fact]
+    public void V7ReadTheTaskTypeFromAnAttribute()
+    {
+        var document = Document(
+            $"<bpmn:definitions {Namespaces} xmlns:old=\"http://altinn.no\"><bpmn:process>"
+                + "<bpmn:task id=\"a\" old:tasktype=\" data \" /><bpmn:task id=\"b\" tasktype=\"data\" /><bpmn:task id=\"c\" old:tasktype=\"\" />"
+                + "</bpmn:process></bpmn:definitions>"
+        );
+        var v7 = new V7ProcessParser(document);
+
+        Assert.Equal(["data", null, null], document.Tasks.Select(v7.TaskType));
+    }
+
+    [Fact]
+    public void ATaskTypeIsWrittenWithTheElementsThatHoldItWhenTheTaskHasNone()
+    {
+        var document = Document(
+            $"""
+            <bpmn:definitions {Namespaces}>
+              <bpmn:process id="p">
+                <bpmn:task id="none" name="A">
+                  <bpmn:incoming>Flow_1</bpmn:incoming>
+                </bpmn:task>
+                <bpmn:task id="empty" />
+                <bpmn:task id="extensions">
+                  <bpmn:extensionElements>
+                    <other:thing xmlns:other="urn:other" />
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:task id="extension">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:actions />
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:task id="typed">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType> </altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+              </bpmn:process>
+            </bpmn:definitions>
+            """
+        );
+        var edit = document.Edit();
+        var writer = new V9ProcessWriter(edit);
+
+        foreach (var task in document.Tasks)
+        {
+            writer.SetTaskType(task, "data");
+        }
+
+        Assert.Equal(
+            $"""
+            <bpmn:definitions {Namespaces}>
+              <bpmn:process id="p">
+                <bpmn:task id="none" name="A">
+                  <bpmn:incoming>Flow_1</bpmn:incoming>
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>data</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:task id="empty">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>data</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:task id="extensions">
+                  <bpmn:extensionElements>
+                    <other:thing xmlns:other="urn:other" />
+                    <altinn:taskExtension>
+                      <altinn:taskType>data</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:task id="extension">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:actions />
+                      <altinn:taskType>data</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:task id="typed">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>data</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+              </bpmn:process>
+            </bpmn:definitions>
+            """,
+            edit.ToContent().Value
+        );
+        var after = Document(edit.ToContent().Value);
+        var v9 = new V9ProcessParser(after);
+        Assert.All(after.Tasks, task => Assert.True(v9.TryParse(task, out var read, out _) && read.TaskType == "data"));
+    }
+
+    [Fact]
+    public void ATaskTypeIsWrittenWithThePrefixesTheFileHasAndANamespaceItLacksIsDeclared()
+    {
+        var document = Document(
+            "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\">\r\n\t<process>\r\n\t\t<task id=\"a\">\r\n\t\t</task>\r\n\t</process>\r\n</definitions>"
+        );
+        var edit = document.Edit();
+
+        new V9ProcessWriter(edit).SetTaskType(document.Tasks[0], "data");
+
+        Assert.Equal(
+            "<definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\">\r\n\t<process>\r\n\t\t<task id=\"a\">\r\n"
+                + "\t\t  <extensionElements>\r\n"
+                + "\t\t    <altinn:taskExtension xmlns:altinn=\"http://altinn.no/process\">\r\n"
+                + "\t\t      <altinn:taskType>data</altinn:taskType>\r\n"
+                + "\t\t    </altinn:taskExtension>\r\n"
+                + "\t\t  </extensionElements>\r\n"
+                + "\t\t</task>\r\n\t</process>\r\n</definitions>",
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void ATaskIsWrittenAsAServiceTaskWithEverythingElseAsItIs()
+    {
+        var document = Process(Typed("Task_1", "pdf"), Typed("Task_2", "data"));
+        var edit = document.Edit();
+        var writer = new V9ProcessWriter(edit);
+
+        writer.SetElement(document.Tasks[0], ProcessTaskElement.ServiceTask);
+        writer.SetElement(document.Tasks[1], ProcessTaskElement.Task);
+
+        Assert.Equal(
+            Process(Typed("Task_1", "pdf", "serviceTask"), Typed("Task_2", "data")).Content.Value,
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void AWriterRefusesATaskOfAnotherDocument()
+    {
+        var document = Process(Typed("a", "data"));
+        var other = Process(Typed("a", "data"));
+        var writer = new V9ProcessWriter(document.Edit());
+
+        Assert.Throws<ArgumentException>(() => writer.SetTaskType(other.Tasks[0], "data"));
+        Assert.Throws<ArgumentException>(() => writer.SetElement(other.Tasks[0], ProcessTaskElement.ServiceTask));
+        Assert.Throws<ArgumentException>(() => new V8ProcessParser(document).TryParse(other.Tasks[0], out _, out _));
+        Assert.Throws<ArgumentException>(() => new V7ProcessParser(document).TaskType(other.Tasks[0]));
+    }
+}

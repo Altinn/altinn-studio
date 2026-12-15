@@ -16,22 +16,48 @@ internal
 sealed class AppFileEdit
 {
     private readonly TextContent _content;
+    private readonly NanoJsonEdit? _json;
+    private readonly XmlSourceEdit? _xml;
 
+    // The changes to a JSON file.
     internal AppFileEdit(object document, TextContent content)
     {
         Document = document;
         _content = content;
-        Json = new NanoJsonEdit(content.Value);
+        _json = new NanoJsonEdit(content.Value);
+    }
+
+    // The changes to an XML file.
+    internal AppFileEdit(object document, TextContent content, XmlSource xml)
+    {
+        Document = document;
+        _content = content;
+        _xml = new XmlSourceEdit(xml);
     }
 
     // The document the changes are made to, so that a writer can refuse a place in another document.
     internal object Document { get; }
 
-    internal NanoJsonEdit Json { get; }
+    internal NanoJsonEdit Json => _json ?? throw new InvalidOperationException("The file is not JSON.");
+
+    internal XmlSourceEdit Xml => _xml ?? throw new InvalidOperationException("The file is not XML.");
 
     /// <summary>The file's text with the changes made. The text it had, when no writer changed anything.</summary>
     public TextContent ToContent()
     {
+        if (_xml is not null)
+        {
+            if (_xml.IsEmpty)
+            {
+                return _content;
+            }
+
+            string changed = _xml.Apply();
+            return XmlSource.TryRead(changed, out _, out XmlReadError problem)
+                ? _content.WithText(changed)
+                : throw new InvalidOperationException($"The changes did not leave XML: {problem.Message}");
+        }
+
         if (Json.IsEmpty)
         {
             return _content;
