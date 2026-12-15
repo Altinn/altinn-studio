@@ -1787,6 +1787,32 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         Assert.Equal(Prefill, _app.Read(ProcessorPath));
     }
 
+    [Theory]
+    [InlineData(
+        "private readonly IHttpContextAccessor _httpContextAccessor;",
+        "private readonly IHttpContextAccessor _httpContextAccessor; // brukerens økt"
+    )]
+    [InlineData(
+        "if (data is Form form)",
+        "// Fyll ut e-posten til innsenderen før skjemaet åpnes\n                if (data is Form form)"
+    )]
+    public void ALatin1FileTheRewriteCannotEdit_IsNotReportedAsRewritten(string old, string replacement)
+    {
+        var bytes = System.Text.Encoding.Latin1.GetBytes(Replace(Prefill, old, replacement));
+        _app.Write("Models.cs", Models);
+        var path = _app.WriteBytes(ProcessorPath, bytes);
+
+        var result = Apply(SemanticScannerFactory.CreateScanner(AppFolder, Stub(Sdk.V8), _fiks.Value));
+
+        // The upgrade skips a C# edit that would touch non-ASCII text in a legacy encoding, and asks for UTF-8.
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Contains(result.Findings, static finding => finding.Code == "v9.csharp.encoding");
+        Assert.DoesNotContain(
+            result.Findings,
+            static finding => finding.Code == "csharp.rewrite.readUserIdFromAuthenticationContext"
+        );
+    }
+
     [Fact]
     public void RunningAgain_FindsNothing()
     {
