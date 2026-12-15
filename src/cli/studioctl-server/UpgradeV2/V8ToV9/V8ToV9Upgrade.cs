@@ -42,12 +42,14 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new DataTypes(),
             new TextResources(),
             new ProcessTasks(),
+            new LayoutComponents(),
             // Before every migration that reads the tasks of the process, so that they read them as v9 does.
             new LegacyTaskTypes(),
             new ServiceTaskElements(),
             new ObsoleteSettings(),
             new TextResourceKeys(),
             new RequiredIndicatorTexts(),
+            new Headings(),
             new DataTypeTaskIds(),
         ];
 

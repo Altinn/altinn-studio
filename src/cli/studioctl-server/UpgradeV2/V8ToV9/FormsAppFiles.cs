@@ -25,6 +25,12 @@ internal static class FormsAppFiles
         AppSettingsDocument.TryParse
     );
 
+    /// <summary>The pages of the app's forms: the files of every <c>layouts</c> folder among the UI folders.</summary>
+    public static readonly AppFileSet<FormsLayoutDocument> Layouts = new(
+        AppPaths.Ui + "/**/" + AppPaths.LayoutsFolderName + "/*.json",
+        FormsLayoutDocument.TryParse
+    );
+
     /// <summary>The code of the app, compiled as its project compiled it before the upgrade.</summary>
     public static readonly CSharpFiles Code = new(AppPaths.App + "/**/*.cs", compiledAs: V8Project.Value);
 
