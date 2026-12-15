@@ -93,6 +93,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new Headings(),
             new FileUploadsWithTags(),
             new OptionSources(),
+            new UnreadLayoutProperties(),
             new GridXl(),
             new SaveWhileTyping(),
             new BackButtons(),
