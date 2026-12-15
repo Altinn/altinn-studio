@@ -1,0 +1,83 @@
+using System.Text.RegularExpressions;
+
+namespace Studioctl.Tests.UpgradeV2;
+
+/// <summary>
+/// What the design of UpgradeV2 rules out, checked on its source. The engine is the files directly in the folder. An
+/// upgrade and its migrations are in a folder of their own beneath it.
+/// </summary>
+public sealed partial class DesignTests
+{
+    private static readonly string _root = Root();
+
+    public static TheoryData<string> AllFiles => [.. Files(SearchOption.AllDirectories)];
+
+    public static TheoryData<string> MigrationFiles =>
+        [.. Files(SearchOption.AllDirectories).Except(Files(SearchOption.TopDirectoryOnly))];
+
+    [Theory]
+    [MemberData(nameof(AllFiles))]
+    public void NothingRefersToTheOldUpgradeCode(string file)
+    {
+        Assert.DoesNotMatch(OldNamespace(), File.ReadAllText(Path.Combine(_root, file)));
+    }
+
+    /// <summary>
+    /// A migration gets its files from the engine as documents, and changes them through writers. It does not read or
+    /// write files, take a document apart as JSON, start programs or look at the machine it runs on.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MigrationFiles))]
+    public void AMigrationReachesTheAppOnlyThroughWhatItDeclared(string file)
+    {
+        Assert.DoesNotMatch(OutsideTheApp(), File.ReadAllText(Path.Combine(_root, file)));
+    }
+
+    [Fact]
+    public void TheChecksFindWhatTheyAreFor()
+    {
+        Assert.NotEmpty(MigrationFiles);
+        Assert.Matches(OldNamespace(), "using Altinn.Studio.Cli.Upgrade.v8Tov9;");
+        Assert.DoesNotMatch(OldNamespace(), "using Altinn.Studio.Cli.UpgradeV2.V8ToV9;");
+        foreach (
+            var forbidden in new[]
+            {
+                "File.ReadAllText(path)",
+                "Path.Combine(root, name)",
+                "new FileInfo(path)",
+                "JsonNode.Parse(text)",
+                "NanoJsonReader reader",
+                "Process.Start(tool)",
+                "Environment.GetEnvironmentVariable(name)",
+            }
+        )
+            Assert.Matches(OutsideTheApp(), forbidden);
+        Assert.DoesNotMatch(
+            OutsideTheApp(),
+            "run.Report(Finding.Unreadable(file.Path, problem)); var value = file.Path.Value;"
+        );
+    }
+
+    private static IEnumerable<string> Files(SearchOption depth) =>
+        Directory.EnumerateFiles(_root, "*.cs", depth).Select(file => Path.GetRelativePath(_root, file)).Order();
+
+    private static string Root()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            var candidate = Path.Combine(folder.FullName, "studioctl-server", "UpgradeV2");
+            if (Directory.Exists(candidate))
+                return candidate;
+        }
+        throw new DirectoryNotFoundException("The source of UpgradeV2 is not above the tests.");
+    }
+
+    [GeneratedRegex(@"Altinn\.Studio\.Cli\.Upgrade(?!V2)")]
+    private static partial Regex OldNamespace();
+
+    [GeneratedRegex(
+        @"(?<![.\w])(File|Directory|Path|Environment|Process)\.|\b(FileInfo|DirectoryInfo|FileStream|StreamReader|StreamWriter)\b"
+            + @"|System\.IO|System\.Text\.Json|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer)\b|\bNanoJson"
+    )]
+    private static partial Regex OutsideTheApp();
+}
