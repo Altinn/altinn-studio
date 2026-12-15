@@ -19,6 +19,7 @@ internal
 sealed class FormsLayoutSetsDocument : IAppDocument
 {
     internal const string SetsName = "sets";
+    internal const string UiSettingsName = "uiSettings";
 
     private readonly JsonObjectFile _file;
 
@@ -88,6 +89,9 @@ sealed class FormsLayoutSetsDocument : IAppDocument
 
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content);
+
+    // The file as an object, for what applies to every layout set.
+    internal NanoJsonValue Root => _file.Root;
 
     // Where a value is written. A parser asks when it has a problem to report.
     internal TextRange Range(NanoJsonValue value) => _file.Range(value);

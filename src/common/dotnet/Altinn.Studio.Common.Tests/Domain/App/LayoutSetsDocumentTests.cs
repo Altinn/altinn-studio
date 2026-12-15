@@ -69,4 +69,48 @@ public sealed class LayoutSetsDocumentTests
         Assert.Empty(document.Sets);
         Assert.Equal(expected, document.Problems.Select(problem => $"{problem.Kind} {problem.Path}").Single());
     }
+
+    [Fact]
+    public void V8ParsesTheSettingsOfEveryPageAsAFileOfTheirOwnThatSaysTheSameAsAnotherWrittenOtherwise()
+    {
+        var document = Document("""{"sets":[],"uiSettings":{ "hideCloseButton": true, "x": [1, {"a": "b"}] }}""");
+
+        Assert.True(new V8LayoutSetsParser(document).TryParseUiSettings(out var settings, out _));
+
+        Assert.NotNull(settings);
+        Assert.True(FormsUiSettingsDocument.TryParse(settings.Content, out var file, out _));
+        Assert.True(settings.SameAs(file));
+        Assert.True(settings.SameAs(Settings("""{"x":[1.0,{"a":"b"}],"hideCloseButton":true}""")));
+        Assert.False(settings.SameAs(Settings("""{"x":[{"a":"b"},1],"hideCloseButton":true}""")));
+        Assert.False(settings.SameAs(Settings("""{"x":[1,{"a":"b"}],"hideCloseButton":false}""")));
+        Assert.False(
+            settings.SameAs(Settings("""{"x":[1,{"a":"b"}],"hideCloseButton":true,"hideCloseButton":true}"""))
+        );
+        Assert.False(settings.SameAs(Settings("""{"x":[1,{"a":"b"}]}""")));
+    }
+
+    [Theory]
+    [InlineData("""{"sets":[]}""")]
+    [InlineData("""{"sets":[],"uiSettings":null}""")]
+    [InlineData("""{"sets":[],"uiSettings":{}}""")]
+    public void V8HasNoSettingsOfEveryPageWhenNoneAreWritten(string text)
+    {
+        Assert.True(new V8LayoutSetsParser(Document(text)).TryParseUiSettings(out var settings, out _));
+        Assert.Null(settings);
+    }
+
+    [Theory]
+    [InlineData("""{"uiSettings":[]}""", "WrongType /uiSettings")]
+    [InlineData("""{"uiSettings":{},"uiSettings":{}}""", "Repeated /uiSettings")]
+    public void SettingsOfEveryPageThatCannotBeReadAreAProblem(string text, string expected)
+    {
+        Assert.False(new V8LayoutSetsParser(Document(text)).TryParseUiSettings(out _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
+
+    private static FormsUiSettingsDocument Settings(string text)
+    {
+        Assert.True(FormsUiSettingsDocument.TryParse(TextContent.From(text), out var document, out _));
+        return document;
+    }
 }

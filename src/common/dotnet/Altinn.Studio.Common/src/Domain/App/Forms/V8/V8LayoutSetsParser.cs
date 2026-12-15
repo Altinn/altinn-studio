@@ -70,6 +70,46 @@ sealed class V8LayoutSetsParser
         return true;
     }
 
+    /// <summary>
+    /// Parses the settings of every page of the app, or says what is wrong with them and where. They are
+    /// <c>null</c> when the file has none.
+    /// </summary>
+    public bool TryParseUiSettings(out V8UiSettings? value, [NotNullWhen(false)] out AppFileProblem? problem)
+    {
+        value = null;
+        problem = null;
+        string path = "/" + FormsLayoutSetsDocument.UiSettingsName;
+        int count = AppFileJson.Find(
+            _document.Root,
+            FormsLayoutSetsDocument.UiSettingsName,
+            out NanoJsonProperty written,
+            exactCase: true
+        );
+        if (count > 1)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, path, _document.Range(written.Value));
+            return false;
+        }
+
+        if (count == 0 || written.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (written.Value.Type != NanoJsonType.Object)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(written.Value));
+            return false;
+        }
+
+        if (written.Value.Count > 0)
+        {
+            value = new V8UiSettings(written.Value);
+        }
+
+        return true;
+    }
+
     private bool TryReadText(
         LayoutSetEntry set,
         string name,
@@ -138,5 +178,35 @@ sealed class V8LayoutSetsParser
 
         tasks = new ValueList<string>(read);
         return true;
+    }
+}
+
+/// <summary>
+/// The settings of every page of a v8 app, as <see cref="V8LayoutSetsParser"/> gave them from <c>uiSettings</c> of the
+/// layout sets: such as whether the close button is hidden. v9 reads the same settings from <c>App/ui/Settings.json</c>.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class V8UiSettings
+{
+    private readonly NanoJsonValue _value;
+
+    internal V8UiSettings(NanoJsonValue value)
+    {
+        _value = value;
+        Content = TextContent.From(value.ToString() + "\n");
+    }
+
+    /// <summary>The settings as a file of their own, written as they are written in the layout sets.</summary>
+    public TextContent Content { get; }
+
+    /// <summary>Whether a settings file says the same, however it is written.</summary>
+    public bool SameAs(FormsUiSettingsDocument file)
+    {
+        SerializationCompat.ThrowIfNull(file, nameof(file));
+        return AppFileJson.SameValue(_value, file.Root);
     }
 }

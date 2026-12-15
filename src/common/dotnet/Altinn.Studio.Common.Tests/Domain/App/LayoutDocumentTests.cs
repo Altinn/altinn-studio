@@ -519,14 +519,15 @@ public sealed class LayoutDocumentTests
     }
 
     [Fact]
-    public void LookupsHaveTheNamesOfTheirDataModelBindingsAndARepeatingGroupThoseOfItsTexts()
+    public void LookupsHaveTheNamesOfTheirDataModelBindingsARepeatingGroupThoseOfItsTextsAndASubformItsLayoutSet()
     {
         var document = Page(
             """{"id":"old","type":"OrganisationLookup","dataModelBindings":{"organisation_lookup_orgnr":"a","Name":"b"}}""",
             """{"id":"new","type":"OrganizationLookup"}""",
             """{"id":"person","type":"PersonLookup","dataModelBindings":{"person_lookup_ssn":"a"}}""",
             """{"id":"group","type":"RepeatingGroup","textResourceBindings":{"add_button":"a","title":"b"}}""",
-            """{"id":"list","type":"Input","dataModelBindings":{"a":"a","a":"b"},"textResourceBindings":7}"""
+            """{"id":"list","type":"Input","dataModelBindings":{"a":"a","a":"b"},"textResourceBindings":7}""",
+            """{"id":"items","type":"Subform","layoutSet":"item"}"""
         );
         var parser = new V8LayoutParser(document);
 
@@ -544,6 +545,7 @@ public sealed class LayoutDocumentTests
         Assert.Equal(["person_lookup_ssn"], Assert.IsType<V8PersonLookup>(read[2]).DataModelBindingNames);
         Assert.Equal(["add_button", "title"], Assert.IsType<V8RepeatingGroup>(read[3]).TextResourceBindingNames);
         Assert.Equal(typeof(V8TypingComponent), read[4].GetType());
+        Assert.Equal("item", Assert.IsType<V8Subform>(read[5]).LayoutSet);
     }
 
     [Fact]

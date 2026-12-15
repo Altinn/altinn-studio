@@ -62,6 +62,7 @@ sealed class V8LayoutParser
     internal const string ModeName = "mode";
     internal const string MappingName = "mapping";
     internal const string QueryParametersName = "queryParameters";
+    internal const string LayoutSetName = "layoutSet";
     internal const string RefetchDependenciesName = "refetchDependencies";
     internal const string BindingToShowInSummaryName = "bindingToShowInSummary";
     internal const string SummaryBindingName = "summaryBinding";
@@ -400,6 +401,14 @@ sealed class V8LayoutParser
                 }
 
                 value = new V8OrganisationLookup(common, organisationBindings);
+                break;
+            case V8Subform.ComponentType:
+                if (!TryReadText(component, LayoutSetName, required: false, out string? layoutSet, out problem))
+                {
+                    return false;
+                }
+
+                value = new V8Subform(common, layoutSet);
                 break;
             case V8PersonLookup.ComponentType:
                 if (!TryReadNames(component, DataModelBindingsName, out ValueList<string> personBindings, out problem))
@@ -2086,6 +2095,30 @@ sealed record V8OrganisationLookup : V8LayoutComponent
 
     /// <summary>The names of its data model bindings, in the order they are written.</summary>
     public ValueList<string> DataModelBindingNames { get; }
+}
+
+/// <summary>
+/// A list of the items of a subform. Each item is filled in with the pages of another layout set, which only that
+/// list shows.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8Subform : V8LayoutComponent
+{
+    /// <summary>The type of a subform list.</summary>
+    public const string ComponentType = "Subform";
+
+    internal V8Subform(V8LayoutComponent component, string? layoutSet)
+        : base(component)
+    {
+        LayoutSet = layoutSet;
+    }
+
+    /// <summary>The id of the layout set its items are filled in with, or <c>null</c> when it names none.</summary>
+    public string? LayoutSet { get; }
 }
 
 /// <summary>

@@ -89,4 +89,61 @@ internal static class AppFileJson
         wrong = AppFileProblemKind.WrongType;
         return false;
     }
+
+    // Whether two values say the same, however they are written: the same names with the same values, in any order.
+    // An object with a name written twice says nothing for certain.
+    internal static bool SameValue(NanoJsonValue left, NanoJsonValue right)
+    {
+        if (left.Type != right.Type)
+        {
+            return false;
+        }
+
+        switch (left.Type)
+        {
+            case NanoJsonType.Object:
+                if (left.Count != right.Count)
+                {
+                    return false;
+                }
+
+                foreach (NanoJsonProperty property in left.EnumerateObject())
+                {
+                    if (
+                        Find(left, property.Name, out _, exactCase: true) != 1
+                        || Find(right, property.Name, out NanoJsonProperty other, exactCase: true) != 1
+                        || !SameValue(property.Value, other.Value)
+                    )
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            case NanoJsonType.Array:
+                if (left.Count != right.Count)
+                {
+                    return false;
+                }
+
+                NanoJsonArrayEnumerator items = right.EnumerateArray();
+                foreach (NanoJsonValue item in left.EnumerateArray())
+                {
+                    if (!items.MoveNext() || !SameValue(item, items.Current))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            case NanoJsonType.String:
+                return left.GetString() == right.GetString();
+            case NanoJsonType.Number:
+                return left.GetNumber().Equals(right.GetNumber());
+            case NanoJsonType.Boolean:
+                return left.GetBool() == right.GetBool();
+            default:
+                return true;
+        }
+    }
 }
