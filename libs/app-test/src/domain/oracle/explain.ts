@@ -1,7 +1,7 @@
 import type { LayoutSetMap } from '../app-map/app-map.ts';
 import { describeExpression, fieldsReadBy } from '../app-map/describe.ts';
 import { isUnknown } from '../expressions/values.ts';
-import { readField } from '../layout/data-reference.ts';
+import { readField, transpose } from '../layout/data-reference.ts';
 import type { LayoutComponent } from '../layout/layout.ts';
 import { type Oracle, type Reason, visibilityOf } from './visibility.ts';
 
@@ -46,9 +46,21 @@ export interface RuleResult {
   why?: string;
 }
 
+/**
+ * The fields a rule read and their values, moved into the row the rule was evaluated in, as the evaluator reads them:
+ * `Children.Age` read in row 1 of `Children` is `Children[1].Age`.
+ */
+function valuesReadBy(oracle: Oracle, fields: string[]): [string, unknown][] {
+  const { location, data } = oracle.facts;
+  return fields.map((field) => {
+    const reference = { dataType: oracle.set.dataType, field };
+    const read = location ? transpose(reference, location) : reference;
+    return [read.field, readField(data?.models[read.dataType], read.field) ?? null];
+  });
+}
+
 /** A rule that can hide a component, as data a report or a person can read. */
 export function ruleResult(oracle: Oracle, { source, outcome, error }: Reason): RuleResult {
-  const data = oracle.facts.data?.models[oracle.set.dataType];
   const expression = 'expression' in source ? source.expression : undefined;
   const fields = expression === undefined ? [] : fieldsReadBy(expression);
   return {
@@ -57,9 +69,7 @@ export function ruleResult(oracle: Oracle, { source, outcome, error }: Reason): 
     ...(expression === undefined ? {} : { rule: describeExpression(expression) }),
     ...(fields.length > 0
       ? {
-          values: Object.fromEntries(
-            fields.map((field) => [field, readField(data, field) ?? null]),
-          ),
+          values: Object.fromEntries(valuesReadBy(oracle, fields)),
         }
       : {}),
     outcome: isUnknown(outcome) ? 'unknown' : outcome === true ? 'hides' : 'does not hide',
@@ -68,9 +78,8 @@ export function ruleResult(oracle: Oracle, { source, outcome, error }: Reason): 
 }
 
 function valuesRead(oracle: Oracle, expression: unknown): string {
-  const data = oracle.facts.data?.models[oracle.set.dataType];
-  const values = fieldsReadBy(expression).map(
-    (field) => `${field} is ${JSON.stringify(readField(data, field) ?? null)}`,
+  const values = valuesReadBy(oracle, fieldsReadBy(expression)).map(
+    ([field, value]) => `${field} is ${JSON.stringify(value)}`,
   );
   return values.length > 0 ? ` (${values.join(', ')})` : '';
 }

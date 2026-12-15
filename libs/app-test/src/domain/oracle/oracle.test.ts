@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAppMap } from '../app-map/app-map.ts';
 import type { Facts } from '../expressions/facts.ts';
 import { planSmoke, smokeSteps } from '../smoke-plan.ts';
-import { explain } from './explain.ts';
+import { explain, ruleResult } from './explain.ts';
 import { visibilityOf } from './visibility.ts';
 
 const notMarried = ['notEquals', ['dataModel', 'Person.Status'], 'gift'];
@@ -105,6 +105,21 @@ describe('the oracle', () => {
     });
     expect(visibilityOf(inRow(0), 'childAge').visible).toBe(false);
     expect(visibilityOf(inRow(1), 'childAge').visible).toBe(true);
+  });
+
+  it('reports the values a rule read in the row it was evaluated in', () => {
+    const facts = factsWith({ Children: [{ Age: 4 }, { Age: 30 }] });
+    const oracle = {
+      set,
+      facts: { ...facts, location: { dataType: 'model', field: 'Children[1]' } },
+    };
+    const rules = visibilityOf(oracle, 'childAge').reasons.map((reason) =>
+      ruleResult(oracle, reason),
+    );
+    expect(rules.find((rule) => rule.on === 'childAge')).toMatchObject({
+      outcome: 'does not hide',
+      values: { 'Children[1].Age': 30 },
+    });
   });
 
   it('plans to check the children of a group, but not the rows of a repeating group, which only render when edited', () => {
