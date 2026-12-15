@@ -46,26 +46,22 @@ sealed class V8ApplicationMetadataParser
             return false;
         }
 
-        string? taskId = null;
-        int count = AppFileJson.Find(dataType.Node, TaskIdName, out NanoJsonProperty property);
-        if (count > 1)
+        if (
+            !AppFileJson.TryReadString(
+                dataType.Node,
+                TaskIdName,
+                out string? taskId,
+                out AppFileProblemKind wrong,
+                out NanoJsonValue at
+            )
+        )
         {
-            problem = DataTypeParsing.Problem(dataType, AppFileProblemKind.Repeated, TaskIdName, property.Value);
+            problem = DataTypeParsing.Problem(dataType, wrong, TaskIdName, at);
             return false;
         }
 
-        if (count == 1 && property.Value.Type != NanoJsonType.Null)
-        {
-            if (!property.Value.TryGetString(out string text))
-            {
-                problem = DataTypeParsing.Problem(dataType, AppFileProblemKind.WrongType, TaskIdName, property.Value);
-                return false;
-            }
-
-            taskId = text.Length == 0 ? null : text;
-        }
-
-        value = new V8DataType(id, taskId);
+        // An empty task is no task.
+        value = new V8DataType(id, taskId is { Length: > 0 } ? taskId : null);
         return true;
     }
 }

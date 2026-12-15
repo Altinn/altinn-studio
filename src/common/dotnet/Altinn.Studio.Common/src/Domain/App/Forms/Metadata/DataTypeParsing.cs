@@ -20,30 +20,25 @@ internal static class DataTypeParsing
             return false;
         }
 
-        int count = AppFileJson.Find(dataType.Node, "id", out NanoJsonProperty property);
-        if (count > 1)
+        if (!AppFileJson.TryReadString(dataType.Node, "id", out id, out AppFileProblemKind wrong, out NanoJsonValue at))
         {
-            problem = Problem(dataType, AppFileProblemKind.Repeated, "id", property.Value);
+            problem = Problem(dataType, wrong, "id", at);
         }
-        else if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        else if (id is null)
         {
             problem = new AppFileProblem(AppFileProblemKind.Missing, Path(dataType) + "/id", dataType.Range);
         }
-        else if (!property.Value.TryGetString(out string text))
+        else if (id.Length == 0)
         {
-            problem = Problem(dataType, AppFileProblemKind.WrongType, "id", property.Value);
-        }
-        else if (text.Length == 0)
-        {
-            problem = Problem(dataType, AppFileProblemKind.Missing, "id", property.Value);
+            problem = Problem(dataType, AppFileProblemKind.Missing, "id", at);
         }
         else
         {
-            id = text;
             problem = null;
             return true;
         }
 
+        id = null;
         return false;
     }
 

@@ -19,42 +19,25 @@ sealed class FormsApplicationMetadataDocument : IAppDocument
 {
     internal const string DataTypesName = "dataTypes";
 
-    // Kept, and never read with again, so that the values it gave stay readable for as long as the document does.
-    private readonly NanoJsonReader _reader;
+    private readonly JsonObjectFile _file;
 
-    private FormsApplicationMetadataDocument(TextContent content, NanoJsonReader reader, NanoJsonValue root)
+    private FormsApplicationMetadataDocument(JsonObjectFile file)
     {
-        Content = content;
-        _reader = reader;
+        _file = file;
         var problems = new List<AppFileProblem>();
-        using var lines = new TextLines(content.Value);
-        int count = AppFileJson.Find(root, DataTypesName, out NanoJsonProperty dataTypes);
-        if (count > 1)
+        var (_, items) = file.List(DataTypesName, problems);
+        var entries = new DataTypeEntry[items.Count];
+        for (int index = 0; index < entries.Length; index++)
         {
-            problems.Add(Problem(AppFileProblemKind.Repeated, lines, dataTypes.Value));
-        }
-        else if (count == 1 && dataTypes.Value.Type == NanoJsonType.Array)
-        {
-            var entries = new DataTypeEntry[dataTypes.Value.Count];
-            int index = 0;
-            foreach (NanoJsonValue item in dataTypes.Value.EnumerateArray())
-            {
-                entries[index] = new DataTypeEntry(this, item, index, lines.Range(item.Start, item.End));
-                index++;
-            }
-
-            DataTypes = new ValueList<DataTypeEntry>(entries);
-        }
-        else if (count == 1 && dataTypes.Value.Type != NanoJsonType.Null)
-        {
-            problems.Add(Problem(AppFileProblemKind.WrongType, lines, dataTypes.Value));
+            entries[index] = new DataTypeEntry(this, items[index].Item, index, items[index].Range);
         }
 
+        DataTypes = new ValueList<DataTypeEntry>(entries);
         Problems = [.. problems];
     }
 
     /// <summary>The text of the file.</summary>
-    public TextContent Content { get; }
+    public TextContent Content => _file.Content;
 
     /// <summary>
     /// The items of the <c>dataTypes</c> list, each a place to read from and to write to. Empty when the file has no
@@ -72,14 +55,10 @@ sealed class FormsApplicationMetadataDocument : IAppDocument
         [NotNullWhen(false)] out AppFileError? error
     )
     {
-        if (TextContent.TryDecode(utf8, out TextContent? content))
-        {
-            return TryParse(content, out document, out error);
-        }
-
-        document = null;
-        error = new AppFileError.NotUtf8();
-        return false;
+        document = JsonObjectFile.TryRead(utf8, out JsonObjectFile? file, out error)
+            ? new FormsApplicationMetadataDocument(file)
+            : null;
+        return document is not null;
     }
 
     /// <summary>Parses the text of the file, or says why nothing in it can be read.</summary>
@@ -89,40 +68,17 @@ sealed class FormsApplicationMetadataDocument : IAppDocument
         [NotNullWhen(false)] out AppFileError? error
     )
     {
-        SerializationCompat.ThrowIfNull(content, nameof(content));
-        document = null;
-        NanoJsonReader reader = AppFileJson.CreateReader();
-        if (!reader.TryRead(content.Value, out NanoJsonValue root, out NanoReadError problem))
-        {
-            error = new AppFileError.NotJson(new TextPosition(problem.Line, problem.Column), problem.Message);
-        }
-        else if (root.Type != NanoJsonType.Object)
-        {
-            error = new AppFileError.NotAnObject();
-        }
-        else
-        {
-            document = new FormsApplicationMetadataDocument(content, reader, root);
-            error = null;
-            return true;
-        }
-
-        reader.Dispose();
-        return false;
+        document = JsonObjectFile.TryRead(content, out JsonObjectFile? file, out error)
+            ? new FormsApplicationMetadataDocument(file)
+            : null;
+        return document is not null;
     }
 
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content);
 
-    // Where a value is written. Parsers ask when they have a problem to report, which is rare.
-    internal TextRange Range(NanoJsonValue value)
-    {
-        using var lines = new TextLines(Content.Value);
-        return lines.Range(value.Start, value.End);
-    }
-
-    private static AppFileProblem Problem(AppFileProblemKind kind, TextLines lines, NanoJsonValue value) =>
-        new(kind, "/" + DataTypesName, lines.Range(value.Start, value.End));
+    // Where a value is written. Parsers ask when they have a problem to report.
+    internal TextRange Range(NanoJsonValue value) => _file.Range(value);
 }
 
 /// <summary>

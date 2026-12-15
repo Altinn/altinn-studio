@@ -106,6 +106,53 @@ public sealed class NanoJsonEditTests
         Assert.Throws<InvalidOperationException>(() => edit.Apply());
     }
 
+    [Theory]
+    [InlineData("""[1, 2, 3]""", 0, """[2, 3]""")]
+    [InlineData("""[1, 2, 3]""", 1, """[1, 3]""")]
+    [InlineData("""[1, 2, 3]""", 2, """[1, 2 ]""")]
+    [InlineData("""[{"id":"a"}]""", 0, """[]""")]
+    [InlineData("""[1, 2,]""", 1, """[1, ]""")]
+    [InlineData(
+        "[\n  { \"id\": \"a\" },\n  { \"id\": \"b\" },\n  { \"id\": \"c\" }\n]",
+        1,
+        "[\n  { \"id\": \"a\" },\n  { \"id\": \"c\" }\n]"
+    )]
+    [InlineData("[\r\n  { \"id\": \"a\" },\r\n  { \"id\": \"b\" }\r\n]", 1, "[\r\n  { \"id\": \"a\" }\r\n]")]
+    [InlineData("[\n  1, // one\n  2 // two\n]", 1, "[\n  1 // one\n  // two\n]")]
+    [InlineData("""[1 /* one */, 2]""", 0, """[ /* one */ 2]""")]
+    public void RemovingAnItemTakesItsCommaAndItsLineAndKeepsComments(string original, int index, string expected) =>
+        Assert.Equal(expected, Change(original, (edit, root) => edit.RemoveItem(root, Item(root, index))));
+
+    [Fact]
+    public void RemovingSeveralItemsOfAListLeavesTheRestSeparated()
+    {
+        const string original = """{"list":[1, 2, 3, 4]}""";
+
+        string updated = Change(
+            original,
+            (edit, root) =>
+            {
+                NanoJsonValue list = root.GetProperty("list");
+                edit.RemoveItem(list, Item(list, 3));
+                edit.RemoveItem(list, Item(list, 0));
+            }
+        );
+
+        Assert.Equal("""{"list":[2, 3 ]}""", updated);
+    }
+
+    [Fact]
+    public void AnItemIsRemovedOnlyFromTheListItIsWrittenIn()
+    {
+        const string original = """{"a":[1],"b":[2]}""";
+        using NanoJsonReader reader = Reader();
+        Assert.True(reader.TryRead(original, out NanoJsonValue root, out _));
+        var edit = new NanoJsonEdit(original);
+        NanoJsonValue a = root.GetProperty("a");
+        Assert.Throws<ArgumentException>(() => edit.RemoveItem(a, Item(root.GetProperty("b"), 0)));
+        Assert.Throws<ArgumentException>(() => edit.RemoveItem(root, Item(a, 0)));
+    }
+
     [Fact]
     public void APropertyIsRemovedOnlyFromTheObjectItIsWrittenIn()
     {
@@ -132,6 +179,19 @@ public sealed class NanoJsonEditTests
 
     private static NanoJsonReader Reader() =>
         new(allowTrailingCommas: true, allowComments: true, allowDuplicateKeys: true);
+
+    private static NanoJsonValue Item(NanoJsonValue list, int index)
+    {
+        foreach (NanoJsonValue item in list.EnumerateArray())
+        {
+            if (index-- == 0)
+            {
+                return item;
+            }
+        }
+
+        throw new ArgumentException("No such item.", nameof(index));
+    }
 
     private static NanoJsonProperty Property(NanoJsonValue container, string name)
     {

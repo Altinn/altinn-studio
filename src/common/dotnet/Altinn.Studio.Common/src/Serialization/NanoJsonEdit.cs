@@ -11,12 +11,13 @@ namespace Altinn.Studio.Common.Serialization;
 /// <remarks>
 /// A property added to an object takes the place of a property removed from the same object, so replacing one property
 /// with another changes one line. A property added otherwise goes last, written as the property before it is written.
+/// A property or an item that is removed takes its comma with it, and its line when it has one to itself.
 /// </remarks>
 internal sealed class NanoJsonEdit
 {
     private readonly string _source;
     private readonly List<Splice> _replacements = [];
-    private readonly Dictionary<int, ObjectChanges> _objects = [];
+    private readonly Dictionary<int, ContainerChanges> _containers = [];
 
     /// <summary>Starts changes to the text that the values to change were read from.</summary>
     public NanoJsonEdit(string source)
@@ -26,7 +27,7 @@ internal sealed class NanoJsonEdit
     }
 
     /// <summary>Whether no change has been asked for.</summary>
-    public bool IsEmpty => _replacements.Count == 0 && _objects.Count == 0;
+    public bool IsEmpty => _replacements.Count == 0 && _containers.Count == 0;
 
     /// <summary>Replaces a value with JSON text.</summary>
     public void Replace(NanoJsonValue value, string json)
@@ -38,7 +39,7 @@ internal sealed class NanoJsonEdit
     /// <summary>Removes a property from the object it is written in.</summary>
     public void Remove(NanoJsonValue container, NanoJsonProperty property)
     {
-        ObjectChanges changes = Changes(container);
+        ContainerChanges changes = Changes(container, NanoJsonType.Object);
         foreach (NanoJsonProperty member in container.EnumerateObject())
         {
             if (member.Key.Start == property.Key.Start)
@@ -51,12 +52,28 @@ internal sealed class NanoJsonEdit
         throw new ArgumentException("The property is not written in the object.", nameof(property));
     }
 
+    /// <summary>Removes an item from the list it is written in.</summary>
+    public void RemoveItem(NanoJsonValue list, NanoJsonValue item)
+    {
+        ContainerChanges changes = Changes(list, NanoJsonType.Array);
+        foreach (NanoJsonValue member in list.EnumerateArray())
+        {
+            if (member.Start == item.Start)
+            {
+                changes.Removed.Add(item.Start);
+                return;
+            }
+        }
+
+        throw new ArgumentException("The item is not written in the list.", nameof(item));
+    }
+
     /// <summary>Adds a property to an object, with its value as JSON text.</summary>
     public void Add(NanoJsonValue container, string name, string json)
     {
         SerializationCompat.ThrowIfNull(name, nameof(name));
         SerializationCompat.ThrowIfNull(json, nameof(json));
-        Changes(container).Added.Add((Quote(name), json));
+        Changes(container, NanoJsonType.Object).Added.Add((Quote(name), json));
     }
 
     /// <summary>Writes a string as JSON text.</summary>
@@ -77,7 +94,7 @@ internal sealed class NanoJsonEdit
         }
 
         var splices = new List<Splice>(_replacements);
-        foreach (ObjectChanges changes in _objects.Values)
+        foreach (ContainerChanges changes in _containers.Values)
         {
             Plan(changes, splices);
         }
@@ -112,12 +129,22 @@ internal sealed class NanoJsonEdit
         return result.Append(_source, cursor, _source.Length - cursor).ToString();
     }
 
-    private void Plan(ObjectChanges changes, List<Splice> splices)
+    private void Plan(ContainerChanges changes, List<Splice> splices)
     {
-        var members = new List<NanoJsonProperty>();
-        foreach (NanoJsonProperty member in changes.Container.EnumerateObject())
+        var members = new List<Member>();
+        if (changes.Container.Type == NanoJsonType.Object)
         {
-            members.Add(member);
+            foreach (NanoJsonProperty property in changes.Container.EnumerateObject())
+            {
+                members.Add(new Member(property.Key.Start, property.Key.End, property.Value.Start, property.Value.End));
+            }
+        }
+        else
+        {
+            foreach (NanoJsonValue item in changes.Container.EnumerateArray())
+            {
+                members.Add(new Member(item.Start, item.Start, item.Start, item.End));
+            }
         }
 
         // An added property takes the place of a removed one, in the order they were asked for.
@@ -125,17 +152,17 @@ internal sealed class NanoJsonEdit
         var removed = new bool[members.Count];
         for (int i = 0; i < members.Count; i++)
         {
-            if (!changes.Removed.Contains(members[i].Key.Start))
+            if (!changes.Removed.Contains(members[i].Start))
             {
                 continue;
             }
 
             if (added < changes.Added.Count)
             {
-                NanoJsonProperty old = members[i];
+                Member old = members[i];
                 (string name, string json) = changes.Added[added++];
-                string between = _source.Substring(old.Key.End, old.Value.Start - old.Key.End);
-                splices.Add(new Splice(old.Key.Start, old.Value.End, name + between + json));
+                string between = _source.Substring(old.NameEnd, old.ValueStart - old.NameEnd);
+                splices.Add(new Splice(old.Start, old.End, name + between + json));
             }
             else
             {
@@ -153,7 +180,7 @@ internal sealed class NanoJsonEdit
             }
             else
             {
-                keptEnd = members[i].Value.End;
+                keptEnd = members[i].End;
             }
         }
 
@@ -163,17 +190,17 @@ internal sealed class NanoJsonEdit
         }
     }
 
-    // Removes a property with the comma that separated it from its neighbor, and its whole line when it has one to
-    // itself. A comment next to it stays. Returns where the removal ends.
-    private int Remove(NanoJsonProperty property, int keptEnd, int floor, List<Splice> splices)
+    // Removes a property or an item with the comma that separated it from its neighbor, and its whole line when it has
+    // one to itself. A comment next to it stays. Returns where the removal ends.
+    private int Remove(Member member, int keptEnd, int floor, List<Splice> splices)
     {
-        int start = property.Key.Start;
-        int end = property.Value.End;
+        int start = member.Start;
+        int end = member.End;
         int next = SkipTrivia(end);
         bool hasNextComma = _source[next] == ',';
         if (!hasNextComma)
         {
-            // It is written last, so the comma to remove is the one after the last property that stays.
+            // It is written last, so the comma to remove is the one after the last member that stays.
             int previous = SkipTrivia(keptEnd);
             if (previous < start && _source[previous] == ',')
             {
@@ -182,15 +209,18 @@ internal sealed class NanoJsonEdit
             }
         }
 
-        bool commentInside =
-            _source.AsSpan(property.Key.End, property.Value.Start - property.Key.End).IndexOf('/') >= 0;
+        bool commentInside = _source.AsSpan(member.NameEnd, member.ValueStart - member.NameEnd).IndexOf('/') >= 0;
         bool commentBeforeComma = hasNextComma && _source.AsSpan(end, next - end).IndexOf('/') >= 0;
         if (commentInside || commentBeforeComma)
         {
-            int colon = SkipTrivia(property.Key.End);
-            var kept = new StringBuilder()
-                .Append(_source, property.Key.End, colon - property.Key.End)
-                .Append(_source, colon + 1, property.Value.Start - colon - 1);
+            var kept = new StringBuilder();
+            if (member.ValueStart > member.NameEnd)
+            {
+                int colon = SkipTrivia(member.NameEnd);
+                kept.Append(_source, member.NameEnd, colon - member.NameEnd)
+                    .Append(_source, colon + 1, member.ValueStart - colon - 1);
+            }
+
             if (hasNextComma)
             {
                 kept.Append(_source, end, next - end);
@@ -236,7 +266,7 @@ internal sealed class NanoJsonEdit
         return end;
     }
 
-    private void Append(ObjectChanges changes, List<NanoJsonProperty> members, int from, List<Splice> splices)
+    private void Append(ContainerChanges changes, List<Member> members, int from, List<Splice> splices)
     {
         int open = changes.Container.Start + 1;
         var text = new StringBuilder();
@@ -252,14 +282,14 @@ internal sealed class NanoJsonEdit
             return;
         }
 
-        NanoJsonProperty last = members[members.Count - 1];
-        string between = _source.Substring(last.Key.End, last.Value.Start - last.Key.End);
+        Member last = members[members.Count - 1];
+        string between = _source.Substring(last.NameEnd, last.ValueStart - last.NameEnd);
         if (between.AsSpan().IndexOf('/') >= 0)
         {
             between = ": ";
         }
 
-        int leadStart = last.Key.Start;
+        int leadStart = last.Start;
         while (leadStart > open && _source[leadStart - 1] is ' ' or '\t' or '\r' or '\n')
         {
             leadStart--;
@@ -269,13 +299,13 @@ internal sealed class NanoJsonEdit
         {
             (string name, string json) = changes.Added[i];
             text.Append(',')
-                .Append(_source, leadStart, last.Key.Start - leadStart)
+                .Append(_source, leadStart, last.Start - leadStart)
                 .Append(name)
                 .Append(between)
                 .Append(json);
         }
 
-        splices.Add(new Splice(last.Value.End, last.Value.End, text.ToString()));
+        splices.Add(new Splice(last.End, last.End, text.ToString()));
     }
 
     // The index of the first character at or after the offset that is neither whitespace nor part of a comment. The
@@ -306,17 +336,20 @@ internal sealed class NanoJsonEdit
         }
     }
 
-    private ObjectChanges Changes(NanoJsonValue container)
+    private ContainerChanges Changes(NanoJsonValue container, NanoJsonType type)
     {
-        if (container.Type != NanoJsonType.Object)
+        if (container.Type != type)
         {
-            throw new ArgumentException("The value is not a JSON object.", nameof(container));
+            throw new ArgumentException(
+                type == NanoJsonType.Object ? "The value is not a JSON object." : "The value is not a JSON list.",
+                nameof(container)
+            );
         }
 
-        if (!_objects.TryGetValue(container.Start, out ObjectChanges? changes))
+        if (!_containers.TryGetValue(container.Start, out ContainerChanges? changes))
         {
-            changes = new ObjectChanges(container);
-            _objects.Add(container.Start, changes);
+            changes = new ContainerChanges(container);
+            _containers.Add(container.Start, changes);
         }
 
         return changes;
@@ -336,9 +369,26 @@ internal sealed class NanoJsonEdit
         public string Text { get; }
     }
 
-    private sealed class ObjectChanges
+    // A property of an object or an item of a list. An item has no name, so its name ends where it starts.
+    private readonly struct Member
     {
-        public ObjectChanges(NanoJsonValue container)
+        public Member(int start, int nameEnd, int valueStart, int end)
+        {
+            Start = start;
+            NameEnd = nameEnd;
+            ValueStart = valueStart;
+            End = end;
+        }
+
+        public int Start { get; }
+        public int NameEnd { get; }
+        public int ValueStart { get; }
+        public int End { get; }
+    }
+
+    private sealed class ContainerChanges
+    {
+        public ContainerChanges(NanoJsonValue container)
         {
             Container = container;
         }

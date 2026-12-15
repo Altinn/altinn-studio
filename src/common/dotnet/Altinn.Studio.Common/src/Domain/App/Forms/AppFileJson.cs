@@ -53,4 +53,39 @@ internal static class AppFileJson
 
         return count;
     }
+
+    // The string an object has under a name: null when it has none there, or has null. False when it is written more
+    // than once or is not a string, with what is wrong and the value that it is wrong at.
+    internal static bool TryReadString(
+        NanoJsonValue container,
+        string name,
+        out string? text,
+        out AppFileProblemKind wrong,
+        out NanoJsonValue at
+    )
+    {
+        text = null;
+        wrong = default;
+        int count = Find(container, name, out NanoJsonProperty property);
+        at = property.Value;
+        if (count > 1)
+        {
+            wrong = AppFileProblemKind.Repeated;
+            return false;
+        }
+
+        if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.TryGetString(out text))
+        {
+            return true;
+        }
+
+        text = null;
+        wrong = AppFileProblemKind.WrongType;
+        return false;
+    }
 }
