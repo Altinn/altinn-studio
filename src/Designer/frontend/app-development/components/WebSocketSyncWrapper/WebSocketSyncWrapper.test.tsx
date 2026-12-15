@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import type { ReactNode } from 'react';
-import type { Query } from '@tanstack/react-query';
-import { QueryKey } from 'app-shared/types/QueryKey';
 import { screen, waitFor } from '@testing-library/react';
 import { textMock } from '@designer/testing/mocks/i18nMock';
 import { useWebSocket } from 'app-shared/hooks/useWebSocket';
@@ -99,33 +97,12 @@ describe('WebSocketSyncWrapper', () => {
       );
     });
   });
-
-  it('should invalidate the queries of the app when its working copy changed', async () => {
-    const entityUpdateMock: EntityUpdated = { resourceName: 'WorkingCopy' };
-    const queryClient = createQueryClientMock();
-    queryClient.invalidateQueries = vi.fn();
-    const invalidator = EntityUpdatedQueriesInvalidator.getInstance(queryClient, org, app);
-    invalidator.invalidateQueriesByResourceName = vi.fn();
-
-    (useWebSocket as Mock).mockImplementation(({ onWSMessageReceived }) => {
-      onWSMessageReceived(entityUpdateMock);
-    });
-
-    renderWebSocketSyncWrapper(queryClient);
-
-    await waitFor(() => expect(queryClient.invalidateQueries).toHaveBeenCalledTimes(1));
-    const [{ predicate }] = (queryClient.invalidateQueries as Mock).mock.calls[0];
-    const isInvalidated = (queryKey: string[]) => predicate({ queryKey } as unknown as Query);
-    expect(isInvalidated([QueryKey.TextResources, org, app])).toBe(true);
-    expect(isInvalidated([QueryKey.TextResources, org, 'other-app'])).toBe(false);
-    expect(isInvalidated([QueryKey.CurrentUser])).toBe(false);
-    expect(invalidator.invalidateQueriesByResourceName).not.toHaveBeenCalled();
-  });
 });
 
 const mockChildren: ReactNode = <div></div>;
 
-const renderWebSocketSyncWrapper = (queryClient = createQueryClientMock()) => {
+const renderWebSocketSyncWrapper = () => {
+  const queryClient = createQueryClientMock();
   return renderWithProviders(<WebSocketSyncWrapper>{mockChildren}</WebSocketSyncWrapper>, {
     queryClient,
     startUrl: `${APP_DEVELOPMENT_BASENAME}/${org}/${app}`,

@@ -12,7 +12,6 @@ import { syncEntityUpdateWebSocketHub, syncEventsWebSocketHub } from 'app-shared
 import { useLayoutContext } from '../../contexts/LayoutContext';
 import type { EntityUpdated } from 'app-shared/types/api/EntityUpdated';
 import { EntityUpdatedQueriesInvalidator } from 'app-shared/queryInvalidator/EntityUpdatedQueriesInvalidator';
-import { isAppSpecificQuery } from 'app-shared/utils/tanstackQueryUtils';
 
 enum SyncClientsName {
   FileSyncSuccess = 'FileSyncSuccess',
@@ -54,13 +53,6 @@ export const WebSocketSyncWrapper = ({
     webSocketConnector: WSConnector,
     onWSMessageReceived: (message: SyncError | SyncSuccess | EntityUpdated): void => {
       if ('resourceName' in message) {
-        // Any file of the app can have changed, so every query of the app reads again.
-        if (message.resourceName === 'WorkingCopy') {
-          void queryClient.invalidateQueries({
-            predicate: (query) => isAppSpecificQuery(query, org, app),
-          });
-          return;
-        }
         entityUpdateInvalidator.invalidateQueriesByResourceName(message.resourceName as string);
         return;
       }
