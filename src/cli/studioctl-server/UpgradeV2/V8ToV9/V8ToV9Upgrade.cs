@@ -49,6 +49,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             ),
             new EFormidlingRegistration(),
             new PlatformHttpExceptionApis(),
+            new RemovedArguments(),
             new MovedNamespaces(
                 "csharp.fileAnalysisNamespace",
                 "FileAnalysis namespace",
