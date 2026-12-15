@@ -20,6 +20,8 @@ internal sealed class LayoutComponents : IMigration
             foreach (var page in run.Read(pages))
             {
                 var parser = new V8LayoutParser(page.Document);
+                if (page.Document.Problems.Count == 0 && !parser.TryParsePage(out _, out var pageProblem))
+                    run.Report(Finding.Unreadable(page.Path, pageProblem));
                 foreach (var component in page.Document.Components)
                 {
                     if (!parser.TryParse(component, out _, out var problem))

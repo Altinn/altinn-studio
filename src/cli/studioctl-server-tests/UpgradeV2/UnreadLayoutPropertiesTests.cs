@@ -109,4 +109,22 @@ public sealed class UnreadLayoutPropertiesTests
         Assert.Equal("""{"data":{"layout":[""" + component + "]}}", run.Text(Page));
         Assert.Empty(run.Step(Id).Findings);
     }
+
+    [Fact]
+    public async Task APageThatDoesNotSayOnceWhetherItIsHiddenIsReportedByTheCheck()
+    {
+        const string data =
+            """{"hidden":true,"hidden":false,"layout":[{"id":"g","type":"Group","children":[],"dataModelBindings":{"group":"Items"}}]}""";
+
+        var run = await UpgradeRun.Of(
+            TestApp.Empty().WithFile(Page, """{"data":""" + data + "}"),
+            new LayoutComponents(),
+            new UnreadLayoutProperties()
+        );
+
+        Assert.Equal("""{"data":""" + data + "}", run.Text(Page));
+        Assert.Equal("layouts.groupDataModelBindings", Assert.Single(run.Step(Id).Findings).Code);
+        var finding = Assert.Single(run.Step("layouts.components").Findings);
+        Assert.Contains("/data/hidden", finding.Message, StringComparison.Ordinal);
+    }
 }
