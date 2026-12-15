@@ -1,19 +1,17 @@
 .inputContainer {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   width: 100%;
   padding: var(--ds-size-4);
   gap: var(--ds-size-4);
-}
-
-.textareaContainer {
-  flex: 1;
-  min-height: 0;
+  border-top: var(--ds-border-width-default) solid var(--ds-color-neutral-border-subtle);
 }
 
 .textareaContainer textarea {
-  height: 100%;
-  min-height: 0;
+  --textarea-frame: calc(2 * var(--dsc-input-padding-block) + 2 * var(--dsc-input-border-width));
+  min-height: calc(2lh + var(--textarea-frame));
+  max-height: min(calc(10lh + var(--textarea-frame)), 30vh);
   resize: none;
 }
 
@@ -34,6 +32,10 @@
   display: none;
 }
 
+.privacyNotice {
+  color: var(--ds-color-neutral-text-subtle);
+}
+
 .attachmentList {
   display: flex;
   flex-wrap: wrap;
@@ -43,30 +45,10 @@
   list-style: none;
 }
 
-.attachmentItem {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-size-2);
-  background: var(--ds-color-neutral-surface-strong-subtle);
-  border-radius: var(--ds-border-radius-md);
-  padding: var(--ds-size-2) var(--ds-size-3);
-}
-
-.attachmentName {
-  font-size: var(--ds-font-size-xs);
-  color: var(--ds-color-neutral-text-subtle);
-}
-
-.removeAttachmentButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: var(--ds-color-danger-border);
-}
-
-.removeAttachmentButton:hover {
-  color: var(--ds-color-danger-text);
+.attachmentChip {
+  --dsc-chip-background--checked: transparent;
+  --dsc-chip-background--checked--hover: var(--ds-color-surface-hover);
+  --dsc-chip-background--checked--active: var(--ds-color-surface-active);
+  --dsc-chip-border-color--checked: var(--ds-color-border-strong);
+  --dsc-chip-input-accent-color: var(--ds-color-text-subtle);
 }

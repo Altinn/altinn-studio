@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { StudioTag } from '@designer/components';
+import { ReferenceList } from '../ReferenceList';
 import classes from './FilesChangedList.module.css';
 
 export type FilesChangedListProps = {
@@ -9,28 +9,19 @@ export type FilesChangedListProps = {
 
 export function FilesChangedList({ filePaths, label }: FilesChangedListProps): ReactElement {
   return (
-    <div className={classes.filesSection}>
-      <span className={classes.filesSectionTitle}>{label}</span>
-      <div className={classes.fileCards}>
-        {filePaths.map((filePath) => {
-          const parts = filePath.split('/');
-          const fileName = parts.pop() ?? filePath;
-          const directory = parts.join('/');
+    <ReferenceList label={label}>
+      {filePaths.map((filePath) => {
+        const parts = filePath.split('/');
+        const fileName = parts.pop() ?? filePath;
+        const directory = parts.join('/');
 
-          return (
-            <button
-              key={filePath}
-              type='button'
-              className={classes.fileCard}
-              title={filePath}
-              data-file-path={filePath}
-            >
-              <StudioTag data-color='accent'>{fileName}</StudioTag>
-              {directory && <span className={classes.fileCardDirectory}>{directory}</span>}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+        return (
+          <li key={filePath}>
+            {directory && <span className={classes.directory}>{directory}/</span>}
+            {fileName}
+          </li>
+        );
+      })}
+    </ReferenceList>
   );
 }

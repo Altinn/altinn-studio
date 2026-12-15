@@ -5,7 +5,6 @@ import { PlaceholderMessage } from './PlaceholderMessage';
 import type { UserFeedback } from '../../types/UserFeedback';
 import { UserInput } from './UserInput/UserInput';
 import classes from './MessageColumn.module.css';
-import { StudioResizableLayout } from '@designer/components';
 import type { Message } from '../../types/ChatThread';
 import type { AssistantTexts } from '../../types/AssistantTexts';
 import type { User } from '../../types/User';
@@ -46,37 +45,32 @@ export function MessageColumn({
   const hasMessages = messages.length > 0;
 
   return (
-    <StudioResizableLayout.Container orientation='vertical' localStorageContext='chat-column'>
-      <StudioResizableLayout.Element minimumSize={100}>
-        <div className={cn(classes.messagesWrapper, { [classes.hasMessages]: hasMessages })}>
-          {hasMessages ? (
-            <Messages
-              messages={messages}
-              texts={texts}
-              workflowStatus={workflowStatus}
-              currentUser={currentUser}
-              assistantAvatarUrl={undefined}
-              onMessageFeedback={onMessageFeedback}
-              onClearMessageFeedback={onClearMessageFeedback}
-              onPermissionResponse={onPermissionResponse}
-            />
-          ) : (
-            <PlaceholderMessage texts={texts.emptyThread} />
-          )}
-        </div>
-      </StudioResizableLayout.Element>
-      <StudioResizableLayout.Element minimumSize={150} style={{ overflow: 'hidden' }}>
-        <UserInput
-          texts={texts}
-          onSubmitMessage={onSubmitMessage}
-          onCancelWorkflow={onCancelWorkflow}
-          cancelledMessageContent={cancelledMessageContent}
-          onCancelledMessageConsumed={onCancelledMessageConsumed}
-          workflowIsActive={workflowIsActive}
-          canSubmit={canSubmit}
-          enableCompactInterface={enableCompactInterface}
-        />
-      </StudioResizableLayout.Element>
-    </StudioResizableLayout.Container>
+    <div className={classes.messageColumn}>
+      <div className={cn(classes.messagesWrapper, { [classes.hasMessages]: hasMessages })}>
+        {hasMessages ? (
+          <Messages
+            messages={messages}
+            texts={texts}
+            workflowStatus={workflowStatus}
+            currentUser={currentUser}
+            onMessageFeedback={onMessageFeedback}
+            onClearMessageFeedback={onClearMessageFeedback}
+            onPermissionResponse={onPermissionResponse}
+          />
+        ) : (
+          <PlaceholderMessage texts={texts.emptyThread} />
+        )}
+      </div>
+      <UserInput
+        texts={texts}
+        onSubmitMessage={onSubmitMessage}
+        onCancelWorkflow={onCancelWorkflow}
+        cancelledMessageContent={cancelledMessageContent}
+        onCancelledMessageConsumed={onCancelledMessageConsumed}
+        workflowIsActive={workflowIsActive}
+        canSubmit={canSubmit}
+        enableCompactInterface={enableCompactInterface}
+      />
+    </div>
   );
 }

@@ -13,7 +13,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  max-height: 50vh;
 }
 
 .threadButtons {
@@ -32,6 +31,7 @@
 .aboutSection {
   display: flex;
   flex-direction: column;
+  align-items: center;
   margin-top: auto;
   padding: var(--ds-size-4);
 }

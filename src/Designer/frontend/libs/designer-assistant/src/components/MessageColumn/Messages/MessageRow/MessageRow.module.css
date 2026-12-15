@@ -1,7 +1,6 @@
 .row {
   display: flex;
   align-items: flex-start;
-  gap: var(--ds-size-4);
 }
 
 .user {
@@ -25,7 +24,6 @@
 }
 
 .meta {
-  font-size: var(--ds-font-size-small);
   font-weight: var(--ds-font-weight-medium);
   color: var(--ds-color-text-subtle);
   text-transform: uppercase;

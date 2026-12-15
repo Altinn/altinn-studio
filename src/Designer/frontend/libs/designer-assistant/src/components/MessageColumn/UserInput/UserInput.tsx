@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import {
   StudioButton,
+  StudioChip,
+  StudioParagraph,
   StudioSwitch,
   StudioTextarea,
   StudioValidationMessage,
@@ -44,6 +46,9 @@ export function UserInput({
   const [attachments, setAttachments] = useState<UserAttachment[]>([]);
   const [attachmentsTooLarge, setAttachmentsTooLarge] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useLayoutEffect(() => fitHeightToContent(textareaRef.current), [messageContent]);
 
   useEffect(() => {
     if (cancelledMessageContent) {
@@ -126,6 +131,7 @@ export function UserInput({
   return (
     <div className={classes.inputContainer}>
       <StudioTextarea
+        ref={textareaRef}
         className={classes.textareaContainer}
         value={messageContent}
         onChange={(e) => setMessageContent(e.target.value)}
@@ -180,23 +186,20 @@ export function UserInput({
       {attachments.length > 0 && (
         <ul className={classes.attachmentList}>
           {attachments.map((attachment, index) => (
-            <li
-              key={`${attachment.name}-${attachment.size}-${index}`}
-              className={classes.attachmentItem}
-            >
-              <span className={classes.attachmentName}>{attachment.name}</span>
-              <button
-                type='button'
-                className={classes.removeAttachmentButton}
+            <li key={`${attachment.name}-${attachment.size}-${index}`}>
+              <StudioChip.Removable
+                className={classes.attachmentChip}
                 onClick={() => handleRemoveAttachment(index)}
-                aria-label={`${texts.cancel} ${attachment.name}`}
               >
-                <XMarkIcon />
-              </button>
+                {attachment.name}
+              </StudioChip.Removable>
             </li>
           ))}
         </ul>
       )}
+      <StudioParagraph data-size='xs' className={classes.privacyNotice}>
+        {texts.privacyNotice}
+      </StudioParagraph>
     </div>
   );
 }
@@ -208,4 +211,11 @@ function fitSizeLimits(attachments: UserAttachment[], newFiles: File[]): boolean
     newFiles.every((file) => file.size <= maxAttachmentBytes) &&
     attachedBytes + newBytes <= maxTotalAttachmentBytes
   );
+}
+
+function fitHeightToContent(textarea: HTMLTextAreaElement | null): void {
+  if (!textarea) return;
+  textarea.style.height = 'auto';
+  const borderHeight = textarea.offsetHeight - textarea.clientHeight;
+  textarea.style.height = `${textarea.scrollHeight + borderHeight}px`;
 }

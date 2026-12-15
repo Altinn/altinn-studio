@@ -17,7 +17,6 @@ export type MessagesProps = {
   texts: AssistantTexts;
   workflowStatus?: WorkflowStatus;
   currentUser?: User;
-  assistantAvatarUrl?: string;
   onMessageFeedback?: (feedback: UserFeedback) => void;
   onClearMessageFeedback?: (traceId: string) => void;
   onPermissionResponse?: (requestId: string, granted: boolean) => void;
@@ -28,7 +27,6 @@ export function Messages({
   texts,
   workflowStatus,
   currentUser,
-  assistantAvatarUrl,
   onMessageFeedback,
   onClearMessageFeedback,
   onPermissionResponse,
@@ -45,26 +43,22 @@ export function Messages({
 
   return (
     <div ref={containerRef} className={classes.messagesContainer}>
-      {messages.map((message, index) =>
-        message.role === MessageAuthor.User ? (
-          <UserMessage key={index} message={message} currentUser={currentUser} />
-        ) : (
-          <AssistantMessage
-            key={index}
-            message={message}
-            texts={texts}
-            assistantAvatarUrl={assistantAvatarUrl}
-            onMessageFeedback={onMessageFeedback}
-            onClearMessageFeedback={onClearMessageFeedback}
-          />
-        ),
-      )}
+      {messages.map((message, index) => (
+        <article key={index} aria-label={texts.messagePosition(index + 1, messages.length)}>
+          {message.role === MessageAuthor.User ? (
+            <UserMessage message={message} currentUser={currentUser} />
+          ) : (
+            <AssistantMessage
+              message={message}
+              texts={texts}
+              onMessageFeedback={onMessageFeedback}
+              onClearMessageFeedback={onClearMessageFeedback}
+            />
+          )}
+        </article>
+      ))}
       {showLoadingBubble && (
-        <AssistantLoadingBubble
-          steps={trailSteps}
-          assistantName={texts.heading}
-          assistantAvatarUrl={assistantAvatarUrl}
-        />
+        <AssistantLoadingBubble steps={trailSteps} assistantName={texts.heading} />
       )}
       {permissionRequest && onPermissionResponse && (
         <PermissionPrompt

@@ -158,6 +158,7 @@ describe('CompleteInterface', () => {
 
 const defaultProps: CompleteInterfaceProps = {
   texts: mockTexts,
+  aboutAssistantUrl: 'https://docs.altinn.studio/assistant/',
   onSubmitMessage,
   onSelectThread,
   chatThreads: mockChatThreads,

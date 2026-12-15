@@ -29,15 +29,25 @@ describe('AssistantMessage', () => {
     expect(screen.getByText(assistantMessageContent)).toBeInTheDocument();
   });
 
-  it('renders the source list when the message has sources', () => {
+  it('renders the source list when the message has sources with a link', () => {
     const sourceTitle = 'Some source';
     renderAssistantMessage({
       message: createAssistantMessage({
-        sources: [{ tool: 'search', title: sourceTitle, cited: true }],
+        sources: [{ title: sourceTitle, url: 'https://docs.altinn.studio/', kind: 'docs' }],
       }),
     });
 
-    expect(screen.getByText(new RegExp(sourceTitle))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: sourceTitle })).toBeInTheDocument();
+  });
+
+  it('does not render the source list when no source has a link', () => {
+    renderAssistantMessage({
+      message: createAssistantMessage({
+        sources: [{ tool: 'search', title: 'Some source', cited: true }],
+      }),
+    });
+
+    expect(screen.queryByRole('list', { name: mockTexts.sourcesLabel })).not.toBeInTheDocument();
   });
 
   it('renders the files changed list when the message has changed files', () => {
@@ -46,7 +56,9 @@ describe('AssistantMessage', () => {
       message: createAssistantMessage({ filesChanged: [`App/ui/${fileName}`] }),
     });
 
-    expect(screen.getByRole('button', { name: new RegExp(fileName) })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: mockTexts.filesChangedLabel })).toHaveTextContent(
+      fileName,
+    );
   });
 
   it('renders the critical file alert when a critical file is changed', () => {

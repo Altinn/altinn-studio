@@ -10,23 +10,29 @@ const filePath = `${directory}/${fileName}`;
 const label = 'Changed files';
 
 describe('FilesChangedList', () => {
-  it('renders the label', () => {
+  it('renders the label as a level 4 heading', () => {
     renderFilesChangedList();
 
-    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: label })).toBeInTheDocument();
   });
 
-  it('renders a button with the file name and directory', () => {
+  it('lists the full path of the file', () => {
     renderFilesChangedList();
 
-    const fileButton = screen.getByRole('button', { name: `${fileName}${directory}` });
-    expect(fileButton).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: label });
+    expect(list).toHaveTextContent(filePath);
+  });
+
+  it('does not render the files as buttons', () => {
+    renderFilesChangedList();
+
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('does not render a directory for a file path without one', () => {
     renderFilesChangedList({ filePaths: [fileName] });
 
-    expect(screen.getByRole('button', { name: fileName })).toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent(new RegExp(`^${fileName}$`));
   });
 });
 

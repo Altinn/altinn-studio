@@ -8,11 +8,12 @@ export type AssistantTexts = {
   newThread: string;
   previousThreads: string;
   threadSelector: ThreadSelectorTexts;
-  aboutAssistantDialog: AboutAssistantDialogTexts;
+  aboutAssistant: string;
   emptyThread: EmptyThreadTexts;
   textarea: TextAreaTexts;
   addAttachment: string;
   attachmentsTooLarge: string;
+  privacyNotice: string;
   allowAppChangesSwitch: string;
   send: string;
   cancel: string;
@@ -23,6 +24,7 @@ export type AssistantTexts = {
   permissionPrompt: PermissionPromptTexts;
   sourcesLabel: string;
   filesChangedLabel: string;
+  messagePosition: (position: number, total: number) => string;
 };
 
 export type ThreadSelectorTexts = {
@@ -55,15 +57,6 @@ export type MessageFeedbackTexts = {
   submit: string;
   clear: string;
   cancel: string;
-};
-
-export type AboutAssistantDialogTexts = {
-  heading: string;
-  intro: string;
-  assistantDocsInfo: string;
-  assistantDocsLink: string;
-  disclaimer: string;
-  privacyDataHandling: string;
 };
 
 export type EmptyThreadTexts = {

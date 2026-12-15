@@ -10,7 +10,7 @@ const onSubmitMessage = vi.fn();
 describe('CompactInterface', () => {
   it('should render the heading', () => {
     renderCompactInterface();
-    const heading = screen.getByRole('heading', { name: mockTexts.heading });
+    const heading = screen.getByRole('heading', { level: 2, name: mockTexts.heading });
 
     expect(heading).toBeInTheDocument();
   });

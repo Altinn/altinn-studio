@@ -14,6 +14,11 @@ describe('UserInput', () => {
     expect(getTextarea()).toBeInTheDocument();
   });
 
+  it('should show the privacy notice', () => {
+    renderUserInput();
+    expect(screen.getByText(mockTexts.privacyNotice)).toBeInTheDocument();
+  });
+
   it('should render send button', () => {
     renderUserInput();
     expect(getSendButton()).toBeInTheDocument();

@@ -5,6 +5,7 @@ import type { UserFeedback } from '../../../../types/UserFeedback';
 import {
   formatAssistantMessageContent,
   filterCriticalFileNames,
+  filterSourcesWithSafeUrl,
 } from '../../../../utils/messageUtils';
 import { MessageFeedback } from './MessageFeedback';
 import { MessageRow } from '../MessageRow';
@@ -17,7 +18,6 @@ import classes from './AssistantMessage.module.css';
 export type AssistantMessageProps = {
   message: AssistantMessage;
   texts: AssistantTexts;
-  assistantAvatarUrl?: string;
   onMessageFeedback?: (feedback: UserFeedback) => void;
   onClearMessageFeedback?: (traceId: string) => void;
 };
@@ -25,18 +25,17 @@ export type AssistantMessageProps = {
 export function AssistantMessage({
   message,
   texts,
-  assistantAvatarUrl,
   onMessageFeedback,
   onClearMessageFeedback,
 }: AssistantMessageProps): ReactElement {
   const { traceId } = message;
-  const sources = message.sources ?? [];
+  const sources = filterSourcesWithSafeUrl(message.sources ?? []);
   const filesChanged = message.filesChanged ?? [];
   const criticalFiles = filterCriticalFileNames(filesChanged);
   const showFeedback = traceId && onMessageFeedback;
 
   return (
-    <MessageRow label={texts.heading} variant='assistant' avatarSrc={assistantAvatarUrl}>
+    <MessageRow label={texts.heading} variant='assistant'>
       <div className={classes.assistantBody}>
         <div
           className={classes.assistantContent}
