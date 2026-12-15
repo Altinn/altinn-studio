@@ -51,10 +51,10 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new EFormidlingRegistration(),
             new CancellationTokenParameters(),
             new PlatformHttpExceptionApis(),
+            new ExclusiveGatewaySignature(),
             new AsyncSuffixApis(),
             // After the Async suffix migration, which rewrites the calls of RemoveHiddenData that v8 made
             // synchronously. This one leaves those calls to it.
-            new ExclusiveGatewaySignature(),
             new RemovedArguments(),
             new MisspelledApis(),
             new MovedNamespaces(
