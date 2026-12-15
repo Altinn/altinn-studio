@@ -17,8 +17,8 @@ namespace Altinn.App.Core.Tests.Features.Notifications.Future;
 /// </summary>
 public class NotificationOrderClientTests
 {
-    // Far from today, so a client that read the system clock instead would fail these tests.
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2030, 6, 1, 12, 0, 0, TimeSpan.Zero));
+    // A fixed time in the past: a client that read the system clock instead would see every send time here as due.
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2020, 6, 1, 12, 0, 0, TimeSpan.Zero));
 
     [Theory]
     [InlineData(SendingTimePolicy.Daytime, 2)]
