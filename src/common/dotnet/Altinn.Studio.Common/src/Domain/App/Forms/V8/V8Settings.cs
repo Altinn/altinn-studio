@@ -25,6 +25,33 @@ static class V8Settings
     public static AppSetting<bool> EnforceDataTypeTaskId { get; } =
         AppSetting.Flag("AppSettings:EnforceDataTypeTaskId");
 
+    /// <summary>
+    /// The section v8 binds the settings of Fiks Arkiv from when the app's code names none. An app names another with
+    /// <c>WithFiksArkivConfig</c> or <c>ConfigureFiksArkiv</c>.
+    /// </summary>
+    public const string FiksArkivSection = "FiksArkivSettings";
+
+    /// <summary>
+    /// Whether the Fiks Arkiv task confirms the instance as complete once the archive has confirmed the record. Off
+    /// when not given. v9 confirms an instance only when its process ends, if application metadata says so.
+    /// </summary>
+    public static SectionSetting<bool> FiksArkivMarkInstanceComplete { get; } =
+        SectionSetting.Flag("SuccessHandling:MarkInstanceComplete");
+
+    /// <summary>
+    /// Whether the Fiks Arkiv task moves the process on once the archive has confirmed the record. On when not given.
+    /// v9 always does.
+    /// </summary>
+    public static SectionSetting<bool> FiksArkivMoveOnSuccess { get; } =
+        SectionSetting.Flag("SuccessHandling:MoveToNextTask");
+
+    /// <summary>
+    /// Whether the Fiks Arkiv task moves the process on, with the error action, when sending to the archive fails,
+    /// where it otherwise fails the task. On when not given. v9 always does when the archiving cannot succeed.
+    /// </summary>
+    public static SectionSetting<bool> FiksArkivMoveOnError { get; } =
+        SectionSetting.Flag("ErrorHandling:MoveToNextTask");
+
     /// <summary>The settings that told v8 where in the app its folders and files are.</summary>
     public static ValueList<V8AppFileLocation> AppFileLocations { get; } =
     [

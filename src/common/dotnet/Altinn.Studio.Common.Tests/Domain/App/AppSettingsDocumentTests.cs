@@ -114,4 +114,31 @@ public sealed class AppSettingsDocumentTests
         Assert.Same(document.Content, edit.ToContent());
         Assert.Throws<ArgumentException>(() => new AppSettingsWriter(Document("{}"), edit));
     }
+
+    [Theory]
+    [InlineData("""{"Fiks":{"SuccessHandling":{"MarkInstanceComplete":true}}}""", "Fiks", true)]
+    [InlineData("""{"app-fiks":{"successHandling":{"markInstanceComplete":"false"}}}""", "App-Fiks", false)]
+    [InlineData("""{"Outer":{"Fiks":{"SuccessHandling":{"MarkInstanceComplete":true}}}}""", "Outer:Fiks", true)]
+    public void ASettingOfASectionIsReadInTheSectionTheCodeNames(string text, string section, bool expected)
+    {
+        var setting = SectionSetting.Flag("SuccessHandling:MarkInstanceComplete").In(section);
+
+        Assert.Equal(section + ":SuccessHandling:MarkInstanceComplete", setting.Key);
+        Assert.True(new AppSettingsParser(Document(text)).TryParse(setting, out var value, out _));
+        Assert.Equal(expected, value?.Value);
+    }
+
+    [Fact]
+    public void ASettingOfASectionIsNotReadInAnotherSection()
+    {
+        var setting = SectionSetting.Flag("SuccessHandling:MarkInstanceComplete");
+        var document = Document("""{"Other":{"SuccessHandling":{"MarkInstanceComplete":true}}}""");
+        var edit = document.Edit();
+
+        Assert.True(new AppSettingsParser(document).TryParse(setting.In("Fiks"), out var value, out _));
+        Assert.Null(value);
+        Assert.False(new AppSettingsWriter(document, edit).Remove(setting.In("Fiks")));
+        Assert.True(new AppSettingsWriter(document, edit).Remove(setting.In("Other")));
+        Assert.Equal("""{"Other":{"SuccessHandling":{}}}""", edit.ToContent().Value);
+    }
 }
