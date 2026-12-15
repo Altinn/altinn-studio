@@ -28,6 +28,7 @@ sealed class V8LayoutParser
     internal const string GridName = "grid";
     internal const string XlName = "xl";
     internal const string ShowBackButtonName = "showBackButton";
+    internal const string SaveWhileTypingName = "saveWhileTyping";
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
@@ -101,6 +102,14 @@ sealed class V8LayoutParser
                 }
 
                 value = new V8NavigationButtons(common, showBackButton);
+                break;
+            case "Input" or "TextArea" or "Address":
+                if (!TryReadSaveWhileTyping(component, out bool? saveWhileTyping, out problem))
+                {
+                    return false;
+                }
+
+                value = new V8TypingComponent(common, saveWhileTyping);
                 break;
             default:
                 value = common;
@@ -206,6 +215,34 @@ sealed class V8LayoutParser
 
         value = written.Value;
         return true;
+    }
+
+    // Whether what is typed is saved while it is typed, when that is written as true or false. A number is how long to
+    // wait, which v9 reads as it is.
+    private bool TryReadSaveWhileTyping(
+        LayoutComponentEntry component,
+        out bool? saveWhileTyping,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        saveWhileTyping = null;
+        string path = component.Path + "/" + SaveWhileTypingName;
+        if (!TryReadMember(component.Node, SaveWhileTypingName, path, null, out NanoJsonValue written, out problem))
+        {
+            return false;
+        }
+
+        switch (written.Type)
+        {
+            case NanoJsonType.Boolean:
+                saveWhileTyping = written.GetBool();
+                return true;
+            case NanoJsonType.Undefined or NanoJsonType.Number:
+                return true;
+            default:
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(written));
+                return false;
+        }
     }
 
     // The true or false a component has under a name. Null when it has none there.
@@ -393,4 +430,28 @@ sealed record V8NavigationButtons : V8LayoutComponent
 
     /// <summary>Whether the back button is shown, or <c>null</c> when that is not written, and it is not.</summary>
     public bool? ShowBackButton { get; }
+}
+
+/// <summary>
+/// A component a person types into: <c>Input</c>, <c>TextArea</c> or <c>Address</c>. v8 can be told to save what is
+/// typed while it is typed, or not to, and how long to wait before it does.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8TypingComponent : V8LayoutComponent
+{
+    internal V8TypingComponent(V8LayoutComponent component, bool? saveWhileTyping)
+        : base(component)
+    {
+        SaveWhileTyping = saveWhileTyping;
+    }
+
+    /// <summary>
+    /// Whether what is typed is saved while it is typed, when that is written as <c>true</c> or <c>false</c>. It is
+    /// <c>null</c> when nothing is written, and when how long to wait is: then it is saved while it is typed.
+    /// </summary>
+    public bool? SaveWhileTyping { get; }
 }

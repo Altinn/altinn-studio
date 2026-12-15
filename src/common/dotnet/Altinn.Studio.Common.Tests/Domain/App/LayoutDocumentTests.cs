@@ -152,6 +152,16 @@ public sealed class LayoutDocumentTests
         "/data/layout/0/showBackButton"
     )]
     [InlineData(
+        """{"id":"a","type":"Input","saveWhileTyping":"400"}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/saveWhileTyping"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Address","saveWhileTyping":true,"saveWhileTyping":false}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/saveWhileTyping"
+    )]
+    [InlineData(
         """{"id":"a","type":"Datepicker","format":1}""",
         nameof(AppFileProblemKind.WrongType),
         "/data/layout/0/format"
@@ -336,6 +346,53 @@ public sealed class LayoutDocumentTests
 
         Assert.Equal(
             """{"data":{"layout":[{"id":"a","type":"NavigationButtons","showPrevious":1},{"id":"b","type":"NavigationButtons"}]}}""",
+            edit.ToContent().Value
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Input"}""", null)]
+    [InlineData("""{"id":"a","type":"TextArea","saveWhileTyping":true}""", true)]
+    [InlineData("""{"id":"a","type":"Address","saveWhileTyping":false}""", false)]
+    [InlineData("""{"id":"a","type":"Input","saveWhileTyping":4000}""", null)]
+    [InlineData("""{"id":"a","type":"Input","saveWhileTyping":null}""", null)]
+    public void AComponentAPersonTypesIntoHasWhetherItSavesWhileTyping(string component, bool? saveWhileTyping)
+    {
+        var document = Page(component);
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        Assert.Equal(saveWhileTyping, Assert.IsType<V8TypingComponent>(read).SaveWhileTyping);
+    }
+
+    [Fact]
+    public void WhetherAComponentSavesWhileTypingIsReadOnlyForComponentsAPersonTypesInto()
+    {
+        var document = Page("""{"id":"a","type":"Dropdown","saveWhileTyping":"no"}""");
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        Assert.IsNotType<V8TypingComponent>(read);
+    }
+
+    [Fact]
+    public void WritersGiveAComponentHowLongItWaitsBeforeSavingOrRemoveWhatOnlyV8Reads()
+    {
+        var document = Page(
+            """{"id":"a","type":"Input","saveWhileTyping":true}""",
+            """{"id":"b","type":"Input","saveWhileTyping":false}""",
+            """{"id":"c","type":"Input"}"""
+        );
+        var edit = document.Edit();
+
+        new V8LayoutWriter(edit).RemoveSaveWhileTyping(document.Components[0]);
+        new V9LayoutWriter(edit).SetSaveWhileTyping(document.Components[1], 4000);
+        new V8LayoutWriter(edit).RemoveSaveWhileTyping(document.Components[2]);
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"a","type":"Input"},{"id":"b","type":"Input","saveWhileTyping":4000},{"id":"c","type":"Input"}]}}""",
             edit.ToContent().Value
         );
     }

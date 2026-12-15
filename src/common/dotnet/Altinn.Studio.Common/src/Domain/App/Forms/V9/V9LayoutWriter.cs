@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -48,6 +49,13 @@ sealed class V9LayoutWriter
     /// <summary>Makes navigation buttons show the back button, which v9 does when nothing else is written.</summary>
     /// <exception cref="InvalidOperationException">Whether it is shown is written more than once.</exception>
     public void ShowBackButton(LayoutComponentEntry component) => Remove(component, V8LayoutParser.ShowBackButtonName);
+
+    /// <summary>
+    /// Says how long a component a person types into waits, in milliseconds, before it saves what is typed.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void SetSaveWhileTyping(LayoutComponentEntry component, int milliseconds) =>
+        Set(component, V8LayoutParser.SaveWhileTypingName, milliseconds.ToString(CultureInfo.InvariantCulture));
 
     private void SetText(LayoutComponentEntry component, string name, string text)
     {

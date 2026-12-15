@@ -29,18 +29,24 @@ sealed class V8LayoutWriter
     /// <exception cref="InvalidOperationException">A grid or its width is written more than once.</exception>
     public void RemoveGridXl(LayoutComponentEntry component)
     {
-        SerializationCompat.ThrowIfNull(component, nameof(component));
-        if (!ReferenceEquals(component.Document, _edit.Document))
-        {
-            throw new ArgumentException("The component is not from the document being changed.", nameof(component));
-        }
-
+        CheckDocument(component);
         NanoJsonValue grid = Single(component.Node, V8LayoutParser.GridName).Value;
         Remove(grid, V8LayoutParser.XlName);
         foreach (string name in V8LayoutParser.InnerGridNames)
         {
             Remove(Single(grid, name).Value, V8LayoutParser.XlName);
         }
+    }
+
+    /// <summary>
+    /// Removes whether what is typed into a component is saved while it is typed. v8 reads it as <c>true</c> or
+    /// <c>false</c>, and v9 reads only how long to wait, and waits its default time when nothing is written.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveSaveWhileTyping(LayoutComponentEntry component)
+    {
+        CheckDocument(component);
+        Remove(component.Node, V8LayoutParser.SaveWhileTypingName);
     }
 
     private void Remove(NanoJsonValue container, string name)
@@ -57,4 +63,13 @@ sealed class V8LayoutWriter
         AppFileJson.Find(container, name, out NanoJsonProperty written, exactCase: true) <= 1
             ? written
             : throw new InvalidOperationException($"'{name}' is written more than once.");
+
+    private void CheckDocument(LayoutComponentEntry component)
+    {
+        SerializationCompat.ThrowIfNull(component, nameof(component));
+        if (!ReferenceEquals(component.Document, _edit.Document))
+        {
+            throw new ArgumentException("The component is not from the document being changed.", nameof(component));
+        }
+    }
 }
