@@ -80,4 +80,28 @@ describe('app map', () => {
     ]);
     expect(appMapToMarkdown(map)).toContain('## Findings in the app');
   });
+
+  it('reports every kind of defect it knows, and not a summary of another task', () => {
+    const map = buildAppMap(
+      appWith({
+        dataType: 'model',
+        settings: { pages: { order: ['form', 'missing'] } },
+        layouts: {
+          form: page(
+            { id: 'group', type: 'Group', children: ['name', 'ghost'] },
+            { id: 'name', type: 'Input' },
+            { id: 'old', type: 'Summary', componentRef: 'nowhere' },
+            { id: 'new', type: 'Summary2', target: { id: 'nobody' } },
+            { id: 'other', type: 'Summary2', target: { id: 'elsewhere', taskId: 'Task_2' } },
+          ),
+        },
+      }),
+    );
+    expect(map.findings.map((finding) => finding.message)).toEqual([
+      'The page order names missing, which has no layout file',
+      'group has the child ghost, which does not exist',
+      'old summarizes the component nowhere, which does not exist',
+      'new summarizes the component nobody, which does not exist',
+    ]);
+  });
 });
