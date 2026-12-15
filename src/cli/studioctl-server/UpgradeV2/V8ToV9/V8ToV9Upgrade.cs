@@ -91,6 +91,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new Headings(),
             new FileUploadsWithTags(),
             new GridXl(),
+            new BackButtons(),
             new CalculationLists(),
             new DataTypeTaskIds(),
             new ServiceOwnerPolicy(),
