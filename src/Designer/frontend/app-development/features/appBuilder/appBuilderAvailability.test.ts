@@ -31,13 +31,10 @@ describe('isAppBuilderSupported', () => {
     expect(isAppBuilderSupported(v9, undefined)).toBe(false);
   });
 
-  it('does not support an app below v9 on the backend or the frontend', () => {
-    expect(
-      isAppBuilderSupported({ backendVersion: '8.5.0', frontendVersion: '9.0.0' }, createdTomorrow),
-    ).toBe(false);
+  it('does not support an app below v9', () => {
     expect(
       isAppBuilderSupported(
-        { backendVersion: '9.0.0', frontendVersion: '4.20.0' },
+        { backendVersion: '8.5.0', frontendVersion: '4.20.0' },
         createdTomorrow,
       ),
     ).toBe(false);

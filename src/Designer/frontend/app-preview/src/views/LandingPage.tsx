@@ -9,12 +9,9 @@ import { PreviewLimitationsInfo } from 'app-shared/components/PreviewLimitations
 import { PreviewDisabledInfo } from 'app-shared/components/PreviewDisabledInfo/PreviewDisabledInfo';
 import { UserProfileMenu } from '../components/UserProfileMenu';
 import { PreviewControlHeader } from '../components/PreviewControlHeader';
-import {
-  MAXIMUM_SUPPORTED_FRONTEND_VERSION,
-  MEDIA_QUERY_MAX_WIDTH,
-  NEXT_V9_VERSION,
-} from 'app-shared/constants';
+import { MAXIMUM_SUPPORTED_FRONTEND_VERSION, MEDIA_QUERY_MAX_WIDTH } from 'app-shared/constants';
 import { isBelowSupportedVersion } from 'app-shared/utils/compareFunctions';
+import { isAtLeastV9 } from 'app-shared/utils/appVersionUtils';
 import { useSelectedFormLayoutName } from 'app-shared/hooks/useSelectedFormLayoutName';
 import { useSelectedTaskId } from 'app-shared/hooks/useSelectedTaskId';
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
@@ -52,7 +49,7 @@ export const LandingPage = () => {
   const currentLayoutSet = layoutSets?.find((set) => set.id === layoutSet);
   const isSubform = currentLayoutSet?.type === 'subform';
   // The preview service shows v8 and v9 apps. Older apps keep the notice that preview is turned off.
-  const isV9 = !!version && !isBelowSupportedVersion(version.frontendVersion, NEXT_V9_VERSION);
+  const isV9 = isAtLeastV9(version);
   const isV8 =
     !!version &&
     !isV9 &&
