@@ -69,6 +69,14 @@ internal sealed class MigrationRun
         ];
     }
 
+    /// <summary>The raw files of the set that the app has, in the order of their paths.</summary>
+    public ValueList<RawSource> Read(RawInput input)
+    {
+        Declared(input.Declared.By);
+        var app = input.FromSource ? _source : _app;
+        return [.. app.Find(input.Declared.Kind.Pattern).Select(file => new RawSource(file.Path, file.Content.Bytes))];
+    }
+
     /// <summary>The file, with the changes made to it in this run, or <c>null</c> when the app has none.</summary>
     public OpenFile<T>? Open<T>(FileEdit<T> edit)
         where T : class, IAppDocument =>
@@ -113,6 +121,26 @@ internal sealed class MigrationRun
         return [.. opened.Select(file => (CSharpFile)file.File)];
     }
 
+    /// <summary>
+    /// The raw files of the set that the app has, in the order of their paths, each with the bytes this run has given
+    /// it.
+    /// </summary>
+    public ValueList<RawFile> Open(RawEdit edit)
+    {
+        Declared(edit.Declared.By);
+        var kind = edit.Declared.Kind;
+        if (!_opened.TryGetValue(edit, out var opened))
+        {
+            opened =
+            [
+                .. _app.Find(kind.Pattern)
+                    .Select(file => new Opened(new RawFile(file.Path, file.Content.Bytes), kind, file.Content)),
+            ];
+            _opened.Add(edit, opened);
+        }
+        return [.. opened.Select(file => (RawFile)file.File)];
+    }
+
     /// <summary>Creates the file, which the app must not have, with a text that is then changed through writers.</summary>
     public OpenFile<T> Create<T>(FileEdit<T> edit, TextContent content)
         where T : class, IAppDocument =>
@@ -142,19 +170,26 @@ internal sealed class MigrationRun
         return file;
     }
 
-    /// <summary>Deletes a file this run opened or created.</summary>
-    public void Delete<T>(OpenFile<T> file)
-        where T : class, IAppDocument => Find(file).Deleted = true;
+    /// <summary>Creates a raw file of the set at a path, which the app must have no file at.</summary>
+    public RawFile Create(RawEdit edit, AppPath path, ReadOnlyMemory<byte> bytes)
+    {
+        Declared(edit.Declared.By);
+        var kind = edit.Declared.Kind;
+        Free(kind, path);
+        var copy = bytes.ToArray();
+        var file = new RawFile(path, copy);
+        _created.Add(new Opened(file, kind, null) { Created = new AppFileContent(() => copy) });
+        return file;
+    }
 
-    /// <summary>Deletes a C# file this run opened or created.</summary>
-    public void Delete(CSharpFile file) => Find(file).Deleted = true;
+    /// <summary>Deletes a file this run opened or created.</summary>
+    public void Delete(IOpenFile file) => Find(file).Deleted = true;
 
     /// <summary>
     /// Moves a file this run opened or created to another path of its kind, which the app must have no file at. What
-    /// writers change in the file moves with it.
+    /// the run changed in the file moves with it.
     /// </summary>
-    public void Move<T>(OpenFile<T> file, AppPath to)
-        where T : class, IAppDocument
+    public void Move(IOpenFile file, AppPath to)
     {
         var opened = Find(file);
         Free(opened.Kind, to);

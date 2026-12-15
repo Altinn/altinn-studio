@@ -203,3 +203,118 @@ public sealed class FileOperationsTests
         Assert.Equal("mine", app.Text("lists/new.json"));
     }
 }
+
+/// <summary>A migration moves, deletes, copies and replaces files it does not look into.</summary>
+public sealed class RawFilesTests
+{
+    private static readonly RawFiles _folder = new("ui/**");
+    private static readonly byte[] _notText = [0xFF, 0x00, 0xC3];
+
+    private static TestMigration Migration(string id, Action<MigrationRun, RawEdit> run) =>
+        new(
+            id,
+            migration =>
+            {
+                var files = migration.Edits(_folder);
+                migration.Runs(migrationRun => run(migrationRun, files));
+            }
+        );
+
+    private static byte[] Bytes(UpgradeRun run, string path) =>
+        run.Result.Find(AppPath.Parse(path))?.Content.Bytes.ToArray() ?? [];
+
+    [Fact]
+    public async Task EveryFileOfAFolderMovesAsItIsWhateverItIs()
+    {
+        var moves = Migration(
+            "moves",
+            (run, files) =>
+            {
+                foreach (
+                    var file in run.Open(files)
+                        .Where(file => file.Path.Value.StartsWith("ui/form/", StringComparison.Ordinal))
+                )
+                    run.Move(file, AppPath.Parse("ui/Task_1/" + file.Path.Value["ui/form/".Length..]));
+            }
+        );
+        var app = TestApp
+            .Empty()
+            .WithFile("ui/form/layouts/Start.json", "{ not json")
+            .WithFile("ui/form/logo.bin", _notText)
+            .WithFile("ui/other/kept.txt", "kept");
+
+        var run = await UpgradeRun.Of(app, moves);
+
+        Assert.Equal(
+            ["ui/Task_1/layouts/Start.json", "ui/Task_1/logo.bin", "ui/other/kept.txt"],
+            run.Result.Paths.Select(path => path.Value)
+        );
+        Assert.Equal(_notText, Bytes(run, "ui/Task_1/logo.bin"));
+        Assert.Equal("{ not json", run.Text("ui/Task_1/layouts/Start.json"));
+    }
+
+    [Fact]
+    public async Task AFileIsCopiedDeletedAndGivenOtherBytes()
+    {
+        var changes = Migration(
+            "changes",
+            (run, files) =>
+            {
+                var open = run.Open(files);
+                if (open.FirstOrDefault(file => file.Path.Value == "ui/old.bin") is { } old)
+                {
+                    run.Create(files, AppPath.Parse("ui/copy.bin"), old.Bytes);
+                    run.Delete(old);
+                }
+                if (open.FirstOrDefault(file => file.Path.Value == "ui/kept.bin") is { } kept)
+                    kept.Replace(new byte[] { 1, 2, 3 });
+            }
+        );
+        var read = new List<string>();
+        var reads = new TestMigration(
+            "reads",
+            migration =>
+            {
+                var files = migration.Reads(_folder);
+                migration.Runs(run =>
+                    read.AddRange(run.Read(files).Select(file => $"{file.Path}:{file.Bytes.Length}"))
+                );
+            }
+        );
+        var app = TestApp.Empty().WithFile("ui/old.bin", _notText).WithFile("ui/kept.bin", _notText);
+
+        var run = await UpgradeRun.Of(app, changes, reads);
+
+        Assert.Equal(["ui/copy.bin", "ui/kept.bin"], run.Result.Paths.Select(path => path.Value));
+        Assert.Equal(_notText, Bytes(run, "ui/copy.bin"));
+        Assert.Equal(new byte[] { 1, 2, 3 }, Bytes(run, "ui/kept.bin"));
+        Assert.Equal(["ui/copy.bin:3", "ui/kept.bin:3"], read.Distinct());
+        Assert.Equal(
+            ["ui/copy.bin", "ui/kept.bin", "ui/old.bin"],
+            run.Step("changes").ChangedFiles.Select(path => path.Value).Order()
+        );
+    }
+
+    [Fact]
+    public void AMigrationThatEditsRawFilesWaitsForAndIsWaitedForByThoseThatUseTheSameFilesAsDocuments()
+    {
+        var pages = new AppFileSet<FormsApplicationMetadataDocument>(
+            "ui/*/layouts/*.json",
+            FormsApplicationMetadataDocument.TryParse
+        );
+        TestMigration Pages(string id) =>
+            new(
+                id,
+                migration =>
+                {
+                    migration.Edits(pages);
+                    migration.Runs(_ => { });
+                }
+            );
+
+        var graph = MigrationGraph.Build([Pages("before"), Migration("moves", (_, _) => { }), Pages("after")]);
+
+        Assert.Equal([0], graph.WaitsFor(1).Select(wait => wait.Migration));
+        Assert.Equal([0, 1], graph.WaitsFor(2).Select(wait => wait.Migration));
+    }
+}
