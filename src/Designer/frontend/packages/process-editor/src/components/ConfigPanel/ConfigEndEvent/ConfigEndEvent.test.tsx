@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { textMock } from '@designer/testing/mocks/i18nMock';
+import { altinnDocsUrl } from 'app-shared/ext-urls';
 import { ConfigEndEvent } from './ConfigEndEvent';
 import userEvent from '@testing-library/user-event';
 import { BpmnContext, type BpmnContextProps } from '../../../contexts/BpmnContext';
@@ -39,6 +40,13 @@ describe('ConfigEndEvent', () => {
       name: textMock('process_editor.configuration_panel_custom_receipt_default_receipt_link'),
     });
     expect(link).toBeVisible();
+    expect(link).toHaveAttribute(
+      'href',
+      altinnDocsUrl({
+        relativeUrl:
+          'altinn-studio/v9/develop-a-service/reference/configuration/process/customize/#kvittering',
+      }),
+    );
 
     const informationTextCustomReceipt = screen.getByText(
       textMock('process_editor.configuration_panel_custom_receipt_info'),
