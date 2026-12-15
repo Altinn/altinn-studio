@@ -49,6 +49,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
                 ("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD")
             ),
             new EFormidlingRegistration(),
+            new CancellationTokenParameters(),
             new PlatformHttpExceptionApis(),
             new AsyncSuffixApis(),
             // After the Async suffix migration, which rewrites the calls of RemoveHiddenData that v8 made
