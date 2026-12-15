@@ -5,6 +5,9 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 /// <summary>The kinds of file a forms app has. A migration declares the ones it reads and edits.</summary>
 internal static class FormsAppFiles
 {
+    /// <summary>The app's project: what MSBuild builds it with, and the packages it references.</summary>
+    public static readonly AppFile<ProjectFileDocument> Project = new(AppPaths.Project, ProjectFileDocument.TryParse);
+
     public static readonly AppFile<FormsApplicationMetadataDocument> Metadata = new(
         AppPaths.Metadata,
         FormsApplicationMetadataDocument.TryParse

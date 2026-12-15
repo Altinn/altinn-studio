@@ -9,6 +9,19 @@ internal sealed class V8ToV9Upgrade : IUpgrade
 
     public IReadOnlyList<IMigration> Migrations(AppDescription source) =>
         [
+            new RemovedPackage(
+                "project.swashbuckle",
+                "Swashbuckle package",
+                "Swashbuckle.AspNetCore",
+                "Altinn.App.Api brings it in v9, at the version it needs."
+            ),
+            new RemovedPackage(
+                "project.loggingDebug",
+                "Logging.Debug package",
+                "Microsoft.Extensions.Logging.Debug",
+                "The framework v9 runs on has the debug logger, and the package's own does not build beside it."
+            ),
+            new ImplicitUsings(),
             new MovedNamespaces(
                 "csharp.openApiNamespace",
                 "OpenAPI namespace",

@@ -14,11 +14,28 @@ public sealed class UpgradeEngineTests
             TestContext.Current.CancellationToken
         );
 
+    // A v8 project the upgrade has nothing to change in, so that a test sees only the changes it is about.
+    private static TestApp Settled(TestApp app) =>
+        app.WithFile(
+            AppPaths.Project,
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+              <ItemGroup><Using Include="Altinn.App.Core.Features" /></ItemGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="8.8.0"/></ItemGroup>
+            </Project>
+            """
+        );
+
     [Fact]
     public async Task PlanningLeavesTheAppAsItIsAndApplyingChangesIt()
     {
-        var before = TaskBindingApps.Legacy.ReadText(AppPaths.Metadata);
-        using var app = new AppFolder(TaskBindingApps.Legacy);
+        var legacy = TaskBindingApps.Legacy.WithFile(
+            AppPaths.Metadata,
+            """{"id":"ttd/app","dataTypes":[{"id":"model","taskId":"Task_1"}]}"""
+        );
+        var before = legacy.ReadText(AppPaths.Metadata);
+        using var app = new AppFolder(Settled(legacy));
 
         var plan = await Plan(app, new V8ToV9Upgrade());
 
@@ -34,7 +51,10 @@ public sealed class UpgradeEngineTests
         var applied = new List<AppPath>();
         plan.Apply(applied.Add, TestContext.Current.CancellationToken);
 
-        Assert.Equal("""{"dataTypes":[{"id":"model","taskIds":["Task_1"]}]}""", app.Text(AppPaths.Metadata));
+        Assert.Equal(
+            """{"id":"ttd/app","dataTypes":[{"id":"model","taskIds":["Task_1"]}]}""",
+            app.Text(AppPaths.Metadata)
+        );
         Assert.Equal([AppPath.Parse(AppPaths.Metadata)], applied);
         Assert.False(plan.CanApply);
         Assert.Throws<InvalidOperationException>(() => plan.Apply(token: TestContext.Current.CancellationToken));
@@ -84,7 +104,7 @@ public sealed class UpgradeEngineTests
     [Fact]
     public async Task AnAppThatNeedsNoChangeGivesAPlanThatChangesNothing()
     {
-        using var app = new AppFolder(TestApp.MinimalV8());
+        using var app = new AppFolder(Settled(TestApp.MinimalV8()));
 
         var plan = await Plan(app, new V8ToV9Upgrade());
 
