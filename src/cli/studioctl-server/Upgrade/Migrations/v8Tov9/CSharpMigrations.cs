@@ -191,7 +191,10 @@ internal sealed class CSharpMigrations(UpgradeApp app)
             "No v8 process hooks or Storage calls to port",
             context =>
                 scanner.HasSemanticModels
-                    ? new ProcessHookPortMigration(scanner).Migrate(context.CancellationToken)
+                    ? new ProcessHookPortMigration(
+                        scanner,
+                        ProcessHookPortContext.Read(scanner.SourceDirectory)
+                    ).Migrate(context.CancellationToken)
                     : new MigrationResult(
                         findings:
                         [
