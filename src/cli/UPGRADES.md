@@ -16,14 +16,14 @@ The server owns execution. The CLI still uses its buffered response. Preview, st
 
 ## Who owns what
 
-| Component | Responsibility |
-| --- | --- |
-| [Domain/App](../common/dotnet/Altinn.Studio.Common/src/Domain/App) | Pure read-side model of app files and cross-document relationships without file access, Roslyn or MSBuild. |
-| [Common.AppTesting](../common/dotnet/Altinn.Studio.Common.AppTesting) | Supply immutable app fixtures for tests. |
-| [Upgrade](studioctl-server/Upgrade) | Host orchestration: [AppUpgradeService](studioctl-server/Upgrade/AppUpgradeService.cs), [AppUpgradeResult](studioctl-server/Upgrade/AppUpgradeResult.cs) and [GitOperations](studioctl-server/Upgrade/GitOperations.cs). |
-| [Upgrade/Engine](studioctl-server/Upgrade/Engine) | Isolated [UpgradeWorkspace](studioctl-server/Upgrade/Engine/UpgradeWorkspace.cs), live [UpgradeApp](studioctl-server/Upgrade/Engine/UpgradeApp.cs), [MigrationPipeline](studioctl-server/Upgrade/Engine/MigrationPipeline.cs), single-use [UpgradePlan](studioctl-server/Upgrade/Engine/UpgradePlan.cs), findings and SDK helpers. |
-| [Upgrade/Migrations](studioctl-server/Upgrade/Migrations) | Version-specific transitions, including v8→v9 surgical JSON editors. |
-| [Endpoints](studioctl-server/Studioctl/Endpoints.cs) | Project steps and co-located finding messages directly onto the existing [CLI](internal/cmd/app.go) response. |
+| Component                                                             | Responsibility                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Domain/App](../common/dotnet/Altinn.Studio.Common/src/Domain/App)    | Pure read-side model of app files and cross-document relationships without file access, Roslyn or MSBuild.                                                                                                                                                                                                                         |
+| [Common.AppTesting](../common/dotnet/Altinn.Studio.Common.AppTesting) | Supply immutable app fixtures for tests.                                                                                                                                                                                                                                                                                           |
+| [Upgrade](studioctl-server/Upgrade)                                   | Host orchestration: [AppUpgradeService](studioctl-server/Upgrade/AppUpgradeService.cs), [AppUpgradeResult](studioctl-server/Upgrade/AppUpgradeResult.cs) and [GitOperations](studioctl-server/Upgrade/GitOperations.cs).                                                                                                           |
+| [Upgrade/Engine](studioctl-server/Upgrade/Engine)                     | Isolated [UpgradeWorkspace](studioctl-server/Upgrade/Engine/UpgradeWorkspace.cs), live [UpgradeApp](studioctl-server/Upgrade/Engine/UpgradeApp.cs), [MigrationPipeline](studioctl-server/Upgrade/Engine/MigrationPipeline.cs), single-use [UpgradePlan](studioctl-server/Upgrade/Engine/UpgradePlan.cs), findings and SDK helpers. |
+| [Upgrade/Migrations](studioctl-server/Upgrade/Migrations)             | Version-specific transitions, including v8→v9 surgical JSON editors.                                                                                                                                                                                                                                                               |
+| [Endpoints](studioctl-server/Studioctl/Endpoints.cs)                  | Project steps and co-located finding messages directly onto the existing [CLI](internal/cmd/app.go) response.                                                                                                                                                                                                                      |
 
 A forms app has several independent versions. Its backend library determines how the app interprets metadata. Its frontend and deployment contract answer different questions. Common owns the read-side rules for each supported library major. The server owns the transition between majors, surgical document edits and SDK dependencies. [UpgradeMigrations.For](studioctl-server/Upgrade/Migrations/UpgradeMigrations.cs) selects one migration family. A new target supplies its prerequisites, rule order, final checks and interpretation of the resulting project version. For example, [v9](studioctl-server/Upgrade/Migrations/v8Tov9/V8Tov9Upgrade.cs) checks SDK selection before copying the checkout and verifies the package references after the last edit.
 
@@ -106,13 +106,13 @@ yield return Migration.Define(
 
 [MigrationPipeline](studioctl-server/Upgrade/Engine/MigrationPipeline.cs) validates unique IDs and prerequisite order before each batch. It runs the rules sequentially. `Requires` adds prerequisites. A rule can depend on earlier batches. The caller can choose project upgrade, local Studio references or a file-only run. All three use the same pipeline and workspace.
 
-| Situation | Work the engine can still do |
-| --- | --- |
-| A rule needs manual work | Carry the decision forward. Independent verified changes can proceed. A rule marked `RequiredForApplication` withholds the proposal. |
-| A prerequisite is missing | Propagate the original causes. Run an optional `AnalyzeIfBlocked` inspection without edits. Its findings and the blocked edit remain visible together. |
-| A required tool input is unavailable | Withhold publication. Continue independent checks without applying any edits. |
-| A rule fails unexpectedly | Stop executing rules. Skip the remaining registered work. |
-| The caller cancels | Propagate cancellation and dispose of the workspace. Publication can have already written files. |
+| Situation                            | Work the engine can still do                                                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A rule needs manual work             | Carry the decision forward. Independent verified changes can proceed. A rule marked `RequiredForApplication` withholds the proposal.                   |
+| A prerequisite is missing            | Propagate the original causes. Run an optional `AnalyzeIfBlocked` inspection without edits. Its findings and the blocked edit remain visible together. |
+| A required tool input is unavailable | Withhold publication. Continue independent checks without applying any edits.                                                                          |
+| A rule fails unexpectedly            | Stop executing rules. Skip the remaining registered work.                                                                                              |
+| The caller cancels                   | Propagate cancellation and dispose of the workspace. Publication can have already written files.                                                       |
 
 [UpgradeReport](studioctl-server/Upgrade/Engine/UpgradeReport.cs) emits live `Started` events and retains one terminal [progress](studioctl-server/Upgrade/Engine/UpgradeProgress.cs) event per stage or rule even without a listener. Each completed rule carries an immutable [step](studioctl-server/Upgrade/Engine/UpgradeStep.cs). The same rule ID connects decisions, progress and file ownership. Rendering never determines whether a rule succeeded.
 

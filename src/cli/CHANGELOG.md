@@ -35,8 +35,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` gives a `Heading` without a `size` the size `S`, which was the default in v8. v9 requires `size`, and LocalTest, TT02 and Altinn Studio's preview show a configuration error in place of a heading without one. A heading an earlier upgrade left without a size gets it too.
 - `studioctl app upgrade v9` moves `Altinn.Codelists` to its newest version 9 release. An app that kept a version for v8 built, but stopped at startup with a `TypeLoadException` for `GetAppOptions`.
 - `studioctl app upgrade v9` no longer leaves partial edits on failure or repeats edits on rerun: ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
-  - skips layout pages with duplicate keys and keeps conflicting `taskId`/`taskIds` for review
-  - preserves non-UTF-8 C# bytes, existing JSON spacing, and hand-edited calculation processors
+    - skips layout pages with duplicate keys and keeps conflicting `taskId`/`taskIds` for review
+    - preserves non-UTF-8 C# bytes, existing JSON spacing, and hand-edited calculation processors
 - `studioctl app upgrade v9` accepts lowercase `version` attributes, reads JSON comments in settings files, and keeps higher `Altinn.App` package pins. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade backend-v8` no longer downgrades apps already on a newer `Altinn.App` version. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - On affected Windows 11 installations, `studioctl app run` no longer times out with "no matching app metadata endpoint was discovered" when the app is already listening. ([#21931](https://github.com/Altinn/altinn-studio/pull/21931))
