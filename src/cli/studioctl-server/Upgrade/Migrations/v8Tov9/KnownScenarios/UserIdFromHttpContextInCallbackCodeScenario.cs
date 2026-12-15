@@ -124,7 +124,22 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
         if (plans.Count == 0)
             return new MigrationResult();
 
+        var rewrites = plans
+            .GroupBy(static plan => plan.File)
+            .Select(static file => (File: file.Key, Root: Rewrite(file.Key.Root, [.. file])))
+            .ToList();
+
+        // A file not saved as UTF-8 takes only edits that keep it ASCII. The scanner then records the encoding to-do
+        // without changing the file, so its rewrites are not reported as done.
+        var blocked = rewrites
+            .Where(static rewrite =>
+                !rewrite.File.IsUtf8 && !AsciiSourceEdits.TryRewrite(rewrite.File, rewrite.Root, out _)
+            )
+            .Select(static rewrite => rewrite.File)
+            .ToHashSet();
+
         var findings = plans
+            .Where(plan => !blocked.Contains(plan.File))
             .SelectMany(static plan =>
                 plan.Reads.Select(
                     (read, index) => (plan.File, Read: read, Text: Rewritten(plan.Runs) + (index == 0 ? plan.Note : ""))
@@ -143,9 +158,9 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
             })
             .ToArray();
 
-        foreach (var file in plans.GroupBy(static plan => plan.File))
+        foreach (var (file, root) in rewrites)
         {
-            scanner.Update(file.Key, Rewrite(file.Key.Root, [.. file]));
+            scanner.Update(file, root);
         }
 
         return new MigrationResult(findings: findings);
