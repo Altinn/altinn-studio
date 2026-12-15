@@ -79,6 +79,8 @@ func connect(t *testing.T) *cluster {
 	if err != nil {
 		t.Fatalf("load the kubeconfig: %v", err)
 	}
+	config.QPS = 50
+	config.Burst = 100
 	client, err := dynamic.NewForConfig(config)
 	if err != nil {
 		t.Fatalf("create the client: %v", err)
@@ -292,14 +294,35 @@ func (c *cluster) helmRelease(t *testing.T, fixture, environment string) *unstru
 	repository, tag, _ := strings.Cut(c.image, ":")
 	image["repository"], image["tag"] = repository, tag
 	values["ipv6"] = map[string]any{"enabled": false}
+	fastProbes(values)
 	return &unstructured.Unstructured{Object: object}
+}
+
+// fastProbes removes the production startup/readiness/liveness delays on v8 test releases so the stand-in app becomes
+// ready in seconds instead of waiting 30s per pod.
+func fastProbes(values map[string]any) {
+	if readiness, ok := values["readiness"].(map[string]any); ok {
+		readiness["initialDelaySeconds"] = 0
+		readiness["periodSeconds"] = 1
+	}
+	if liveness, ok := values["liveness"].(map[string]any); ok {
+		liveness["initialDelaySeconds"] = 0
+	}
+	if startup, ok := values["startup"].(map[string]any); ok {
+		startup["periodSeconds"] = 1
+	}
 }
 
 // fromRing makes the HelmRelease take the chart from the ring's OCIRepository, through chartRef.
 func fromRing(helmRelease *unstructured.Unstructured) {
+	fromRingAs(helmRelease, "app-chart")
+}
+
+// fromRingAs makes the HelmRelease take the chart from the named OCIRepository, through chartRef.
+func fromRingAs(helmRelease *unstructured.Unstructured, name string) {
 	spec := helmRelease.Object["spec"].(map[string]any)
 	delete(spec, "chart")
-	spec["chartRef"] = map[string]any{"kind": "OCIRepository", "name": "app-chart", "namespace": namespace}
+	spec["chartRef"] = map[string]any{"kind": "OCIRepository", "name": name, "namespace": namespace}
 }
 
 // fromLegacySource makes the HelmRelease take a version of the chart from charts.altinn.studio, as an app's did before
@@ -409,7 +432,7 @@ func (c *cluster) waitFor(t *testing.T, what string, done func() (bool, error)) 
 		if time.Now().After(deadline) {
 			t.Fatalf("%s did not happen in %s", what, timeout)
 		}
-		time.Sleep(2 * time.Second)
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 
@@ -456,15 +479,21 @@ func (c *cluster) objects(t *testing.T, release string) []string {
 // waitForPods waits until the release's Deployment has rolled out with every replica available.
 func (c *cluster) waitForPods(t *testing.T, release string) {
 	t.Helper()
+	c.waitForReplicas(t, release, 1)
+}
+
+// waitForReplicas waits until the release's Deployment has rolled out with at least minAvailable replicas available.
+func (c *cluster) waitForReplicas(t *testing.T, release string, minAvailable int64) {
+	t.Helper()
 	deployments := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
-	c.waitFor(t, "the Deployment of "+release+" to roll out", func() (bool, error) {
+	c.waitFor(t, fmt.Sprintf("the Deployment of %s to roll out", release), func() (bool, error) {
 		object := c.get(t, deployments, release+"-deployment-v2")
 		generation := object.GetGeneration()
 		observed, _, _ := unstructured.NestedInt64(object.Object, "status", "observedGeneration")
 		replicas, _, _ := unstructured.NestedInt64(object.Object, "status", "replicas")
 		updated, _, _ := unstructured.NestedInt64(object.Object, "status", "updatedReplicas")
 		available, _, _ := unstructured.NestedInt64(object.Object, "status", "availableReplicas")
-		return observed == generation && replicas == updated && updated == available && available > 0, nil
+		return observed == generation && replicas == updated && updated == available && available >= minAvailable, nil
 	})
 }
 

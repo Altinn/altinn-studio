@@ -22,7 +22,9 @@ public sealed class PdfServiceTaskGatewayActionTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private async Task<MigrationResult> Migrate() =>
-        await new PdfServiceTaskMigrator(_app.Root, new CSharpSourceScanner(Path.Combine(_app.Root, "App"))).Migrate();
+        await TempAppFolder.ApplyAsync(
+            new PdfServiceTaskMigrator(_app.App, _app.Scan()).Plan(TestContext.Current.CancellationToken)
+        );
 
     private void WriteMetadata() =>
         _app.Write(
@@ -100,7 +102,7 @@ public sealed class PdfServiceTaskGatewayActionTests : IDisposable
         Assert.NotNull(pdfTask);
         Assert.Equal("Task_2", pdfTask.Descendants().Single(e => e.Name.LocalName == "taskId").Value);
         Assert.Empty(result.Todos);
-        var info = Assert.Single(result.Messages, m => m.Status == UpgradeMessageStatus.Info);
+        var info = Assert.Single(result.Messages, m => m.Status == "INFO");
         Assert.Equal(
             "Put PDF service task 'PdfTask_Task_2' on the sign branch of gateway 'Gateway_1', which routes on "
                 + "gatewayAction after signing task 'Task_2'. As in v8, signing makes the PDF and rejecting does not.",
@@ -133,7 +135,7 @@ public sealed class PdfServiceTaskGatewayActionTests : IDisposable
                     StringComparison.Ordinal
                 )
         );
-        Assert.DoesNotContain(result.Messages, m => m.Status == UpgradeMessageStatus.Info);
+        Assert.DoesNotContain(result.Messages, m => m.Status == "INFO");
     }
 
     [Fact]

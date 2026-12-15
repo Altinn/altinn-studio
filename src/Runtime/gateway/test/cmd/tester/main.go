@@ -295,6 +295,7 @@ func addGatewayPublishResources(
 			CacheFrom: nil,
 			CacheTo:   nil,
 		},
+		DependsOn: nil,
 	}
 	gatewayPublished := &resource.PublishedImage{
 		Enabled:   nil,

@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 
@@ -30,6 +31,9 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private string AppFolder => Path.Combine(_app.Root, "App");
+
+    private static MigrationResult Migrate(CSharpSourceScanner scanner) =>
+        scanner.RunAndApply(source => new AsyncSuffixApiMigration(source).Migrate());
 
     private CSharpSourceScanner SyntaxScanner() => new(AppFolder);
 
@@ -190,7 +194,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        var result = new AsyncSuffixApiMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         var migrated = File.ReadAllText(client);
         Assert.Contains("JsonSerializerPermissive.Deserialize<string>(", migrated);
@@ -239,7 +243,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        new AsyncSuffixApiMigration(SemanticScanner()).Migrate();
+        Migrate(SemanticScanner());
 
         var migratedGateway = File.ReadAllText(gateway);
         Assert.Contains("public Task<List<string>> Filter(List<string> outgoingFlows)", migratedGateway);
@@ -282,7 +286,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        new AsyncSuffixApiMigration(SemanticScanner()).Migrate();
+        Migrate(SemanticScanner());
 
         Assert.Contains("gateway.Filter([])", File.ReadAllText(caller));
         AssertCompilesAgainstV9();
@@ -309,7 +313,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        new AsyncSuffixApiMigration(SemanticScanner()).Migrate();
+        Migrate(SemanticScanner());
 
         var migrated = File.ReadAllText(provider);
         Assert.Contains("nameof(IAppOptionsProvider.GetAppOptions)", migrated);
@@ -333,10 +337,10 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             }
             """
         );
-        new AsyncSuffixApiMigration(SemanticScanner()).Migrate();
+        Migrate(SemanticScanner());
 
         // A resumed upgrade scans without a compilation.
-        var rerun = new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+        var rerun = Migrate(SyntaxScanner());
 
         Assert.Empty(rerun.Messages);
     }
@@ -371,7 +375,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        var result = new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         Assert.False(result.RequiresManualFollowUp);
         var migrated = File.ReadAllText(code);
@@ -396,7 +400,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+        Migrate(SyntaxScanner());
 
         Assert.Contains(
             "Task<AppOptions> IAppOptionsProvider.GetAppOptions(string? language",
@@ -427,7 +431,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        var result = new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         Assert.False(result.RequiresManualFollowUp);
         Assert.DoesNotContain(result.Warnings, w => w.StartsWith("Removed the Async suffix", StringComparison.Ordinal));
@@ -469,7 +473,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        var result = new AsyncSuffixApiMigration(SemanticScanner()).Migrate();
+        var result = Migrate(SemanticScanner());
 
         var migrated = File.ReadAllText(processor).ReplaceLineEndings("\n");
         Assert.Contains(
@@ -535,7 +539,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
         var processor = _app.Write("logic/HiddenData.cs", source);
 
         // The test compilation does not allow unsafe code, and the check does not need a semantic model
-        var result = new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         // await does not compile in a lock statement or an unsafe context
         Assert.Equal(source, File.ReadAllText(processor));
@@ -568,7 +572,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        var result = new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         Assert.Contains("LayoutEvaluator.RemoveHiddenDataAsync(state, option);", File.ReadAllText(processor));
         Assert.Contains(
@@ -594,7 +598,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        var result = new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+        var result = Migrate(SyntaxScanner());
 
         var todo = Assert.Single(result.Todos);
         Assert.Contains("HiddenData.cs:5", todo);
@@ -615,7 +619,7 @@ public sealed class AsyncSuffixApiMigrationTests : IDisposable
             """
         );
 
-        new AsyncSuffixApiMigration(SyntaxScanner()).Migrate();
+        Migrate(SyntaxScanner());
 
         Assert.Contains("\"IAppOptionsProvider.GetAppOptionsAsync\"", File.ReadAllText(tracing));
     }

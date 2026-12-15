@@ -1,4 +1,4 @@
-# expect: /spec NotAMapping
+# expect: /spec 4:6-4:6 NotAMapping
 apiVersion: altinn.studio/v1
 kind: App
 spec:

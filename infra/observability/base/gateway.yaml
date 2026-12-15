@@ -10,9 +10,9 @@ spec:
   serviceAccount: otel-collector
   upgradeStrategy: automatic
   # All of a cluster's telemetry passes through this collector, so a second pod keeps it flowing
-  # while one is evicted or cannot be scheduled on a full node. The spread below puts them in
-  # different zones where it can. The router sends each trace to one pod by its trace ID, so tail
-  # sampling still sees whole traces.
+  # while one is evicted or cannot be scheduled on a full node. The constraints below spread them
+  # over the nodes, and over the zones where they can. The router sends each trace to one
+  # pod by its trace ID, so tail sampling still sees whole traces.
   replicas: 2
   podDisruptionBudget:
     maxUnavailable: 1
@@ -23,13 +23,38 @@ spec:
     limits:
       cpu: 500m
       memory: 1Gi
+  # The pods are spread evenly over the nodes, so with two pods and at least two nodes, a node
+  # that fails takes only one of them, and with it only what that pod holds. Pods the autoscaler
+  # adds may share a node. The hostname spread is a hard rule; tainted pools the pods cannot run
+  # on, such as AKS's system pool, are left out of the count, or their empty nodes would block
+  # scheduling.
   topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      nodeTaintsPolicy: Honor
+      labelSelector:
+        matchLabels:
+          altinn.studio/otel-collector: otel-gateway
+      matchLabelKeys:
+        - pod-template-hash
     - maxSkew: 1
       topologyKey: topology.kubernetes.io/zone
       whenUnsatisfiable: ScheduleAnyway
       labelSelector:
         matchLabels:
           altinn.studio/otel-collector: otel-gateway
+  # A pod on a node that stops responding is replaced after 60s rather than Kubernetes' default
+  # 300s, so the other pod carries all the telemetry for a minute or two instead of several.
+  tolerations:
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
   # On deletion the pod first leaves the Service and the gateway's headless DNS and keeps
   # working, retries included, while its queues drain; then the Collector shuts down and
   # flushes, with one attempt per remaining batch. Telemetry can wait, so both are generous.
@@ -162,6 +187,9 @@ spec:
               # The filter processor names them with a dot, as in
               # otelcol_processor_filter_spans.filtered, which Prometheus shows as an underscore.
               - '^otelcol_processor_filter_(spans|datapoints|logs)\.filtered$'
+              # The traces tail_sampling dropped undecided because it already held num_traces.
+              # One series per gateway.
+              - '^otelcol_processor_tail_sampling_sampling_trace_dropped_too_early$'
               # Certificate expiry: the Studio router's tls_check, and Traefik's own gauge. One series
               # per certificate.
               - '^tlscheck\.time_left$'

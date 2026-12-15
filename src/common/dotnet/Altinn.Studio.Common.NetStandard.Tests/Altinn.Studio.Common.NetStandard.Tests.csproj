@@ -3,11 +3,12 @@
   <Import Project="../Altinn.Studio.Common.Tests.props" />
 
   <ItemGroup>
+    <ProjectReference Include="../Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />
     <ProjectReference Include="../Altinn.Studio.Common.NetStandard/Altinn.Studio.Common.NetStandard.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../Altinn.Studio.Common.Tests/Domain/**/*.cs" LinkBase="Domain" />
+    <Compile Include="../Altinn.Studio.Common.Tests/Domain/**/*.cs" Exclude="../Altinn.Studio.Common.Tests/Domain/App/TestAppTests.cs" LinkBase="Domain" />
     <Compile Include="../Altinn.Studio.Common.Tests/Serialization/**/*.cs" LinkBase="Serialization" />
     <!-- Reads the embedded contract files for the tests, as a host of the domain model does. -->
     <Compile Include="../Altinn.Studio.Common/src/AppContractResources.cs" Link="AppContractResources.cs" />

@@ -57,7 +57,14 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
 
         Assert.Null(inspection.Plan);
         Assert.True(inspection.Result.RequiresManualFollowUp);
-        Assert.Contains("explicit, unconditional TargetFramework", Assert.Single(inspection.Result.Todos));
+        var finding = Assert.Single(inspection.Result.Findings);
+        Assert.Equal("project.frameworkDeclaration", finding.Code);
+        var site = Assert.Single(finding.Evidence);
+        Assert.Equal("App/App.csproj", site.Path);
+        Assert.Equal("TargetFramework", site.Symbol);
+        var todo = Assert.Single(inspection.Result.Todos);
+        Assert.Contains("explicit, unconditional TargetFramework", todo);
+        Assert.Contains("net11.0", todo);
         Assert.Equal(xml, _app.Read("App.csproj"));
     }
 
@@ -74,7 +81,11 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
         var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
 
         Assert.Null(inspection.Plan);
-        Assert.Contains("single literal TargetFramework", Assert.Single(inspection.Result.Todos));
+        var finding = Assert.Single(inspection.Result.Findings);
+        Assert.Equal("project.nonliteralFramework", finding.Code);
+        var todo = Assert.Single(inspection.Result.Todos);
+        Assert.Contains($"'{framework}'", todo);
+        Assert.Contains("single literal TargetFramework to net11.0", todo);
     }
 
     [Fact]
@@ -88,7 +99,11 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
         var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
 
         Assert.Null(inspection.Plan);
-        Assert.Contains("Kept newer target framework net12.0", Assert.Single(inspection.Result.Todos));
+        var finding = Assert.Single(inspection.Result.Findings);
+        Assert.Equal("project.newerFramework", finding.Code);
+        var todo = Assert.Single(inspection.Result.Todos);
+        Assert.Contains("Kept newer target framework net12.0", todo);
+        Assert.Contains("targets net11.0", todo);
     }
 
     [Theory]
@@ -112,7 +127,11 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
         var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
 
         Assert.Null(inspection.Plan);
-        Assert.Contains("resolve imported framework settings manually", Assert.Single(inspection.Result.Todos));
+        var finding = Assert.Single(inspection.Result.Findings);
+        Assert.Equal("project.frameworkDeclaration", finding.Code);
+        var todo = Assert.Single(inspection.Result.Todos);
+        Assert.Contains("resolve imported framework settings manually", todo);
+        Assert.Contains("net11.0", todo);
     }
 
     [Fact]
@@ -128,6 +147,28 @@ public sealed class AppTargetFrameworkMigrationTests : IDisposable
         );
 
         var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0");
+
+        Assert.Equal(new AppTargetFrameworkMigration.Plan("net10.0", "net11.0"), inspection.Plan);
+        Assert.Empty(inspection.Result.Messages);
+    }
+
+    [Fact]
+    public void Inspect_IgnoresDirectoryImportsAboveRepositoryRoot()
+    {
+        var nestedRoot = Path.Combine(_app.Root, "repo");
+        var project = Path.Combine(nestedRoot, "App", "App.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(project) ?? throw new InvalidOperationException());
+        File.WriteAllText(
+            project,
+            "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
+        );
+        // Placed outside the app repository root so it must not block the repo's upgrade inspection.
+        File.WriteAllText(
+            Path.Combine(_app.Root, "Directory.Build.props"),
+            "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"
+        );
+
+        var inspection = AppTargetFrameworkMigration.Inspect(project, "net11.0", repositoryRoot: nestedRoot);
 
         Assert.Equal(new AppTargetFrameworkMigration.Plan("net10.0", "net11.0"), inspection.Plan);
         Assert.Empty(inspection.Result.Messages);

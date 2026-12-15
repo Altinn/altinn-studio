@@ -696,13 +696,13 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
             );
     }
 
-    private sealed class UncaughtReadCommand : IWorkflowEngineCommand
+    private sealed class UncaughtReadCommand : IUnitOfWorkCommand
     {
         public const string Key = "ReadsTheFileWithoutCatching";
 
         public string GetKey() => Key;
 
-        public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+        public async Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context)
         {
             await context.InstanceDataMutator.GetBinaryData(Assert.Single(context.InstanceDataMutator.Instance.Data));
             return new SuccessfulWorkflowEngineCommandResult();

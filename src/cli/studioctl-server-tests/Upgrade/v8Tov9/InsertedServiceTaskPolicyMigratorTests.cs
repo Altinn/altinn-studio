@@ -37,7 +37,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
     {
         _app.Write(PolicyPath, policy);
         _app.Write("config/process/process.bpmn", process ?? ProcessWithInsertedTasks());
-        return await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate();
+        return await TempAppFolder.ApplyAsync(new InsertedServiceTaskPolicyMigrator(_app.Root).Plan());
     }
 
     private static string Users() => AnyOf(AllOf(SubjectRole("dagl")), AllOf(SubjectRole("priv")));
@@ -92,6 +92,23 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         );
         Assert.Equal(expected, _app.Read(PolicyPath));
         Assert.Empty(result.Todos);
+        var added = Assert.Single(result.Findings);
+        Assert.Equal("policy.addedTaskGrants", added.Code);
+        Assert.Collection(
+            added.Evidence,
+            site =>
+            {
+                Assert.Equal("App/config/authorization/policy.xml", site.Path);
+                Assert.True(site.Line > 0);
+                Assert.Equal("Rule", site.Symbol);
+            },
+            pdf => Assert.Equal(new UpgradeEvidence("App/config/process/process.bpmn", 0, "PdfTask_Task_1"), pdf),
+            eFormidling =>
+                Assert.Equal(
+                    new UpgradeEvidence("App/config/process/process.bpmn", 0, "EFormidlingTask_Task_1"),
+                    eFormidling
+                )
+        );
         var warning = Assert.Single(result.Warnings);
         Assert.Contains(
             "added rule urn:altinn:example:ruleid:5 giving the subjects of rule urn:altinn:example:ruleid:2 "
@@ -205,7 +222,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         await Migrate(policy);
         var afterFirst = _app.ReadBytes(PolicyPath);
 
-        var second = await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate();
+        var second = await TempAppFolder.ApplyAsync(new InsertedServiceTaskPolicyMigrator(_app.Root).Plan());
 
         Assert.Contains("PdfTask_Task_1", Encoding.UTF8.GetString(afterFirst), StringComparison.Ordinal);
         Assert.Contains("ruleid:3", Encoding.UTF8.GetString(afterFirst), StringComparison.Ordinal);
@@ -227,6 +244,17 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
 
         var result = await Migrate(policy);
 
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("policy.extendUserRules", action.Code);
+        Assert.Equal(
+            ["Rule", "Task_1", "PdfTask_Task_1", "EFormidlingTask_Task_1"],
+            action.Evidence.Select(site => site.Symbol)
+        );
+        Assert.True(action.Evidence[0].Line > 0);
+        var repeated = Assert.Single(
+            (await TempAppFolder.ApplyAsync(new InsertedServiceTaskPolicyMigrator(_app.Root).Plan())).Findings
+        );
+        Assert.Equal(action, repeated);
         var todo = Assert.Single(result.Todos);
         Assert.Contains("Deny rules", todo, StringComparison.Ordinal);
         Assert.Contains("Task_1 -> PdfTask_Task_1, EFormidlingTask_Task_1", todo, StringComparison.Ordinal);
@@ -257,6 +285,9 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
 
         var result = await Migrate(policy);
 
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("policy.extendUserRules", action.Code);
+        Assert.True(action.Evidence[0].Line > 0);
         Assert.Contains(result.Todos, t => t.Contains("Condition", StringComparison.Ordinal));
         Assert.Empty(result.Warnings);
         Assert.Equal(policy, _app.Read(PolicyPath));
@@ -269,7 +300,28 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
 
         var result = await Migrate(policy);
 
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("policy.extendUserRules", action.Code);
+        Assert.True(action.Evidence[0].Line > 0);
         Assert.Contains(result.Todos, t => t.Contains("outside an org and app resource", StringComparison.Ordinal));
+        Assert.Equal(policy, _app.Read(PolicyPath));
+    }
+
+    [Fact]
+    public async Task CommentedInsertionPoint_LeavesOriginalPolicyAndIdentifiesTheFailedVerification()
+    {
+        var policy = Policy(
+            Rule("1", Users(), AnyOf(TaskResource("Task_1")), Actions("read")),
+            "  <!-- disabled\n  <xacml:ObligationExpressions>\n  </xacml:ObligationExpressions>\n  -->"
+        );
+
+        var result = await Migrate(policy);
+
+        var action = Assert.Single(result.Findings);
+        Assert.Equal("policy.extendUserRules", action.Code);
+        Assert.Equal("App/config/authorization/policy.xml", action.Evidence[0].Path);
+        Assert.True(action.Evidence[0].Line > 0);
+        Assert.Contains("Could not add the rules", Assert.Single(result.Todos), StringComparison.Ordinal);
         Assert.Equal(policy, _app.Read(PolicyPath));
     }
 
@@ -297,7 +349,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         _app.WriteBytes(PolicyPath, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(policy)]);
         _app.Write("config/process/process.bpmn", ProcessWithInsertedTasks());
 
-        await new InsertedServiceTaskPolicyMigrator(_app.Root).Migrate();
+        await TempAppFolder.ApplyAsync(new InsertedServiceTaskPolicyMigrator(_app.Root).Plan());
 
         var expected = Policy(
                 Rule("1", Users(), AnyOf(TaskResource("Task_1")), Actions("read", "write")),
@@ -359,21 +411,7 @@ public sealed class InsertedServiceTaskPolicyMigratorTests : IDisposable
         );
         var report = new UpgradeReport();
 
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: TextWriter.Null,
-                CancellationToken: TestContext.Current.CancellationToken,
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report);
 
         Assert.Contains(
             AddedRule(

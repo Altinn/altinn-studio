@@ -13,14 +13,14 @@ internal sealed record EnqueueAuxiliaryWorkflowsPayload(WorkflowEnqueueRequest E
 internal sealed class EnqueueAuxiliaryWorkflows(
     IWorkflowEngineClient workflowEngineClient,
     IWorkflowCallbackTokenGenerator callbackTokenGenerator
-) : WorkflowEngineCommandBase<EnqueueAuxiliaryWorkflowsPayload>
+) : ISnapshotCommand<EnqueueAuxiliaryWorkflowsPayload>
 {
     public static string Key => "EnqueueAuxiliaryWorkflows";
 
-    public override string GetKey() => Key;
+    public string GetKey() => Key;
 
-    public override async Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
+    public async Task<WorkflowEngineCommandResult> Execute(
+        SnapshotCommandContext context,
         EnqueueAuxiliaryWorkflowsPayload payload
     )
     {
