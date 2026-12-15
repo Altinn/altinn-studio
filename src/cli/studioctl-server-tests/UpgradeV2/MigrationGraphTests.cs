@@ -34,6 +34,22 @@ public sealed class MigrationGraphTests
     }
 
     [Fact]
+    public void AMigrationDependsOnAnEarlierOneThatEditsWhatItUsesAndNotOnOneThatOnlyReadIt()
+    {
+        var graph = MigrationGraph.Build([
+            Names.Adds("edits", Names.A),
+            Reads("reads", Names.A),
+            Names.Adds("edits again", Names.A),
+        ]);
+
+        Assert.Equal(
+            [new Wait(0, Required: false, new FilePattern("a.json")), new Wait(1, Required: false, null)],
+            graph.WaitsFor(2)
+        );
+        Assert.Equal([true, false], graph.WaitsFor(2).Select(wait => wait.DependsOnIt));
+    }
+
+    [Fact]
     public void MigrationsThatShareNoEditedFileDoNotWait()
     {
         var graph = MigrationGraph.Build([

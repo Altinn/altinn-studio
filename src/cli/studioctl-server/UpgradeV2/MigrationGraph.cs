@@ -36,9 +36,9 @@ internal sealed class MigrationGraph
             for (var before = 0; before < index; before++)
             {
                 var required = later.Requires.Contains(defined[before].Id);
-                var shared = Shared(defined[before], later);
-                if (required || shared is not null)
-                    found.Add(new Wait(before, required, shared));
+                var left = LeftBy(defined[before], later);
+                if (required || left is not null || EditsWhatWasRead(defined[before], later))
+                    found.Add(new Wait(before, required, left));
             }
 
             if (later.Requires.FirstOrDefault(id => !indices.ContainsKey(id)) is { } missing)
@@ -52,25 +52,31 @@ internal sealed class MigrationGraph
         return new MigrationGraph([.. defined], waits);
     }
 
-    // Files that one of the two edits and the other reads or edits.
-    private static FilePattern? Shared(MigrationDefinition earlier, MigrationDefinition later)
-    {
-        foreach (var edited in earlier.Edits)
-        {
-            if (later.Reads.Concat(later.Edits).Any(used => used.Pattern.Overlaps(edited.Pattern)))
-                return edited.Pattern;
-        }
-        foreach (var edited in later.Edits)
-        {
-            if (earlier.Reads.Any(read => read.Pattern.Overlaps(edited.Pattern)))
-                return edited.Pattern;
-        }
-        return null;
-    }
+    // Files the earlier one edits that the later one reads or edits.
+    private static FilePattern? LeftBy(MigrationDefinition earlier, MigrationDefinition later) =>
+        earlier
+            .Edits.Where(edited => later.Reads.Concat(later.Edits).Any(used => used.Pattern.Overlaps(edited.Pattern)))
+            .Select(edited => (FilePattern?)edited.Pattern)
+            .FirstOrDefault();
+
+    // Whether the later one edits files the earlier one reads, which the earlier one must have read first.
+    private static bool EditsWhatWasRead(MigrationDefinition earlier, MigrationDefinition later) =>
+        later.Edits.Any(edited => earlier.Reads.Any(read => read.Pattern.Overlaps(edited.Pattern)));
 }
 
 /// <summary>
-/// An earlier migration that a migration waits for: because it requires it, because they share files that one of
-/// them edits, or both.
+/// An earlier migration that a migration waits for.
 /// </summary>
-internal sealed record Wait(int Migration, bool Required, FilePattern? SharedFiles);
+/// <param name="Migration">Where the earlier migration is in the upgrade's list.</param>
+/// <param name="Required">Whether the migration requires the earlier one to have completed.</param>
+/// <param name="LeftFiles">
+/// Files the earlier one edits that the migration reads or edits, so that it works on what the earlier one left.
+/// <c>null</c> when there are none. A migration that neither requires the earlier one nor works on what it left
+/// waits only so that the earlier one has read the files before they are edited, and how the earlier one ended
+/// makes no difference to it.
+/// </param>
+internal sealed record Wait(int Migration, bool Required, FilePattern? LeftFiles)
+{
+    /// <summary>Whether how the earlier migration ended decides what the migration can do.</summary>
+    public bool DependsOnIt => Required || LeftFiles is not null;
+}

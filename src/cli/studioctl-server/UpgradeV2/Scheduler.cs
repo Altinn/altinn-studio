@@ -209,14 +209,15 @@ internal sealed class Scheduler(
         };
 
     // What keeps a migration's changes from being kept, and whether it can run at all. It cannot when a file it
-    // declared cannot be read, or when a migration it shares a file with did not have its changes kept: the app is
-    // then not as the migration expects it. Blocked only by what it requires, it runs to say what it finds.
+    // declared cannot be read, or when an earlier migration that edits a file it uses did not have its changes kept:
+    // the app is then not as the migration expects it. Blocked only by what it requires, it runs to say what it finds.
+    // An earlier migration that only read what this one edits does not block it, however it ended.
     private (ValueList<string> BlockedBy, bool CanRun) Blockers(int index, HashSet<AppFileContent> unreadable)
     {
         var migration = graph.Migrations[index];
         var blockedBy = new List<string>();
         var canRun = true;
-        foreach (var wait in graph.WaitsFor(index))
+        foreach (var wait in graph.WaitsFor(index).Where(wait => wait.DependsOnIt))
         {
             var earlier = _ended[wait.Migration];
             var kept = earlier.Status is StepStatus.Completed or StepStatus.Manual;
@@ -224,7 +225,7 @@ internal sealed class Scheduler(
                 blockedBy.AddRange(earlier.BlockedBy);
             else if (!kept || (wait.Required && earlier.Status != StepStatus.Completed))
                 blockedBy.Add(earlier.Id);
-            if (wait.SharedFiles is not null && !kept)
+            if (wait.LeftFiles is not null && !kept)
                 canRun = false;
         }
 

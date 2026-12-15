@@ -254,6 +254,49 @@ public sealed class SchedulerTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMigrationThatOnlyReadAFileDoesNotBlockALaterOneThatEditsIt(bool fails)
+    {
+        var manual = new TestMigration(
+            "manual",
+            migration => migration.Runs(run => run.Report(Finding.Manual("test.manual", "Do this by hand.")))
+        );
+        var reads = new TestMigration(
+            "reads",
+            migration =>
+            {
+                if (!fails)
+                    migration.Requires("manual");
+                migration.Reads(Names.A);
+                var edit = migration.Edits(Names.B);
+                migration.Runs(run =>
+                {
+                    Names.Add(run.Open(edit) ?? throw new InvalidOperationException("No file."), "reads");
+                    if (fails)
+                        throw new InvalidOperationException("It went wrong.");
+                });
+            }
+        );
+
+        var run = await UpgradeRun.Of(
+            Names.App("a.json", "b.json"),
+            manual,
+            reads,
+            Names.Adds("edits what was read", Names.A),
+            Names.Adds("edits what was edited", Names.B)
+        );
+
+        Assert.Equal(fails ? StepStatus.Failed : StepStatus.Blocked, run.Step("reads").Status);
+        Assert.Equal(StepStatus.Completed, run.Step("edits what was read").Status);
+        Assert.Equal(["edits what was read"], Names.In(run, "a.json"));
+        var blocked = run.Step("edits what was edited");
+        Assert.Equal(StepStatus.Blocked, blocked.Status);
+        Assert.Equal([fails ? "reads" : "manual"], blocked.BlockedBy);
+        Assert.Empty(Names.In(run, "b.json"));
+    }
+
+    [Theory]
     [InlineData("not json", "file.unreadable")]
     [InlineData("""{"dataTypes":{}}""", "file.unreadablePart")]
     public async Task AFileThatCannotBeReadIsReportedOnceAndBlocksTheMigrationsThatDeclaredIt(
