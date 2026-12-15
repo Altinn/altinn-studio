@@ -1,0 +1,69 @@
+name: app-test library - Checks
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+    paths:
+      - 'libs/app-test/**'
+      # The oracle is checked against the expression tests that app-frontend and the backend share.
+      - 'src/common/expression-tests/**'
+      - 'src/common/ts/language/**'
+      - 'package.json'
+      - 'yarn.lock'
+      - '.github/workflows/app-test-lib-checks.yml'
+      - '!**/README.md'
+      - '!**/docs/**'
+  push:
+    branches: [main]
+    paths:
+      - 'libs/app-test/**'
+      - 'src/common/expression-tests/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    name: Typecheck, lint, format and unit tests
+    defaults:
+      run:
+        working-directory: libs/app-test
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # app-test runs as TypeScript source, which needs Node.js 24.
+      - name: install node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          cache: 'yarn'
+          cache-dependency-path: yarn.lock
+
+      - name: install dependencies
+        run: yarn install --immutable
+        env:
+          HUSKY: '0'
+
+      - name: type-check
+        run: yarn typecheck
+
+      # Includes the layer rule: src/domain does no I/O (docs/adr/0001).
+      - name: lint
+        run: yarn lint
+
+      - name: check formatting
+        run: yarn format:check
+
+      - name: unit tests
+        run: yarn test
