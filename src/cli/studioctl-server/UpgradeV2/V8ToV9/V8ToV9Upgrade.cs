@@ -90,6 +90,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new Datepickers(),
             new Headings(),
             new FileUploadsWithTags(),
+            new GridXl(),
             new CalculationLists(),
             new DataTypeTaskIds(),
             new ServiceOwnerPolicy(),
