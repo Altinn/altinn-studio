@@ -22,15 +22,15 @@ public sealed class UpgradeEngineTests
                 """{"profiles":{"App":{"commandName":"Project","dotnetRunMessages":true}}}"""
             )
             .WithFile(
-            AppPaths.Project,
-            """
-            <Project Sdk="Microsoft.NET.Sdk.Web">
-              <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
-              <ItemGroup><Using Include="Altinn.App.Core.Features" /></ItemGroup>
-              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="8.8.0"/></ItemGroup>
-            </Project>
-            """
-        );
+                AppPaths.Project,
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+                  <ItemGroup><Using Include="Altinn.App.Core.Features" /></ItemGroup>
+                  <ItemGroup><PackageReference Include="Altinn.App.Api" Version="8.8.0"/></ItemGroup>
+                </Project>
+                """
+            );
 
     [Fact]
     public async Task PlanningLeavesTheAppAsItIsAndApplyingChangesIt()
