@@ -1186,7 +1186,8 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            // The workflow was accepted but failed. The instance is deleted if the workflow had not created it.
+            // HandleInitialWorkflowExecutionFailure hard-deletes the instance when the workflow failed before the
+            // instance was ready for use, and otherwise keeps it for a resume.
             return await HandleInitialWorkflowExecutionFailure(
                 exception,
                 $"Initial process workflow execution failed for appId {org}/{app} for party {targetInstance.InstanceOwner?.PartyId}",
@@ -1941,7 +1942,7 @@ public class InstancesController : ControllerBase
         {
             _logger.LogError(
                 exception is PlatformHttpException ? null : exception,
-                "Could not delete instance {InstanceId} after its initial workflow failed. Storage answered {StatusCode}.",
+                "Could not delete instance {InstanceId} after its initial workflow failed: the delete-right check or the release in Storage failed with {StatusCode}.",
                 instance.Id,
                 (exception as PlatformHttpException)?.StatusCode
             );
