@@ -50,11 +50,24 @@ public class NotificationOrderClientTests
     [InlineData(DateTimeKind.Utc, 0)]
     [InlineData(DateTimeKind.Local, 0)]
     [InlineData(DateTimeKind.Utc, -60)]
-    [InlineData(DateTimeKind.Utc, 1)]
-    [InlineData(DateTimeKind.Local, 1)]
     public async Task RequestedSendTime_NowOrEarlier_IsLeftOut(DateTimeKind kind, int minutesFromNow)
     {
         DateTime sendTime = Now(kind).AddMinutes(minutesFromNow);
+
+        JsonElement body = await PostedBody(Request() with { RequestedSendTime = sendTime });
+
+        Assert.False(body.TryGetProperty("requestedSendTime", out _));
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Utc)]
+    [InlineData(DateTimeKind.Local)]
+    public async Task RequestedSendTime_OneMinuteFromTheCallersNow_IsLeftOut(DateTimeKind kind)
+    {
+        // What the v8 to v9 upgrade writes: the caller's now plus a minute, taken just before the client reads
+        // its clock.
+        DateTime sendTime = Now(kind).AddMinutes(1);
+        _time.Advance(TimeSpan.FromSeconds(1));
 
         JsonElement body = await PostedBody(Request() with { RequestedSendTime = sendTime });
 
