@@ -104,6 +104,39 @@ public sealed class NullLayoutPropertyMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task TurnsANullHiddenInASummary2OverrideIntoFalse()
+    {
+        _app.Write(
+            LayoutPath,
+            """
+            {
+              "data": {
+                "layout": [
+                  {
+                    "id": "summary",
+                    "type": "Summary2",
+                    "overrides": [
+                      { "componentType": "Input", "hidden": true },
+                      { "componentId": "name", "hidden": null },
+                      { "pageId": "Side2", "hidden": null }
+                    ]
+                  }
+                ]
+              }
+            }
+            """
+        );
+
+        var result = await _app.ApplyLayouts(NullLayoutPropertyMigration.Apply);
+
+        Assert.Equal(2, result.Changes);
+        Assert.Equal(
+            """[{"componentType":"Input","hidden":true},{"componentId":"name","hidden":false},{"pageId":"Side2","hidden":false}]""",
+            Component("summary")["overrides"]?.ToJsonString()
+        );
+    }
+
+    [Fact]
     public async Task RemovesNullPropertiesInEveryArrayOfObjects()
     {
         _app.Write(
@@ -115,7 +148,7 @@ public sealed class NullLayoutPropertyMigrationTests : IDisposable
                   {
                     "id": "summary",
                     "type": "Summary2",
-                    "overrides": [{ "componentId": "name", "hidden": null }, { "pageId": "Side2", "hidden": null }]
+                    "overrides": [{ "componentId": "name", "emptyFieldText": null }, { "pageId": "Side2", "emptyFieldText": null }]
                   },
                   {
                     "id": "tabs",
