@@ -48,6 +48,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
                 ("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD")
             ),
             new EFormidlingRegistration(),
+            new PlatformHttpExceptionApis(),
             new MovedNamespaces(
                 "csharp.fileAnalysisNamespace",
                 "FileAnalysis namespace",
