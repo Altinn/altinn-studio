@@ -65,6 +65,18 @@ public sealed class ApplicationMetadataDocumentTests
 
     [Theory]
     [InlineData("""{"id":"model"}""", null)]
+    [InlineData("""{"id":"model","appLogic":null}""", null)]
+    [InlineData("""{"id":"model","appLogic":{"classRef":""}}""", null)]
+    [InlineData("""{"id":"model","AppLogic":{"ClassRef":"Altinn.App.Models.Model"}}""", "Altinn.App.Models.Model")]
+    public void V8ParsesTheClassOfTheDataModel(string item, string? classRef)
+    {
+        var document = Items(item);
+        Assert.True(new V8ApplicationMetadataParser(document).TryParse(document.DataTypes[0], out var dataType, out _));
+        Assert.Equal(classRef, dataType.ClassRef);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"model"}""", null)]
     [InlineData("""{"id":"model","taskIds":null}""", null)]
     [InlineData("""{"id":"model","TaskIds":[]}""", "")]
     [InlineData("""{"id":"model","taskIds":["a", "b"]}""", "a,b")]
@@ -146,6 +158,9 @@ public sealed class ApplicationMetadataDocumentTests
         "WrongType /dataTypes/0/allowedContentTypes"
     )]
     [InlineData("""{"id":"a","allowedContentTypes":[false]}""", null, "WrongType /dataTypes/0/allowedContentTypes/0")]
+    [InlineData("""{"id":"a","appLogic":[]}""", "WrongType /dataTypes/0/appLogic", null)]
+    [InlineData("""{"id":"a","appLogic":{"classRef":7}}""", "WrongType /dataTypes/0/appLogic/classRef", null)]
+    [InlineData("""{"id":"a","appLogic":{},"AppLogic":{}}""", "Repeated /dataTypes/0/appLogic", null)]
     public void ADataTypeThatDoesNotParseGivesItsProblem(string item, string? v8, string? v9)
     {
         var document = Items(item);

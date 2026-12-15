@@ -18,6 +18,8 @@ sealed class V8ApplicationMetadataParser
 {
     internal const string TaskIdName = "taskId";
     internal const string AllowedContributorsName = "allowedContributers";
+    internal const string AppLogicName = "appLogic";
+    internal const string ClassRefName = "classRef";
 
     private readonly FormsApplicationMetadataDocument _document;
 
@@ -73,8 +75,62 @@ sealed class V8ApplicationMetadataParser
             return false;
         }
 
+        if (!TryReadClassRef(dataType, out string? classRef, out problem))
+        {
+            return false;
+        }
+
         // An empty task is no task.
-        value = new V8DataType(id, taskId is { Length: > 0 } ? taskId : null, contributors);
+        value = new V8DataType(id, taskId is { Length: > 0 } ? taskId : null, contributors, classRef);
+        return true;
+    }
+
+    // The class of the data model, which a data type with form data names in its app logic.
+    private static bool TryReadClassRef(
+        DataTypeEntry dataType,
+        out string? classRef,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        classRef = null;
+        problem = null;
+        int count = AppFileJson.Find(dataType.Node, AppLogicName, out NanoJsonProperty logic);
+        if (count > 1)
+        {
+            problem = DataTypeParsing.Problem(dataType, AppFileProblemKind.Repeated, AppLogicName, logic.Value);
+            return false;
+        }
+
+        if (count == 0 || logic.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (logic.Value.Type != NanoJsonType.Object)
+        {
+            problem = DataTypeParsing.Problem(dataType, AppFileProblemKind.WrongType, AppLogicName, logic.Value);
+            return false;
+        }
+
+        if (
+            !AppFileJson.TryReadString(
+                logic.Value,
+                ClassRefName,
+                out classRef,
+                out AppFileProblemKind wrong,
+                out NanoJsonValue at
+            )
+        )
+        {
+            problem = DataTypeParsing.Problem(dataType, wrong, AppLogicName + "/" + ClassRefName, at);
+            return false;
+        }
+
+        if (classRef is { Length: 0 })
+        {
+            classRef = null;
+        }
+
         return true;
     }
 }
@@ -87,9 +143,10 @@ internal
 #endif
 sealed record V8DataType
 {
-    internal V8DataType(string id, string? taskId, ValueList<string>? allowedContributors)
+    internal V8DataType(string id, string? taskId, ValueList<string>? allowedContributors, string? classRef)
     {
         Id = id;
+        ClassRef = classRef;
         TaskId = taskId;
         AllowedContributors = allowedContributors;
     }
@@ -109,4 +166,10 @@ sealed record V8DataType
     /// <c>allowedContributors</c> when this list is empty or not written, as v9 does.
     /// </summary>
     public ValueList<string>? AllowedContributors { get; }
+
+    /// <summary>
+    /// The full name of the class of the data model, for a data type of form data, or <c>null</c> for one that has
+    /// none.
+    /// </summary>
+    public string? ClassRef { get; }
 }

@@ -68,6 +68,9 @@ sealed class V8LayoutParser
     internal const string RenderAsSummaryName = "renderAsSummary";
     internal const string ForceShowInSummaryName = "forceShowInSummary";
     internal const string FieldName = "field";
+    internal const string DataTypeName = "dataType";
+    internal const string SimpleBindingName = "simpleBinding";
+    internal const string ValueName = "value";
 
     // The texts a summary of a component was titled with in v8.
     internal static readonly string[] SummaryTitleNames = ["summaryTitle", "summaryAccessibleTitle"];
@@ -259,7 +262,8 @@ sealed class V8LayoutParser
             || !TryReadText(component, TypeName, required: true, out string? type, out problem)
             || !TryReadGrid(component, out V8Grid? grid, out problem)
             || !TryReadShown(component.Node, ShowValidationsName, component.Path, out var showValidations, out problem)
-            || !TryReadCanBeHidden(component.Node, component.Path, out bool canBeHidden, out problem)
+            || !TryReadHidden(component, out FormsExpression? hidden, out problem)
+            || !TryReadSimpleBinding(component, out V8SimpleBinding? simpleBinding, out problem)
             || !TryReadChildren(component, type ?? string.Empty, out ValueList<string> children, out problem)
             || !TryReadOptionalIndicator(component, type ?? string.Empty, out bool? optionalIndicator, out problem)
             || !TryReadFormProperties(component, type ?? string.Empty, out var formProperties, out problem)
@@ -275,7 +279,8 @@ sealed class V8LayoutParser
             type ?? string.Empty,
             grid,
             showValidations,
-            canBeHidden,
+            hidden,
+            simpleBinding,
             children,
             optionalIndicator,
             formProperties,
@@ -460,14 +465,7 @@ sealed class V8LayoutParser
                 out problem
             )
             || !TryReadText(component, OptionsIdName, required: false, out string? optionsId, out problem)
-            || !TryReadMember(
-                component.Node,
-                OptionsName,
-                path + OptionsName,
-                NanoJsonType.Array,
-                out var list,
-                out problem
-            )
+            || !TryReadOptionList(component, out ValueList<V8Option>? list, out problem)
             || !TryReadBool(component, SecureName, out bool? secure, out problem)
             || !TryReadMember(
                 component.Node,
@@ -486,11 +484,170 @@ sealed class V8LayoutParser
             common,
             source.Type != NanoJsonType.Undefined,
             optionsId,
-            list.Type == NanoJsonType.Undefined ? null : list.Count,
+            list,
             secure,
             autocomplete.Type != NanoJsonType.Undefined
         );
         return true;
+    }
+
+    // The options listed on a component, each an object with the value a person chooses. Null when no list is written.
+    private bool TryReadOptionList(
+        LayoutComponentEntry component,
+        out ValueList<V8Option>? options,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        options = null;
+        string path = component.Path + "/" + OptionsName;
+        if (!TryReadMember(component.Node, OptionsName, path, NanoJsonType.Array, out var list, out problem))
+        {
+            return false;
+        }
+
+        if (list.Type == NanoJsonType.Undefined)
+        {
+            return true;
+        }
+
+        var read = new V8Option[list.Count];
+        int index = 0;
+        foreach (NanoJsonValue item in list.EnumerateArray())
+        {
+            string at = path + "/" + index;
+            if (item.Type != NanoJsonType.Object)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, at, _document.Range(item));
+                return false;
+            }
+
+            int count = AppFileJson.Find(item, ValueName, out NanoJsonProperty value, exactCase: true);
+            read[index++] = new V8Option(count == 1 && value.Value.TryGetString(out string text) ? text : null);
+        }
+
+        options = new ValueList<V8Option>(read);
+        return true;
+    }
+
+    // When a component is hidden: true or false, or an expression. Null when that is not written.
+    private bool TryReadHidden(
+        LayoutComponentEntry component,
+        out FormsExpression? hidden,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        hidden = null;
+        string path = component.Path + "/" + HiddenName;
+        if (!TryReadMember(component.Node, HiddenName, path, null, out NanoJsonValue written, out problem))
+        {
+            return false;
+        }
+
+        if (written.Type == NanoJsonType.Undefined)
+        {
+            return true;
+        }
+
+        hidden = FormsExpression.Read(written);
+        if (hidden is FormsExpression.Bool or FormsExpression.FunctionCall)
+        {
+            return true;
+        }
+
+        hidden = null;
+        problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(written));
+        return false;
+    }
+
+    // The field a component binds its value to, as a path, or as an object that names the field and its data type.
+    private bool TryReadSimpleBinding(
+        LayoutComponentEntry component,
+        out V8SimpleBinding? binding,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        binding = null;
+        string path = component.Path + "/" + DataModelBindingsName;
+        if (
+            !TryReadMember(
+                component.Node,
+                DataModelBindingsName,
+                path,
+                NanoJsonType.Object,
+                out NanoJsonValue bindings,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
+        path += "/" + SimpleBindingName;
+        if (!TryReadMember(bindings, SimpleBindingName, path, null, out NanoJsonValue written, out problem))
+        {
+            return false;
+        }
+
+        if (written.TryGetString(out string field))
+        {
+            binding = new V8SimpleBinding(field, null);
+            return true;
+        }
+
+        if (written.Type == NanoJsonType.Undefined)
+        {
+            return true;
+        }
+
+        if (written.Type != NanoJsonType.Object)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(written));
+            return false;
+        }
+
+        if (
+            !TryReadBindingText(written, FieldName, path, out string? named, out problem)
+            || !TryReadBindingText(written, DataTypeName, path, out string? dataType, out problem)
+        )
+        {
+            return false;
+        }
+
+        if (named is null)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Missing, path + "/" + FieldName, _document.Range(written));
+            return false;
+        }
+
+        binding = new V8SimpleBinding(named, dataType);
+        return true;
+    }
+
+    private bool TryReadBindingText(
+        NanoJsonValue binding,
+        string name,
+        string path,
+        out string? text,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        problem = null;
+        if (
+            AppFileJson.TryReadString(
+                binding,
+                name,
+                out text,
+                out AppFileProblemKind wrong,
+                out NanoJsonValue at,
+                exactCase: true
+            )
+        )
+        {
+            return true;
+        }
+
+        problem = new AppFileProblem(wrong, path + "/" + name, _document.Range(at));
+        return false;
     }
 
     // What a component says of whether a person must fill it in or may change it, on a type that v9 does not take it on,
@@ -1409,7 +1566,8 @@ record V8LayoutComponent
         string type,
         V8Grid? grid,
         V8ShownValidations? showValidations,
-        bool canBeHidden,
+        FormsExpression? hidden,
+        V8SimpleBinding? simpleBinding,
         ValueList<string> children,
         bool? optionalIndicator,
         V8FormProperties? formProperties,
@@ -1423,14 +1581,26 @@ record V8LayoutComponent
         Type = type;
         Grid = grid;
         ShowValidations = showValidations;
-        CanBeHidden = canBeHidden;
+        Hidden = hidden;
+        SimpleBinding = simpleBinding;
         Children = children;
     }
 
     /// <summary>
     /// Whether the component says when it is hidden. The components it holds are hidden with it.
     /// </summary>
-    public bool CanBeHidden { get; }
+    public bool CanBeHidden => Hidden is not (null or FormsExpression.Bool { Value: false });
+
+    /// <summary>
+    /// When the component is hidden: <c>true</c> or <c>false</c>, or an expression. <c>null</c> when that is not
+    /// written.
+    /// </summary>
+    public FormsExpression? Hidden { get; }
+
+    /// <summary>
+    /// The field of the data model the component binds its value to, or <c>null</c> when it binds none that way.
+    /// </summary>
+    public V8SimpleBinding? SimpleBinding { get; }
 
     /// <summary>
     /// The ids of the components it holds, for a component that holds others, such as a group, a component with tabs
@@ -1530,7 +1700,7 @@ sealed record V8OptionsComponent : V8LayoutComponent
         V8LayoutComponent component,
         bool hasSource,
         string? optionsId,
-        int? optionCount,
+        ValueList<V8Option>? options,
         bool? secure,
         bool hasAutocomplete
     )
@@ -1538,7 +1708,7 @@ sealed record V8OptionsComponent : V8LayoutComponent
     {
         HasSource = hasSource;
         OptionsId = optionsId;
-        OptionCount = optionCount;
+        Options = options;
         Secure = secure;
         HasAutocomplete = hasAutocomplete;
     }
@@ -1556,7 +1726,10 @@ sealed record V8OptionsComponent : V8LayoutComponent
     public string? OptionsId { get; }
 
     /// <summary>How many options are listed on it, or <c>null</c> when no list is written.</summary>
-    public int? OptionCount { get; }
+    public int? OptionCount => Options?.Count;
+
+    /// <summary>The options listed on it, or <c>null</c> when no list is written.</summary>
+    public ValueList<V8Option>? Options { get; }
 
     /// <summary>Whether the options are fetched as the person's own, or <c>null</c> when that is not written.</summary>
     public bool? Secure { get; }
@@ -2195,4 +2368,46 @@ sealed record V8SummaryField
 
     /// <summary>Whether the list says which binding to show in v9's way too.</summary>
     public bool HasSummaryBinding { get; }
+}
+
+/// <summary>An option listed on a component, which a person chooses by what it says.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8Option
+{
+    internal V8Option(string? value) => Value = value;
+
+    /// <summary>
+    /// The value a choice of the option writes into the data model, when it is written once as a text. <c>null</c>
+    /// when it is written otherwise, such as a number, <c>true</c> or <c>false</c>, or not at all.
+    /// </summary>
+    public string? Value { get; }
+}
+
+/// <summary>The field of the data model a component binds its value to (<c>simpleBinding</c>).</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8SimpleBinding
+{
+    internal V8SimpleBinding(string field, string? dataType)
+    {
+        Field = field;
+        DataType = dataType;
+    }
+
+    /// <summary>
+    /// The path of the field. In a repeating group, the path is to the field of each row, without the row.
+    /// </summary>
+    public string Field { get; }
+
+    /// <summary>
+    /// The data type whose data model has the field, or <c>null</c> for the data type the layout set fills in.
+    /// </summary>
+    public string? DataType { get; }
 }

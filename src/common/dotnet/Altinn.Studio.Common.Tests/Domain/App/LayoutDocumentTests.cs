@@ -794,6 +794,122 @@ public sealed class LayoutDocumentTests
     }
 
     [Theory]
+    [InlineData("""{"id":"a","type":"Input"}""", null)]
+    [InlineData("""{"id":"a","type":"Input","hidden":null}""", null)]
+    [InlineData("""{"id":"a","type":"Input","hidden":false}""", """["not", false]""")]
+    [InlineData(
+        """{"id":"a","type":"Input","hidden":["or",["equals",["dataModel","a.b"],"ja"],["notEquals",1.5,null],true]}""",
+        """["not", ["or", ["equals", ["dataModel", "a.b"], "ja"], ["notEquals", 1.5, null], true]]"""
+    )]
+    public void AComponentHasWhenItIsHiddenAsAnExpressionThatAWriterWrites(string component, string? written)
+    {
+        var document = Page(component);
+        var edit = document.Edit();
+
+        Assert.True(new V8LayoutParser(document).TryParse(document.Components[0], out var read, out _));
+        if (read.Hidden is { } hidden)
+            new V9LayoutWriter(edit).SetHidden(
+                document.Components[0],
+                new FormsExpression.FunctionCall("not", [hidden])
+            );
+
+        Assert.Equal(
+            written is null ? null : """{"data":{"layout":[{"id":"a","type":"Input","hidden":""" + written + "}]}}",
+            read.Hidden is null ? null : edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void AWriterSaysWhenAComponentIsHiddenWhereNothingSaidIt()
+    {
+        var document = Page("""{"id":"a","type":"Input"}""");
+        var edit = document.Edit();
+
+        new V9LayoutWriter(edit).SetHidden(
+            document.Components[0],
+            new FormsExpression.FunctionCall(
+                "equals",
+                [new FormsExpression.Text("x\"y"), new FormsExpression.Number(0.1), FormsExpression.Null.Value]
+            )
+        );
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"a","type":"Input","hidden":["equals", "x\"y", 0.1, null]}]}}""",
+            edit.ToContent().Value
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Input","hidden":"yes"}""")]
+    [InlineData("""{"id":"a","type":"Input","hidden":7}""")]
+    [InlineData("""{"id":"a","type":"Input","hidden":[1,2]}""")]
+    [InlineData("""{"id":"a","type":"Input","hidden":["and",{"a":1}]}""")]
+    [InlineData("""{"id":"a","type":"Input","hidden":[]}""")]
+    public void HiddenThatIsNeitherTrueOrFalseNorAnExpressionIsAProblem(string component)
+    {
+        var document = Page(component);
+
+        Assert.False(new V8LayoutParser(document).TryParse(document.Components[0], out _, out var problem));
+        Assert.Equal("WrongType /data/layout/0/hidden", $"{problem.Kind} {problem.Path}");
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Input"}""", null)]
+    [InlineData("""{"id":"a","type":"Input","dataModelBindings":{"address":"a.b"}}""", null)]
+    [InlineData("""{"id":"a","type":"Input","dataModelBindings":{"simpleBinding":"a.b"}}""", "a.b ")]
+    [InlineData(
+        """{"id":"a","type":"Input","dataModelBindings":{"simpleBinding":{"field":"a.b","dataType":"other"}}}""",
+        "a.b other"
+    )]
+    [InlineData("""{"id":"a","type":"Input","dataModelBindings":{"simpleBinding":{"field":"a.b"}}}""", "a.b ")]
+    public void AComponentHasTheFieldItBindsItsValueTo(string component, string? binding)
+    {
+        var document = Page(component);
+
+        Assert.True(new V8LayoutParser(document).TryParse(document.Components[0], out var read, out _));
+        Assert.Equal(binding, read.SimpleBinding is { } bound ? bound.Field + " " + bound.DataType : null);
+    }
+
+    [Theory]
+    [InlineData(
+        """{"id":"a","type":"Input","dataModelBindings":{"simpleBinding":7}}""",
+        "WrongType /data/layout/0/dataModelBindings/simpleBinding"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Input","dataModelBindings":{"simpleBinding":{}}}""",
+        "Missing /data/layout/0/dataModelBindings/simpleBinding/field"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Input","dataModelBindings":{"simpleBinding":{"field":"a","dataType":1}}}""",
+        "WrongType /data/layout/0/dataModelBindings/simpleBinding/dataType"
+    )]
+    [InlineData("""{"id":"a","type":"Input","dataModelBindings":[]}""", "WrongType /data/layout/0/dataModelBindings")]
+    public void ABindingThatCannotBeReadIsAProblem(string component, string expected)
+    {
+        var document = Page(component);
+
+        Assert.False(new V8LayoutParser(document).TryParse(document.Components[0], out _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
+
+    [Fact]
+    public void AComponentWithOptionsHasTheValuesOfTheOptionsListedOnIt()
+    {
+        var document = Page(
+            """{"id":"a","type":"RadioButtons","options":[{"value":"yes","label":"Yes"},{"value":1},{"label":"none"},{"value":"no","value":"nei"}]}""",
+            """{"id":"b","type":"Dropdown","options":["yes"]}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+        Assert.False(parser.TryParse(document.Components[1], out _, out var problem));
+
+        var options = Assert.IsType<V8OptionsComponent>(read).Options;
+        Assert.Equal(["yes", null, null, null], options?.Select(option => option.Value) ?? []);
+        Assert.Equal("WrongType /data/layout/1/options/0", $"{problem.Kind} {problem.Path}");
+    }
+
+    [Theory]
     [InlineData("""{"data":{"layout":[]}}""", false)]
     [InlineData("""{"data":{"hidden":["equals",1,1],"layout":[]}}""", true)]
     public void APageSaysWhetherItCanBeHidden(string text, bool canBeHidden)

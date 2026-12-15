@@ -205,6 +205,14 @@ sealed class V9LayoutWriter
         IEnumerable<(string Name, string Field)> fields
     ) => AddDataModelValues(component, V8LayoutParser.RefetchDependenciesName, fields);
 
+    /// <summary>Says when a component is hidden: <c>true</c> or <c>false</c>, or an expression.</summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void SetHidden(LayoutComponentEntry component, FormsExpression hidden)
+    {
+        SerializationCompat.ThrowIfNull(hidden, nameof(hidden));
+        Set(component, V8LayoutParser.HiddenName, hidden.ToJson());
+    }
+
     /// <summary>Says which data model binding of a list its summary shows, by the name of the binding.</summary>
     /// <exception cref="InvalidOperationException">It is written more than once.</exception>
     public void SetSummaryBinding(LayoutComponentEntry component, string binding) =>
