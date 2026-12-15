@@ -59,6 +59,18 @@ sealed class V8LayoutParser
     internal const string ReadOnlyName = "readOnly";
     internal const string MinNumberOfAttachmentsName = "minNumberOfAttachments";
     internal const string MinCountName = "minCount";
+    internal const string ModeName = "mode";
+    internal const string MappingName = "mapping";
+    internal const string QueryParametersName = "queryParameters";
+    internal const string RefetchDependenciesName = "refetchDependencies";
+    internal const string BindingToShowInSummaryName = "bindingToShowInSummary";
+    internal const string SummaryBindingName = "summaryBinding";
+    internal const string RenderAsSummaryName = "renderAsSummary";
+    internal const string ForceShowInSummaryName = "forceShowInSummary";
+    internal const string FieldName = "field";
+
+    // The texts a summary of a component was titled with in v8.
+    internal static readonly string[] SummaryTitleNames = ["summaryTitle", "summaryAccessibleTitle"];
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
@@ -152,6 +164,67 @@ sealed class V8LayoutParser
         "Subform",
     };
 
+    // The types of component that fetch what they show with query parameters, which v8 maps from the data model with
+    // mapping. A button that starts an instance is one in v8 too.
+    private static readonly HashSet<string> _typesWithMapping = new(StringComparer.Ordinal)
+    {
+        "Button",
+        "Checkboxes",
+        "Dropdown",
+        "FileUpload",
+        "FileUploadWithTag",
+        "InstantiationButton",
+        "Likert",
+        "LikertItem",
+        "List",
+        "MultipleSelect",
+        "Option",
+        "PaymentDetails",
+        "RadioButtons",
+    };
+
+    // The types of component that v9 does not take renderAsSummary on.
+    private static readonly HashSet<string> _typesWithoutRenderAsSummary = new(StringComparer.Ordinal)
+    {
+        "AddToList",
+        "ButtonGroup",
+        "Date",
+        "Divider",
+        "Header",
+        "Heading",
+        "ImageUpload",
+        "Number",
+        "Option",
+        "OrganisationLookup",
+        "OrganizationLookup",
+        "Paragraph",
+        "PersonLookup",
+        "SimpleTable",
+        "Text",
+    };
+
+    // The types of component that v9 does not take forceShowInSummary on.
+    private static readonly HashSet<string> _typesWithoutForceShowInSummary = new(StringComparer.Ordinal)
+    {
+        "AddToList",
+        "ButtonGroup",
+        "Divider",
+        "Header",
+        "Heading",
+        "Paragraph",
+        "Payment",
+    };
+
+    // The types of component that v9 does not take the titles of a summary on. A divider takes no texts at all.
+    private static readonly HashSet<string> _typesWithoutSummaryTitles = new(StringComparer.Ordinal)
+    {
+        "AddToList",
+        "ButtonGroup",
+        "Header",
+        "Heading",
+        "Paragraph",
+    };
+
     private readonly FormsLayoutDocument _document;
 
     /// <summary>A parser of the components of a document.</summary>
@@ -190,6 +263,7 @@ sealed class V8LayoutParser
             || !TryReadChildren(component, type ?? string.Empty, out ValueList<string> children, out problem)
             || !TryReadOptionalIndicator(component, type ?? string.Empty, out bool? optionalIndicator, out problem)
             || !TryReadFormProperties(component, type ?? string.Empty, out var formProperties, out problem)
+            || !TryReadRemovedInV9(component, type ?? string.Empty, out var removedInV9, out problem)
         )
         {
             return false;
@@ -204,7 +278,8 @@ sealed class V8LayoutParser
             canBeHidden,
             children,
             optionalIndicator,
-            formProperties
+            formProperties,
+            removedInV9
         );
         switch (common.Type)
         {
@@ -480,6 +555,212 @@ sealed class V8LayoutParser
                     : null
             );
         properties = new V8FormProperties(read, readOnly && IsWritten(component, ReadOnlyName), count);
+        return true;
+    }
+
+    // What a component has that v9 removed, for the types it has a meaning on in v8 or that v9 does not take it on.
+    private bool TryReadRemovedInV9(
+        LayoutComponentEntry component,
+        string type,
+        out V8RemovedProperties? removed,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        removed = null;
+        problem = null;
+        string? mode = null;
+        V8Mapping? mapping = null;
+        V8SummaryField? summaryField = null;
+        var names = new List<string>();
+        var texts = new List<string>();
+        if (
+            type == "Button" && !TryReadText(component, ModeName, required: false, out mode, out problem)
+            || _typesWithMapping.Contains(type) && !TryReadMapping(component, type, out mapping, out problem)
+            || type == "List" && !TryReadSummaryField(component, out summaryField, out problem)
+            || !TryReadWritten(
+                component,
+                RenderAsSummaryName,
+                _typesWithoutRenderAsSummary.Contains(type),
+                names,
+                out problem
+            )
+            || !TryReadWritten(
+                component,
+                ForceShowInSummaryName,
+                _typesWithoutForceShowInSummary.Contains(type),
+                names,
+                out problem
+            )
+            || !TryReadRemovedTexts(component, type, texts, out problem)
+        )
+        {
+            return false;
+        }
+
+        if (mode is not null || mapping is not null || summaryField is not null || names.Count > 0 || texts.Count > 0)
+        {
+            removed = new V8RemovedProperties(
+                mode,
+                mapping,
+                summaryField,
+                names.Contains(RenderAsSummaryName),
+                names.Contains(ForceShowInSummaryName),
+                [.. texts]
+            );
+        }
+
+        return true;
+    }
+
+    // Adds a name to the names a component has written, when the type is one it is read on.
+    private bool TryReadWritten(
+        LayoutComponentEntry component,
+        string name,
+        bool read,
+        List<string> names,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        problem = null;
+        if (!read)
+        {
+            return true;
+        }
+
+        if (!TryReadMember(component.Node, name, component.Path + "/" + name, null, out _, out problem))
+        {
+            return false;
+        }
+
+        if (IsWritten(component, name))
+        {
+            names.Add(name);
+        }
+
+        return true;
+    }
+
+    // The texts of a component that v9 does not take on its type: all of a divider's, and the titles of a summary on
+    // the others that have none.
+    private bool TryReadRemovedTexts(
+        LayoutComponentEntry component,
+        string type,
+        List<string> texts,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        problem = null;
+        bool divider = type == "Divider";
+        if (!divider && !_typesWithoutSummaryTitles.Contains(type))
+        {
+            return true;
+        }
+
+        if (!TryReadNames(component, TextResourceBindingsName, out ValueList<string> names, out problem))
+        {
+            return false;
+        }
+
+        texts.AddRange(names.Where(name => divider || SummaryTitleNames.Contains(name)));
+        return true;
+    }
+
+    // What data a component maps to query parameters, and the query parameters it has besides.
+    private bool TryReadMapping(
+        LayoutComponentEntry component,
+        string type,
+        out V8Mapping? mapping,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        mapping = null;
+        string path = component.Path + "/" + MappingName;
+        string target = type == "PaymentDetails" ? RefetchDependenciesName : QueryParametersName;
+        if (
+            !TryReadMember(component.Node, MappingName, path, NanoJsonType.Object, out var written, out problem)
+            || !TryReadNames(component, target, out ValueList<string> existing, out problem)
+            || !TryReadNames(component, MappingName, out _, out problem)
+        )
+        {
+            return false;
+        }
+
+        if (written.Type == NanoJsonType.Undefined)
+        {
+            return true;
+        }
+
+        var fields = new List<V8MappedField>();
+        foreach (NanoJsonProperty each in written.EnumerateObject())
+        {
+            fields.Add(new V8MappedField(each.Name, each.Value.TryGetString(out string parameter) ? parameter : null));
+        }
+
+        mapping = new V8Mapping(target, [.. fields], existing);
+        return true;
+    }
+
+    // The field a list shows in its summary, and the data model binding that binds it.
+    private bool TryReadSummaryField(
+        LayoutComponentEntry component,
+        out V8SummaryField? summary,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        summary = null;
+        string path = component.Path + "/";
+        if (
+            !TryReadText(component, BindingToShowInSummaryName, required: false, out string? shown, out problem)
+            || !TryReadMember(
+                component.Node,
+                SummaryBindingName,
+                path + SummaryBindingName,
+                null,
+                out var summaryBinding,
+                out problem
+            )
+            || !TryReadMember(
+                component.Node,
+                DataModelBindingsName,
+                path + DataModelBindingsName,
+                null,
+                out var bindings,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
+        if (shown is null)
+        {
+            return true;
+        }
+
+        // A binding is the field, or an object that names the field and its data type.
+        string? name = null;
+        if (bindings.Type == NanoJsonType.Object)
+        {
+            foreach (NanoJsonProperty binding in bindings.EnumerateObject())
+            {
+                NanoJsonValue bound = binding.Value;
+                if (bound.Type == NanoJsonType.Object)
+                {
+                    bound =
+                        AppFileJson.Find(binding.Value, FieldName, out NanoJsonProperty field, exactCase: true) == 1
+                            ? field.Value
+                            : default;
+                }
+
+                if (bound.TryGetString(out string boundField) && boundField == shown)
+                {
+                    name = binding.Name;
+                    break;
+                }
+            }
+        }
+
+        summary = new V8SummaryField(shown, name, summaryBinding.Type != NanoJsonType.Undefined);
         return true;
     }
 
@@ -1131,9 +1412,11 @@ record V8LayoutComponent
         bool canBeHidden,
         ValueList<string> children,
         bool? optionalIndicator,
-        V8FormProperties? formProperties
+        V8FormProperties? formProperties,
+        V8RemovedProperties? removedInV9
     )
     {
+        RemovedInV9 = removedInV9;
         OptionalIndicator = optionalIndicator;
         FormProperties = formProperties;
         Id = id;
@@ -1167,6 +1450,9 @@ record V8LayoutComponent
     /// does not take that on, or <c>null</c> for a type that takes both.
     /// </summary>
     public V8FormProperties? FormProperties { get; }
+
+    /// <summary>What the component has that v9 removed, or <c>null</c> when it has nothing of that.</summary>
+    public V8RemovedProperties? RemovedInV9 { get; }
 
     /// <summary>The id of the component, which other components and expressions refer to it by.</summary>
     public string Id { get; }
@@ -1764,4 +2050,149 @@ sealed record V8MinimumCount
     /// The count, 0 when it is not written, or <c>null</c> when it is not a whole number, such as an expression.
     /// </summary>
     public int? Value { get; }
+}
+
+/// <summary>
+/// What a component of a v8 layout page has that v9 removed: properties it read in their place in v8, and properties
+/// v9 does not take on the type of the component.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8RemovedProperties
+{
+    /// <summary>The mode that makes a button start an instance.</summary>
+    public const string InstantiateMode = "instantiate";
+
+    internal V8RemovedProperties(
+        string? buttonMode,
+        V8Mapping? mapping,
+        V8SummaryField? bindingToShowInSummary,
+        bool hasRenderAsSummary,
+        bool hasForceShowInSummary,
+        ValueList<string> texts
+    )
+    {
+        ButtonMode = buttonMode;
+        Mapping = mapping;
+        BindingToShowInSummary = bindingToShowInSummary;
+        HasRenderAsSummary = hasRenderAsSummary;
+        HasForceShowInSummary = hasForceShowInSummary;
+        Texts = texts;
+    }
+
+    /// <summary>
+    /// What a button does (<c>mode</c>), or <c>null</c> when that is not written. A button that starts an instance is
+    /// a component of its own type in v9, and the others take no mode.
+    /// </summary>
+    public string? ButtonMode { get; }
+
+    /// <summary>The fields of the data model a component maps to query parameters, or <c>null</c> when it has none.</summary>
+    public V8Mapping? Mapping { get; }
+
+    /// <summary>The field a list shows in its summary, or <c>null</c> when that is not written.</summary>
+    public V8SummaryField? BindingToShowInSummary { get; }
+
+    /// <summary>
+    /// Whether it says whether it is shown as its summary (<c>renderAsSummary</c>), on a type that v9 does not take
+    /// that on.
+    /// </summary>
+    public bool HasRenderAsSummary { get; }
+
+    /// <summary>
+    /// Whether it says whether a summary shows it when it has nothing in it (<c>forceShowInSummary</c>), on a type
+    /// that v9 does not take that on.
+    /// </summary>
+    public bool HasForceShowInSummary { get; }
+
+    /// <summary>
+    /// The names of its text resource bindings that v9 does not take on its type: every one on a divider, and the
+    /// titles of a summary on a component that has none.
+    /// </summary>
+    public ValueList<string> Texts { get; }
+}
+
+/// <summary>
+/// The fields of the data model a component maps to the query parameters it fetches with (<c>mapping</c>). v9 takes
+/// each query parameter as an expression instead, and a payment's as what makes it fetch again.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8Mapping
+{
+    internal V8Mapping(string target, ValueList<V8MappedField> fields, ValueList<string> existing)
+    {
+        Target = target;
+        Fields = fields;
+        Existing = existing;
+    }
+
+    /// <summary>The name v9 takes the parameters under: <c>queryParameters</c>, or <c>refetchDependencies</c>.</summary>
+    public string Target { get; }
+
+    /// <summary>
+    /// Whether the parameters are those of payment details, which v9 does not fetch with but fetches the order again
+    /// when they change (<c>refetchDependencies</c>).
+    /// </summary>
+    public bool Refetches => Target == V8LayoutParser.RefetchDependenciesName;
+
+    /// <summary>Each field and the parameter it is mapped to, in the order they are written.</summary>
+    public ValueList<V8MappedField> Fields { get; }
+
+    /// <summary>The names of the parameters the component has under <see cref="Target"/> already.</summary>
+    public ValueList<string> Existing { get; }
+}
+
+/// <summary>A field of the data model, and the name of the query parameter it is mapped to.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8MappedField
+{
+    internal V8MappedField(string field, string? parameter)
+    {
+        Field = field;
+        Parameter = parameter;
+    }
+
+    /// <summary>The path of the field in the data model, as v8 writes it.</summary>
+    public string Field { get; }
+
+    /// <summary>The name of the query parameter, or <c>null</c> when it is not written as a text.</summary>
+    public string? Parameter { get; }
+}
+
+/// <summary>
+/// The field of the data model a list shows in its summary, which v8 names by its path (<c>bindingToShowInSummary</c>)
+/// and v9 by the name of the data model binding that binds it (<c>summaryBinding</c>).
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8SummaryField
+{
+    internal V8SummaryField(string field, string? bindingName, bool hasSummaryBinding)
+    {
+        Field = field;
+        BindingName = bindingName;
+        HasSummaryBinding = hasSummaryBinding;
+    }
+
+    /// <summary>The path of the field.</summary>
+    public string Field { get; }
+
+    /// <summary>The name of the first data model binding of the list that binds the field, or <c>null</c> when none does.</summary>
+    public string? BindingName { get; }
+
+    /// <summary>Whether the list says which binding to show in v9's way too.</summary>
+    public bool HasSummaryBinding { get; }
 }

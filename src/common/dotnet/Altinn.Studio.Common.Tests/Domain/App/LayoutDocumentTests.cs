@@ -261,6 +261,17 @@ public sealed class LayoutDocumentTests
         nameof(AppFileProblemKind.WrongType),
         "/data/layout/0/overrides/0"
     )]
+    [InlineData("""{"id":"a","type":"Button","mode":7}""", nameof(AppFileProblemKind.WrongType), "/data/layout/0/mode")]
+    [InlineData(
+        """{"id":"a","type":"Dropdown","mapping":{"A":"a","A":"b"}}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/mapping/A"
+    )]
+    [InlineData(
+        """{"id":"a","type":"List","bindingToShowInSummary":["x"]}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/bindingToShowInSummary"
+    )]
     [InlineData(
         """{"id":"a","type":"Panel","required":true,"required":true}""",
         nameof(AppFileProblemKind.Repeated),
@@ -515,7 +526,7 @@ public sealed class LayoutDocumentTests
             """{"id":"new","type":"OrganizationLookup"}""",
             """{"id":"person","type":"PersonLookup","dataModelBindings":{"person_lookup_ssn":"a"}}""",
             """{"id":"group","type":"RepeatingGroup","textResourceBindings":{"add_button":"a","title":"b"}}""",
-            """{"id":"list","type":"Paragraph","dataModelBindings":{"a":"a","a":"b"},"textResourceBindings":7}"""
+            """{"id":"list","type":"Input","dataModelBindings":{"a":"a","a":"b"},"textResourceBindings":7}"""
         );
         var parser = new V8LayoutParser(document);
 
@@ -532,7 +543,7 @@ public sealed class LayoutDocumentTests
         Assert.Empty(Assert.IsType<V8OrganisationLookup>(read[1]).DataModelBindingNames);
         Assert.Equal(["person_lookup_ssn"], Assert.IsType<V8PersonLookup>(read[2]).DataModelBindingNames);
         Assert.Equal(["add_button", "title"], Assert.IsType<V8RepeatingGroup>(read[3]).TextResourceBindingNames);
-        Assert.Equal(typeof(V8LayoutComponent), read[4].GetType());
+        Assert.Equal(typeof(V8TypingComponent), read[4].GetType());
     }
 
     [Fact]
@@ -891,6 +902,109 @@ public sealed class LayoutDocumentTests
                 ? "none"
                 : $"{properties.Required} {properties.HasReadOnly} "
                     + (properties.MinimumCount is { } count ? $"{count.Name}={count.Value}" : "")
+        );
+    }
+
+    [Fact]
+    public void AComponentHasWhatV9Removed()
+    {
+        var document = Page(
+            """{"id":"b","type":"Button","mode":"instantiate","mapping":{"A":"a","B":7},"queryParameters":{"q":1}}""",
+            """{"id":"p","type":"PaymentDetails","mapping":{"A":"a"}}""",
+            """{"id":"l","type":"List","dataModelBindings":{"x":"X","y":{"field":"Y"}},"bindingToShowInSummary":"Y"}""",
+            """{"id":"t","type":"Paragraph","renderAsSummary":true,"textResourceBindings":{"title":"t","summaryTitle":"s"}}""",
+            """{"id":"d","type":"Divider","textResourceBindings":{"title":"t"}}""",
+            """{"id":"i","type":"Input","mode":"x","mapping":{"A":"a"},"renderAsSummary":true}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        var read = document
+            .Components.Select(component =>
+                parser.TryParse(component, out var value, out _)
+                    ? value.RemovedInV9
+                    : throw new InvalidOperationException()
+            )
+            .ToArray();
+
+        Assert.Equal("instantiate", read[0]?.ButtonMode);
+        Assert.Equal(
+            "queryParameters False A=a B= q",
+            $"{read[0]?.Mapping?.Target} {read[0]?.Mapping?.Refetches} "
+                + string.Join(" ", read[0]!.Mapping!.Fields.Select(field => $"{field.Field}={field.Parameter}"))
+                + " "
+                + string.Join(" ", read[0]!.Mapping!.Existing)
+        );
+        Assert.True(read[1]?.Mapping?.Refetches);
+        Assert.Equal(
+            ("Y", "y", false),
+            (
+                read[2]?.BindingToShowInSummary?.Field,
+                read[2]?.BindingToShowInSummary?.BindingName,
+                read[2]?.BindingToShowInSummary?.HasSummaryBinding
+            )
+        );
+        Assert.Equal(
+            (true, false, "summaryTitle"),
+            (read[3]?.HasRenderAsSummary, read[3]?.HasForceShowInSummary, string.Join(" ", read[3]!.Texts))
+        );
+        Assert.Equal("title", string.Join(" ", read[4]!.Texts));
+        Assert.Null(read[5]);
+    }
+
+    [Fact]
+    public void AV8WriterRemovesWhatV9Removed()
+    {
+        var document = Page(
+            """{"id":"b","type":"Button","mode":"save","mapping":{"A":"a"}}""",
+            """{"id":"l","type":"List","bindingToShowInSummary":"Y","renderAsSummary":true,"forceShowInSummary":true}""",
+            """{"id":"p","type":"Paragraph","textResourceBindings":{"title":"t","summaryTitle":"s"}}""",
+            """{"id":"h","type":"Heading","textResourceBindings":{"summaryTitle":"s","summaryAccessibleTitle":null}}""",
+            """{"id":"d","type":"Divider","textResourceBindings":{"title":"t"}}"""
+        );
+        var edit = document.Edit();
+        var writer = new V8LayoutWriter(edit);
+
+        writer.RemoveMode(document.Components[0]);
+        writer.RemoveMapping(document.Components[0]);
+        writer.RemoveBindingToShowInSummary(document.Components[1]);
+        writer.RemoveRenderAsSummary(document.Components[1]);
+        writer.RemoveForceShowInSummary(document.Components[1]);
+        writer.RemoveSummaryTitles(document.Components[2]);
+        writer.RemoveSummaryTitles(document.Components[3]);
+        writer.RemoveTextResourceBindings(document.Components[4]);
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"b","type":"Button"},{"id":"l","type":"List"},{"id":"p","type":"Paragraph","textResourceBindings":{"title":"t"}},{"id":"h","type":"Heading"},{"id":"d","type":"Divider"}]}}""",
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void AV9WriterAddsQueryParametersAsExpressionsOfTheDataModel()
+    {
+        var document = Page(
+            """{"id":"a","type":"Dropdown"}""",
+            """{"id":"b","type":"Dropdown","queryParameters":{"q":"1"}}""",
+            """{"id":"c","type":"PaymentDetails","refetchDependencies":null}""",
+            """{"id":"d","type":"List"}"""
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.AddQueryParameters(document.Components[0], [("x", "X.Y"), ("y", "Z")]);
+        writer.AddQueryParameters(document.Components[1], [("x", "X")]);
+        writer.AddRefetchDependencies(document.Components[2], [("x", "X")]);
+        writer.SetSummaryBinding(document.Components[3], "name");
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"a","type":"Dropdown","queryParameters":{"x": ["dataModel", "X.Y"], "y": ["dataModel", "Z"]}},{"id":"b","type":"Dropdown","queryParameters":{"q":"1","x":["dataModel", "X"]}},{"id":"c","type":"PaymentDetails","refetchDependencies":{"x": ["dataModel", "X"]}},{"id":"d","type":"List","summaryBinding":"name"}]}}""",
+            edit.ToContent().Value
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            new V9LayoutWriter(document.Edit()).AddQueryParameters(document.Components[1], [("q", "Q")])
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            new V9LayoutWriter(document.Edit()).AddQueryParameters(document.Components[0], [("q", "Q"), ("q", "R")])
         );
     }
 

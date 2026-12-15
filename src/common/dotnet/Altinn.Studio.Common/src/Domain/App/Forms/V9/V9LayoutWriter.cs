@@ -182,6 +182,35 @@ sealed class V9LayoutWriter
         Remove(component, V8LayoutParser.DataModelBindingsName);
 
     /// <summary>
+    /// Gives a component query parameters to fetch what it shows with, each the value of a field of the data model.
+    /// The query parameters it has already stay.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The query parameters are written more than once, or one is already written with a name given.
+    /// </exception>
+    public void AddQueryParameters(
+        LayoutComponentEntry component,
+        IEnumerable<(string Name, string Field)> parameters
+    ) => AddDataModelValues(component, V8LayoutParser.QueryParametersName, parameters);
+
+    /// <summary>
+    /// Makes payment details fetch the order again when a field of the data model has changed, each under a name of
+    /// its own. Those it has already stay.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// They are written more than once, or one is already written with a name given.
+    /// </exception>
+    public void AddRefetchDependencies(
+        LayoutComponentEntry component,
+        IEnumerable<(string Name, string Field)> fields
+    ) => AddDataModelValues(component, V8LayoutParser.RefetchDependenciesName, fields);
+
+    /// <summary>Says which data model binding of a list its summary shows, by the name of the binding.</summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void SetSummaryBinding(LayoutComponentEntry component, string binding) =>
+        SetText(component, V8LayoutParser.SummaryBindingName, binding);
+
+    /// <summary>
     /// Removes whether a person must fill in a component. v9 takes it only on a component a person fills in, and on one
     /// that a person adds items in, it takes the least number of items in its place.
     /// </summary>
@@ -231,6 +260,50 @@ sealed class V9LayoutWriter
         }
 
         RemoveMember(settings.Value, V8LayoutParser.OptionalIndicatorName);
+    }
+
+    // Adds to an object of a component values that are each the value of a field of the data model, as expressions.
+    private void AddDataModelValues(
+        LayoutComponentEntry component,
+        string name,
+        IEnumerable<(string Name, string Field)> values
+    )
+    {
+        CheckDocument(component);
+        SerializationCompat.ThrowIfNull(values, nameof(values));
+        var added = values
+            .Select(value => (value.Name, Json: "[\"dataModel\", " + NanoJsonEdit.Quote(value.Field) + "]"))
+            .ToList();
+        if (added.Select(value => value.Name).Distinct(StringComparer.Ordinal).Count() != added.Count)
+        {
+            throw new InvalidOperationException("A name is given more than once.");
+        }
+
+        string json =
+            "{" + string.Join(", ", added.Select(value => NanoJsonEdit.Quote(value.Name) + ": " + value.Json)) + "}";
+        switch (AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true))
+        {
+            case 0:
+                _edit.Json.Add(component.Node, name, json);
+                return;
+            case 1 when written.Value.Type != NanoJsonType.Object:
+                _edit.Json.Replace(written.Value, json);
+                return;
+            case 1:
+                break;
+            default:
+                throw new InvalidOperationException($"'{name}' is written more than once.");
+        }
+
+        foreach (var (each, value) in added)
+        {
+            if (AppFileJson.Find(written.Value, each, out _, exactCase: true) != 0)
+            {
+                throw new InvalidOperationException($"'{each}' is already written.");
+            }
+
+            _edit.Json.Add(written.Value, each, value);
+        }
     }
 
     private void RemoveMember(NanoJsonValue container, string name)

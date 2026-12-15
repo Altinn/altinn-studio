@@ -49,6 +49,80 @@ sealed class V8LayoutWriter
         Remove(component.Node, V8LayoutParser.SaveWhileTypingName);
     }
 
+    /// <summary>
+    /// Removes what a button does (<c>mode</c>). v9 has a type of its own for a button that starts an instance, and
+    /// takes no mode on the others.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveMode(LayoutComponentEntry component) => RemoveFrom(component, V8LayoutParser.ModeName);
+
+    /// <summary>
+    /// Removes the fields of the data model a component maps to query parameters (<c>mapping</c>), which v9 takes as
+    /// expressions.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveMapping(LayoutComponentEntry component) => RemoveFrom(component, V8LayoutParser.MappingName);
+
+    /// <summary>
+    /// Removes the path of the field a list shows in its summary, which v9 takes as the name of a binding.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveBindingToShowInSummary(LayoutComponentEntry component) =>
+        RemoveFrom(component, V8LayoutParser.BindingToShowInSummaryName);
+
+    /// <summary>Removes whether a component is shown as its summary (<c>renderAsSummary</c>).</summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveRenderAsSummary(LayoutComponentEntry component) =>
+        RemoveFrom(component, V8LayoutParser.RenderAsSummaryName);
+
+    /// <summary>Removes whether a summary shows a component that has nothing in it (<c>forceShowInSummary</c>).</summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveForceShowInSummary(LayoutComponentEntry component) =>
+        RemoveFrom(component, V8LayoutParser.ForceShowInSummaryName);
+
+    /// <summary>
+    /// Removes the titles a summary of a component is shown with, and the text resource bindings when nothing else is
+    /// left in them.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The bindings or a title are written more than once.</exception>
+    public void RemoveSummaryTitles(LayoutComponentEntry component)
+    {
+        CheckDocument(component);
+        NanoJsonProperty bindings = Single(component.Node, V8LayoutParser.TextResourceBindingsName);
+        if (bindings.Value.Type != NanoJsonType.Object)
+        {
+            return;
+        }
+
+        int titles = 0;
+        foreach (string name in V8LayoutParser.SummaryTitleNames)
+        {
+            titles += Single(bindings.Value, name).Value.Type == NanoJsonType.Undefined ? 0 : 1;
+        }
+
+        if (titles > 0 && titles == bindings.Value.Count)
+        {
+            _edit.Json.Remove(component.Node, bindings);
+            return;
+        }
+
+        foreach (string name in V8LayoutParser.SummaryTitleNames)
+        {
+            Remove(bindings.Value, name);
+        }
+    }
+
+    /// <summary>Removes every text resource binding of a component, such as a divider, which shows no text.</summary>
+    /// <exception cref="InvalidOperationException">They are written more than once.</exception>
+    public void RemoveTextResourceBindings(LayoutComponentEntry component) =>
+        RemoveFrom(component, V8LayoutParser.TextResourceBindingsName);
+
+    private void RemoveFrom(LayoutComponentEntry component, string name)
+    {
+        CheckDocument(component);
+        Remove(component.Node, name);
+    }
+
     private void Remove(NanoJsonValue container, string name)
     {
         NanoJsonProperty written = Single(container, name);
