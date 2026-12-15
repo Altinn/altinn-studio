@@ -151,6 +151,25 @@ internal sealed class XmlSourceEdit
         }
     }
 
+    /// <summary>Adds an element just before another, in the element that one is in.</summary>
+    public void InsertBefore(XmlSourceElement sibling, XmlNewElement added)
+    {
+        SerializationCompat.ThrowIfNull(added, nameof(added));
+        XmlSourceElement parent =
+            sibling.Parent ?? throw new ArgumentException("Nothing can come before the root element.", nameof(sibling));
+        if (LineStart(sibling.Start) is { } lineStart)
+        {
+            string indent = Text.Substring(lineStart, sibling.Start - lineStart);
+            _splices.Add(
+                new Splice(lineStart, lineStart, Write(added, parent, indent, IndentUnit(parent, Indent(parent))))
+            );
+        }
+        else
+        {
+            _splices.Add(new Splice(sibling.Start, sibling.Start, Write(added, parent, null, DefaultIndent)));
+        }
+    }
+
     /// <summary>The text with the changes made. The same text when there are none.</summary>
     /// <exception cref="InvalidOperationException">Two changes touch the same place.</exception>
     public string Apply()

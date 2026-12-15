@@ -156,6 +156,40 @@ public sealed class XmlSourceEditTests
             Change(text, (edit, root) => edit.InsertAfter(root.Children[0], new XmlNewElement(P, "leaf", "p", "t")))
         );
 
+    [Theory]
+    [InlineData(
+        "<r xmlns=\"urn:p\">\n  <a/>\n  <b/>\n</r>",
+        "<r xmlns=\"urn:p\">\n  <a/>\n  <leaf>t</leaf>\n  <b/>\n</r>"
+    )]
+    [InlineData(
+        "<r xmlns=\"urn:p\">\r\n  <a/>\r\n  <!-- b -->\r\n\t<b>\r\n    <c/>\r\n\t</b>\r\n</r>",
+        "<r xmlns=\"urn:p\">\r\n  <a/>\r\n  <!-- b -->\r\n\t<leaf>t</leaf>\r\n\t<b>\r\n    <c/>\r\n\t</b>\r\n</r>"
+    )]
+    [InlineData("<r xmlns=\"urn:p\"><a/><b/></r>", "<r xmlns=\"urn:p\"><a/><leaf>t</leaf><b/></r>")]
+    public void AnElementIsAddedJustBeforeAnother(string text, string expected) =>
+        Assert.Equal(
+            expected,
+            Change(text, (edit, root) => edit.InsertBefore(root.Children[1], new XmlNewElement(P, "leaf", "p", "t")))
+        );
+
+    [Fact]
+    public void ElementsAddedBeforeTheSameOneAreAddedInTheOrderAskedFor()
+    {
+        string updated = Change(
+            "<r xmlns=\"urn:p\">\n  <a>\n    <b/>\n  </a>\n  <z/>\n</r>",
+            (edit, root) =>
+            {
+                edit.InsertBefore(root.Children[1], new XmlNewElement(P, "first", "p").With(new XmlNewElement(P, "x")));
+                edit.InsertBefore(root.Children[1], new XmlNewElement(P, "second", "p"));
+            }
+        );
+
+        Assert.Equal(
+            "<r xmlns=\"urn:p\">\n  <a>\n    <b/>\n  </a>\n  <first>\n    <x />\n  </first>\n  <second />\n  <z/>\n</r>",
+            updated
+        );
+    }
+
     [Fact]
     public void ChangesToDifferentPlacesAreMadeTogetherInTheOrderAskedFor()
     {
