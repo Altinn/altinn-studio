@@ -1,0 +1,49 @@
+# Enforced in Upgrade/Migrations/v8Tov9/**.cs via src/cli/.editorconfig (RS0030 = error).
+# Migrations operate on repository-relative AppPath values and verbatim TextContent/TextFile
+# through UpgradeApp, WorkspaceEdit, UpgradeJson, RawTextBytes, and XmlText so behavior is
+# independent of host OS path separators, filesystem case sensitivity, BOMs, and Environment.NewLine.
+
+# Filesystem, OS path, and host-OS checks
+T:System.IO.File;Read and write workspace files through UpgradeApp and WorkspaceEdit
+T:System.IO.FileInfo;Inspect workspace files through UpgradeApp
+T:System.IO.Directory;Inspect workspace directories through UpgradeApp
+T:System.IO.DirectoryInfo;Inspect workspace directories through UpgradeApp
+T:System.IO.FileStream;Read and write workspace files through UpgradeApp and WorkspaceEdit
+T:System.IO.Path;Use AppPath for repository-relative POSIX paths
+T:System.IO.StreamReader;Decode workspace files through TextContent, TextFile, and UpgradeApp
+T:System.IO.StreamWriter;Encode workspace files through TextContent, TextFile, XmlText, and WorkspaceEdit
+T:System.IO.StringWriter;Use XmlText for XML serialization or StringBuilder for LF text
+M:System.Xml.Linq.XDocument.Load(System.String);Read workspace files through UpgradeApp and parse text or bytes
+M:System.Xml.Linq.XDocument.Load(System.String,System.Xml.Linq.LoadOptions);Read workspace files through UpgradeApp and parse text or bytes
+M:System.Xml.Linq.XElement.Load(System.String);Read workspace files through UpgradeApp and parse text or bytes
+M:System.Xml.Linq.XElement.Load(System.String,System.Xml.Linq.LoadOptions);Read workspace files through UpgradeApp and parse text or bytes
+M:System.Xml.Linq.XDocument.Save(System.String);Use XmlText.Serialize and WorkspaceEdit
+M:System.Xml.Linq.XDocument.Save(System.String,System.Xml.Linq.SaveOptions);Use XmlText.Serialize and WorkspaceEdit
+M:System.Xml.Linq.XElement.Save(System.String);Use XmlText.Serialize and WorkspaceEdit
+M:System.Xml.Linq.XElement.Save(System.String,System.Xml.Linq.SaveOptions);Use XmlText.Serialize and WorkspaceEdit
+M:System.Xml.XmlDocument.Load(System.String);Read workspace files through UpgradeApp and parse text or bytes
+M:System.Xml.XmlReader.Create(System.String);Read workspace files through UpgradeApp and parse text or bytes
+M:System.Xml.XmlReader.Create(System.String,System.Xml.XmlReaderSettings);Read workspace files through UpgradeApp and parse text or bytes
+M:System.Xml.XmlReader.Create(System.String,System.Xml.XmlReaderSettings,System.Xml.XmlParserContext);Read workspace files through UpgradeApp and parse text or bytes
+M:System.OperatingSystem.IsWindows;Use UpgradeApp path comparisons instead of OS checks
+M:System.OperatingSystem.IsMacOS;Use UpgradeApp path comparisons instead of OS checks
+M:System.OperatingSystem.IsLinux;Use UpgradeApp path comparisons instead of OS checks
+M:System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform);Use UpgradeApp path comparisons instead of OS checks
+
+# Encoding, BOM, host-newline, and default JSON/XML writer settings
+T:System.Text.Encoding;Handle UTF-8, BOM, and legacy encodings through TextContent, RawTextBytes, and XmlText
+T:System.Text.UTF8Encoding;Handle UTF-8 and BOM through TextContent, RawTextBytes, and XmlText
+P:System.Environment.NewLine;Use TextFormat.NewLine or explicit LF (\n) instead of host Environment.NewLine
+M:System.Text.StringBuilder.AppendLine;Use Append('\n'), TextFormat.NewLine, or IndentedStringBuilder instead of host Environment.NewLine
+M:System.Text.StringBuilder.AppendLine(System.String);Use Append(...).Append('\n'), TextFormat.NewLine, or IndentedStringBuilder instead of host Environment.NewLine
+M:System.Text.StringBuilder.AppendLine(System.Text.StringBuilder.AppendInterpolatedStringHandler@);Use Append(...).Append('\n'), TextFormat.NewLine, or IndentedStringBuilder instead of host Environment.NewLine
+M:System.Text.StringBuilder.AppendLine(System.IFormatProvider,System.Text.StringBuilder.AppendInterpolatedStringHandler@);Use Append(...).Append('\n'), TextFormat.NewLine, or IndentedStringBuilder instead of host Environment.NewLine
+M:System.String.ReplaceLineEndings;Use TextContent.WithLineEnding or TextContent.Equals with TextComparisonOptions
+M:System.String.ReplaceLineEndings(System.String);Use TextContent.WithLineEnding or TextContent.Equals with TextComparisonOptions
+M:System.Text.Json.JsonSerializerOptions.#ctor;Use UpgradeJson shared options with explicit LF newlines
+M:System.Text.Json.JsonSerializerOptions.#ctor(System.Text.Json.JsonSerializerDefaults);Use UpgradeJson shared options with explicit LF newlines
+M:System.Text.Json.JsonSerializerOptions.#ctor(System.Text.Json.JsonSerializerOptions);Use UpgradeJson shared options with explicit LF newlines
+T:System.Text.Json.JsonWriterOptions;Use UpgradeJson shared writer options with explicit LF newlines
+T:System.Xml.XmlWriterSettings;Use XmlText for deterministic UTF-8 LF XML serialization
+M:System.Xml.Linq.XNode.ToString;Use XmlText.Serialize for deterministic LF XML output
+M:System.Xml.Linq.XNode.ToString(System.Xml.Linq.SaveOptions);Use XmlText.Serialize for deterministic LF XML output

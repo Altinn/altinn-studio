@@ -1,0 +1,5 @@
+is_global = true
+
+# BannedSymbols.txt is enforced only in Upgrade/Migrations/v8Tov9/**.cs (via src/cli/.editorconfig).
+# A global analyzer config covers linked files outside src/cli/ as well as Engine and legacy code.
+dotnet_diagnostic.RS0030.severity = none

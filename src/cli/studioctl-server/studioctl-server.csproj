@@ -37,4 +37,14 @@
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="NuGet.Versioning" />
   </ItemGroup>
+
+  <!-- v8-to-v9 migrations stay off raw filesystem, encoding, and host-newline APIs. BannedSymbols.txt and .editorconfig enforce the boundary. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+    <AdditionalFiles Include="BannedSymbols.txt" />
+    <GlobalAnalyzerConfigFiles Include="BannedApi.globalconfig" />
+  </ItemGroup>
 </Project>

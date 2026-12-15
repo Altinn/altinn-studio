@@ -3,8 +3,29 @@ using System.Diagnostics;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
+internal readonly record struct DotnetProcessResult(int ExitCode, string StandardOutput, string StandardError);
+
 internal static class DotnetProcess
 {
+    public static async Task<DotnetProcessResult> RunAsync(
+        string workingDirectory,
+        CancellationToken cancellationToken,
+        params string[] arguments
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var startInfo = StartInfo(arguments);
+        startInfo.WorkingDirectory = workingDirectory;
+        startInfo.RedirectStandardOutput = true;
+        startInfo.RedirectStandardError = true;
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet.");
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        await WaitForExitOrKillAsync(process, cancellationToken);
+        return new DotnetProcessResult(process.ExitCode, await stdoutTask, await stderrTask);
+    }
+
     /// <summary>
     /// Lets the dotnet host select the SDK for the child process and its working directory.
     /// MSBuildLocator sets these paths for in-process MSBuild; inheriting them would force child

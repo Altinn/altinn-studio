@@ -179,6 +179,10 @@ dotnet_diagnostic.S5332.severity = suggestion
 # S6444: Existing upgrade regexes need a separately designed and tested timeout policy
 dotnet_diagnostic.S6444.severity = suggestion
 
+[studioctl-server/Upgrade/Migrations/v8Tov9/**.cs]
+# RS0030: Keep v8-to-v9 migrations on AppPath, TextContent, TextFile, UpgradeJson, RawTextBytes, and XmlText
+dotnet_diagnostic.RS0030.severity = error
+
 [studioctl-server/Platform/PortListeners/WindowsPortListeners.cs]
 # S6640: Windows port discovery requires unsafe access to native network tables
 dotnet_diagnostic.S6640.severity = suggestion

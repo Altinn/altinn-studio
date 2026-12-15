@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
@@ -122,17 +121,8 @@ internal static class V9SdkRequirement
         CancellationToken cancellationToken
     )
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var startInfo = DotnetProcess.StartInfo(argument);
-        startInfo.WorkingDirectory = projectFolder;
-        startInfo.RedirectStandardOutput = true;
-        startInfo.RedirectStandardError = true;
-
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet.");
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await DotnetProcess.WaitForExitOrKillAsync(process, cancellationToken);
-        return new DotnetResult(process.ExitCode, await stdoutTask, await stderrTask);
+        var result = await DotnetProcess.RunAsync(projectFolder, cancellationToken, argument);
+        return new DotnetResult(result.ExitCode, result.StandardOutput, result.StandardError);
     }
 
     internal sealed record DotnetResult(int ExitCode, string StandardOutput, string StandardError);

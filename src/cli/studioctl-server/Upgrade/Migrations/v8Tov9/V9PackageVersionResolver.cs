@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -81,7 +80,9 @@ internal static class V9PackageVersionResolver
         PackageTarget.SearchFailed? Error
     )> SearchPackageVersions(string packageId, string projectFolder, CancellationToken cancellationToken)
     {
-        var startInfo = DotnetProcess.StartInfo(
+        var result = await DotnetProcess.RunAsync(
+            projectFolder,
+            cancellationToken,
             "package",
             "search",
             packageId,
@@ -90,22 +91,11 @@ internal static class V9PackageVersionResolver
             "--format",
             "json"
         );
-        startInfo.WorkingDirectory = projectFolder;
-        startInfo.RedirectStandardOutput = true;
-        startInfo.RedirectStandardError = true;
 
-        using var process =
-            Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet package search.");
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await DotnetProcess.WaitForExitOrKillAsync(process, cancellationToken);
-        var stdout = await stdoutTask;
-        var stderr = await stderrTask;
+        if (result.ExitCode != 0)
+            return ([], new PackageTarget.SearchFailed(packageId, result.ExitCode, result.StandardError.Trim()));
 
-        if (process.ExitCode != 0)
-            return ([], new PackageTarget.SearchFailed(packageId, process.ExitCode, stderr.Trim()));
-
-        return (ParsePackageSearchResult(stdout, packageId), null);
+        return (ParsePackageSearchResult(result.StandardOutput, packageId), null);
     }
 
     internal static IReadOnlyList<string> ParsePackageSearchResult(string json, string packageId)
