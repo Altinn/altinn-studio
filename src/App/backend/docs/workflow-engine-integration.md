@@ -445,6 +445,9 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 - The workflow of an instance that was deleted because its creation failed stays as a failed workflow. When the
   delete fails after the release, the instance is left `idle` and half-created, and its workflow cannot be resumed.
+- A resume of that failed workflow, for example from the admin panel, that starts while the create request cleans up
+  can lose the instance: the request releases and deletes it under the running resume. Closing this needs an engine
+  operation that claims a failed workflow, so that the cleanup and a resume cannot both win.
 - After the save's idempotency record expires, a step that reads a replaced element can no longer recover the
   committed save and fails with a 422. A deleted element leads to retries until the engine gives up.
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
