@@ -121,7 +121,7 @@ public class WorkflowHandlerTests
             Steps = [.. steps],
         };
 
-    private static Workflow CreateWorkflowWithFailedDependency(Step step) =>
+    private static Workflow CreateWorkflowWithDependency(Step step, PersistentItemStatus dependencyStatus) =>
         new()
         {
             OperationId = "test-op",
@@ -138,7 +138,7 @@ public class WorkflowHandlerTests
                     IdempotencyKey = "dep-key",
                     Namespace = "test-ns",
                     Context = JsonSerializer.SerializeToElement(new { }),
-                    Status = PersistentItemStatus.Failed,
+                    Status = dependencyStatus,
                     Steps = [],
                 },
             ],
@@ -381,7 +381,35 @@ public class WorkflowHandlerTests
         var executor = MockExecutor();
         var handler = CreateHandler(executor.Object);
         var step = CreateStep();
-        var workflow = CreateWorkflowWithFailedDependency(step);
+        var workflow = CreateWorkflowWithDependency(step, PersistentItemStatus.Failed);
+
+        await handler.Handle(workflow, CancellationToken.None);
+
+        Assert.Equal(PersistentItemStatus.DependencyFailed, workflow.Status);
+        Assert.Equal(PersistentItemStatus.Enqueued, step.Status);
+        executor.Verify(
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
+    public static TheoryData<PersistentItemStatus> UnfinishedStatuses =>
+        [
+            PersistentItemStatus.Enqueued,
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Requeued,
+            PersistentItemStatus.Waiting,
+            PersistentItemStatus.Held,
+        ];
+
+    [Theory]
+    [MemberData(nameof(UnfinishedStatuses))]
+    public async Task Handle_DependencyNotFinished_WorkflowMarkedDependencyFailed(PersistentItemStatus dependencyStatus)
+    {
+        var executor = MockExecutor();
+        var handler = CreateHandler(executor.Object);
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDependency(step, dependencyStatus);
 
         await handler.Handle(workflow, CancellationToken.None);
 
@@ -435,7 +463,7 @@ public class WorkflowHandlerTests
     {
         using var counters = new CounterCollector("altinn.workflow_engine.workflow.execution.failed");
         var handler = CreateHandler(MockExecutor().Object);
-        var workflow = CreateWorkflowWithFailedDependency(CreateStep());
+        var workflow = CreateWorkflowWithDependency(CreateStep(), PersistentItemStatus.Failed);
 
         await handler.Handle(workflow, TestContext.Current.CancellationToken);
 
