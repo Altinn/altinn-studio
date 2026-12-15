@@ -29,4 +29,52 @@ export default [
       'no-undef': 'off',
     },
   },
+  {
+    // The core decides and does no I/O (docs/adr/0001). The adapters, the CLI and the reports depend on it, never the
+    // other way round, so that it can be tested without a browser or a running app.
+    files: ['src/domain/**/*.ts'],
+    ignores: ['src/domain/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/adapters/**', '**/cli/**', '**/report/**'],
+              message:
+                'src/domain does no I/O and must not depend on the adapters, the CLI or the reports.',
+            },
+            {
+              group: ['node:*', '@playwright/*', 'playwright', 'playwright/*'],
+              message:
+                'src/domain does no I/O. Take what it needs as data or as a function it is given.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The adapters run the core; the CLI chooses between them. The adapters must not depend on the CLI.
+    files: ['src/adapters/**/*.ts', 'src/report/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/cli/**'],
+              message: 'Only the CLI may depend on the CLI.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/**/*.ts'],
+    rules: {
+      'import/no-cycle': 'error',
+    },
+  },
 ];
