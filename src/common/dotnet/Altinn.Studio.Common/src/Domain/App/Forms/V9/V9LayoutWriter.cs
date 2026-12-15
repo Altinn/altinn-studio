@@ -86,6 +86,34 @@ sealed class V9LayoutWriter
         _edit.Json.Replace(shown.List, "[" + string.Join(", ", types.Select(NanoJsonEdit.Quote)) + "]");
     }
 
+    /// <summary>
+    /// Makes a component take its options from one source, which v9 requires: the other sources are removed, and so
+    /// is <c>secure</c> unless the options are fetched by their id.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Something it removes is written more than once.</exception>
+    public void SetOptionSource(LayoutComponentEntry component, ComponentOptionSource source)
+    {
+        foreach (
+            var (each, name) in new[]
+            {
+                (ComponentOptionSource.Source, V8LayoutParser.SourceName),
+                (ComponentOptionSource.OptionsId, V8LayoutParser.OptionsIdName),
+                (ComponentOptionSource.Options, V8LayoutParser.OptionsName),
+            }
+        )
+        {
+            if (each != source)
+            {
+                Remove(component, name);
+            }
+        }
+
+        if (source != ComponentOptionSource.OptionsId)
+        {
+            Remove(component, V8LayoutParser.SecureName);
+        }
+    }
+
     private void Rename(LayoutComponentEntry component, string bindings, string name, string newName)
     {
         CheckDocument(component);

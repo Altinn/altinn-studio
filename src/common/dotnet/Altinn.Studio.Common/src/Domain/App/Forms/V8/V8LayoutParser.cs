@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -42,6 +43,10 @@ sealed class V8LayoutParser
     internal const string ActionsName = "actions";
     internal const string ValidationName = "validation";
     internal const string ShowName = "show";
+    internal const string SourceName = "source";
+    internal const string OptionsIdName = "optionsId";
+    internal const string OptionsName = "options";
+    internal const string SecureName = "secure";
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
@@ -182,12 +187,72 @@ sealed class V8LayoutParser
 
                 value = new V8RepeatingGroup(common, texts, onSave);
                 break;
+            case "Checkboxes"
+            or "RadioButtons"
+            or "Dropdown"
+            or "MultipleSelect"
+            or "Likert"
+            or "LikertItem"
+            or "Option"
+            or "FileUploadWithTag"
+            or "FileUpload":
+                if (!TryReadOptions(component, common, out V8OptionsComponent? options, out problem))
+                {
+                    return false;
+                }
+
+                value = options;
+                break;
             default:
                 value = common;
                 break;
         }
 
         problem = null;
+        return true;
+    }
+
+    // Where a component that a person chooses among options takes them from.
+    private bool TryReadOptions(
+        LayoutComponentEntry component,
+        V8LayoutComponent common,
+        [NotNullWhen(true)] out V8OptionsComponent? options,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        options = null;
+        string path = component.Path + "/";
+        if (
+            !TryReadMember(
+                component.Node,
+                SourceName,
+                path + SourceName,
+                NanoJsonType.Object,
+                out var source,
+                out problem
+            )
+            || !TryReadText(component, OptionsIdName, required: false, out string? optionsId, out problem)
+            || !TryReadMember(
+                component.Node,
+                OptionsName,
+                path + OptionsName,
+                NanoJsonType.Array,
+                out var list,
+                out problem
+            )
+            || !TryReadBool(component, SecureName, out bool? secure, out problem)
+        )
+        {
+            return false;
+        }
+
+        options = new V8OptionsComponent(
+            common,
+            source.Type != NanoJsonType.Undefined,
+            optionsId,
+            list.Type == NanoJsonType.Undefined ? null : list.Count,
+            secure
+        );
         return true;
     }
 
@@ -608,6 +673,87 @@ sealed record V8LayoutPage
     /// settings of the layout set do.
     /// </summary>
     public V8ShownValidations? ValidationOnNavigation { get; }
+}
+
+/// <summary>Where a component takes the options a person chooses among from.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum ComponentOptionSource
+{
+    /// <summary>The items of a repeating group in the data model (<c>source</c>).</summary>
+    Source,
+
+    /// <summary>A list of options the app gives by its id (<c>optionsId</c>).</summary>
+    OptionsId,
+
+    /// <summary>The options listed on the component (<c>options</c>).</summary>
+    Options,
+}
+
+/// <summary>
+/// A component a person chooses among options in, such as <c>Dropdown</c> and <c>Checkboxes</c>. The app frontend
+/// takes the options from one source, the first of <c>source</c>, an <c>optionsId</c> that is not empty, and
+/// <c>options</c>, and fetches them as the person's own (<c>secure</c>) only by their id. It has never read the
+/// others. v9 reads the page in the app too, and does not open a form with a component that has more than one source,
+/// or <c>secure</c> beside another source than an id.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8OptionsComponent : V8LayoutComponent
+{
+    internal V8OptionsComponent(
+        V8LayoutComponent component,
+        bool hasSource,
+        string? optionsId,
+        int? optionCount,
+        bool? secure
+    )
+        : base(component)
+    {
+        HasSource = hasSource;
+        OptionsId = optionsId;
+        OptionCount = optionCount;
+        Secure = secure;
+    }
+
+    /// <summary>Whether it takes its options from a repeating group in the data model.</summary>
+    public bool HasSource { get; }
+
+    /// <summary>The id of the list of options the app gives, or <c>null</c> when that is not written.</summary>
+    public string? OptionsId { get; }
+
+    /// <summary>How many options are listed on it, or <c>null</c> when no list is written.</summary>
+    public int? OptionCount { get; }
+
+    /// <summary>Whether the options are fetched as the person's own, or <c>null</c> when that is not written.</summary>
+    public bool? Secure { get; }
+
+    /// <summary>The sources that are written, in the order the app frontend chooses among them.</summary>
+    public ValueList<ComponentOptionSource> Sources =>
+        [
+            .. new[]
+            {
+                (HasSource, ComponentOptionSource.Source),
+                (OptionsId is not null, ComponentOptionSource.OptionsId),
+                (OptionCount is not null, ComponentOptionSource.Options),
+            }
+                .Where(each => each.Item1)
+                .Select(each => each.Item2),
+        ];
+
+    /// <summary>The source the app frontend takes the options from, or <c>null</c> when none is written.</summary>
+    public ComponentOptionSource? UsedSource =>
+        HasSource ? ComponentOptionSource.Source
+        : OptionsId is { Length: > 0 } ? ComponentOptionSource.OptionsId
+        : OptionCount is not null ? ComponentOptionSource.Options
+        : OptionsId is not null ? ComponentOptionSource.OptionsId
+        : null;
 }
 
 /// <summary>

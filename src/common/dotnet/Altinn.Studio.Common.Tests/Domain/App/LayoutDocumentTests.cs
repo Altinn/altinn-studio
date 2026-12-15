@@ -216,6 +216,26 @@ public sealed class LayoutDocumentTests
         nameof(AppFileProblemKind.Repeated),
         "/data/layout/0/actions/0/validation/show"
     )]
+    [InlineData(
+        """{"id":"a","type":"Dropdown","optionsId":7}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/optionsId"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Checkboxes","options":{}}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/options"
+    )]
+    [InlineData(
+        """{"id":"a","type":"RadioButtons","source":"group"}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/source"
+    )]
+    [InlineData(
+        """{"id":"a","type":"MultipleSelect","secure":"true"}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/secure"
+    )]
     public void AComponentThatCannotBeReadIsAProblemAndDoesNotKeepTheOthersFromBeingParsed(
         string component,
         string kind,
@@ -455,7 +475,7 @@ public sealed class LayoutDocumentTests
             """{"id":"new","type":"OrganizationLookup"}""",
             """{"id":"person","type":"PersonLookup","dataModelBindings":{"person_lookup_ssn":"a"}}""",
             """{"id":"group","type":"RepeatingGroup","textResourceBindings":{"add_button":"a","title":"b"}}""",
-            """{"id":"list","type":"Dropdown","dataModelBindings":{"a":"a","a":"b"},"textResourceBindings":7}"""
+            """{"id":"list","type":"Paragraph","dataModelBindings":{"a":"a","a":"b"},"textResourceBindings":7}"""
         );
         var parser = new V8LayoutParser(document);
 
@@ -612,6 +632,78 @@ public sealed class LayoutDocumentTests
         var other = Page("""{"id":"a","type":"Input","showValidations":[]}""");
         Assert.True(new V8LayoutParser(other).TryParse(other.Components[0], out var elsewhere, out _));
         Assert.Throws<ArgumentException>(() => writer.SetShownValidations(elsewhere.ShowValidations!, []));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Dropdown"}""", "", null)]
+    [InlineData("""{"id":"a","type":"Dropdown","optionsId":"list","options":null}""", "OptionsId", "OptionsId")]
+    [InlineData("""{"id":"a","type":"Dropdown","optionsId":"","options":[]}""", "OptionsId Options", "Options")]
+    [InlineData("""{"id":"a","type":"Likert","optionsId":"","secure":true}""", "OptionsId", "OptionsId")]
+    [InlineData(
+        """{"id":"a","type":"Checkboxes","source":{},"optionsId":"list","options":[{}]}""",
+        "Source OptionsId Options",
+        "Source"
+    )]
+    [InlineData(
+        """{"id":"a","type":"FileUploadWithTag","options":[],"optionsId":"tags"}""",
+        "OptionsId Options",
+        "OptionsId"
+    )]
+    public void AComponentWithOptionsHasTheSourcesThatAreWrittenAndTheOneTheAppFrontendUses(
+        string component,
+        string sources,
+        string? used
+    )
+    {
+        var document = Page(component);
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        var options = Assert.IsType<V8OptionsComponent>(read);
+        Assert.Equal(sources, string.Join(" ", options.Sources));
+        Assert.Equal(used, options.UsedSource?.ToString());
+    }
+
+    [Fact]
+    public void AComponentWithOptionsHasWhatEachSourceHolds()
+    {
+        var document = Page(
+            """{"id":"a","type":"RadioButtons","source":{"group":"g"},"optionsId":"list","options":[{},{}],"secure":false}""",
+            """{"id":"b","type":"Input","source":7,"optionsId":7}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+        Assert.True(parser.TryParse(document.Components[1], out var input, out _));
+
+        var options = Assert.IsType<V8OptionsComponent>(read);
+        Assert.Equal(
+            (true, "list", 2, false),
+            (options.HasSource, options.OptionsId, options.OptionCount, options.Secure)
+        );
+        Assert.IsNotType<V8OptionsComponent>(input);
+    }
+
+    [Fact]
+    public void AWriterLeavesAComponentOneSourceOfOptions()
+    {
+        var document = Page(
+            """{"id":"a","type":"Checkboxes","source":{"group":"g"},"optionsId":"list","options":[],"secure":true}""",
+            """{"id":"b","type":"Dropdown","optionsId":"list","options":[],"secure":true}""",
+            """{"id":"c","type":"Dropdown","optionsId":"","options":[],"secure":false}"""
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.SetOptionSource(document.Components[0], ComponentOptionSource.Source);
+        writer.SetOptionSource(document.Components[1], ComponentOptionSource.OptionsId);
+        writer.SetOptionSource(document.Components[2], ComponentOptionSource.Options);
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"a","type":"Checkboxes","source":{"group":"g"}},{"id":"b","type":"Dropdown","optionsId":"list","secure":true},{"id":"c","type":"Dropdown","options":[]}]}}""",
+            edit.ToContent().Value
+        );
     }
 
     [Fact]
