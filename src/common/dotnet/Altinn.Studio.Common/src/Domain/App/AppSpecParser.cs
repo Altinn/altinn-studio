@@ -41,8 +41,8 @@ internal sealed class AppSpecParser
 
     public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content)
     {
-        return AppFileText.TryDecodeRaw(content, out var text)
-            ? Read(text)
+        return TextContent.TryDecode(content.Span, out var text)
+            ? Read(text.Value)
             : AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/", null));
     }
 

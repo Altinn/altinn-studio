@@ -22,16 +22,16 @@ public sealed class V9UiBindingsTests
             if (path.Equals(AppPaths.Metadata, StringComparison.OrdinalIgnoreCase))
             {
                 metadata =
-                    metadataPath is null && AppFileText.TryDecode(app.ReadBytes(file), out var text, out _)
-                        ? FormsApplicationMetadata.Parse(text)
+                    metadataPath is null && TextContent.TryDecode(app.ReadBytes(file), out var text)
+                        ? FormsApplicationMetadata.Parse(text.Value)
                         : null;
                 metadataPath = path;
             }
             else if (path.Equals(AppPaths.Process, StringComparison.OrdinalIgnoreCase))
             {
                 process =
-                    processPath is null && AppFileText.TryDecode(app.ReadBytes(file), out var text, out _)
-                        ? FormsProcess.TryParse(text)
+                    processPath is null && TextContent.TryDecode(app.ReadBytes(file), out var text)
+                        ? FormsProcess.TryParse(text.Value)
                         : null;
                 processPath = path;
             }
