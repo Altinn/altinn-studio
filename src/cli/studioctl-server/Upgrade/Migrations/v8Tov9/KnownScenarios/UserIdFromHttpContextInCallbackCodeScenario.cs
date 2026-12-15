@@ -121,27 +121,34 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
     {
         var constructed = new Lazy<IReadOnlySet<INamedTypeSymbol>>(() => ConstructedTypes(scanner));
         var plans = scanner.Files.SelectMany(file => Plans(file, constructed)).ToList();
-        var messages = plans
+        if (plans.Count == 0)
+            return new MigrationResult();
+
+        var findings = plans
             .SelectMany(static plan =>
                 plan.Reads.Select(
-                    (read, index) =>
-                        (plan.File, read.Expression, Text: Rewritten(plan.Runs) + (index == 0 ? plan.Note : ""))
+                    (read, index) => (plan.File, Read: read, Text: Rewritten(plan.Runs) + (index == 0 ? plan.Note : ""))
                 )
             )
             .OrderBy(static rewrite => rewrite.File.RelativePath.Replace('\\', '/'), StringComparer.Ordinal)
-            .ThenBy(static rewrite => rewrite.Expression.SpanStart)
-            .Select(static rewrite => new UpgradeMessage(
-                $"{rewrite.File.RelativePath}:{rewrite.File.GetLine(rewrite.Expression)}: {rewrite.Text}",
-                UpgradeMessageStatus.Warning
-            ))
-            .ToList();
+            .ThenBy(static rewrite => rewrite.Read.Expression.SpanStart)
+            .Select(static rewrite =>
+            {
+                var location = rewrite.File.At(rewrite.Read.Expression);
+                return UpgradeFinding.Warning(
+                    "csharp.rewrite.readUserIdFromAuthenticationContext",
+                    $"{location.Format()}: {rewrite.Text}",
+                    [location.Evidence(rewrite.Read.Method)]
+                );
+            })
+            .ToArray();
 
         foreach (var file in plans.GroupBy(static plan => plan.File))
         {
             scanner.Update(file.Key, Rewrite(file.Key.Root, [.. file]));
         }
 
-        return new MigrationResult(messages);
+        return new MigrationResult(findings: findings);
     }
 
     private static string Rewritten(string runs) =>
@@ -766,9 +773,9 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
 
     /// <summary>
     /// A read of the user id through the accessor, as a whole: from the accessor to the call, or to the claim's
-    /// value, with every conditional access between them.
+    /// value, with every conditional access between them, and the name of the method it calls.
     /// </summary>
-    private sealed record Read(ExpressionSyntax Expression, ISymbol Accessor, Shape Shape)
+    private sealed record Read(ExpressionSyntax Expression, ISymbol Accessor, Shape Shape, string Method)
     {
         public static Read? Of(
             SemanticModel model,
@@ -804,7 +811,12 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                 && IsInInstanceMember(read, declaration)
                 && !IsInExpressionTree(model, read)
                 && model.GetOperation(read)?.Parent is not IExpressionStatementOperation
-                ? new Read(read, accessor, found.Shape)
+                ? new Read(
+                    read,
+                    accessor,
+                    found.Shape,
+                    CSharpSemanticQueries.InvokedName(invocation)?.Identifier.Text ?? ""
+                )
                 : null;
         }
 

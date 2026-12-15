@@ -2,6 +2,7 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -443,11 +444,16 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     private const string Removed =
         " Removed the constructor's IHttpContextAccessor parameter, which nothing else used.";
 
-    private static UpgradeMessage Warning(string source, string read, string note = "") =>
+    private static Endpoints.UpgradeMessageResponse Warning(string source, string read, string note = "") =>
         Warning(ProcessorPath, "IInstantiationProcessor.DataCreation", source, read, note);
 
-    private static UpgradeMessage Warning(string path, string runs, string source, string read, string note) =>
-        new($"{path}:{LineOf(source, read)}: {Rewritten(runs)}{note}", UpgradeMessageStatus.Warning);
+    private static Endpoints.UpgradeMessageResponse Warning(
+        string path,
+        string runs,
+        string source,
+        string read,
+        string note
+    ) => new($"{path}:{LineOf(source, read)}: {Rewritten(runs)}{note}", "WARN");
 
     /// <summary>
     /// The line <paramref name="text"/> first occurs on in <paramref name="source"/>.
@@ -479,7 +485,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     }
 
     private static MigrationResult Apply(CSharpSourceScanner scanner) =>
-        new UserIdFromHttpContextInCallbackCodeScenario().Apply(scanner);
+        scanner.RunAndApply(new UserIdFromHttpContextInCallbackCodeScenario().Apply);
 
     /// <summary>
     /// Asserts that the app compiles against <paramref name="sdk"/>, a v9 stub.
@@ -494,10 +500,20 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     /// Asserts that the scenario turns <paramref name="source"/> into <paramref name="expected"/>, with
     /// <paramref name="messages"/>, and that the app then compiles against v9.
     /// </summary>
-    private void AssertRewritten(Sdk sdk, string source, string expected, params UpgradeMessage[] messages) =>
-        AssertRewritten(sdk, ProcessorPath, source, expected, messages);
+    private void AssertRewritten(
+        Sdk sdk,
+        string source,
+        string expected,
+        params Endpoints.UpgradeMessageResponse[] messages
+    ) => AssertRewritten(sdk, ProcessorPath, source, expected, messages);
 
-    private void AssertRewritten(Sdk sdk, string path, string source, string expected, params UpgradeMessage[] messages)
+    private void AssertRewritten(
+        Sdk sdk,
+        string path,
+        string source,
+        string expected,
+        params Endpoints.UpgradeMessageResponse[] messages
+    )
     {
         var scanner = Scanner(sdk, path, source);
 
@@ -1236,8 +1252,10 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         var scanner = Scanner(Sdk.V8, HookPath, source);
 
         var messages = Apply(scanner).Messages;
-        new EFormidlingHookSignatureMigration(scanner, projectNullableAnnotationsEnabled: false).Migrate(
-            TestContext.Current.CancellationToken
+        scanner.RunAndApply(source =>
+            new EFormidlingHookSignatureMigration(source, projectNullableAnnotationsEnabled: false).Migrate(
+                TestContext.Current.CancellationToken
+            )
         );
 
         Assert.Equal(
@@ -1679,7 +1697,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
 
         var result = await Finalize(scanner);
 
-        Assert.Equal(new TypeReferenceFinalizationResult(1), result);
+        Assert.Single(result.Edits);
         Assert.Equal(
             Replace(
                     Prefilled,
@@ -1700,7 +1718,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
 
         var result = await Finalize(scanner);
 
-        Assert.Equal(new TypeReferenceFinalizationResult(1), result);
+        Assert.Single(result.Edits);
         Assert.Equal(
             Replace(
                     Replace(
@@ -1748,11 +1766,13 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         }
 
         var project = solution.GetProject(id) ?? throw new InvalidOperationException("No project");
-        return await GeneratedTypeReferenceFinalizer.FinalizeAsync(
+        var result = await GeneratedTypeReferenceFinalizer.Plan(
             scanner,
             [project],
             TestContext.Current.CancellationToken
         );
+        UpgradeWorkspace.ApplyDirect(result.Edits);
+        return result;
     }
 
     [Fact]
