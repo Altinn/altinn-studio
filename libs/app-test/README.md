@@ -97,8 +97,19 @@ checks each component the oracle can decide.
 - `app-test smoke <appDir...> [--parallel <n>] [--json <file>]` starts each app in its own browser context, all in
   one browser, and checks that the app creates an instance and that each page the oracle says is shown renders
   without console errors or 5xx responses. On each page it checks that every component, and the children of groups
-  and grids, is shown or hidden as the oracle says. It exits with 1 when an app fails. A mismatch that an app defect
-  explains is reported with the defect, not as a failure of the app.
+  and grids, is shown or hidden as the oracle says. A mismatch that an app defect explains is reported with the
+  defect, not as a failure of the app. `--parallel` is how many apps run at once, 4 by default.
+  - `--fill` fills in each page with values made from the options, the data model and what each field is about, and
+    goes on with Next and submit to the end of the process, checking each page against the oracle on the way.
+  - `--screenshots <dir>` saves each checked page with what was checked outlined: green as expected, red against the
+    oracle, in a folder per app.
+
+`run` and `smoke` also take `--localtest <url>`, which defaults to `APP_TEST_LOCALTEST_URL` and then
+`http://local.altinn.cloud:8000`, `--timeout <s>`, how long to wait for a page or the app, 30 seconds by default, and
+`--headed`, which shows the browser. Each command takes only its own flags: an unknown flag is an error.
+
+`app-test --help` prints the usage. The exit code is 0 when everything passed, 1 when a test or an app failed, 2 for
+wrong usage and 3 when the run could not start, such as for an app folder without `App/`.
 
 ## What the oracle knows
 
@@ -132,6 +143,14 @@ for the row being edited or the panel that is open.
 `src/domain` decides and does no I/O: what the app should show, which component a field is filled in with, and what
 a test written as data says. `src/adapters` carry it out: `AppSession` drives the browser and calls the app and
 localtest, and `scenario-runner.ts` runs steps on it, for tests written as data and for the smoke test alike.
+`src/report` turns results into text, and `src/cli` reads the arguments and chooses a command. ESLint enforces that
+`src/domain` imports none of the others, nor `node:*` or Playwright. [docs/adr](docs/adr) records why the code is
+built this way.
+
+The package exports two entry points. `@altinn-studio/app-test` is for writing and running tests: `test`, `expect`,
+`scenario`, `AppSession`, `runScenario`, `runSmoke`, `runFillThrough` and their types.
+`@altinn-studio/app-test/experimental` is what app-test knows about apps, such as the app map, the expression
+evaluator and the oracle, for tools built on it. It may change in any version before 1.0.
 
 Two files say what the library depends on:
 
@@ -143,5 +162,6 @@ Two files say what the library depends on:
 
 ## Checks
 
-`yarn typecheck`, `yarn lint`, `yarn format:check` and `yarn test` need no running apps. `yarn test` includes the
-shared expression tests. `npx playwright test -c e2e` needs the apps in [e2e](e2e) running on localtest.
+`yarn typecheck`, `yarn lint`, `yarn format:check` and `yarn test` need no running apps, and run in CI on every pull
+request that touches the package. `yarn test` includes the shared expression tests and the map of every app in
+`src/test/apps`, kept as golden files in `src/adapters/__golden__`; `yarn test -u` accepts a changed map. `npx playwright test -c e2e` needs the apps in [e2e](e2e) running on localtest.

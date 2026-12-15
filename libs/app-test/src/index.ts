@@ -1,16 +1,8 @@
+// The stable API: writing and running tests against an app. What app-test knows about apps, such as the app map, the
+// expression evaluator and the oracle, is in ./experimental.ts and may change in any version before 1.0.
 export { test, expect, scenario, type AppTestOptions } from './adapters/fixture.ts';
+export { AppSession, type StartOptions } from './adapters/app-session.ts';
 export { runScenario, type ScenarioResult } from './adapters/scenario-runner.ts';
 export { parseScenario, type Scenario, type Step } from './domain/scenario.ts';
-export { AppSession, type StartOptions } from './adapters/app-session.ts';
-export { appMap, readAppFiles } from './adapters/app-directory.ts';
 export { runSmoke, type SmokeReport } from './adapters/smoke-runner.ts';
 export { runFillThrough, type FillReport } from './adapters/fill-runner.ts';
-export { buildAppMap, type AppMap, type LayoutSetMap } from './domain/app-map/app-map.ts';
-export { appMapToMarkdown } from './domain/app-map/markdown.ts';
-export { describeExpression } from './domain/app-map/describe.ts';
-export { evaluate, evaluateProperty } from './domain/expressions/evaluate.ts';
-export type { Facts } from './domain/expressions/facts.ts';
-export { Unknown, ExpressionError, type Value, type Outcome } from './domain/expressions/values.ts';
-export { explain } from './domain/oracle/explain.ts';
-export { visibilityOf, type Oracle, type VisibilityVerdict } from './domain/oracle/visibility.ts';
-export { planSmoke } from './domain/smoke-plan.ts';
