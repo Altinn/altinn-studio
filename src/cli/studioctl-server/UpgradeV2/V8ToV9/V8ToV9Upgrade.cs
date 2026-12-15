@@ -56,6 +56,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new CorrespondenceApis(),
             new PlatformHttpExceptionApis(),
             new ExclusiveGatewaySignature(),
+            new ProcessTaskLifecycle(),
             new AsyncSuffixApis(),
             // After the Async suffix migration, which rewrites the calls of RemoveHiddenData that v8 made
             // synchronously. This one leaves those calls to it.
