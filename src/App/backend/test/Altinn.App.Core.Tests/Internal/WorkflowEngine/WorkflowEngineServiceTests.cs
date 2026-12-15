@@ -1941,7 +1941,7 @@ public partial class WorkflowEngineServiceTests
             .ReturnsAsync(CreateCollection(collectionKey, Guid.NewGuid(), PersistentItemStatus.Unknown));
 
         var service = new WorkflowEngineService(
-            processNextRequestFactory: null!,
+            CreateRequestFactory(),
             client.Object,
             Mock.Of<IInstanceClientWithStorageMetadata>(),
             new AppIdentifier(Org, App),
@@ -2245,7 +2245,7 @@ public partial class WorkflowEngineServiceTests
             .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
 
         var service = new WorkflowEngineService(
-            processNextRequestFactory: null!,
+            CreateRequestFactory(),
             client.Object,
             instanceClient.Object,
             new AppIdentifier(Org, App),

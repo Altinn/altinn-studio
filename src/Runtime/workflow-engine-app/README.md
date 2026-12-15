@@ -19,7 +19,8 @@ see a released app. A change to what apps read is therefore additive:
 - A field or value that a released app reads keeps its meaning.
 - A new enum value is safe for an app that reads it as unknown. The app counts a workflow with an unknown status as
   still running, and no workflow or step with one as failed or finished. So a new workflow status that means either
-  leaves released apps waiting on the workflow.
+  leaves released apps waiting on the workflow. An app on 9.0.0-preview.17 or earlier fails to read a new value at all,
+  so it must upgrade before the engine sends one.
 
 ## Where it runs
 
