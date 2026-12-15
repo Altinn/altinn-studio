@@ -326,6 +326,7 @@ namespace Altinn.App.Api.Controllers
                     Microsoft.Extensions.Hosting.IHostEnvironment env,
                     Altinn.App.Core.Helpers.Serialization.ModelSerializationService serializationService,
                     Altinn.App.Core.Internal.Texts.ITranslationService translationService,
+                    Altinn.App.Core.Internal.Auth.IAuthorizationService authorizationService,
                     System.IServiceProvider serviceProvider) { }
         [Microsoft.AspNetCore.Authorization.Authorize(Policy="InstanceComplete")]
         [Microsoft.AspNetCore.Mvc.HttpPost("{instanceOwnerPartyId:int}/{instanceGuid:guid}/complete")]

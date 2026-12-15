@@ -341,11 +341,32 @@ Reads report the current task's transition: idle, processing or failed, the targ
 and the workflow ID as a support reference. A deferred step also reports the task's reason for waiting. A read fails
 with a 500 when the engine does not answer within a few seconds, since an app cannot work without it.
 
+## Creating an instance
+
+When the workflow that creates an instance fails, the request usually answers within about a minute and deletes the
+instance, so that the caller can create it again, as in v8.
+
+- Each step of that workflow is retried for at most 30 seconds, and an attempt is cut off after 20 seconds. A step
+  that asks for less keeps its own limits. A step that keeps failing or hangs therefore usually fails the workflow
+  while the request waits, and the answer names the step and its last error. If the steps together take longer than
+  the request waits, the answer is a timeout that names no step, and the instance is kept. A service task that is the
+  first task keeps its own retries, since it may take longer.
+- When the workflow the request enqueued failed before the instance was created, the request releases the instance as
+  the service owner, at the versions read once the workflow failed, and then deletes it as the caller. Storage deletes
+  only an `idle` instance. The caller needs the `delete` right, which the default policy gives end users but not the
+  service owner.
+- The instance counts as created, and is kept for a resume, once the failed step is the enqueue of the auxiliary
+  workflows or the release, since the events and the notification may have gone out. So it is when the first task is a
+  service task that has started, when a later workflow of the chain failed, when the instance is no longer held or has
+  changed since the workflow failed, and when the wait ran out while the workflow still runs. A caller without the
+  `delete` right, or a rights check that fails, keeps it too.
+
 ## Recovering from failures
 
-Every failure after the acquire step stays resumable, and the app never abandons a workflow. If an operator abandoned
-the newest one, the request reports that the action never ran. The engine deletes terminal workflows after its
-retention period, which bounds how long a resume is possible.
+Every failure after the acquire step stays resumable, except the creation of an instance that the request deleted, or
+released without confirming that it was deleted. The app never abandons a workflow. If an operator abandoned the
+newest one, the request reports that the action never ran. The engine deletes terminal workflows after its retention
+period, which bounds how long a resume is possible.
 
 - A failed primary workflow leaves the instance stuck until someone calls `process/resume`. It resumes the failed
   workflow with cascade, so the condemned workflows run too, and waits like `process/next`. The frontend offers the
@@ -464,6 +485,12 @@ stage does.
 
 ## Known gaps
 
+- The workflow of an instance that was deleted because its creation failed stays as a failed workflow. When Storage
+  does not confirm the release or the delete, the answer recommends `inspectInstance`. The instance may then be left
+  `idle` and half-created, and its workflow cannot be resumed.
+- A resume of that failed workflow, for example from the admin panel, that starts while the create request cleans up
+  can lose the instance: the request releases and deletes it under the running resume. Closing this needs an engine
+  operation that claims a failed workflow, so that the cleanup and a resume cannot both win.
 - After the save's idempotency record expires, a step that reads a replaced element can no longer recover the
   committed save and fails with a 422. A deleted element leads to retries until the engine gives up.
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure
