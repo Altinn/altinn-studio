@@ -79,6 +79,19 @@ internal static class SemanticScannerFactory
             .ToList();
 
     /// <summary>
+    /// The compile errors of <paramref name="appFolder"/> against several stub assemblies, such as the App library and
+    /// a client package an app adds to it.
+    /// </summary>
+    public static IReadOnlyList<Diagnostic> CompileErrors(
+        string appFolder,
+        IEnumerable<MetadataReference> sdkReferences
+    ) =>
+        Compile(appFolder, sdkReferences, CSharpParseOptions.Default)
+            .GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToList();
+
+    /// <summary>
     /// The compilation of <paramref name="appFolder"/> against the given stub SDK reference, with the given
     /// preprocessor symbols defined, for assertions about what a migrated file binds to.
     /// </summary>

@@ -100,6 +100,104 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
             {
                 public static Task<UserContext> GetUserContext(HttpContext context) => Task.FromResult(new UserContext());
             }
+
+            public static class AuthenticationHelper
+            {
+                public static int GetUserId(HttpContext context) => 0;
+            }
+        }
+
+        namespace AltinnCore.Authentication.Constants
+        {
+            public static class AltinnCoreClaimTypes
+            {
+                public const string UserId = "urn:altinn:userid";
+
+                public const string PartyID = "urn:altinn:partyid";
+            }
+        }
+
+        namespace Altinn.Common.EFormidlingClient.Models.SBD
+        {
+            public class Receiver { }
+        }
+
+        namespace Altinn.App.Core.Features
+        {
+            using Altinn.Platform.Storage.Interface.Models;
+
+            public interface IInstanceDataAccessor
+            {
+                Instance Instance { get; }
+            }
+
+            public interface IProcessExclusiveGateway
+            {
+                Task<List<object>> FilterAsync(List<object> outgoingFlows, Instance instance);
+            }
+        }
+
+        namespace Altinn.App.Core.Features.Payment.Processors
+        {
+            using Altinn.Platform.Storage.Interface.Models;
+
+            public interface IPaymentProcessor
+            {
+                Task<object> StartPayment(Instance instance, object orderDetails, string language);
+            }
+        }
+
+        namespace Altinn.App.Core.Features.Signing
+        {
+            public class GetSigneesParameters { }
+
+            public class SigneeProviderResult { }
+
+            public interface ISigneeProvider
+            {
+                Task<SigneeProviderResult> GetSignees(GetSigneesParameters parameters);
+            }
+        }
+
+        """;
+
+    /// <summary>
+    /// The eFormidling interfaces as v8 has them. A later step of the upgrade changes their signatures, which the
+    /// scenario leaves as they are, so the v9 stub keeps these too. The test that runs that step compiles against
+    /// <see cref="V9EFormidlingMetadata"/>.
+    /// </summary>
+    private const string V8EFormidling = """
+        namespace Altinn.App.Core.EFormidling.Interface
+        {
+            using System.IO;
+            using Altinn.Common.EFormidlingClient.Models.SBD;
+            using Altinn.Platform.Storage.Interface.Models;
+
+            public interface IEFormidlingMetadata
+            {
+                Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata(Instance instance);
+            }
+
+            public interface IEFormidlingReceivers
+            {
+                Task<List<Receiver>> GetEFormidlingReceivers(Instance instance);
+            }
+        }
+
+        """;
+
+    private const string V9EFormidlingMetadata = """
+        namespace Altinn.App.Core.EFormidling.Interface
+        {
+            using System.IO;
+            using Altinn.App.Core.Features;
+
+            public interface IEFormidlingMetadata
+            {
+                Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata(
+                    IInstanceDataAccessor dataAccessor
+                );
+            }
         }
 
         """;
@@ -155,15 +253,56 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         """;
 
     private static readonly Lazy<MetadataReference> _v8 = new(static () =>
-        SemanticScannerFactory.EmitStubAssembly("Altinn.App.Core", StubTypes)
+        SemanticScannerFactory.EmitStubAssembly("Altinn.App.Core", StubTypes + V8EFormidling)
     );
 
     private static readonly Lazy<MetadataReference> _v8WithAuthenticationContext = new(static () =>
-        SemanticScannerFactory.EmitStubAssembly("Altinn.App.Core", StubTypes + AuthenticationContext + V8Authenticated)
+        SemanticScannerFactory.EmitStubAssembly(
+            "Altinn.App.Core",
+            StubTypes + V8EFormidling + AuthenticationContext + V8Authenticated
+        )
     );
 
     private static readonly Lazy<MetadataReference> _v9 = new(static () =>
-        SemanticScannerFactory.EmitStubAssembly("Altinn.App.Core", StubTypes + AuthenticationContext + V9Authenticated)
+        SemanticScannerFactory.EmitStubAssembly(
+            "Altinn.App.Core",
+            StubTypes + V8EFormidling + AuthenticationContext + V9Authenticated
+        )
+    );
+
+    private static readonly Lazy<MetadataReference> _v9WithItsEFormidlingMetadata = new(static () =>
+        SemanticScannerFactory.EmitStubAssembly(
+            "Altinn.App.Core",
+            StubTypes + V9EFormidlingMetadata + AuthenticationContext + V9Authenticated
+        )
+    );
+
+    /// <summary>
+    /// The Fiks Arkiv client, a package of its own that an app may add to the App library.
+    /// </summary>
+    private static readonly Lazy<MetadataReference> _fiks = new(static () =>
+        SemanticScannerFactory.EmitStubAssembly(
+            "Altinn.App.Clients.Fiks",
+            """
+            namespace Altinn.App.Clients.Fiks.FiksArkiv
+            {
+                using System.Collections.Generic;
+                using System.Threading;
+                using System.Threading.Tasks;
+
+                public interface IFiksArkivPayloadGenerator
+                {
+                    Task<IEnumerable<object>> GeneratePayload(
+                        string taskId,
+                        object instance,
+                        object recipient,
+                        string messageType,
+                        CancellationToken cancellationToken = default
+                    );
+                }
+            }
+            """
+        )
     );
 
     private static MetadataReference Stub(Sdk sdk) =>
@@ -293,9 +432,10 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         }
         """;
 
-    private const string Rewritten =
+    private static string Rewritten(string runs) =>
         "now reads the user id from IAuthenticationContext instead of the HTTP context. v9 runs "
-        + "IInstantiationProcessor.DataCreation in a workflow engine callback, whose HTTP context holds no user.";
+        + runs
+        + " in a workflow engine callback, whose HTTP context holds no user.";
 
     private const string Added = " Added an IAuthenticationContext parameter to the constructor.";
     private const string Replaced =
@@ -304,7 +444,10 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         " Removed the constructor's IHttpContextAccessor parameter, which nothing else used.";
 
     private static UpgradeMessage Warning(string source, string read, string note = "") =>
-        new($"{ProcessorPath}:{LineOf(source, read)}: {Rewritten}{note}", UpgradeMessageStatus.Warning);
+        Warning(ProcessorPath, "IInstantiationProcessor.DataCreation", source, read, note);
+
+    private static UpgradeMessage Warning(string path, string runs, string source, string read, string note) =>
+        new($"{path}:{LineOf(source, read)}: {Rewritten(runs)}{note}", UpgradeMessageStatus.Warning);
 
     /// <summary>
     /// The line <paramref name="text"/> first occurs on in <paramref name="source"/>.
@@ -332,39 +475,52 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     {
         _app.Write("Models.cs", Models);
         _app.Write(path, source);
-        return SemanticScannerFactory.CreateScanner(AppFolder, Stub(sdk));
+        return SemanticScannerFactory.CreateScanner(AppFolder, Stub(sdk), _fiks.Value);
     }
 
     private static MigrationResult Apply(CSharpSourceScanner scanner) =>
         new UserIdFromHttpContextInCallbackCodeScenario().Apply(scanner);
 
     /// <summary>
+    /// Asserts that the app compiles against <paramref name="sdk"/>, a v9 stub.
+    /// </summary>
+    private void AssertCompilesAgainst(MetadataReference sdk)
+    {
+        var errors = SemanticScannerFactory.CompileErrors(AppFolder, [sdk, _fiks.Value]);
+        Assert.True(errors.Count == 0, "The rewritten app does not compile against v9:\n" + string.Join("\n", errors));
+    }
+
+    /// <summary>
     /// Asserts that the scenario turns <paramref name="source"/> into <paramref name="expected"/>, with
     /// <paramref name="messages"/>, and that the app then compiles against v9.
     /// </summary>
-    private void AssertRewritten(Sdk sdk, string source, string expected, params UpgradeMessage[] messages)
+    private void AssertRewritten(Sdk sdk, string source, string expected, params UpgradeMessage[] messages) =>
+        AssertRewritten(sdk, ProcessorPath, source, expected, messages);
+
+    private void AssertRewritten(Sdk sdk, string path, string source, string expected, params UpgradeMessage[] messages)
     {
-        var scanner = Scanner(sdk, ProcessorPath, source);
+        var scanner = Scanner(sdk, path, source);
 
         var result = Apply(scanner);
 
-        Assert.Equal(expected, _app.Read(ProcessorPath));
+        Assert.Equal(expected, _app.Read(path));
         Assert.Equal(messages, result.Messages);
-        var errors = SemanticScannerFactory.CompileErrors(AppFolder, Stub(Sdk.V9));
-        Assert.True(errors.Count == 0, "The rewritten app does not compile against v9:\n" + string.Join("\n", errors));
+        AssertCompilesAgainst(Stub(Sdk.V9));
     }
 
     /// <summary>
     /// Asserts that the scenario leaves <paramref name="source"/> as it is, without a message.
     /// </summary>
-    private void AssertLeftAlone(Sdk sdk, string source)
+    private void AssertLeftAlone(Sdk sdk, string source) => AssertLeftAlone(sdk, ProcessorPath, source);
+
+    private void AssertLeftAlone(Sdk sdk, string path, string source)
     {
-        var scanner = Scanner(sdk, ProcessorPath, source);
+        var scanner = Scanner(sdk, path, source);
 
         var result = Apply(scanner);
 
         Assert.Empty(result.Messages);
-        Assert.Equal(source, _app.Read(ProcessorPath));
+        Assert.Equal(source, _app.Read(path));
     }
 
     // --- B1: the issue's prefill -----------------------------------------------------------------
@@ -888,6 +1044,286 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         );
     }
 
+    // --- B7: other code v9 runs only in a callback ------------------------------------------------
+
+    private static readonly string HookPath = Path.Combine("logic", "Hook.cs");
+
+    /// <summary>
+    /// The issue's prefill in a class that implements <c>IHook</c>, in its method <c>HookMethod</c>.
+    /// </summary>
+    private const string HookPrefill = """
+        using System.Collections.Generic;
+        using System.IO;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using Altinn.App.Clients.Fiks.FiksArkiv;
+        using Altinn.App.Core.EFormidling.Interface;
+        using Altinn.App.Core.Extensions;
+        using Altinn.App.Core.Features;
+        using Altinn.App.Core.Features.Payment.Processors;
+        using Altinn.App.Core.Features.Signing;
+        using Altinn.App.Core.Internal.Profile;
+        using Altinn.Common.EFormidlingClient.Models.SBD;
+        using Altinn.Platform.Profile.Models;
+        using Altinn.Platform.Storage.Interface.Models;
+        using Microsoft.AspNetCore.Http;
+
+        namespace Altinn.App.logic
+        {
+            public class Hook : IHook
+            {
+                private readonly IHttpContextAccessor _httpContextAccessor;
+                private readonly IProfileClient _profileClient;
+
+                public Hook(IHttpContextAccessor httpContextAccessor, IProfileClient profileClient)
+                {
+                    _httpContextAccessor = httpContextAccessor;
+                    _profileClient = profileClient;
+                }
+
+                public string Email { get; private set; }
+
+                public async HookMethod
+                {
+                    int? userId = _httpContextAccessor.HttpContext?.User.GetUserIdAsInt();
+                    if (userId is not null)
+                    {
+                        UserProfile profile = await _profileClient.GetUserProfile(userId.Value);
+                        Email = profile.Email;
+                    }
+
+                    return default;
+                }
+            }
+        }
+        """;
+
+    private const string HookPrefilled = """
+        using System.Collections.Generic;
+        using System.IO;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using Altinn.App.Clients.Fiks.FiksArkiv;
+        using Altinn.App.Core.EFormidling.Interface;
+        using Altinn.App.Core.Extensions;
+        using Altinn.App.Core.Features;
+        using Altinn.App.Core.Features.Payment.Processors;
+        using Altinn.App.Core.Features.Signing;
+        using Altinn.App.Core.Internal.Profile;
+        using Altinn.Common.EFormidlingClient.Models.SBD;
+        using Altinn.Platform.Profile.Models;
+        using Altinn.Platform.Storage.Interface.Models;
+        using Microsoft.AspNetCore.Http;
+
+        namespace Altinn.App.logic
+        {
+            public class Hook : IHook
+            {
+                private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;
+                private readonly IProfileClient _profileClient;
+
+                public Hook(global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext, IProfileClient profileClient)
+                {
+                    _authenticationContext = authenticationContext;
+                    _profileClient = profileClient;
+                }
+
+                public string Email { get; private set; }
+
+                public async HookMethod
+                {
+                    int? userId = _authenticationContext.Current switch
+                    {
+                        global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId,
+                        global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId,
+                        _ => null,
+                    };
+                    if (userId is not null)
+                    {
+                        UserProfile profile = await _profileClient.GetUserProfile(userId.Value);
+                        Email = profile.Email;
+                    }
+
+                    return default;
+                }
+            }
+        }
+        """;
+
+    /// <summary>
+    /// <paramref name="hook"/> with the class implementing <paramref name="contract"/> through
+    /// <paramref name="method"/>.
+    /// </summary>
+    private static string Hook(string hook, string contract, string method) =>
+        Replace(Replace(hook, "IHook", contract), "HookMethod", method);
+
+    private const string MetadataMethod =
+        "Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata(Instance instance)";
+
+    [Theory]
+    [InlineData(
+        "ISigneeProvider",
+        "Task<SigneeProviderResult> GetSignees(GetSigneesParameters parameters)",
+        "ISigneeProvider.GetSignees"
+    )]
+    [InlineData("IEFormidlingMetadata", MetadataMethod, "IEFormidlingMetadata.GenerateEFormidlingMetadata")]
+    [InlineData(
+        "IEFormidlingReceivers",
+        "Task<List<Receiver>> GetEFormidlingReceivers(Instance instance)",
+        "IEFormidlingReceivers.GetEFormidlingReceivers"
+    )]
+    [InlineData(
+        "IFiksArkivPayloadGenerator",
+        "Task<IEnumerable<object>> GeneratePayload(string taskId, object instance, object recipient, string messageType, CancellationToken cancellationToken)",
+        "IFiksArkivPayloadGenerator.GeneratePayload"
+    )]
+    public void ThePrefillInOtherCodeThatRunsInACallback_IsRewritten_AndTheMessageSaysWhatItRunsFor(
+        string contract,
+        string method,
+        string runs
+    )
+    {
+        var source = Hook(HookPrefill, contract, method);
+
+        AssertRewritten(
+            Sdk.V8,
+            HookPath,
+            source,
+            Hook(HookPrefilled, contract, method),
+            Warning(HookPath, runs, source, "int? userId", Replaced)
+        );
+    }
+
+    [Fact]
+    public void AClassThatImplementsSeveral_IsReportedWithTheFirstInTheScenariosOrder()
+    {
+        const string email = "public string Email { get; private set; }";
+        const string metadata =
+            "\n\n        public Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata("
+            + "Instance instance) => Task.FromResult<(string, Stream)>(default);";
+        const string contract = "IEFormidlingReceivers, IEFormidlingMetadata";
+        const string method = "Task<List<Receiver>> GetEFormidlingReceivers(Instance instance)";
+        var source = Replace(Hook(HookPrefill, contract, method), email, email + metadata);
+
+        AssertRewritten(
+            Sdk.V8,
+            HookPath,
+            source,
+            Replace(Hook(HookPrefilled, contract, method), email, email + metadata),
+            Warning(HookPath, "IEFormidlingMetadata.GenerateEFormidlingMetadata", source, "int? userId", Replaced)
+        );
+    }
+
+    [Theory]
+    [InlineData(
+        "IProcessExclusiveGateway",
+        "Task<List<object>> FilterAsync(List<object> outgoingFlows, Instance instance)"
+    )]
+    [InlineData(
+        "IPaymentProcessor",
+        "Task<object> StartPayment(Instance instance, object orderDetails, string language)"
+    )]
+    public void CodeThatAlsoRunsInAUsersRequest_IsLeftAlone(string contract, string method)
+    {
+        AssertLeftAlone(Sdk.V8, HookPath, Hook(HookPrefill, contract, method));
+    }
+
+    [Fact]
+    public void AnEFormidlingMetadataClass_KeepsItsRewrite_ThroughTheSignatureMigrationAfterIt()
+    {
+        const string result = "return (instance.ToString(), Stream.Null);";
+        var source = Replace(Hook(HookPrefill, "IEFormidlingMetadata", MetadataMethod), "return default;", result);
+        var scanner = Scanner(Sdk.V8, HookPath, source);
+
+        var messages = Apply(scanner).Messages;
+        new EFormidlingHookSignatureMigration(scanner, projectNullableAnnotationsEnabled: false).Migrate(
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(
+            [Warning(HookPath, "IEFormidlingMetadata.GenerateEFormidlingMetadata", source, "int? userId", Replaced)],
+            messages
+        );
+        var signature =
+            "Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata("
+            + "global::Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor)";
+        Assert.Equal(
+            Replace(
+                Replace(Hook(HookPrefilled, "IEFormidlingMetadata", signature), "return default;", result),
+                "        {\n            int? userId",
+                "        {\n            var instance = dataAccessor.Instance;\n            int? userId"
+            ),
+            _app.Read(HookPath)
+        );
+        AssertCompilesAgainst(_v9WithItsEFormidlingMetadata.Value);
+    }
+
+    // --- B8: other reads of the user id -----------------------------------------------------------
+
+    /// <summary>
+    /// <paramref name="source"/> with the usings the reads below need, which the prefill does not have.
+    /// </summary>
+    private static string WithClaimUsings(string source) =>
+        Replace(
+            Replace(
+                source,
+                "using System.Collections.Generic;",
+                "using System.Collections.Generic;\nusing System.Linq;\nusing System.Security.Claims;"
+            ),
+            "using Microsoft.AspNetCore.Http;",
+            "using AltinnCore.Authentication.Constants;\nusing Microsoft.AspNetCore.Http;"
+        );
+
+    /// <summary>
+    /// <paramref name="prefill"/>, whose user id is <paramref name="userId"/>, parsing it from the claim's value
+    /// <paramref name="claim"/> instead.
+    /// </summary>
+    private static string FromTheClaim(string prefill, string userId, string claim) =>
+        Replace(
+            WithClaimUsings(prefill),
+            $"int? userId = {userId};",
+            $"string claim = {claim};\n                int? userId = int.TryParse(claim, out var id) ? id : null;"
+        );
+
+    private const string ClaimSwitch =
+        $"({Switch})?.ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
+
+    [Theory]
+    [InlineData("Altinn.App.Core.Helpers.AuthenticationHelper.GetUserId(_httpContextAccessor.HttpContext)")]
+    [InlineData("Altinn.App.Core.Helpers.AuthenticationHelper.GetUserId(_httpContextAccessor.HttpContext!)")]
+    [InlineData("Altinn.App.Core.Helpers.AuthenticationHelper.GetUserId(this._httpContextAccessor?.HttpContext)")]
+    public void AuthenticationHelperGetUserId_IsRewritten_ToAnIntThatIsZeroWithoutAUserId(string read)
+    {
+        var source = Replace(
+            Prefill,
+            $"int? userId = {Read};",
+            $"int id = {read};\n                int? userId = id == 0 ? null : id;"
+        );
+
+        AssertRewritten(
+            Sdk.V8,
+            source,
+            Replace(
+                Prefilled,
+                $"int? userId = {Switch};",
+                $"int id = ({Switch}) ?? 0;\n                int? userId = id == 0 ? null : id;"
+            ),
+            Warning(source, read, Replaced)
+        );
+    }
+
+    [Theory]
+    [InlineData("_httpContextAccessor.HttpContext?.User.FindFirst(\"urn:altinn:userid\")?.Value")]
+    [InlineData("_httpContextAccessor.HttpContext.User.FindFirst(AltinnCoreClaimTypes.UserId)?.Value")]
+    [InlineData("_httpContextAccessor.HttpContext?.User.FindFirstValue(AltinnCoreClaimTypes.UserId)")]
+    [InlineData("_httpContextAccessor.HttpContext!.User.FindFirstValue(\"urn:altinn:userid\")")]
+    public void TheUserIdClaimsValue_IsRewritten_ToTheUserIdsDigits(string read)
+    {
+        var source = FromTheClaim(Prefill, Read, read);
+
+        AssertRewritten(Sdk.V8, source, FromTheClaim(Prefilled, Switch, ClaimSwitch), Warning(source, read, Replaced));
+    }
+
     // --- Red team: constructor shapes the output must compile in --------------------------------
 
     /// <summary>
@@ -897,8 +1333,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     {
         Apply(Scanner(Sdk.V8, ProcessorPath, source));
 
-        var errors = SemanticScannerFactory.CompileErrors(AppFolder, Stub(Sdk.V9));
-        Assert.True(errors.Count == 0, "The rewritten app does not compile against v9:\n" + string.Join("\n", errors));
+        AssertCompilesAgainst(Stub(Sdk.V9));
     }
 
     [Theory]
@@ -1106,9 +1541,6 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     [Theory]
     [InlineData("int? userId = _httpContextAccessor.HttpContext?.User.GetPartyIdAsInt();")]
     [InlineData(
-        "int? userId = int.TryParse(_httpContextAccessor.HttpContext?.User.FindFirst(\"urn:altinn:userid\")?.Value, out var id) ? id : null;"
-    )]
-    [InlineData(
         "int? userId = (await Altinn.App.Core.Helpers.UserHelper.GetUserContext(_httpContextAccessor.HttpContext)).UserId;"
     )]
     [InlineData(
@@ -1116,9 +1548,33 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     )]
     [InlineData("int? userId = ClaimsPrincipalExtensions.GetUserIdAsInt(_httpContextAccessor.HttpContext.User);")]
     [InlineData("int? userId = _httpContextAccessor.HttpContext?.User.GetUserIdAsInt().GetValueOrDefault();")]
+    [InlineData(
+        "int? userId = int.TryParse(_httpContextAccessor.HttpContext?.User.FindFirst(\"urn:altinn:partyid\")?.Value, out var id) ? id : null;"
+    )]
+    [InlineData(
+        "int? userId = int.TryParse(_httpContextAccessor.HttpContext?.User.FindFirstValue(AltinnCoreClaimTypes.PartyID), out var id) ? id : null;"
+    )]
+    [InlineData(
+        "int? userId = int.TryParse(_httpContextAccessor.HttpContext.User.FindFirst(AltinnCoreClaimTypes.UserId).Value, out var id) ? id : null;"
+    )]
+    [InlineData(
+        "int? userId = int.TryParse(_httpContextAccessor.HttpContext.User.FindFirst(AltinnCoreClaimTypes.UserId)?.Value.Trim(), out var id) ? id : null;"
+    )]
+    [InlineData(
+        "int? userId = _httpContextAccessor.HttpContext.User.FindFirst(AltinnCoreClaimTypes.UserId) is null ? null : 0;"
+    )]
+    [InlineData(
+        "int? userId = _httpContextAccessor.HttpContext.User.FindFirst(AltinnCoreClaimTypes.UserId)?.Issuer == \"\" ? null : 0;"
+    )]
+    [InlineData(
+        "int? userId = int.TryParse(_httpContextAccessor.HttpContext.User.FindFirst(claim => claim.Type == AltinnCoreClaimTypes.UserId)?.Value, out var id) ? id : null;"
+    )]
+    [InlineData(
+        "int? userId = int.TryParse(_httpContextAccessor.HttpContext.User.Claims.FirstOrDefault(claim => claim.Type == AltinnCoreClaimTypes.UserId)?.Value, out var id) ? id : null;"
+    )]
     public void OtherReadsOfTheUser_AreLeftAlone(string read)
     {
-        AssertLeftAlone(Sdk.V8, Replace(Prefill, $"int? userId = {Read};", read));
+        AssertLeftAlone(Sdk.V8, Replace(WithClaimUsings(Prefill), $"int? userId = {Read};", read));
     }
 
     [Fact]
@@ -1220,6 +1676,52 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
     {
         var scanner = Scanner(Sdk.V8, ProcessorPath, Prefill);
         Apply(scanner);
+
+        var result = await Finalize(scanner);
+
+        Assert.Equal(new TypeReferenceFinalizationResult(1), result);
+        Assert.Equal(
+            Replace(
+                    Prefilled,
+                    "using Altinn.App.Core.Features;",
+                    "using Altinn.App.Core.Features;\nusing Altinn.App.Core.Features.Auth;"
+                )
+                .Replace("global::Altinn.App.Core.Features.Auth.", "", StringComparison.Ordinal),
+            _app.Read(ProcessorPath)
+        );
+    }
+
+    [Fact]
+    public async Task TheCultureInfoName_IsShortenedAgainstV9()
+    {
+        const string read = "_httpContextAccessor.HttpContext?.User.FindFirstValue(AltinnCoreClaimTypes.UserId)";
+        var scanner = Scanner(Sdk.V8, ProcessorPath, FromTheClaim(Prefill, Read, read));
+        Apply(scanner);
+
+        var result = await Finalize(scanner);
+
+        Assert.Equal(new TypeReferenceFinalizationResult(1), result);
+        Assert.Equal(
+            Replace(
+                    Replace(
+                        FromTheClaim(Prefilled, Switch, ClaimSwitch),
+                        "using System.Collections.Generic;",
+                        "using System.Collections.Generic;\nusing System.Globalization;"
+                    ),
+                    "using Altinn.App.Core.Features;",
+                    "using Altinn.App.Core.Features;\nusing Altinn.App.Core.Features.Auth;"
+                )
+                .Replace("global::Altinn.App.Core.Features.Auth.", "", StringComparison.Ordinal)
+                .Replace("global::System.Globalization.", "", StringComparison.Ordinal),
+            _app.Read(ProcessorPath)
+        );
+    }
+
+    /// <summary>
+    /// Finalizes the generated names in the app against v9, as the upgrade does once every step has run.
+    /// </summary>
+    private async Task<TypeReferenceFinalizationResult> Finalize(CSharpSourceScanner scanner)
+    {
         using var workspace = new AdhocWorkspace();
         var compilation = SemanticScannerFactory.Compile(AppFolder, Stub(Sdk.V9));
         var id = ProjectId.CreateNewId();
@@ -1246,22 +1748,10 @@ public sealed class UserIdFromHttpContextInCallbackCodeScenarioTests : IDisposab
         }
 
         var project = solution.GetProject(id) ?? throw new InvalidOperationException("No project");
-
-        var result = await GeneratedTypeReferenceFinalizer.FinalizeAsync(
+        return await GeneratedTypeReferenceFinalizer.FinalizeAsync(
             scanner,
             [project],
             TestContext.Current.CancellationToken
-        );
-
-        Assert.Equal(new TypeReferenceFinalizationResult(1), result);
-        Assert.Equal(
-            Replace(
-                    Prefilled,
-                    "using Altinn.App.Core.Features;",
-                    "using Altinn.App.Core.Features;\nusing Altinn.App.Core.Features.Auth;"
-                )
-                .Replace("global::Altinn.App.Core.Features.Auth.", "", StringComparison.Ordinal),
-            _app.Read(ProcessorPath)
         );
     }
 

@@ -7,19 +7,24 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 
 /// <summary>
-/// Reads the user id from <c>IAuthenticationContext</c> instead of the HTTP context in an
-/// <c>IInstantiationProcessor</c>. v9 runs <c>DataCreation</c> at task start in a workflow engine callback, whose HTTP
-/// context holds no user, so a v8 prefill of the submitter that reads the user id there finds none.
+/// Reads the user id from <c>IAuthenticationContext</c> instead of the HTTP context in code that v9 runs only in a
+/// workflow engine callback, whose HTTP context holds no user, such as an <c>IInstantiationProcessor</c>: v9 runs
+/// <c>DataCreation</c> at task start, so a v8 prefill of the submitter that reads the user id there finds none.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The match is <c>accessor.HttpContext.User.GetUserIdAsInt()</c>, with any of its member accesses conditional or
-/// null-forgiving, whose value is used, in an instance method, property or indexer of a class that implements
-/// <c>Altinn.App.Core.Features.IInstantiationProcessor</c>. <c>GetUserIdAsInt</c> binds to
-/// <c>Altinn.App.Core.Extensions.ClaimsPrincipalExtensions</c>, and the accessor to an <c>IHttpContextAccessor</c>
-/// field, auto-property or primary constructor parameter of the class, the same one for every read in it. The read
-/// becomes a switch on <c>IAuthenticationContext.Current</c>: the user's id in a user's request, the id of the user an
-/// <c>Authenticated.App</c> acts for in a callback, and <c>null</c> otherwise.
+/// The match is a read of the user id through <c>accessor.HttpContext</c>, whose value is used, in an instance method,
+/// property or indexer of a class that implements <c>IInstantiationProcessor</c>, <c>ISigneeProvider</c>,
+/// <c>IEFormidlingMetadata</c>, <c>IEFormidlingReceivers</c> or <c>IFiksArkivPayloadGenerator</c>. The read is
+/// <c>accessor.HttpContext.User.GetUserIdAsInt()</c>, <c>AuthenticationHelper.GetUserId(accessor.HttpContext)</c>, or
+/// the user id claim's value, <c>accessor.HttpContext.User.FindFirst(type)?.Value</c> or
+/// <c>accessor.HttpContext.User.FindFirstValue(type)</c>, where the type is the constant <c>"urn:altinn:userid"</c>,
+/// such as <c>AltinnCoreClaimTypes.UserId</c>. Any member access between the accessor and the call may be conditional
+/// or null-forgiving. The accessor is an <c>IHttpContextAccessor</c> field, auto-property or primary constructor
+/// parameter of the class, the same one for every read in it. The read becomes a switch on
+/// <c>IAuthenticationContext.Current</c>: the user's id in a user's request, the id of the user an
+/// <c>Authenticated.App</c> acts for in a callback, and <c>null</c> otherwise. In place of <c>GetUserId</c> it falls
+/// back to 0, and in place of the claim it gives the id's digits, so each read keeps its type.
 /// </para>
 /// <para>
 /// The switch uses the class's own <c>IAuthenticationContext</c> field, property or primary constructor parameter, as
@@ -29,47 +34,82 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 /// constructor changes only when the app neither constructs the class nor derives from it.
 /// </para>
 /// <para>
-/// Left alone, without a message: a class with more than one constructor or part, a constructor with an optional
-/// parameter, code excluded by a preprocessor condition, reads through more than one accessor, an accessor field
-/// declared together with another, or no place for the new parameter; reads in a constructor, an initializer, a
-/// static member, an expression tree or a query expression's clauses, through an accessor that is not a member of the
-/// class, or whose value is discarded; and every other read of the user, such as <c>UserHelper.GetUserContext</c>,
-/// <c>GetPartyIdAsInt</c>, a claim by name, the Authorization header or an <c>is Authenticated.User</c> test. The v9
-/// build reports them.
+/// Left alone, without a message: a class that implements none of these, such as a gateway or a payment processor,
+/// whose code v9 also runs in a user's request, where the switch could only lose an enterprise user's id; a class with
+/// more than one constructor or part, a constructor with an optional parameter, code excluded by a preprocessor
+/// condition, reads through more than one accessor, an accessor field declared together with another, or no place for
+/// the new parameter; reads in a constructor, an initializer, a static member, an expression tree or a query
+/// expression's clauses, through an accessor that is not a member of the class, or whose value is discarded; and every
+/// other read of the user, such as <c>UserHelper.GetUserContext</c>, <c>GetPartyIdAsInt</c>, another claim, the user
+/// id claim itself or its value without <c>?.</c>, <c>Claims</c>, the Authorization header or an
+/// <c>is Authenticated.User</c> test. The v9 build reports them.
 /// </para>
 /// <para>
 /// The switch works anywhere in the class: in a user's request it gives the id the v8 read gave, except for an
 /// enterprise user, who is an <c>Authenticated.Org</c> in v9 and gets <c>null</c>. In v9,
 /// <c>IProfileClient.GetUserProfile</c> uses the service owner's token in a callback, so the profile lookup that usually
 /// follows keeps working. <c>Authenticated.App</c> and <c>InitiatingClient</c> are new in v9, and
-/// <c>IAuthenticationContext</c> in 8.6, so they are named in full until the upgrade finalizes the names.
+/// <c>IAuthenticationContext</c> in 8.6, so they are named in full until the upgrade finalizes the names, as is
+/// <c>CultureInfo</c>, which the file may have no using for.
 /// </para>
 /// <para>
-/// Each rewrite is reported at the line of the read in the file before the rewrite. The first in a class also says how
-/// the constructor changed, for code that constructs the class, such as a test.
+/// Each rewrite is reported at the line of the read in the file before the rewrite, with the interface the class's
+/// code runs for. The first in a class also says how the constructor changed, for code that constructs the class,
+/// such as a test.
 /// </para>
 /// <para>
 /// Seen in the survey of the apps deployed on 2026-12-09 for issue #22435: 52 apps in production and 67 in tt02, all
 /// on v8, read the user from the HTTP context in code v9 runs as a callback, most of them to prefill the submitter from
-/// the user's profile in <c>DataCreation</c>.
+/// the user's profile in <c>DataCreation</c> with <c>GetUserIdAsInt</c>. The other interfaces and reads were added in
+/// review, not seen in the survey.
 /// </para>
 /// </remarks>
 internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenario
 {
-    private const string InstantiationProcessorName = "Altinn.App.Core.Features.IInstantiationProcessor";
     private const string ClaimsPrincipalExtensionsName = "Altinn.App.Core.Extensions.ClaimsPrincipalExtensions";
+    private const string AuthenticationHelperName = "Altinn.App.Core.Helpers.AuthenticationHelper";
+    private const string ClaimsPrincipalName = "System.Security.Claims.ClaimsPrincipal";
+    private const string PrincipalExtensionsName = "System.Security.Claims.PrincipalExtensions";
+    private const string ClaimName = "System.Security.Claims.Claim";
     private const string AccessorTypeName = "Microsoft.AspNetCore.Http.IHttpContextAccessor";
     private const string HttpContextTypeName = "Microsoft.AspNetCore.Http.HttpContext";
     private const string ExpressionTypeName = "System.Linq.Expressions.Expression";
     private const string AuthenticationContextName = "Altinn.App.Core.Features.Auth.IAuthenticationContext";
     private const string AuthenticatedName = "Altinn.App.Core.Features.Auth.Authenticated";
     private const string InitiatingClientName = "Altinn.App.Core.Features.Auth.InitiatingClient";
+    private const string CultureInfoName = "System.Globalization.CultureInfo";
     private const string FieldName = "_authenticationContext";
     private const string ParameterName = "authenticationContext";
 
-    private const string Rewritten =
-        "now reads the user id from IAuthenticationContext instead of the HTTP context. v9 runs "
-        + "IInstantiationProcessor.DataCreation in a workflow engine callback, whose HTTP context holds no user.";
+    /// <summary>
+    /// The type of the user id claim: the value of the constant <c>AltinnCoreClaimTypes.UserId</c>.
+    /// </summary>
+    private const string UserIdClaimType = "urn:altinn:userid";
+
+    /// <summary>
+    /// The v8 interfaces whose code v9 runs only in a workflow engine callback, by assembly and full name, with what
+    /// the message says v9 runs. A class that implements several is reported with the first.
+    /// </summary>
+    private static readonly (string Assembly, string Name, string Runs)[] _callbacks =
+    [
+        ("Altinn.App.Core", "Altinn.App.Core.Features.IInstantiationProcessor", "IInstantiationProcessor.DataCreation"),
+        ("Altinn.App.Core", "Altinn.App.Core.Features.Signing.ISigneeProvider", "ISigneeProvider.GetSignees"),
+        (
+            "Altinn.App.Core",
+            "Altinn.App.Core.EFormidling.Interface.IEFormidlingMetadata",
+            "IEFormidlingMetadata.GenerateEFormidlingMetadata"
+        ),
+        (
+            "Altinn.App.Core",
+            "Altinn.App.Core.EFormidling.Interface.IEFormidlingReceivers",
+            "IEFormidlingReceivers.GetEFormidlingReceivers"
+        ),
+        (
+            "Altinn.App.Clients.Fiks",
+            "Altinn.App.Clients.Fiks.FiksArkiv.IFiksArkivPayloadGenerator",
+            "IFiksArkivPayloadGenerator.GeneratePayload"
+        ),
+    ];
 
     private const string Added = " Added an IAuthenticationContext parameter to the constructor.";
     private const string Replaced =
@@ -83,12 +123,15 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
         var plans = scanner.Files.SelectMany(file => Plans(file, constructed)).ToList();
         var messages = plans
             .SelectMany(static plan =>
-                plan.Reads.Select((read, index) => (plan.File, read.Expression, Text: index == 0 ? plan.Note : ""))
+                plan.Reads.Select(
+                    (read, index) =>
+                        (plan.File, read.Expression, Text: Rewritten(plan.Runs) + (index == 0 ? plan.Note : ""))
+                )
             )
             .OrderBy(static rewrite => rewrite.File.RelativePath.Replace('\\', '/'), StringComparer.Ordinal)
             .ThenBy(static rewrite => rewrite.Expression.SpanStart)
             .Select(static rewrite => new UpgradeMessage(
-                $"{rewrite.File.RelativePath}:{rewrite.File.GetLine(rewrite.Expression)}: {Rewritten}{rewrite.Text}",
+                $"{rewrite.File.RelativePath}:{rewrite.File.GetLine(rewrite.Expression)}: {rewrite.Text}",
                 UpgradeMessageStatus.Warning
             ))
             .ToList();
@@ -100,6 +143,11 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
 
         return new MigrationResult(messages);
     }
+
+    private static string Rewritten(string runs) =>
+        "now reads the user id from IAuthenticationContext instead of the HTTP context. v9 runs "
+        + runs
+        + " in a workflow engine callback, whose HTTP context holds no user.";
 
     private static IEnumerable<Plan> Plans(ScannedCSharpFile file, Lazy<IReadOnlySet<INamedTypeSymbol>> constructed) =>
         file.SemanticModel is { } model
@@ -212,13 +260,19 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
     /// </summary>
     private sealed class Plan
     {
-        private Plan(ScannedCSharpFile file, IReadOnlyList<Read> reads)
+        private Plan(ScannedCSharpFile file, string runs, IReadOnlyList<Read> reads)
         {
             File = file;
+            Runs = runs;
             Reads = reads;
         }
 
         public ScannedCSharpFile File { get; }
+
+        /// <summary>
+        /// What v9 runs the class's code for, as the message names it.
+        /// </summary>
+        public string Runs { get; }
 
         /// <summary>
         /// The reads, in the order of the file.
@@ -245,7 +299,7 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
         {
             if (
                 model.GetDeclaredSymbol(declaration) is not { } type
-                || !ImplementsInstantiationProcessor(type)
+                || CallbackOf(type) is not { } runs
                 || type.DeclaringSyntaxReferences.Length != 1
                 || declaration
                     .DescendantTrivia(descendIntoTrivia: true)
@@ -290,7 +344,7 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
 
             // The constructor stays as it is when the app calls it.
             var wiring = constructed.Value.Contains(type) ? null : Wiring.Of(model, declaration, constructor, accessor);
-            var plan = new Plan(file, reads);
+            var plan = new Plan(file, runs, reads);
             string dependency;
             if (ExistingDependency(model, type, declaration) is { } existing)
             {
@@ -329,6 +383,21 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
 
             return plan;
         }
+
+        /// <summary>
+        /// What the message says v9 runs for the class: the first of <see cref="_callbacks"/> it implements, or
+        /// <c>null</c> when it implements none.
+        /// </summary>
+        private static string? CallbackOf(INamedTypeSymbol type) =>
+            _callbacks
+                .Where(callback =>
+                    type.AllInterfaces.Any(contract =>
+                        contract.ToDisplayString() == callback.Name
+                        && contract.ContainingAssembly?.Name == callback.Assembly
+                    )
+                )
+                .Select(static callback => callback.Runs)
+                .FirstOrDefault();
 
         /// <summary>
         /// Adds the parameter after the accessor's, and the field and its assignment after the accessor's.
@@ -438,12 +507,6 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
         /// </summary>
         private static bool IsDeclaredWithOthers(ISymbol accessor) =>
             Declaration(accessor)?.Parent is VariableDeclarationSyntax { Variables.Count: > 1 };
-
-        private static bool ImplementsInstantiationProcessor(INamedTypeSymbol type) =>
-            type.AllInterfaces.Any(static contract =>
-                contract.ToDisplayString() == InstantiationProcessorName
-                && CSharpSemanticQueries.IsAltinnAppSymbol(contract)
-            );
 
         private static ParameterSyntax NewParameter() =>
             WithReferences(
@@ -681,10 +744,31 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
     }
 
     /// <summary>
-    /// A read of the user id through the accessor, as a whole: from the accessor to the call, with every conditional
-    /// access between them.
+    /// What a read gives, and so what its replacement must give.
     /// </summary>
-    private sealed record Read(ExpressionSyntax Expression, ISymbol Accessor)
+    private enum Shape
+    {
+        /// <summary>
+        /// The user id as an <c>int?</c>, or <c>null</c>, as <c>GetUserIdAsInt</c> gives it.
+        /// </summary>
+        IntOrNull,
+
+        /// <summary>
+        /// The user id as an <c>int</c>, or 0, as <c>AuthenticationHelper.GetUserId</c> gives it.
+        /// </summary>
+        IntOrZero,
+
+        /// <summary>
+        /// The user id claim's value, the user id in decimal digits, or <c>null</c>.
+        /// </summary>
+        DigitsOrNull,
+    }
+
+    /// <summary>
+    /// A read of the user id through the accessor, as a whole: from the accessor to the call, or to the claim's
+    /// value, with every conditional access between them.
+    /// </summary>
+    private sealed record Read(ExpressionSyntax Expression, ISymbol Accessor, Shape Shape)
     {
         public static Read? Of(
             SemanticModel model,
@@ -694,14 +778,8 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
         )
         {
             if (
-                invocation.ArgumentList.Arguments.Count != 0
-                || (model.GetSymbolInfo(invocation).Symbol as IMethodSymbol)?.ReducedFrom is not { } method
-                || method.Name != "GetUserIdAsInt"
-                || method.ContainingType.ToDisplayString() != ClaimsPrincipalExtensionsName
-                || !CSharpSemanticQueries.IsAltinnAppSymbol(method)
-                || Receiver(invocation.Expression) is not { } user
-                || !IsProperty(model, user, HttpContextTypeName, "User")
-                || Receiver(user) is not { } context
+                Find(model, invocation) is not { } found
+                || found.Context is not { } context
                 || !IsProperty(model, context, AccessorTypeName, "HttpContext")
                 || Receiver(context) is not { } receiver
             )
@@ -712,7 +790,7 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
             var accessorName = receiver is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access
                 ? access.Name
                 : receiver;
-            ExpressionSyntax read = invocation;
+            var read = found.Start;
             while (read.Parent is ConditionalAccessExpressionSyntax conditional && conditional.WhenNotNull == read)
             {
                 read = conditional;
@@ -726,13 +804,94 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                 && IsInInstanceMember(read, declaration)
                 && !IsInExpressionTree(model, read)
                 && model.GetOperation(read)?.Parent is not IExpressionStatementOperation
-                ? new Read(read, accessor)
+                ? new Read(read, accessor, found.Shape)
                 : null;
         }
 
         /// <summary>
+        /// Where the read of the user id through <paramref name="invocation"/> starts, the HTTP context it reads it
+        /// from, and what it gives; <c>null</c> when the invocation reads something else.
+        /// </summary>
+        private static (ExpressionSyntax Start, ExpressionSyntax? Context, Shape Shape)? Find(
+            SemanticModel model,
+            InvocationExpressionSyntax invocation
+        )
+        {
+            var method = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+            var arguments = invocation.ArgumentList.Arguments;
+            if (
+                IsMethod(method?.ReducedFrom, ClaimsPrincipalExtensionsName, "GetUserIdAsInt")
+                && CSharpSemanticQueries.IsAltinnAppSymbol(method)
+                && arguments.Count == 0
+            )
+            {
+                return (invocation, ContextOfUser(model, invocation), Shape.IntOrNull);
+            }
+
+            if (
+                IsMethod(method, AuthenticationHelperName, "GetUserId")
+                && CSharpSemanticQueries.IsAltinnAppSymbol(method)
+                && arguments.Count == 1
+            )
+            {
+                var context = Unwrapped(arguments[0].Expression);
+                return (
+                    invocation,
+                    context is ConditionalAccessExpressionSyntax conditional ? conditional.WhenNotNull : context,
+                    Shape.IntOrZero
+                );
+            }
+
+            if (
+                IsMethod(method?.ReducedFrom, PrincipalExtensionsName, "FindFirstValue")
+                && IsUserIdClaim(model, arguments)
+            )
+            {
+                return (invocation, ContextOfUser(model, invocation), Shape.DigitsOrNull);
+            }
+
+            // The claim's value, read only where the claim is found: FindFirst(...)?.Value.
+            var access = invocation.Parent as ConditionalAccessExpressionSyntax;
+            var value = access?.WhenNotNull as MemberBindingExpressionSyntax;
+            return
+                IsMethod(method, ClaimsPrincipalName, "FindFirst")
+                && IsUserIdClaim(model, arguments)
+                && access is not null
+                && access.Expression == invocation
+                && value is not null
+                && IsProperty(model, value, ClaimName, "Value")
+                ? (access, ContextOfUser(model, invocation), Shape.DigitsOrNull)
+                : null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="method"/> is the method <paramref name="name"/> of the type
+        /// <paramref name="typeName"/>.
+        /// </summary>
+        private static bool IsMethod(IMethodSymbol? method, string typeName, string name) =>
+            method is not null && method.Name == name && method.ContainingType.ToDisplayString() == typeName;
+
+        /// <summary>
+        /// Whether the one argument is the type of the user id claim, as a constant such as
+        /// <c>AltinnCoreClaimTypes.UserId</c> or the string itself.
+        /// </summary>
+        private static bool IsUserIdClaim(SemanticModel model, SeparatedSyntaxList<ArgumentSyntax> arguments) =>
+            arguments.Count == 1
+            && model.GetConstantValue(arguments[0].Expression) is { HasValue: true, Value: UserIdClaimType };
+
+        /// <summary>
+        /// The HTTP context whose <c>User</c> the method is called on.
+        /// </summary>
+        private static ExpressionSyntax? ContextOfUser(SemanticModel model, InvocationExpressionSyntax invocation) =>
+            Receiver(invocation.Expression) is { } user && IsProperty(model, user, HttpContextTypeName, "User")
+                ? Receiver(user)
+                : null;
+
+        /// <summary>
         /// The switch that replaces the read, on the dependency named <paramref name="dependency"/>, laid out from the
-        /// indentation of the line the read starts on, and in parentheses where its parent needs them.
+        /// indentation of the line the read starts on, and in parentheses where its parent needs them. In place of a
+        /// read that gives 0 without a user id, it falls back to 0, and in place of the claim's value, it gives the
+        /// id's digits.
         /// </summary>
         public ExpressionSyntax Replacement(ClassDeclarationSyntax declaration, string dependency)
         {
@@ -757,9 +916,15 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
                 $"({app}.OnBehalfOf as global::{InitiatingClientName}.User)?.UserId,{newLine}",
                 $"{indentation}{unit}_ => null,{newLine}"
             );
+            var userId = $"{dependency}.Current switch{newLine}{indentation}{{{newLine}{arms}{indentation}}}";
             var replacement = WithReferences(
                 SyntaxFactory.ParseExpression(
-                    $"{dependency}.Current switch{newLine}{indentation}{{{newLine}{arms}{indentation}}}"
+                    Shape switch
+                    {
+                        Shape.IntOrZero => $"({userId}) ?? 0",
+                        Shape.DigitsOrNull => $"({userId})?.ToString(global::{CultureInfoName}.InvariantCulture)",
+                        _ => userId,
+                    }
                 )
             );
             return (
@@ -818,34 +983,41 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
         /// The receiver of a member access or member binding, without parentheses and <c>!</c>: for a binding, the
         /// expression of the conditional access it belongs to.
         /// </summary>
-        private static ExpressionSyntax? Receiver(ExpressionSyntax member)
+        private static ExpressionSyntax? Receiver(ExpressionSyntax member) =>
+            Unwrapped(
+                member switch
+                {
+                    MemberAccessExpressionSyntax { RawKind: (int)SyntaxKind.SimpleMemberAccessExpression } access =>
+                        access.Expression,
+                    MemberBindingExpressionSyntax binding => binding
+                        .Ancestors()
+                        .OfType<ConditionalAccessExpressionSyntax>()
+                        .FirstOrDefault(conditional => conditional.WhenNotNull.Span.Contains(binding.Span))
+                        ?.Expression,
+                    _ => null,
+                }
+            );
+
+        /// <summary>
+        /// The expression without the parentheses and <c>!</c> around it.
+        /// </summary>
+        private static ExpressionSyntax? Unwrapped(ExpressionSyntax? expression)
         {
-            var receiver = member switch
-            {
-                MemberAccessExpressionSyntax { RawKind: (int)SyntaxKind.SimpleMemberAccessExpression } access =>
-                    access.Expression,
-                MemberBindingExpressionSyntax binding => binding
-                    .Ancestors()
-                    .OfType<ConditionalAccessExpressionSyntax>()
-                    .FirstOrDefault(conditional => conditional.WhenNotNull.Span.Contains(binding.Span))
-                    ?.Expression,
-                _ => null,
-            };
             while (true)
             {
-                switch (receiver)
+                switch (expression)
                 {
                     case ParenthesizedExpressionSyntax parenthesized:
-                        receiver = parenthesized.Expression;
+                        expression = parenthesized.Expression;
                         break;
                     case PostfixUnaryExpressionSyntax
                     {
                         RawKind: (int)SyntaxKind.SuppressNullableWarningExpression
                     } forgiven:
-                        receiver = forgiven.Operand;
+                        expression = forgiven.Operand;
                         break;
                     default:
-                        return receiver;
+                        return expression;
                 }
             }
         }
@@ -936,15 +1108,19 @@ internal sealed class UserIdFromHttpContextInCallbackCodeScenario : IKnownScenar
     }
 
     /// <summary>
-    /// Replaces each fully qualified v9 type name in <paramref name="node"/> with a generated reference.
+    /// Replaces each fully qualified type name in <paramref name="node"/> that the app may not have a using for with a
+    /// generated reference: as a type, or as the receiver of a member.
     /// </summary>
     private static T WithReferences<T>(T node)
         where T : SyntaxNode
     {
-        string[] types = [AuthenticationContextName, AuthenticatedName, InitiatingClientName];
+        string[] types = [AuthenticationContextName, AuthenticatedName, InitiatingClientName, CultureInfoName];
         var names = node.DescendantNodes()
-            .OfType<NameSyntax>()
-            .Where(name => types.Any(type => name.ToString() == "global::" + type))
+            .OfType<ExpressionSyntax>()
+            .Where(name =>
+                (name is NameSyntax or MemberAccessExpressionSyntax)
+                && types.Any(type => name.ToString() == "global::" + type)
+            )
             .ToList();
         return node.ReplaceNodes(
             names,
