@@ -1,0 +1,199 @@
+using System;
+using System.Linq;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
+using Xunit;
+
+namespace Altinn.Studio.Common.Tests.Domain.App;
+
+using Assert = Xunit.Assert;
+
+public sealed class LayoutDocumentTests
+{
+    private static FormsLayoutDocument Document(string text)
+    {
+        Assert.True(FormsLayoutDocument.TryParse(TextContent.From(text), out var document, out _));
+        return document;
+    }
+
+    private static FormsLayoutDocument Page(params string[] components) =>
+        Document("{\"data\":{\"layout\":[" + string.Join(",", components) + "]}}");
+
+    [Fact]
+    public void ADocumentGivesTheComponentsAsPlacesInTheOrderTheyAreWritten()
+    {
+        var document = Document(
+            """
+            {
+              "$schema": "https://altinncdn.no/schemas/json/layout/layout.schema.v1.json",
+              // a page with comments, which the app reads
+              "data": {
+                "layout": [
+                  { "id": "title", "type": "Header" },
+                  { "id": "name", "type": "Input", },
+                ],
+              },
+            }
+            """
+        );
+
+        Assert.Empty(document.Problems);
+        Assert.Equal([0, 1], document.Components.Select(component => component.Index));
+        Assert.Equal([6, 7], document.Components.Select(component => component.Range.Start.Line));
+    }
+
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{"data":null}""")]
+    [InlineData("""{"data":{}}""")]
+    [InlineData("""{"data":{"layout":null}}""")]
+    [InlineData("""{"data":{"layout":[]}}""")]
+    [InlineData("""{"Data":{"layout":[{"id":"a","type":"Input"}]}}""")]
+    public void ADocumentWithoutComponentsHasNoneAndNoProblem(string text)
+    {
+        var document = Document(text);
+
+        Assert.Empty(document.Components);
+        Assert.Empty(document.Problems);
+    }
+
+    [Theory]
+    [InlineData("""{"data":{},"data":{}}""", nameof(AppFileProblemKind.Repeated), "/data")]
+    [InlineData("""{"data":[]}""", nameof(AppFileProblemKind.WrongType), "/data")]
+    [InlineData("""{"data":{"layout":[],"layout":[]}}""", nameof(AppFileProblemKind.Repeated), "/data/layout")]
+    [InlineData("""{"data":{"layout":{}}}""", nameof(AppFileProblemKind.WrongType), "/data/layout")]
+    public void ComponentsThatCannotBeFoundAreAProblemOfTheDocument(string text, string kind, string path)
+    {
+        var document = Document(text);
+
+        Assert.Empty(document.Components);
+        var problem = Assert.Single(document.Problems);
+        Assert.Equal((kind, path), (problem.Kind.ToString(), problem.Path));
+    }
+
+    [Fact]
+    public void AFileThatIsNotAJsonObjectHasNoDocument()
+    {
+        Assert.False(FormsLayoutDocument.TryParse(TextContent.From("[]"), out _, out var notObject));
+        Assert.IsType<AppFileError.NotAnObject>(notObject);
+        Assert.False(FormsLayoutDocument.TryParse(TextContent.From("{"), out _, out var notJson));
+        Assert.IsType<AppFileError.NotJson>(notJson);
+    }
+
+    [Fact]
+    public void AComponentHasAnIdAndATypeAndAHeadingHasItsSize()
+    {
+        var document = Page(
+            """{"id":"name","type":"Input","size":7}""",
+            """{"id":"old","type":"Header","size":"L"}""",
+            """{"id":"new","type":"Heading"}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var input, out _));
+        Assert.True(parser.TryParse(document.Components[1], out var old, out _));
+        Assert.True(parser.TryParse(document.Components[2], out var current, out _));
+
+        // A size means something else on a component that is not a heading, and is not read there.
+        Assert.Equal(("name", "Input"), (input.Id, input.Type));
+        Assert.IsNotType<V8Header>(input);
+        Assert.Equal(("old", "Header", "L"), Heading(old));
+        Assert.Equal(("new", "Heading", null), Heading(current));
+
+        static (string, string, string?) Heading(V8LayoutComponent component) =>
+            component is V8Header heading
+                ? (heading.Id, heading.Type, heading.Size)
+                : throw new InvalidOperationException("Not a heading.");
+    }
+
+    [Theory]
+    [InlineData("""7""", nameof(AppFileProblemKind.WrongType), "/data/layout/0")]
+    [InlineData("""{"type":"Input"}""", nameof(AppFileProblemKind.Missing), "/data/layout/0/id")]
+    [InlineData("""{"id":"","type":"Input"}""", nameof(AppFileProblemKind.Missing), "/data/layout/0/id")]
+    [InlineData("""{"id":7,"type":"Input"}""", nameof(AppFileProblemKind.WrongType), "/data/layout/0/id")]
+    [InlineData("""{"id":"a","id":"b","type":"Input"}""", nameof(AppFileProblemKind.Repeated), "/data/layout/0/id")]
+    [InlineData("""{"id":"a"}""", nameof(AppFileProblemKind.Missing), "/data/layout/0/type")]
+    [InlineData("""{"id":"a","Type":"Input"}""", nameof(AppFileProblemKind.Missing), "/data/layout/0/type")]
+    [InlineData("""{"id":"a","type":"Header","size":2}""", nameof(AppFileProblemKind.WrongType), "/data/layout/0/size")]
+    public void AComponentThatCannotBeReadIsAProblemAndDoesNotKeepTheOthersFromBeingParsed(
+        string component,
+        string kind,
+        string path
+    )
+    {
+        var document = Page(component, """{"id":"next","type":"Input"}""");
+        var parser = new V8LayoutParser(document);
+
+        Assert.False(parser.TryParse(document.Components[0], out _, out var problem));
+        Assert.Equal((kind, path), (problem.Kind.ToString(), problem.Path));
+        Assert.True(parser.TryParse(document.Components[1], out _, out _));
+    }
+
+    [Fact]
+    public void AParserReadsOnlyComponentsOfItsOwnDocument()
+    {
+        var parser = new V8LayoutParser(Page("""{"id":"a","type":"Input"}"""));
+        var other = Page("""{"id":"a","type":"Input"}""");
+
+        Assert.Throws<ArgumentException>(() => parser.TryParse(other.Components[0], out _, out _));
+    }
+
+    [Fact]
+    public void AWriterChangesWhatItIsToldToAndLeavesTheRestAsWritten()
+    {
+        var document = Document(
+            """
+            {
+              "data": {
+                "layout": [
+                  // the title
+                  { "id": "title", "type": "Header" },
+                  {
+                    "id": "sub",
+                    "type": "Header",
+                    "size": "L"
+                  }
+                ]
+              }
+            }
+            """
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.SetType(document.Components[0], "Heading");
+        writer.SetSize(document.Components[0], "S");
+        writer.SetType(document.Components[1], "Heading");
+        writer.SetSize(document.Components[1], "M");
+
+        Assert.Equal(
+            """
+            {
+              "data": {
+                "layout": [
+                  // the title
+                  { "id": "title", "type": "Heading", "size": "S" },
+                  {
+                    "id": "sub",
+                    "type": "Heading",
+                    "size": "M"
+                  }
+                ]
+              }
+            }
+            """,
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void AWriterDoesNotChooseBetweenTwoOfTheSameAndWritesOnlyIntoItsOwnDocument()
+    {
+        var document = Page("""{"id":"a","type":"Header","type":"Header"}""");
+        var writer = new V9LayoutWriter(document.Edit());
+        var other = Page("""{"id":"a","type":"Header"}""");
+
+        Assert.Throws<InvalidOperationException>(() => writer.SetType(document.Components[0], "Heading"));
+        Assert.Throws<ArgumentException>(() => writer.SetType(other.Components[0], "Heading"));
+    }
+}

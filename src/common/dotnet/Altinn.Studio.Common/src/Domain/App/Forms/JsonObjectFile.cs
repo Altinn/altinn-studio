@@ -74,6 +74,20 @@ internal sealed class JsonObjectFile
         return lines.Range(value.Start, value.End);
     }
 
+    // The items of a list, each with where it is written.
+    public ValueList<(NanoJsonValue Item, TextRange Range)> Items(NanoJsonValue list)
+    {
+        using var lines = new TextLines(Content.Value);
+        var items = new (NanoJsonValue, TextRange)[list.Count];
+        int index = 0;
+        foreach (NanoJsonValue item in list.EnumerateArray())
+        {
+            items[index++] = (item, lines.Range(item.Start, item.End));
+        }
+
+        return new ValueList<(NanoJsonValue, TextRange)>(items);
+    }
+
     // The items of the list the object has under a name, each with where it is written. There are none when the
     // object has no such list, and when the list is written twice or is not a list, which is then added to the
     // problems.
@@ -86,14 +100,7 @@ internal sealed class JsonObjectFile
         int count = AppFileJson.Find(Root, name, out NanoJsonProperty list);
         if (count == 1 && list.Value.Type == NanoJsonType.Array)
         {
-            var items = new (NanoJsonValue, TextRange)[list.Value.Count];
-            int index = 0;
-            foreach (NanoJsonValue item in list.Value.EnumerateArray())
-            {
-                items[index++] = (item, lines.Range(item.Start, item.End));
-            }
-
-            return (list.Value, new ValueList<(NanoJsonValue, TextRange)>(items));
+            return (list.Value, Items(list.Value));
         }
 
         if (count > 1)

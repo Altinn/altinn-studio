@@ -31,9 +31,9 @@ internal static class AppFileJson
         return (value, repeated);
     }
 
-    // How many properties of an object have a name, ignoring case as the app does, and the last of them, which is
-    // the one the app reads.
-    internal static int Find(NanoJsonValue container, string name, out NanoJsonProperty last)
+    // How many properties of an object have a name, and the last of them, which is the one that is read. The app
+    // library ignores case in a name. The app frontend, which reads the layout pages, does not.
+    internal static int Find(NanoJsonValue container, string name, out NanoJsonProperty last, bool exactCase = false)
     {
         last = default;
         if (container.Type != NanoJsonType.Object)
@@ -44,7 +44,7 @@ internal static class AppFileJson
         int count = 0;
         foreach (NanoJsonProperty property in container.EnumerateObject())
         {
-            if (property.IsPropertyNameIgnoreCase(name.AsSpan()))
+            if (exactCase ? property.IsPropertyName(name.AsSpan()) : property.IsPropertyNameIgnoreCase(name.AsSpan()))
             {
                 last = property;
                 count++;
@@ -61,12 +61,13 @@ internal static class AppFileJson
         string name,
         out string? text,
         out AppFileProblemKind wrong,
-        out NanoJsonValue at
+        out NanoJsonValue at,
+        bool exactCase = false
     )
     {
         text = null;
         wrong = default;
-        int count = Find(container, name, out NanoJsonProperty property);
+        int count = Find(container, name, out NanoJsonProperty property, exactCase);
         at = property.Value;
         if (count > 1)
         {
