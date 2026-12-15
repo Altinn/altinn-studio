@@ -1,5 +1,7 @@
 # How studioctl upgrades an app
 
+The upgrade is moving to a new engine, [UpgradeV2](studioctl-server/UpgradeV2/README.md). This page describes the engine that runs today. A migration added to it has to be moved as well.
+
 Run `studioctl app upgrade v9` in an app checkout. By default the command requires a clean Git tree and stages its changes. With `--allow-dirty` it reads the working files and leaves changes unstaged. The existing `--json` response contains the result and the ordered steps. The command makes no commits or pushes.
 
 **Run untrusted apps inside a sandbox.** Restore, MSBuild, analyzers and dependencies can execute code. A hosted caller needs its own sandbox and checkout, including for planning. It owns the branch and any subsequent commit or push. The upgrade's temporary directory protects the checkout from migration edits. It cannot isolate code running in the process.
