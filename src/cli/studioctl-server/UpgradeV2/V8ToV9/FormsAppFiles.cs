@@ -18,4 +18,10 @@ internal static class FormsAppFiles
 
     /// <summary>The process: the tasks an instance goes through, and the order it goes through them in.</summary>
     public static readonly AppFile<FormsProcessDocument> Process = new(AppPaths.Process, FormsProcessDocument.TryParse);
+
+    /// <summary>The settings files of the app: <c>appsettings.json</c> and the one for each environment.</summary>
+    public static readonly AppFileSet<AppSettingsDocument> AppSettings = new(
+        AppPaths.App + "/" + AppPaths.AppSettingsFilePattern,
+        AppSettingsDocument.TryParse
+    );
 }
