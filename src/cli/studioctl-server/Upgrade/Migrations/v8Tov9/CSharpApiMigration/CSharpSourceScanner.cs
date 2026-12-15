@@ -186,6 +186,8 @@ internal sealed class CSharpSourceScanner
         return batch;
     }
 
+    internal string SourceDirectory => _sourceDirectory;
+
     /// <summary>The parsed app source files (lazily loaded on first access).</summary>
     public IReadOnlyList<ScannedCSharpFile> Files => _files.Value;
 

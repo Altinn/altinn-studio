@@ -11,12 +11,12 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration.ProcessHooks;
 /// and their registrations in place.
 /// </summary>
 /// <remarks>
-/// v9 rejects direct writes to Storage during a process transition. Leave hooks that reach Storage for a
-/// separate migration to the instance data mutator. The removed-API check reports the remaining v8 hooks.
+/// v9 rejects direct writes to Storage during a process transition. <see cref="StorageCallPort"/> moves
+/// supported calls in hooks and service tasks to the instance data mutator.
 ///
 /// Plan all edits against the v8 compilation before changing any files.
 /// </remarks>
-internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner)
+internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner, ProcessHookPortContext context)
 {
     public MigrationResult Migrate(CancellationToken cancellationToken)
     {
@@ -31,15 +31,11 @@ internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner)
         }
 
         var compilation = anyModel.Compilation;
-        var reach = new StorageCallReach(compilation);
         var calls = AppCalls(files);
         var edits = new PortEdits();
         var reports = new List<PortReport>();
         var registrations = HookRegistrations.Find(files, HookFamily.RemovedHooks);
-        var candidates = TaskHookPort
-            .Find(files, reach, calls)
-            .Concat(ProcessEndedPort.Find(files, reach, calls))
-            .ToList();
+        var candidates = TaskHookPort.Find(files, calls).Concat(ProcessEndedPort.Find(files, calls)).ToList();
         cancellationToken.ThrowIfCancellationRequested();
         foreach (var candidate in candidates)
         {
@@ -57,6 +53,17 @@ internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner)
         }
 
         var ported = candidates.Where(static candidate => candidate.IsPortable).ToList();
+        var storage = StorageCallPort.Plan(files, compilation, context, ported, cancellationToken);
+        reports.AddRange(storage.Reports);
+        reports.AddRange(
+            WindowReports.PackageHookTypes(
+                registrations,
+                ported
+                    .Select(static candidate => (ITypeSymbol)candidate.Hook.Type)
+                    .ToHashSet<ITypeSymbol>(SymbolEqualityComparer.Default),
+                context
+            )
+        );
         foreach (var candidate in ported)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -69,9 +76,12 @@ internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner)
                     && SymbolEqualityComparer.Default.Equals(other.Hook.Type, candidate.Hook.Type)
                 ) > 1,
                 edits,
-                reports
+                reports,
+                storage
             );
         }
+
+        storage.Apply(edits);
 
         edits.Apply(scanner);
         return new MigrationResult([
@@ -87,7 +97,8 @@ internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner)
         IReadOnlyList<HookRegistration> registrations,
         bool explicitFilter,
         PortEdits edits,
-        List<PortReport> reports
+        List<PortReport> reports,
+        StorageCallPort storage
     )
     {
         var hook = candidate.Hook;
@@ -98,12 +109,7 @@ internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner)
 
         var family = hook.Family;
         var file = edits.For(hook.File);
-        var ported = HookMethodPort.Rewrite(
-            hook,
-            candidate.Tasks,
-            explicitFilter,
-            SyntaxEditing.LineEnding(hook.File.Root)
-        );
+        var ported = storage.Port(hook, candidate.Tasks, explicitFilter, SyntaxEditing.LineEnding(hook.File.Root));
         if (ported.ShouldRunForTask is { } filter)
         {
             file.InsertBefore(method, filter);
@@ -140,20 +146,6 @@ internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner)
                 $"{hook.Type.Name} now implements {family.V9InterfaceName}. {guidance}"
             )
         );
-        foreach (var thrown in HookMethodPort.Throws(method))
-        {
-            reports.Add(
-                PortReport.Located(
-                    hook.File,
-                    thrown,
-                    UpgradeFindingKind.Warning,
-                    $"{hook.Type.Name} throws here. "
-                        + "If the exception escapes, v9 discards the step's pending changes and may retry it. "
-                        + "Use a task validator to reject invalid input before the transition is accepted. "
-                        + "Reserve HandlerResult.FailedPermanent(message) for permanent technical failures."
-                )
-            );
-        }
 
         var registered = false;
         var registeredTypes = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
@@ -247,16 +239,14 @@ internal sealed class ProcessHookPortMigration(CSharpSourceScanner scanner)
 
 /// <summary>
 /// A v8 hook the app implements, and whether the port moves it: not when something blocks it
-/// (<see cref="BlockedBy"/>, which is reported), nor when its code calls Storage, which the rewrite of Storage calls
-/// takes on.
+/// (<see cref="BlockedBy"/>, which is reported).
 /// </summary>
 /// <param name="Tasks">The tasks the hook does anything for, for a family with a task filter.</param>
-internal sealed record HookCandidate(HookImplementation Hook, string? BlockedBy, bool CallsStorage, TaskIds Tasks)
+internal sealed record HookCandidate(HookImplementation Hook, string? BlockedBy, TaskIds Tasks)
 {
-    public bool IsPortable => BlockedBy is null && !CallsStorage;
+    public bool IsPortable => BlockedBy is null;
 
-    public static HookCandidate Blocked(HookImplementation hook, string reason) =>
-        new(hook, reason, false, TaskIds.Every);
+    public static HookCandidate Blocked(HookImplementation hook, string reason) => new(hook, reason, TaskIds.Every);
 
     /// <summary>Why the hook cannot be moved, the base list entry it needs included; <c>null</c> when it can.</summary>
     public static string? BlockingReason(HookImplementation hook, IReadOnlyDictionary<IMethodSymbol, string> calls)

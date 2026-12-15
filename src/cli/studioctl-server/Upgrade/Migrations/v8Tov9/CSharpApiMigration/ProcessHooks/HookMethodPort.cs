@@ -1,12 +1,22 @@
+using System.Net;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration.ProcessHooks;
 
-/// <summary>A hook method moved to its v9 signature.</summary>
+/// <summary>
+/// A hook method moved to its v9 signature. <see cref="CompatLocals"/> maps each v8 parameter the body still uses to
+/// the local that now holds it.
+/// </summary>
 /// <param name="ShouldRunForTask">The filter to insert before the method, for a family that has one.</param>
-internal sealed record PortedMethod(MethodDeclarationSyntax Rewritten, MethodDeclarationSyntax? ShouldRunForTask);
+internal sealed record PortedMethod(
+    MethodDeclarationSyntax Rewritten,
+    MethodDeclarationSyntax? ShouldRunForTask,
+    string ContextName,
+    IReadOnlyDictionary<HookParameterRole, string> CompatLocals
+);
 
 /// <summary>
 /// Moves a v8 hook method to its v9 signature: the context replaces the parameters, the body reads what it used from
@@ -81,6 +91,7 @@ internal static class HookMethodPort
         var guard = family.FiltersTasks ? TaskFilter.RedundantGuard(hook, tasks) : null;
         var contextName = ContextName(original);
         var locals = new List<StatementSyntax>();
+        var compatLocals = new Dictionary<HookParameterRole, string>();
         for (var i = 0; i < family.V8Parameters.Count; i++)
         {
             var role = family.V8Parameters[i];
@@ -97,6 +108,7 @@ internal static class HookMethodPort
             locals.Add(
                 SyntaxFactory.ParseStatement($"{parameter.Type} {parameter.Identifier.Text} = {contextName}.{path};")
             );
+            compatLocals[role] = parameter.Identifier.Text;
         }
 
         var method = WithHandlerResults(original, hook.Model, lineEnding);
@@ -139,12 +151,109 @@ internal static class HookMethodPort
             method = method.WithLeadingTrivia(remainder.Insert(0, SyntaxFactory.EndOfLine(lineEnding)));
         }
 
-        return new PortedMethod(method, filter);
+        return new PortedMethod(method, filter, contextName, compatLocals);
     }
 
     /// <summary>The lines where the method throws, outside lambdas and local functions.</summary>
     public static IEnumerable<SyntaxNode> Throws(MethodDeclarationSyntax method) =>
         OwnNodes(method).Where(static node => node is ThrowStatementSyntax or ThrowExpressionSyntax);
+
+    public static void ReportThrows(
+        MethodRewrite rewrite,
+        ReachedMethod way,
+        WindowReach reach,
+        IReadOnlyDictionary<IMethodSymbol, MethodRewrite> rewrites
+    )
+    {
+        if (
+            rewrite.Body.Declaration is not MethodDeclarationSyntax method
+            || rewrite.File.SemanticModel is not { } model
+        )
+        {
+            return;
+        }
+
+        foreach (var thrown in Throws(method))
+        {
+            var site =
+                way.Depth == 0
+                    ? $"{rewrite.Method.ContainingType.Name} throws here."
+                    : $"{rewrite.Method.ContainingType.Name}.{rewrite.Method.Name} throws here when called from {way.Entry.Name}.";
+            if (IsAccessCheck(model, thrown))
+            {
+                rewrite.Todo(
+                    thrown,
+                    $"{site} In v9 this fails the workflow step and may trigger retries. To reject the request before the workflow starts, "
+                        + "move access checks to IUserActionAuthorizer or an authorization policy and business validation to a task validator."
+                );
+            }
+            else if (FollowsMovedWrite(thrown, rewrite, reach, rewrites))
+            {
+                rewrite.Todo(
+                    thrown,
+                    $"{site} v9 discards the earlier write when the step fails, even with FailedPermanent. "
+                        + "Save corrections in a successful write before submission. "
+                        + "Use a task validator to reject invalid input before the transition is accepted."
+                );
+            }
+            else
+            {
+                rewrite.Warn(
+                    thrown,
+                    $"{site} If the exception escapes, v9 discards the step's pending changes and may retry it. "
+                        + "Use a task validator to reject invalid input before the transition is accepted. "
+                        + "Reserve HandlerResult.FailedPermanent(message) for permanent technical failures."
+                );
+            }
+        }
+    }
+
+    // A correction followed by a rejection used to persist even though the hook threw.
+    private static bool FollowsMovedWrite(
+        SyntaxNode thrown,
+        MethodRewrite rewrite,
+        WindowReach reach,
+        IReadOnlyDictionary<IMethodSymbol, MethodRewrite> rewrites
+    )
+    {
+        // Exclude writes in sibling branches, which need not run on the path to the throw.
+        bool BeforeThrow(SyntaxNode call) =>
+            call.Span.End <= thrown.SpanStart
+            && call.FirstAncestorOrSelf<StatementSyntax>() is { Parent: BlockSyntax block } statement
+            && statement is ExpressionStatementSyntax or LocalDeclarationStatementSyntax
+            && block.Span.Contains(thrown.Span);
+
+        return rewrite.MovedWrites.Any(write => BeforeThrow(write.Syntax))
+            || reach
+                .CallsFrom(rewrite.Method)
+                .Any(site =>
+                    site.Operation.Parent is IAwaitOperation
+                    && BeforeThrow(site.Operation.Syntax)
+                    && rewrites.TryGetValue(site.Callee, out var helper)
+                    && helper.MovedWrites.Count > 0
+                );
+    }
+
+    private static bool IsAccessCheck(SemanticModel model, SyntaxNode thrown)
+    {
+        if (model.GetOperation(thrown) is not IThrowOperation { Exception: { } exception })
+        {
+            return false;
+        }
+
+        var value = ReadSemantics.Unwrapped(exception);
+        return value.Type?.ToDisplayString() == "System.UnauthorizedAccessException"
+            || (
+                value is IObjectCreationOperation { Type: { } type } creation
+                && type.ToDisplayString() == "Altinn.App.Core.Helpers.ServiceException"
+                && CSharpSemanticQueries.IsAltinnAppSymbol(type)
+                && creation.Arguments.Any(static argument =>
+                    argument.Parameter?.Ordinal == 0
+                    && argument.Value.ConstantValue is { HasValue: true, Value: int status }
+                    && (HttpStatusCode)status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                )
+            );
+    }
 
     private static MethodDeclarationSyntax Filter(HookFamily family, TaskIds tasks, bool isExplicit)
     {
