@@ -47,6 +47,12 @@ sealed class V8LayoutParser
     internal const string OptionsIdName = "optionsId";
     internal const string OptionsName = "options";
     internal const string SecureName = "secure";
+    internal const string AutocompleteName = "autocomplete";
+    internal const string HiddenName = "hidden";
+    internal const string ChildrenName = "children";
+    internal const string MaxCountName = "maxCount";
+    internal const string OverridesName = "overrides";
+    internal const string IsCompactName = "isCompact";
 
     // The grids inside a grid, for the label, the input and the validation messages of a component. v8 does not read
     // the last, which a page written for a later app frontend can have.
@@ -86,13 +92,22 @@ sealed class V8LayoutParser
             || !TryReadText(component, TypeName, required: true, out string? type, out problem)
             || !TryReadGrid(component, out V8Grid? grid, out problem)
             || !TryReadShown(component.Node, ShowValidationsName, component.Path, out var showValidations, out problem)
+            || !TryReadCanBeHidden(component.Node, component.Path, out bool canBeHidden, out problem)
+            || !TryReadChildren(component, type ?? string.Empty, out ValueList<string> children, out problem)
         )
         {
             return false;
         }
 
         // Required, so neither is null here.
-        var common = new V8LayoutComponent(id ?? string.Empty, type ?? string.Empty, grid, showValidations);
+        var common = new V8LayoutComponent(
+            id ?? string.Empty,
+            type ?? string.Empty,
+            grid,
+            showValidations,
+            canBeHidden,
+            children
+        );
         switch (common.Type)
         {
             case V8Header.OldType or V8Header.NewType:
@@ -136,6 +151,46 @@ sealed class V8LayoutParser
                 }
 
                 value = new V8NavigationBar(common, onForward, onBackward);
+                break;
+            case V8Group.ComponentType:
+                if (
+                    !TryReadMember(
+                        component.Node,
+                        MaxCountName,
+                        component.Path + "/" + MaxCountName,
+                        null,
+                        out NanoJsonValue maxCount,
+                        out problem
+                    )
+                    || !TryReadNames(component, TextResourceBindingsName, out ValueList<string> groupTexts, out problem)
+                    || !TryReadMember(
+                        component.Node,
+                        DataModelBindingsName,
+                        component.Path + "/" + DataModelBindingsName,
+                        null,
+                        out NanoJsonValue groupBindings,
+                        out problem
+                    )
+                )
+                {
+                    return false;
+                }
+
+                // As the app library reads it: a number other than 1 makes the group repeat.
+                value = new V8Group(
+                    common,
+                    maxCount.Type == NanoJsonType.Number && !(maxCount.TryGetInt32(out int count) && count == 1),
+                    groupTexts,
+                    groupBindings.Type != NanoJsonType.Undefined
+                );
+                break;
+            case V8Summary2.ComponentType:
+                if (!TryReadOverridesSayCompact(component, out bool compact, out problem))
+                {
+                    return false;
+                }
+
+                value = new V8Summary2(common, compact);
                 break;
             case V8CustomButton.ComponentType:
                 if (!TryReadActionValidations(component, out var actions, out problem))
@@ -241,6 +296,14 @@ sealed class V8LayoutParser
                 out problem
             )
             || !TryReadBool(component, SecureName, out bool? secure, out problem)
+            || !TryReadMember(
+                component.Node,
+                AutocompleteName,
+                path + AutocompleteName,
+                null,
+                out var autocomplete,
+                out problem
+            )
         )
         {
             return false;
@@ -251,8 +314,231 @@ sealed class V8LayoutParser
             source.Type != NanoJsonType.Undefined,
             optionsId,
             list.Type == NanoJsonType.Undefined ? null : list.Count,
-            secure
+            secure,
+            autocomplete.Type != NanoJsonType.Undefined
         );
+        return true;
+    }
+
+    // Whether a component or a page says when it is hidden. Anything but false says it can be, an expression most
+    // often.
+    private bool TryReadCanBeHidden(
+        NanoJsonValue container,
+        string path,
+        out bool canBeHidden,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        bool read = TryReadMember(container, HiddenName, path + "/" + HiddenName, null, out var hidden, out problem);
+        canBeHidden =
+            hidden.Type is not (NanoJsonType.Undefined or NanoJsonType.Boolean)
+            || hidden.Type == NanoJsonType.Boolean && hidden.GetBool();
+        return read;
+    }
+
+    // The ids of the components a component holds, where the app frontend and the app library find them for its type.
+    private bool TryReadChildren(
+        LayoutComponentEntry component,
+        string type,
+        out ValueList<string> children,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        children = [];
+        var read = new List<string>();
+        string path = component.Path + "/";
+        bool ok = type switch
+        {
+            "Group" or "RepeatingGroup" or "Accordion" or "AccordionGroup" or "ButtonGroup" => TryReadChildIds(
+                component.Node,
+                path + ChildrenName,
+                read,
+                out problem
+            ),
+            "Tabs" => TryReadEach(component.Node, "tabs", path + "tabs", read, out problem),
+            "Cards" => TryReadEach(component.Node, "cards", path + "cards", read, out problem),
+            "Grid" => TryReadGridCells(component.Node, path + "rows", read, out problem),
+            _ => Done(out problem),
+        };
+        children = [.. read];
+        return ok;
+
+        static bool Done(out AppFileProblem? none)
+        {
+            none = null;
+            return true;
+        }
+    }
+
+    // The children of each item of a list, such as the tabs of a component with tabs.
+    private bool TryReadEach(
+        NanoJsonValue container,
+        string name,
+        string path,
+        List<string> children,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        if (!TryReadMember(container, name, path, NanoJsonType.Array, out var items, out problem))
+        {
+            return false;
+        }
+
+        int index = 0;
+        foreach (NanoJsonValue item in items.EnumerateArray())
+        {
+            string at = path + "/" + index++;
+            if (item.Type != NanoJsonType.Object)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, at, _document.Range(item));
+                return false;
+            }
+
+            if (!TryReadChildIds(item, at + "/" + ChildrenName, children, out problem))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The components the cells of a grid hold. A cell can be empty, or hold a text in place of a component.
+    private bool TryReadGridCells(
+        NanoJsonValue container,
+        string path,
+        List<string> children,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        if (!TryReadMember(container, "rows", path, NanoJsonType.Array, out var rows, out problem))
+        {
+            return false;
+        }
+
+        int row = 0;
+        foreach (NanoJsonValue each in rows.EnumerateArray())
+        {
+            string at = path + "/" + row++;
+            if (each.Type != NanoJsonType.Object)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, at, _document.Range(each));
+                return false;
+            }
+
+            if (!TryReadMember(each, "cells", at + "/cells", NanoJsonType.Array, out var cells, out problem))
+            {
+                return false;
+            }
+
+            int cell = 0;
+            foreach (NanoJsonValue item in cells.EnumerateArray())
+            {
+                string cellPath = at + "/cells/" + cell++;
+                if (item.Type == NanoJsonType.Null)
+                {
+                    continue;
+                }
+
+                if (item.Type != NanoJsonType.Object)
+                {
+                    problem = new AppFileProblem(AppFileProblemKind.WrongType, cellPath, _document.Range(item));
+                    return false;
+                }
+
+                if (
+                    !AppFileJson.TryReadString(
+                        item,
+                        "component",
+                        out string? child,
+                        out AppFileProblemKind wrong,
+                        out NanoJsonValue wrongAt,
+                        exactCase: true
+                    )
+                )
+                {
+                    problem = new AppFileProblem(wrong, cellPath + "/component", _document.Range(wrongAt));
+                    return false;
+                }
+
+                if (child is not null)
+                {
+                    children.Add(child);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // The ids in a list of children. A group over several pages writes a child as the number of its page, a colon
+    // and its id.
+    private bool TryReadChildIds(
+        NanoJsonValue container,
+        string path,
+        List<string> children,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        if (!TryReadMember(container, ChildrenName, path, NanoJsonType.Array, out var list, out problem))
+        {
+            return false;
+        }
+
+        int index = 0;
+        foreach (NanoJsonValue item in list.EnumerateArray())
+        {
+            if (!item.TryGetString(out string child))
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, path + "/" + index, _document.Range(item));
+                return false;
+            }
+
+            index++;
+            int digits = 0;
+            while (digits < child.Length && child[digits] is >= '0' and <= '9')
+            {
+                digits++;
+            }
+
+            children.Add(digits < child.Length && child[digits] == ':' ? child.Substring(digits + 1) : child);
+        }
+
+        return true;
+    }
+
+    // Whether an override of what a summary shows says whether it is compact, which is read only on the summary.
+    private bool TryReadOverridesSayCompact(
+        LayoutComponentEntry component,
+        out bool compact,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        compact = false;
+        string path = component.Path + "/" + OverridesName;
+        if (!TryReadMember(component.Node, OverridesName, path, NanoJsonType.Array, out var overrides, out problem))
+        {
+            return false;
+        }
+
+        int index = 0;
+        foreach (NanoJsonValue item in overrides.EnumerateArray())
+        {
+            string at = path + "/" + index++;
+            if (item.Type != NanoJsonType.Object)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, at, _document.Range(item));
+                return false;
+            }
+
+            if (!TryReadMember(item, IsCompactName, at + "/" + IsCompactName, null, out var each, out problem))
+            {
+                return false;
+            }
+
+            compact |= each.Type != NanoJsonType.Undefined;
+        }
+
         return true;
     }
 
@@ -279,7 +565,12 @@ sealed class V8LayoutParser
             return false;
         }
 
-        page = new V8LayoutPage(onNavigation);
+        if (!TryReadCanBeHidden(_document.Data, "/" + FormsLayoutDocument.DataName, out bool canBeHidden, out problem))
+        {
+            return false;
+        }
+
+        page = new V8LayoutPage(onNavigation, canBeHidden);
         return true;
     }
 
@@ -631,13 +922,33 @@ internal
 #endif
 record V8LayoutComponent
 {
-    internal V8LayoutComponent(string id, string type, V8Grid? grid, V8ShownValidations? showValidations)
+    internal V8LayoutComponent(
+        string id,
+        string type,
+        V8Grid? grid,
+        V8ShownValidations? showValidations,
+        bool canBeHidden,
+        ValueList<string> children
+    )
     {
         Id = id;
         Type = type;
         Grid = grid;
         ShowValidations = showValidations;
+        CanBeHidden = canBeHidden;
+        Children = children;
     }
+
+    /// <summary>
+    /// Whether the component says when it is hidden. The components it holds are hidden with it.
+    /// </summary>
+    public bool CanBeHidden { get; }
+
+    /// <summary>
+    /// The ids of the components it holds, for a component that holds others, such as a group, a component with tabs
+    /// or a grid. Empty for any other.
+    /// </summary>
+    public ValueList<string> Children { get; }
 
     /// <summary>The id of the component, which other components and expressions refer to it by.</summary>
     public string Id { get; }
@@ -663,10 +974,14 @@ internal
 #endif
 sealed record V8LayoutPage
 {
-    internal V8LayoutPage(V8ShownValidations? validationOnNavigation)
+    internal V8LayoutPage(V8ShownValidations? validationOnNavigation, bool canBeHidden)
     {
         ValidationOnNavigation = validationOnNavigation;
+        CanBeHidden = canBeHidden;
     }
+
+    /// <summary>Whether the page says when it is hidden.</summary>
+    public bool CanBeHidden { get; }
 
     /// <summary>
     /// The validations shown when a person leaves the page, or <c>null</c> when the page does not say, and the
@@ -712,7 +1027,8 @@ sealed record V8OptionsComponent : V8LayoutComponent
         bool hasSource,
         string? optionsId,
         int? optionCount,
-        bool? secure
+        bool? secure,
+        bool hasAutocomplete
     )
         : base(component)
     {
@@ -720,7 +1036,14 @@ sealed record V8OptionsComponent : V8LayoutComponent
         OptionsId = optionsId;
         OptionCount = optionCount;
         Secure = secure;
+        HasAutocomplete = hasAutocomplete;
     }
+
+    /// <summary>
+    /// Whether it has a hint to the browser of what to fill it in with (<c>autocomplete</c>), which only components
+    /// a person types into read.
+    /// </summary>
+    public bool HasAutocomplete { get; }
 
     /// <summary>Whether it takes its options from a repeating group in the data model.</summary>
     public bool HasSource { get; }
@@ -943,6 +1266,72 @@ sealed record V8NavigationBar : V8LayoutComponent
     /// The validations shown when a person goes to an earlier page, or <c>null</c> when none are listed.
     /// </summary>
     public V8ShownValidations? ValidateOnBackward { get; }
+}
+
+/// <summary>
+/// A group of components that does not repeat, or one that the app library reads as repeating, written the way of
+/// apps older than the type <c>RepeatingGroup</c>.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8Group : V8LayoutComponent
+{
+    /// <summary>The type of a group.</summary>
+    public const string ComponentType = "Group";
+
+    internal V8Group(
+        V8LayoutComponent component,
+        bool repeats,
+        ValueList<string> textResourceBindingNames,
+        bool hasDataModelBindings
+    )
+        : base(component)
+    {
+        Repeats = repeats;
+        TextResourceBindingNames = textResourceBindingNames;
+        HasDataModelBindings = hasDataModelBindings;
+    }
+
+    /// <summary>
+    /// Whether the app library reads it as a repeating group: when it has a <c>maxCount</c> other than 1.
+    /// </summary>
+    public bool Repeats { get; }
+
+    /// <summary>The names of its text resource bindings, in the order they are written.</summary>
+    public ValueList<string> TextResourceBindingNames { get; }
+
+    /// <summary>
+    /// Whether it has data model bindings. The app frontend reads them only on a group that repeats. The app library
+    /// removes the data they bind when the group is hidden.
+    /// </summary>
+    public bool HasDataModelBindings { get; }
+}
+
+/// <summary>A summary of a component, a page or a task, with overrides of how it shows each component.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8Summary2 : V8LayoutComponent
+{
+    /// <summary>The type of a summary.</summary>
+    public const string ComponentType = "Summary2";
+
+    internal V8Summary2(V8LayoutComponent component, bool overridesSayCompact)
+        : base(component)
+    {
+        OverridesSayCompact = overridesSayCompact;
+    }
+
+    /// <summary>
+    /// Whether an override says whether the summary is compact (<c>isCompact</c>), which the app frontend reads only
+    /// on the summary itself.
+    /// </summary>
+    public bool OverridesSayCompact { get; }
 }
 
 /// <summary>A button that runs actions, some of which leave the page.</summary>

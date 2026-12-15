@@ -114,6 +114,87 @@ sealed class V9LayoutWriter
         }
     }
 
+    /// <summary>
+    /// Removes the hint to the browser of what to fill a component in with, which v9 takes only on a component a
+    /// person types into.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public void RemoveAutocomplete(LayoutComponentEntry component) =>
+        Remove(component, V8LayoutParser.AutocompleteName);
+
+    /// <summary>
+    /// Removes whether the summary is compact from each override of a summary. v9 takes it only on the summary.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once in an override.</exception>
+    public void RemoveCompactFromOverrides(LayoutComponentEntry component)
+    {
+        CheckDocument(component);
+        if (
+            AppFileJson.Find(
+                component.Node,
+                V8LayoutParser.OverridesName,
+                out NanoJsonProperty overrides,
+                exactCase: true
+            ) != 1
+        )
+        {
+            return;
+        }
+
+        foreach (NanoJsonValue each in overrides.Value.EnumerateArray())
+        {
+            RemoveMember(each, V8LayoutParser.IsCompactName);
+        }
+    }
+
+    /// <summary>Removes a text resource binding of a component.</summary>
+    /// <exception cref="InvalidOperationException">The bindings or the binding are written more than once.</exception>
+    public void RemoveTextResourceBinding(LayoutComponentEntry component, string name)
+    {
+        CheckDocument(component);
+        SerializationCompat.ThrowIfNull(name, nameof(name));
+        switch (
+            AppFileJson.Find(
+                component.Node,
+                V8LayoutParser.TextResourceBindingsName,
+                out NanoJsonProperty bindings,
+                exactCase: true
+            )
+        )
+        {
+            case 0:
+                return;
+            case 1:
+                RemoveMember(bindings.Value, name);
+                return;
+            default:
+                throw new InvalidOperationException(
+                    $"'{V8LayoutParser.TextResourceBindingsName}' is written more than once."
+                );
+        }
+    }
+
+    /// <summary>
+    /// Removes the data model bindings of a component, which v9 takes on a group only when it repeats.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">They are written more than once.</exception>
+    public void RemoveDataModelBindings(LayoutComponentEntry component) =>
+        Remove(component, V8LayoutParser.DataModelBindingsName);
+
+    private void RemoveMember(NanoJsonValue container, string name)
+    {
+        switch (AppFileJson.Find(container, name, out NanoJsonProperty written, exactCase: true))
+        {
+            case 0:
+                break;
+            case 1:
+                _edit.Json.Remove(container, written);
+                break;
+            default:
+                throw new InvalidOperationException($"'{name}' is written more than once.");
+        }
+    }
+
     private void Rename(LayoutComponentEntry component, string bindings, string name, string newName)
     {
         CheckDocument(component);
@@ -146,16 +227,7 @@ sealed class V9LayoutWriter
     private void Remove(LayoutComponentEntry component, string name)
     {
         CheckDocument(component);
-        switch (AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true))
-        {
-            case 0:
-                break;
-            case 1:
-                _edit.Json.Remove(component.Node, written);
-                break;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
+        RemoveMember(component.Node, name);
     }
 
     private void Set(LayoutComponentEntry component, string name, string json)

@@ -236,6 +236,31 @@ public sealed class LayoutDocumentTests
         nameof(AppFileProblemKind.WrongType),
         "/data/layout/0/secure"
     )]
+    [InlineData(
+        """{"id":"a","type":"Group","children":"b"}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/children"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Tabs","tabs":[{"children":[1]}]}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/tabs/0/children/0"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Grid","rows":[{"cells":[{"component":2}]}]}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/rows/0/cells/0/component"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Input","hidden":true,"hidden":false}""",
+        nameof(AppFileProblemKind.Repeated),
+        "/data/layout/0/hidden"
+    )]
+    [InlineData(
+        """{"id":"a","type":"Summary2","overrides":[7]}""",
+        nameof(AppFileProblemKind.WrongType),
+        "/data/layout/0/overrides/0"
+    )]
     public void AComponentThatCannotBeReadIsAProblemAndDoesNotKeepTheOthersFromBeingParsed(
         string component,
         string kind,
@@ -702,6 +727,128 @@ public sealed class LayoutDocumentTests
 
         Assert.Equal(
             """{"data":{"layout":[{"id":"a","type":"Checkboxes","source":{"group":"g"}},{"id":"b","type":"Dropdown","optionsId":"list","secure":true},{"id":"c","type":"Dropdown","options":[]}]}}""",
+            edit.ToContent().Value
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Group","children":["b","1:c","x:d",":e"]}""", "b c x:d e")]
+    [InlineData("""{"id":"a","type":"Accordion","children":["b"]}""", "b")]
+    [InlineData("""{"id":"a","type":"Tabs","tabs":[{"children":["b"]},{"children":["c"]}]}""", "b c")]
+    [InlineData("""{"id":"a","type":"Cards","cards":[{"children":["b","c"]}]}""", "b c")]
+    [InlineData(
+        """{"id":"a","type":"Grid","rows":[{"cells":[{"component":"b"},null,{"text":"t"}]},{"cells":[{"component":"c"}]}]}""",
+        "b c"
+    )]
+    [InlineData("""{"id":"a","type":"Input","children":["b"],"children":7}""", "")]
+    public void AComponentThatHoldsOthersHasTheirIds(string component, string children)
+    {
+        var document = Page(component);
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        Assert.Equal(children, string.Join(" ", read.Children));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","type":"Input"}""", false)]
+    [InlineData("""{"id":"a","type":"Input","hidden":false}""", false)]
+    [InlineData("""{"id":"a","type":"Input","hidden":null}""", false)]
+    [InlineData("""{"id":"a","type":"Input","hidden":true}""", true)]
+    [InlineData("""{"id":"a","type":"Input","hidden":["equals",1,1]}""", true)]
+    public void AComponentSaysWhetherItCanBeHidden(string component, bool canBeHidden)
+    {
+        var document = Page(component);
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        Assert.Equal(canBeHidden, read.CanBeHidden);
+    }
+
+    [Theory]
+    [InlineData("""{"data":{"layout":[]}}""", false)]
+    [InlineData("""{"data":{"hidden":["equals",1,1],"layout":[]}}""", true)]
+    public void APageSaysWhetherItCanBeHidden(string text, bool canBeHidden)
+    {
+        Assert.True(new V8LayoutParser(Document(text)).TryParsePage(out var page, out _));
+
+        Assert.Equal(canBeHidden, page.CanBeHidden);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"g","type":"Group"}""", false, "", false)]
+    [InlineData("""{"id":"g","type":"Group","maxCount":1,"dataModelBindings":{"group":"a"}}""", false, "", true)]
+    [InlineData("""{"id":"g","type":"Group","maxCount":0}""", true, "", false)]
+    [InlineData(
+        """{"id":"g","type":"Group","maxCount":5,"textResourceBindings":{"add_button":"a"}}""",
+        true,
+        "add_button",
+        false
+    )]
+    [InlineData("""{"id":"g","type":"Group","maxCount":"5"}""", false, "", false)]
+    public void AGroupHasWhetherItRepeatsAndWhatOnlyARepeatingGroupHas(
+        string component,
+        bool repeats,
+        string texts,
+        bool bindings
+    )
+    {
+        var document = Page(component);
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+
+        var group = Assert.IsType<V8Group>(read);
+        Assert.Equal(
+            (repeats, texts, bindings),
+            (group.Repeats, string.Join(" ", group.TextResourceBindingNames), group.HasDataModelBindings)
+        );
+    }
+
+    [Fact]
+    public void ASummaryHasWhetherAnOverrideSaysItIsCompactAndAComponentWithOptionsWhetherItHasAutocomplete()
+    {
+        var document = Page(
+            """{"id":"s","type":"Summary2","isCompact":true,"overrides":[{"componentId":"a"},{"componentId":"b","isCompact":false}]}""",
+            """{"id":"t","type":"Summary2","isCompact":true,"overrides":[{"componentId":"a"}]}""",
+            """{"id":"d","type":"Dropdown","optionsId":"x","autocomplete":"country"}""",
+            """{"id":"r","type":"RadioButtons","optionsId":"x"}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        var read = document
+            .Components.Select(component =>
+                parser.TryParse(component, out var value, out _) ? value : throw new InvalidOperationException()
+            )
+            .ToArray();
+
+        Assert.True(Assert.IsType<V8Summary2>(read[0]).OverridesSayCompact);
+        Assert.False(Assert.IsType<V8Summary2>(read[1]).OverridesSayCompact);
+        Assert.True(Assert.IsType<V8OptionsComponent>(read[2]).HasAutocomplete);
+        Assert.False(Assert.IsType<V8OptionsComponent>(read[3]).HasAutocomplete);
+    }
+
+    [Fact]
+    public void AWriterRemovesWhatV9DoesNotTakeOnAComponent()
+    {
+        var document = Page(
+            """{"id":"s","type":"Summary2","isCompact":true,"overrides":[{"componentId":"a","isCompact":true},{"componentId":"b"}]}""",
+            """{"id":"d","type":"Dropdown","autocomplete":"country"}""",
+            """{"id":"g","type":"Group","dataModelBindings":{"group":"a"},"textResourceBindings":{"title":"t","add_button":"a"}}"""
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.RemoveCompactFromOverrides(document.Components[0]);
+        writer.RemoveAutocomplete(document.Components[1]);
+        writer.RemoveTextResourceBinding(document.Components[2], "add_button");
+        writer.RemoveTextResourceBinding(document.Components[2], "add_button_full");
+        writer.RemoveDataModelBindings(document.Components[2]);
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"s","type":"Summary2","isCompact":true,"overrides":[{"componentId":"a"},{"componentId":"b"}]},{"id":"d","type":"Dropdown"},{"id":"g","type":"Group","textResourceBindings":{"title":"t"}}]}}""",
             edit.ToContent().Value
         );
     }
