@@ -90,6 +90,17 @@ public class LayoutService(
             editingContext.Developer
         );
 
+        // Published while the layout file is still there, since the cleanup of references reads it to find the
+        // components on the page.
+        await mediatr.Publish(
+            new LayoutPageDeletedEvent
+            {
+                EditingContext = editingContext,
+                LayoutName = pageId,
+                LayoutSetName = layoutSetId,
+            }
+        );
+
         // Settings.json can name a page without a layout file when the repository was edited outside Designer.
         // Removing the page from the settings is all there is left to do.
         if (appRepository.LayoutFileExistsByExactName(layoutSetId, pageId))
@@ -132,15 +143,6 @@ public class LayoutService(
             lastPage.RemoveAllComponentsOfType("NavigationButtons");
             await appRepository.SaveLayout(layoutSetId, lastPageName, lastPage.Structure);
         }
-
-        await mediatr.Publish(
-            new LayoutPageDeletedEvent
-            {
-                EditingContext = editingContext,
-                LayoutName = pageId,
-                LayoutSetName = layoutSetId,
-            }
-        );
     }
 
     public async Task RenamePage(

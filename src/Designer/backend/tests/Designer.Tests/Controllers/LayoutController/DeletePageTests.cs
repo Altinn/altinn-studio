@@ -162,6 +162,51 @@ public class DeletePageTests(WebApplicationFactory<Program> factory)
         Assert.Single(side1Components, component => component["type"].GetValue<string>() == "NavigationButtons");
     }
 
+    [Fact]
+    public async Task DeletePage_WhenPageIsThePdfPage_RemovesSummariesOfItsComponents()
+    {
+        // Arrange
+        const string LayoutSetName = "Task_1";
+        const string PdfComponentId = "pdf-paragraph";
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest(Org, "app-with-layoutsets-v9", Developer, targetRepository);
+        AddPdfPage(targetRepository, LayoutSetName);
+        JsonObject pdfLayout = new()
+        {
+            ["data"] = new JsonObject
+            {
+                ["layout"] = new JsonArray(new JsonObject { ["id"] = PdfComponentId, ["type"] = "Paragraph" }),
+            },
+        };
+        File.WriteAllText(PdfLayoutFilePath(targetRepository, LayoutSetName), pdfLayout.ToJsonString());
+        string side1Path = Path.Combine(LayoutSetDirectory(targetRepository, LayoutSetName), "layouts", "Side1.json");
+        JsonObject side1 = new()
+        {
+            ["data"] = new JsonObject
+            {
+                ["layout"] = new JsonArray(
+                    new JsonObject
+                    {
+                        ["id"] = "summary-of-pdf-paragraph",
+                        ["type"] = "Summary2",
+                        ["target"] = new JsonObject { ["type"] = "component", ["id"] = PdfComponentId },
+                    }
+                ),
+            },
+        };
+        File.WriteAllText(side1Path, side1.ToJsonString());
+
+        // Act
+        using HttpResponseMessage response = await HttpClient.DeleteAsync(
+            $"/designer/api/{Org}/{targetRepository}/layouts/layoutSet/{LayoutSetName}/pages/{PdfPageId}"
+        );
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        JsonArray side1ComponentsAfter = JsonNode.Parse(File.ReadAllText(side1Path))["data"]["layout"].AsArray();
+        Assert.Empty(side1ComponentsAfter);
+    }
+
     /// <summary>
     /// Writes a PDF page into the layout set the way Designer leaves it: a layout file, and its name as
     /// pdfLayoutName in Settings.json, outside the page order and the page groups.
