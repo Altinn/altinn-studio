@@ -373,7 +373,7 @@ class TestTruncation:
         recovery = second_call_messages[-1]
         assert "cut off at the output-token limit" in str(recovery.content)
 
-    async def test_repeated_truncation_terminates_with_error(self, ctx):
+    async def test_repeated_truncation_terminates_with_error(self, ctx, caplog):
         adapter = FakeAdapter(
             [
                 AssistantMessage(content=[TextBlock(text="…")], stop_reason="max_tokens"),
@@ -390,6 +390,7 @@ class TestTruncation:
         )
         assert result.reason is TerminationReason.ERROR
         assert "max_tokens" in (result.error or "")
+        assert [record.levelname for record in caplog.records] == ["ERROR"]
 
     async def test_truncated_turn_with_surviving_tools_gets_partial_notice(self, ctx):
         registry = ToolRegistry()

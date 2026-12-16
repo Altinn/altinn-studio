@@ -3,16 +3,20 @@ pushed branch."""
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+import traceback
 from pathlib import Path
 
 import pytest
 
 from agents.services.git.repo_manager import RepoManager
+from shared.telemetry import ERROR_TYPE
 
 from ...core.git_repo import commit_all, create_committed_repo, git, write_files
 
 _URL = "http://gitea/ttd/app.git"
+_API_KEY = "secret-key"
 
 
 @pytest.fixture
@@ -98,21 +102,26 @@ class TestALaterStartOfTheSession:
         assert not (repo / "bin").exists()
 
 
-def test_a_clone_that_times_out_does_not_show_the_api_key(manager: RepoManager, monkeypatch):
-    """The route logs the error and returns it to Designer."""
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (lambda command: subprocess.TimeoutExpired(command, 300), "no answer after 300 seconds"),
+        (lambda command: subprocess.CalledProcessError(128, command, stderr="fatal: not found"), "fatal: not found"),
+    ],
+    ids=["timeout", "git error"],
+)
+def test_a_failed_clone_does_not_show_the_api_key(manager: RepoManager, monkeypatch, error, message):
+    """The route logs the exception with its traceback."""
 
-    def time_out(args, api_key, **kwargs):
-        raise subprocess.TimeoutExpired(["git", "-c", f"http.extraHeader=X-Api-Key: {api_key}", *args], 300)
+    def fail(args, api_key, **kwargs):
+        raise error(["git", "-c", f"http.extraHeader=X-Api-Key: {api_key}", *args])
 
-    monkeypatch.setattr(manager, "_run_git", time_out)
+    monkeypatch.setattr(manager, "_run_git", fail)
 
-    with pytest.raises(Exception, match="no answer after 300 seconds") as raised:
-        manager.clone_repo_for_session(_URL, "session-1", api_key="secret-key")
+    with pytest.raises(Exception, match=message) as raised:
+        manager.clone_repo_for_session(_URL, "session-1", api_key=_API_KEY)
 
-    assert "secret-key" not in str(raised.value)
-    # A logged traceback leaves out an exception that the chain suppresses.
-    assert raised.value.__suppress_context__
-    assert raised.value.__cause__ is None
+    assert _API_KEY not in "".join(traceback.format_exception(raised.value))
 
 
 def test_forgets_the_start_commit_with_the_session(manager: RepoManager):
@@ -121,6 +130,21 @@ def test_forgets_the_start_commit_with_the_session(manager: RepoManager):
     manager.cleanup_session("session-1")
 
     assert manager.get_session_start_commit("session-1") is None
+
+
+def test_warns_when_the_clone_cannot_be_removed(manager: RepoManager, monkeypatch, caplog):
+    manager.clone_repo_for_session(_URL, "session-1", api_key="key")
+
+    def fail(path):
+        raise PermissionError(f"cannot remove {path}")
+
+    monkeypatch.setattr(shutil, "rmtree", fail)
+
+    manager.cleanup_session("session-1")
+
+    assert [(record.levelname, getattr(record, ERROR_TYPE)) for record in caplog.records] == [
+        ("WARNING", "PermissionError")
+    ]
 
 
 def _commit_on_branch(repo: Path, branch: str) -> None:
@@ -146,6 +170,15 @@ def test_gives_no_branch_when_the_push_fails(manager: RepoManager):
         manager.push_branch("session-1", "assistant_session-1")
 
     assert manager.take_unreported_push("session-1") is None
+
+
+def test_a_failed_push_does_not_show_the_api_key(manager: RepoManager):
+    manager.clone_repo_for_session(_URL, "session-1", api_key=_API_KEY)
+
+    with pytest.raises(Exception, match="Failed to push") as raised:
+        manager.push_branch("session-1", "assistant_session-1")
+
+    assert _API_KEY not in "".join(traceback.format_exception(raised.value))
 
 
 def test_forgets_the_pushed_branch_with_the_session(manager: RepoManager):
