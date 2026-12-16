@@ -69,7 +69,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
         if (handler.LacksConditionalObject)
             return Drop(
                 "layouts.conditionalHandler",
-                $"has a {LegacyRuleSet.HandlerName} without conditionalRuleHandlerObject",
+                $"has a {LegacyRuleSet.HandlerName} without {RuleHandlerParser.ConditionalObjectName}",
                 set.HandlerFile
             );
         var layouts = Path.Combine(set.Folder, AppPaths.LayoutsFolderName);

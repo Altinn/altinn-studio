@@ -9,6 +9,9 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// </summary>
 internal sealed class RuleHandlerParser
 {
+    internal const string ConditionalObjectName = "conditionalRuleHandlerObject";
+    private const string DataProcessingObjectName = "ruleHandlerObject";
+
     // Through these a script can reach the global object or code this parser never sees, so it can add a handler
     // object or a member by a name that appears nowhere as a plain member. Only a reference reaches them, not a
     // member name or an object key of the same name.
@@ -78,16 +81,16 @@ internal sealed class RuleHandlerParser
             // Extract global constants first (they may be used in function bodies)
             ExtractGlobalConstants(program);
 
-            ExtractFunctionsFromObject(program, jsContent, "conditionalRuleHandlerObject", _conditionalFunctions);
-            ExtractFunctionsFromObject(program, jsContent, "ruleHandlerObject", _dataProcessingFunctions);
+            ExtractFunctionsFromObject(program, jsContent, ConditionalObjectName, _conditionalFunctions);
+            ExtractFunctionsFromObject(program, jsContent, DataProcessingObjectName, _dataProcessingFunctions);
             var assigned = AssignedNames(program).ToHashSet(StringComparer.Ordinal);
-            RemoveReassigned("conditionalRuleHandlerObject", _conditionalFunctions);
-            RemoveReassigned("ruleHandlerObject", _dataProcessingFunctions);
+            RemoveReassigned(ConditionalObjectName, _conditionalFunctions);
+            RemoveReassigned(DataProcessingObjectName, _dataProcessingFunctions);
             if (!ReachesBeyondTheScript(program))
             {
-                _lacksConditionalObject = !jsContent.Contains("conditionalRuleHandlerObject", StringComparison.Ordinal);
-                _conditionalNames = DeclaredNames(program, "conditionalRuleHandlerObject", assigned);
-                _dataProcessingNames = DeclaredNames(program, "ruleHandlerObject", assigned);
+                _lacksConditionalObject = !jsContent.Contains(ConditionalObjectName, StringComparison.Ordinal);
+                _conditionalNames = DeclaredNames(program, ConditionalObjectName, assigned);
+                _dataProcessingNames = DeclaredNames(program, DataProcessingObjectName, assigned);
             }
 
             void RemoveReassigned(string owner, Dictionary<string, JavaScriptFunction> functions)
