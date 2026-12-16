@@ -341,7 +341,27 @@ internal sealed partial class DataProcessing : IMigration
             }
             foreach (var configFile in configFiles)
             {
-                if (configFile.Path.Parent is { } folder && existingCodeByPath.ContainsKey(ProcessorPath(folder.FileName)))
+                if (
+                    configFile.Path.Parent is { } folder
+                    && existingCodeByPath.ContainsKey(ProcessorPath(folder.FileName))
+                )
+                    claimedLayoutSets.Add(folder.FileName);
+            }
+            foreach (var handlerPath in allHandlers.Keys)
+            {
+                if (
+                    handlerPath.Parent is { Parent.Value: AppPaths.Ui } folder
+                    && existingCodeByPath.ContainsKey(ProcessorPath(folder.FileName))
+                )
+                    claimedLayoutSets.Add(folder.FileName);
+            }
+            foreach (var page in allPages)
+            {
+                if (
+                    page.Path.Parent
+                        is { FileName: AppPaths.LayoutsFolderName, Parent: { Parent.Value: AppPaths.Ui } folder }
+                    && existingCodeByPath.ContainsKey(ProcessorPath(folder.FileName))
+                )
                     claimedLayoutSets.Add(folder.FileName);
             }
             if (layoutSetDoc is not null)
