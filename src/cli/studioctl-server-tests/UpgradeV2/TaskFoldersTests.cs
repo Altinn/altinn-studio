@@ -52,6 +52,48 @@ public sealed class TaskFoldersTests
         run.Step("layouts.tasks").Findings.Select(finding => finding.Code);
 
     [Fact]
+    public async Task ATaskFolderWithADeclaredDefaultDataTypeNeedsNoMappingOnTheNextUpgrade()
+    {
+        const string settings = """{"pages":{"order":["Page"]},"defaultDataType":"model"}""";
+        var app = App("""{"sets":[{"id":"Task_1","tasks":["Task_1"]}]}""")
+            .WithFile("App/ui/Task_1/layouts/Page.json", Page)
+            .WithFile("App/ui/Task_1/Settings.json", settings);
+        var snapshot = V8App.Upgradable(app);
+        var upgrade = new V8ToV9Upgrade();
+
+        var first = await UpgradeRun.Of(snapshot, [.. upgrade.Migrations(snapshot.Description)]);
+
+        Assert.Equal(["layouts.movedFolders"], Found(first));
+        Assert.False(Has(first, AppPaths.LayoutSets));
+        Assert.Equal(settings, first.Text("App/ui/Task_1/Settings.json"));
+
+        var second = await UpgradeRun.Of(first.Result, [.. upgrade.Migrations(first.Result.Description)]);
+
+        Assert.Equal(StepStatus.Completed, second.Step("layouts.tasks").Status);
+        Assert.Empty(Found(second));
+        Assert.Equal(first.Result.Paths.ToArray(), second.Result.Paths.ToArray());
+        foreach (var path in first.Result.Paths)
+            Assert.Equal(first.Result.Find(path)?.Content.Hash, second.Result.Find(path)?.Content.Hash);
+    }
+
+    [Fact]
+    public async Task AConfirmationFolderWithAnUndeclaredDefaultDataTypeKeepsTheMapping()
+    {
+        const string mapping = """{"sets":[{"id":"Task_3","tasks":["Task_3"]}]}""";
+        const string settings = """{"pages":{"order":["Page"]},"defaultDataType":"retired"}""";
+        var app = App(mapping)
+            .WithFile("App/ui/Task_3/layouts/Page.json", Page)
+            .WithFile("App/ui/Task_3/Settings.json", settings);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(["layouts.undeclaredDataType"], Found(run));
+        Assert.Contains("retired", Assert.Single(run.Step("layouts.tasks").Findings).Message, StringComparison.Ordinal);
+        Assert.Equal(mapping, run.Text(AppPaths.LayoutSets));
+        Assert.Equal(settings, run.Text("App/ui/Task_3/Settings.json"));
+    }
+
+    [Fact]
     public async Task ALayoutSetMovesToTheFolderOfItsTaskWithTheDataTypeItFillsIn()
     {
         byte[] image = [0, 255, 10];

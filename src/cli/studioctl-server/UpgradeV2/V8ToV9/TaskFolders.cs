@@ -185,12 +185,12 @@ internal sealed class TaskFolders : IMigration
         public AppPath Metadata => metadata ?? AppPath.Parse(AppPaths.Metadata);
 
         // Why the pages of a folder cannot be bound to the data type of their layout set in v9, or null when they can.
-        public string? Problem(Set set, string folder)
+        public string? Problem(Set set, string folder, string? dataType)
         {
             var task = set.TaskOf(folder);
             var type = task is null ? null : taskTypes.GetValueOrDefault(task);
             bool? required = type is null ? null : V9BuiltInTaskTypes.RequiresDefaultDataType(type);
-            if (set.DataType is not { } dataType)
+            if (dataType is null)
             {
                 if (!set.IsSubform && (task is null || required is false))
                     return null;
@@ -254,8 +254,16 @@ internal sealed class TaskFolders : IMigration
             {
                 foreach (var folder in set.Destinations)
                 {
-                    if (bindings.Problem(set, folder) is { } code)
-                        _left.Add(Binding(code, set, folder));
+                    var dataType = set.DataType;
+                    if (
+                        dataType is null
+                        && folder == set.Id
+                        && folders.Settings.TryGetValue(folder, out var file)
+                        && new V9UiSettingsParser(file.Document).TryParse(out var existing, out _)
+                    )
+                        dataType = existing.DefaultDataType;
+                    if (bindings.Problem(set, folder, dataType) is { } code)
+                        _left.Add(Binding(code, set, folder, dataType));
                 }
                 if (SettingsConflict(set) is { } conflict)
                     _left.Add(conflict);
@@ -519,7 +527,7 @@ internal sealed class TaskFolders : IMigration
             }
         }
 
-        private Finding Binding(string code, Set set, string folder) =>
+        private Finding Binding(string code, Set set, string folder, string? dataType) =>
             code switch
             {
                 "layouts.missingDataType" => Manual(
@@ -542,8 +550,8 @@ internal sealed class TaskFolders : IMigration
                 ),
                 _ => Manual(
                     code,
-                    $"Declare the data type '{set.DataType}' of the layout set '{set.Id}' in {bindings.Metadata}, or "
-                        + $"correct the layout set in {mapping.Path}.",
+                    $"Declare the data type '{dataType}' of the layout set '{set.Id}' in {bindings.Metadata}, or "
+                        + $"correct the data type in {(set.DataType is null ? AppPaths.TaskSettings(folder) : mapping.Path.Value)}.",
                     set.Id
                 ),
             };
