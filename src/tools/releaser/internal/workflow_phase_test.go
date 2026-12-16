@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"altinn.studio/releaser/internal"
@@ -135,19 +136,44 @@ func TestWorkflow_Run_PublishPhaseReleasesFinishedArtifacts(t *testing.T) {
 	}
 }
 
+func TestNewWorkflow_RejectsSigningIntoOutput(t *testing.T) {
+	t.Parallel()
+
+	parent := t.TempDir()
+	output := filepath.Join(parent, "release")
+	check := func(dir string) {
+		t.Helper()
+		cfg := phaseTestConfig(t, internal.PhaseBuild, output)
+		cfg.ToSignDir = dir
+		_, err := internal.NewWorkflow(
+			t.Context(), cfg, &fakeGit{}, &fakeGH{}, &fakeSigningBuilder{}, internal.NopLogger{},
+		)
+		if err == nil || !strings.Contains(err.Error(), "signing directory must differ") {
+			t.Fatalf("NewWorkflow() with signing directory %q returned %v", dir, err)
+		}
+	}
+	check(output)
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	check(filepath.Join(alias, "release"))
+}
+
 func TestWorkflow_Run_BuildPhaseNeedsSigningBuilder(t *testing.T) {
 	t.Parallel()
 
 	cfg := phaseTestConfig(t, internal.PhaseBuild, t.TempDir())
 	cfg.ToSignDir = t.TempDir()
-	git := &fakeGit{currentBranch: "main", workingTreeClean: true}
+	git := &fakeGit{currentBranch: "main", remoteBranchExists: true, workingTreeClean: true}
 
 	workflow, err := internal.NewWorkflow(t.Context(), cfg, git, &fakeGH{}, &fakeBuilder{}, internal.NopLogger{})
 	if err != nil {
 		t.Fatalf("NewWorkflow() error: %v", err)
 	}
-	if err := workflow.Run(t.Context()); err == nil {
-		t.Fatal("workflow.Run() error = nil, want error for a builder that cannot sign")
+	err = workflow.Run(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "component cannot build in phases for signing") {
+		t.Fatalf("workflow.Run() error = %v, want error for a builder that cannot sign", err)
 	}
 }
 

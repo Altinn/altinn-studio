@@ -190,6 +190,7 @@ func normalizeAndValidatePaths(config *WorkflowConfig) error {
 // normalizeSigningDirs checks that the phase has the signing directory it needs, and makes it absolute, since the
 // builder may run its build tools from another directory.
 func normalizeSigningDirs(config *WorkflowConfig) error {
+	var dir *string
 	switch config.Phase {
 	case PhaseAll:
 		if config.ToSignDir != "" || config.SignedDir != "" {
@@ -197,6 +198,7 @@ func normalizeSigningDirs(config *WorkflowConfig) error {
 		}
 		return nil
 	case PhaseBuild:
+		dir = &config.ToSignDir
 		if config.ToSignDir == "" {
 			return errToSignDirRequired
 		}
@@ -204,6 +206,7 @@ func normalizeSigningDirs(config *WorkflowConfig) error {
 			return errSigningDirUnexpected
 		}
 	case PhasePublish:
+		dir = &config.SignedDir
 		if config.SignedDir == "" {
 			return errSignedDirRequired
 		}
@@ -214,16 +217,18 @@ func normalizeSigningDirs(config *WorkflowConfig) error {
 		return fmt.Errorf("%w: %s", errWorkflowPhaseInvalid, config.Phase)
 	}
 
-	for _, dir := range []*string{&config.ToSignDir, &config.SignedDir} {
-		if *dir == "" {
-			continue
-		}
-		abs, err := filepath.Abs(*dir)
-		if err != nil {
-			return fmt.Errorf("resolve signing directory: %w", err)
-		}
-		*dir = abs
+	abs, err := filepath.Abs(*dir)
+	if err != nil {
+		return fmt.Errorf("resolve signing directory: %w", err)
 	}
+	resolved, err := resolvePathWithExistingParent(abs)
+	if err != nil {
+		return fmt.Errorf("resolve signing directory: %w", err)
+	}
+	if resolved == config.OutputDir {
+		return errSigningDirIsOutput
+	}
+	*dir = abs
 	return nil
 }
 

@@ -10,6 +10,7 @@ var (
 	errToSignDirRequired      = errors.New("the build phase requires a directory for the files to sign")
 	errSignedDirRequired      = errors.New("the publish phase requires the directory of the signed files")
 	errSigningDirUnexpected   = errors.New("signing directories apply only to the build and publish phases")
+	errSigningDirIsOutput     = errors.New("signing directory must differ from output directory")
 	errBuilderCannotSign      = errors.New("component cannot build in phases for signing")
 	errRepoRootRequired       = errors.New("repo root is required")
 	errGitRequired            = errors.New("git client is required")
