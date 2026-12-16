@@ -32,16 +32,18 @@ internal sealed class ObsoleteSettings : IMigration
                             [new Evidence(file.Path, Symbol: V8Settings.HostName.Key)]
                         )
                     );
+                else
+                    ReportKept(V8Settings.HostName.Key, "the platform and studioctl set it", "");
 
                 RemoveSwitch(
                     V8Settings.JsonObjectInDataResponse,
-                    "v9 always returns validation issues from the data API as JSON.",
-                    "A client of the obsolete POST .../data?dataType= now gets a list of validation issues where it got a text."
+                    "always returns validation issues from the data API as JSON",
+                    "A client of the obsolete POST .../data?dataType= now gets a list of validation issues instead of a text."
                 );
                 RemoveSwitch(
                     V8Settings.EnforceDataTypeTaskId,
-                    "v9 always refuses changes through the app APIs to a data type's data outside the tasks it is bound to.",
-                    "If the app writes such data in another task, fix a data binding that points at another task's data model. If that task writes it on purpose, add the task to the data type's taskIds in applicationmetadata.json."
+                    "always refuses changes through the app APIs to a data type's data outside the tasks it is bound to",
+                    "If the app writes such data in another task, fix a data binding that points at another task's data model, or, if that task writes it on purpose, add the task to the data type's taskIds in applicationmetadata.json."
                 );
 
                 // A switch that was not on, or that says something else than on or off, turned off what v9 always
@@ -50,21 +52,48 @@ internal sealed class ObsoleteSettings : IMigration
                 {
                     var on = parser.TryParse(setting, out var value, out _) && value is not { Value: false };
                     if (!writer.Remove(setting))
+                    {
+                        ReportKept(
+                            setting.Key,
+                            $"v9 no longer reads it and {inV9}",
+                            setting == V8Settings.JsonObjectInDataResponse ? whenItWasOff : ""
+                        );
                         return;
+                    }
 
                     var where = new Evidence(file.Path, value?.Range.Start.Line ?? 0, setting.Key);
                     run.Report(
                         on
                             ? Finding.Changed(
                                 "settings.removed",
-                                $"Removed {setting.Key} from {file.Path}: {inV9}",
+                                $"Removed {setting.Key} from {file.Path}: v9 {inV9}.",
                                 [where]
                             )
                             : Finding.Changed(
                                 "settings.review",
-                                $"Removed {setting.Key} from {file.Path}, which did not have it on: {inV9} {whenItWasOff}",
+                                $"Removed {setting.Key} from {file.Path}, which did not have it on: v9 {inV9}. {whenItWasOff}",
                                 [where]
                             )
+                    );
+                }
+
+                // An object or array at the key can contain other settings. Only a scalar belongs to the switch.
+                void ReportKept(string key, string reason, string advice)
+                {
+                    var separator = key.LastIndexOf(':');
+                    if (
+                        !parser.TryFindSection(key[..separator], out var section)
+                        || !section.HasKey(key[(separator + 1)..])
+                    )
+                        return;
+
+                    run.Report(
+                        Finding.Warning(
+                            "settings.remove",
+                            $"Remove {key} from {file.Path.FileName}: {reason}, but it could not be removed automatically."
+                                + (advice.Length == 0 ? "" : $" {advice}"),
+                            [new Evidence(file.Path, Symbol: key)]
+                        )
                     );
                 }
             }

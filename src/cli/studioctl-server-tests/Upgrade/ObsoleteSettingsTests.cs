@@ -68,8 +68,8 @@ public sealed class ObsoleteSettingsTests
     [InlineData("AppSettings", "EnforceDataTypeTaskId", "false", "taskIds in applicationmetadata.json")]
     [InlineData("AppSettings", "EnforceDataTypeTaskId", "\"False\"", "taskIds in applicationmetadata.json")]
     [InlineData("AppSettings", "EnforceDataTypeTaskId", "\"no\"", "taskIds in applicationmetadata.json")]
-    [InlineData("FeatureManagement", "JsonObjectInDataResponse", "false", "where it got a text")]
-    [InlineData("FeatureManagement", "JsonObjectInDataResponse", "\"FALSE\"", "where it got a text")]
+    [InlineData("FeatureManagement", "JsonObjectInDataResponse", "false", "instead of a text")]
+    [InlineData("FeatureManagement", "JsonObjectInDataResponse", "\"FALSE\"", "instead of a text")]
     public async Task ASwitchThatWasNotOnIsRemovedAndTheFindingSaysWhatToLookAt(
         string section,
         string name,
@@ -91,9 +91,35 @@ public sealed class ObsoleteSettingsTests
     }
 
     [Theory]
+    [InlineData("""{"GeneralSettings":{"HostName":[1,2]}}""", "GeneralSettings:HostName")]
+    [InlineData("""{"generalsettings":{"hostname":{"unowned":1}}}""", "GeneralSettings:HostName")]
+    [InlineData("""{"AppSettings":{"EnforceDataTypeTaskId":{"Nested":true}}}""", "AppSettings:EnforceDataTypeTaskId")]
+    [InlineData(
+        """{"FeatureManagement":{"JsonObjectInDataResponse":[]}}""",
+        "FeatureManagement:JsonObjectInDataResponse"
+    )]
+    public async Task WarnsAboutANonScalarSettingAndStillRemovesOtherSettings(string settings, string key)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Settings, settings)
+            .WithFile(Development, """{"GeneralSettings":{"HostName":"localhost"}}""");
+
+        var run = await UpgradeRun.Of(app, new ObsoleteSettings());
+
+        Assert.Equal(settings, run.Text(Settings));
+        Assert.Equal("""{"GeneralSettings":{}}""", run.Text(Development));
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+        var warning = Assert.Single(run.Step(Id).Findings, f => f.Code == "settings.remove");
+        Assert.Equal(FindingKind.Warning, warning.Kind);
+        Assert.Equal(key, Assert.Single(warning.Evidence).Symbol);
+        Assert.StartsWith($"Remove {key} from appsettings.json:", warning.Message, StringComparison.Ordinal);
+        if (key == "FeatureManagement:JsonObjectInDataResponse")
+            Assert.Contains("instead of a text", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("""{"AppSettings":{"EnforceDataTypeTaskIdentity":true}}""")]
-    [InlineData("""{"AppSettings":{"EnforceDataTypeTaskId":{"Nested":true}}}""")]
-    [InlineData("""{"GeneralSettings":{"HostName":[1,2]}}""")]
     [InlineData(
         """{"AppSettings":{"Hostname":"altinn3local.no"},"MyIntegration":{"HostName":"example.com"},"MySettings":{"JsonObjectInDataResponse":true}}"""
     )]
@@ -168,7 +194,7 @@ public sealed class ObsoleteSettingsTests
                 Assert.Equal("settings.removed", finding.Code);
                 Assert.DoesNotContain("secret-host", finding.Message, StringComparison.Ordinal);
                 Assert.DoesNotContain("taskIds in applicationmetadata.json", finding.Message, StringComparison.Ordinal);
-                Assert.DoesNotContain("where it got a text", finding.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain("instead of a text", finding.Message, StringComparison.Ordinal);
             }
         );
     }
