@@ -66,4 +66,4 @@ on the host.
 
 ## App upgrades
 
-See [How studioctl upgrades an app](UPGRADES.md) for the design and test strategy.
+See [How studioctl upgrades an app](UPGRADES.md) for what the command does to an app and what its answer means.

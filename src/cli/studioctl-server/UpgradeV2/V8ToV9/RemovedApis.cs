@@ -136,7 +136,7 @@ internal sealed class RemovedApis : IMigration
 /// <summary>
 /// What a person is told about one API of the app library that v9 removed or changed, and where the code uses it.
 /// </summary>
-/// <param name="Code">The code of the finding, which the old engine gave the same finding.</param>
+/// <param name="Code">The code of the finding.</param>
 /// <param name="Summary">What v9 has in its place and how to change the code, followed by the places it is used.</param>
 /// <param name="Find">The uses in a file.</param>
 internal sealed record RemovedApi(string Code, string Summary, Func<ApiFile, IEnumerable<ApiUse>> Find)
