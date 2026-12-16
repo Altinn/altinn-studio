@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
-namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+namespace Altinn.Studio.Cli.UpgradeV2.Forms;
 
 /// <summary>
 /// Reads package versions written in a project file as NuGet reads them, and picks the dependency group of a published
@@ -82,7 +82,7 @@ internal static partial class PackageVersions
         foreach (var item in items)
         {
             if (
-                V9Packages.IsAppLibrary(item.Name)
+                FormsAppLibrary.FindName(item.Name) is FormsAppLibrary.ApiPackageName or FormsAppLibrary.CorePackageName
                 || item.Name.Contains('$', StringComparison.Ordinal)
                 || item.Name.Contains(';', StringComparison.Ordinal)
             )

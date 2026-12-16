@@ -34,49 +34,7 @@ internal sealed class PackageFloors : IMigration
 
             var said = ProjectFile.Read(file.Document);
             var floors = DirectFloors(published, target, said);
-            if (floors.Count == 0)
-                return;
-
-            var write = new ProjectFileWriter(file.Edit);
-            foreach (var (id, items) in PackageVersions.GroupOtherPackages(said.References.Packages))
-            {
-                if (!floors.TryGetValue(id, out var floor))
-                    continue;
-
-                if (
-                    items is [var single]
-                    && single.Operation == ProjectReferenceItems.Operation.Include
-                    && !single.Conditional
-                    && single.VersionOverride is null
-                    && PackageVersions.TryParseExact(single.Version, out var current, out var bracketed)
-                )
-                {
-                    if (current >= floor)
-                        continue;
-
-                    var replacement = bracketed ? $"[{floor}]" : floor.ToString();
-                    write.SetPackageReferenceVersion(id, replacement);
-                    run.Report(
-                        Finding.Changed(
-                            "project.packageRaised",
-                            $"Raised {id} from {single.Version} to {replacement} in {file.Path} to satisfy the v{V9Packages.First.Major} dependency floor.",
-                            [new Evidence(file.Path, Symbol: id)]
-                        )
-                    );
-                    continue;
-                }
-
-                if (AlreadyAtOrAbove(items, floor))
-                    continue;
-
-                run.Report(
-                    Finding.Manual(
-                        "project.checkPackage",
-                        $"{id} is a direct dependency of Altinn.App v{V9Packages.First.Major} (requires at least {floor}), and its version in {file.Path} cannot be checked or raised automatically. Ensure it resolves to at least {floor}.",
-                        [new Evidence(file.Path, Symbol: id)]
-                    )
-                );
-            }
+            PackageMinimums.Raise(run, file, said, floors, V9Packages.First.Major);
         });
     }
 
@@ -119,15 +77,4 @@ internal sealed class PackageFloors : IMigration
 
         return floors;
     }
-
-    private static bool AlreadyAtOrAbove(List<ProjectReferenceItems.Item> items, NuGetVersion floor) =>
-        items.All(item =>
-            item.Operation == ProjectReferenceItems.Operation.Include
-            && item.VersionOverride is null
-            && !string.IsNullOrWhiteSpace(item.Version)
-            && VersionRange.TryParse(item.Version.Trim(), out var range)
-            && range.HasLowerBound
-            && range.MinVersion is { } min
-            && min >= floor
-        );
 }
