@@ -65,7 +65,6 @@ internal static class DeprecatedLayoutPropertiesMigrator
 
     private static readonly HashSet<string> _componentsWithoutRenderAsSummary = new(StringComparer.Ordinal)
     {
-        "AddToList",
         "ButtonGroup",
         "Date",
         "Divider",
@@ -76,13 +75,11 @@ internal static class DeprecatedLayoutPropertiesMigrator
         "OrganizationLookup",
         "Paragraph",
         "PersonLookup",
-        "SimpleTable",
         "Text",
     };
 
     private static readonly HashSet<string> _componentsWithoutForceShowInSummary = new(StringComparer.Ordinal)
     {
-        "AddToList",
         "ButtonGroup",
         "Divider",
         "Heading",
@@ -92,7 +89,6 @@ internal static class DeprecatedLayoutPropertiesMigrator
 
     private static readonly HashSet<string> _componentsWithoutSummaryTextBindings = new(StringComparer.Ordinal)
     {
-        "AddToList",
         "ButtonGroup",
         "Heading",
         "Paragraph",

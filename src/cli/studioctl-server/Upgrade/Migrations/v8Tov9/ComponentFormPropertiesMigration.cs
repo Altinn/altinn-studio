@@ -22,7 +22,6 @@ internal static class ComponentFormPropertiesMigration
         "Accordion",
         "AccordionGroup",
         "ActionButton",
-        "AddToList",
         "Alert",
         "AttachmentList",
         "Audio",
@@ -54,7 +53,6 @@ internal static class ComponentFormPropertiesMigration
         "PrintButton",
         "RepeatingGroup",
         "SigneeList",
-        "SimpleTable",
         "SigningActions",
         "SigningDocumentList",
         "Subform",
@@ -67,9 +65,7 @@ internal static class ComponentFormPropertiesMigration
 
     private static readonly HashSet<string> _knownUnsupportedReadOnlyComponentTypes = new(StringComparer.Ordinal)
     {
-        "AddToList",
         "List",
-        "SimpleTable",
         "Subform",
     };
 

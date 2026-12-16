@@ -25,6 +25,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` handles the removed `RowRemovalOption`, since v9 always deletes hidden repeating group rows: ([#22463](https://github.com/Altinn/altinn-studio/pull/22463))
     - removes the argument from `LayoutEvaluator.RemoveHiddenData`, `GetCleanAccessor`, `RemoveField` and `RemoveDataField`
     - lists calls that kept hidden rows, such as `SetToNull` or `GetCleanAccessor()` without an argument, for you to check, since row indexes change
+- `studioctl app upgrade v9` lists where an app uses the components `SimpleTable` and `AddToList`, which v9 no longer has, and says what to replace them with. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 
 ### Changed
 

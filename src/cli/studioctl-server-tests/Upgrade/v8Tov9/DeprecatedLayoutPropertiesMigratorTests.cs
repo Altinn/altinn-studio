@@ -39,7 +39,6 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
     private static string? Compact(JsonNode? node) => node?.ToJsonString();
 
     [Theory]
-    [InlineData("AddToList", false, false, false)]
     [InlineData("ButtonGroup", false, false, false)]
     [InlineData("Date", false, true, true)]
     [InlineData("Divider", false, false, false)]
@@ -50,7 +49,6 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
     [InlineData("OrganizationLookup", false, true, true)]
     [InlineData("Paragraph", false, false, false)]
     [InlineData("PersonLookup", false, true, true)]
-    [InlineData("SimpleTable", false, true, true)]
     [InlineData("Text", false, true, true)]
     [InlineData("Payment", true, false, true)]
     [InlineData("Input", true, true, true)]
@@ -103,7 +101,6 @@ public sealed class DeprecatedLayoutPropertiesMigratorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("AddToList")]
     [InlineData("ButtonGroup")]
     [InlineData("Heading")]
     [InlineData("Paragraph")]

@@ -100,6 +100,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         DatepickerTimeStampMigrator.Apply(workspace);
         HeadingLayoutMigration.Apply(workspace);
         FileUploadWithTagLayoutMigration.Apply(workspace);
+        var removedComponents = RemovedComponentDetector.Detect(workspace);
         var properties = ComponentFormPropertiesMigration.Apply(workspace);
         var optionSources = OptionSourceMigration.Apply(workspace);
         var unreadProperties = UnreadLayoutPropertiesMigration.Apply(workspace);
@@ -130,6 +131,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
                     [.. rules.Counts.Select(rule => UpgradeEvidence.File(rule.File))]
                 )
             );
+        pages.AddRange(removedComponents);
         pages.AddRange(properties.Report.Findings);
         pages.AddRange(optionSources.Report.Findings);
         pages.AddRange(unreadProperties.Report.Findings);

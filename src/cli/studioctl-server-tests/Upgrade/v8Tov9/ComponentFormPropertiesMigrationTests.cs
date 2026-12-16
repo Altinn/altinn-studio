@@ -187,8 +187,6 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
             { "data": { "layout": [
               { "id": "optional-group", "type": "Group", "required": false },
               { "id": "required-accordion", "type": "Accordion", "required": true },
-              { "id": "required-add-to-list", "type": "AddToList", "required": true },
-              { "id": "required-table", "type": "SimpleTable", "required": true },
               { "id": "required-subform", "type": "Subform", "layoutSet": "moped-subform", "required": true }
             ] } }
             """
@@ -200,15 +198,11 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
         var components = Assert.IsType<JsonArray>(data["layout"]);
         var optionalGroup = Assert.IsType<JsonObject>(components[0]);
         var requiredAccordion = Assert.IsType<JsonObject>(components[1]);
-        var requiredAddToList = Assert.IsType<JsonObject>(components[2]);
-        var requiredTable = Assert.IsType<JsonObject>(components[3]);
-        var requiredSubform = Assert.IsType<JsonObject>(components[4]);
+        var requiredSubform = Assert.IsType<JsonObject>(components[2]);
 
-        Assert.Equal(5, result.PropertiesRemoved);
+        Assert.Equal(3, result.PropertiesRemoved);
         Assert.Null(optionalGroup["required"]);
         Assert.Null(requiredAccordion["required"]);
-        Assert.Null(requiredAddToList["required"]);
-        Assert.Null(requiredTable["required"]);
         Assert.Null(requiredSubform["required"]);
         Assert.Empty(result.Report.Warnings);
         Assert.Empty(result.Report.Todos);
@@ -262,9 +256,8 @@ public sealed class ComponentFormPropertiesMigrationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("AddToList", "true", 2)]
     [InlineData("List", "false", 1)]
-    [InlineData("SimpleTable", "[\"equals\", 1, 1]", 2)]
+    [InlineData("List", "[\"equals\", 1, 1]", 1)]
     [InlineData("Subform", "null", 2)]
     public async Task RemovesUnsupportedReadOnlyAndOnlyUnsupportedRequired(
         string type,
