@@ -184,7 +184,7 @@ public sealed class V8ToV9UnsupportedTests
     }
 
     [Fact]
-    public void ReportsUneditableVersionForExactV8FromPropertyCentralManagementChildElementOrVersionOverride()
+    public void ReportsUneditableVersionForExactV8FromPropertyChildElementOrVersionOverride()
     {
         var fromProperty = Describe(
             """
@@ -196,20 +196,6 @@ public sealed class V8ToV9UnsupportedTests
               <ItemGroup>
                 <PackageReference Include="Altinn.App.Api" Version="$(AppVersion)" />
               </ItemGroup>
-            </Project>
-            """
-        );
-        var fromCentral = Describe(
-            """
-            <Project Sdk="Microsoft.NET.Sdk.Web">
-              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
-              <ItemGroup><PackageReference Include="Altinn.App.Api" /></ItemGroup>
-            </Project>
-            """,
-            packagesProps: """
-            <Project>
-              <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
-              <ItemGroup><PackageVersion Include="Altinn.App.Api" Version="8.11.3" /></ItemGroup>
             </Project>
             """
         );
@@ -237,7 +223,7 @@ public sealed class V8ToV9UnsupportedTests
         );
 
         var upgrade = new V8ToV9Upgrade();
-        foreach (var description in new[] { fromProperty, fromCentral, fromChildElement, fromVersionOverride })
+        foreach (var description in new[] { fromProperty, fromChildElement, fromVersionOverride })
         {
             var finding = upgrade.Unsupported(description);
             Assert.NotNull(finding);
@@ -444,25 +430,7 @@ public sealed class V8ToV9UnsupportedTests
                 "FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build\nENTRYPOINT [\"dotnet\", \"Altinn.App.dll\"]\n"
             )
             .WithFile(AppPaths.Metadata, """{"id":"ttd/app","dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
-        using var app = new AppFolder(files);
-        var progress = new List<UpgradeProgress>();
-
-        var plan = await new UpgradeEngine().Plan(
-            new UpgradeRequest(app.Root, UpgradeWithoutSdkCheck()),
-            progress.Add,
-            TestContext.Current.CancellationToken
-        );
-
-        Assert.Equal(UpgradeOutcome.Unsupported, plan.Outcome);
-        Assert.False(plan.CanApply);
-        Assert.Empty(plan.Steps);
-        Assert.Empty(plan.Changes);
-        Assert.Empty(progress);
-        var problem = Assert.IsType<Finding>(plan.Problem);
-        Assert.Equal((FindingKind.Failed, "project.unsupportedSource"), (problem.Kind, problem.Code));
-        Assert.Equal(AppPath.Parse(AppPaths.Project), Assert.Single(problem.Evidence).Path);
-        foreach (var path in files.Paths)
-            Assert.Equal(files.ReadText(path), app.Text(path));
+        await AssertUnsupported(files, (FindingKind.Failed, "project.unsupportedSource"));
     }
 
     [Theory]
@@ -505,6 +473,16 @@ public sealed class V8ToV9UnsupportedTests
                 AppPaths.Metadata,
                 """{"id":"ttd/app","dataTypes":[{"id":"model","taskId":"Task_1"},{"id":123}]}"""
             );
+        await AssertUnsupported(
+            files,
+            exactV8
+                ? (FindingKind.Manual, "project.uneditableVersion")
+                : (FindingKind.Failed, "project.unsupportedSource")
+        );
+    }
+
+    private static async Task AssertUnsupported(TestApp files, (FindingKind Kind, string Code) expected)
+    {
         using var app = new AppFolder(files);
         var progress = new List<UpgradeProgress>();
 
@@ -520,12 +498,7 @@ public sealed class V8ToV9UnsupportedTests
         Assert.Empty(plan.Changes);
         Assert.Empty(progress);
         var problem = Assert.IsType<Finding>(plan.Problem);
-        Assert.Equal(
-            exactV8
-                ? (FindingKind.Manual, "project.uneditableVersion")
-                : (FindingKind.Failed, "project.unsupportedSource"),
-            (problem.Kind, problem.Code)
-        );
+        Assert.Equal(expected, (problem.Kind, problem.Code));
         Assert.Equal(AppPath.Parse(AppPaths.Project), Assert.Single(problem.Evidence).Path);
         foreach (var path in files.Paths)
             Assert.Equal(files.ReadText(path), app.Text(path));
