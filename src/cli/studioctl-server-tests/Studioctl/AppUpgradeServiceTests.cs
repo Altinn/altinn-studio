@@ -5,7 +5,6 @@ using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
-using NuGet.Versioning;
 using Studioctl.Tests.Upgrade;
 using static Studioctl.Tests.Studioctl.UpgradeCheckout;
 using TestAppFolder = Studioctl.Tests.Upgrade.AppFolder;
@@ -386,21 +385,9 @@ public sealed class AppUpgradeServiceTests
     public async Task SdkRequirementFailsInRootOrAppFolderRefusesBeforeChangingTheApp(bool appSdkFails)
     {
         using var app = new TestAppFolder(TestApp.MinimalV8());
-        var appProjectFolder = Path.Combine(app.Root, AppPaths.App);
-        var calls = new List<(string Directory, NuGetVersion MinimumVersion, CancellationToken Token)>();
         var before = SnapshotFiles(app.Root);
-
-        using var service = new AppUpgradeService(
-            (directory, minimum, token) =>
-            {
-                calls.Add((directory, minimum, token));
-                return Task.FromResult<DotnetSdk>(
-                    appSdkFails && directory == app.Root
-                        ? new DotnetSdk.Compatible(minimum)
-                        : new DotnetSdk.StartFailed("SDK requirement failed.")
-                );
-            }
-        );
+        var sdk = new FailingSdk(app.Root, appSdkFails);
+        using var service = new AppUpgradeService(sdk.Probe);
 
         var result = await service.RunAsync(
             new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true),
@@ -412,16 +399,7 @@ public sealed class AppUpgradeServiceTests
         Assert.Equal("sdk.start", result.Problem?.Code);
         Assert.Contains("SDK requirement failed.", result.Message, StringComparison.Ordinal);
         Assert.Empty(Endpoints.ProjectSteps(result));
-        var expectedDirectories = appSdkFails ? new[] { app.Root, appProjectFolder } : new[] { app.Root };
-        Assert.Equal(expectedDirectories, calls.Select(call => call.Directory));
-        Assert.All(
-            calls,
-            call =>
-            {
-                Assert.Equal(V8ToV9Upgrade.MinimumSdk, call.MinimumVersion);
-                Assert.Equal(TestContext.Current.CancellationToken, call.Token);
-            }
-        );
+        sdk.AssertProbes();
         AssertFilesUnchanged(app.Root, before);
     }
 

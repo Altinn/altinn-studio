@@ -251,21 +251,9 @@ public sealed class V8ToV9PreflightTests : IDisposable
     public async Task SdkRequirementFailsInRootOrAppFolderRefusesBeforeChangingTheApp(bool appSdkFails)
     {
         WriteApp();
-        var appProjectFolder = Path.Combine(_appRoot, AppPaths.App);
-        var calls = new List<(string Directory, NuGetVersion MinimumVersion, CancellationToken Token)>();
         var before = Snapshot(_appRoot);
-
-        var upgrade = new V8ToV9Upgrade(
-            (directory, minimum, token) =>
-            {
-                calls.Add((directory, minimum, token));
-                return Task.FromResult<DotnetSdk>(
-                    appSdkFails && directory == _appRoot
-                        ? new DotnetSdk.Compatible(minimum)
-                        : new DotnetSdk.StartFailed("SDK requirement failed.")
-                );
-            }
-        );
+        var sdk = new FailingSdk(_appRoot, appSdkFails);
+        var upgrade = new V8ToV9Upgrade(sdk.Probe);
 
         var plan = await new UpgradeEngine().Plan(
             new UpgradeRequest(_appRoot, upgrade),
@@ -275,16 +263,7 @@ public sealed class V8ToV9PreflightTests : IDisposable
         AssertRefusedWithoutWrites(plan, _appRoot, before);
         Assert.Equal((FindingKind.Failed, "sdk.start"), (plan.Problem?.Kind, plan.Problem?.Code));
         Assert.Contains("SDK requirement failed.", plan.Problem?.Message ?? "", StringComparison.Ordinal);
-        var expectedDirectories = appSdkFails ? new[] { _appRoot, appProjectFolder } : new[] { _appRoot };
-        Assert.Equal(expectedDirectories, calls.Select(call => call.Directory));
-        Assert.All(
-            calls,
-            call =>
-            {
-                Assert.Equal(V8ToV9Upgrade.MinimumSdk, call.MinimumVersion);
-                Assert.Equal(TestContext.Current.CancellationToken, call.Token);
-            }
-        );
+        sdk.AssertProbes();
     }
 
     [Fact]
