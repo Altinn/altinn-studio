@@ -29,7 +29,9 @@ internal static class InstanceMutationsControllerFactory
         InstanceMutationRequest request,
         Dictionary<string, string>? headers = null,
         IInstanceMutationRepository? mutationRepository = null,
-        string? org = null
+        string? org = null,
+        IAuthorizationService? policyAuthorizationService = null,
+        Application? application = null
     )
     {
         var applicationRepository = new Mock<IApplicationRepository>();
@@ -41,7 +43,9 @@ internal static class InstanceMutationsControllerFactory
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(new Application { Id = "ttd/localtest-content-etag-tests", Org = "ttd" });
+            .ReturnsAsync(
+                application ?? new Application { Id = "ttd/localtest-content-etag-tests", Org = "ttd" }
+            );
         IOptions<GeneralSettings> settings = Options.Create(
             new GeneralSettings { Hostname = "localhost" }
         );
@@ -82,7 +86,7 @@ internal static class InstanceMutationsControllerFactory
             ),
             settings,
             authorization,
-            Mock.Of<IAuthorizationService>(),
+            policyAuthorizationService ?? Mock.Of<IAuthorizationService>(),
             new ProcessAuthorizer(
                 authorization,
                 Mock.Of<IClaimsPrincipalProvider>(provider =>

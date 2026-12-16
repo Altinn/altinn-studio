@@ -77,6 +77,8 @@ public class InstanceMutationsController(
     /// organization that already has a confirmation keeps the one it has, and the remaining
     /// operations commit either way. A mutation that sets the process state cannot also create,
     /// update, or delete data elements (400), so every data element write is made in the current task.
+    /// A save that expects <c>processing</c> and hard-deletes the instance without a process state
+    /// returns 409 unless the stored process has ended.
     /// Only the instance's own organization can set the substatus or store a caller result. A
     /// mutation that carries only a caller result writes its idempotency record and nothing else: it
     /// raises no version and writes no event.
@@ -283,7 +285,11 @@ public class InstanceMutationsController(
 
         if (
             mutationRequest.ProcessState?.State is { } nextProcessState
-            && !await _processAuthorizer.AuthorizeProcessNext(instance, nextProcessState, cancellationToken)
+            && !await _processAuthorizer.AuthorizeProcessNext(
+                instance,
+                nextProcessState,
+                cancellationToken
+            )
         )
         {
             return Forbid();
@@ -337,6 +343,22 @@ public class InstanceMutationsController(
         catch (ProcessStatusConflictException exception)
         {
             return ProcessStatusConflict(exception);
+        }
+
+        // A save that carries the process state ends the process itself.
+        if (
+            mutationRequest.DeleteInstance is not null
+            && mutationRequest.ExpectedProcessStatus == ProcessStatus.Processing
+            && mutationRequest.ProcessState?.State is null
+            && instance.Process is not { Ended: not null, CurrentTask: null }
+        )
+        {
+            return Problem(
+                detail: "The workflow cannot delete the instance before the process has ended.",
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Process not ended",
+                type: "process_not_ended"
+            );
         }
 
         ActionResult taskBindingError = ValidateTaskBindings(
@@ -682,7 +704,12 @@ public class InstanceMutationsController(
 
             if (mutationRequest.PresentationTexts?.Count > 0)
             {
-                if (!await _processAuthorizer.AuthorizePresentationTextsUpdate(instance, cancellationToken))
+                if (
+                    !await _processAuthorizer.AuthorizePresentationTextsUpdate(
+                        instance,
+                        cancellationToken
+                    )
+                )
                 {
                     await CleanupStagedBlobs();
                     return Forbid();
@@ -691,7 +718,9 @@ public class InstanceMutationsController(
 
             if (mutationRequest.DataValues?.Count > 0)
             {
-                if (!await _processAuthorizer.AuthorizeDataValuesUpdate(instance, cancellationToken))
+                if (
+                    !await _processAuthorizer.AuthorizeDataValuesUpdate(instance, cancellationToken)
+                )
                 {
                     await CleanupStagedBlobs();
                     return Forbid();
@@ -813,14 +842,15 @@ public class InstanceMutationsController(
             }
 
             foreach (
-                (
-                    InstanceEventType eventType,
-                    DataElement dataElement
-                ) in transactionalElementEvents
+                (InstanceEventType eventType, DataElement dataElement) in transactionalElementEvents
             )
             {
                 mutationInstanceEvents.Add(
-                    _instanceEventService.BuildInstanceEvent(eventType, instanceUpdates, dataElement)
+                    _instanceEventService.BuildInstanceEvent(
+                        eventType,
+                        instanceUpdates,
+                        dataElement
+                    )
                 );
             }
 
@@ -1225,16 +1255,19 @@ public class InstanceMutationsController(
             || request.PresentationTexts?.Count > 0
             || request.AddCompleteConfirmation
             || request.Substatus is not null;
+        bool hasProcessChanges =
+            request.ProcessState?.State is not null || request.ProcessState?.Events?.Count > 0;
         bool isStandaloneDelete =
-            !hasUnrelatedMutationOperations
+            !hasProcessChanges
             && request.DeleteDataElements?.Count is not > 0
-            && request.ProcessState?.State is null
-            && request.ProcessState?.Events?.Count is not > 0
             && request.ExpectedProcessStatus is null or ProcessStatus.Idle;
-        bool isTerminalWorkflowDelete =
-            !hasUnrelatedMutationOperations
-            && IsTerminalWorkflowDeleteInstanceRequest(request, preconditions, idempotencyKey);
-        if (!isStandaloneDelete && !isTerminalWorkflowDelete)
+        bool isWorkflowDelete =
+            request.ExpectedProcessStatus == ProcessStatus.Processing
+            && preconditions.InstanceVersion is not null
+            && preconditions.ProcessStateVersion is not null
+            && idempotencyKey is not null
+            && (!hasProcessChanges || IsTerminalWorkflowDeleteState(request.ProcessState.State));
+        if (hasUnrelatedMutationOperations || (!isStandaloneDelete && !isWorkflowDelete))
         {
             return BadRequest(
                 "deleteInstance cannot be combined with other aggregate mutation operations."
@@ -1292,22 +1325,13 @@ public class InstanceMutationsController(
         return null;
     }
 
-    private static bool IsTerminalWorkflowDeleteInstanceRequest(
-        InstanceMutationRequest request,
-        VersionPreconditions preconditions,
-        string idempotencyKey
-    )
-    {
-        ProcessState processState = request.ProcessState?.State;
-        return processState?.Ended is not null
-            && processState.CurrentTask is null
-            && !string.IsNullOrWhiteSpace(processState.EndEvent)
-            && processState.Status == ProcessStatus.Idle
-            && request.ExpectedProcessStatus == ProcessStatus.Processing
-            && preconditions.InstanceVersion is not null
-            && preconditions.ProcessStateVersion is not null
-            && !string.IsNullOrWhiteSpace(idempotencyKey);
-    }
+    // Earlier v9 app versions hard-delete the instance in the save that sets the process status
+    // to idle.
+    private static bool IsTerminalWorkflowDeleteState(ProcessState processState) =>
+        processState?.Ended is not null
+        && processState.CurrentTask is null
+        && !string.IsNullOrWhiteSpace(processState.EndEvent)
+        && processState.Status == ProcessStatus.Idle;
 
     private ActionResult ValidateDuplicateDataElementMutationIds(
         InstanceMutationRequest mutationRequest
@@ -1406,7 +1430,10 @@ public class InstanceMutationsController(
         CancellationToken cancellationToken
     )
     {
-        IEnumerable<string> dataTypeIds = EnumerateRequestedDataTypeWrites(request, existingDataElements)
+        IEnumerable<string> dataTypeIds = EnumerateRequestedDataTypeWrites(
+                request,
+                existingDataElements
+            )
             .Select(write => write.DataTypeId)
             .Distinct(StringComparer.Ordinal);
 
@@ -1415,7 +1442,8 @@ public class InstanceMutationsController(
             DataType dataType = application.DataTypes.FirstOrDefault(e => e.Id == dataTypeId);
             if (
                 dataType is not null
-                && await dataType.CanWrite(_authorizationService, instance, cancellationToken) is not true
+                && await dataType.CanWrite(_authorizationService, instance, cancellationToken)
+                    is not true
             )
             {
                 return Forbid();
@@ -1456,9 +1484,9 @@ public class InstanceMutationsController(
     )
     {
         foreach (
-            InstanceMutationCreateDataElement create in (mutationRequest.CreateDataElements ?? []).Where(
-                create => !string.IsNullOrWhiteSpace(create.DataType)
-            )
+            InstanceMutationCreateDataElement create in (
+                mutationRequest.CreateDataElements ?? []
+            ).Where(create => !string.IsNullOrWhiteSpace(create.DataType))
         )
         {
             yield return (create.DataType, false);
@@ -1466,22 +1494,30 @@ public class InstanceMutationsController(
 
         // Updates and deletes take the data type from the existing element; the per-write validation
         // answers 404 for an element that does not exist.
-        foreach (InstanceMutationUpdateDataElement update in mutationRequest.UpdateDataElements ?? [])
+        foreach (
+            InstanceMutationUpdateDataElement update in mutationRequest.UpdateDataElements ?? []
+        )
         {
             if (
-                existingDataElements.TryGetValue(update.DataElementId, out DataElement existingDataElement)
-                && !string.IsNullOrWhiteSpace(existingDataElement.DataType)
+                existingDataElements.TryGetValue(
+                    update.DataElementId,
+                    out DataElement existingDataElement
+                ) && !string.IsNullOrWhiteSpace(existingDataElement.DataType)
             )
             {
                 yield return (existingDataElement.DataType, false);
             }
         }
 
-        foreach (InstanceMutationDeleteDataElement delete in mutationRequest.DeleteDataElements ?? [])
+        foreach (
+            InstanceMutationDeleteDataElement delete in mutationRequest.DeleteDataElements ?? []
+        )
         {
             if (
-                existingDataElements.TryGetValue(delete.DataElementId, out DataElement existingDataElement)
-                && !string.IsNullOrWhiteSpace(existingDataElement.DataType)
+                existingDataElements.TryGetValue(
+                    delete.DataElementId,
+                    out DataElement existingDataElement
+                ) && !string.IsNullOrWhiteSpace(existingDataElement.DataType)
             )
             {
                 yield return (existingDataElement.DataType, true);
