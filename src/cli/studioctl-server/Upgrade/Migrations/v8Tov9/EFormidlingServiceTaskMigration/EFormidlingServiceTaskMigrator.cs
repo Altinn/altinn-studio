@@ -1,3 +1,5 @@
+using System.Xml;
+using System.Xml.Linq;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9.EFormidlingServiceTaskMigration;
@@ -71,6 +73,9 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
             var remaining = await AppSettingsEFormidlingRewriter.Read(appFolder, cleanupOnly: true);
             edits.AddRange(remaining.PlanGateCleanup(retire: false));
             findings.AddRange(remaining.Findings);
+            // A rerun finds the task the first run installed. Nothing at build time catches a missing registration.
+            if (HasEnabledTask() && !AppRegistersEFormidlingServices(appFolder))
+                findings.Add(MissingRegistration());
             return Finish(findings, edits);
         }
 
@@ -179,23 +184,43 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
         }
 
         if (gate.EnabledAnywhere && !AppRegistersEFormidlingServices(appFolder))
-        {
-            findings.Add(
-                UpgradeFinding.Manual(
-                    "eformidling.missingRegistration",
-                    "Could not find an eFormidling registration in the app's C# code. Without it, v9 stops at "
-                        + "startup where eFormidling is enabled - make sure Program.cs registers the services "
-                        + "with AddEFormidling().WithMetadata<T>() (and that T implements IEFormidlingMetadata).",
-                    [new(AppPaths.App, 0, "AddEFormidling")]
-                )
-            );
-        }
+            findings.Add(MissingRegistration());
 
         return Finish(findings, edits);
     }
 
     private static UpgradeEvidence MetadataEvidence(string? property = null) =>
         new(AppPaths.Metadata, 0, property is null ? "eFormidling" : $"eFormidling.{property}");
+
+    private static UpgradeFinding MissingRegistration() =>
+        UpgradeFinding.Manual(
+            "eformidling.missingRegistration",
+            "Could not find an eFormidling registration in the app's C# code. Without it, v9 stops at "
+                + "startup where eFormidling is enabled - make sure Program.cs registers the services "
+                + "with AddEFormidling().WithMetadata<T>() (and that T implements IEFormidlingMetadata).",
+            [new(AppPaths.App, 0, "AddEFormidling")]
+        );
+
+    /// <summary>
+    /// Whether process.bpmn has an eFormidling task that is not disabled in every environment. A process that
+    /// cannot be read has none here; other steps report it.
+    /// </summary>
+    private bool HasEnabledTask()
+    {
+        if (files.Read(AppPaths.Process) is not { } processFile || !processFile.TryDecodeUtf8(out var decoded))
+            return false;
+
+        try
+        {
+            return OnProcessEndConfirmMigration
+                .TasksOfType(XDocument.Parse(decoded.Text), "eFormidling")
+                .Exists(task => !OnProcessEndConfirmMigration.IsDisabledEverywhere(task.Task));
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
+    }
 
     // One follow-up covers every setting the editors could not remove safely.
     private static MigrationResult Finish(List<UpgradeFinding> findings, List<WorkspaceEdit> edits)

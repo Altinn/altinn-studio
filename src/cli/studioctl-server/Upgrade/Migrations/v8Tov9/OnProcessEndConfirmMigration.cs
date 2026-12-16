@@ -200,26 +200,8 @@ internal static class OnProcessEndConfirmMigration
             return null;
         }
 
-        var eFormidlingTasks = new List<(string Id, XElement Task)>();
-        var fiksArkivTasks = new List<string>();
-        foreach (
-            var task in doc.Root?.Elements().Where(e => e.Name.LocalName == "process").SelectMany(p => p.Elements())
-                ?? []
-        )
-        {
-            var extension = task.Elements()
-                .FirstOrDefault(e => e.Name.LocalName == "extensionElements")
-                ?.Element(_altinnNs + "taskExtension");
-            var taskType = extension?.Element(_altinnNs + "taskType")?.Value.Trim();
-            if (extension is null || task.Attribute("id")?.Value is not { } taskId)
-                continue;
-
-            if (string.Equals(taskType, "eFormidling", StringComparison.OrdinalIgnoreCase))
-                eFormidlingTasks.Add((taskId, task));
-            else if (string.Equals(taskType, "fiksArkiv", StringComparison.OrdinalIgnoreCase))
-                fiksArkivTasks.Add(taskId);
-        }
-
+        var eFormidlingTasks = TasksOfType(doc, "eFormidling");
+        List<string> fiksArkivTasks = [.. TasksOfType(doc, "fiksArkiv").Select(t => t.Id)];
         List<string> sending = [.. eFormidlingTasks.Where(t => !IsDisabledEverywhere(t.Task)).Select(t => t.Id)];
         if (fiksArkivTasks.Count > 0)
         {
@@ -298,10 +280,36 @@ internal static class OnProcessEndConfirmMigration
     }
 
     /// <summary>
-    /// Whether <c>&lt;altinn:disabled&gt;</c> turns the eFormidling task off in every environment: the element without
-    /// an environment says true, and no environment-specific one says otherwise.
+    /// The tasks of every process in <paramref name="process"/> whose <c>altinn:taskType</c> is
+    /// <paramref name="taskType"/>, ignoring case.
     /// </summary>
-    private static bool IsDisabledEverywhere(XElement task)
+    internal static List<(string Id, XElement Task)> TasksOfType(XDocument process, string taskType)
+    {
+        List<(string Id, XElement Task)> tasks = [];
+        foreach (
+            var task in process.Root?.Elements().Where(e => e.Name.LocalName == "process").SelectMany(p => p.Elements())
+                ?? []
+        )
+        {
+            var extension = task.Elements()
+                .FirstOrDefault(e => e.Name.LocalName == "extensionElements")
+                ?.Element(_altinnNs + "taskExtension");
+            if (extension is null || task.Attribute("id")?.Value is not { } taskId)
+                continue;
+
+            var type = extension.Element(_altinnNs + "taskType")?.Value.Trim();
+            if (string.Equals(type, taskType, StringComparison.OrdinalIgnoreCase))
+                tasks.Add((taskId, task));
+        }
+        return tasks;
+    }
+
+    /// <summary>
+    /// Whether <c>&lt;altinn:disabled&gt;</c> turns the eFormidling task off in every environment: the element without
+    /// an environment says true, and no environment-specific one says otherwise. A value that is not a boolean
+    /// counts as on.
+    /// </summary>
+    internal static bool IsDisabledEverywhere(XElement task)
     {
         var disabled = task.Descendants(_altinnNs + "disabled").ToList();
         bool IsTrue(XElement element) => bool.TryParse(element.Value.Trim(), out var value) && value;

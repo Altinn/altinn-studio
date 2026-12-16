@@ -626,18 +626,96 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     {
         _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
         _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("Program.cs", "services.AddEFormidlingServices2<Metadata, Receiver>();");
         WriteEnableEFormidling(enabled: true);
 
         await Migrate();
         var afterFirst = _app.Read("config/process/process.bpmn");
-        var warnings = await Migrate();
+        var second = await MigrateResult();
         var afterSecond = _app.Read("config/process/process.bpmn");
 
         // The first run stripped the legacy block, so the second run is a clean no-op: the process is
         // untouched, the single inserted task remains, and nothing is reported.
         Assert.Equal(afterFirst, afterSecond);
         Assert.Single(ProcessAfter().Elements(), e => e.Attribute("id")?.Value == "EFormidlingTask_Task_1");
-        Assert.Empty(warnings);
+        Assert.Empty(second.Messages);
+    }
+
+    [Fact]
+    public async Task SecondRun_WithoutARegistration_StillReportsIt()
+    {
+        _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        WriteEnableEFormidling(enabled: true);
+        var first = Assert.Single((await MigrateResult()).Findings, f => f.RequiresManualWork);
+
+        var second = await MigrateResult();
+
+        Assert.Empty(second.Edits);
+        Assert.Equal(first, Assert.Single(second.Findings));
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("""<altinn:disabled env="production">true</altinn:disabled>""", true)]
+    [InlineData(
+        """<altinn:disabled>true</altinn:disabled><altinn:disabled env="production">false</altinn:disabled>""",
+        true
+    )]
+    [InlineData("<altinn:disabled>yes</altinn:disabled>", true)]
+    [InlineData("<altinn:disabled>true</altinn:disabled>", false)]
+    public async Task InstalledTaskWithoutRegistration_IsATodoWhereverItIsEnabled(string disabled, bool enabled)
+    {
+        // After the first run's edits, applicationmetadata.json has no legacy block left to start from.
+        WriteAppWithInstalledTask(disabled);
+
+        var result = await MigrateResult();
+
+        Assert.Empty(result.Edits);
+        if (enabled)
+            Assert.Equal("eformidling.missingRegistration", Assert.Single(result.Findings).Code);
+        else
+            Assert.Empty(result.Findings);
+    }
+
+    [Fact]
+    public async Task InstalledTaskWithARegistration_NeedsNothing()
+    {
+        WriteAppWithInstalledTask(disabled: "");
+        _app.Write("Program.cs", "services.AddEFormidling().WithMetadata<Metadata>();");
+
+        var result = await MigrateResult();
+
+        Assert.Empty(result.Edits);
+        Assert.Empty(result.Findings);
+    }
+
+    /// <summary>An app the first run has upgraded: an eFormidling service task, and no legacy configuration.</summary>
+    private void WriteAppWithInstalledTask(string disabled)
+    {
+        _app.Write("config/applicationmetadata.json", Metadata());
+        _app.Write(
+            "config/process/process.bpmn",
+            Process(
+                Task("Task_1", "data"),
+                $"""
+                    <bpmn:serviceTask id="EFormidlingTask_Task_1" name="Send med eFormidling">
+                      <bpmn:extensionElements>
+                        <altinn:taskExtension>
+                          <altinn:taskType>eFormidling</altinn:taskType>
+                          <altinn:eFormidlingConfig>
+                            {disabled}
+                            <altinn:receiver>910075918</altinn:receiver>
+                          </altinn:eFormidlingConfig>
+                        </altinn:taskExtension>
+                      </bpmn:extensionElements>
+                    </bpmn:serviceTask>
+                """,
+                EndEvent("EndEvent_1"),
+                Flow("Flow_1", "Task_1", "EFormidlingTask_Task_1"),
+                Flow("Flow_end", "EFormidlingTask_Task_1", "EndEvent_1")
+            )
+        );
     }
 
     [Fact]
