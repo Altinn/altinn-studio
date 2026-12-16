@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.UpgradeV2.Forms;
 /// Updates the .NET SDK and ASP.NET runtime base image tags in the root <c>Dockerfile</c> to match the target
 /// framework.
 /// </summary>
-internal sealed class DockerfileImages(string targetFramework) : IMigration
+internal sealed class DockerfileImages(string targetFramework, Func<AppPath?, Finding?> noImage) : IMigration
 {
     private const string SdkRepository = "mcr.microsoft.com/dotnet/sdk";
     private const string AspNetRepository = "mcr.microsoft.com/dotnet/aspnet";
@@ -23,7 +23,11 @@ internal sealed class DockerfileImages(string targetFramework) : IMigration
         migration.Runs(run =>
         {
             if (run.Open(dockerfile) is not { } file)
+            {
+                if (noImage(null) is { } missingFile)
+                    run.Report(missingFile);
                 return;
+            }
 
             var said = Dockerfile.Read(file.Document);
             var write = new DockerfileWriter(file.Edit);
@@ -54,16 +58,8 @@ internal sealed class DockerfileImages(string targetFramework) : IMigration
                 return;
             }
 
-            if (!foundDotnetImage)
-            {
-                run.Report(
-                    Finding.Manual(
-                        "project.noDotnetImage",
-                        "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
-                        [new Evidence(file.Path)]
-                    )
-                );
-            }
+            if (!foundDotnetImage && noImage(file.Path) is { } problem)
+                run.Report(problem);
         });
     }
 

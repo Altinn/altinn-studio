@@ -31,6 +31,19 @@ internal sealed class V8ToV9Upgrade(
     private StudioProjects? _studioProjects;
     private ProjectReferenceItems? _parentBuildProps;
 
+    internal static DockerfileImages Dockerfile() =>
+        new(
+            ProjectFramework.TargetFramework,
+            path =>
+                path is null
+                    ? null
+                    : Finding.Manual(
+                        "project.noDotnetImage",
+                        "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
+                        [new Evidence(path)]
+                    )
+        );
+
     public async Task<Finding?> Preflight(string appFolder, CancellationToken token)
     {
         var probe = probeSdk ?? Dotnet.ProbeSdk;
@@ -248,7 +261,7 @@ internal sealed class V8ToV9Upgrade(
         );
         List<IMigration> after =
         [
-            new DockerfileImages(ProjectFramework.TargetFramework),
+            Dockerfile(),
             new DependentProjects(),
             // After DockerfileImages and DependentProjects so a blocked assembly rename does not keep them
             // from reporting what they find when project.framework needs manual work.

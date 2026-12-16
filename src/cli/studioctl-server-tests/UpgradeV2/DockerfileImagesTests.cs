@@ -1,6 +1,6 @@
 using System.Text;
 using Altinn.Studio.Cli.UpgradeV2;
-using Altinn.Studio.Cli.UpgradeV2.Forms;
+using Altinn.Studio.Cli.UpgradeV2.V7ToV8;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
@@ -11,8 +11,7 @@ public sealed class DockerfileImagesTests
 {
     private const string Id = "project.dockerfile";
 
-    private static Task<UpgradeRun> Run(TestApp app) =>
-        UpgradeRun.Of(app, new DockerfileImages(ProjectFramework.TargetFramework));
+    private static Task<UpgradeRun> Run(TestApp app) => UpgradeRun.Of(app, V8ToV9Upgrade.Dockerfile());
 
     private static Task<UpgradeRun> Run(string dockerfile) =>
         Run(TestApp.Empty().WithFile(AppPaths.Dockerfile, dockerfile));
@@ -125,5 +124,35 @@ public sealed class DockerfileImagesTests
         var step = run.Step(Id);
         Assert.Equal(StepStatus.Blocked, step.Status);
         Assert.Contains(Scheduler.ReadingId, step.BlockedBy);
+    }
+
+    [Fact]
+    public async Task Net8ReplacesDigestPinsAndNewerTagsAndLeavesOtherInstructionsAlone()
+    {
+        const string input = """
+            FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine@sha256:1234 AS build
+            FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS final
+            from mcr.microsoft.com/dotnet/sdk:6.0
+            FROM --platform=linux/amd64 mcr.microsoft.com/dotnet/sdk:7.0
+            """;
+        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(AppPaths.Dockerfile, input), V7ToV8Upgrade.Dockerfile());
+        Assert.Equal(
+            """
+            FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build
+            FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS final
+            from mcr.microsoft.com/dotnet/sdk:6.0
+            FROM --platform=linux/amd64 mcr.microsoft.com/dotnet/sdk:7.0
+            """,
+            run.Text(AppPaths.Dockerfile)
+        );
+    }
+
+    [Fact]
+    public async Task Net8LeavesCustomImagesAlone()
+    {
+        var app = TestApp.Empty().WithFile(AppPaths.Dockerfile, "FROM custom:1");
+        var run = await UpgradeRun.Of(app, V7ToV8Upgrade.Dockerfile());
+        Assert.Empty(run.Findings);
+        Assert.Empty(run.Step(Id).ChangedFiles);
     }
 }
