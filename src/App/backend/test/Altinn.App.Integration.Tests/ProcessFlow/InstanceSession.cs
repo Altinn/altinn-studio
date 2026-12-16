@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -41,6 +42,8 @@ internal sealed class InstanceSession : IDisposable
     public const int UserId = 1337;
     public const string PartyId = "501337";
 
+    private static readonly JsonSerializerOptions _webOptions = new(JsonSerializerDefaults.Web);
+
     private readonly AppFixture.ReadApiResponse<Instance> _created;
 
     private InstanceSession(AppFixture fixture, string token, AppFixture.ReadApiResponse<Instance> created)
@@ -55,6 +58,7 @@ internal sealed class InstanceSession : IDisposable
     public AppFixture Fixture { get; }
     public string Token { get; }
     public Instance Created { get; }
+    public string InstancePath => $"/ttd/basic/instances/{Created.Id}";
     public string ModelElementId => Created.Data.Single(d => d.DataType == "model").Id;
 
     public static async Task<InstanceSession> Start(AppFixture fixture)
@@ -111,10 +115,34 @@ internal sealed class InstanceSession : IDisposable
         return (await Read<Instance>(response)).Ok();
     }
 
-    public async Task<ApiResult<List<ValidationIssueWithSource>>> Validate()
+    public async Task<ApiResult<List<ValidationIssueWithSource>>> Validate(
+        bool? onlyIncrementalValidators = null,
+        string? language = null
+    )
     {
-        using var response = await Fixture.Instances.ValidateInstance(Token, _created);
+        using var response = await Fixture.Instances.ValidateInstance(
+            Token,
+            _created,
+            onlyIncrementalValidators: onlyIncrementalValidators,
+            language: language
+        );
         return await Read<List<ValidationIssueWithSource>>(response);
+    }
+
+    public async Task<ApiResult<T>> PostAction<T>(string action)
+    {
+        using var response = await Fixture.Generic.Post(
+            $"{InstancePath}/actions",
+            Token,
+            JsonContent.Create(new UserActionRequest { Action = action }, options: _webOptions)
+        );
+        return await Read<T>(response);
+    }
+
+    public async Task<ApiResult<T>> Get<T>(string relativePath)
+    {
+        using var response = await Fixture.Generic.Get($"{InstancePath}/{relativePath}", Token);
+        return await Read<T>(response);
     }
 
     private static async Task<ApiResult<T>> Read<T>(AppFixture.ApiResponse response)
