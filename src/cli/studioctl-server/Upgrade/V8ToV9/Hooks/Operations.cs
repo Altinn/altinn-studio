@@ -39,18 +39,8 @@ internal sealed partial class Operations(
         && Symbol(add.Value("dataToSerialize")) is ILocalSymbol local
         && Same(local, Symbol(write.Value("dataToSerialize")));
 
-    public void Convert(bool available)
+    public void Convert()
     {
-        if (!available)
-        {
-            foreach (
-                var call in plan.Calls.Where(c =>
-                    c.Writes && graph.Exclusive.Contains(plan.Method) && identity.Target(c).Kind == Part.Unknown
-                )
-            )
-                Eligible(call);
-            return;
-        }
         foreach (var call in plan.Calls)
         {
             if (
@@ -246,6 +236,8 @@ internal sealed partial class Operations(
         {
             if (call.Writes)
             {
+                if (!graph.Exclusive.Contains(plan.Method) && !plan.Root)
+                    return false;
                 var advice = call.Values
                     ? $"use {member} so the values are saved with the step"
                     : $"use {member}, since v9 refuses direct writes to it while the process is transitioning";

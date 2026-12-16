@@ -91,8 +91,8 @@ internal sealed class ProcessHooks : IMigration
             foreach (var plan in mutator.Plans.Values)
             {
                 run.Token.ThrowIfCancellationRequested();
-                bool available = mutator.Available(plan);
-                new Operations(plan, graph, identity, bindings, config, mutator.Plans).Convert(available);
+                new Operations(plan, graph, identity, bindings, config, mutator.Plans).Convert();
+                bool available = mutator.CheckThreading(plan);
                 Diagnostics.Callback(plan, graph, identity, available);
             }
             Diagnostics.Check(graph, mutator.Plans, changes, bindings);

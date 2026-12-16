@@ -286,7 +286,8 @@ internal sealed partial class Operations
                     plan.Lines(remove);
                     plan.Warn(
                         write.Node,
-                        $"removed {write.Member} of the form added at line {CSharpFile.Line(call.Node)}: the mutator saves the added object as it is when the step ends."
+                        $"removed {write.Member} of the form added at line {CSharpFile.Line(call.Node)}: the mutator saves the added object as it is when the step ends.",
+                        onMove: true
                     );
                 }
         }
@@ -294,7 +295,7 @@ internal sealed partial class Operations
         {
             plan.Lines(edit);
             if (edit is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax })
-                plan.Warn(edit, $"dropped Locked = true on the new {type} element: {Locks}");
+                plan.Warn(edit, $"dropped Locked = true on the new {type} element: {Locks}", onMove: true);
         }
         foreach (var update in updates)
             if (update.Statement is { } line)
@@ -342,13 +343,14 @@ internal sealed partial class Operations
             if (edit.TargetMethod.Name == "RemoveAll")
                 plan.Manual(
                     line,
-                    "Check this RemoveAll predicate. RemoveDataElement stages only the deleted element. Use a separate list for local filtering."
+                    "Check this RemoveAll predicate. RemoveDataElement stages only the deleted element. Use a separate list for local filtering.",
+                    onMove: true
                 );
             else if (element != null && Same(element, Symbol(Argument(edit, 0))))
             {
                 removed.Add(line);
                 plan.Lines(line);
-                plan.Warn(line, $"removed {line}: {M}.RemoveDataElement removes the element.");
+                plan.Warn(line, $"removed {line}: {M}.RemoveDataElement removes the element.", onMove: true);
             }
         }
         int after = loop?.Span.End ?? statement.Span.End;
@@ -362,7 +364,7 @@ internal sealed partial class Operations
                     && !removed.Any(line => line.Span.Contains(p.Syntax.Span))
                 )
         )
-            plan.Warn(call.Node, "the element stays in instance.Data until the step is saved.");
+            plan.Warn(call.Node, "the element stays in instance.Data until the step is saved.", onMove: true);
     }
 
     private bool NoChange(Storage call)

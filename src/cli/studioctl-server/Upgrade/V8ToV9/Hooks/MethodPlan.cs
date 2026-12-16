@@ -30,7 +30,7 @@ internal sealed class MethodPlan
     private readonly HashSet<string> _names;
     private readonly Dictionary<SyntaxNode, Func<SyntaxNode, SyntaxNode>> _edits = [];
     private readonly Dictionary<StatementSyntax, StatementSyntax[]> _lines = [];
-    private readonly List<(SyntaxNode At, string Text, FindingKind Kind)> _reports = [];
+    private readonly List<(SyntaxNode At, string Text, FindingKind Kind, bool OnMove)> _reports = [];
 
     public MethodPlan(Body body, List<Route> routes, Changes changes)
     {
@@ -56,13 +56,26 @@ internal sealed class MethodPlan
     public string Type(string fullName, SyntaxNode site) =>
         TypeName.Written(fullName, site, Body.File.Semantics, _changes.Names, []).ToString();
 
-    public void Warn(SyntaxNode at, string text) => _reports.Add((at, text, FindingKind.Warning));
+    public void Warn(SyntaxNode at, string text, bool onMove = false) =>
+        _reports.Add((at, text, FindingKind.Warning, onMove));
 
-    public void Manual(SyntaxNode at, string text) => _reports.Add((at, text, FindingKind.Manual));
+    public void Manual(SyntaxNode at, string text, bool onMove = false) =>
+        _reports.Add((at, text, FindingKind.Manual, onMove));
+
+    // A blocked helper still needs diagnostics about the original calls.
+    public void DiscardEdits()
+    {
+        _reports.RemoveAll(r => r.OnMove);
+        _edits.Clear();
+        _lines.Clear();
+        _retained.Clear();
+        Moved.Clear();
+        NeedsMutator = false;
+    }
 
     public void Report()
     {
-        foreach (var (at, text, kind) in _reports.Distinct())
+        foreach (var (at, text, kind, _) in _reports.Distinct())
             _changes.Report(File, at, kind, text);
     }
 
@@ -71,7 +84,7 @@ internal sealed class MethodPlan
         Moved.Add(call);
         NeedsMutator |= needsMutator;
         if (text.Length > 0)
-            Warn(call.Node, text);
+            Warn(call.Node, text, onMove: true);
     }
 
     public void Replace(SyntaxNode target, Func<SyntaxNode, SyntaxNode> replace) => _edits[target] = replace;

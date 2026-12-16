@@ -12,12 +12,12 @@ internal static partial class Diagnostics
         Changes changes
     )
     {
-        var seen = new HashSet<SyntaxNode>();
+        var distant = new HashSet<SyntaxNode>();
         foreach (var edge in graph.Distant)
         {
             if (!graph.Bodies.TryGetValue(edge.To, out var body))
                 continue;
-            foreach (var call in body.Calls.Where(c => seen.Add(c.Node)))
+            foreach (var call in body.Calls.Where(c => distant.Add(c.Node)))
                 changes.Report(
                     body.File,
                     call.Node,
@@ -28,16 +28,16 @@ internal static partial class Diagnostics
         foreach (var (method, routes) in graph.Routes)
         {
             if (
-                routes.FirstOrDefault(r => r.Start.Creation && r.Start.Callback) is not { } route
+                plans.ContainsKey(method)
+                || routes.FirstOrDefault(r => r.Start.Creation) is not { } route
                 || !graph.Bodies.TryGetValue(method, out var body)
             )
                 continue;
-            if (!plans.ContainsKey(method))
-            {
-                var creation = new MethodPlan(body, [route], changes);
-                Callback(creation, graph, null, false);
-                creation.Report();
-            }
+            var creation = new MethodPlan(body, [route], changes);
+            Callback(creation, graph, null, false);
+            creation.Report();
+            if (!route.Start.Callback)
+                continue;
             foreach (var call in body.Calls.Where(c => c.Writes))
                 changes.Report(
                     body.File,
@@ -46,6 +46,8 @@ internal static partial class Diagnostics
                     $"{call.Member} writes to Storage in {route.Start.Body.Name}, which v9 also runs in the process transition when a task with an autoCreate data type starts. {CreationAdvice(call)}"
                 );
         }
+        var validators = new HashSet<SyntaxNode>();
+        var unmoved = new HashSet<SyntaxNode>();
         foreach (var (contract, implementations) in graph.Dispatch)
         {
             if (!AppLibrary.Declares(contract))
@@ -100,7 +102,7 @@ internal static partial class Diagnostics
                         if (
                             validator && !call.Writes
                             || processor && call.Name != "UpdatePresentationTexts"
-                            || !seen.Add(call.Node)
+                            || !(validator ? validators : unmoved).Add(call.Node)
                         )
                             continue;
                         var kind = FindingKind.Manual;

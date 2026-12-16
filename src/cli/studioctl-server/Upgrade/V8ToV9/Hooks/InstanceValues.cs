@@ -62,7 +62,8 @@ internal sealed partial class Operations
                 if (derived.Count > 0)
                     plan.Warn(
                         call.Node,
-                        $"the keys set here are known only at run time; the save fails the step when one of them is a key that {dictionary} in applicationmetadata.json derives ({string.Join(", ", derived.Keys)})."
+                        $"the keys set here are known only at run time; the save fails the step when one of them is a key that {dictionary} in applicationmetadata.json derives ({string.Join(", ", derived.Keys)}).",
+                        onMove: true
                     );
             }
         }
@@ -101,7 +102,8 @@ internal sealed partial class Operations
                 }
                 plan.Warn(
                     call.Node,
-                    $"dropped {id}: {dictionary} in applicationmetadata.json derives it from {path} already."
+                    $"dropped {id}: {dictionary} in applicationmetadata.json derives it from {path} already.",
+                    onMove: true
                 );
                 return [];
             }
@@ -238,7 +240,8 @@ internal sealed partial class Operations
                 )
                     plan.Manual(
                         reference.Syntax,
-                        "v9 also saves this later change to instance.DataValues. Keep local changes in a separate dictionary."
+                        "v9 also saves this later change to instance.DataValues. Keep local changes in a separate dictionary.",
+                        onMove: true
                     );
                 continue;
             }

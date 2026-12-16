@@ -95,10 +95,11 @@ internal sealed partial class Operations
                 plan.Manual(
                     call.Node,
                     reads
-                        + ", which returns the same object as the other read of this element in this method, so it sees the changes made through that one. v8 read the form as it was stored; read the values this code needs before the form is changed."
+                        + ", which returns the same object as the other read of this element in this method, so it sees the changes made through that one. v8 read the form as it was stored; read the values this code needs before the form is changed.",
+                    onMove: true
                 );
             else
-                plan.Warn(call.Node, reads + ".");
+                plan.Warn(call.Node, reads + ".", onMove: true);
             return;
         }
         var local = ReadLocal(call);
@@ -127,7 +128,8 @@ internal sealed partial class Operations
                 plan.Warn(
                     call.Node,
                     reads
-                        + $", and the write back at line {CSharpFile.Line(write.Node)} was removed: the transition saves the changed form."
+                        + $", and the write back at line {CSharpFile.Line(write.Node)} was removed: the transition saves the changed form.",
+                    onMove: true
                 );
                 return;
             }
@@ -140,7 +142,8 @@ internal sealed partial class Operations
                             uses.Any(u => u is IArgumentOperation)
                                 ? ". v9 saves changes to this model even if the helper did not write them in v8. Check which changes should be saved."
                                 : ", which returns the model the transition saves. The code changes it and never writes it: v8 dropped those changes, v9 saves them. Remove the changes if they should stay unsaved."
-                        )
+                        ),
+                    onMove: true
                 );
                 return;
             }
@@ -148,7 +151,8 @@ internal sealed partial class Operations
         plan.Warn(
             call.Node,
             reads
-                + ", which returns the model the transition saves: a change to it is saved also where the code does not write it. v8 saved only what the code wrote."
+                + ", which returns the model the transition saves: a change to it is saved also where the code does not write it. v8 saved only what the code wrote.",
+            onMove: true
         );
     }
 

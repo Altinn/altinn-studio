@@ -94,7 +94,7 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
         return null;
     }
 
-    public bool Available(MethodPlan plan)
+    public bool CheckThreading(MethodPlan plan)
     {
         if (!_blocked.TryGetValue(plan.Method, out var reason))
             return true;
@@ -124,17 +124,13 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                     call.Node,
                     $"{plan.Name} writes to Storage with {call.Member} and {why}. Give the process-hook path its own method that takes IInstanceDataMutator."
                 );
-            else if (identity.Target(call).Kind == Part.Instance)
+            else if (plan.Moved.Contains(call))
                 plan.Warn(
                     call.Node,
                     $"{call.Member} still reads Storage directly in {plan.Name}, which cannot get the mutator ({reason}). The read works while the process is transitioning, but it does not see what the step changed before it."
                 );
-            else if (identity.Target(call) is (Part.Unknown, var argument))
-                plan.Warn(
-                    call.Node,
-                    $"{call.Member} reads Storage directly in {plan.Entry.Body.Name}; if {argument} is this instance, read through dataMutator."
-                );
         }
+        plan.DiscardEdits();
         return false;
     }
 
