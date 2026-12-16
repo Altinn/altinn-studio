@@ -6,7 +6,6 @@ export enum MessageAuthor {
 type Source = {
   title: string;
   url?: string;
-  kind?: string;
 };
 
 export type ChatMessage = {

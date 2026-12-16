@@ -22,8 +22,6 @@ export type UserAttachment = {
 export type Source = {
   title: string;
   url?: string;
-  /** Source category from the agent: 'docs', 'skill' or 'schema'. */
-  kind?: string;
 };
 
 export type UserMessage = {
