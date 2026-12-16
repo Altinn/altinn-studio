@@ -38,12 +38,12 @@ internal sealed class Scheduler(
     public async Task<Schedule> Run()
     {
         var unreadable = Read();
-        // What is worked out from the app before the upgrade waits for nothing, so it starts now.
-        foreach (var derived in graph.Migrations.SelectMany(m => m.Needs).Distinct())
-            _ = _derivations.Ensure(derived);
-        var waiting = Enumerable.Range(0, graph.Migrations.Count).ToList();
         try
         {
+            // What is worked out from the app before the upgrade waits for nothing, so it starts now.
+            foreach (var derived in graph.Migrations.SelectMany(m => m.Needs).Distinct())
+                _ = _derivations.Ensure(derived);
+            var waiting = Enumerable.Range(0, graph.Migrations.Count).ToList();
             while (waiting.Count > 0 || _running.Count > 0)
             {
                 token.ThrowIfCancellationRequested();
@@ -67,11 +67,14 @@ internal sealed class Scheduler(
             try
             {
                 await Task.WhenAll(_running.Keys);
-                await _derivations.Settled();
             }
             catch (OperationCanceledException)
             {
                 // A migration never outlives the upgrade that started it, and the cancellation is already on its way.
+            }
+            finally
+            {
+                await _derivations.Settled();
             }
         }
 

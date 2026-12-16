@@ -247,4 +247,73 @@ public sealed class UpgradeEngineTests
 
         Assert.Equal((UpgradeOutcome.Failed, "upgrade.interrupted"), (plan.Outcome, plan.Problem?.Code));
     }
+
+    [Fact]
+    public async Task CancellingWaitsForStartedDerivationsBeforeRemovingTheToolFolder()
+    {
+        var testToken = TestContext.Current.CancellationToken;
+        using var app = new AppFolder(Names.App("a.json"));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        var entered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var value = Derived.ByTools<string>(
+            "slow",
+            "tool",
+            async (_, folder) =>
+            {
+                entered.SetResult(folder.Path);
+                await release.Task.WaitAsync(testToken);
+                finished.SetResult();
+                return "done";
+            }
+        );
+        using var barrier = new Barrier(2, _ => running.TrySetResult());
+        TestMigration Cancels(string id) =>
+            new(
+                id,
+                migration =>
+                    migration.Runs(run =>
+                    {
+                        if (!barrier.SignalAndWait(TimeSpan.FromSeconds(10), run.Token))
+                            throw new TimeoutException("The other migration did not start.");
+                        run.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
+                        run.Token.ThrowIfCancellationRequested();
+                    })
+            );
+        var later = new TestMigration(
+            "later",
+            migration =>
+            {
+                migration.Requires("one");
+                migration.Needs(value);
+                migration.Runs(_ => { });
+            }
+        );
+
+        var planning = new UpgradeEngine().Plan(
+            new UpgradeRequest(app.Root, new TestUpgrade(Cancels("one"), Cancels("two"), later)),
+            token: cancel.Token
+        );
+        var path = await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), testToken);
+        await running.Task.WaitAsync(TimeSpan.FromSeconds(10), testToken);
+        await cancel.CancelAsync();
+
+        try
+        {
+            var first = await Task.WhenAny(planning, Task.Delay(300, testToken));
+            Assert.NotSame(planning, first);
+            Assert.False(finished.Task.IsCompleted);
+            Assert.True(Directory.Exists(path));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(10), testToken);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => planning);
+        }
+
+        Assert.False(Directory.Exists(path));
+    }
 }
