@@ -158,6 +158,83 @@ public sealed class DataProcessingTests
         Assert.True(errors.Count == 0, string.Join("\n", errors));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AQualifiedPropertyUsesTheNamedNamespaceForTheCalculation(bool compiled)
+    {
+        var app = BaseApp(
+            """{"r":{"selectedFunction":"isLocal","inputParams":{"v":"Address.Code"},"outParams":{"outParam0":"IsLocal"}}}""",
+            "var ruleHandlerObject = { isLocal: function(obj) { return obj.v === 'NO'; } };",
+            modelCode: """
+            namespace TestModels {
+                public class Root { public bool IsLocal {get;set;} public Shared.Address Address {get;set;} }
+                public class Address { public int Code {get;set;} }
+            }
+            namespace Shared { public class Address { public string Code {get;set;} } }
+            """
+        );
+
+        var run = await UpgradeRun.Of(Snapshot(app, compiled), new DataProcessing());
+
+        Assert.Contains("""return model.Address?.Code == "NO";""", run.Text(ProcessorFile), StringComparison.Ordinal);
+        CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
+    }
+
+    private static TestApp Decision(string declarations, string type) =>
+        BaseApp(
+            """{"r":{"selectedFunction":"decide","inputParams":{"v":"Amount"},"outParams":{"outParam0":"Decision"}}}""",
+            "var ruleHandlerObject = { decide: function(obj) { return obj.v > 0 ? 1 : 0; } };",
+            modelCode: $$"""
+            namespace TestModels {
+                {{declarations}}
+                public class Root { public int Amount {get;set;} public {{type}} Decision {get;set;} }
+            }
+            """
+        );
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AProcessorReturnsTheNonNullableEnumOfTheProperty(bool compiled)
+    {
+        var app = Decision("public enum Status { No, Yes }", "Status");
+
+        var run = await UpgradeRun.Of(Snapshot(app, compiled), new DataProcessing());
+
+        Assert.Contains("private static Status Decision(", run.Text(ProcessorFile), StringComparison.Ordinal);
+        CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAliasForDecimalGivesANumericCalculation(bool compiled)
+    {
+        var app = Decision("using Money = System.Decimal;", "Money");
+
+        var run = await UpgradeRun.Of(Snapshot(app, compiled), new DataProcessing());
+
+        Assert.Equal("Decision", Assert.Single(ReadCalculations(run)).Field);
+        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+    }
+
+    [Theory]
+    [InlineData("", "External.Status")]
+    [InlineData("using Choice = External.Status;", "Choice")]
+    public async Task AnUnknownOutputTypeLeavesTheRuleForManualConversion(string declarations, string type)
+    {
+        var app = Decision(declarations, type);
+
+        var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
+        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.Equal(["r"], rules.DataProcessing.Select(r => r.Id));
+    }
+
     [Fact]
     public async Task ConvertsSimpleSumRuleToCalculationAndRemovesItFromRuleConfiguration()
     {

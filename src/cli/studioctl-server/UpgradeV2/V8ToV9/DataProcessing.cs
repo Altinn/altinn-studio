@@ -38,7 +38,7 @@ internal sealed class DataProcessing : IMigration
 
             var layoutSetDoc = run.Read(layoutSets);
             var modelInfoBySet = ResolveModels(layoutSetDoc, run.Read(metadata));
-            var modelTrees = run.Read(models).Select(file => file.Root).ToList();
+            var modelTypes = DataModelFields.Compile(run.Read(models));
             var allPages = run.Read(pages);
             var allHandlers = run.Read(handlers).ToDictionary(file => file.Path, file => file);
             var rawOptions = run.Read(optionFiles)
@@ -103,7 +103,7 @@ internal sealed class DataProcessing : IMigration
                     .Select(input => RulePaths.WithoutRowIndices(input.Field))
                     .ToHashSet(StringComparer.Ordinal);
                 var inputOptions = CalculationInputOptions.Load(setPages, modelInfo.DataType, neededFields, OptionList);
-                var fields = DataModelFields.Of(modelTrees, modelInfo.ClassRef);
+                var fields = DataModelFields.Of(modelTypes, modelInfo.ClassRef);
 
                 calculationInputs.Add(
                     new CalculationSetInput(

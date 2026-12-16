@@ -389,7 +389,11 @@ public sealed class CalculationExpressionConverterTests
                 .Replace("decimal? b", "int? b", StringComparison.Ordinal);
 
         var syntax = CSharpSyntaxTree.ParseText(modelCode).GetCompilationUnitRoot();
-        var fields = DataModelFields.Of([syntax], "TestModels.Root") ?? throw new InvalidOperationException();
+        var fields =
+            DataModelFields.Of(
+                TestProject.Referencing().WithoutCode.AddSyntaxTrees(syntax.SyntaxTree),
+                "TestModels.Root"
+            ) ?? throw new InvalidOperationException();
         var handler =
             RuleHandler.Read("var ruleHandlerObject = { calculate: function(obj) { " + body + " } };", out var error)
             ?? throw new InvalidOperationException(error);

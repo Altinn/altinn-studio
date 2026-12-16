@@ -65,6 +65,7 @@ internal abstract record ConditionalFailure
         private static string DescribeExpression(ConditionalExpressionIssue issue, string? symbol) =>
             issue switch
             {
+                ConditionalExpressionIssue.UnknownFieldType => $"Cannot resolve the type of '{symbol}'",
                 ConditionalExpressionIssue.ArithmeticOperator =>
                     $"Unsupported conditional arithmetic operator: {symbol}",
                 ConditionalExpressionIssue.RelationalOperands =>
@@ -163,6 +164,7 @@ internal enum ConditionalSyntaxIssue
 
 internal enum ConditionalExpressionIssue
 {
+    UnknownFieldType,
     ArithmeticOperator,
     RelationalOperands,
     ArithmeticInputs,

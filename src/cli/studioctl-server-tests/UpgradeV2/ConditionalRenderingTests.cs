@@ -69,6 +69,103 @@ public sealed class ConditionalRenderingTests
         run.Step("layouts.conditionalRendering")
             .Findings.Select(finding => $"{finding.Code} {finding.Evidence[0].Symbol}");
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AComponentInEachRowOfARepeatingGroupIsHiddenByTheFieldOfItsRow(bool partialModel, bool compiled)
+    {
+        var app = App(
+                """{"data":{"conditionalRendering":{"perRow":{"selectedFunction":"isLarge","inputParams":{"amount":"Rows[{0}].Amount"},"selectedFields":{"a":"details[{0}]"},"repeatingGroup":{"groupId":"items"}}}}}""",
+                """{"data":{"layout":[{"id":"items","type":"RepeatingGroup","children":["value","details"],"dataModelBindings":{"group":"Rows"}},{"id":"value","type":"Input","dataModelBindings":{"simpleBinding":"Rows.Amount"}},{"id":"details","type":"Paragraph"}]}}"""
+            )
+            .WithFile(
+                "App/models/Form.cs",
+                partialModel
+                    ? "using System.Collections.Generic; namespace Local; public partial class Form { public List<Row> Rows {get;set;} }"
+                    : "namespace Local; public class Form { public System.Collections.Generic.List<Row> Rows {get;set;} }"
+            )
+            .WithFile("App/models/Row.cs", "namespace Local; public class Row { public int Amount {get;set;} }");
+        if (partialModel)
+            app = app.WithFile(
+                "App/models/Custom/Form.cs",
+                "namespace Local; public partial class Form { public string Name {get;set;} }"
+            );
+
+        var run = await UpgradeRun.Of(LocalForm(app, compiled), new ConditionalRendering());
+
+        Assert.Contains(
+            ""","hidden":["greaterThan", ["plus", ["dataModel", "Rows.Amount"]], 5]""",
+            run.Text(Page),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(["layouts.conditionalConverted perRow"], Found(run));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AQualifiedPropertyUsesTheNamedNamespaceForTheCondition(bool compiled)
+    {
+        var app = App(
+                """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isYes","inputParams":{"value":"Address.Code"},"selectedFields":{"a":"details"}}}}}""",
+                """{"data":{"layout":[{"id":"code","type":"Input","dataModelBindings":{"simpleBinding":"Address.Code"}},{"id":"details","type":"Paragraph"}]}}"""
+            )
+            .WithFile(
+                "App/models/Form.cs",
+                """
+                namespace Local {
+                    public class Form { public Shared.Address Address {get;set;} }
+                    public class Address { public int Code {get;set;} }
+                }
+                namespace Shared { public class Address { public string Code {get;set;} } }
+                """
+            );
+
+        var run = await UpgradeRun.Of(LocalForm(app, compiled), new ConditionalRendering());
+
+        Assert.Contains(
+            ""","hidden":["equals", ["dataModel", "Address.Code"], "yes"]""",
+            run.Text(Page),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task AnUnknownQualifiedTypeLeavesTheConditionInPlace()
+    {
+        const string rules =
+            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isYes","inputParams":{"value":"Address.Code"},"selectedFields":{"a":"details"}}}}}""";
+        const string page = """{"data":{"layout":[{"id":"details","type":"Paragraph"}]}}""";
+        var app = App(rules, page)
+            .WithFile(
+                "App/models/Form.cs",
+                """
+                namespace Local;
+                public class Form { public External.Address Address {get;set;} }
+                public class Address { public int Code {get;set;} }
+                """
+            );
+
+        var run = await UpgradeRun.Of(LocalForm(app, false), new ConditionalRendering());
+
+        Assert.Equal(["layouts.conditionalFailed hide"], Found(run));
+        Assert.Equal(page, run.Text(Page));
+        Assert.Equal(rules, run.Text(Rules));
+    }
+
+    private static AppSnapshot LocalForm(TestApp app, bool compiled) =>
+        UpgradeRun
+            .Snapshot(
+                app.WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+                    .WithFile(
+                        AppPaths.Metadata,
+                        """{"dataTypes":[{"id":"model","appLogic":{"classRef":"Local.Form"}}]}"""
+                    )
+            )
+            .Given(V8Project.Value, compiled ? TestProject.Referencing() : null);
+
     [Fact]
     public async Task ARuleBecomesWhenItsComponentsAreHiddenAndIsRemoved()
     {
@@ -139,7 +236,7 @@ public sealed class ConditionalRenderingTests
     }
 
     [Fact]
-    public async Task AComponentInEachRowOfARepeatingGroupIsHiddenByTheFieldOfItsRow()
+    public async Task RowPlaceholdersAreRemovedEvenWhenTheComponentsAreAtTheTopLevel()
     {
         var app = App(
             """

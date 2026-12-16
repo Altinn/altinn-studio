@@ -2,7 +2,7 @@ using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9.RuleFunctions;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis;
 
 namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 
@@ -56,7 +56,7 @@ internal sealed class ConditionalRendering : IMigration
                 run.Read(handlers),
                 run.Read(optionFiles),
                 DataTypes(run.Read(layoutSets), run.Read(metadata)),
-                [.. run.Read(models).Select(file => file.Root)]
+                DataModelFields.Compile(run.Read(models))
             );
             foreach (var file in files)
                 Convert(run, file, app);
@@ -207,7 +207,7 @@ internal sealed class ConditionalRendering : IMigration
         private readonly Dictionary<string, RawSource> _optionFiles;
         private readonly Dictionary<string, ValueList<FormsOption>?> _parsedOptions = new(StringComparer.Ordinal);
         private readonly Dictionary<string, (string DataType, string? ClassRef)> _dataTypes;
-        private readonly ValueList<CompilationUnitSyntax> _models;
+        private readonly Compilation _models;
 
         public AppRules(
             ValueList<OpenFile<FormsLayoutDocument>> pages,
@@ -215,7 +215,7 @@ internal sealed class ConditionalRendering : IMigration
             ValueList<RawSource> handlers,
             ValueList<RawSource> optionFiles,
             Dictionary<string, (string DataType, string? ClassRef)> dataTypes,
-            ValueList<CompilationUnitSyntax> models
+            Compilation models
         )
         {
             _pages = pages;
@@ -317,12 +317,27 @@ internal sealed class ConditionalRendering : IMigration
             if (_conversions.TryGetValue(rule.Id, out var known))
                 return known;
             var handler = Handler?.Read ?? throw new InvalidOperationException("The layout set has no handler.");
+            var types = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (_fields is not null)
+            {
+                foreach (var input in rule.Inputs)
+                {
+                    var kind = _fields.KindOf(RulePaths.Field(input.Field), out var unresolved);
+                    if (unresolved)
+                        return new Conversion(
+                            null,
+                            new ConditionalFailure.Expression(ConditionalExpressionIssue.UnknownFieldType, input.Field)
+                        );
+                    if (kind is not null)
+                        types[input.Name] = kind;
+                }
+            }
             var conversion = handler.Functions.TryGetValue(rule.Function, out var function)
                 ? new ExpressionConverter(handler).Convert(
                     function,
                     [.. rule.Inputs.Select(input => (input.Name, input.Field))],
                     rule.Shows,
-                    Types(rule),
+                    types,
                     rule.Inputs.Where(input => _options.ContainsKey(RulePaths.Field(input.Field)))
                         .ToDictionary(
                             input => input.Name,
@@ -340,17 +355,6 @@ internal sealed class ConditionalRendering : IMigration
 
         public FormsExpression Hidden(V8ConditionalRendering rule) =>
             Conversion(rule).Hidden ?? throw new InvalidOperationException("The rule is not converted.");
-
-        private Dictionary<string, string> Types(V8ConditionalRendering rule)
-        {
-            var types = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var input in rule.Inputs)
-            {
-                if (_fields?.KindOf(RulePaths.Field(input.Field)) is { } kind)
-                    types[input.Name] = kind;
-            }
-            return types;
-        }
 
         // The texts each field of the data model can hold, for a field that only components a person chooses among
         // listed options in fill in. A field that another component fills in can hold any text.
