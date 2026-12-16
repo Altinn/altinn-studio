@@ -124,7 +124,7 @@ public sealed class DataProcessorGenerationTests
     [Fact]
     public void UnicodeLayoutNamesDoNotOverwriteAnAsciiLayoutProcessor()
     {
-        Assert.NotEqual(DataProcessing.ProcessorClassName("skjema"), DataProcessing.ProcessorClassName("skjema-ø"));
+        Assert.NotEqual(ProcessorPlanner.ProcessorClassName("skjema"), ProcessorPlanner.ProcessorClassName("skjema-ø"));
     }
 
     private static string Model(string type) =>

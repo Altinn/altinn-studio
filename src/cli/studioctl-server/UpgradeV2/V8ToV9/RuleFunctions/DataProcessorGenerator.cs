@@ -29,7 +29,7 @@ internal sealed class DataProcessorGenerator(
 
     public GeneratedProcessor Generate()
     {
-        var className = DataProcessing.ProcessorClassName(layoutSetName);
+        var className = ProcessorPlanner.ProcessorClassName(layoutSetName);
         var separator = modelClassRef.LastIndexOf('.');
         var modelClass = separator >= 0 ? modelClassRef[(separator + 1)..] : modelClassRef;
         var modelNamespace = separator > 0 ? modelClassRef[..separator] : null;
