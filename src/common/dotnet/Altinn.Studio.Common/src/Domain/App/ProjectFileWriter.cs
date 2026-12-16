@@ -69,6 +69,35 @@ sealed class ProjectFileWriter
     }
 
     /// <summary>
+    /// Sets the version of every <c>PackageReference</c> item that includes a package. An item that writes its version
+    /// in a <c>Version</c> child element keeps it there, one that writes it in a <c>Version</c> attribute keeps the
+    /// attribute name, and one that writes neither gets a <c>Version</c> attribute. Returns whether the file had one.
+    /// </summary>
+    /// <param name="packageId">The ID of the package, in any case, as NuGet reads it.</param>
+    /// <param name="version">The version to write.</param>
+    public bool SetPackageReferenceVersion(string packageId, string version)
+    {
+        SerializationCompat.ThrowIfNull(packageId, nameof(packageId));
+        SerializationCompat.ThrowIfNull(version, nameof(version));
+        bool found = false;
+        foreach (ProjectItemEntry reference in _document.PackageReferences)
+        {
+            if (
+                _removed.Contains(reference.Node)
+                || !string.Equals(Include(reference.Node), packageId, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                continue;
+            }
+
+            found = true;
+            SetVersion(reference.Node, version);
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// Sets a property to a value: in every property group that sets it, whatever its condition, and otherwise in the
     /// first property group without a condition, or in a new one at the start of the file.
     /// </summary>
@@ -204,6 +233,47 @@ sealed class ProjectFileWriter
         }
 
         return true;
+    }
+
+    private void SetVersion(XmlSourceElement reference, string version)
+    {
+        bool hasChild = false;
+        foreach (XmlSourceElement child in reference.Children)
+        {
+            if (!ProjectFileDocument.Is(child, "Version"))
+            {
+                continue;
+            }
+
+            hasChild = true;
+            if (child.Children.Count > 0 || !string.Equals(child.Text.Trim(), version, StringComparison.Ordinal))
+            {
+                _edit.Xml.SetText(child, version);
+            }
+        }
+
+        if (hasChild)
+        {
+            return;
+        }
+
+        foreach (XmlSourceAttribute attribute in reference.Attributes)
+        {
+            if (
+                attribute.NamespaceUri.Length == 0
+                && string.Equals(attribute.LocalName, "Version", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                if (!string.Equals(attribute.Value, version, StringComparison.Ordinal))
+                {
+                    _edit.Xml.SetValue(attribute, version);
+                }
+
+                return;
+            }
+        }
+
+        _edit.Xml.AddAttribute(reference, "Version", version);
     }
 
     private static string? Include(XmlSourceElement item)

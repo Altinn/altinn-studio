@@ -265,6 +265,61 @@ public sealed class ProjectFileDocumentTests
         Assert.Equal(text, Write(text, writer => Assert.False(writer.RemovePackageReference("B"))));
     }
 
+    [Theory]
+    [InlineData(
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\" Version=\"8.0.0\" />\n    <PackageReference Include=\"Other\" Version=\"1.0.0\" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\" Version=\"9.0.0\" />\n    <PackageReference Include=\"Other\" Version=\"1.0.0\" />\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\" altinn.app.api \" version='8.0.0'>\n      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>\n    </PackageReference>\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\" altinn.app.api \" version='9.0.0'>\n      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>\n    </PackageReference>\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\">\n      <Version>8.0.0</Version>\n    </PackageReference>\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\">\n      <Version>9.0.0</Version>\n    </PackageReference>\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\" Version=\"9.0.0\" />\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\" Version=\"9.0.0\" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\" Version=\"9.0.0\" />\n  </ItemGroup>\n</Project>"
+    )]
+    public void APackageReferenceVersionIsSetWhereTheFileWritesIt(string text, string expected) =>
+        Assert.Equal(
+            expected,
+            Write(text, writer => Assert.True(writer.SetPackageReferenceVersion("Altinn.App.Api", "9.0.0")))
+        );
+
+    [Fact]
+    public void SettingTheVersionOfAPackageThatIsNotIncludedChangesNothing()
+    {
+        const string text =
+            "<Project><ItemGroup><PackageReference Include=\"A\" Version=\"1.0.0\" /><PackageReference Update=\"B\" Version=\"1.0.0\" /></ItemGroup></Project>";
+
+        Assert.Equal(text, Write(text, writer => Assert.False(writer.SetPackageReferenceVersion("B", "2.0.0"))));
+    }
+
+    [Fact]
+    public void SettingTheVersionOfARemovedPackageChangesNothing()
+    {
+        const string text =
+            "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"A\" Version=\"1.0.0\" />\n    <PackageReference Include=\"B\" Version=\"1.0.0\" />\n  </ItemGroup>\n</Project>";
+
+        Assert.Equal(
+            "<Project>\n  <ItemGroup>\n    <PackageReference Include=\"B\" Version=\"1.0.0\" />\n  </ItemGroup>\n</Project>",
+            Write(
+                text,
+                writer =>
+                {
+                    Assert.True(writer.RemovePackageReference("A"));
+                    Assert.False(writer.SetPackageReferenceVersion("A", "2.0.0"));
+                }
+            )
+        );
+    }
+
     [Fact]
     public void PackagesRemovedOneAtATimeFromOneGroupTakeTheGroupWithTheLast()
     {
