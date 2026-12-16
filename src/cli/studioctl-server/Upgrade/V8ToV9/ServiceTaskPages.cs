@@ -57,11 +57,11 @@ internal sealed class ServiceTaskPages : IMigration
             var rawUiFiles = run.Read(uiFiles);
 
             var settingsByFolder = settingsFiles.ToDictionary(
-                file => UiFolderOf(file.Path) ?? string.Empty,
+                file => UiPaths.Split(file.Path).Folder,
                 StringComparer.Ordinal
             );
             var layoutsByPath = layoutFiles.ToDictionary(file => file.Path.Value, StringComparer.Ordinal);
-            var filesByFolder = GroupFilesByFolder(rawUiFiles, settingsFiles, layoutFiles);
+            var filesByFolder = UiPaths.Group(rawUiFiles);
 
             var plans = new List<TaskPlan>();
             foreach (var task in tasks)
@@ -159,7 +159,7 @@ internal sealed class ServiceTaskPages : IMigration
         ServiceTask task,
         Dictionary<string, OpenFile<FormsUiSettingsDocument>> settingsByFolder,
         Dictionary<string, OpenFile<FormsLayoutDocument>> layoutsByPath,
-        Dictionary<string, HashSet<string>> filesByFolder
+        ILookup<string, AppPath> filesByFolder
     )
     {
         if (!settingsByFolder.TryGetValue(task.Id, out var settingsFile))
@@ -199,7 +199,7 @@ internal sealed class ServiceTaskPages : IMigration
         var removable = new List<RemovablePage>();
         foreach (var page in candidates)
         {
-            var layoutPath = $"{AppPaths.Ui}/{task.Id}/{AppPaths.LayoutsFolderName}/{page}.json";
+            var layoutPath = UiPaths.Layout(task.Id, page);
             if (
                 layoutsByPath.TryGetValue(layoutPath, out var layoutFile)
                 && layoutFile.Document.HasOnlyLayout
@@ -329,48 +329,17 @@ internal sealed class ServiceTaskPages : IMigration
     private static bool HoldsOnlySettingsAndRemoved(
         string taskId,
         HashSet<string> removed,
-        Dictionary<string, HashSet<string>> filesByFolder
+        ILookup<string, AppPath> filesByFolder
     )
     {
-        if (!filesByFolder.TryGetValue(taskId, out var files))
-            return true;
-
         var retiring = new HashSet<string>(StringComparer.Ordinal)
         {
             $"{AppPaths.Ui}/{taskId}/{AppPaths.TaskSettingsFileName}",
         };
         foreach (var page in removed)
-            retiring.Add($"{AppPaths.Ui}/{taskId}/{AppPaths.LayoutsFolderName}/{page}.json");
+            retiring.Add(UiPaths.Layout(taskId, page));
 
-        return files.All(retiring.Contains);
-    }
-
-    private static Dictionary<string, HashSet<string>> GroupFilesByFolder(
-        ValueList<RawSource> rawFiles,
-        ValueList<OpenFile<FormsUiSettingsDocument>> settingsFiles,
-        ValueList<OpenFile<FormsLayoutDocument>> layoutFiles
-    )
-    {
-        var result = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        void Add(AppPath path)
-        {
-            if (UiFolderOf(path) is not { } folder)
-                return;
-            if (!result.TryGetValue(folder, out var set))
-            {
-                set = new HashSet<string>(StringComparer.Ordinal);
-                result.Add(folder, set);
-            }
-            set.Add(path.Value);
-        }
-
-        foreach (var file in rawFiles)
-            Add(file.Path);
-        foreach (var file in settingsFiles)
-            Add(file.Path);
-        foreach (var file in layoutFiles)
-            Add(file.Path);
-        return result;
+        return filesByFolder[taskId].All(path => retiring.Contains(path.Value));
     }
 
     private static string TaskName(string taskId, string? taskType) =>
@@ -380,16 +349,6 @@ internal sealed class ServiceTaskPages : IMigration
             null => $"Service task '{taskId}'",
             _ => $"Service task '{taskId}' ({taskType})",
         };
-
-    private static string? UiFolderOf(AppPath path)
-    {
-        var prefix = AppPaths.Ui + "/";
-        if (!path.Value.StartsWith(prefix, StringComparison.Ordinal))
-            return null;
-        var rest = path.Value[prefix.Length..];
-        var slash = rest.IndexOf('/');
-        return slash > 0 ? rest[..slash] : null;
-    }
 
     private static bool IsPlainFolderName(string name) =>
         !string.IsNullOrWhiteSpace(name) && name is not "." and not ".." && name.IndexOfAny(['/', '\\']) < 0;

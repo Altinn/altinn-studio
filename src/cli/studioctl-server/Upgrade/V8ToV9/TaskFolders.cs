@@ -98,11 +98,11 @@ internal sealed class TaskFolders : IMigration
         )
         {
             RootFiles = rootFiles.Select(file => file.Path.FileName).ToHashSet(StringComparer.Ordinal);
-            Settings = settings.ToDictionary(file => Folder(file.Path), StringComparer.Ordinal);
+            Settings = settings.ToDictionary(file => UiPaths.Split(file.Path).Folder, StringComparer.Ordinal);
             var settingsPaths = settings.Select(file => file.Path).ToHashSet();
             Files = files
                 .Where(file => !settingsPaths.Contains(file.Path))
-                .GroupBy(file => Folder(file.Path), StringComparer.Ordinal)
+                .GroupBy(file => UiPaths.Split(file.Path).Folder, StringComparer.Ordinal)
                 .ToDictionary(folder => folder.Key, folder => folder.ToList(), StringComparer.Ordinal);
             Names = Files.Keys.Concat(Settings.Keys).ToHashSet(StringComparer.Ordinal);
             foreach (var page in pages)
@@ -139,9 +139,6 @@ internal sealed class TaskFolders : IMigration
                 name.Equals(AppPaths.TaskSettingsFileName, StringComparison.OrdinalIgnoreCase)
                 && name != AppPaths.TaskSettingsFileName
             ) || HasNameIgnoringCase(AppPaths.TaskSettingsFileName);
-
-        // The name of the folder of App/ui a file is in.
-        private static string Folder(AppPath path) => path.Value[(AppPaths.Ui.Length + 1)..].Split('/')[0];
     }
 
     // What the process and the application metadata say of what the pages of a task fill in.
@@ -325,7 +322,7 @@ internal sealed class TaskFolders : IMigration
                 if (folder != set.Id)
                 {
                     foreach (var file in files)
-                        run.Create(edits.Files, Path(folder, file.Path, set.Id), file.Bytes);
+                        run.Create(edits.Files, Path(folder, file.Path), file.Bytes);
                     copied.Add(folder);
                 }
 
@@ -445,7 +442,7 @@ internal sealed class TaskFolders : IMigration
                     );
                 if (
                     folders.Files.GetValueOrDefault(set.Id) is { } files
-                    && files.Any(file => IsOtherSettings(file.Path, set.Id))
+                    && files.Any(file => IsOtherSettings(file.Path))
                 )
                     _left.Add(
                         Manual(
@@ -584,15 +581,15 @@ internal sealed class TaskFolders : IMigration
                 && !id.Equals(AppPaths.LayoutSetsFileName, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool IsOtherSettings(AppPath file, string folder)
+        private static bool IsOtherSettings(AppPath file)
         {
-            var inFolder = file.Value[($"{AppPaths.Ui}/{folder}/".Length)..];
+            var inFolder = UiPaths.Split(file).Relative;
             var first = inFolder.Split('/')[0];
             return first.Equals(AppPaths.TaskSettingsFileName, StringComparison.OrdinalIgnoreCase)
                 && inFolder != AppPaths.TaskSettingsFileName;
         }
 
-        private static AppPath Path(string folder, AppPath file, string from) =>
-            AppPath.Parse($"{AppPaths.Ui}/{folder}/{file.Value[($"{AppPaths.Ui}/{from}/".Length)..]}");
+        private static AppPath Path(string folder, AppPath file) =>
+            AppPath.Parse($"{AppPaths.Ui}/{folder}/{UiPaths.Split(file).Relative}");
     }
 }

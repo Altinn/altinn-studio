@@ -4,9 +4,6 @@ namespace Altinn.Studio.Cli.Upgrade.Frontend3To4;
 
 internal static class UiFolders
 {
-    public static IEnumerable<IGrouping<string, AppPath>> Group(IEnumerable<RawSource> files) =>
-        files.Select(f => f.Path).GroupBy(path => path.Value.Split('/')[2], StringComparer.Ordinal);
-
     public static AppPath[] Layouts(IGrouping<string, AppPath> folder) =>
         [
             .. folder.Where(path =>

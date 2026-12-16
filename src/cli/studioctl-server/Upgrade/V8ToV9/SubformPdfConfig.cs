@@ -57,26 +57,10 @@ internal sealed class SubformPdfConfig : IMigration
             var settingsFiles = run.Open(settings);
             var rawUiFiles = run.Read(uiFiles);
 
-            var uiFolders = rawUiFiles
-                .Select(file => UiFolderOf(file.Path))
-                .Concat(settingsFiles.Select(file => UiFolderOf(file.Path)))
-                .Concat(layoutFiles.Select(file => UiFolderOf(file.Path)))
-                .OfType<string>()
-                .ToHashSet(StringComparer.Ordinal);
-            var layoutsByFolder = new Dictionary<string, List<OpenFile<FormsLayoutDocument>>>(StringComparer.Ordinal);
-            foreach (var file in layoutFiles)
-            {
-                if (TaskLayoutFolderOf(file.Path) is not { } folder)
-                    continue;
-                if (!layoutsByFolder.TryGetValue(folder, out var list))
-                {
-                    list = [];
-                    layoutsByFolder.Add(folder, list);
-                }
-                list.Add(file);
-            }
+            var uiFolders = UiPaths.Group(rawUiFiles);
+            var layoutsByFolder = layoutFiles.ToLookup(file => TaskLayoutFolderOf(file.Path), StringComparer.Ordinal);
             var settingsByFolder = settingsFiles.ToDictionary(
-                file => UiFolderOf(file.Path) ?? string.Empty,
+                file => UiPaths.Split(file.Path).Folder,
                 StringComparer.Ordinal
             );
 
@@ -168,8 +152,8 @@ internal sealed class SubformPdfConfig : IMigration
         MigrationRun run,
         AppPath processPath,
         SubformTask item,
-        HashSet<string> uiFolders,
-        Dictionary<string, List<OpenFile<FormsLayoutDocument>>> layoutsByFolder,
+        ILookup<string, AppPath> uiFolders,
+        ILookup<string?, OpenFile<FormsLayoutDocument>> layoutsByFolder,
         Dictionary<string, OpenFile<FormsUiSettingsDocument>> settingsByFolder,
         Dictionary<string, FolderState> folderStates,
         V8ProcessWriter writeV8,
@@ -200,7 +184,7 @@ internal sealed class SubformPdfConfig : IMigration
         var componentId = item.V8Config.ComponentId;
         var unreadablePages = new List<AppPath>();
         var copies = new List<SubformCopy>();
-        foreach (var page in layoutsByFolder.GetValueOrDefault(taskId) ?? [])
+        foreach (var page in layoutsByFolder[taskId])
         {
             var layoutParser = new V8LayoutParser(page.Document);
             var pageUnreadable = false;
@@ -395,16 +379,6 @@ internal sealed class SubformPdfConfig : IMigration
         $"In its subformPdfConfig, replace {ComponentIdName} and {DataTypeIdName} with "
         + $"<altinn:{UiFolderName}>, naming the UI folder of the subform, and remove the Subform component "
         + $"from ui/{taskId}, which v9 does not use.";
-
-    private static string? UiFolderOf(AppPath path)
-    {
-        var prefix = AppPaths.Ui + "/";
-        if (!path.Value.StartsWith(prefix, StringComparison.Ordinal))
-            return null;
-        var rest = path.Value[prefix.Length..];
-        var slash = rest.IndexOf('/');
-        return slash > 0 ? rest[..slash] : null;
-    }
 
     // The task folder of a page at App/ui/<folder>/layouts/<file>.json.
     private static string? TaskLayoutFolderOf(AppPath path)

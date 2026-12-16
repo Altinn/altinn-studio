@@ -50,7 +50,7 @@ internal sealed class FrontendSchemas : IMigration
                 Set(file, "layout/layoutSettings");
             foreach (var file in run.Open(layouts))
                 Set(file, "layout/layout");
-            foreach (var folder in UiFolders.Group(run.Read(folders)))
+            foreach (var folder in UiPaths.Group(run.Read(folders)))
             {
                 var path = AppPath.Parse(AppPaths.TaskSettings(folder.Key));
                 if (!folder.Contains(path))

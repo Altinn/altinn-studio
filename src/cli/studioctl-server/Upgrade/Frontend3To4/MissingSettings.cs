@@ -25,7 +25,7 @@ internal sealed class MissingSettings : IMigration
                 );
                 return;
             }
-            foreach (var folder in UiFolders.Group(run.Read(folders)))
+            foreach (var folder in UiPaths.Group(run.Read(folders)))
             {
                 var path = AppPath.Parse(AppPaths.TaskSettings(folder.Key));
                 if (folder.Contains(path))

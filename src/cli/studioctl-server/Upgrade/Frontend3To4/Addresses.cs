@@ -14,7 +14,7 @@ internal sealed class Addresses : IMigration
         var folders = migration.Reads(FormsAppFiles.UiFolderFiles);
         migration.Runs(run =>
         {
-            foreach (var folder in UiFolders.Group(run.Read(folders)))
+            foreach (var folder in UiPaths.Group(run.Read(folders)))
                 if (UiFolders.Layouts(folder).Length == 0)
                     run.Report(UiFolders.MissingLayouts(folder.Key));
             foreach (var page in run.Open(pages))

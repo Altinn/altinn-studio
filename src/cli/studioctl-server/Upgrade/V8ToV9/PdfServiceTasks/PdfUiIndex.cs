@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
@@ -11,7 +12,7 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 internal sealed class PdfUiIndex
 {
     private readonly Dictionary<string, OpenFile<FormsLayoutDocument>> _layoutsByPath;
-    private readonly Dictionary<string, List<(string RelativePath, RawFile File)>> _rawByFolder;
+    private readonly ILookup<string, (string RelativePath, RawFile File)> _rawByFolder;
     private readonly HashSet<AppPath> _allRawPaths;
     private readonly ValueList<V8LayoutSet> _parsedSets;
 
@@ -23,23 +24,13 @@ internal sealed class PdfUiIndex
     )
     {
         LayoutSetsFile = layoutSetsFile;
-        SettingsByFolder = settings.ToDictionary(file => FolderOf(file.Path), StringComparer.Ordinal);
+        SettingsByFolder = settings.ToDictionary(file => UiPaths.Split(file.Path).Folder, StringComparer.Ordinal);
         _layoutsByPath = layouts.ToDictionary(file => file.Path.Value, StringComparer.Ordinal);
         _allRawPaths = rawFiles.Select(f => f.Path).ToHashSet();
 
-        _rawByFolder = new Dictionary<string, List<(string RelativePath, RawFile File)>>(StringComparer.Ordinal);
-        foreach (var file in rawFiles)
-        {
-            var (folder, relative) = SplitFolderAndRelative(file.Path);
-            if (!_rawByFolder.TryGetValue(folder, out var list))
-            {
-                list = [];
-                _rawByFolder.Add(folder, list);
-            }
-
-            list.Add((relative, file));
-        }
-
+        _rawByFolder = rawFiles
+            .Select(file => (Path: UiPaths.Split(file.Path), File: file))
+            .ToLookup(pair => pair.Path.Folder, pair => (pair.Path.Relative, pair.File), StringComparer.Ordinal);
         if (layoutSetsFile is not null)
         {
             var parser = new V8LayoutSetsParser(layoutSetsFile.Document);
@@ -59,13 +50,9 @@ internal sealed class PdfUiIndex
     public Dictionary<string, OpenFile<FormsUiSettingsDocument>> SettingsByFolder { get; }
 
     public bool HasAnyPdfTaskFolder =>
-        _rawByFolder.Keys.Any(folder => folder.StartsWith(PdfProcessPlanner.PdfTaskPrefix, StringComparison.Ordinal))
-        || SettingsByFolder.Keys.Any(folder =>
-            folder.StartsWith(PdfProcessPlanner.PdfTaskPrefix, StringComparison.Ordinal)
-        );
+        _rawByFolder.Any(folder => folder.Key.StartsWith(PdfProcessPlanner.PdfTaskPrefix, StringComparison.Ordinal));
 
-    public bool FolderExists(string folderName) =>
-        _rawByFolder.ContainsKey(folderName) || SettingsByFolder.ContainsKey(folderName);
+    public bool FolderExists(string folderName) => _rawByFolder.Contains(folderName);
 
     public bool FileExists(AppPath path) => _allRawPaths.Contains(path);
 
@@ -82,21 +69,16 @@ internal sealed class PdfUiIndex
         [NotNullWhen(true)] out OpenFile<FormsLayoutDocument>? file
     )
     {
-        var key = $"{AppPaths.Ui}/{folderName}/{AppPaths.LayoutsFolderName}/{layoutName}.json";
+        var key = UiPaths.Layout(folderName, layoutName);
         return _layoutsByPath.TryGetValue(key, out file);
     }
 
     public IEnumerable<(string RelativePath, byte[] Bytes)> FilesInFolder(string folderName) =>
-        _rawByFolder.TryGetValue(folderName, out var list)
-            ? list.Select(item => (item.RelativePath, item.File.Bytes.ToArray()))
-            : [];
+        _rawByFolder[folderName].Select(item => (item.RelativePath, item.File.Bytes.ToArray()));
 
     public bool CanWriteFolder(string folderName, Dictionary<string, byte[]> plannedFiles)
     {
-        if (!_rawByFolder.TryGetValue(folderName, out var existing))
-            return true;
-
-        foreach (var (relativePath, rawFile) in existing)
+        foreach (var (relativePath, rawFile) in _rawByFolder[folderName])
         {
             if (!plannedFiles.TryGetValue(relativePath, out var planned) || !rawFile.Bytes.Span.SequenceEqual(planned))
             {
@@ -109,19 +91,11 @@ internal sealed class PdfUiIndex
 
     public bool HasCopiedPage(string taskFolder, string pdfFolder, string pdfLayoutName)
     {
-        if (!_rawByFolder.TryGetValue(pdfFolder, out var pdfFiles))
-            return false;
-        if (!_rawByFolder.TryGetValue(taskFolder, out var taskFiles))
-            return false;
-
-        var taskByRelative = taskFiles.ToDictionary(
-            item => item.RelativePath,
-            item => item.File,
-            StringComparer.Ordinal
-        );
+        var taskByRelative = _rawByFolder[taskFolder]
+            .ToDictionary(item => item.RelativePath, item => item.File, StringComparer.Ordinal);
         var pdfLayoutRelative = $"{AppPaths.LayoutsFolderName}/{pdfLayoutName}.json";
         var layoutsPrefix = $"{AppPaths.LayoutsFolderName}/";
-        foreach (var (relative, file) in pdfFiles)
+        foreach (var (relative, file) in _rawByFolder[pdfFolder])
         {
             if (
                 relative == pdfLayoutRelative
@@ -153,10 +127,10 @@ internal sealed class PdfUiIndex
     )
     {
         var literal = $"\"{pdfLayoutName}\"";
-        var sourceLayoutPath = $"{AppPaths.Ui}/{sourceFolder}/{AppPaths.LayoutsFolderName}/{pdfLayoutName}.json";
+        var sourceLayoutPath = UiPaths.Layout(sourceFolder, pdfLayoutName);
         var pdfFolderPrefix = $"{AppPaths.Ui}/{pdfTaskFolder}/";
 
-        foreach (var list in _rawByFolder.Values)
+        foreach (var list in _rawByFolder)
         {
             foreach (var (_, file) in list)
             {
@@ -209,14 +183,5 @@ internal sealed class PdfUiIndex
             ? _parsedSets.FirstOrDefault(s => s.Tasks.Contains(name))
             : _parsedSets.FirstOrDefault(s => s.Id == name);
         return string.IsNullOrWhiteSpace(set?.DataType) ? null : set.DataType;
-    }
-
-    private static string FolderOf(AppPath path) => SplitFolderAndRelative(path).Folder;
-
-    private static (string Folder, string Relative) SplitFolderAndRelative(AppPath path)
-    {
-        var rest = path.Value[(AppPaths.Ui.Length + 1)..];
-        var slash = rest.IndexOf('/');
-        return (rest[..slash], rest[(slash + 1)..]);
     }
 }
