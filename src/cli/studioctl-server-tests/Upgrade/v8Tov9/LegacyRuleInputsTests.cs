@@ -153,6 +153,20 @@ public sealed class LegacyRuleInputsTests
         Assert.Equal(lacks, parser.LacksConditionalObject);
     }
 
+    // An input or helper key that shares a global's name is a property, not a way to the global object.
+    [Theory]
+    [InlineData("var conditionalRuleHandlerObject = { hide: function (obj) { return obj.document === 'Ja'; } };")]
+    [InlineData(
+        "var conditionalRuleHandlerObject = { hide: obj => true }; var conditionalRuleHandlerHelper = { hide: () => ({ parent: 'parent' }) };"
+    )]
+    public void HandlerWhoseKeysShareAGlobalsNameStillLacksTheFunction(string script)
+    {
+        var parser = new RuleHandlerParser("RuleHandler.js");
+        parser.Parse(script);
+
+        Assert.True(parser.LacksConditionalFunction("absent"));
+    }
+
     // Each of these gives window.ruleHandlerObject a 'missing' member when v4 ran the script.
     [Theory]
     [InlineData("var ruleHandlerObject = {}; window['ruleHandlerObject'].missing = helper;")]
