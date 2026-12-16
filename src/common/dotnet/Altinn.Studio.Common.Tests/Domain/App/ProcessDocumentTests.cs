@@ -465,4 +465,182 @@ public sealed class ProcessDocumentTests
             (problem.Kind.ToString(), problem.Path, problem.Range.Start.Line)
         );
     }
+
+    private static string SubformPdf(string config) =>
+        "<bpmn:serviceTask id=\"sub\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>subformPdf</altinn:taskType>"
+        + config
+        + "</altinn:taskExtension></bpmn:extensionElements></bpmn:serviceTask>";
+
+    [Fact]
+    public void V8AndV9ReadSubformPdfConfig()
+    {
+        var document = Process(
+            SubformPdf(
+                "<altinn:subformPdfConfig><altinn:subformComponentId>Sub</altinn:subformComponentId><altinn:subformDataTypeId>Model</altinn:subformDataTypeId></altinn:subformPdfConfig>"
+            ),
+            SubformPdf(
+                "<altinn:subformPdfConfig><altinn:subformUiFolder>subform</altinn:subformUiFolder></altinn:subformPdfConfig>"
+            ),
+            SubformPdf("")
+        );
+        var v8 = new V8ProcessParser(document);
+        var v9 = new V9ProcessParser(document);
+
+        Assert.True(v8.TryParseSubformPdfConfig(document.Tasks[0], out var firstV8, out _));
+        Assert.Equal(("Sub", "Model"), (firstV8?.ComponentId, firstV8?.DataTypeId));
+        Assert.True(v9.TryParseSubformPdfConfig(document.Tasks[0], out var firstV9, out _));
+        Assert.Null(firstV9);
+
+        Assert.True(v8.TryParseSubformPdfConfig(document.Tasks[1], out var secondV8, out _));
+        Assert.Null(secondV8);
+        Assert.True(v9.TryParseSubformPdfConfig(document.Tasks[1], out var secondV9, out _));
+        Assert.Equal("subform", secondV9?.UiFolder);
+
+        Assert.True(v8.TryParseSubformPdfConfig(document.Tasks[2], out var thirdV8, out _));
+        Assert.Null(thirdV8);
+        Assert.True(v9.TryParseSubformPdfConfig(document.Tasks[2], out var thirdV9, out _));
+        Assert.Null(thirdV9);
+    }
+
+    [Theory]
+    [InlineData(
+        "<altinn:subformPdfConfig><altinn:subformDataTypeId>Model</altinn:subformDataTypeId></altinn:subformPdfConfig>",
+        nameof(AppFileProblemKind.Missing),
+        "/definitions/process/task[1]/subformPdfConfig/subformComponentId"
+    )]
+    [InlineData(
+        "<altinn:subformPdfConfig><altinn:subformComponentId>  </altinn:subformComponentId></altinn:subformPdfConfig>",
+        nameof(AppFileProblemKind.WrongType),
+        "/definitions/process/task[1]/subformPdfConfig/subformComponentId"
+    )]
+    [InlineData(
+        "<altinn:subformPdfConfig><altinn:subformComponentId>A</altinn:subformComponentId><altinn:subformComponentId>B</altinn:subformComponentId></altinn:subformPdfConfig>",
+        nameof(AppFileProblemKind.Repeated),
+        "/definitions/process/task[1]/subformPdfConfig/subformComponentId"
+    )]
+    [InlineData(
+        "<altinn:subformPdfConfig><altinn:subformComponentId>A</altinn:subformComponentId><altinn:subformDataTypeId>M1</altinn:subformDataTypeId><altinn:subformDataTypeId>M2</altinn:subformDataTypeId></altinn:subformPdfConfig>",
+        nameof(AppFileProblemKind.Repeated),
+        "/definitions/process/task[1]/subformPdfConfig/subformDataTypeId"
+    )]
+    [InlineData(
+        "<altinn:subformPdfConfig /><altinn:subformPdfConfig />",
+        nameof(AppFileProblemKind.Repeated),
+        "/definitions/process/task[1]/subformPdfConfig"
+    )]
+    public void InvalidV8SubformPdfConfigIsAProblem(string config, string kind, string path)
+    {
+        var document = Process(SubformPdf(config));
+
+        Assert.False(new V8ProcessParser(document).TryParseSubformPdfConfig(document.Tasks[0], out _, out var problem));
+        Assert.Equal((kind, path), (problem.Kind.ToString(), problem.Path));
+    }
+
+    [Theory]
+    [InlineData(
+        "<altinn:subformPdfConfig><altinn:subformUiFolder> </altinn:subformUiFolder></altinn:subformPdfConfig>",
+        nameof(AppFileProblemKind.WrongType),
+        "/definitions/process/task[1]/subformPdfConfig/subformUiFolder"
+    )]
+    [InlineData(
+        "<altinn:subformPdfConfig><altinn:subformUiFolder>a</altinn:subformUiFolder><altinn:subformUiFolder>b</altinn:subformUiFolder></altinn:subformPdfConfig>",
+        nameof(AppFileProblemKind.Repeated),
+        "/definitions/process/task[1]/subformPdfConfig/subformUiFolder"
+    )]
+    public void InvalidV9SubformPdfConfigIsAProblem(string config, string kind, string path)
+    {
+        var document = Process(SubformPdf(config));
+
+        Assert.False(new V9ProcessParser(document).TryParseSubformPdfConfig(document.Tasks[0], out _, out var problem));
+        Assert.Equal((kind, path), (problem.Kind.ToString(), problem.Path));
+    }
+
+    [Fact]
+    public void WritersReplaceV8SubformPdfConfigWithV9SubformUiFolder()
+    {
+        var document = Document(
+            $"""
+            <bpmn:definitions {Namespaces}>
+              <bpmn:process id="p">
+                <bpmn:serviceTask id="sub" name="sub">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>subformPdf</altinn:taskType>
+                      <altinn:subformPdfConfig>
+                        <altinn:filenameTextResourceKey>pdf.name</altinn:filenameTextResourceKey>
+                        <altinn:subformComponentId>Sub</altinn:subformComponentId>
+                        <altinn:subformDataTypeId>Model</altinn:subformDataTypeId>
+                      </altinn:subformPdfConfig>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:serviceTask>
+              </bpmn:process>
+            </bpmn:definitions>
+            """
+        );
+        var edit = document.Edit();
+        var v8 = new V8ProcessWriter(edit);
+        var v9 = new V9ProcessWriter(edit);
+
+        Assert.True(v8.RemoveSubformComponentId(document.Tasks[0]));
+        Assert.True(v8.RemoveSubformDataTypeId(document.Tasks[0]));
+        v9.SetSubformUiFolder(document.Tasks[0], "SubformFolder");
+
+        Assert.Equal(
+            $"""
+            <bpmn:definitions {Namespaces}>
+              <bpmn:process id="p">
+                <bpmn:serviceTask id="sub" name="sub">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>subformPdf</altinn:taskType>
+                      <altinn:subformPdfConfig>
+                        <altinn:filenameTextResourceKey>pdf.name</altinn:filenameTextResourceKey>
+                        <altinn:subformUiFolder>SubformFolder</altinn:subformUiFolder>
+                      </altinn:subformPdfConfig>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:serviceTask>
+              </bpmn:process>
+            </bpmn:definitions>
+            """,
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void SubformPdfConfigWritersKeepCarriageReturnLineEndings()
+    {
+        string xml = (
+            $"""
+                <bpmn:definitions {Namespaces}>
+                  <bpmn:process id="p">
+                    <bpmn:serviceTask id="sub">
+                      <bpmn:extensionElements>
+                        <altinn:taskExtension>
+                          <altinn:taskType>subformPdf</altinn:taskType>
+                          <altinn:subformPdfConfig>
+                            <altinn:subformComponentId>Sub</altinn:subformComponentId>
+                          </altinn:subformPdfConfig>
+                        </altinn:taskExtension>
+                      </bpmn:extensionElements>
+                    </bpmn:serviceTask>
+                  </bpmn:process>
+                </bpmn:definitions>
+                """ + "\n"
+        ).Replace("\n", "\r");
+        var document = Document(xml);
+        var edit = document.Edit();
+
+        new V8ProcessWriter(edit).RemoveSubformComponentId(document.Tasks[0]);
+        new V9ProcessWriter(edit).SetSubformUiFolder(document.Tasks[0], "SubformFolder");
+
+        Assert.Equal(
+            xml.Replace(
+                "<altinn:subformComponentId>Sub</altinn:subformComponentId>",
+                "<altinn:subformUiFolder>SubformFolder</altinn:subformUiFolder>"
+            ),
+            edit.ToContent().Value
+        );
+    }
 }

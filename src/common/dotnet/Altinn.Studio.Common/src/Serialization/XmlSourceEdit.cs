@@ -25,7 +25,12 @@ internal sealed class XmlSourceEdit
     {
         SerializationCompat.ThrowIfNull(source, nameof(source));
         _source = source;
-        NewLine = source.Text.AsSpan().IndexOf("\r\n".AsSpan()) >= 0 ? "\r\n" : "\n";
+        int cr = source.Text.AsSpan().IndexOf('\r');
+        int lf = source.Text.AsSpan().IndexOf('\n');
+        NewLine =
+            cr >= 0 && (lf < 0 || cr < lf)
+                ? (cr + 1 < source.Text.Length && source.Text[cr + 1] == '\n' ? "\r\n" : "\r")
+                : "\n";
     }
 
     /// <summary>Whether no change has been asked for.</summary>

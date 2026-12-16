@@ -9,6 +9,10 @@ internal static class ProcessTaskParsing
     internal const string ExtensionElements = "extensionElements";
     internal const string TaskExtension = "taskExtension";
     internal const string TaskType = "taskType";
+    internal const string SubformPdfConfig = "subformPdfConfig";
+    internal const string SubformComponentId = "subformComponentId";
+    internal const string SubformDataTypeId = "subformDataTypeId";
+    internal const string SubformUiFolder = "subformUiFolder";
 
     // The id, which a task must have, and the task type it is given, or null when it is given none or only spaces.
     internal static bool TryParse(
@@ -79,4 +83,53 @@ internal static class ProcessTaskParsing
             .Node.Child(FormsProcess.BpmnNamespace, ExtensionElements)
             ?.Child(FormsProcess.AltinnNamespace, TaskExtension)
             ?.Child(FormsProcess.AltinnNamespace, TaskType);
+
+    // The single subformPdfConfig element of a task, or null when it has none. Fails when it is written more than once.
+    internal static bool TryFindSubformPdfConfig(
+        ProcessTaskEntry task,
+        out XmlSourceElement? config,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        config = null;
+        problem = null;
+        foreach (XmlSourceElement extensions in task.Node.Children)
+        {
+            if (!extensions.Is(FormsProcess.BpmnNamespace, ExtensionElements))
+            {
+                continue;
+            }
+
+            foreach (XmlSourceElement extension in extensions.Children)
+            {
+                if (!extension.Is(FormsProcess.AltinnNamespace, TaskExtension))
+                {
+                    continue;
+                }
+
+                foreach (XmlSourceElement child in extension.Children)
+                {
+                    if (!child.Is(FormsProcess.AltinnNamespace, SubformPdfConfig))
+                    {
+                        continue;
+                    }
+
+                    if (config is not null)
+                    {
+                        problem = new AppFileProblem(
+                            AppFileProblemKind.Repeated,
+                            Path(task) + "/" + SubformPdfConfig,
+                            task.Document.Range(child)
+                        );
+                        config = null;
+                        return false;
+                    }
+
+                    config = child;
+                }
+            }
+        }
+
+        return true;
+    }
 }

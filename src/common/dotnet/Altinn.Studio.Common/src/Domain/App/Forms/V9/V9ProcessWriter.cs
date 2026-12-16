@@ -75,6 +75,95 @@ sealed class V9ProcessWriter
         }
     }
 
+    /// <summary>
+    /// Gives a <c>subformPdf</c> task its <c>subformUiFolder</c>, adding <c>subformPdfConfig</c> and its enclosing
+    /// extension elements when the task has none.
+    /// </summary>
+    public void SetSubformUiFolder(ProcessTaskEntry task, string uiFolder)
+    {
+        SerializationCompat.ThrowIfNull(uiFolder, nameof(uiFolder));
+        Own(task);
+        if (!ProcessTaskParsing.TryFindSubformPdfConfig(task, out XmlSourceElement? config, out _))
+        {
+            throw new InvalidOperationException("subformPdfConfig is written more than once.");
+        }
+
+        if (config is not null)
+        {
+            XmlSourceElement? existing = null;
+            foreach (XmlSourceElement child in config.Children)
+            {
+                if (!child.Is(FormsProcess.AltinnNamespace, ProcessTaskParsing.SubformUiFolder))
+                {
+                    continue;
+                }
+
+                if (existing is not null)
+                {
+                    throw new InvalidOperationException("subformUiFolder is written more than once.");
+                }
+
+                existing = child;
+            }
+
+            if (existing is not null)
+            {
+                _edit.Xml.SetText(existing, uiFolder);
+                return;
+            }
+
+            _edit.Xml.Append(
+                config,
+                new XmlNewElement(
+                    FormsProcess.AltinnNamespace,
+                    ProcessTaskParsing.SubformUiFolder,
+                    AltinnPrefix,
+                    uiFolder
+                )
+            );
+            return;
+        }
+
+        var folder = new XmlNewElement(
+            FormsProcess.AltinnNamespace,
+            ProcessTaskParsing.SubformUiFolder,
+            AltinnPrefix,
+            uiFolder
+        );
+        var addedConfig = new XmlNewElement(
+            FormsProcess.AltinnNamespace,
+            ProcessTaskParsing.SubformPdfConfig,
+            AltinnPrefix
+        ).With(folder);
+        XmlSourceElement? extensions = task.Node.Child(
+            FormsProcess.BpmnNamespace,
+            ProcessTaskParsing.ExtensionElements
+        );
+        if (extensions?.Child(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension) is { } extension)
+        {
+            _edit.Xml.Append(extension, addedConfig);
+            return;
+        }
+
+        var addedExtension = new XmlNewElement(
+            FormsProcess.AltinnNamespace,
+            ProcessTaskParsing.TaskExtension,
+            AltinnPrefix
+        ).With(addedConfig);
+        if (extensions is not null)
+        {
+            _edit.Xml.Append(extensions, addedExtension);
+            return;
+        }
+
+        _edit.Xml.Append(
+            task.Node,
+            new XmlNewElement(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements, BpmnPrefix).With(
+                addedExtension
+            )
+        );
+    }
+
     private void Own(ProcessTaskEntry task)
     {
         SerializationCompat.ThrowIfNull(task, nameof(task));

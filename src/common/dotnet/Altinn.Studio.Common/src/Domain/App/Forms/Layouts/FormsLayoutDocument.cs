@@ -31,9 +31,9 @@ sealed class FormsLayoutDocument : IAppDocument
         _file = file;
         var problems = new List<AppFileProblem>();
         Data = Member(file.Root, DataName, NanoJsonType.Object, "/" + DataName, problems);
-        NanoJsonValue layout = Member(Data, LayoutName, NanoJsonType.Array, Path, problems);
+        Layout = Member(Data, LayoutName, NanoJsonType.Array, Path, problems);
         ValueList<(NanoJsonValue Item, TextRange Range)> items =
-            layout.Type == NanoJsonType.Array ? file.Items(layout) : [];
+            Layout.Type == NanoJsonType.Array ? file.Items(Layout) : [];
         var components = new LayoutComponentEntry[items.Count];
         for (int index = 0; index < components.Length; index++)
         {
@@ -90,6 +90,9 @@ sealed class FormsLayoutDocument : IAppDocument
 
     // What the page has under data, beside its components. Undefined when Problems says why it cannot be read.
     internal NanoJsonValue Data { get; }
+
+    // The list of components under data.layout. Undefined when Problems says why it cannot be read.
+    internal NanoJsonValue Layout { get; }
 
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content);

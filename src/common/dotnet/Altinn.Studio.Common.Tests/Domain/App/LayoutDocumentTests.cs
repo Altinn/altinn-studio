@@ -1277,4 +1277,37 @@ public sealed class LayoutDocumentTests
         Assert.Throws<InvalidOperationException>(() => writer.SetType(document.Components[0], "Heading"));
         Assert.Throws<ArgumentException>(() => writer.SetType(other.Components[0], "Heading"));
     }
+
+    [Fact]
+    public void V9WriterRemovesAComponentAndLeavesTheOthers()
+    {
+        var document = Document(
+            """
+            {
+              "data": {
+                "layout": [
+                  { "id": "keep", "type": "Paragraph" },
+                  { "id": "copy", "type": "Subform", "layoutSet": "sub" }
+                ]
+              }
+            }
+            """
+        );
+        var edit = document.Edit();
+
+        new V9LayoutWriter(edit).RemoveComponent(document.Components[1]);
+
+        Assert.Equal(
+            """
+            {
+              "data": {
+                "layout": [
+                  { "id": "keep", "type": "Paragraph" }
+                ]
+              }
+            }
+            """,
+            edit.ToContent().Value
+        );
+    }
 }

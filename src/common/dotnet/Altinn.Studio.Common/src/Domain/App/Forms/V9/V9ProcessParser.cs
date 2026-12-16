@@ -203,6 +203,72 @@ sealed class V9ProcessParser
         problem = null;
         return true;
     }
+
+    /// <summary>
+    /// Parses the v9 <c>subformPdfConfig</c> of a task (<c>subformUiFolder</c>). Gives <c>null</c> when the task has
+    /// no <c>subformUiFolder</c>.
+    /// </summary>
+    public bool TryParseSubformPdfConfig(
+        ProcessTaskEntry task,
+        out V9SubformPdfConfig? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        SerializationCompat.ThrowIfNull(task, nameof(task));
+        if (!ReferenceEquals(task.Document, _document))
+        {
+            throw new ArgumentException("The task is not from the document this parser reads.", nameof(task));
+        }
+
+        value = null;
+        if (!ProcessTaskParsing.TryFindSubformPdfConfig(task, out XmlSourceElement? config, out problem))
+        {
+            return false;
+        }
+
+        if (config is null)
+        {
+            return true;
+        }
+
+        XmlSourceElement? uiFolder = null;
+        string folderPath =
+            ProcessTaskParsing.Path(task)
+            + "/"
+            + ProcessTaskParsing.SubformPdfConfig
+            + "/"
+            + ProcessTaskParsing.SubformUiFolder;
+        foreach (XmlSourceElement child in config.Children)
+        {
+            if (!child.Is(FormsProcess.AltinnNamespace, ProcessTaskParsing.SubformUiFolder))
+            {
+                continue;
+            }
+
+            if (uiFolder is not null)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.Repeated, folderPath, task.Document.Range(child));
+                return false;
+            }
+
+            uiFolder = child;
+        }
+
+        if (uiFolder is null)
+        {
+            return true;
+        }
+
+        string folder = uiFolder.Text.Trim();
+        if (folder.Length == 0)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, folderPath, task.Document.Range(uiFolder));
+            return false;
+        }
+
+        value = new V9SubformPdfConfig(folder);
+        return true;
+    }
 }
 
 /// <summary>An end event of the process as v9 of the app library reads it. Only the parser creates one.</summary>
@@ -322,4 +388,24 @@ sealed record V9ExclusiveGateway
 
     /// <summary>The id of the gateway.</summary>
     public string Id { get; }
+}
+
+/// <summary>
+/// The configuration of a <c>subformPdf</c> service task as v9 of the app library reads it: the UI folder of the
+/// subform. Only the parser creates one.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9SubformPdfConfig
+{
+    internal V9SubformPdfConfig(string uiFolder)
+    {
+        UiFolder = uiFolder;
+    }
+
+    /// <summary>The name of the subform's UI folder under <c>App/ui</c>.</summary>
+    public string UiFolder { get; }
 }

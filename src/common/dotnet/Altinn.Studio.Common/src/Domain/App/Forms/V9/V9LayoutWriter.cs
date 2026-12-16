@@ -26,6 +26,13 @@ sealed class V9LayoutWriter
         _edit = edit;
     }
 
+    /// <summary>Removes a component from the page's <c>data.layout</c> list.</summary>
+    public void RemoveComponent(LayoutComponentEntry component)
+    {
+        CheckDocument(component);
+        _edit.Json.RemoveItem(component.Document.Layout, component.Node);
+    }
+
     /// <summary>Gives a component its type, which says what the app frontend shows it as.</summary>
     /// <exception cref="InvalidOperationException">The type is written more than once.</exception>
     public void SetType(LayoutComponentEntry component, string type) =>
