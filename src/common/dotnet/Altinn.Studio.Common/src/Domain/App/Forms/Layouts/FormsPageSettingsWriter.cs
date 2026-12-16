@@ -34,17 +34,7 @@ sealed class FormsPageSettingsWriter(AppFileEdit edit)
                 throw new InvalidOperationException("'pages' is written more than once.");
         }
 
-        switch (AppFileJson.Find(section.Value, "order", out NanoJsonProperty order, exactCase: true))
-        {
-            case 0:
-                edit.Json.Add(section.Value, "order", json);
-                break;
-            case 1:
-                edit.Json.Replace(order.Value, json);
-                break;
-            default:
-                throw new InvalidOperationException("'order' is written more than once.");
-        }
+        AppFileJson.Set(edit, section.Value, "order", json, exactCase: true);
     }
 
     /// <summary>Sets the <c>$schema</c> URI of the settings file.</summary>
@@ -52,16 +42,6 @@ sealed class FormsPageSettingsWriter(AppFileEdit edit)
     {
         SerializationCompat.ThrowIfNull(schema, nameof(schema));
         string json = NanoJsonEdit.Quote(schema);
-        switch (AppFileJson.Find(Document.Root, "$schema", out NanoJsonProperty written, exactCase: true))
-        {
-            case 0:
-                edit.Json.Add(Document.Root, "$schema", json);
-                break;
-            case 1:
-                edit.Json.Replace(written.Value, json);
-                break;
-            default:
-                throw new InvalidOperationException("'$schema' is written more than once.");
-        }
+        AppFileJson.Set(edit, Document.Root, "$schema", json, exactCase: true);
     }
 }

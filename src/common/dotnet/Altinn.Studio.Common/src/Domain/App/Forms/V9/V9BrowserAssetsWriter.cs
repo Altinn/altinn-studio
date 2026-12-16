@@ -40,21 +40,8 @@ sealed class V9BrowserAssetsWriter
     internal static string Format(V9BrowserAssets assets) =>
         $$"""{"stylesheets":{{FormatStylesheets(assets.Stylesheets)}},"scripts":{{FormatScripts(assets.Scripts)}}}""";
 
-    private void SetProperty(string name, string json)
-    {
-        NanoJsonValue root = Document.Root;
-        switch (AppFileJson.Find(root, name, out NanoJsonProperty written, exactCase: false))
-        {
-            case 0:
-                _edit.Json.Add(root, name, json);
-                break;
-            case 1:
-                _edit.Json.Replace(written.Value, json);
-                break;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
-    }
+    private void SetProperty(string name, string json) =>
+        AppFileJson.Set(_edit, Document.Root, name, json, exactCase: false);
 
     private static string FormatStylesheets(ValueList<V9BrowserStylesheet> stylesheets)
     {

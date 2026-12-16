@@ -27,7 +27,7 @@ sealed partial class V8LayoutWriter
     /// <summary>Sets the questions, answer and options on a single scale.</summary>
     public void SetLikert(LayoutComponentEntry entry, Frontend3Likert scale)
     {
-        CheckDocument(entry);
+        _edit.CheckComponent(entry);
         SerializationCompat.ThrowIfNull(scale, nameof(scale));
         SetType(entry, "Likert");
         if (scale.Filter.Type != NanoJsonType.Undefined)
@@ -50,7 +50,7 @@ sealed partial class V8LayoutWriter
     /// <summary>Shows all validation messages when saving a row.</summary>
     public void ValidateOnSaveRow(LayoutComponentEntry entry)
     {
-        CheckDocument(entry);
+        _edit.CheckComponent(entry);
         Add(entry.Node, "validateOnSaveRow", """["All"]""");
     }
 
@@ -63,14 +63,14 @@ sealed partial class V8LayoutWriter
 
     private void Validate(LayoutComponentEntry entry, string name, string page)
     {
-        CheckDocument(entry);
+        _edit.CheckComponent(entry);
         Add(entry.Node, name, "{\"page\":" + NanoJsonEdit.Quote(page) + ",\"show\":[\"All\"]}");
     }
 
     /// <summary>Gives a text binding its new name, replacing any previous binding under that name.</summary>
     public bool RenameTextResourceBinding(LayoutComponentEntry entry, string from, string to)
     {
-        CheckDocument(entry);
+        _edit.CheckComponent(entry);
         var bindings = Single(entry.Node, "textResourceBindings").Value;
         var source = Single(bindings, from);
         if (source.Value.Type == NanoJsonType.Undefined)
@@ -89,7 +89,7 @@ sealed partial class V8LayoutWriter
     /// <summary>Includes a data type once in the attachment list.</summary>
     public void IncludeDataType(LayoutComponentEntry entry, string id)
     {
-        CheckDocument(entry);
+        _edit.CheckComponent(entry);
         var ids = Single(entry.Node, "dataTypeIds").Value;
         if (ids.Type != NanoJsonType.Array)
         {
@@ -111,11 +111,7 @@ sealed partial class V8LayoutWriter
 
     private void Set(LayoutComponentEntry entry, string name, string json)
     {
-        CheckDocument(entry);
-        var current = Single(entry.Node, name).Value;
-        if (current.Type == NanoJsonType.Undefined)
-            _edit.Json.Add(entry.Node, name, json);
-        else
-            _edit.Json.Replace(current, json);
+        _edit.CheckComponent(entry);
+        AppFileJson.Set(_edit, entry.Node, name, json, exactCase: true);
     }
 }

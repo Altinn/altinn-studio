@@ -29,7 +29,7 @@ sealed class V9LayoutWriter
     /// <summary>Removes a component from the page's <c>data.layout</c> list.</summary>
     public void RemoveComponent(LayoutComponentEntry component)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         _edit.Json.RemoveItem(component.Document.Layout, component.Node);
     }
 
@@ -49,7 +49,7 @@ sealed class V9LayoutWriter
     /// <summary>Adds <c>taskId</c> to the existing <c>target</c> object of a <c>Summary2</c> component.</summary>
     public void SetSummary2TargetTaskId(LayoutComponentEntry component, string taskId)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         SerializationCompat.ThrowIfNull(taskId, nameof(taskId));
         if (
             AppFileJson.Find(component.Node, V8LayoutParser.TargetName, out NanoJsonProperty target, exactCase: true)
@@ -88,7 +88,7 @@ sealed class V9LayoutWriter
         ValueList<string>? excludedChildren
     )
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         SerializationCompat.ThrowIfNull(componentRef, nameof(componentRef));
         SetType(component, V8Summary2.ComponentType);
 
@@ -169,17 +169,8 @@ sealed class V9LayoutWriter
         Rename(component, V8LayoutParser.TextResourceBindingsName, name, newName);
 
     /// <summary>Says which types of validation a place of the page shows, in the order given.</summary>
-    public void SetShownValidations(V8ShownValidations shown, IEnumerable<string> types)
-    {
-        SerializationCompat.ThrowIfNull(shown, nameof(shown));
-        SerializationCompat.ThrowIfNull(types, nameof(types));
-        if (!ReferenceEquals(shown.Document, _edit.Document))
-        {
-            throw new ArgumentException("The list is not from the document being changed.", nameof(shown));
-        }
-
-        _edit.Json.Replace(shown.List, "[" + string.Join(", ", types.Select(NanoJsonEdit.Quote)) + "]");
-    }
+    public void SetShownValidations(V8ShownValidations shown, IEnumerable<string> types) =>
+        _edit.SetShownValidations(shown, types);
 
     /// <summary>
     /// Makes a component take its options from one source, which v9 requires: the other sources are removed, and so
@@ -223,7 +214,7 @@ sealed class V9LayoutWriter
     /// <exception cref="InvalidOperationException">It is written more than once in an override.</exception>
     public void RemoveCompactFromOverrides(LayoutComponentEntry component)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         if (
             AppFileJson.Find(
                 component.Node,
@@ -249,7 +240,7 @@ sealed class V9LayoutWriter
     /// <exception cref="InvalidOperationException"><c>componentType</c> is written more than once in an override.</exception>
     public void ReplaceOverrideComponentType(LayoutComponentEntry component, string oldType, string newType)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         SerializationCompat.ThrowIfNull(oldType, nameof(oldType));
         SerializationCompat.ThrowIfNull(newType, nameof(newType));
         if (
@@ -290,7 +281,7 @@ sealed class V9LayoutWriter
     /// <exception cref="InvalidOperationException">The bindings or the binding are written more than once.</exception>
     public void RemoveTextResourceBinding(LayoutComponentEntry component, string name)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         SerializationCompat.ThrowIfNull(name, nameof(name));
         switch (
             AppFileJson.Find(
@@ -378,7 +369,7 @@ sealed class V9LayoutWriter
     /// <exception cref="InvalidOperationException">The label settings or the indicator are written more than once.</exception>
     public void FollowOptionalIndicatorSettings(LayoutComponentEntry component)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         switch (
             AppFileJson.Find(
                 component.Node,
@@ -416,7 +407,7 @@ sealed class V9LayoutWriter
         IEnumerable<(string Name, string Field)> values
     )
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         SerializationCompat.ThrowIfNull(values, nameof(values));
         var added = values
             .Select(value => (value.Name, Json: "[\"dataModel\", " + NanoJsonEdit.Quote(value.Field) + "]"))
@@ -453,23 +444,12 @@ sealed class V9LayoutWriter
         }
     }
 
-    private void RemoveMember(NanoJsonValue container, string name)
-    {
-        switch (AppFileJson.Find(container, name, out NanoJsonProperty written, exactCase: true))
-        {
-            case 0:
-                break;
-            case 1:
-                _edit.Json.Remove(container, written);
-                break;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
-    }
+    private void RemoveMember(NanoJsonValue container, string name) =>
+        AppFileJson.Remove(_edit, container, name, exactCase: true);
 
     private void Rename(LayoutComponentEntry component, string bindings, string name, string newName)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         SerializationCompat.ThrowIfNull(name, nameof(name));
         SerializationCompat.ThrowIfNull(newName, nameof(newName));
         if (AppFileJson.Find(component.Node, bindings, out NanoJsonProperty written, exactCase: true) != 1)
@@ -498,32 +478,13 @@ sealed class V9LayoutWriter
 
     private void Remove(LayoutComponentEntry component, string name)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         RemoveMember(component.Node, name);
     }
 
     private void Set(LayoutComponentEntry component, string name, string json)
     {
-        CheckDocument(component);
-        switch (AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true))
-        {
-            case 0:
-                _edit.Json.Add(component.Node, name, json);
-                break;
-            case 1:
-                _edit.Json.Replace(written.Value, json);
-                break;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
-    }
-
-    private void CheckDocument(LayoutComponentEntry component)
-    {
-        SerializationCompat.ThrowIfNull(component, nameof(component));
-        if (!ReferenceEquals(component.Document, _edit.Document))
-        {
-            throw new ArgumentException("The component is not from the document being changed.", nameof(component));
-        }
+        _edit.CheckComponent(component);
+        AppFileJson.Set(_edit, component.Node, name, json, exactCase: true);
     }
 }

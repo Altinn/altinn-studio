@@ -61,20 +61,7 @@ sealed class V9UiSettingsWriter
             + orderJson
             + hidePart
             + "\n}";
-
-        switch (
-            AppFileJson.Find(Document.Root, V9UiSettingsParser.PagesName, out NanoJsonProperty section, exactCase: true)
-        )
-        {
-            case 0:
-                _edit.Json.Add(Document.Root, V9UiSettingsParser.PagesName, pagesJson);
-                break;
-            case 1:
-                _edit.Json.Replace(section.Value, pagesJson);
-                break;
-            default:
-                throw new InvalidOperationException($"'{V9UiSettingsParser.PagesName}' is written more than once.");
-        }
+        AppFileJson.Set(_edit, Document.Root, V9UiSettingsParser.PagesName, pagesJson, exactCase: true);
     }
 
     /// <summary>Removes <c>pages.groups</c> from the settings, when written.</summary>
@@ -84,44 +71,13 @@ sealed class V9UiSettingsWriter
     public bool RemovePdfLayoutName() => RemoveFromPages(V9UiSettingsParser.PdfLayoutNameKey);
 
     /// <summary>Says which types of validation a place of the settings shows, in the order given.</summary>
-    public void SetShownValidations(V8ShownValidations shown, IEnumerable<string> types)
-    {
-        SerializationCompat.ThrowIfNull(shown, nameof(shown));
-        SerializationCompat.ThrowIfNull(types, nameof(types));
-        if (!ReferenceEquals(shown.Document, _edit.Document))
-        {
-            throw new ArgumentException("The list is not from the document being changed.", nameof(shown));
-        }
-
-        _edit.Json.Replace(shown.List, "[" + string.Join(", ", types.Select(NanoJsonEdit.Quote)) + "]");
-    }
+    public void SetShownValidations(V8ShownValidations shown, IEnumerable<string> types) =>
+        _edit.SetShownValidations(shown, types);
 
     private bool RemoveFromPages(string name)
     {
-        switch (
-            AppFileJson.Find(Document.Root, V9UiSettingsParser.PagesName, out NanoJsonProperty section, exactCase: true)
-        )
-        {
-            case 0:
-                return false;
-            case 1 when section.Value.Type != NanoJsonType.Object:
-                return false;
-            case 1:
-                break;
-            default:
-                throw new InvalidOperationException($"'{V9UiSettingsParser.PagesName}' is written more than once.");
-        }
-
-        switch (AppFileJson.Find(section.Value, name, out NanoJsonProperty written, exactCase: true))
-        {
-            case 0:
-                return false;
-            case 1:
-                _edit.Json.Remove(section.Value, written);
-                return true;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
+        var pages = AppFileJson.SingleOrMissing(Document.Root, V9UiSettingsParser.PagesName, exactCase: true).Value;
+        return pages.Type == NanoJsonType.Object && AppFileJson.Remove(_edit, pages, name, exactCase: true);
     }
 
     private void Set(string name, string value)

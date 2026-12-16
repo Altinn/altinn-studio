@@ -76,6 +76,29 @@ internal static class AppFileJson
         return false;
     }
 
+    internal static NanoJsonProperty SingleOrMissing(NanoJsonValue container, string name, bool exactCase) =>
+        Find(container, name, out var written, exactCase) <= 1
+            ? written
+            : throw new InvalidOperationException($"'{name}' is written more than once.");
+
+    internal static void Set(AppFileEdit edit, NanoJsonValue container, string name, string json, bool exactCase)
+    {
+        var current = SingleOrMissing(container, name, exactCase).Value;
+        if (current.Type == NanoJsonType.Undefined)
+            edit.Json.Add(container, name, json);
+        else
+            edit.Json.Replace(current, json);
+    }
+
+    internal static bool Remove(AppFileEdit edit, NanoJsonValue container, string name, bool exactCase)
+    {
+        var written = SingleOrMissing(container, name, exactCase);
+        if (written.Value.Type == NanoJsonType.Undefined)
+            return false;
+        edit.Json.Remove(container, written);
+        return true;
+    }
+
     // Whether two values say the same, however they are written: the same names with the same values, in any order.
     // An object with a name written twice says nothing for certain.
     internal static bool SameValue(NanoJsonValue left, NanoJsonValue right)

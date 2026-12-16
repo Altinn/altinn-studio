@@ -30,17 +30,7 @@ sealed class FormsTextResourcesWriter
         SerializationCompat.ThrowIfNull(id, nameof(id));
         Own(resource);
         const string name = FormsTextResourcesParser.IdName;
-        switch (AppFileJson.Find(resource.Node, name, out NanoJsonProperty written))
-        {
-            case 0:
-                _edit.Json.Add(resource.Node, name, NanoJsonEdit.Quote(id));
-                break;
-            case 1:
-                _edit.Json.Replace(written.Value, NanoJsonEdit.Quote(id));
-                break;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
+        AppFileJson.Set(_edit, resource.Node, name, NanoJsonEdit.Quote(id), exactCase: false);
     }
 
     /// <summary>Removes a text resource from the file.</summary>

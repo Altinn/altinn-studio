@@ -115,19 +115,8 @@ sealed class Frontend3LayoutWriter
         return Remove(entry.Node, name);
     }
 
-    private bool Remove(NanoJsonValue container, string name)
-    {
-        switch (AppFileJson.Find(container, name, out var property, exactCase: true))
-        {
-            case 0:
-                return false;
-            case 1:
-                _edit.Json.Remove(container, property);
-                return true;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
-    }
+    private bool Remove(NanoJsonValue container, string name) =>
+        AppFileJson.Remove(_edit, container, name, exactCase: true);
 
     private void Check(LayoutComponentEntry entry)
     {

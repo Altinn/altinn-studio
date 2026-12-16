@@ -29,7 +29,7 @@ sealed partial class V8LayoutWriter
     /// <exception cref="InvalidOperationException">A grid or its width is written more than once.</exception>
     public void RemoveGridXl(LayoutComponentEntry component)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         NanoJsonValue grid = Single(component.Node, V8LayoutParser.GridName).Value;
         Remove(grid, V8LayoutParser.XlName);
         foreach (string name in V8LayoutParser.InnerGridNames)
@@ -45,7 +45,7 @@ sealed partial class V8LayoutWriter
     /// <exception cref="InvalidOperationException">It is written more than once.</exception>
     public void RemoveSaveWhileTyping(LayoutComponentEntry component)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         Remove(component.Node, V8LayoutParser.SaveWhileTypingName);
     }
 
@@ -87,7 +87,7 @@ sealed partial class V8LayoutWriter
     /// <exception cref="InvalidOperationException">The bindings or a title are written more than once.</exception>
     public void RemoveSummaryTitles(LayoutComponentEntry component)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         NanoJsonProperty bindings = Single(component.Node, V8LayoutParser.TextResourceBindingsName);
         if (bindings.Value.Type != NanoJsonType.Object)
         {
@@ -119,31 +119,14 @@ sealed partial class V8LayoutWriter
 
     private void RemoveFrom(LayoutComponentEntry component, string name)
     {
-        CheckDocument(component);
+        _edit.CheckComponent(component);
         Remove(component.Node, name);
     }
 
-    private void Remove(NanoJsonValue container, string name)
-    {
-        NanoJsonProperty written = Single(container, name);
-        if (written.Value.Type != NanoJsonType.Undefined)
-        {
-            _edit.Json.Remove(container, written);
-        }
-    }
+    private void Remove(NanoJsonValue container, string name) =>
+        AppFileJson.Remove(_edit, container, name, exactCase: true);
 
     // What an object has under a name, when it is written at most once.
     private static NanoJsonProperty Single(NanoJsonValue container, string name) =>
-        AppFileJson.Find(container, name, out NanoJsonProperty written, exactCase: true) <= 1
-            ? written
-            : throw new InvalidOperationException($"'{name}' is written more than once.");
-
-    private void CheckDocument(LayoutComponentEntry component)
-    {
-        SerializationCompat.ThrowIfNull(component, nameof(component));
-        if (!ReferenceEquals(component.Document, _edit.Document))
-        {
-            throw new ArgumentException("The component is not from the document being changed.", nameof(component));
-        }
-    }
+        AppFileJson.SingleOrMissing(container, name, exactCase: true);
 }

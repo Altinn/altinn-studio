@@ -71,17 +71,7 @@ sealed class LaunchSettingsWriter
         Own(profile);
         const string name = LaunchSettingsParser.DotNetRunMessagesName;
         string json = value ? "true" : "false";
-        switch (AppFileJson.Find(profile.Node, name, out NanoJsonProperty written, exactCase: true))
-        {
-            case 0:
-                _edit.Json.Add(profile.Node, name, json);
-                break;
-            case 1:
-                _edit.Json.Replace(written.Value, json);
-                break;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
+        AppFileJson.Set(_edit, profile.Node, name, json, exactCase: true);
     }
 
     /// <summary>

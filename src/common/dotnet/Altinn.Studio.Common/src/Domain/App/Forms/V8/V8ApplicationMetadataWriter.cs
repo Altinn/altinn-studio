@@ -76,17 +76,6 @@ sealed class V8ApplicationMetadataWriter
         return Remove(dataType.Node, name);
     }
 
-    private bool Remove(NanoJsonValue container, string name)
-    {
-        switch (AppFileJson.Find(container, name, out NanoJsonProperty written))
-        {
-            case 0:
-                return false;
-            case 1:
-                _edit.Json.Remove(container, written);
-                return true;
-            default:
-                throw new InvalidOperationException($"'{name}' is written more than once.");
-        }
-    }
+    private bool Remove(NanoJsonValue container, string name) =>
+        AppFileJson.Remove(_edit, container, name, exactCase: false);
 }
