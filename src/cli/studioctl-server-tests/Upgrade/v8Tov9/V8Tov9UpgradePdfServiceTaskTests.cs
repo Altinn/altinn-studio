@@ -207,6 +207,42 @@ public sealed class V8Tov9UpgradePdfServiceTaskTests : IDisposable
         Assert.False(Directory.Exists(Path.Join(_app.Root, "App/ui/form")));
     }
 
+    [Fact]
+    public async Task PdfTaskBeforeAFeedbackTask_LeavesTheFeedbackTaskAsIs()
+    {
+        // The PDF task the upgrade inserts after a data task never waits, so the feedback task after it gets
+        // the same advice as it did behind the data task.
+        _app.WriteSourceApp();
+        _app.Write(
+            "config/applicationmetadata.json",
+            Metadata(FormDataType("model", "Task_1", enablePdfCreation: true))
+        );
+        _app.Write(
+            "config/process/process.bpmn",
+            Process(
+                StartEvent("StartEvent_1"),
+                Task("Task_1", "data"),
+                Task("Task_2", "feedback"),
+                EndEvent("EndEvent_1"),
+                Flow("Flow_start", "StartEvent_1", "Task_1"),
+                Flow("Flow_1", "Task_1", "Task_2"),
+                Flow("Flow_end", "Task_2", "EndEvent_1")
+            )
+        );
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""");
+        _app.Write("ui/form/Settings.json", """{"pages":{"order":["Page"]}}""");
+        _app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[]}}""");
+
+        var report = await Upgrade();
+
+        var process = _app.Read("config/process/process.bpmn");
+        Assert.Contains("sourceRef=\"Task_1\" targetRef=\"PdfTask_Task_1\"", process, StringComparison.Ordinal);
+        Assert.Contains("sourceRef=\"PdfTask_Task_1\" targetRef=\"Task_2\"", process, StringComparison.Ordinal);
+        var feedback = Assert.Single(report.Findings, f => f.RuleId == "app.feedbackTasksBehindServiceTasks");
+        Assert.Equal("process.feedbackDeployWindow", feedback.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, feedback.Kind);
+    }
+
     private async Task<UpgradeReport> Upgrade()
     {
         var report = new UpgradeReport();

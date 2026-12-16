@@ -5,7 +5,7 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.ProcessAdvisories;
 
 /// <summary>
 /// Read-only advisory: flags <c>feedback</c> tasks that sit directly behind a service task in
-/// process.bpmn (possibly through gateways). In v9 the process parks on a service task while its
+/// process.bpmn (possibly through gateways and PDF tasks). In v9 the process parks on a service task while its
 /// work is pending and the frontend shows a waiting step automatically, so a trailing feedback
 /// task is usually a leftover v8 waiting pattern that now adds a second gate only an authorized
 /// out-of-band process/next can clear.
@@ -160,9 +160,11 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
         $"To see which are waiting, search the app's instances in Storage with process.currentTask={feedbackTaskId}.";
 
     /// <summary>
-    /// Walks incoming sequence flows from the given node, looking through gateways, and returns the
-    /// ids of any service tasks found as the effective predecessor. Other element kinds (tasks,
-    /// events) end their path: a feedback task behind a data task is the normal v8/v9 pattern.
+    /// Walks incoming sequence flows from the given node, looking through gateways and PDF service
+    /// tasks, and returns the ids of any other service tasks found as the effective predecessor. A PDF
+    /// task never waits, so a feedback task behind one waits for whatever is in front of it. Other
+    /// element kinds (tasks, events) end their path: a feedback task behind a data task is the normal
+    /// v8/v9 pattern.
     /// </summary>
     private static List<string> FindUpstreamServiceTasks(
         string startId,
@@ -183,19 +185,29 @@ internal sealed class FeedbackAfterServiceTaskAdvisor
                 if (!visited.Add(source) || !elementsById.TryGetValue(source, out var sourceElement))
                     continue;
 
-                if (sourceElement.Name.LocalName == "serviceTask")
-                {
-                    hits.Add(source);
-                }
-                else if (sourceElement.Name.LocalName.EndsWith("Gateway", StringComparison.OrdinalIgnoreCase))
+                if (
+                    sourceElement.Name.LocalName.EndsWith("Gateway", StringComparison.OrdinalIgnoreCase)
+                    || IsPdfTask(sourceElement)
+                )
                 {
                     queue.Enqueue(source);
+                }
+                else if (sourceElement.Name.LocalName == "serviceTask")
+                {
+                    hits.Add(source);
                 }
             }
         }
 
         return hits;
     }
+
+    private static bool IsPdfTask(XElement task) =>
+        GetAltinnTaskType(task) is { } taskType
+        && (
+            string.Equals(taskType, "pdf", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(taskType, "subformPdf", StringComparison.OrdinalIgnoreCase)
+        );
 
     private static string? GetAltinnTaskType(XElement task) =>
         task.Element(XName.Get("extensionElements", task.Name.NamespaceName))

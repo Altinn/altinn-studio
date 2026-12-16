@@ -165,7 +165,11 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
         using var app = new TempAppFolder();
         app.Write(
             "config/process/process.bpmn",
-            Process(ServiceTask("Task_Pdf", "pdf"), Task("Task_Wait", "feedback"), Flow("f1", "Task_Pdf", "Task_Wait"))
+            Process(
+                ServiceTask("Task_Custom", "archiveCopy"),
+                Task("Task_Wait", "feedback"),
+                Flow("f1", "Task_Custom", "Task_Wait")
+            )
         );
 
         var result = new FeedbackAfterServiceTaskAdvisor(app.Root).Analyze();
@@ -173,11 +177,94 @@ public sealed class FeedbackAfterServiceTaskAdvisorTests : IDisposable
         Assert.Empty(result.Warnings);
         var todo = Assert.Single(result.Todos);
         Assert.StartsWith(
-            "The feedback task 'Task_Wait' follows the service task 'Task_Pdf'.",
+            "The feedback task 'Task_Wait' follows the service task 'Task_Custom'.",
             todo,
             StringComparison.Ordinal
         );
         Assert.Contains("process.currentTask=Task_Wait", todo, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("pdf")]
+    [InlineData("subformPdf")]
+    public void FeedbackBehindPdfTaskAfterDataTask_GetsOnlyTheDeployWindowWarning(string pdfTaskType)
+    {
+        // The upgrade puts a PDF task between a data task and a feedback task. A PDF task never waits,
+        // so the feedback task waits for the same thing as it did behind the data task.
+        var result = Analyze(
+            Process(
+                Task("Task_1", "data"),
+                ServiceTask("PdfTask_Task_1", pdfTaskType),
+                Task("Task_Wait", "feedback"),
+                Flow("f1", "Task_1", "PdfTask_Task_1"),
+                Flow("f2", "PdfTask_Task_1", "Task_Wait")
+            )
+        );
+
+        Assert.Empty(result.Todos);
+        var warning = Assert.Single(result.Findings);
+        Assert.Equal("process.feedbackDeployWindow", warning.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, warning.Kind);
+    }
+
+    [Fact]
+    public void FeedbackBehindEFormidlingAfterPdfTask_StillSaysToRemoveIt()
+    {
+        var result = Analyze(
+            Process(
+                Task("Task_1", "data"),
+                ServiceTask("PdfTask_Task_1", "pdf"),
+                ServiceTask("EFormidlingTask_Task_1", "eFormidling"),
+                Task("Task_Wait", "feedback"),
+                Flow("f1", "Task_1", "PdfTask_Task_1"),
+                Flow("f2", "PdfTask_Task_1", "EFormidlingTask_Task_1"),
+                Flow("f3", "EFormidlingTask_Task_1", "Task_Wait")
+            )
+        );
+
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal("process.removeReceiptWait", decision.Code);
+        Assert.Equal(["Task_Wait", "EFormidlingTask_Task_1"], decision.Evidence.Select(site => site.Symbol));
+    }
+
+    [Theory]
+    [InlineData("eFormidling", "process.removeReceiptWait")]
+    [InlineData("archiveCopy", "process.reviewFeedback")]
+    public void FeedbackBehindPdfTask_IsJudgedByTheServiceTaskInFrontOfIt(string serviceTaskType, string code)
+    {
+        var result = Analyze(
+            Process(
+                ServiceTask("Task_Send", serviceTaskType),
+                Gateway("Gateway_1"),
+                ServiceTask("Task_Pdf", "pdf"),
+                Task("Task_Wait", "feedback"),
+                Flow("f1", "Task_Send", "Gateway_1"),
+                Flow("f2", "Gateway_1", "Task_Pdf"),
+                Flow("f3", "Task_Pdf", "Task_Wait")
+            )
+        );
+
+        var decision = Assert.Single(result.Findings);
+        Assert.Equal(code, decision.Code);
+        Assert.Equal(["Task_Wait", "Task_Send"], decision.Evidence.Select(site => site.Symbol));
+    }
+
+    [Fact]
+    public void PdfTaskInACycle_Terminates()
+    {
+        var result = Analyze(
+            Process(
+                Gateway("Gateway_1"),
+                ServiceTask("Task_Pdf", "pdf"),
+                Task("Task_Wait", "feedback"),
+                Flow("f1", "Gateway_1", "Task_Pdf"),
+                Flow("f2", "Task_Pdf", "Gateway_1"),
+                Flow("f3", "Gateway_1", "Task_Wait")
+            )
+        );
+
+        Assert.Empty(result.Todos);
+        Assert.Single(result.Warnings);
     }
 
     [Fact]
