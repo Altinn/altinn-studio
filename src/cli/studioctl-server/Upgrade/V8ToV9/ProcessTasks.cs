@@ -43,4 +43,17 @@ internal sealed class ProcessTasks : IMigration
             }
         });
     }
+
+    internal static HashSet<string> ExclusiveGateways(FormsProcessDocument document)
+    {
+        var v9 = new V9ProcessParser(document);
+        var gateways = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in document.ExclusiveGateways)
+        {
+            if (v9.TryParse(entry, out var gateway, out _))
+                gateways.Add(gateway.Id);
+        }
+
+        return gateways;
+    }
 }

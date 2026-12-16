@@ -122,22 +122,8 @@ internal sealed class FiksArkivSettings : IMigration
     private static void CheckGateways(MigrationRun run, ReadFile<FormsProcessDocument> file)
     {
         var v8 = new V8ProcessParser(file.Document);
-        var v9 = new V9ProcessParser(file.Document);
-        var gateways = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entry in file.Document.ExclusiveGateways)
-        {
-            if (v9.TryParse(entry, out var gateway, out _))
-                gateways.Add(gateway.Id);
-        }
-
-        var flows = new List<V9SequenceFlow>();
-        foreach (var entry in file.Document.SequenceFlows)
-        {
-            if (v9.TryParse(entry, out var flow, out _))
-                flows.Add(flow);
-        }
-
-        var outgoing = flows.ToLookup(flow => flow.Source, flow => flow.Target, StringComparer.Ordinal);
+        var graph = new V9ProcessGraph(file.Document);
+        var gateways = ProcessTasks.ExclusiveGateways(file.Document);
         foreach (var entry in file.Document.Tasks)
         {
             if (
@@ -148,7 +134,7 @@ internal sealed class FiksArkivSettings : IMigration
                 continue;
 
             var taskAt = new Evidence(file.Path, entry.Range.Start.Line, task.Id);
-            var targets = outgoing[task.Id].ToList();
+            var targets = graph.OutgoingFlows(task.Id).Select(flow => flow.Value.Target).ToList();
             if (targets.Count == 0 || !targets.TrueForAll(gateways.Contains))
             {
                 run.Report(
@@ -163,7 +149,7 @@ internal sealed class FiksArkivSettings : IMigration
 
             foreach (var gateway in targets)
             {
-                var exits = outgoing[gateway].ToList();
+                var exits = graph.OutgoingFlows(gateway);
                 if (exits.Count >= 2)
                     continue;
                 run.Report(
@@ -173,7 +159,7 @@ internal sealed class FiksArkivSettings : IMigration
                         [
                             taskAt,
                             new Evidence(file.Path, Symbol: gateway),
-                            .. exits.Select(exit => new Evidence(file.Path, Symbol: exit)),
+                            .. exits.Select(exit => new Evidence(file.Path, Symbol: exit.Value.Target)),
                         ]
                     )
                 );

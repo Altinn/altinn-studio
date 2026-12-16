@@ -30,7 +30,7 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
                 return;
 
             var v8 = new V8ProcessParser(file.Document);
-            var v9 = new V9ProcessParser(file.Document);
+            var graph = new V9ProcessGraph(file.Document);
             var parsed = new List<(V8ProcessTask Task, Evidence Where)>();
             foreach (var entry in file.Document.Tasks)
             {
@@ -42,27 +42,13 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
             foreach (var task in parsed)
                 tasks.TryAdd(task.Task.Id, task);
 
-            var gateways = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var entry in file.Document.ExclusiveGateways)
-            {
-                if (v9.TryParse(entry, out var gateway, out _))
-                    gateways.Add(gateway.Id);
-            }
-
-            var flows = new List<V9SequenceFlow>();
-            foreach (var entry in file.Document.SequenceFlows)
-            {
-                if (v9.TryParse(entry, out var flow, out _))
-                    flows.Add(flow);
-            }
-
-            var into = flows.ToLookup(flow => flow.Target, flow => flow.Source, StringComparer.Ordinal);
+            var gateways = ProcessTasks.ExclusiveGateways(file.Document);
             foreach (var (feedback, where) in parsed)
             {
                 if (feedback.Element != ProcessTaskElement.Task || !feedback.IsTaskType(Feedback))
                     continue;
 
-                var behind = ServiceTasksBefore(feedback.Id, into, gateways, tasks);
+                var behind = ServiceTasksBefore(feedback.Id, graph, gateways, tasks);
                 if (behind.Count == 0)
                 {
                     run.Report(Finding.Warning("process.feedbackDeployWindow", DeployWindow(feedback.Id), [where]));
@@ -79,7 +65,7 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
     // ends the way back: a feedback task behind a data task is how both v8 and v9 are meant to be used.
     private static List<(V8ProcessTask Task, Evidence Where)> ServiceTasksBefore(
         string id,
-        ILookup<string, string> into,
+        V9ProcessGraph graph,
         HashSet<string> gateways,
         Dictionary<string, (V8ProcessTask Task, Evidence Where)> tasks
     )
@@ -89,7 +75,7 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
         var next = new Queue<string>([id]);
         while (next.Count > 0)
         {
-            foreach (var source in into[next.Dequeue()])
+            foreach (var source in graph.IncomingFlows(next.Dequeue()).Select(flow => flow.Value.Source))
             {
                 if (!seen.Add(source))
                     continue;

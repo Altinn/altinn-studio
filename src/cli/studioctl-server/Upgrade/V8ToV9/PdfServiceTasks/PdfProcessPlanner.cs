@@ -25,33 +25,20 @@ internal static class PdfProcessPlanner
 
     private static string PdfFlowId(string pdfTaskId, string target) => $"Flow_{pdfTaskId}_to_{target}";
 
-    public static bool HasPdfServiceTaskFor(FormsProcessDocument document, string taskId)
+    public static bool HasPdfServiceTaskFor(V9ProcessGraph graph, string taskId)
     {
         var pdfTaskId = PdfTaskIdFor(taskId);
-        var v9 = new V9ProcessParser(document);
-        foreach (var task in document.Tasks)
-        {
-            if (
-                v9.TryParse(task, out var parsed, out _)
-                && parsed.Element == ProcessTaskElement.ServiceTask
-                && parsed.Id == pdfTaskId
-                && parsed.TaskType == "pdf"
-            )
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return graph.Tasks.Any(task =>
+            task.Value is { Element: ProcessTaskElement.ServiceTask, TaskType: "pdf" } && task.Value.Id == pdfTaskId
+        );
     }
 
     /// <summary>
     /// The source tasks of custom PDFs matching the service task and flow this planner inserts. A matching folder name
     /// alone cannot tell us that a PDF was migrated.
     /// </summary>
-    public static ValueList<string> CustomPdfSources(FormsProcessDocument document)
+    public static ValueList<string> CustomPdfSources(V9ProcessGraph graph)
     {
-        var graph = new V9ProcessGraph(document);
         var sources = new List<string>();
         foreach (var task in graph.Tasks)
         {
@@ -84,6 +71,7 @@ internal static class PdfProcessPlanner
 
     public static PdfProcessRewriteResult InsertPdfServiceTasks(
         OpenFile<FormsProcessDocument> processFile,
+        V9ProcessGraph graph,
         IReadOnlyList<(string TaskId, string? DataTypeId)> tasks,
         IReadOnlySet<string> tasksWithOwnUiFolder
     )
@@ -92,7 +80,7 @@ internal static class PdfProcessPlanner
             return new([], [], []);
 
         var doc = processFile.Document;
-        var graph = new V9ProcessGraph(doc);
+
         var writer = new V9ProcessWriter(processFile.Edit);
 
         var insertedTasks = new List<string>();

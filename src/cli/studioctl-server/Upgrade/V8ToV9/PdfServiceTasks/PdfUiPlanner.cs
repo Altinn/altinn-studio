@@ -64,7 +64,7 @@ internal static class PdfUiPlanner
 
     public static Dictionary<string, PdfPlannedTaskUi> PlanTasks(
         MigrationRun run,
-        FormsProcessDocument process,
+        V9ProcessGraph process,
         IReadOnlyList<(string TaskId, string? DataTypeId)> tasks,
         PdfUiIndex uiIndex,
         HashSet<string> blockedTasks
@@ -211,7 +211,7 @@ internal static class PdfUiPlanner
         }
     }
 
-    public static void ReviewCopiedFolders(MigrationRun run, FormsProcessDocument process, PdfUiIndex uiIndex)
+    public static void ReviewCopiedFolders(MigrationRun run, V9ProcessGraph process, PdfUiIndex uiIndex)
     {
         if (uiIndex.LayoutSetsFile is not null)
             return;

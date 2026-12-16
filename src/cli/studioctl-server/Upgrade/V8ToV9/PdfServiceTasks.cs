@@ -79,12 +79,13 @@ internal sealed class PdfServiceTasks : IMigration
             if (needsInsertion || checkCopies)
                 processFile = run.Open(process);
 
-            if (checkCopies && processFile is not null)
-                PdfUiPlanner.ReviewCopiedFolders(run, processFile.Document, uiIndex);
+            var graph = processFile is null ? null : new V9ProcessGraph(processFile.Document);
+            if (checkCopies && graph is not null)
+                PdfUiPlanner.ReviewCopiedFolders(run, graph, uiIndex);
 
             if (needsInsertion)
             {
-                if (processFile is null)
+                if (processFile is null || graph is null)
                 {
                     run.Report(
                         Finding.Manual(
@@ -100,7 +101,7 @@ internal sealed class PdfServiceTasks : IMigration
                 var codeFiles = run.Read(code);
                 var creators = PdfDataElementCreators.Find(
                     metadataFile.Document,
-                    processFile.Document,
+                    graph,
                     layoutFiles,
                     uiIndex.FindDataTypeForLayoutSet,
                     codeFiles
@@ -114,10 +115,11 @@ internal sealed class PdfServiceTasks : IMigration
                     uiIndex
                 );
 
-                var pdfTaskUis = PdfUiPlanner.PlanTasks(run, processFile.Document, tasks, uiIndex, blockedTasks);
+                var pdfTaskUis = PdfUiPlanner.PlanTasks(run, graph, tasks, uiIndex, blockedTasks);
 
                 var rewrite = PdfProcessPlanner.InsertPdfServiceTasks(
                     processFile,
+                    graph,
                     [.. tasks.Where(t => !blockedTasks.Contains(t.TaskId))],
                     pdfTaskUis.Keys.ToHashSet(StringComparer.Ordinal)
                 );

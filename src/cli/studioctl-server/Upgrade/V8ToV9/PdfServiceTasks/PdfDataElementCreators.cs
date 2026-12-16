@@ -80,7 +80,7 @@ internal sealed class PdfDataElementCreators
 
     public static PdfDataElementCreators Find(
         FormsApplicationMetadataDocument metadata,
-        FormsProcessDocument process,
+        V9ProcessGraph process,
         ValueList<OpenFile<FormsLayoutDocument>> layouts,
         Func<string, string?> findDataTypeForLayoutSet,
         ValueList<CSharpSource> code
@@ -116,12 +116,11 @@ internal sealed class PdfDataElementCreators
         }
     }
 
-    private static void CollectPaymentDataTypes(FormsProcessDocument process, HashSet<string> created)
+    private static void CollectPaymentDataTypes(V9ProcessGraph process, HashSet<string> created)
     {
-        var parser = new V9ProcessParser(process);
         foreach (var task in process.Tasks)
         {
-            if (parser.TryParse(task, out var read, out _) && read.PaymentDataType is { Length: > 0 } paymentDataType)
+            if (task.Value.PaymentDataType is { Length: > 0 } paymentDataType)
                 created.Add(paymentDataType);
         }
     }
