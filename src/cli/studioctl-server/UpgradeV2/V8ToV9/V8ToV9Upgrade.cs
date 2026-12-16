@@ -13,6 +13,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
     public IReadOnlyList<IMigration> Migrations(AppDescription source) =>
         [
             new ProjectFramework(),
+            new DockerfileImages(),
             new DependentProjects(),
             new RemovedPackage(
                 "project.swashbuckle",

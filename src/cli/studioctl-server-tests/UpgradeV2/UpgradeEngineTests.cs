@@ -14,10 +14,11 @@ public sealed class UpgradeEngineTests
             TestContext.Current.CancellationToken
         );
 
-    // Launch settings and a project the upgrade has nothing to change in, so that a test sees only the changes it is
-    // about, with an empty NuGet configuration so package discovery stays offline.
+    // Launch settings, Dockerfile and a project the upgrade has nothing to change in, so that a test sees only the
+    // changes it is about, with an empty NuGet configuration so package discovery stays offline.
     private static TestApp Settled(TestApp app) =>
         app.WithFile("NuGet.Config", "<configuration><packageSources><clear /></packageSources></configuration>")
+            .WithFile(AppPaths.Dockerfile, "FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build\n")
             .WithFile(
                 AppPaths.App + "/" + AppPaths.LaunchSettingsInProject,
                 """{"profiles":{"App":{"commandName":"Project","dotnetRunMessages":true}}}"""

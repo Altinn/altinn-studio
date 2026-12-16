@@ -137,6 +137,12 @@ internal static class FormsAppFiles
         LaunchSettingsDocument.TryParse
     );
 
+    /// <summary>The container build file at the repository root.</summary>
+    public static readonly AppFile<DockerfileDocument> Dockerfile = new(
+        AppPaths.Dockerfile,
+        DockerfileDocument.TryParse
+    );
+
     /// <summary>The authorization policy: who may do what with the instances of the app, and when.</summary>
     public static readonly AppFile<FormsPolicyDocument> Policy = new(AppPaths.Policy, FormsPolicyDocument.TryParse);
 }
