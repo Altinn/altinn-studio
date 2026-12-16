@@ -437,22 +437,7 @@ public sealed class SchedulerTests
     [Fact]
     public async Task AMigrationThatChangesItsOwnResultIsFoundByRunningItAgain()
     {
-        var appends = new TestMigration(
-            "appends",
-            migration =>
-            {
-                var edit = migration.Edits(Names.A);
-                migration.Runs(run =>
-                {
-                    var file = run.Open(edit) ?? throw new InvalidOperationException("No file.");
-                    var names = Names.In(file.Document);
-                    new V9ApplicationMetadataWriter(file.Edit).SetTaskIds(
-                        file.Document.DataTypes[0],
-                        [.. names, "more"]
-                    );
-                });
-            }
-        );
+        var appends = Names.Appends();
         using var toolFolder = new ToolFolder();
         var scheduler = new Scheduler(
             MigrationGraph.Build([Names.Adds("settles", Names.B), appends]),

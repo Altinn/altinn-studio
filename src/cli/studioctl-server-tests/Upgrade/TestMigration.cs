@@ -16,7 +16,7 @@ internal sealed class TestMigration(string id, Action<MigrationBuilder> define) 
 
 /// <summary>
 /// Files for tests of the engine. The engine does not care what a file means, so they are all a list of names: the
-/// <c>taskIds</c> of one data type in the one kind of document there is a writer for.
+/// <c>taskIds</c> of one data type.
 /// </summary>
 internal static class Names
 {
@@ -52,6 +52,24 @@ internal static class Names
         if (!names.Contains(name))
             new V9ApplicationMetadataWriter(file.Edit).SetTaskIds(file.Document.DataTypes[0], [.. names, name]);
     }
+
+    public static TestMigration Appends() =>
+        new(
+            "appends",
+            migration =>
+            {
+                var edit = migration.Edits(A);
+                migration.Runs(run =>
+                {
+                    var file = run.Open(edit) ?? throw new InvalidOperationException("No file.");
+                    var names = In(file.Document);
+                    new V9ApplicationMetadataWriter(file.Edit).SetTaskIds(
+                        file.Document.DataTypes[0],
+                        [.. names, "more"]
+                    );
+                });
+            }
+        );
 
     /// <summary>A migration that adds a name to a file.</summary>
     public static TestMigration Adds(string id, AppFile<FormsApplicationMetadataDocument> to, string? name = null) =>

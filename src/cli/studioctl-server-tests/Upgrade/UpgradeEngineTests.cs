@@ -181,22 +181,7 @@ public sealed class UpgradeEngineTests
     public async Task AnUpgradeThatChangesItsOwnResultFails()
     {
         using var app = new AppFolder(Names.App("a.json"));
-        var appends = new TestMigration(
-            "appends",
-            migration =>
-            {
-                var edit = migration.Edits(Names.A);
-                migration.Runs(run =>
-                {
-                    var file = run.Open(edit) ?? throw new InvalidOperationException("No file.");
-                    var names = Names.In(file.Document);
-                    new V9ApplicationMetadataWriter(file.Edit).SetTaskIds(
-                        file.Document.DataTypes[0],
-                        [.. names, "more"]
-                    );
-                });
-            }
-        );
+        var appends = Names.Appends();
         var progress = new List<UpgradeProgress>();
 
         var plan = await Plan(app, new TestUpgrade(appends), progress.Add);
