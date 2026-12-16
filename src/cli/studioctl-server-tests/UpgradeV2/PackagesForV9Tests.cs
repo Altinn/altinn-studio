@@ -82,6 +82,29 @@ public sealed class PackagesForV9Tests
     }
 
     [Fact]
+    public async Task AnEmptyGroupForTheTargetFrameworkHasNoAppLibraryDependency()
+    {
+        var current = Version("1.0.0", "net8.0", ("Altinn.App.Core", "8.0.0"));
+        var package = new PublishedPackage(
+            "Example",
+            [
+                current with
+                {
+                    Needs = [.. current.Needs, new PackageNeeds("net11.0", [])],
+                },
+                Version("2.0.0", "net11.0", ("Altinn.App.Core", Target)),
+            ]
+        );
+        const string project =
+            """<Project><ItemGroup><PackageReference Include="Example" Version="1.0.0" /></ItemGroup></Project>""";
+
+        var run = await Run(project, Published(package));
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Empty(run.Findings);
+    }
+
+    [Fact]
     public async Task LeavesPackageAlreadyBuiltForV9()
     {
         const string project = $"""

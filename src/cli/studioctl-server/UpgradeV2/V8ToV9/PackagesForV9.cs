@@ -152,25 +152,23 @@ internal sealed class PackagesForV9 : IMigration
     private static bool DependsOnAppLibrary(PublishedVersion version) =>
         V9Packages.AppLibrary.Any(id => version.Accepts(id).Any());
 
-    private static IReadOnlyList<VersionRange> AppLibraryRanges(PublishedVersion version)
+    private static IReadOnlyList<VersionRange>? AppLibraryRanges(PublishedVersion version)
     {
         if (PackageVersions.SelectNeeds(version, ProjectFramework.TargetFramework) is not { } needs)
-            return [];
+            return null;
         return [.. needs.Packages.Where(dep => V9Packages.IsAppLibrary(dep.Id)).Select(dep => dep.Versions)];
     }
 
     private static bool IsBuiltForOlderAppLibrary(PublishedVersion version)
     {
-        var ranges = AppLibraryRanges(version);
-        if (ranges.Count == 0)
-            ranges = [.. V9Packages.AppLibrary.SelectMany(version.Accepts)];
+        var ranges = AppLibraryRanges(version) ?? [.. V9Packages.AppLibrary.SelectMany(version.Accepts)];
         return ranges.Count > 0 && ranges.Any(range => !range.HasLowerBound || range.MinVersion < V9Packages.First);
     }
 
     private static bool IsBuiltForV9(PublishedVersion candidate, NuGetVersion target)
     {
         var ranges = AppLibraryRanges(candidate);
-        return ranges.Count > 0
+        return ranges is { Count: > 0 }
             && ranges.All(range =>
                 range.HasLowerBound
                 && range.MinVersion.Major == V9Packages.First.Major
