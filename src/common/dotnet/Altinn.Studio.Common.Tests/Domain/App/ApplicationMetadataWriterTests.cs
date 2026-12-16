@@ -320,4 +320,25 @@ public sealed class ApplicationMetadataWriterTests
 
         Assert.Equal(expected, edit.ToContent().Value);
     }
+
+    [Theory]
+    [InlineData(
+        "{\n  \"id\": \"ttd/myapp\",\n  \"eFormidling\": {\n    \"receiver\": \"910075918\"\n  },\n  \"dataTypes\": []\n}",
+        "{\n  \"id\": \"ttd/myapp\",\n  \"dataTypes\": []\n}"
+    )]
+    [InlineData("""{"eFormidling": {}, "dataTypes": []}""", """{"dataTypes": []}""")]
+    [InlineData("""{"id": "ttd/test", "eFormidling": null}""", """{"id": "ttd/test" }""")]
+    public void EFormidlingIsRemovedWithoutTouchingOtherProperties(string source, string expected)
+    {
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(source), out var document, out _));
+        var edit = document.Edit();
+        Assert.True(new V8ApplicationMetadataWriter(edit).RemoveEFormidling());
+        var updated = edit.ToContent().Value;
+        Assert.Equal(expected, updated);
+
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(updated), out var second, out _));
+        var secondEdit = second.Edit();
+        Assert.False(new V8ApplicationMetadataWriter(secondEdit).RemoveEFormidling());
+        Assert.Same(second.Content, secondEdit.ToContent());
+    }
 }

@@ -337,6 +337,101 @@ sealed class V9ProcessParser
         value = new V9SubformPdfConfig(folder);
         return true;
     }
+
+    /// <summary>
+    /// Whether <paramref name="task"/> has a single <c>altinn:taskExtension</c> whose elements match what
+    /// <see cref="V9ProcessWriter.InsertServiceTask"/> writes for <paramref name="config"/>.
+    /// </summary>
+    public bool HasTaskExtension(ProcessTaskEntry task, V9ServiceTaskConfig config)
+    {
+        SerializationCompat.ThrowIfNull(task, nameof(task));
+        SerializationCompat.ThrowIfNull(config, nameof(config));
+        if (!ReferenceEquals(task.Document, _document))
+        {
+            throw new ArgumentException("The task is not from the document this parser reads.", nameof(task));
+        }
+
+        XmlSourceElement? found = null;
+        foreach (XmlSourceElement extensions in task.Node.Children)
+        {
+            if (!extensions.Is(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements))
+            {
+                continue;
+            }
+
+            foreach (XmlSourceElement child in extensions.Children)
+            {
+                if (!child.Is(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension))
+                {
+                    continue;
+                }
+
+                if (found is not null)
+                {
+                    return false;
+                }
+
+                found = child;
+            }
+        }
+
+        return found is not null && MatchesElement(found, V9ProcessWriter.BuildTaskExtension(config));
+    }
+
+    private static bool MatchesElement(XmlSourceElement actual, XmlNewElement expected)
+    {
+        if (!actual.Is(expected.NamespaceUri, expected.LocalName))
+        {
+            return false;
+        }
+
+        int attributeCount = 0;
+        foreach (XmlSourceAttribute attribute in actual.Attributes)
+        {
+            if (!string.Equals(attribute.NamespaceUri, XmlSource.XmlnsNamespace, StringComparison.Ordinal))
+            {
+                attributeCount++;
+            }
+        }
+
+        if (attributeCount != expected.Attributes.Count)
+        {
+            return false;
+        }
+
+        foreach ((string name, string value) in expected.Attributes)
+        {
+            if (!string.Equals(actual.Attribute(string.Empty, name)?.Value, value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        if (actual.Children.Count != expected.Children.Count)
+        {
+            return false;
+        }
+
+        if (expected.Children.Count == 0)
+        {
+            return string.Equals(actual.Text, expected.Text ?? string.Empty, StringComparison.Ordinal);
+        }
+
+        if (actual.Text.Trim().Length > 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < expected.Children.Count; i++)
+        {
+            if (!MatchesElement(actual.Children[i], expected.Children[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
 
 /// <summary>An end event of the process as v9 of the app library reads it. Only the parser creates one.</summary>
@@ -509,3 +604,39 @@ sealed record V9SubformPdfConfig
     /// <summary>The name of the subform's UI folder under <c>App/ui</c>.</summary>
     public string UiFolder { get; }
 }
+
+/// <summary>The type and configuration of a v9 service task inserted into a process.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record V9ServiceTaskConfig
+{
+    private V9ServiceTaskConfig() { }
+
+    /// <summary>A <c>pdf</c> service task, optionally with <c>autoPdfTaskIds</c> naming one task.</summary>
+    public sealed record Pdf(string? AutoPdfTaskId) : V9ServiceTaskConfig;
+
+    /// <summary>An <c>eFormidling</c> service task with its <c>eFormidlingConfig</c>.</summary>
+    public sealed record EFormidling(V9EFormidlingConfig Configuration) : V9ServiceTaskConfig;
+}
+
+/// <summary>The <c>eFormidlingConfig</c> of a v9 <c>eFormidling</c> service task.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9EFormidlingConfig(
+    bool DisabledEverywhere,
+    ValueList<string> DisabledEnvironments,
+    string? Receiver,
+    string? Process,
+    string? Standard,
+    string? TypeVersion,
+    string? Type,
+    string? SecurityLevel,
+    string? DpfShipmentType,
+    ValueList<string> DataTypes
+);

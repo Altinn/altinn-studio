@@ -26,6 +26,12 @@ static class V8Settings
         AppSetting.Flag("AppSettings:EnforceDataTypeTaskId");
 
     /// <summary>
+    /// Whether the legacy eFormidling shipment configured in application metadata is sent. Off when not given.
+    /// v9 configures eFormidling as a service task in the process instead.
+    /// </summary>
+    public static AppSetting<bool> EnableEFormidling { get; } = AppSetting.Flag("AppSettings:EnableEFormidling");
+
+    /// <summary>
     /// The section v8 binds the settings of Fiks Arkiv from when the app's code names none. An app names another with
     /// <c>WithFiksArkivConfig</c> or <c>ConfigureFiksArkiv</c>.
     /// </summary>

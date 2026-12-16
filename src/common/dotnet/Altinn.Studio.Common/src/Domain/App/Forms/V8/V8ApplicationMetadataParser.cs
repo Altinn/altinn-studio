@@ -19,6 +19,7 @@ sealed class V8ApplicationMetadataParser
     internal const string TaskIdName = "taskId";
     internal const string AllowedContributorsName = "allowedContributers";
     internal const string EnablePdfCreationName = "enablePdfCreation";
+    internal const string EFormidlingName = "eFormidling";
     internal const string AppLogicName = "appLogic";
     internal const string ClassRefName = "classRef";
     internal const string AutoCreateName = "autoCreate";
@@ -70,6 +71,223 @@ sealed class V8ApplicationMetadataParser
         );
         return false;
     }
+
+    /// <summary>
+    /// Parses the root-level legacy <c>eFormidling</c> block as a v8 app reads it. Gives <c>null</c> when absent or
+    /// written as <c>null</c>.
+    /// </summary>
+    public bool TryParseEFormidling(out V8EFormidling? value, [NotNullWhen(false)] out AppFileProblem? problem)
+    {
+        value = null;
+        problem = null;
+        int count = AppFileJson.Find(_document.Root, EFormidlingName, out NanoJsonProperty property);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.Repeated,
+                "/" + EFormidlingName,
+                _document.Range(property.Value)
+            );
+            return false;
+        }
+
+        if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.Type != NanoJsonType.Object)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.WrongType,
+                "/" + EFormidlingName,
+                _document.Range(property.Value)
+            );
+            return false;
+        }
+
+        NanoJsonValue block = property.Value;
+        if (
+            !TryReadEFormidlingString(block, "serviceId", out string? serviceId, out problem)
+            || !TryReadEFormidlingString(block, "dpfShipmentType", out string? dpfShipmentType, out problem)
+            || !TryReadEFormidlingString(block, "receiver", out string? receiver, out problem)
+            || !TryReadEFormidlingString(block, "sendAfterTaskId", out string? sendAfterTaskId, out problem)
+            || !TryReadEFormidlingString(block, "process", out string? process, out problem)
+            || !TryReadEFormidlingString(block, "standard", out string? standard, out problem)
+            || !TryReadEFormidlingString(block, "typeVersion", out string? typeVersion, out problem)
+            || !TryReadEFormidlingString(block, "type", out string? type, out problem)
+            || !TryReadEFormidlingSecurityLevel(block, out string? securityLevel, out problem)
+            || !TryReadEFormidlingDataTypes(block, out ValueList<string> dataTypes, out problem)
+        )
+        {
+            return false;
+        }
+
+        var unknown = new System.Collections.Generic.List<string>();
+        foreach (NanoJsonProperty member in block.EnumerateObject())
+        {
+            if (!IsKnownEFormidlingProperty(member))
+            {
+                unknown.Add(member.Name);
+            }
+        }
+
+        value = new V8EFormidling(
+            serviceId,
+            dpfShipmentType,
+            receiver,
+            sendAfterTaskId,
+            process,
+            standard,
+            typeVersion,
+            type,
+            securityLevel,
+            dataTypes,
+            [.. unknown]
+        );
+        return true;
+    }
+
+    private bool TryReadEFormidlingString(
+        NanoJsonValue block,
+        string name,
+        out string? text,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        if (
+            !AppFileJson.TryReadString(
+                block,
+                name,
+                out string? read,
+                out AppFileProblemKind wrong,
+                out NanoJsonValue at
+            )
+        )
+        {
+            text = null;
+            problem = new AppFileProblem(wrong, "/" + EFormidlingName + "/" + name, _document.Range(at));
+            return false;
+        }
+
+        text = read is not null && read.Trim().Length > 0 ? read : null;
+        problem = null;
+        return true;
+    }
+
+    private bool TryReadEFormidlingSecurityLevel(
+        NanoJsonValue block,
+        out string? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        const string name = "securityLevel";
+        value = null;
+        problem = null;
+        int count = AppFileJson.Find(block, name, out NanoJsonProperty property);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.Repeated,
+                "/" + EFormidlingName + "/" + name,
+                _document.Range(property.Value)
+            );
+            return false;
+        }
+
+        if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.Type == NanoJsonType.Number)
+        {
+            value = _document.Content.Value.Substring(property.Value.Start, property.Value.End - property.Value.Start);
+            return true;
+        }
+
+        if (property.Value.TryGetString(out string text) && text.Trim().Length > 0)
+        {
+            value = text;
+            return true;
+        }
+
+        problem = new AppFileProblem(
+            AppFileProblemKind.WrongType,
+            "/" + EFormidlingName + "/" + name,
+            _document.Range(property.Value)
+        );
+        return false;
+    }
+
+    private bool TryReadEFormidlingDataTypes(
+        NanoJsonValue block,
+        out ValueList<string> values,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        const string name = "dataTypes";
+        values = [];
+        problem = null;
+        int count = AppFileJson.Find(block, name, out NanoJsonProperty property);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.Repeated,
+                "/" + EFormidlingName + "/" + name,
+                _document.Range(property.Value)
+            );
+            return false;
+        }
+
+        if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.Type != NanoJsonType.Array)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.WrongType,
+                "/" + EFormidlingName + "/" + name,
+                _document.Range(property.Value)
+            );
+            return false;
+        }
+
+        var items = new System.Collections.Generic.List<string>(property.Value.Count);
+        int index = 0;
+        foreach (NanoJsonValue item in property.Value.EnumerateArray())
+        {
+            if (!item.TryGetString(out string text) || text.Trim().Length == 0)
+            {
+                problem = new AppFileProblem(
+                    AppFileProblemKind.WrongType,
+                    "/" + EFormidlingName + "/" + name + "/" + index,
+                    _document.Range(item)
+                );
+                return false;
+            }
+
+            items.Add(text);
+            index++;
+        }
+
+        values = [.. items];
+        return true;
+    }
+
+    private static bool IsKnownEFormidlingProperty(NanoJsonProperty property) =>
+        property.IsPropertyNameIgnoreCase("serviceId".AsSpan())
+        || property.IsPropertyNameIgnoreCase("dpfShipmentType".AsSpan())
+        || property.IsPropertyNameIgnoreCase("receiver".AsSpan())
+        || property.IsPropertyNameIgnoreCase("sendAfterTaskId".AsSpan())
+        || property.IsPropertyNameIgnoreCase("process".AsSpan())
+        || property.IsPropertyNameIgnoreCase("standard".AsSpan())
+        || property.IsPropertyNameIgnoreCase("typeVersion".AsSpan())
+        || property.IsPropertyNameIgnoreCase("type".AsSpan())
+        || property.IsPropertyNameIgnoreCase("securityLevel".AsSpan())
+        || property.IsPropertyNameIgnoreCase("dataTypes".AsSpan());
 
     /// <summary>Whether <c>enablePdfCreation</c> is written on a data type, even if it or the data type is invalid.</summary>
     public bool HasEnablePdfCreation(DataTypeEntry dataType)
@@ -423,4 +641,89 @@ sealed record V8DataTypeAppLogic
 
     /// <summary>The data type shadow fields are saved to, or <c>null</c> when none is set.</summary>
     public string? SaveShadowFieldsTo { get; }
+}
+
+/// <summary>
+/// The legacy root-level <c>eFormidling</c> configuration of a v8 app: valid, as
+/// <see cref="V8ApplicationMetadataParser.TryParseEFormidling"/> gave it.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8EFormidling
+{
+    internal V8EFormidling(
+        string? serviceId,
+        string? dpfShipmentType,
+        string? receiver,
+        string? sendAfterTaskId,
+        string? process,
+        string? standard,
+        string? typeVersion,
+        string? type,
+        string? securityLevel,
+        ValueList<string> dataTypes,
+        ValueList<string> unknownProperties
+    )
+    {
+        ServiceId = serviceId;
+        DpfShipmentType = dpfShipmentType;
+        Receiver = receiver;
+        SendAfterTaskId = sendAfterTaskId;
+        Process = process;
+        Standard = standard;
+        TypeVersion = typeVersion;
+        Type = type;
+        SecurityLevel = securityLevel;
+        DataTypes = dataTypes;
+        UnknownProperties = unknownProperties;
+    }
+
+    /// <summary>The legacy service identifier, which v9 resolves from receiver capabilities instead.</summary>
+    public string? ServiceId { get; }
+
+    /// <summary>Optional DPF shipment type.</summary>
+    public string? DpfShipmentType { get; }
+
+    /// <summary>Optional receiver organization number.</summary>
+    public string? Receiver { get; }
+
+    /// <summary>The process task after which v8 sent the shipment.</summary>
+    public string? SendAfterTaskId { get; }
+
+    /// <summary>The eFormidling process identifier.</summary>
+    public string? Process { get; }
+
+    /// <summary>The eFormidling document standard.</summary>
+    public string? Standard { get; }
+
+    /// <summary>The eFormidling document type version.</summary>
+    public string? TypeVersion { get; }
+
+    /// <summary>The eFormidling document type.</summary>
+    public string? Type { get; }
+
+    /// <summary>The security level as written (number or string).</summary>
+    public string? SecurityLevel { get; }
+
+    /// <summary>Data type IDs included in the shipment.</summary>
+    public ValueList<string> DataTypes { get; }
+
+    /// <summary>Property names inside the block that v8 did not read.</summary>
+    public ValueList<string> UnknownProperties { get; }
+
+    /// <summary>Whether the block sets no eFormidling configuration property.</summary>
+    public bool IsEmpty =>
+        ServiceId is null
+        && DpfShipmentType is null
+        && Receiver is null
+        && SendAfterTaskId is null
+        && Process is null
+        && Standard is null
+        && TypeVersion is null
+        && Type is null
+        && SecurityLevel is null
+        && DataTypes.Count == 0;
 }

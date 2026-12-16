@@ -742,13 +742,13 @@ public sealed class ProcessDocumentTests
         var edit = document.Edit();
         var writer = new V9ProcessWriter(edit);
 
-        writer.InsertPdfServiceTask(
+        writer.InsertServiceTask(
             document.SequenceFlows[0],
             document.Elements[0],
             "PdfTask_Task_1",
             "Lag PDF",
             "Flow_PdfTask_Task_1_to_Gw_1",
-            autoPdfTaskId: "Task_1"
+            new V9ServiceTaskConfig.Pdf("Task_1")
         );
         writer.SetGatewayConnectedDataType(document.ExclusiveGateways[0], "model");
         Assert.True(
@@ -763,6 +763,8 @@ public sealed class ProcessDocumentTests
         Assert.Equal(ProcessTaskElement.ServiceTask, pdfTask.Element);
         Assert.Equal("pdf", pdfTask.TaskType);
         Assert.True(pdfTask.HasAutoPdfTaskIds);
+        Assert.True(v9.HasTaskExtension(updated.Tasks[1], new V9ServiceTaskConfig.Pdf("Task_1")));
+        Assert.False(v9.HasTaskExtension(updated.Tasks[1], new V9ServiceTaskConfig.Pdf(null)));
         Assert.True(v9.TryParse(updated.ExclusiveGateways[0], out var gw, out _));
         Assert.Equal("model", gw.ConnectedDataTypeId);
         Assert.Equal(2, updated.SequenceFlows.Count);
@@ -772,5 +774,70 @@ public sealed class ProcessDocumentTests
         Assert.Equal(("PdfTask_Task_1", "Gw_1"), (f2.Source, f2.Target));
         Assert.Contains("PdfTask_Task_1_di", updated.Content.Value, StringComparison.Ordinal);
         Assert.Contains("Flow_PdfTask_Task_1_to_Gw_1_di", updated.Content.Value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void V9WriterInsertsEFormidlingServiceTaskAndParserMatchesItsExtension()
+    {
+        var document = Document(
+            $"""
+            <bpmn:definitions {Namespaces}>
+              <bpmn:process id="p">
+                <bpmn:task id="Task_1">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>data</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:endEvent id="End_1">
+                  <bpmn:incoming>Flow_1</bpmn:incoming>
+                </bpmn:endEvent>
+                <bpmn:sequenceFlow id="Flow_1" sourceRef="Task_1" targetRef="End_1" />
+              </bpmn:process>
+            </bpmn:definitions>
+            """
+        );
+        var config = new V9ServiceTaskConfig.EFormidling(
+            new V9EFormidlingConfig(
+                DisabledEverywhere: false,
+                DisabledEnvironments: ["development", "production"],
+                Receiver: "910075918",
+                Process: "urn:no:difi:profile:arkivmelding:administrasjon:ver1.0",
+                Standard: "urn:no:difi:arkivmelding:xsd::arkivmelding",
+                TypeVersion: "2.0",
+                Type: "arkivmelding",
+                SecurityLevel: "3",
+                DpfShipmentType: "altinn3",
+                DataTypes: ["model", "attachment"]
+            )
+        );
+        var edit = document.Edit();
+        new V9ProcessWriter(edit).InsertServiceTask(
+            document.SequenceFlows[0],
+            document.Elements[0],
+            "EFormidlingTask_Task_1",
+            "Send med eFormidling",
+            "Flow_EFormidlingTask_Task_1_to_End_1",
+            config
+        );
+
+        var updated = Document(edit.ToContent().Value);
+        var v9 = new V9ProcessParser(updated);
+        Assert.Equal(2, updated.Tasks.Count);
+        Assert.True(v9.TryParse(updated.Tasks[1], out var task, out _));
+        Assert.Equal(("EFormidlingTask_Task_1", "eFormidling"), (task.Id, task.TaskType));
+        Assert.Equal(ProcessTaskElement.ServiceTask, task.Element);
+        Assert.True(v9.HasTaskExtension(updated.Tasks[1], config));
+        Assert.False(
+            v9.HasTaskExtension(
+                updated.Tasks[1],
+                new V9ServiceTaskConfig.EFormidling(config.Configuration with { DisabledEverywhere = true })
+            )
+        );
+        Assert.Contains("<altinn:disabled env=\"development\">true</altinn:disabled>", updated.Content.Value);
+        Assert.Contains("<altinn:disabled env=\"production\">true</altinn:disabled>", updated.Content.Value);
+        Assert.Contains("<altinn:dataType>attachment</altinn:dataType>", updated.Content.Value);
+        Assert.Contains("<bpmn:incoming>Flow_EFormidlingTask_Task_1_to_End_1</bpmn:incoming>", updated.Content.Value);
     }
 }

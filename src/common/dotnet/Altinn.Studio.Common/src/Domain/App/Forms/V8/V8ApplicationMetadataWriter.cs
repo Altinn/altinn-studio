@@ -47,6 +47,18 @@ sealed class V8ApplicationMetadataWriter
     }
 
     /// <summary>
+    /// Removes the root-level legacy <c>eFormidling</c> configuration from the metadata file, when written.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public bool RemoveEFormidling()
+    {
+        var document =
+            _edit.Document as FormsApplicationMetadataDocument
+            ?? throw new InvalidOperationException("The changes are not to an application metadata file.");
+        return Remove(document.Root, V8ApplicationMetadataParser.EFormidlingName);
+    }
+
+    /// <summary>
     /// Removes the legacy <c>enablePdfCreation</c> flag from a data type, when written.
     /// </summary>
     /// <exception cref="InvalidOperationException">It is written more than once.</exception>

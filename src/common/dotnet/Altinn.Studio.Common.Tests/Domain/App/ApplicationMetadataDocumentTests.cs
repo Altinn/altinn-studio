@@ -345,4 +345,73 @@ public sealed class ApplicationMetadataDocumentTests
         Assert.False(new V8ApplicationMetadataParser(document).TryParse(document.DataTypes[0], out _, out var problem));
         Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
     }
+
+    [Fact]
+    public void V8ParsesEFormidlingConfiguration()
+    {
+        var document = Parse(
+            """
+            {
+              "id": "ttd/myapp",
+              "eFormidling": {
+                "serviceId": "DPO",
+                "dpfShipmentType": "altinn3",
+                "receiver": "910075918",
+                "sendAfterTaskId": "Task_1",
+                "process": "urn:no:difi:profile:arkivmelding:administrasjon:ver1.0",
+                "standard": "urn:no:difi:arkivmelding:xsd::arkivmelding",
+                "typeVersion": "2.0",
+                "type": "arkivmelding",
+                "securityLevel": 3,
+                "dataTypes": ["model", "attachment"],
+                "extraField": "ignored"
+              }
+            }
+            """
+        );
+        Assert.True(new V8ApplicationMetadataParser(document).TryParseEFormidling(out var config, out _));
+        Assert.NotNull(config);
+        Assert.False(config.IsEmpty);
+        Assert.Equal("DPO", config.ServiceId);
+        Assert.Equal("altinn3", config.DpfShipmentType);
+        Assert.Equal("910075918", config.Receiver);
+        Assert.Equal("Task_1", config.SendAfterTaskId);
+        Assert.Equal("urn:no:difi:profile:arkivmelding:administrasjon:ver1.0", config.Process);
+        Assert.Equal("urn:no:difi:arkivmelding:xsd::arkivmelding", config.Standard);
+        Assert.Equal("2.0", config.TypeVersion);
+        Assert.Equal("arkivmelding", config.Type);
+        Assert.Equal("3", config.SecurityLevel);
+        Assert.Equal(["model", "attachment"], config.DataTypes);
+        Assert.Equal(["extraField"], config.UnknownProperties);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"ttd/myapp"}""", true, false)]
+    [InlineData("""{"id":"ttd/myapp","eFormidling":null}""", true, false)]
+    [InlineData("""{"id":"ttd/myapp","eFormidling":{}}""", false, true)]
+    [InlineData("""{"id":"ttd/myapp","eFormidling":{"receiver":"  ","dataTypes":[]}}""", false, true)]
+    [InlineData("""{"id":"ttd/myapp","eFormidling":{"securityLevel":"4"}}""", false, false)]
+    public void V8ParsesAbsentNullEmptyAndStringSecurityLevelEFormidling(string text, bool isNull, bool isEmpty)
+    {
+        Assert.True(new V8ApplicationMetadataParser(Parse(text)).TryParseEFormidling(out var config, out _));
+        Assert.Equal(isNull, config is null);
+        if (config is not null)
+        {
+            Assert.Equal(isEmpty, config.IsEmpty);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"eFormidling":{"receiver":"A"},"eFormidling":{}}""", "Repeated /eFormidling")]
+    [InlineData("""{"eFormidling":[]}""", "WrongType /eFormidling")]
+    [InlineData("""{"eFormidling":{"receiver":123}}""", "WrongType /eFormidling/receiver")]
+    [InlineData("""{"eFormidling":{"securityLevel":true}}""", "WrongType /eFormidling/securityLevel")]
+    [InlineData("""{"eFormidling":{"securityLevel":"  "}}""", "WrongType /eFormidling/securityLevel")]
+    [InlineData("""{"eFormidling":{"dataTypes":"model"}}""", "WrongType /eFormidling/dataTypes")]
+    [InlineData("""{"eFormidling":{"dataTypes":["model", 42]}}""", "WrongType /eFormidling/dataTypes/1")]
+    public void InvalidEFormidlingGivesAProblem(string text, string expected)
+    {
+        Assert.False(new V8ApplicationMetadataParser(Parse(text)).TryParseEFormidling(out _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
 }

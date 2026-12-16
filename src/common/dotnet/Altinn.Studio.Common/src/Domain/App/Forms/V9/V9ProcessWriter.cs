@@ -20,9 +20,9 @@ sealed class V9ProcessWriter
     private const string BpmnDiPrefix = "bpmndi";
     private const string DcPrefix = "dc";
     private const string DiPrefix = "di";
-    private const int PdfShapeWidth = 100;
-    private const int PdfShapeHeight = 80;
-    private const int PdfShapeVerticalGap = 60;
+    private const int ShapeWidth = 100;
+    private const int ShapeHeight = 80;
+    private const int ShapeVerticalGap = 60;
 
     private readonly AppFileEdit _edit;
 
@@ -172,25 +172,26 @@ sealed class V9ProcessWriter
     }
 
     /// <summary>
-    /// Splices a <c>pdf</c> service task onto <paramref name="flow"/>: redirects <paramref name="flow"/> to
-    /// <paramref name="pdfTaskId"/>, inserts the service task after <paramref name="sourceAnchor"/>, inserts
-    /// <paramref name="newFlowId"/> from <paramref name="pdfTaskId"/> to the original target, and updates the original
+    /// Splices a service task onto <paramref name="flow"/>: redirects <paramref name="flow"/> to
+    /// <paramref name="taskId"/>, inserts the service task after <paramref name="sourceAnchor"/>, inserts
+    /// <paramref name="newFlowId"/> from <paramref name="taskId"/> to the original target, and updates the original
     /// target's <c>incoming</c> hint when it matches <paramref name="flow"/>.
     /// </summary>
-    public void InsertPdfServiceTask(
+    public void InsertServiceTask(
         SequenceFlowEntry flow,
         ProcessElementEntry sourceAnchor,
-        string pdfTaskId,
-        string pdfTaskName,
+        string taskId,
+        string taskName,
         string newFlowId,
-        string? autoPdfTaskId
+        V9ServiceTaskConfig config
     )
     {
         SerializationCompat.ThrowIfNull(flow, nameof(flow));
         SerializationCompat.ThrowIfNull(sourceAnchor, nameof(sourceAnchor));
-        SerializationCompat.ThrowIfNull(pdfTaskId, nameof(pdfTaskId));
-        SerializationCompat.ThrowIfNull(pdfTaskName, nameof(pdfTaskName));
+        SerializationCompat.ThrowIfNull(taskId, nameof(taskId));
+        SerializationCompat.ThrowIfNull(taskName, nameof(taskName));
         SerializationCompat.ThrowIfNull(newFlowId, nameof(newFlowId));
+        SerializationCompat.ThrowIfNull(config, nameof(config));
         if (!ReferenceEquals(flow.Document, _edit.Document) || !ReferenceEquals(sourceAnchor.Document, _edit.Document))
         {
             throw new ArgumentException("The element is not from the document being changed.", nameof(flow));
@@ -205,38 +206,23 @@ sealed class V9ProcessWriter
         string originalTarget = targetRef.Value;
         string bpmnNs = flow.Node.NamespaceUri.Length > 0 ? flow.Node.NamespaceUri : FormsProcess.BpmnNamespace;
 
-        _edit.Xml.SetValue(targetRef, pdfTaskId);
+        _edit.Xml.SetValue(targetRef, taskId);
 
-        var taskExtension = new XmlNewElement(
-            FormsProcess.AltinnNamespace,
-            ProcessTaskParsing.TaskExtension,
-            AltinnPrefix
-        ).With(new XmlNewElement(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskType, AltinnPrefix, "pdf"));
+        XmlNewElement taskExtension = BuildTaskExtension(config);
 
-        if (autoPdfTaskId is not null)
-        {
-            taskExtension.With(
-                new XmlNewElement(FormsProcess.AltinnNamespace, "pdfConfig", AltinnPrefix).With(
-                    new XmlNewElement(FormsProcess.AltinnNamespace, "autoPdfTaskIds", AltinnPrefix).With(
-                        new XmlNewElement(FormsProcess.AltinnNamespace, "taskId", AltinnPrefix, autoPdfTaskId)
-                    )
-                )
-            );
-        }
-
-        var pdfTask = new XmlNewElement(bpmnNs, "serviceTask", BpmnPrefix)
-            .With("id", pdfTaskId)
-            .With("name", pdfTaskName)
+        var serviceTask = new XmlNewElement(bpmnNs, "serviceTask", BpmnPrefix)
+            .With("id", taskId)
+            .With("name", taskName)
             .With(new XmlNewElement(bpmnNs, ProcessTaskParsing.ExtensionElements, BpmnPrefix).With(taskExtension))
             .With(new XmlNewElement(bpmnNs, "incoming", BpmnPrefix, flowId))
             .With(new XmlNewElement(bpmnNs, "outgoing", BpmnPrefix, newFlowId));
 
         var newFlow = new XmlNewElement(bpmnNs, SequenceFlowEntry.Element, BpmnPrefix)
             .With("id", newFlowId)
-            .With("sourceRef", pdfTaskId)
+            .With("sourceRef", taskId)
             .With("targetRef", originalTarget);
 
-        _edit.Xml.InsertAfter(sourceAnchor.Node, pdfTask);
+        _edit.Xml.InsertAfter(sourceAnchor.Node, serviceTask);
         _edit.Xml.InsertAfter(flow.Node, newFlow);
 
         if (flow.Document.ProcessElement is { } process)
@@ -259,6 +245,109 @@ sealed class V9ProcessWriter
 
                 break;
             }
+        }
+    }
+
+    internal static XmlNewElement BuildTaskExtension(V9ServiceTaskConfig config)
+    {
+        switch (config)
+        {
+            case V9ServiceTaskConfig.Pdf pdf:
+                var pdfExtension = new XmlNewElement(
+                    FormsProcess.AltinnNamespace,
+                    ProcessTaskParsing.TaskExtension,
+                    AltinnPrefix
+                ).With(
+                    new XmlNewElement(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskType, AltinnPrefix, "pdf")
+                );
+
+                if (pdf.AutoPdfTaskId is not null)
+                {
+                    pdfExtension.With(
+                        new XmlNewElement(FormsProcess.AltinnNamespace, "pdfConfig", AltinnPrefix).With(
+                            new XmlNewElement(FormsProcess.AltinnNamespace, "autoPdfTaskIds", AltinnPrefix).With(
+                                new XmlNewElement(
+                                    FormsProcess.AltinnNamespace,
+                                    "taskId",
+                                    AltinnPrefix,
+                                    pdf.AutoPdfTaskId
+                                )
+                            )
+                        )
+                    );
+                }
+
+                return pdfExtension;
+
+            case V9ServiceTaskConfig.EFormidling eformidling:
+                V9EFormidlingConfig cfg = eformidling.Configuration;
+                var eFormidlingConfig = new XmlNewElement(
+                    FormsProcess.AltinnNamespace,
+                    "eFormidlingConfig",
+                    AltinnPrefix
+                );
+
+                if (cfg.DisabledEverywhere)
+                {
+                    eFormidlingConfig.With(
+                        new XmlNewElement(FormsProcess.AltinnNamespace, "disabled", AltinnPrefix, "true")
+                    );
+                }
+                else
+                {
+                    foreach (string env in cfg.DisabledEnvironments)
+                    {
+                        eFormidlingConfig.With(
+                            new XmlNewElement(FormsProcess.AltinnNamespace, "disabled", AltinnPrefix, "true").With(
+                                "env",
+                                env
+                            )
+                        );
+                    }
+                }
+
+                AddIfPresent(eFormidlingConfig, "receiver", cfg.Receiver);
+                AddIfPresent(eFormidlingConfig, "process", cfg.Process);
+                AddIfPresent(eFormidlingConfig, "standard", cfg.Standard);
+                AddIfPresent(eFormidlingConfig, "typeVersion", cfg.TypeVersion);
+                AddIfPresent(eFormidlingConfig, "type", cfg.Type);
+                AddIfPresent(eFormidlingConfig, "securityLevel", cfg.SecurityLevel);
+                AddIfPresent(eFormidlingConfig, "dpfShipmentType", cfg.DpfShipmentType);
+
+                if (cfg.DataTypes.Count > 0)
+                {
+                    var dataTypes = new XmlNewElement(FormsProcess.AltinnNamespace, "dataTypes", AltinnPrefix);
+                    foreach (string dataType in cfg.DataTypes)
+                    {
+                        dataTypes.With(
+                            new XmlNewElement(FormsProcess.AltinnNamespace, "dataType", AltinnPrefix, dataType)
+                        );
+                    }
+
+                    eFormidlingConfig.With(dataTypes);
+                }
+
+                return new XmlNewElement(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension, AltinnPrefix)
+                    .With(
+                        new XmlNewElement(
+                            FormsProcess.AltinnNamespace,
+                            ProcessTaskParsing.TaskType,
+                            AltinnPrefix,
+                            "eFormidling"
+                        )
+                    )
+                    .With(eFormidlingConfig);
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(config));
+        }
+    }
+
+    private static void AddIfPresent(XmlNewElement parent, string name, string? value)
+    {
+        if (value is not null)
+        {
+            parent.With(new XmlNewElement(FormsProcess.AltinnNamespace, name, AltinnPrefix, value));
         }
     }
 
@@ -389,16 +478,16 @@ sealed class V9ProcessWriter
             return false;
         }
 
-        int pdfX = (int)Math.Round(sx + (sw / 2.0) - (PdfShapeWidth / 2.0));
-        int pdfY = (int)Math.Round(sy + sh + PdfShapeVerticalGap);
+        int taskX = (int)Math.Round(sx + (sw / 2.0) - (ShapeWidth / 2.0));
+        int taskY = (int)Math.Round(sy + sh + ShapeVerticalGap);
         int sourceBottomX = (int)Math.Round(sx + (sw / 2.0));
         int sourceBottomY = (int)Math.Round(sy + sh);
-        int pdfTopX = pdfX + (PdfShapeWidth / 2);
-        int pdfRightX = pdfX + PdfShapeWidth;
-        int pdfMidY = pdfY + (PdfShapeHeight / 2);
+        int taskTopX = taskX + (ShapeWidth / 2);
+        int taskRightX = taskX + ShapeWidth;
+        int taskMidY = taskY + (ShapeHeight / 2);
 
-        int targetX = pdfRightX + 80;
-        int targetY = pdfMidY;
+        int targetX = taskRightX + 80;
+        int targetY = taskMidY;
         if (
             TryGetBounds(
                 FindDiagramElement(plane, "BPMNShape", targetElementId),
@@ -420,10 +509,10 @@ sealed class V9ProcessWriter
                 .With("bpmnElement", newTaskId)
                 .With(
                     new XmlNewElement(FormsProcess.DiagramCoordinatesNamespace, "Bounds", DcPrefix)
-                        .With("x", pdfX.ToString(CultureInfo.InvariantCulture))
-                        .With("y", pdfY.ToString(CultureInfo.InvariantCulture))
-                        .With("width", PdfShapeWidth.ToString(CultureInfo.InvariantCulture))
-                        .With("height", PdfShapeHeight.ToString(CultureInfo.InvariantCulture))
+                        .With("x", taskX.ToString(CultureInfo.InvariantCulture))
+                        .With("y", taskY.ToString(CultureInfo.InvariantCulture))
+                        .With("width", ShapeWidth.ToString(CultureInfo.InvariantCulture))
+                        .With("height", ShapeHeight.ToString(CultureInfo.InvariantCulture))
                 )
         );
 
@@ -438,7 +527,7 @@ sealed class V9ProcessWriter
             }
 
             _edit.Xml.Append(existingEdge, Waypoint(sourceBottomX, sourceBottomY));
-            _edit.Xml.Append(existingEdge, Waypoint(pdfTopX, pdfY));
+            _edit.Xml.Append(existingEdge, Waypoint(taskTopX, taskY));
         }
 
         _edit.Xml.Append(
@@ -446,7 +535,7 @@ sealed class V9ProcessWriter
             new XmlNewElement(FormsProcess.BpmnDiagramNamespace, "BPMNEdge", BpmnDiPrefix)
                 .With("id", newFlowId + "_di")
                 .With("bpmnElement", newFlowId)
-                .With(Waypoint(pdfRightX, pdfMidY))
+                .With(Waypoint(taskRightX, taskMidY))
                 .With(Waypoint(targetX, targetY))
         );
 
