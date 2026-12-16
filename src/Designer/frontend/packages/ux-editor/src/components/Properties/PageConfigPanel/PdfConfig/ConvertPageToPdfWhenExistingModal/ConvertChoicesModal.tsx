@@ -17,7 +17,7 @@ export const ConvertChoicesModal = forwardRef<HTMLDialogElement, ConvertChoicesM
     const { org, app } = useStudioEnvironmentParams();
     const { layoutSet } = useUxEditorParams();
     const { t } = useTranslation();
-    const { mutateAsync: deletePage } = useDeletePageMutation(org, app, layoutSet);
+    const { mutate: deletePage } = useDeletePageMutation(org, app, layoutSet);
     const { getPdfLayoutName, convertCurrentPageToPdf, convertExistingPdfToPage } = usePdf();
     const savableLayoutSettings = useSavableFormLayoutSettings();
     const dialogRef = useForwardedRef<HTMLDialogElement>(ref);
@@ -30,18 +30,21 @@ export const ConvertChoicesModal = forwardRef<HTMLDialogElement, ConvertChoicesM
       dialogRef.current?.close();
     };
 
-    const handleConvertPageToPdfAndDeleteCurrent = async () => {
-      dialogRef.current?.close();
+    const handleConvertPageToPdfAndDeleteCurrent = () => {
       const currentPdfLayoutName = getPdfLayoutName();
       // The server deletes a page only while the settings name it, so the current PDF page is
-      // deleted before this page takes its place.
-      await deletePage(currentPdfLayoutName);
-      // These settings were read before the delete, so they still list the deleted page if the
-      // app had it in its pages too.
-      savableLayoutSettings.getFormLayoutSettings().deletePageFromOrder(currentPdfLayoutName);
-      convertCurrentPageToPdf();
-      savableLayoutSettings.save();
-      handleModalAction();
+      // deleted before this page takes its place. The dialog stays open until then, so that no
+      // other edit comes between the delete and the save of the settings read before it.
+      deletePage(currentPdfLayoutName, {
+        onSuccess: () => {
+          // These settings still list the deleted page if the app had it in its pages too.
+          savableLayoutSettings.getFormLayoutSettings().deletePageFromOrder(currentPdfLayoutName);
+          convertCurrentPageToPdf();
+          savableLayoutSettings.save();
+          handleModalAction();
+        },
+        onSettled: () => dialogRef.current?.close(),
+      });
     };
 
     return (

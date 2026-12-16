@@ -68,7 +68,7 @@ describe('ConvertChoicesModal', () => {
     },
   );
 
-  it('saves the layout settings only after the existing pdf is deleted', async () => {
+  it('keeps the dialog open and saves the layout settings only after the existing pdf is deleted', async () => {
     const user = userEvent.setup();
     let resolveDeletePage: () => void;
     const deletePage = vi.fn(() => new Promise<void>((resolve) => (resolveDeletePage = resolve)));
@@ -77,12 +77,30 @@ describe('ConvertChoicesModal', () => {
       {},
       { deletePage },
     );
+    const dialog = screen.getByRole('dialog');
     await user.click(getDeleteExistingPdfButton());
     await waitFor(() => expect(deletePage).toHaveBeenCalledTimes(1));
     expect(queriesMock.saveFormLayoutSettings).not.toHaveBeenCalled();
+    expect(dialog).toHaveAttribute('open');
 
     resolveDeletePage();
     await waitFor(() => expect(queriesMock.saveFormLayoutSettings).toHaveBeenCalledTimes(1));
+    expect(dialog).not.toHaveAttribute('open');
+  });
+
+  it('closes the dialog and saves nothing when the existing pdf cannot be deleted', async () => {
+    const user = userEvent.setup();
+    const deletePage = vi.fn(() => Promise.reject(new Error('Not found')));
+    await renderConvertChoicesModal(
+      { pages: { order: [layout1NameMock], pdfLayoutName: 'pdfLayoutNameMock' } },
+      {},
+      { deletePage },
+    );
+    const dialog = screen.getByRole('dialog');
+    await user.click(getDeleteExistingPdfButton());
+    await waitFor(() => expect(dialog).not.toHaveAttribute('open'));
+    expect(queriesMock.saveFormLayoutSettings).not.toHaveBeenCalled();
+    expect(handleModalActionMock).not.toHaveBeenCalled();
   });
 
   it('does not put the deleted pdf back in the pages when the app also lists it there', async () => {
