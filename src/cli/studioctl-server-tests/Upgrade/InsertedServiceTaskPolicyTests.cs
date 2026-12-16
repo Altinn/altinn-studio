@@ -107,6 +107,24 @@ public sealed class InsertedServiceTaskPolicyTests
     }
 
     [Fact]
+    public async Task TheServiceTasksKeepSeparateSubjectGroups()
+    {
+        var package = AnyOf(
+            AllOf(
+                Match(PolicyMatch.StringEqual, "example", "urn:altinn:accesspackage", PolicyAttributes.SubjectCategory)
+            )
+        );
+        var source = Rule("1", Users(), package, AnyOf(TaskResource("Task_1")), Actions("read", "write"));
+
+        var run = await Run(Policy(source));
+
+        Assert.Equal(
+            Policy(source, Added("2", "1", "read, write", Users(), package, ServiceTasks(), Actions("read", "write"))),
+            run.Text(AppPaths.Policy)
+        );
+    }
+
+    [Fact]
     public async Task ARuleForUsersInEveryTaskLeavesThePolicyAsItIs()
     {
         var policy = Policy(

@@ -49,25 +49,10 @@ sealed record PolicyRule
         HasCondition = hasCondition;
     }
 
-    // The v9 build check needs the XACML grouping that Altinn authorization ignores.
     internal ValueList<PolicyAnyOf> Target { get; }
 
-    private ValueList<PolicyAllOf> Alternatives(string category)
-    {
-        var alternatives = new List<PolicyAllOf>();
-        foreach (var alternative in Target.SelectMany(group => group.Alternatives))
-        {
-            ValueList<PolicyMatch> matches =
-            [
-                .. alternative.Matches.Where(m => m.Category == category).Select(m => m.Match),
-            ];
-            if (matches.Count > 0)
-            {
-                alternatives.Add(new PolicyAllOf(matches));
-            }
-        }
-        return [.. alternatives];
-    }
+    private ValueList<PolicyAllOf> Alternatives(string category) =>
+        [.. Target.SelectMany(group => group.InCategory(category))];
 
     /// <summary>The <c>RuleId</c>, which is never empty.</summary>
     public string Id { get; }
@@ -77,6 +62,10 @@ sealed record PolicyRule
 
     /// <summary>Who the rule is for: anyone that one of these holds for. Empty when it is for anyone.</summary>
     public ValueList<PolicyAllOf> Subjects { get; }
+
+    /// <summary>The subject alternatives grouped as written, for a target that must also match under XACML.</summary>
+    public ValueList<ValueList<PolicyAllOf>> SubjectGroups =>
+        [.. Target.Select(group => group.InCategory(PolicyAttributes.SubjectCategory)).Where(group => group.Count > 0)];
 
     /// <summary>The resources the rule covers: those one of these holds for. Empty when it covers every resource.</summary>
     public ValueList<PolicyAllOf> Resources { get; }
@@ -298,6 +287,24 @@ sealed record PolicyMatch
     }
 }
 
-internal sealed record PolicyAnyOf(ValueList<PolicyAlternative> Alternatives);
+internal sealed record PolicyAnyOf(ValueList<PolicyAlternative> Alternatives)
+{
+    internal ValueList<PolicyAllOf> InCategory(string category)
+    {
+        var alternatives = new List<PolicyAllOf>();
+        foreach (var alternative in Alternatives)
+        {
+            ValueList<PolicyMatch> matches =
+            [
+                .. alternative.Matches.Where(m => m.Category == category).Select(m => m.Match),
+            ];
+            if (matches.Count > 0)
+            {
+                alternatives.Add(new PolicyAllOf(matches));
+            }
+        }
+        return [.. alternatives];
+    }
+}
 
 internal sealed record PolicyAlternative(ValueList<(string Category, PolicyMatch Match)> Matches);

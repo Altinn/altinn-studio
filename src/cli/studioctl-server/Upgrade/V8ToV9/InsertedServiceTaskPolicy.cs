@@ -202,7 +202,7 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
                     var id = writer.AddRule(
                         PolicyEffect.Permit,
                         $"Rule added by the v8 to v9 upgrade: gives the subjects of rule {rule.Id} the right to {granted} in the service tasks the upgrade inserted after a task that rule covers.",
-                        rule.Subjects,
+                        rule.SubjectGroups,
                         targetResources,
                         [
                             .. actions.Select(action =>

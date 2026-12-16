@@ -258,7 +258,9 @@ public sealed class PolicyDocumentTests
         var first = writer.AddRule(
             PolicyEffect.Permit,
             "For the service owner & no one else",
-            [PolicyAllOf.Of(PolicyMatch.EqualIgnoringCase("urn:altinn:org", "ttd"))],
+            [
+                [PolicyAllOf.Of(PolicyMatch.EqualIgnoringCase("urn:altinn:org", "ttd"))],
+            ],
             [],
             [PolicyAllOf.Of(PolicyMatch.EqualIgnoringCase(ActionId, "read"))]
         );
@@ -321,7 +323,7 @@ public sealed class PolicyDocumentTests
         ];
         ValueList<PolicyAllOf> actions = [PolicyAllOf.Of(PolicyMatch.EqualIgnoringCase(ActionId, "write"))];
 
-        var id = new FormsPolicyWriter(edit).AddRule(PolicyEffect.Permit, "d", subjects, resources, actions);
+        var id = new FormsPolicyWriter(edit).AddRule(PolicyEffect.Permit, "d", [subjects], resources, actions);
 
         var after = Document(edit.ToContent().Value);
         Assert.Equal("urn:altinn:example:ruleid:1", id);

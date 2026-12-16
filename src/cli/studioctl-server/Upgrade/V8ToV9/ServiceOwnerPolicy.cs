@@ -124,7 +124,9 @@ internal sealed class ServiceOwnerPolicy : IMigration
             var id = new FormsPolicyWriter(file.Edit).AddRule(
                 PolicyEffect.Permit,
                 $"Rule added by the v8 to v9 upgrade: gives the app owner {org} the right to {actions} instances of {org}/{app} in any process state. The v9 workflow engine persists process-state transitions to Storage out-of-band as the service owner rather than in-app as the current user.",
-                [PolicyAllOf.Of(PolicyMatch.EqualIgnoringCase(PolicyAttributes.Org, org))],
+                [
+                    [PolicyAllOf.Of(PolicyMatch.EqualIgnoringCase(PolicyAttributes.Org, org))],
+                ],
                 [
                     PolicyAllOf.Of(
                         PolicyMatch.Equal(PolicyAttributes.Org, org),

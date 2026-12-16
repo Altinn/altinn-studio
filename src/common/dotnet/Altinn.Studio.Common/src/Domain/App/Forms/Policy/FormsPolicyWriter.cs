@@ -39,13 +39,13 @@ sealed class FormsPolicyWriter
     /// </summary>
     /// <param name="effect">Whether the rule permits or denies.</param>
     /// <param name="description">What the rule is for, for a person who reads the policy.</param>
-    /// <param name="subjects">Who the rule is for. None for anyone.</param>
+    /// <param name="subjectGroups">One group per subject AnyOf. None for anyone.</param>
     /// <param name="resources">What the rule covers. None for every resource.</param>
     /// <param name="actions">What the rule grants. None for every action.</param>
     public string AddRule(
         PolicyEffect effect,
         string description,
-        ValueList<PolicyAllOf> subjects,
+        ValueList<ValueList<PolicyAllOf>> subjectGroups,
         ValueList<PolicyAllOf> resources,
         ValueList<PolicyAllOf> actions
     )
@@ -58,7 +58,11 @@ sealed class FormsPolicyWriter
 
         string id = _prefix + ":" + (_next++).ToString(CultureInfo.InvariantCulture);
         var target = new XmlNewElement(FormsPolicyDocument.XacmlNamespace, "Target", XacmlPrefix);
-        AddAnyOf(target, subjects, PolicyAttributes.SubjectCategory);
+        foreach (var subjects in subjectGroups)
+        {
+            AddAnyOf(target, subjects, PolicyAttributes.SubjectCategory);
+        }
+
         AddAnyOf(target, resources, PolicyAttributes.ResourceCategory);
         AddAnyOf(target, actions, PolicyAttributes.ActionCategory);
         XmlNewElement rule = Element(FormsPolicyDocument.RuleName)
