@@ -268,60 +268,69 @@ public sealed class RemoveHiddenDataSettingTests
         Assert.Equal(AppSettings, run.Text(SettingsPath));
     }
 
-    [Fact]
-    public async Task HiddenRowSetsTheSetting()
-    {
-        var app = AppWithLayout(
-            """
+    [Theory]
+    [InlineData(
+        """
             { "id": "people", "type": "RepeatingGroup", "children": ["person"],
               "dataModelBindings": { "group": "Model.People" },
               "hiddenRow": ["equals", ["dataModel", "Model.People.Active"], false] },
             { "id": "person", "type": "Input", "dataModelBindings": { "simpleBinding": "Model.People.Name" } }
-            """
-        );
-
-        var run = await UpgradeRun.Of(app, new RemoveHiddenDataSetting());
-
-        Assert.Contains(
-            "Page1.json: people (hidden rows)",
-            Assert.Single(run.Step(Id).Findings).Message,
-            StringComparison.Ordinal
-        );
-        Assert.Contains("\"RemoveHiddenData\": false", run.Text(SettingsPath), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task OptionsWithCheckedBindingSetsTheSetting()
-    {
-        var app = AppWithLayout(
-            """
+            """,
+        "Page1.json: people (hidden rows)"
+    )]
+    [InlineData(
+        """
             { "id": "pets", "type": "Checkboxes", "optionsId": "pets", "deletionStrategy": "soft",
               "dataModelBindings": { "group": "Model.Pets", "simpleBinding": "Model.Pets.Type",
                 "checked": "Model.Pets.IsChecked" } }
-            """
-        );
+            """,
+        "Page1.json: pets (unchecked rows)"
+    )]
+    public async Task HiddenOrUncheckedRowsSetTheSetting(string components, string message)
+    {
+        var app = AppWithLayout(components);
 
         var run = await UpgradeRun.Of(app, new RemoveHiddenDataSetting());
 
-        Assert.Contains(
-            "Page1.json: pets (unchecked rows)",
-            Assert.Single(run.Step(Id).Findings).Message,
-            StringComparison.Ordinal
-        );
+        Assert.Contains(message, Assert.Single(run.Step(Id).Findings).Message, StringComparison.Ordinal);
         Assert.Contains("\"RemoveHiddenData\": false", run.Text(SettingsPath), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task OptionsWithCheckedBindingThatKeepTheirDataAreSilent()
-    {
-        var app = AppWithLayout(
-            """
+    [Theory]
+    [InlineData(
+        """
             { "id": "pets", "type": "Checkboxes", "optionsId": "pets", "deletionStrategy": "soft",
               "dataModelBindings": { "group": "Model.Pets", "simpleBinding": "Model.Pets.Type",
                 "checked": "Model.Pets.IsChecked" },
               "removeWhenHidden": false }
             """
-        );
+    )]
+    [InlineData(
+        """
+            { "id": "name", "type": "Input", "dataModelBindings": { "simpleBinding": "Model.Name" },
+              "hidden": true, "removeWhenHidden": false }
+            """
+    )]
+    [InlineData(
+        """
+            { "id": "section", "type": "Group", "children": ["name"], "hidden": true },
+            { "id": "name", "type": "Input", "dataModelBindings": { "simpleBinding": "Model.Name" },
+              "removeWhenHidden": false }
+            """
+    )]
+    [InlineData(
+        """
+            { "id": "name", "type": "Input", "dataModelBindings": { "simpleBinding": "Model.Name" }, "hidden": false },
+            { "id": "info", "type": "Paragraph", "hidden": true },
+            { "id": "people", "type": "RepeatingGroup", "dataModelBindings": { "group": "Model.People" },
+              "hiddenRow": false },
+            { "id": "pets", "type": "Checkboxes", "optionsId": "pets",
+              "dataModelBindings": { "group": "Model.Pets", "simpleBinding": "Model.Pets.Type" } }
+            """
+    )]
+    public async Task ComponentsThatKeepTheirDataLeaveSettingsUnchanged(string components)
+    {
+        var app = AppWithLayout(components);
 
         var run = await UpgradeRun.Of(app, new RemoveHiddenDataSetting());
 
@@ -342,59 +351,6 @@ public sealed class RemoveHiddenDataSettingTests
         var run = await UpgradeRun.Of(app, new RemoveHiddenDataSetting());
 
         Assert.Contains("Page1.json: section", Assert.Single(run.Step(Id).Findings).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task RemoveWhenHiddenFalseOnTheOnlyHiddenComponentIsSilent()
-    {
-        var app = AppWithLayout(
-            """
-            { "id": "name", "type": "Input", "dataModelBindings": { "simpleBinding": "Model.Name" },
-              "hidden": true, "removeWhenHidden": false }
-            """
-        );
-
-        var run = await UpgradeRun.Of(app, new RemoveHiddenDataSetting());
-
-        Assert.Empty(run.Findings);
-        Assert.Equal(AppSettings, run.Text(SettingsPath));
-    }
-
-    [Fact]
-    public async Task HiddenContainerWhoseBoundChildKeepsItsDataIsSilent()
-    {
-        var app = AppWithLayout(
-            """
-            { "id": "section", "type": "Group", "children": ["name"], "hidden": true },
-            { "id": "name", "type": "Input", "dataModelBindings": { "simpleBinding": "Model.Name" },
-              "removeWhenHidden": false }
-            """
-        );
-
-        var run = await UpgradeRun.Of(app, new RemoveHiddenDataSetting());
-
-        Assert.Empty(run.Findings);
-        Assert.Equal(AppSettings, run.Text(SettingsPath));
-    }
-
-    [Fact]
-    public async Task NoHideableDataIsSilentAndUnchanged()
-    {
-        var app = AppWithLayout(
-            """
-            { "id": "name", "type": "Input", "dataModelBindings": { "simpleBinding": "Model.Name" }, "hidden": false },
-            { "id": "info", "type": "Paragraph", "hidden": true },
-            { "id": "people", "type": "RepeatingGroup", "dataModelBindings": { "group": "Model.People" },
-              "hiddenRow": false },
-            { "id": "pets", "type": "Checkboxes", "optionsId": "pets",
-              "dataModelBindings": { "group": "Model.Pets", "simpleBinding": "Model.Pets.Type" } }
-            """
-        );
-
-        var run = await UpgradeRun.Of(app, new RemoveHiddenDataSetting());
-
-        Assert.Empty(run.Findings);
-        Assert.Equal(AppSettings, run.Text(SettingsPath));
     }
 
     [Fact]

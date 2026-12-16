@@ -214,50 +214,21 @@ public sealed class EFormidlingRegistrationTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RewritesTheLibraryCallInsideAWrapperOfTheSameName(bool compiled)
+    [InlineData(true, "Altinn.App.Core.EFormidling.Extensions", "AddEFormidlingServices")]
+    [InlineData(false, "Altinn.App.Core.EFormidling.Extensions", "AddEFormidlingServices")]
+    [InlineData(true, "static Altinn.App.Core.EFormidling.Extensions.ServiceCollectionExtensions", "Register")]
+    [InlineData(false, "static Altinn.App.Core.EFormidling.Extensions.ServiceCollectionExtensions", "Register")]
+    public async Task RewritesTheLibraryCallInsideAWrapper(bool compiled, string import, string wrapper)
     {
-        const string code = """
+        var code = $$"""
             using Microsoft.Extensions.Configuration;
             using Microsoft.Extensions.DependencyInjection;
-            using Altinn.App.Core.EFormidling.Extensions;
+            using {{import}};
             using Altinn.App.Core.EFormidling.Interface;
 
             public class App
             {
-                public void AddEFormidlingServices<T>(IServiceCollection services, IConfiguration config)
-                    where T : class, IEFormidlingMetadata =>
-                    services.AddEFormidlingServices<T>(config);
-            }
-            """;
-
-        var run = await Upgrade(compiled, code);
-
-        Assert.Contains(
-            "services.AddEFormidling().WithMetadata<T>();",
-            run.Text("App/Program.cs"),
-            StringComparison.Ordinal
-        );
-        var finding = Assert.Single(run.Step(Id).Findings);
-        Assert.Equal(("csharp.rewrite.registration.useBuilder", FindingKind.Changed), (finding.Code, finding.Kind));
-        AssertCompilesAgainstV9(run, "App/Program.cs");
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RewritesACallImportedThroughUsingStatic(bool compiled)
-    {
-        const string code = """
-            using Microsoft.Extensions.Configuration;
-            using Microsoft.Extensions.DependencyInjection;
-            using static Altinn.App.Core.EFormidling.Extensions.ServiceCollectionExtensions;
-            using Altinn.App.Core.EFormidling.Interface;
-
-            public class App
-            {
-                public void Register<T>(IServiceCollection services, IConfiguration config)
+                public void {{wrapper}}<T>(IServiceCollection services, IConfiguration config)
                     where T : class, IEFormidlingMetadata =>
                     services.AddEFormidlingServices<T>(config);
             }

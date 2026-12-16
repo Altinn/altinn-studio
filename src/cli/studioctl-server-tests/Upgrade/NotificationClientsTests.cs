@@ -411,33 +411,40 @@ public sealed class NotificationClientsTests
         AssertCompilesAgainstV9(run);
     }
 
+    private static TestApp MailerWithCatch(string clause) =>
+        App(
+            $$"""
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+
+            public class Mailer(IEmailNotificationClient client)
+            {
+                public async Task Send(string to)
+                {
+                    try
+                    {
+                        var order = {{Order("email", "new(to)")}};
+                        await client.Order(order, default);
+                    }
+            {{clause}}
+                }
+            }
+            """
+        );
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ReportsACatchThatReadsTheMessage(bool compiled)
     {
         var run = await Run(
-            App(
-                $$"""
-                using System;
-                using System.Threading.Tasks;
-                using Altinn.App.Core.Features;
-                using Altinn.App.Core.Models.Notifications.Email;
-
-                public class Mailer(IEmailNotificationClient client)
-                {
-                    public async Task Send(string to)
-                    {
-                        try
-                        {
-                            var order = {{Order("email", "new(to)")}};
-                            await client.Order(order, default);
-                        }
+            MailerWithCatch(
+                """
                         catch (EmailNotificationException e) when (e.Message.Contains("StatusCode=NotFound"))
                         {
                         }
-                    }
-                }
                 """
             ),
             compiled
@@ -1343,22 +1350,8 @@ public sealed class NotificationClientsTests
     public async Task ReportsACatchThatReadsTheMessageConditionally(bool compiled)
     {
         var run = await Run(
-            App(
-                $$"""
-                using System;
-                using System.Threading.Tasks;
-                using Altinn.App.Core.Features;
-                using Altinn.App.Core.Models.Notifications.Email;
-
-                public class Mailer(IEmailNotificationClient client)
-                {
-                    public async Task Send(string to)
-                    {
-                        try
-                        {
-                            var order = {{Order("email", "new(to)")}};
-                            await client.Order(order, default);
-                        }
+            MailerWithCatch(
+                """
                         catch (EmailNotificationException e)
                         {
                             if (e?.Message.Contains("StatusCode=NotFound") == true)
@@ -1366,8 +1359,6 @@ public sealed class NotificationClientsTests
                                 Console.WriteLine("Not found");
                             }
                         }
-                    }
-                }
                 """
             ),
             compiled

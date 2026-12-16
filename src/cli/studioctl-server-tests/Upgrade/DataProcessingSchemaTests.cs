@@ -194,30 +194,11 @@ public sealed class DataProcessingSchemaTests
         Assert.Equal(schema, run.Text(SchemaFile));
     }
 
-    [Fact]
-    public async Task UnresolvedNullableSchemaOutputUsesCSharpFallback()
+    [Theory]
+    [InlineData("""{"type":"object","properties":{}}""")]
+    [InlineData("""{"properties":{"Root":{"properties":{"result":{"type":"integer","enum":[0,1]}}}}}""")]
+    public async Task UnresolvedNullableSchemaOutputUsesCSharpFallback(string schema)
     {
-        const string schema = """{"type":"object","properties":{}}""";
-        var app = App(
-            """{"optional":{"selectedFunction":"optional","inputParams":{"a":"a","b":"b"},"outParams":{"outParam0":"result"}}}""",
-            "var ruleHandlerObject = { optional: function(obj) { return null; } };",
-            schema
-        );
-
-        var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
-
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
-        Assert.Equal(schema, run.Text(SchemaFile));
-        Assert.Contains(
-            run.Step("layouts.calculations").Findings,
-            f => f.Code == "layouts.expressionFallback" && f.Evidence.Any(e => e.Path == AppPath.Parse(SchemaFile))
-        );
-    }
-
-    [Fact]
-    public async Task SoleSchemaRootDoesNotRedirectNullableSchemaWrites()
-    {
-        const string schema = """{"properties":{"Root":{"properties":{"result":{"type":"integer","enum":[0,1]}}}}}""";
         var app = App(
             """{"optional":{"selectedFunction":"optional","inputParams":{"a":"a","b":"b"},"outParams":{"outParam0":"result"}}}""",
             "var ruleHandlerObject = { optional: function(obj) { return null; } };",

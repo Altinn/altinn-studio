@@ -1786,50 +1786,30 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         );
     }
 
-    [Fact]
-    public async Task AClassTheAppConstructs_IsLeftAlone()
-    {
-        var extra = TestApp
-            .Empty()
-            .WithFile(
-                "App/Program.cs",
-                "namespace Altinn.App { public static class Factory { public static object Create() => new Altinn.App.logic.InstantiationProcessor(null, null); } }"
-            );
-
-        await AssertLeftAlone(Sdk.V8, Prefill, extra);
-    }
+    private const string Factory =
+        "using System; using Microsoft.AspNetCore.Http; using Microsoft.Extensions.DependencyInjection; "
+        + "namespace Altinn.App { public static class Factory { "
+        + "public static object Create(IServiceProvider services, IHttpContextAccessor accessor) => ";
 
     [Theory]
-    [InlineData("ActivatorUtilities.CreateInstance<Altinn.App.logic.InstantiationProcessor>(services, accessor)")]
     [InlineData(
-        "ActivatorUtilities.CreateInstance(services, typeof(Altinn.App.logic.InstantiationProcessor), accessor)"
+        "namespace Altinn.App { public static class Factory { public static object Create() => new Altinn.App.logic.InstantiationProcessor(null, null); } }"
     )]
-    public async Task AClassTheAppConstructsThroughActivatorUtilities_IsLeftAlone(string creation)
-    {
-        var extra = TestApp
-            .Empty()
-            .WithFile(
-                "App/Program.cs",
-                "using System; using Microsoft.AspNetCore.Http; using Microsoft.Extensions.DependencyInjection; "
-                    + "namespace Altinn.App { public static class Factory { "
-                    + $"public static object Create(IServiceProvider services, IHttpContextAccessor accessor) => {creation}; }} }}"
-            );
-
-        await AssertLeftAlone(Sdk.V8, Prefill, extra);
-    }
-
-    [Fact]
-    public async Task AClassTheAppDerivesFrom_IsLeftAlone()
-    {
-        var extra = TestApp
-            .Empty()
-            .WithFile(
-                "App/Program.cs",
-                "namespace Altinn.App { public class Derived : Altinn.App.logic.InstantiationProcessor { public Derived() : base(null, null) { } } }"
-            );
-
-        await AssertLeftAlone(Sdk.V8, Prefill, extra);
-    }
+    [InlineData(
+        Factory
+            + "ActivatorUtilities.CreateInstance<Altinn.App.logic.InstantiationProcessor>(services, accessor)"
+            + "; } }"
+    )]
+    [InlineData(
+        Factory
+            + "ActivatorUtilities.CreateInstance(services, typeof(Altinn.App.logic.InstantiationProcessor), accessor)"
+            + "; } }"
+    )]
+    [InlineData(
+        "namespace Altinn.App { public class Derived : Altinn.App.logic.InstantiationProcessor { public Derived() : base(null, null) { } } }"
+    )]
+    public Task AClassTheAppConstructsOrDerivesFrom_IsLeftAlone(string program) =>
+        AssertLeftAlone(Sdk.V8, Prefill, TestApp.Empty().WithFile("App/Program.cs", program));
 
     [Fact]
     public async Task AnAccessorAssignedThroughAnExpressionOtherThanThis_IsLeftAlone()
