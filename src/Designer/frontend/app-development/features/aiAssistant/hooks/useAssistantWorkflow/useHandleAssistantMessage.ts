@@ -12,6 +12,7 @@ export type UseHandleAssistantMessageProps = {
   setWorkflowStatus: SetWorkflowStatus;
 };
 
+/** Gets the saved answer, stops the run and changes Designer to the branch with the changes of the assistant. */
 export const useHandleAssistantMessage = ({
   refreshMessages,
   runTracker,

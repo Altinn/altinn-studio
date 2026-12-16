@@ -21,6 +21,7 @@ export type ThreadButtonProps = {
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 };
 
+/** Moves the focus in the thread list with the arrow keys, and to the nearest thread after a deletion. */
 export function useThreadFocus({
   chatThreads,
   selectedThreadId,

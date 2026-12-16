@@ -26,6 +26,7 @@ export type UseWorkflowEventsProps = {
   setWorkflowStatus: SetWorkflowStatus;
 };
 
+/** Receives the events of a run and changes the status of the applicable thread. */
 export const useWorkflowEvents = ({
   threads,
   runTracker,

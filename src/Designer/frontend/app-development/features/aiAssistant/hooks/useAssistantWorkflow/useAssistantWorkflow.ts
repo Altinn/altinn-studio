@@ -23,6 +23,7 @@ export interface UseAssistantWorkflowResult {
   clearCancelledMessageContent: () => void;
 }
 
+/** Keeps the run status of all threads and gives it to the hooks that start, stop and follow a run. */
 export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistantWorkflowResult => {
   const [workflowStatusByThread, setWorkflowStatusByThread] = useState<WorkflowStatusByThread>({});
   const { mutateAsync: sendPermissionResponse } = useRespondToAssistantPermissionMutation();

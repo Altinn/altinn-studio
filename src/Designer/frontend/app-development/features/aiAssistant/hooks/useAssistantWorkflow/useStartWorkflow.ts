@@ -20,6 +20,7 @@ export type UseStartWorkflowResult = {
   onSubmitMessage: (message: UserMessage) => Promise<void>;
 };
 
+/** Makes a thread if necessary, saves the message of the user and starts a run of the assistant. */
 export const useStartWorkflow = ({
   threads,
   runTracker,

@@ -19,6 +19,7 @@ export type UseCancelWorkflowResult = {
   clearCancelledMessageContent: () => void;
 };
 
+/** Stops the current run, removes the last message of the user and puts its text back in the input field. */
 export const useCancelWorkflow = ({
   threads,
   runTracker,

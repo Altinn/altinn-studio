@@ -3,6 +3,7 @@ import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmen
 import { useResetRepositoryMutation } from 'app-shared/hooks/mutations/useResetRepositoryMutation';
 import { useCheckoutBranchMutation } from 'app-shared/hooks/mutations/useCheckoutBranchMutation';
 
+/** Removes the local changes in the repository and changes to the branch that the assistant pushed. */
 export const useSwitchToPushedBranch = (): ((branch: string) => Promise<void>) => {
   const { org, app } = useStudioEnvironmentParams();
   const { mutateAsync: resetRepository } = useResetRepositoryMutation(org, app);
