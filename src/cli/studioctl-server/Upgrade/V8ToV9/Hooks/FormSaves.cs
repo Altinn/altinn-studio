@@ -12,11 +12,11 @@ internal static class FormSaves
 {
     private sealed record Save(SyntaxNode Site, string? Type);
 
-    public static void Check(MethodPlan plan, IReadOnlyDictionary<IMethodSymbol, MethodPlan> plans, Bindings bindings)
+    public static void Check(MethodPlan plan, IReadOnlyDictionary<IMethodSymbol, MethodPlan> plans)
     {
         string? DataType(MethodPlan owner, Storage call, IInvocationOperation? invocation)
         {
-            var lookup = bindings.LookupValues(owner.Body, call.Element(owner.Body)).ToList();
+            var lookup = Bindings.LookupValues(owner.Body, call.Element(owner.Body)).ToList();
             if (lookup is not [var value])
                 return null;
             if (invocation != null && Symbol(value) is IParameterSymbol p && Same(p.ContainingSymbol, owner.Method))
@@ -24,7 +24,7 @@ internal static class FormSaves
             return value.ConstantValue.Value as string;
         }
 
-        var saves = new Dictionary<ISymbol, List<Save>>(SymbolEqualityComparer.Default);
+        var saves = new Dictionary<ILocalSymbol, List<Save>>(SymbolEqualityComparer.Default);
         void Record(IOperation? value, SyntaxNode node, string? type)
         {
             if (Symbol(value) is not ILocalSymbol local)
@@ -49,7 +49,8 @@ internal static class FormSaves
         foreach (var (local, writes) in saves)
         {
             if (
-                Elements.Values(plan.Body, local).ToList() is not [var assignment]
+                !Operations.SingleWrite(plan.Body, local)
+                || Elements.Values(plan.Body, local).ToList() is not [var assignment]
                 || Strip(assignment) is not IInvocationOperation read
             )
                 continue;

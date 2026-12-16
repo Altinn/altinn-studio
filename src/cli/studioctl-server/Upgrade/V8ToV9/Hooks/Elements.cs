@@ -137,25 +137,10 @@ internal sealed class Bindings(Configuration config, Transition graph)
         return result.Count == 0 ? null : [.. result];
     }
 
-    public IEnumerable<IOperation> LookupValues(
-        Body body,
-        IOperation? element,
-        int depth = 0,
-        bool followCallers = true
-    )
+    public static IEnumerable<IOperation> LookupValues(Body body, IOperation? element, int depth = 0)
     {
         if (element == null || depth > Transition.Limit)
             return [];
-        if (
-            followCallers
-            && element is IParameterReferenceOperation parameter
-            && parameter.Parameter.ContainingSymbol is IMethodSymbol method
-        )
-            return graph
-                .Callers(method)
-                .SelectMany(edge =>
-                    LookupValues(edge.From, Strip(Argument(edge.Call, parameter.Parameter.Ordinal)), depth + 1)
-                );
         if (element is ILocalReferenceOperation local)
         {
             if (Elements.Values(body, local.Local).ToList() is [var init])
@@ -166,15 +151,15 @@ internal sealed class Bindings(Configuration config, Transition graph)
                     .FirstOrDefault(l => l.Locals.Any(s => Same(s, local.Local))) is
                 { } loop
             )
-                return LookupValues(body, Strip(loop.Collection), depth + 1, followCallers);
+                return LookupValues(body, Strip(loop.Collection), depth + 1);
         }
         return Elements.Lookups(element);
     }
 
-    public string[]? LookupTypes(Body body, IOperation? element, bool followCallers = true)
+    public string[]? LookupTypes(Body body, IOperation? element)
     {
         var types = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var value in LookupValues(body, element, followCallers: followCallers))
+        foreach (var value in LookupValues(body, element))
         {
             if (Constants(value) is not { } names)
                 return null;

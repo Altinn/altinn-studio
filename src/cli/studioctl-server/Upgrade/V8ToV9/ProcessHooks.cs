@@ -95,7 +95,7 @@ internal sealed class ProcessHooks : IMigration
                 bool available = mutator.CheckThreading(plan);
                 Diagnostics.Callback(plan, graph, identity, available);
             }
-            Diagnostics.Check(graph, mutator.Plans, changes, bindings);
+            Diagnostics.Check(graph, mutator.Plans, changes);
             mutator.Apply();
             foreach (var group in hooks.GroupBy(h => h.Type, SymbolEqualityComparer.Default))
             {

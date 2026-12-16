@@ -23,18 +23,13 @@ internal static partial class Diagnostics
                 )
             );
 
-    public static void Check(
-        Transition graph,
-        IReadOnlyDictionary<IMethodSymbol, MethodPlan> plans,
-        Changes changes,
-        Bindings bindings
-    )
+    public static void Check(Transition graph, IReadOnlyDictionary<IMethodSymbol, MethodPlan> plans, Changes changes)
     {
         OtherEntries(graph, plans, changes);
         foreach (var plan in plans.Values)
         {
             Saves(plan, graph, plans);
-            FormSaves.Check(plan, plans, bindings);
+            FormSaves.Check(plan, plans);
             if (
                 plan.Routes.FirstOrDefault(r => r.Start.Hook != null && !r.Delegate) is { } route
                 && plan.Body.Declaration is MethodDeclarationSyntax declaration

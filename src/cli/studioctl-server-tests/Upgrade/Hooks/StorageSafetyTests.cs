@@ -27,6 +27,7 @@ public sealed class StorageSafetyTests
     }
 
     [Theory]
+    [InlineData("var model = await data.GetFormData<Form>(instance, element); Reset(out model);")]
     [InlineData("var model = Copy(await data.GetFormData<Form>(instance, element));")]
     [InlineData("var model = await data.GetFormData<Form>(instance, element) ?? new Form();")]
     [InlineData("var model = await data.GetFormData<Form>(instance, element); Replace(ref model);")]
@@ -40,6 +41,7 @@ public sealed class StorageSafetyTests
             await data.UpdateFormData(instance, model, element);
             """,
             """
+            static void Reset(out Form form) => form = new();
             static Form Copy(Form form) => new();
             static void Replace(ref Form form) => form = new();
             """
@@ -65,6 +67,19 @@ public sealed class StorageSafetyTests
         Assert.Contains(result.Todos, t => t.Contains("metadata or tags"));
     }
 
+    [Fact]
+    public async Task AnUpdateAfterReadingTaskResultIsNotProvenRedundant()
+    {
+        var result = await Run(
+            """
+            var element = data.LockDataElement(new InstanceIdentifier(instance), new Guid(instance.Data.First().Id)).Result;
+            await data.Update(instance, element);
+            """
+        );
+        Assert.Contains("data.Update(instance, element)", result.Text(HookPath));
+        Assert.Contains(result.Todos, t => t.Contains("metadata or tags"));
+    }
+
     [Theory]
     [InlineData(
         "Task<DataElement> pending; pending = data.LockDataElement(new InstanceIdentifier(instance), new Guid(instance.Data.First().Id)); await pending;",
@@ -82,7 +97,9 @@ public sealed class StorageSafetyTests
     }
 
     [Theory]
-    [InlineData("await Save(instance, instance.Data.First(d => d.DataType == \"a\" || d.DataType == taskId));")]
+    [InlineData(
+        "await data.UpdateFormData(instance, new Form(), instance.Data.First(d => d.DataType == \"a\" || d.DataType == taskId));"
+    )]
     [InlineData(
         "await Save(instance, instance.Data.First(d => d.DataType == \"a\")); await Save(instance, instance.Data.First());"
     )]
@@ -90,7 +107,8 @@ public sealed class StorageSafetyTests
     {
         var result = await Run(
             $$"""
-            await data.InsertFormData(instance, "b", new Form());
+            var added = new Form();
+            await data.InsertFormData(instance, "b", added);
             {{calls}}
             """,
             """
@@ -148,6 +166,7 @@ public sealed class StorageSafetyTests
         );
         Assert.DoesNotContain("DataValues", result.Text(HookPath));
         Assert.Contains(result.Warnings, t => t.Contains("dropped sum"));
+        Assert.Contains(result.Warnings, t => t.Contains("UpdateDataValues now sets each value"));
     }
 
     [Fact]

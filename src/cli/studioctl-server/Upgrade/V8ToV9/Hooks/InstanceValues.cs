@@ -23,6 +23,7 @@ internal sealed partial class Operations
         string target = $"{M}.Instance.{field}";
         var before = new List<string>();
         var lines = new List<string>();
+        bool editedInstance = false;
         var pending = new Dictionary<StatementSyntax, string[]>();
         var pairs = new List<(IOperation Key, IOperation Value)>();
         if (call.Name == "UpdateDataValue")
@@ -44,6 +45,7 @@ internal sealed partial class Operations
             {
                 if (!InstanceEdits(call, pending, Entry))
                     return;
+                editedInstance = true;
             }
             else if (Literal(argument, wrapped) is var (entries, local) && entries != null)
             {
@@ -118,7 +120,7 @@ internal sealed partial class Operations
         foreach (var (statement, updates) in pending)
             plan.Lines(statement, updates);
         var kind = texts ? "text" : "value";
-        bool moved = lines.Count > 0 || pending.Values.Any(items => items.Length > 0);
+        bool moved = lines.Count > 0 || editedInstance;
         plan.Move(
             call,
             moved ? $"{call.Member} now sets each {kind} on {target}, and the step saves the keys that changed." : "",

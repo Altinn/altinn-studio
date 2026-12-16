@@ -15,7 +15,7 @@ internal sealed partial class Operations
             Leave(call, "the upgrade did not recognize its arguments");
             return;
         }
-        var lookup = binding.LookupTypes(plan.Body, call.Element(plan.Body), followCallers: false);
+        var lookup = binding.LookupTypes(plan.Body, call.Element(plan.Body));
         foreach (var route in plan.Routes)
         {
             var adds = plans
@@ -103,7 +103,7 @@ internal sealed partial class Operations
             return;
         }
         var local = ReadLocal(call);
-        if (local != null && SingleWrite(local))
+        if (local != null && SingleWrite(plan.Body, local))
         {
             var aliases = Aliases(local);
             var uses = Uses(aliases, call).ToList();
@@ -159,7 +159,7 @@ internal sealed partial class Operations
     private bool ReadOnly(Storage call)
     {
         if (ReadLocal(call) is { } local)
-            return SingleWrite(local) && !Uses(Aliases(local), call).Any();
+            return SingleWrite(plan.Body, local) && !Uses(Aliases(local), call).Any();
         if (call.Discarded)
             return true;
         var value = Consumer(call.Operation);
@@ -199,8 +199,8 @@ internal sealed partial class Operations
         };
     }
 
-    private bool SingleWrite(ILocalSymbol local) =>
-        plan.Body.Operations.Count(op =>
+    internal static bool SingleWrite(Body body, ILocalSymbol local) =>
+        body.Operations.Count(op =>
             op switch
             {
                 IVariableDeclaratorOperation v => Same(v.Symbol, local),

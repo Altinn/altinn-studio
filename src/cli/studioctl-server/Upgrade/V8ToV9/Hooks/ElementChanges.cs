@@ -377,7 +377,7 @@ internal sealed partial class Operations
             .Values(plan.Body, element)
             .Where(v => v.Syntax.Span.End < call.Node.SpanStart)
             .MaxBy(v => v.Syntax.Span.End);
-        if (value == null || Strip(value) is not IInvocationOperation invocation || Storage.Read(invocation) == null)
+        if (value == null || !plan.Calls.Any(previous => Consumer(previous.Operation) == value))
             return false;
 
         foreach (var use in plan.Body.Operations)
