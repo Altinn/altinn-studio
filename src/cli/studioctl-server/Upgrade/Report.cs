@@ -72,10 +72,7 @@ internal sealed class Report(Action<UpgradeProgress>? observe = null)
     /// <summary>Ends something that has nothing to say.</summary>
     public void Ended(string id, string name, UpgradeProgressState state) => Tell(new UpgradeProgress(id, name, state));
 
-    /// <summary>
-    /// Ends something with its step, which takes the place given among the steps. A derived value that is worked
-    /// out again takes its place again.
-    /// </summary>
+    /// <summary>Ends something with its step, which takes the place given among the steps.</summary>
     public void Ended(int place, UpgradeStep step)
     {
         var state = step.Status switch
@@ -90,17 +87,6 @@ internal sealed class Report(Action<UpgradeProgress>? observe = null)
         lock (_lock)
             _steps[place] = step;
         Tell(new UpgradeProgress(step.Id, step.Name, state, step));
-    }
-
-    /// <summary>
-    /// Ends something that has a place among the steps and nothing to say this time. A step it had from an earlier
-    /// time is gone.
-    /// </summary>
-    public void EndedWithNothingToSay(int place, string id, string name)
-    {
-        lock (_lock)
-            _steps.Remove(place);
-        Tell(new UpgradeProgress(id, name, UpgradeProgressState.Completed));
     }
 
     private void Tell(UpgradeProgress progress)

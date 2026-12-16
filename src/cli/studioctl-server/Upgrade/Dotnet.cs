@@ -35,7 +35,10 @@ internal abstract record DotnetSdk
     public sealed record InvalidVersion(string StandardOutput, string StandardError) : DotnetSdk;
 }
 
-/// <summary>The <c>dotnet</c> command, run in the private folder of an upgrade.</summary>
+/// <summary>
+/// The <c>dotnet</c> command: restores and builds in the private folder of an upgrade, and asks which SDK a folder
+/// selects.
+/// </summary>
 internal static partial class Dotnet
 {
     /// <summary>

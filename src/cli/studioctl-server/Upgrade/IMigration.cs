@@ -80,8 +80,8 @@ internal sealed class MigrationBuilder
     public RawEdit Edits(RawFiles files) => new(Declare(_edits, files));
 
     /// <summary>
-    /// Declares a derived value the migration needs, which is worked out before it runs. A value worked out from
-    /// files that migrations edit is the one for the app as this migration sees it.
+    /// Declares a derived value the migration needs, which is worked out from the app before the upgrade, before the
+    /// migration runs.
     /// </summary>
     public Needed<T> Needs<T>(Derived<T> value)
         where T : class

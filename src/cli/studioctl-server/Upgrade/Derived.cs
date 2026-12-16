@@ -128,7 +128,7 @@ internal sealed class Derivations(
         var place = 1 + needed.IndexOf(derived);
         if (source.TryGiven(derived, out var given))
         {
-            report.EndedWithNothingToSay(place, derived.Id, derived.Name);
+            report.Ended(derived.Id, derived.Name, UpgradeProgressState.Completed);
             return new Worked(given, Failed: false);
         }
 
@@ -148,7 +148,7 @@ internal sealed class Derivations(
 
         var failed = findings.Any(f => f.Kind == FindingKind.Failed);
         if (findings.Count == 0)
-            report.EndedWithNothingToSay(place, derived.Id, derived.Name);
+            report.Ended(derived.Id, derived.Name, UpgradeProgressState.Completed);
         else
         {
             var status = (failed, findings.Any(f => f.Kind == FindingKind.Manual)) switch
