@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Altinn.App.Api.Controllers;
 using Altinn.App.Api.Infrastructure.Authentication;
 using Altinn.App.Core.Constants;
@@ -400,6 +401,208 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Equal(true, problem.Extensions["nonRetryable"]);
         events.VerifyNoOtherCalls();
         Assert.Empty(setup.Services.Storage.RequestsResponses);
+    }
+
+    /// <summary>
+    /// A newer version planned a command this pod does not have. The pod leaves the state as it came, without reading
+    /// it: this state is not even JSON.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCommand_CommandThisPodDoesNotHave_DefersAndHandsBackTheStateUnread()
+    {
+        await using ControllerSetup setup = CreateSetup(_ => { }, createState: (_, _) => "state this pod never reads");
+
+        IActionResult result = await setup.Execute("CommandFromANewerVersion", Guid.NewGuid());
+
+        AppCallbackDeferral deferral = AssertDeferredWithTheStateAsItCame(result, setup.State);
+        Assert.Equal(TimeSpan.FromSeconds(5), deferral.Delay);
+        Assert.Contains("CommandFromANewerVersion", deferral.Reason, StringComparison.Ordinal);
+        Assert.Empty(setup.Services.Storage.RequestsResponses);
+    }
+
+    public static TheoryData<string> StateThisPodCannotRead =>
+        new() { "fieldFromANewerVersion", "missingRequiredField", "notJson" };
+
+    [Theory]
+    [MemberData(nameof(StateThisPodCannotRead))]
+    public async Task ExecuteCommand_StateThisPodCannotRead_DefersWithoutRunningTheCommand(string unreadable)
+    {
+        var command = new TrackingNoOpCommand();
+        await using ControllerSetup setup = CreateSetup(
+            services => services.Services.AddSingleton<IWorkflowEngineCommand>(command),
+            createState: UnreadableState(unreadable)
+        );
+
+        IActionResult result = await setup.Execute(command.GetKey(), Guid.NewGuid());
+
+        AssertDeferredWithTheStateAsItCame(result, setup.State);
+        Assert.False(command.Executed);
+        Assert.Empty(setup.Services.Storage.RequestsResponses);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_AcquireWithStateThisPodCannotRead_DefersWithoutClaimingTheInstance()
+    {
+        await using ControllerSetup setup = CreateSetup(
+            _ => { },
+            createState: UnreadableState("fieldFromANewerVersion")
+        );
+
+        IActionResult result = await setup.Execute(ProcessingStatusAcquirer.Key, Guid.NewGuid());
+
+        AssertDeferredWithTheStateAsItCame(result, setup.State);
+        Assert.Empty(GetMutationRequests(setup.Services));
+    }
+
+    /// <summary>
+    /// The payload goes through the command's own deferral, which also hands back the state as it came.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCommand_PayloadThisPodCannotRead_DefersWithoutRunningTheCommand()
+    {
+        var command = new PayloadCommand();
+        await using ControllerSetup setup = CreateSetup(command);
+
+        IActionResult result = await setup.Execute(
+            PayloadCommand.Key,
+            Guid.NewGuid(),
+            """{"$type":"processTaskStage","stageIndex":0,"fieldFromANewerVersion":true}"""
+        );
+
+        AppCallbackDeferral deferral = AssertDeferredWithTheStateAsItCame(result, setup.State);
+        Assert.Contains("fieldFromANewerVersion", deferral.Reason, StringComparison.Ordinal);
+        Assert.False(command.Executed);
+    }
+
+    /// <summary>
+    /// A newer version that adds a data type can also have added an element of it to the instance.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCommand_PayloadThisPodCannotRead_WithADataTypeThisPodDoesNotHave_Defers()
+    {
+        var command = new PayloadCommand();
+        await using ControllerSetup setup = CreateSetup(
+            command,
+            (_, instance) =>
+                instance.Data.Add(
+                    new DataElement { Id = Guid.NewGuid().ToString(), DataType = "dataTypeFromANewerVersion" }
+                )
+        );
+
+        IActionResult result = await setup.Execute(
+            PayloadCommand.Key,
+            Guid.NewGuid(),
+            """{"$type":"processTaskStage","stageIndex":0,"fieldFromANewerVersion":true}"""
+        );
+
+        AssertDeferredWithTheStateAsItCame(result, setup.State);
+        Assert.False(command.Executed);
+    }
+
+    [Theory]
+    [MemberData(nameof(StateThisPodCannotRead))]
+    public async Task ExecuteCommand_SnapshotCommandWithStateThisPodCannotRead_DefersWithoutRunningTheCommand(
+        string unreadable
+    )
+    {
+        var events = new Mock<IEventsClient>(MockBehavior.Strict);
+        await using ControllerSetup setup = CreateSetup(
+            services => services.Services.AddSingleton<IWorkflowEngineCommand>(new CompletedAltinnEvent(events.Object)),
+            createState: UnreadableState(unreadable)
+        );
+
+        IActionResult result = await setup.Execute(CompletedAltinnEvent.Key, Guid.NewGuid());
+
+        AssertDeferredWithTheStateAsItCame(result, setup.State);
+        Assert.Empty(events.Invocations);
+    }
+
+    [Theory]
+    [InlineData("""{"$type":"mintMailbox","serviceTaskType":"fromANewerVersion","stageIndex":0}""")]
+    [InlineData("""{"$type":"mintMailbox","serviceTaskType":"t","stageIndex":0,"fromANewerVersion":true}""")]
+    public async Task ExecuteCommand_MintMailboxThisPodCannotRun_Defers(string payload)
+    {
+        await using ControllerSetup setup = CreateSetup(services =>
+        {
+            services.Services.AddSingleton<IWorkflowEngineClient, FakeWorkflowEngineClient>();
+            services.Services.AddSingleton<IWorkflowEngineCommand, MintMailbox>();
+        });
+
+        IActionResult result = await setup.Execute(MintMailbox.Key, Guid.NewGuid(), payload, deferCount: 1);
+
+        AppCallbackDeferral deferral = AssertDeferredWithTheStateAsItCame(result, setup.State);
+        Assert.Equal(TimeSpan.FromSeconds(10), deferral.Delay);
+        Assert.Contains("fromANewerVersion", deferral.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// On the final wait check the pod still defers, so the engine fails the step once its wait budget runs out.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCommand_CommandThisPodDoesNotHave_OnTheFinalWaitCheck_StillDefers()
+    {
+        await using ControllerSetup setup = CreateSetup(_ => { });
+
+        IActionResult result = await setup.Execute("CommandFromANewerVersion", Guid.NewGuid(), isFinalWaitCheck: true);
+
+        AssertDeferredWithTheStateAsItCame(result, setup.State);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_CommandThisPodDoesNotHave_DefersLongerWithEachDeferralOfTheStep()
+    {
+        await using ControllerSetup setup = CreateSetup(_ => { });
+
+        IActionResult result = await setup.Execute("CommandFromANewerVersion", Guid.NewGuid(), deferCount: 3);
+
+        Assert.Equal(TimeSpan.FromSeconds(40), AssertDeferredWithTheStateAsItCame(result, setup.State).Delay);
+    }
+
+    private static AppCallbackDeferral AssertDeferredWithTheStateAsItCame(IActionResult result, string incomingState)
+    {
+        var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Same(incomingState, response.State);
+        return Assert.IsType<AppCallbackDeferral>(response.Defer);
+    }
+
+    /// <summary>
+    /// Signed state that a newer version could have written: with a field this pod does not know, without one it
+    /// needs, or not JSON at all.
+    /// </summary>
+    private static Func<WorkflowStateSigner, Instance, string> UnreadableState(string unreadable) =>
+        (signer, instance) =>
+        {
+            JsonObject state = Assert.IsType<JsonObject>(
+                JsonSerializer.SerializeToNode(
+                    new WorkflowCallbackState
+                    {
+                        Instance = instance,
+                        InstanceVersion = 1,
+                        ProcessStateVersion = 1,
+                        FormData = [],
+                    }
+                )
+            );
+            string payload = unreadable switch
+            {
+                "fieldFromANewerVersion" => WithField(state, "fieldFromANewerVersion", true),
+                "missingRequiredField" => WithoutField(state, "processStateVersion"),
+                "notJson" => "not json",
+                _ => throw new ArgumentOutOfRangeException(nameof(unreadable), unreadable, null),
+            };
+            return signer.Sign(payload, SigningDomain.CallbackState);
+        };
+
+    private static string WithField(JsonObject json, string name, JsonNode value)
+    {
+        json[name] = value;
+        return json.ToJsonString();
+    }
+
+    private static string WithoutField(JsonObject json, string name)
+    {
+        Assert.True(json.Remove(name));
+        return json.ToJsonString();
     }
 
     [Fact]
@@ -2054,7 +2257,8 @@ public class WorkflowEngineCallbackControllerTests
     private static ControllerSetup CreateSetup(
         Action<MockedServiceCollection> configureServices,
         Action<MockedServiceCollection, Instance>? configureInstance = null,
-        List<FormDataEntry>? formData = null
+        List<FormDataEntry>? formData = null,
+        Func<WorkflowStateSigner, Instance, string>? createState = null
     )
     {
         var services = new MockedServiceCollection();
@@ -2115,19 +2319,21 @@ public class WorkflowEngineCallbackControllerTests
 
         WorkflowStateSigner stateSigner = serviceProvider.GetRequiredService<WorkflowStateSigner>();
         // Indent the JSON so capturing the state again would change its bytes.
-        string state = stateSigner.Sign(
-            JsonSerializer.Serialize(
-                new WorkflowCallbackState
-                {
-                    Instance = instance,
-                    InstanceVersion = 1,
-                    ProcessStateVersion = 1,
-                    FormData = formData ?? [],
-                },
-                new JsonSerializerOptions { WriteIndented = true }
-            ),
-            SigningDomain.CallbackState
-        );
+        string state =
+            createState?.Invoke(stateSigner, instance)
+            ?? stateSigner.Sign(
+                JsonSerializer.Serialize(
+                    new WorkflowCallbackState
+                    {
+                        Instance = instance,
+                        InstanceVersion = 1,
+                        ProcessStateVersion = 1,
+                        FormData = formData ?? [],
+                    },
+                    new JsonSerializerOptions { WriteIndented = true }
+                ),
+                SigningDomain.CallbackState
+            );
 
         return new ControllerSetup(services, serviceProvider, controller, instanceGuid, state);
     }
@@ -2183,6 +2389,24 @@ public class WorkflowEngineCallbackControllerTests
         int end = requestBody.IndexOf("\r\n--", start, StringComparison.Ordinal);
         Assert.True(end > start, "Mutation JSON part was not terminated by a multipart boundary.");
         return NewtonsoftJson.DeserializeObject<StorageInstanceMutationRequest>(requestBody[start..end])!;
+    }
+
+    private sealed class PayloadCommand : UnitOfWorkCommandBase<ProcessTaskStagePayload>
+    {
+        public const string Key = "PayloadForCallbackTest";
+
+        public bool Executed { get; private set; }
+
+        public override string GetKey() => Key;
+
+        public override Task<WorkflowEngineCommandResult> Execute(
+            UnitOfWorkCommandContext context,
+            ProcessTaskStagePayload payload
+        )
+        {
+            Executed = true;
+            return Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
+        }
     }
 
     private sealed class TrackingNoOpCommand : IUnitOfWorkCommand
@@ -2438,6 +2662,8 @@ public class WorkflowEngineCallbackControllerTests
             string? commandPayload = null,
             string? collectionKey = null,
             Actor? actor = null,
+            bool isFinalWaitCheck = false,
+            int deferCount = 0,
             bool earlierAttemptUnsettled = false,
             CancellationToken cancellationToken = default
         ) =>
@@ -2448,6 +2674,8 @@ public class WorkflowEngineCallbackControllerTests
                 FixtureExecutionReferenceTime,
                 collectionKey,
                 actor,
+                isFinalWaitCheck,
+                deferCount,
                 earlierAttemptUnsettled,
                 cancellationToken
             );
@@ -2459,6 +2687,8 @@ public class WorkflowEngineCallbackControllerTests
             DateTimeOffset executionReferenceTime,
             string? collectionKey = null,
             Actor? actor = null,
+            bool isFinalWaitCheck = false,
+            int deferCount = 0,
             bool earlierAttemptUnsettled = false,
             CancellationToken cancellationToken = default
         )
@@ -2477,6 +2707,8 @@ public class WorkflowEngineCallbackControllerTests
                 StepId = stepId,
                 ExecutionReferenceTime = executionReferenceTime,
                 State = State,
+                IsFinalWaitCheck = isFinalWaitCheck,
+                DeferCount = deferCount,
                 EarlierAttemptUnsettled = earlierAttemptUnsettled,
             };
             // What the callback scheme would authenticate for a token minted for this actor.

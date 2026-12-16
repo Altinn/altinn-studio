@@ -12,7 +12,6 @@
   display: flex;
   align-items: center;
   gap: var(--ds-size-1);
-  padding-inline-end: var(--ds-size-2);
   background-color: var(--ds-color-neutral-background-tinted);
   border-left: var(--ds-size-1) solid transparent;
 }
@@ -40,9 +39,11 @@
 }
 
 /* The list scrolls. Its edges can hide an outline that is outside the button. */
-.threadButton:focus-visible {
+.threadButton:focus-visible,
+.deleteButton:focus-visible {
   outline: var(--ds-border-width-focus) solid var(--ds-color-focus-outer);
   outline-offset: calc(-1 * var(--ds-border-width-focus));
+  box-shadow: none;
 }
 
 .title {

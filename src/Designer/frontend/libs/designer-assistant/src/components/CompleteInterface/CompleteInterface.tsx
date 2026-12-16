@@ -17,6 +17,7 @@ export type CompleteInterfaceProps = Omit<AssistantProps, 'enableCompactInterfac
  */
 export function CompleteInterface({
   texts,
+  aboutAssistantUrl,
   chatThreads = [],
   messages = [],
   onSubmitMessage,
@@ -60,7 +61,6 @@ export function CompleteInterface({
         texts={texts}
         selectedToolColumnMode={toolColumnMode}
         onModeChange={setToolColumnMode}
-        connectionStatus={connectionStatus}
       />
 
       <StudioResizableLayout.Container orientation='horizontal' localStorageContext='ai-chat'>
@@ -68,7 +68,7 @@ export function CompleteInterface({
           minimumSize={200}
           maximumSize={350}
           collapsed={isThreadColumnCollapsed}
-          collapsedSize={80}
+          collapsedSize={64}
         >
           {isThreadColumnCollapsed ? (
             <ThreadColumnCollapsed
@@ -79,6 +79,7 @@ export function CompleteInterface({
           ) : (
             <ThreadColumn
               texts={texts}
+              aboutAssistantUrl={aboutAssistantUrl}
               chatThreads={chatThreads}
               selectedThreadId={activeThreadId || undefined}
               onSelectThread={onSelectThread}
@@ -99,8 +100,10 @@ export function CompleteInterface({
             onMessageFeedback={onMessageFeedback}
             onClearMessageFeedback={onClearMessageFeedback}
             onPermissionResponse={onPermissionResponse}
+            threadId={activeThreadId}
             workflowStatus={currentThreadWorkflowStatus}
             canSubmit={canSubmit}
+            connectionLost={connectionStatus === 'disconnected' || connectionStatus === 'error'}
             enableCompactInterface={false}
             currentUser={currentUser}
           />

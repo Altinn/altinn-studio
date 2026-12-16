@@ -12,6 +12,14 @@ internal sealed class AppMigrations(UpgradeApp app, CSharpMigrations source)
     public IEnumerable<Migration> BeforeLayouts()
     {
         var scanner = source.Scanner;
+        // Before every rule that reads the process (the service task elements, Maskinporten scopes, PDF,
+        // eFormidling and Fiks Arkiv rules, the feedback task check), so they see these tasks with the type v9 gives them.
+        yield return Migration.Define(
+            "app.legacyTaskTypes",
+            "Tasks without a task type",
+            _ => LegacyTaskTypeAttributeMigration.Plan(app.Root),
+            cleanMessage: "Every task has a task type"
+        );
         yield return Migration.Define(
             "app.serviceTaskElements",
             "Service task elements",

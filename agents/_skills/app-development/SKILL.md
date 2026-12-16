@@ -77,6 +77,30 @@ Altinn Studio platform developers may use `dev` or `staging`.
 `studioctl app upgrade v9` migrates the app and reports what it will not change for you. Read its output before
 changing anything yourself; it names every file and configuration path it found.
 
+Check that each converted handler is registered once per hook, in the original order. Verify that
+`ShouldRunForTask` selects the intended tasks for each handler.
+
+A retry runs the entire hook again. All handlers in the step share a `StepId`. Build each outbound call's
+idempotency key from `StepId` and a stable name unique across handlers.
+
+To reject a request before the workflow starts, put access checks in an authorization policy or
+`IUserActionAuthorizer` and business validation in `ITaskValidator`. Throwing from a hook fails the workflow step.
+
+The mutator saves after the hook returns. A failed step discards pending corrections. Persist them in a
+successful write before submission. Consider removing a `try/catch` that only handled Storage save failures.
+
+A PDF renders stored data. Verify that any masking is in effect when the PDF is rendered and that archiving
+uses the resulting document. A change staged and reversed in one step never reaches the renderer.
+
+A process-ended handler runs after the process has ended. Validate user input before the final transition is
+accepted. A permanent workflow failure does not let the user correct a submission.
+
+When replacing a form with `ReplaceFormData`, check whether the app used the `DataElement` returned by
+the v8 write. The mutator cannot provide updated metadata such as the new size before the step saves.
+
+The upgrade leaves `IDataClient.UpdateBinaryData` calls in process hooks and service tasks for manual review.
+Use `IInstanceDataMutator.UpdateBinaryDataElement` only when the filename and content type stay the same.
+
 For navigation validation TODOs, keep the reported settings until you have reviewed the intended behavior. In v9,
 explicit component settings take priority over page, task and app validation. Keep a component setting if its
 validation is intended, or remove the reported forward setting to inherit validation again. Removing the reported

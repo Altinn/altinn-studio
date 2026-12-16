@@ -1,15 +1,15 @@
 import { useCallback, useId, useRef } from 'react';
 import type { ReactElement } from 'react';
-import { StudioButton, StudioHeading } from '@designer/components';
+import { StudioButton, StudioHeading, StudioLink } from '@designer/components';
 import classes from './ThreadColumn.module.css';
-import { PlusIcon, SidebarLeftIcon } from '@designer/icons';
-import { AboutAssistantDialog } from './AboutAssistantDialog';
+import { ExternalLinkIcon, PlusIcon, SidebarLeftIcon } from '@designer/icons';
 import { ThreadSelector } from './ThreadSelector';
 import type { ChatThread } from '../../types/ChatThread';
 import type { AssistantTexts } from '../../types/AssistantTexts';
 
 export type ThreadColumnProps = {
   texts: AssistantTexts;
+  aboutAssistantUrl: string;
   chatThreads: ChatThread[];
   selectedThreadId?: string;
   onToggleCollapse?: () => void;
@@ -20,6 +20,7 @@ export type ThreadColumnProps = {
 
 export function ThreadColumn({
   texts,
+  aboutAssistantUrl,
   chatThreads,
   selectedThreadId,
   onToggleCollapse,
@@ -34,16 +35,28 @@ export function ThreadColumn({
   return (
     <div className={classes.threadColumn}>
       <div className={classes.threadButtons}>
-        <StudioButton variant='secondary' onClick={onToggleCollapse} fullWidth>
+        <StudioButton
+          variant='tertiary'
+          className={classes.threadButton}
+          onClick={onToggleCollapse}
+          aria-label={texts.hideThreads}
+          fullWidth
+        >
           <SidebarLeftIcon />
-          {texts.hideThreads}
+          {texts.hideThreadsShort}
         </StudioButton>
-        <StudioButton ref={newThreadButtonRef} onClick={onCreateThread} fullWidth>
+        <StudioButton
+          ref={newThreadButtonRef}
+          variant='tertiary'
+          className={classes.threadButton}
+          onClick={onCreateThread}
+          fullWidth
+        >
           <PlusIcon />
           {texts.newThread}
         </StudioButton>
       </div>
-      <StudioHeading id={headingId} level={3} className={classes.threadHeading}>
+      <StudioHeading id={headingId} level={3} data-size='2xs' className={classes.threadHeading}>
         {texts.previousThreads}
       </StudioHeading>
       <div className={classes.threadList}>
@@ -58,7 +71,10 @@ export function ThreadColumn({
         />
       </div>
       <div className={classes.aboutSection}>
-        <AboutAssistantDialog texts={texts.aboutAssistantDialog} />
+        <StudioLink href={aboutAssistantUrl} target='_blank' rel='noopener noreferrer'>
+          <span>{texts.aboutAssistant}</span>
+          <ExternalLinkIcon />
+        </StudioLink>
       </div>
     </div>
   );

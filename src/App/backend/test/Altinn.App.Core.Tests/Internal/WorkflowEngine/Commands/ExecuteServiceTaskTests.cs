@@ -448,20 +448,21 @@ public class ExecuteServiceTaskTests
         Assert.False(failed.NonRetryable);
     }
 
-    [Fact]
-    public async Task Execute_WhenNoMatchingServiceTask_ReturnsFailedResult()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Execute_ServiceTaskTypeThisPodDoesNotHave_Defers(bool followCommitted)
     {
-        // Arrange
         var command = CreateCommand();
-        var context = CreateContext(CreateInstance(), "nonExistentType");
+        var context = CreateContext(CreateInstance(), "fromANewerVersion", deferCount: 2);
 
-        // Act
-        var result = await ((IUnitOfWorkCommand)command).Execute(context);
+        var result = followCommitted
+            ? await command.FollowCommittedRun(context, new ExecuteServiceTaskPayload("fromANewerVersion", 0))
+            : await ((IUnitOfWorkCommand)command).Execute(context);
 
-        // Assert
-        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.Contains("No service task found for type nonExistentType", failed.ErrorMessage);
-        Assert.Equal("ProcessException", failed.ExceptionType);
+        var deferred = Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
+        Assert.Equal(TimeSpan.FromSeconds(20), deferred.Delay);
+        Assert.Equal("This pod has no service task 'fromANewerVersion'.", deferred.Reason);
     }
 
     [Fact]

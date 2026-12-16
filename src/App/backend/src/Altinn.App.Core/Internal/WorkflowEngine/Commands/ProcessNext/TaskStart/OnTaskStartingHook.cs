@@ -25,20 +25,6 @@ internal sealed class OnTaskStartingHook : IUnitOfWorkCommand
         IEnumerable<IOnTaskStartingHandler> hooks = _appImplementationFactory.GetAll<IOnTaskStartingHandler>();
         List<IOnTaskStartingHandler> applicableHooks = hooks.Where(h => h.ShouldRunForTask(taskId)).ToList();
 
-        if (applicableHooks.Count > 1)
-        {
-            return FailedWorkflowEngineCommandResult.Permanent(
-                $"Multiple {nameof(IOnTaskStartingHandler)} hooks are registered for task '{taskId}'. Only one hook per task is allowed.",
-                nameof(InvalidOperationException)
-            );
-        }
-
-        IOnTaskStartingHandler? hook = applicableHooks.FirstOrDefault();
-        if (hook == null)
-        {
-            return new SuccessfulWorkflowEngineCommandResult();
-        }
-
         var hookParameters = new OnTaskStartingContext
         {
             TaskId = taskId,
@@ -48,24 +34,32 @@ internal sealed class OnTaskStartingHook : IUnitOfWorkCommand
             StepId = parameters.Payload.StepId,
         };
 
-        try
+        foreach (IOnTaskStartingHandler hook in applicableHooks)
         {
-            HandlerResult handlerResult = await hook.Execute(hookParameters);
-
-            return handlerResult switch
+            string name = hook.GetType().Name;
+            try
             {
-                SuccessfulHandlerResult => new SuccessfulWorkflowEngineCommandResult(),
-                FailedHandlerResult failed => failed.Kind == FailureKind.Permanent
-                    ? FailedWorkflowEngineCommandResult.Permanent(failed.ErrorMessage)
-                    : FailedWorkflowEngineCommandResult.Retryable(failed.ErrorMessage),
-                _ => throw new InvalidOperationException(
-                    $"Unexpected {nameof(HandlerResult)} type: {handlerResult.GetType().Name}"
-                ),
-            };
+                HandlerResult handlerResult = await hook.Execute(hookParameters);
+                switch (handlerResult)
+                {
+                    case SuccessfulHandlerResult:
+                        continue;
+                    case FailedHandlerResult failed:
+                        return failed.Kind == FailureKind.Permanent
+                            ? FailedWorkflowEngineCommandResult.Permanent($"{name}: {failed.ErrorMessage}")
+                            : FailedWorkflowEngineCommandResult.Retryable($"{name}: {failed.ErrorMessage}");
+                    default:
+                        throw new InvalidOperationException(
+                            $"Unexpected {nameof(HandlerResult)} type: {handlerResult.GetType().Name}"
+                        );
+                }
+            }
+            catch (Exception ex)
+            {
+                return FailedWorkflowEngineCommandResult.Retryable(ex, $"{name}: {ex.Message}");
+            }
         }
-        catch (Exception ex)
-        {
-            return FailedWorkflowEngineCommandResult.Retryable(ex);
-        }
+
+        return new SuccessfulWorkflowEngineCommandResult();
     }
 }
