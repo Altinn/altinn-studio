@@ -192,6 +192,24 @@ public sealed class EFormidlingServiceTasksTests
     }
 
     [Fact]
+    public async Task EnabledGateWithoutRegistrationRequiresManualWorkButStillInsertsTask()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Metadata, MetadataWithEFormidling(_fullConfig))
+            .WithFile(ProcessPath, LinearProcess())
+            .WithFile(Settings, GateJson(enabled: true));
+
+        var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
+
+        Assert.NotNull(ElementById(ProcessOf(run), "EFormidlingTask_Task_1"));
+        Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
+        var missing = Assert.Single(run.Step(Id).Findings, f => f.Kind == FindingKind.Manual);
+        Assert.Equal("eformidling.missingRegistration", missing.Code);
+        Assert.Contains("stops at startup", missing.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task GateDisabledEverywhere_TaskIsDisabled_NoManualAction()
     {
         var app = TestApp
@@ -656,7 +674,7 @@ public sealed class EFormidlingServiceTasksTests
     }
 
     [Fact]
-    public async Task MissingRequiredValues_WarnsButStillInsertsTask()
+    public async Task MissingRequiredValues_RequiresManualWorkButStillInsertsTask()
     {
         var app = TestApp
             .Empty()
@@ -665,13 +683,16 @@ public sealed class EFormidlingServiceTasksTests
                 MetadataWithEFormidling("    \"sendAfterTaskId\": \"Task_1\"", "    \"receiver\": \"910075918\"")
             )
             .WithFile(ProcessPath, LinearProcess())
-            .WithFile(Settings, GateJson(enabled: true));
+            .WithFile(Settings, GateJson(enabled: true))
+            .WithFile(Program, "services.AddEFormidling();");
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
         Assert.NotNull(ElementById(ProcessOf(run), "EFormidlingTask_Task_1"));
-        var missing = Assert.Single(run.Step(Id).Findings, f => f.Code == "eformidling.missingRequiredFields");
-        Assert.Equal(FindingKind.Warning, missing.Kind);
+        Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
+        var missing = Assert.Single(run.Step(Id).Findings, f => f.Kind == FindingKind.Manual);
+        Assert.Equal("eformidling.missingRequiredFields", missing.Code);
+        Assert.Contains("stops at startup", missing.Message, StringComparison.Ordinal);
         Assert.Equal(
             [
                 "eFormidling.process",
@@ -791,7 +812,8 @@ public sealed class EFormidlingServiceTasksTests
                   }
                 }
                 """
-            );
+            )
+            .WithFile(Program, "services.AddEFormidling();");
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
@@ -824,7 +846,7 @@ public sealed class EFormidlingServiceTasksTests
     }
 
     [Fact]
-    public async Task UnmappedEnvironmentAndExistingTasksAndUnknownFieldsAndMissingRegistration_AllWarn()
+    public async Task ReportsUnmappedEnvironmentExistingTasksUnknownFieldsAndMissingRegistration()
     {
         var app = TestApp
             .Empty()

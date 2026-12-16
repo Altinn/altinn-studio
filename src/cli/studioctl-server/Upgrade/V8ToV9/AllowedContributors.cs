@@ -37,7 +37,7 @@ internal sealed class AllowedContributors : IMigration
                 if (legacy is { Count: > 0 } listed && current is { } other && other != listed)
                 {
                     run.Report(
-                        Finding.Manual(
+                        Finding.Warning(
                             "metadata.conflictingContributors",
                             $"Data type '{before.Id}' in {file.Path} has allowedContributers and allowedContributors with different lists, and the app uses allowedContributers when it lists anyone. Keep the list you mean under allowedContributors and remove allowedContributers.",
                             [where]

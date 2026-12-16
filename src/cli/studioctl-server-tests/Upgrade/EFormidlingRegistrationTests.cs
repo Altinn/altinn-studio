@@ -186,9 +186,23 @@ public sealed class EFormidlingRegistrationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LeavesTheAppsOwnOverloadWithMoreTypeArgumentsAlone(bool compiled)
+    {
+        var program = Register("services.AddEFormidlingServices<Meta, MyReceivers, Extra>(config);")[Usings.Length..];
+        var run = await Upgrade(compiled, program);
+
+        Assert.Equal(program, run.Text("App/Program.cs"));
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.registration.unexpectedArity", FindingKind.Info), (finding.Code, finding.Kind));
+        Assert.Contains("3 type arguments unchanged", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("ServiceCollectionExtensions.AddEFormidlingServices2<Meta, MyReceivers>(services, config);")]
     [InlineData("services?.AddEFormidlingServices<Meta>(config);")]
-    [InlineData("services.AddEFormidlingServices<A, B, C>(config);")]
     public async Task LeavesACallOfAnotherShapeToAPerson(string statement)
     {
         var run = await Upgrade(Register(statement));

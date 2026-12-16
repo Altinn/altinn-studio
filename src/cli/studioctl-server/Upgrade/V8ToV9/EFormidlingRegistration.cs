@@ -62,7 +62,6 @@ internal sealed class EFormidlingRegistration : IMigration
                     if (
                         call.Expression is not MemberAccessExpressionSyntax access
                         || call.ArgumentList.Arguments.Count != 1
-                        || types.Count is < 1 or > 2
                     )
                     {
                         run.Report(
@@ -70,6 +69,19 @@ internal sealed class EFormidlingRegistration : IMigration
                                 "csharp.rewrite.registration.unexpectedCall",
                                 $"{file.Path} calls {method.Identifier.Text} in a way the upgrade does not change. "
                                     + "Replace it with services.AddEFormidling().WithMetadata<T>().",
+                                [evidence]
+                            )
+                        );
+                        continue;
+                    }
+
+                    if (types.Count is < 1 or > 2)
+                    {
+                        run.Report(
+                            Finding.Info(
+                                "csharp.rewrite.registration.unexpectedArity",
+                                $"{file.Path}:{evidence.Line}: left '{method.Identifier.Text}' with {types.Count} type arguments unchanged. "
+                                    + "Altinn.App has no such overload, so it is the app's own method.",
                                 [evidence]
                             )
                         );
@@ -108,7 +120,7 @@ internal sealed class EFormidlingRegistration : IMigration
         });
     }
 
-    // The method and type arguments of a call of the library's v8 registration.
+    // A registration to rewrite or report.
     private static (SimpleNameSyntax Method, SeparatedSyntaxList<TypeSyntax> Types)? Registration(
         InvocationExpressionSyntax call,
         SemanticModel? semantics,
@@ -126,6 +138,9 @@ internal sealed class EFormidlingRegistration : IMigration
         };
         if (method is not GenericNameSyntax generic || !_methods.Contains(generic.Identifier.Text))
             return null;
+        // v8 has no overload with more than two type arguments, even when we cannot resolve the call.
+        if (generic.Arity > 2 && receiver is not null && call.ArgumentList.Arguments.Count == 1)
+            return (generic, generic.TypeArgumentList.Arguments);
         if (semantics is not null)
         {
             var info = semantics.GetSymbolInfo(call);

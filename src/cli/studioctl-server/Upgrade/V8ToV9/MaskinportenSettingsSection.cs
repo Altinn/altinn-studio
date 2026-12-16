@@ -328,7 +328,7 @@ internal sealed class MaskinportenSettingsSection : IMigration
             .Distinct()
             .ToArray();
         return evidence.Length > 0
-            ? Finding.Manual("maskinporten.identifyScopes", UnreadableScopes, [.. evidence])
+            ? Finding.Warning("maskinporten.identifyScopes", UnreadableScopes, [.. evidence])
             : null;
     }
 

@@ -224,10 +224,10 @@ internal sealed class EFormidlingServiceTasks : IMigration
             if (gate.EnabledAnywhere && !AppRegistersEFormidlingServices(run.Read(code)))
             {
                 run.Report(
-                    Finding.Warning(
+                    Finding.Manual(
                         "eformidling.missingRegistration",
-                        "Could not find an eFormidling registration in the app's C# code. The v9 eFormidling "
-                            + "service task fails at runtime without it - make sure Program.cs registers the services "
+                        "Could not find an eFormidling registration in the app's C# code. Without it, v9 stops at "
+                            + "startup where eFormidling is enabled - make sure Program.cs registers the services "
                             + "with AddEFormidling().WithMetadata<T>() (and that T implements IEFormidlingMetadata).",
                         [new Evidence(AppPath.Parse(AppPaths.App), 0, "AddEFormidling")]
                     )
@@ -525,7 +525,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
             );
         }
 
-        WarnAboutMissingRequiredFields(metadataPath, config, run);
+        ReportMissingRequiredFields(metadataPath, config, run);
         WarnAboutExistingEFormidlingTasks(processFile.Path, graph.Tasks, run);
 
         writer.InsertServiceTask(flow.Entry, anchor, eFormidlingTaskId, ServiceTaskName, newFlowId, serviceTaskConfig);
@@ -588,7 +588,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
         return new InsertOutcome.Installed(eFormidlingTaskId, Created: true);
     }
 
-    private static void WarnAboutMissingRequiredFields(AppPath metadataPath, V8EFormidling config, MigrationRun run)
+    private static void ReportMissingRequiredFields(AppPath metadataPath, V8EFormidling config, MigrationRun run)
     {
         var missing = new List<string>(5);
         if (config.Process is null)
@@ -606,11 +606,11 @@ internal sealed class EFormidlingServiceTasks : IMigration
             return;
 
         run.Report(
-            Finding.Warning(
+            Finding.Manual(
                 "eformidling.missingRequiredFields",
                 "The legacy eFormidling configuration is missing value(s) the v9 service task requires: "
-                    + $"[{string.Join(", ", missing)}]. The service task was added without them and "
-                    + "will fail configuration validation at runtime - set the missing "
+                    + $"[{string.Join(", ", missing)}]. The service task was added without them, and "
+                    + "v9 stops at startup until they are set - set the missing "
                     + "<altinn:eFormidlingConfig> element(s) in process.bpmn.",
                 [.. missing.Select(name => MetadataEvidence(metadataPath, name))]
             )

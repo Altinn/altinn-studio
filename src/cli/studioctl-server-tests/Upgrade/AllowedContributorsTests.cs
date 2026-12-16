@@ -165,7 +165,7 @@ public sealed class AllowedContributorsTests
     [InlineData("allowedContributors", "[\"second\"]")]
     [InlineData("AllowedContributors", "[\"second\"]")]
     [InlineData("allowedContributors", "[]")]
-    public async Task LeavesTwoListsThatDifferToAPerson(string property, string other)
+    public async Task WarnsAndKeepsBothListsWhenTheyDiffer(string property, string other)
     {
         var metadata = $$"""
             {
@@ -187,8 +187,8 @@ public sealed class AllowedContributorsTests
             run.Text(AppPaths.Metadata)
         );
         var step = run.Step(Id);
-        Assert.Equal(StepStatus.Manual, step.Status);
-        var conflict = Assert.Single(step.Findings, finding => finding.Kind == FindingKind.Manual);
+        Assert.Equal(StepStatus.Completed, step.Status);
+        var conflict = Assert.Single(step.Findings, finding => finding.Kind == FindingKind.Warning);
         Assert.Equal("metadata.conflictingContributors", conflict.Code);
         Assert.Equal([new Evidence(AppPath.Parse(AppPaths.Metadata), 3, "a")], conflict.Evidence);
     }

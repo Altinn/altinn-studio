@@ -126,7 +126,7 @@ public sealed class MaskinportenSettingsSectionTests
         );
         var finding = Assert.Single(step.Findings);
         Assert.Equal("maskinporten.identifyScopes", finding.Code);
-        Assert.Equal(FindingKind.Manual, finding.Kind);
+        Assert.Equal(FindingKind.Warning, finding.Kind);
     }
 
     [Fact]
@@ -144,10 +144,10 @@ public sealed class MaskinportenSettingsSectionTests
 
         var step = await Inspect(app);
 
-        Assert.Equal(StepStatus.Manual, step.Status);
+        Assert.Equal(StepStatus.Completed, step.Status);
         var action = Assert.Single(step.Findings);
         Assert.Equal("maskinporten.identifyScopes", action.Code);
-        Assert.Equal(FindingKind.Manual, action.Kind);
+        Assert.Equal(FindingKind.Warning, action.Kind);
         Assert.Equal(
             [
                 new Evidence(AppPath.Parse("App/Program.cs"), 1, "UseMaskinportenAuthorization"),
