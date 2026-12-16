@@ -163,14 +163,8 @@ public sealed class NotificationClientsTests
     // What v9 has: the new client alone.
     private static readonly Lazy<CSharpProject> _v9 = new(() => TestProject.Referencing(("Altinn.App.Core", Future)));
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            new NotificationClients()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new NotificationClients());
 
     private static TestApp App(string code) => TestApp.Empty().WithFile(Path, code);
 

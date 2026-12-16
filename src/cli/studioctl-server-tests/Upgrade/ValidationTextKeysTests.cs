@@ -63,14 +63,8 @@ public sealed class ValidationTextKeysTests
         )
     );
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled, params IMigration[] before)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            [.. before, new ValidationTextKeys()]
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled, params IMigration[] before) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), [.. before, new ValidationTextKeys()]);
 
     private static Task<UpgradeRun> Run(string code, bool compiled = true) =>
         Run(TestApp.Empty().WithFile(Texts, NbTexts).WithFile(Path, code), compiled);

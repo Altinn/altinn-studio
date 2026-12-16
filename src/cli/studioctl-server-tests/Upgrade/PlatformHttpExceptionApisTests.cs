@@ -35,14 +35,8 @@ public sealed class PlatformHttpExceptionApisTests
     );
 
     // Without the project the migration has only what the code says. With it, the compiler says what a name means.
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            new PlatformHttpExceptionApis()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new PlatformHttpExceptionApis());
 
     private static Task<UpgradeRun> Run(string code, bool compiled) =>
         Run(TestApp.Empty().WithFile(Path, code), compiled);

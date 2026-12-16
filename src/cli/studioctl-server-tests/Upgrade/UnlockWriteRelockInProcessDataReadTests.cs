@@ -2,6 +2,7 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.ScenarioSource;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -308,19 +309,6 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
 
     private static void AssertCompiles(UpgradeRun run, Surface surface, params string[] paths) =>
         UpgradedApp.AssertCompiles(run, Project(surface).WithoutCode, paths, CSharpDocument.WithoutProject);
-
-    private static int LineOf(string source, string text)
-    {
-        var index = source.IndexOf(text, StringComparison.Ordinal);
-        return index < 0
-            ? throw new ArgumentException($"Not in the fixture: {text}", nameof(text))
-            : source[..index].Count(static c => c == '\n') + 1;
-    }
-
-    private static string Replace(string text, string old, string replacement) =>
-        text.Contains(old, StringComparison.Ordinal)
-            ? text.Replace(old, replacement, StringComparison.Ordinal)
-            : throw new ArgumentException($"Not in the fixture: {old}", nameof(old));
 
     // --- The shapes of the apps the scenario was found in ------------------------------------------
 
@@ -1207,7 +1195,7 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
     public async Task WithoutSemanticModels_ChangesNothingAndSaysNotChecked()
     {
         var app = TestApp.Empty().WithFile(ModelsPath, Models).WithFile(ProcessorPath, Kept);
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
+        var snapshot = V8App.WithoutProject(app);
 
         var run = await UpgradeRun.Of(snapshot, new KnownScenarios(new UnlockWriteRelockInProcessDataRead()));
 

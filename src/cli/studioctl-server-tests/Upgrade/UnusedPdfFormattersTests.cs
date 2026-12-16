@@ -95,14 +95,8 @@ public sealed class UnusedPdfFormattersTests
         }
         """;
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled = true)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            new UnusedPdfFormatters()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled = true) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new UnusedPdfFormatters());
 
     [Theory]
     [InlineData(PassThrough)]

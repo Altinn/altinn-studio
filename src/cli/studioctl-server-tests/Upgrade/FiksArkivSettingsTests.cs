@@ -50,11 +50,8 @@ public sealed class FiksArkivSettingsTests
     );
 
     // Without the project the migration has only what the files say. With it, the compiler says what a call is.
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(compiled ? snapshot.Given(V8Code.Analysis, V8.Value) : snapshot, new FiksArkivSettings());
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => V8.Value), new FiksArkivSettings());
 
     private static string Registration(string call, string more = "") =>
         $$"""

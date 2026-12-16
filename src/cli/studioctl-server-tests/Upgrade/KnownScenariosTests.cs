@@ -55,7 +55,7 @@ public sealed class KnownScenariosTests
                 </Project>
                 """
             );
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
+        var snapshot = V8App.WithoutProject(app);
 
         var run = await UpgradeRun.Of(snapshot, new KnownScenarios());
 

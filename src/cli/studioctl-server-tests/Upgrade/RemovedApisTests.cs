@@ -98,9 +98,8 @@ public sealed class RemovedApisTests
         params IMigration[] before
     )
     {
-        var snapshot = UpgradeRun.Snapshot(app);
         var run = await UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
+            V8App.Snapshot(app, compiled, () => _v8.Value),
             [.. before, new RemovedApis(detector)]
         );
         return run.Step(Id).Findings;
@@ -515,10 +514,8 @@ public sealed class RemovedApisTests
                 """
             )
         );
-        var snapshot = UpgradeRun.Snapshot(app);
-
         var run = await UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, project) : snapshot,
+            V8App.Snapshot(app, compiled, () => project),
             new CorrespondenceApis(),
             new RemovedApis(RemovedCorrespondenceApis.Fields)
         );

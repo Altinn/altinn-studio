@@ -32,14 +32,8 @@ public sealed class AppMetadataPropertiesTests
         )
     );
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            new AppMetadataProperties()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new AppMetadataProperties());
 
     [Theory]
     [InlineData(true)]

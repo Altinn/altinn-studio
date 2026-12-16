@@ -57,11 +57,8 @@ public sealed class MisspelledApisTests
         )
     );
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot, new MisspelledApis());
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new MisspelledApis());
 
     [Theory]
     [InlineData(true)]

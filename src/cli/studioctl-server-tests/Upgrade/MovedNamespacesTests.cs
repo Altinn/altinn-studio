@@ -122,7 +122,7 @@ public sealed class MovedNamespacesTests
 
     private static Task<UpgradeRun> RunRegistered(TestApp app, string id)
     {
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
+        var snapshot = V8App.WithoutProject(app);
         var migration = new V8ToV9Upgrade().Migrations().Single(m => m.Id == id);
         return UpgradeRun.Of(snapshot, new TestMigration("project.framework", m => m.Runs(_ => { })), migration);
     }

@@ -171,11 +171,8 @@ public sealed class AsyncSuffixApisTests
             (app, file) => app.WithFile(file.Path, file.Code)
         );
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot, new AsyncSuffixApis());
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new AsyncSuffixApis());
 
     private static void CompilesAgainstV9(UpgradeRun run, TestApp app)
     {

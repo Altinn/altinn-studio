@@ -625,10 +625,7 @@ public sealed class ConditionalRenderingTests
                 """{"type":"object","properties":{"status":{"type":"integer"},"text":{"type":"number"}}}"""
             );
 
-        var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
-            new ConditionalRendering()
-        );
+        var run = await UpgradeRun.Of(V8App.WithoutProject(app), new ConditionalRendering());
 
         Assert.Equal(
             [
@@ -671,7 +668,7 @@ public sealed class ConditionalRenderingTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
+            V8App.WithoutProject(app),
             new DeprecatedLayoutProperties(),
             new ConditionalRendering()
         );
@@ -709,10 +706,7 @@ public sealed class ConditionalRenderingTests
             )
             .WithFile("App/models/Form.cs", model);
 
-        var bounded = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(baseApp).Given(V8Code.Analysis, null),
-            new ConditionalRendering()
-        );
+        var bounded = await UpgradeRun.Of(V8App.WithoutProject(baseApp), new ConditionalRendering());
         Assert.Equal(["layouts.conditionalConverted hide"], Found(bounded));
 
         var unbounded = await UpgradeRun.Of(
@@ -782,7 +776,7 @@ public sealed class ConditionalRenderingTests
             .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model"}]}""");
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
+            V8App.WithoutProject(app),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),

@@ -111,14 +111,8 @@ public sealed class EFormidlingHookSignaturesTests
         }
         """;
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled, CSharpProject? project = null)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, project ?? _v8.Value) : snapshot,
-            new EFormidlingHookSignatures()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled, CSharpProject? project = null) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => project ?? _v8.Value), new EFormidlingHookSignatures());
 
     private static Task<UpgradeRun> Run(string code, bool compiled) =>
         Run(TestApp.Empty().WithFile(Path, code), compiled);

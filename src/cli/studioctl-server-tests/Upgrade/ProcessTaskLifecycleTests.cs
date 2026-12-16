@@ -59,14 +59,8 @@ public sealed class ProcessTaskLifecycleTests
 
         """;
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            new ProcessTaskLifecycle()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new ProcessTaskLifecycle());
 
     private static TestApp App(string code) => TestApp.Empty().WithFile(Path, Usings + code);
 

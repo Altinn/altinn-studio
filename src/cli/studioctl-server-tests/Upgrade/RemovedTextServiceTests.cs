@@ -53,11 +53,7 @@ public sealed class RemovedTextServiceTests
     private static Task<UpgradeRun> Upgrade(bool compiled, params (string Path, string Code)[] files)
     {
         var app = files.Aggregate(TestApp.Empty(), (current, file) => current.WithFile(file.Path, file.Code));
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            new RemovedTextService()
-        );
+        return UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new RemovedTextService());
     }
 
     private static void AssertCompilesAgainstV9(UpgradeRun run, params string[] paths) =>

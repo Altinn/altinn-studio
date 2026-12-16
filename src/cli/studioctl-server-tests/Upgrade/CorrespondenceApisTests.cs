@@ -174,14 +174,8 @@ public sealed class CorrespondenceApisTests
     private static Task<UpgradeRun> Run(string code, bool compiled, CSharpProject? project = null) =>
         Run(TestApp.Empty().WithFile(Path, code), compiled, project);
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled, CSharpProject? project = null)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, project ?? _v8.Value) : snapshot,
-            new CorrespondenceApis()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled, CSharpProject? project = null) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => project ?? _v8.Value), new CorrespondenceApis());
 
     private static void CompilesAgainstV9(UpgradeRun run, string path = Path) =>
         UpgradedApp.AssertCompiles(run, _v9.Value.WithoutCode, [path], CSharpDocument.WithoutProject);

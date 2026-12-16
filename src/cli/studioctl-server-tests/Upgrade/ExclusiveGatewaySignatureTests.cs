@@ -96,14 +96,8 @@ public sealed class ExclusiveGatewaySignatureTests
         }
         """;
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            new ExclusiveGatewaySignature()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new ExclusiveGatewaySignature());
 
     private static TestApp App(string code) => TestApp.Empty().WithFile(Path, Usings + code);
 
@@ -676,9 +670,8 @@ public sealed class ExclusiveGatewaySignatureTests
                     }
                     """
             );
-        var snapshot = UpgradeRun.Snapshot(app);
         var run = await UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
+            V8App.Snapshot(app, compiled, () => _v8.Value),
             new ExclusiveGatewaySignature(),
             new AsyncSuffixApis()
         );

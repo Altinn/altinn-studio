@@ -145,11 +145,15 @@ public sealed class RemovedArgumentsTests
     );
 
     // Without the project the migration has only what the code says. With it, the compiler says what a name means.
-    private static Task<UpgradeRun> Run(string code, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(TestApp.Empty().WithFile("App/Usings.cs", Usings).WithFile(Path, code));
-        return UpgradeRun.Of(compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot, new RemovedArguments());
-    }
+    private static Task<UpgradeRun> Run(string code, bool compiled) =>
+        UpgradeRun.Of(
+            V8App.Snapshot(
+                TestApp.Empty().WithFile("App/Usings.cs", Usings).WithFile(Path, code),
+                compiled,
+                () => _v8.Value
+            ),
+            new RemovedArguments()
+        );
 
     // The errors of the upgraded code compiled against v9.
     private static IEnumerable<string> V9Errors(UpgradeRun run) =>

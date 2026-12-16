@@ -148,10 +148,8 @@ public sealed class ConfirmationAtProcessEndTests
                 }
                 """
             );
-        var snapshot = UpgradeRun.Snapshot(app);
-
         var run = await UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, FiksArkivSettingsTests.V8.Value) : snapshot,
+            V8App.Snapshot(app, compiled, () => FiksArkivSettingsTests.V8.Value),
             new ConfirmationAtProcessEnd()
         );
 

@@ -98,14 +98,8 @@ public sealed class PdfServiceTasksCreationAndGatewayTests
             )
             .WithFile("App/ui/signing-entries/layouts/Page1.json", """{ "data": { "layout": [] } }""");
 
-    private static Task<UpgradeRun> Migrate(TestApp app, bool compiled = false)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8Project.Value) : snapshot,
-            new PdfServiceTasks()
-        );
-    }
+    private static Task<UpgradeRun> Migrate(TestApp app, bool compiled = false) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8Project.Value), new PdfServiceTasks());
 
     private static string[] PdfTasks(UpgradeRun run) =>
         [

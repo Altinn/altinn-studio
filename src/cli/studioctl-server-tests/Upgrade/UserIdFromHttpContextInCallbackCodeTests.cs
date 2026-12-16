@@ -4,6 +4,7 @@ using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis.CSharp;
+using static Studioctl.Tests.Upgrade.ScenarioSource;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -447,19 +448,6 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
             [new Evidence(AppPath.Parse(path), line, method)]
         );
     }
-
-    private static int LineOf(string source, string text)
-    {
-        var index = source.IndexOf(text, StringComparison.Ordinal);
-        return index < 0
-            ? throw new ArgumentException($"Not in the fixture: {text}", nameof(text))
-            : source[..index].Count(static c => c == '\n') + 1;
-    }
-
-    private static string Replace(string text, string old, string replacement) =>
-        text.Contains(old, StringComparison.Ordinal)
-            ? text.Replace(old, replacement, StringComparison.Ordinal)
-            : throw new ArgumentException($"Not in the fixture: {old}", nameof(old));
 
     private static Task<UpgradeRun> Run(Sdk sdk, TestApp app, params IMigration[] migrations) =>
         UpgradeRun.Of(
@@ -1959,7 +1947,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
     public async Task WithoutSemanticModels_ChangesNothingAndSaysNotChecked()
     {
         var app = TestApp.Empty().WithFile(ModelsPath, Models).WithFile(ProcessorPath, Prefill);
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
+        var snapshot = V8App.WithoutProject(app);
 
         var run = await UpgradeRun.Of(snapshot, new KnownScenarios(new UserIdFromHttpContextInCallbackCode()));
 

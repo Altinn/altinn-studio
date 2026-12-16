@@ -8,7 +8,7 @@ namespace Studioctl.Tests.Upgrade;
 
 /// <summary>
 /// What a test of the whole v8-to-v9 upgrade needs for the project to move: a project file on v8, and package sources
-/// that publish v9. Every migration after the project one requires it, so without these none of them changes the app.
+/// that publish v9. Later edits require the framework migration to succeed. Read-only checks can still report findings.
 /// </summary>
 internal static class V8App
 {
@@ -32,7 +32,15 @@ internal static class V8App
             """
         );
 
+    public static AppSnapshot Snapshot(TestApp app, bool compiled, Func<CSharpProject> project)
+    {
+        var snapshot = UpgradeRun.Snapshot(app);
+        return compiled ? snapshot.Given(V8Code.Analysis, project()) : snapshot;
+    }
+
+    public static AppSnapshot WithoutProject(TestApp app) => UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
+
     /// <summary>The app as the upgrade reads it, with no loaded project and with v9 published.</summary>
     public static AppSnapshot Upgradable(TestApp app) =>
-        UpgradeRun.Snapshot(app.WithV8Project()).Given(V8Code.Analysis, null).Given(V9Packages.Value, V9Published);
+        WithoutProject(app.WithV8Project()).Given(V9Packages.Value, V9Published);
 }

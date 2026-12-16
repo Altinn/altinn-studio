@@ -110,14 +110,8 @@ public sealed class CancellationTokenParametersTests
 
     private const string Token = "CancellationToken cancellationToken";
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled)
-    {
-        var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
-            new CancellationTokenParameters()
-        );
-    }
+    private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
+        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new CancellationTokenParameters());
 
     private static TestApp App(string code, string path = Path) => TestApp.Empty().WithFile(path, Usings + code);
 
