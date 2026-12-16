@@ -44,7 +44,7 @@ public sealed class V8ToV9VerifyTests
         var before = Packages(sourceVersion, sourceVersion, reverse: false);
         var after = Packages(api, core, reverse: true);
 
-        var problem = new V8ToV9Upgrade().Verify(before, after);
+        var problem = new V8ToV9Upgrade().VerifyProject(before, after);
 
         if (accepted)
         {
@@ -63,8 +63,8 @@ public sealed class V8ToV9VerifyTests
         var before = Packages("8.12.13");
         var upgrade = new V8ToV9Upgrade();
 
-        var removed = upgrade.Verify(before, Describe(null));
-        var malformed = upgrade.Verify(before, Describe("<Project>"));
+        var removed = upgrade.VerifyProject(before, Describe(null));
+        var malformed = upgrade.VerifyProject(before, Describe("<Project>"));
 
         Assert.NotNull(removed);
         Assert.Equal((FindingKind.Failed, "project.unreadable"), (removed.Kind, removed.Code));
@@ -78,7 +78,7 @@ public sealed class V8ToV9VerifyTests
         var before = Packages("8.12.13", "8.12.13");
         var after = Packages("8.12.13", "8.12.13");
 
-        Assert.Null(new V8ToV9Upgrade().Verify(before, after));
+        Assert.Null(new V8ToV9Upgrade().VerifyProject(before, after));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class V8ToV9VerifyTests
             """
         );
 
-        var problem = new V8ToV9Upgrade().Verify(before, after);
+        var problem = new V8ToV9Upgrade().VerifyProject(before, after);
 
         Assert.NotNull(problem);
         Assert.Equal((FindingKind.Failed, "project.packageTargetMismatch"), (problem.Kind, problem.Code));
@@ -113,7 +113,7 @@ public sealed class V8ToV9VerifyTests
         );
         var upgrade = new V8ToV9Upgrade();
 
-        Assert.Null(upgrade.Verify(projectRef, projectRef));
-        Assert.Null(upgrade.Verify(propertyVersion, propertyVersion));
+        Assert.Null(upgrade.VerifyProject(projectRef, projectRef));
+        Assert.Null(upgrade.VerifyProject(propertyVersion, propertyVersion));
     }
 }

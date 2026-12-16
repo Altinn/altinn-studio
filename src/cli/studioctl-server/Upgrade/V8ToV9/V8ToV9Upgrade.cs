@@ -269,13 +269,13 @@ internal sealed class V8ToV9Upgrade(
             new RemovedPackage(
                 "project.swashbuckle",
                 "Swashbuckle package",
-                "Swashbuckle.AspNetCore",
+                V9Packages.Swashbuckle,
                 "Altinn.App.Api brings it in v9, at the version it needs."
             ),
             new RemovedPackage(
                 "project.loggingDebug",
                 "Logging.Debug package",
-                "Microsoft.Extensions.Logging.Debug",
+                V9Packages.LoggingDebug,
                 "The framework v9 runs on has the debug logger, and the package's own does not build beside it."
             ),
             new ImplicitUsings(),
@@ -418,7 +418,31 @@ internal sealed class V8ToV9Upgrade(
         }
     }
 
-    public Finding? Verify(AppDescription before, AppDescription after)
+    public async Task<Finding?> Verify(
+        AppDescription before,
+        AppSnapshot after,
+        ToolFolder tools,
+        CancellationToken token
+    )
+    {
+        if (VerifyProject(before, after.Description) is { } problem)
+            return problem;
+
+        var project = AppPath.Parse(AppPaths.Project);
+        if (after.Find(project) is null)
+            return null;
+
+        var restore = await tools.Use(after, folder => Dotnet.Restore(folder, project, token), token);
+        return restore.Error is { } error
+            ? Finding.Manual(
+                "project.restoreFailed",
+                $"Could not restore the upgraded {project}. Resolve the package errors and run dotnet restore again. {error}",
+                [new Evidence(project)]
+            )
+            : null;
+    }
+
+    internal Finding? VerifyProject(AppDescription before, AppDescription after)
     {
         if (before.AppProject is not ProjectDescription.WellFormed beforeProject)
             return null;

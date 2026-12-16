@@ -90,7 +90,7 @@ public sealed class PackageSourcesTests
                 """<Project><ItemGroup><PackageReference Include="Example" Version="1.0.0" /></ItemGroup></Project>"""
             );
 
-        var run = await UpgradeRun.Of(UpgradeRun.Snapshot(app).Given(V9Packages.Value, packages), new PackagesForV9());
+        var run = await UpgradeRun.Of(UpgradeRun.Snapshot(app).WithPackages(packages), new PackagesForV9());
 
         Assert.Equal("project.packageForV9", Assert.Single(run.Findings).Code);
         Assert.Contains("2.0.1", run.Text(AppPaths.Project));

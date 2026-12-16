@@ -98,5 +98,6 @@ internal sealed class TestUpgrade(params IMigration[] migrations) : IUpgrade
 
     public IReadOnlyList<IMigration> Migrations() => migrations;
 
-    public Finding? Verify(AppDescription before, AppDescription after) => Problem;
+    public Task<Finding?> Verify(AppDescription before, AppSnapshot after, ToolFolder tools, CancellationToken token) =>
+        Task.FromResult(Problem);
 }

@@ -36,7 +36,7 @@ internal sealed class PackagesForV9 : IMigration
             if (referenced.Count == 0)
                 return;
 
-            var published = run.Get(packages);
+            var published = run.Get(packages)?.Published;
             var target = published is not null ? V9Packages.Target(published) : null;
             var write = new ProjectFileWriter(file.Edit);
 
@@ -98,12 +98,7 @@ internal sealed class PackagesForV9 : IMigration
                     continue;
                 }
 
-                var replacement = package
-                    .Versions.Where(candidate =>
-                        candidate.Listed && candidate.Version >= currentVersion && IsBuiltForV9(candidate, target)
-                    )
-                    .OrderBy(candidate => candidate.Version)
-                    .FirstOrDefault();
+                var replacement = Replacement(package, currentVersion, target);
                 if (replacement is null)
                 {
                     run.Report(
@@ -129,6 +124,18 @@ internal sealed class PackagesForV9 : IMigration
         });
     }
 
+    internal static PublishedVersion? Replacement(
+        PublishedPackage package,
+        NuGetVersion currentVersion,
+        NuGetVersion target
+    ) =>
+        package
+            .Versions.Where(candidate =>
+                candidate.Listed && candidate.Version >= currentVersion && IsBuiltForV9(candidate, target)
+            )
+            .OrderBy(candidate => candidate.Version)
+            .FirstOrDefault();
+
     private static bool DependsOnAppLibrary(PublishedVersion version) =>
         V9Packages.AppLibrary.Any(id => version.Accepts(id).Any());
 
@@ -139,7 +146,7 @@ internal sealed class PackagesForV9 : IMigration
         return [.. needs.Packages.Where(dep => V9Packages.IsAppLibrary(dep.Id)).Select(dep => dep.Versions)];
     }
 
-    private static bool IsBuiltForOlderAppLibrary(PublishedVersion version)
+    internal static bool IsBuiltForOlderAppLibrary(PublishedVersion version)
     {
         var ranges = AppLibraryRanges(version) ?? [.. V9Packages.AppLibrary.SelectMany(version.Accepts)];
         return ranges.Count > 0 && ranges.Any(range => !range.HasLowerBound || range.MinVersion < _firstCompatible);

@@ -33,7 +33,7 @@ internal static class CSharpProjectLoader
     )
     {
         var failures = new List<string>();
-        if (await Dotnet.Restore(folder, projectFile, token) is { } restoreError)
+        if ((await Dotnet.Restore(folder, projectFile, token)).Error is { } restoreError)
             failures.Add(restoreError);
 
         MSBuildRegistration.EnsureRegistered();

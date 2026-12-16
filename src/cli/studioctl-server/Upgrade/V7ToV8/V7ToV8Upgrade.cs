@@ -57,7 +57,10 @@ internal sealed class V7ToV8Upgrade : IUpgrade
                     : null
         );
 
-    public Finding? Verify(AppDescription before, AppDescription after)
+    public Task<Finding?> Verify(AppDescription before, AppSnapshot after, ToolFolder tools, CancellationToken token) =>
+        Task.FromResult(VerifyProject(before, after.Description));
+
+    internal static Finding? VerifyProject(AppDescription before, AppDescription after)
     {
         if (before.AppProject is not ProjectDescription.WellFormed original)
             return null;

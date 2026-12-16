@@ -113,6 +113,45 @@ public sealed class UpgradeEngineTests
     }
 
     [Fact]
+    public async Task AFailedRestoreOfThePlannedProjectLeavesTheEditsForThePerson()
+    {
+        var source = Settled(TestApp.MinimalV8());
+        var original = source
+            .ReadText(AppPaths.Project)
+            .Replace("net11.0", "net8.0", StringComparison.Ordinal)
+            .Replace(
+                "</Project>",
+                """
+                <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+                  <PackageReference Include="Missing.Example.Package" Version="1.0.0" />
+                </ItemGroup>
+                </Project>
+                """,
+                StringComparison.Ordinal
+            );
+        using var app = new AppFolder(source.WithFile(AppPaths.Project, original));
+        var progress = new List<UpgradeProgress>();
+
+        var plan = await Plan(app, UpgradeWithoutSdkCheck(), progress.Add);
+
+        Assert.Equal(UpgradeOutcome.Manual, plan.Outcome);
+        Assert.True(plan.CanApply);
+        var step = plan.Steps[^1];
+        Assert.Equal(("upgrade.verify", StepStatus.Manual), (step.Id, step.Status));
+        Assert.Equal(UpgradeProgressState.Manual, progress[^1].State);
+        var finding = Assert.Single(step.Findings);
+        Assert.Equal("project.restoreFailed", finding.Code);
+        Assert.Contains("Missing.Example.Package", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(original, app.Text(AppPaths.Project));
+        Assert.False(Directory.Exists(app.PathOf("App/obj")));
+
+        plan.Apply(token: TestContext.Current.CancellationToken);
+
+        Assert.Contains("net11.0", app.Text(AppPaths.Project), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(app.PathOf("App/obj")));
+    }
+
+    [Fact]
     public async Task AnAppThatNeedsNoChangeGivesAPlanThatChangesNothing()
     {
         using var app = new AppFolder(Settled(TestApp.MinimalV8()));

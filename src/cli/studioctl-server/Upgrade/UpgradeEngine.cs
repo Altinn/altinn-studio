@@ -20,8 +20,10 @@ internal interface IUpgrade
     /// </summary>
     IReadOnlyList<IMigration> Migrations();
 
-    /// <summary>Says what is wrong with the app as the migrations left it, or returns <c>null</c>.</summary>
-    Finding? Verify(AppDescription before, AppDescription after);
+    /// <summary>
+    /// Checks the settled result without changing it. A failure rejects the plan, a manual finding keeps its edits.
+    /// </summary>
+    Task<Finding?> Verify(AppDescription before, AppSnapshot after, ToolFolder tools, CancellationToken token);
 }
 
 /// <summary>The app to upgrade, and the upgrade.</summary>
@@ -63,14 +65,16 @@ internal sealed class UpgradeEngine
             report.Started(VerifyingId, VerifyingName);
             var problem =
                 await NotStable(scheduler, graph, schedule.Result)
-                ?? request.Upgrade.Verify(source.Description, schedule.Result.Description);
-            report.Ended(
-                VerifyingId,
-                VerifyingName,
-                problem is null ? UpgradeProgressState.Completed : UpgradeProgressState.Failed
-            );
-            if (problem is not null)
+                ?? await request.Upgrade.Verify(source.Description, schedule.Result, toolFolder, token);
+            if (problem is { Kind: FindingKind.Manual })
+                report.Ended(int.MaxValue, new UpgradeStep(VerifyingId, VerifyingName, StepStatus.Manual, [problem]));
+            else if (problem is not null)
+            {
+                report.Ended(VerifyingId, VerifyingName, UpgradeProgressState.Failed);
                 return new UpgradePlan(UpgradeOutcome.Failed, problem, report.Steps);
+            }
+            else
+                report.Ended(VerifyingId, VerifyingName, UpgradeProgressState.Completed);
 
             var complete = report.Steps.All(step => step.Status == StepStatus.Completed);
             return new UpgradePlan(

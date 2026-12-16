@@ -444,9 +444,9 @@ public sealed class StudioProjectsTests : IDisposable
         );
         var upgrade = UpgradeWithStudioProjects(_root.FullName);
 
-        Assert.Null(upgrade.Verify(before, converted));
-        Assert.Equal("project.unreadable", upgrade.Verify(before, Describe(null))?.Code);
-        Assert.Equal("project.unreadable", upgrade.Verify(before, Describe("<Project>"))?.Code);
+        Assert.Null(upgrade.VerifyProject(before, converted));
+        Assert.Equal("project.unreadable", upgrade.VerifyProject(before, Describe(null))?.Code);
+        Assert.Equal("project.unreadable", upgrade.VerifyProject(before, Describe("<Project>"))?.Code);
     }
 
     [Fact]

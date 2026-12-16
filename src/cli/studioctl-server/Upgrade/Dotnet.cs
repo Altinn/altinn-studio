@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain;
@@ -41,11 +42,28 @@ internal abstract record DotnetSdk
 /// </summary>
 internal static partial class Dotnet
 {
-    /// <summary>
-    /// Restores the packages of a project. Gives <c>null</c> when that went well, and otherwise what went wrong, with
-    /// the error the restore printed last.
-    /// </summary>
-    public static async Task<string?> Restore(AppFolder folder, AppPath project, CancellationToken token)
+    public static async Task<RestoreResult> Restore(AppFolder folder, AppPath project, CancellationToken token)
+    {
+        try
+        {
+            return await RestoreProject(folder, project, token);
+        }
+        catch (Exception error)
+            when (error
+                    is IOException
+                        or UnauthorizedAccessException
+                        or Win32Exception
+                        or InvalidOperationException
+                        or JsonException
+                        or KeyNotFoundException
+                        or System.Xml.XmlException
+            )
+        {
+            return new RestoreResult(new Dictionary<string, NuGetVersion>(), error.Message);
+        }
+    }
+
+    private static async Task<RestoreResult> RestoreProject(AppFolder folder, AppPath project, CancellationToken token)
     {
         // The folder is no Git repository, so a project that installs Git hooks with Husky when it is restored must
         // not try to.
@@ -59,12 +77,32 @@ internal static partial class Dotnet
         if (SetsPackagesFolder(folder.Path) || SetsPackagesFolder(projectFolder))
             arguments.AddRange(["--packages", Path.Combine(projectFolder, "obj", "studioctl-packages")]);
 
-        var (output, exitCode) = await Run(folder.Path, arguments, token);
-        if (exitCode == 0)
-            return null;
+        // A previous restore can leave a lock file the app never had. The tool folder already puts back
+        // the original bytes of files the app did have.
+        foreach (
+            var file in folder.Files.Where(path => path.Value.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+        )
+        {
+            var lockFile = Path.Combine(Path.GetDirectoryName(folder.File(file)) ?? folder.Path, "packages.lock.json");
+            if (folder.AppFile(lockFile) is null)
+                File.Delete(lockFile);
+        }
 
-        var error = output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => Error().IsMatch(line));
-        return $"dotnet restore exited with {exitCode}{(error is null ? "" : $": {error}")}";
+        // An early SDK or MSBuild error can leave the assets of a different snapshot in place.
+        var assets = Path.Combine(projectFolder, "obj", "project.assets.json");
+        if (File.Exists(assets))
+            File.Delete(assets);
+        var (output, exitCode) = await Run(folder.Path, arguments, token);
+        var result = File.Exists(assets)
+            ? RestoreResult.Read(await File.ReadAllBytesAsync(assets, token))
+            : new RestoreResult(new Dictionary<string, NuGetVersion>(), null);
+        if (exitCode == 0)
+            return result;
+
+        // An MSBuild failure before NuGet ran has no structured diagnostic.
+        var error =
+            result.Error ?? output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => Error().IsMatch(line));
+        return result with { Error = $"dotnet restore exited with {exitCode}{(error is null ? "" : $": {error}")}" };
     }
 
     /// <summary>

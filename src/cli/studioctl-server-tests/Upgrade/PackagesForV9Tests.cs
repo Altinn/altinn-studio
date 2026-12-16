@@ -51,7 +51,7 @@ public sealed class PackagesForV9Tests
         UpgradeRun.Of(
             UpgradeRun
                 .Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project))
-                .Given(V9Packages.Value, packages ?? Published(Codelists)),
+                .WithPackages(packages ?? Published(Codelists)),
             new PackagesForV9()
         );
 

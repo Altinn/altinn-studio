@@ -22,7 +22,7 @@ public sealed class ProjectFrameworkTests
     private static Task<UpgradeRun> Run(TestApp app) => Run(app, DefaultPackages);
 
     private static Task<UpgradeRun> Run(TestApp app, PublishedPackages? packages) =>
-        UpgradeRun.Of(UpgradeRun.Snapshot(app).Given(V9Packages.Value, packages), new ProjectFramework());
+        UpgradeRun.Of(UpgradeRun.Snapshot(app).WithPackages(packages), new ProjectFramework());
 
     private static Task<UpgradeRun> Run(string project) => Run(project, DefaultPackages);
 

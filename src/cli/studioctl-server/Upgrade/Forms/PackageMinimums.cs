@@ -47,7 +47,7 @@ internal static class PackageMinimums
             run.Report(
                 Finding.Manual(
                     "project.checkPackage",
-                    $"{id} is a direct dependency of Altinn.App v{major} (requires at least {floor}), and its version in {file.Path} cannot be checked or raised automatically. Ensure it resolves to at least {floor}.",
+                    $"The v{major} project requires at least {floor} of {id}, and its version in {file.Path} cannot be checked or raised automatically. Ensure it resolves to at least {floor}.",
                     [new Evidence(file.Path, Symbol: id)]
                 )
             );

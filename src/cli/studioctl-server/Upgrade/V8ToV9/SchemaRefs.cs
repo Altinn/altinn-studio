@@ -46,7 +46,9 @@ internal sealed partial class SchemaRefs(bool usePackageVersion = true) : IMigra
         migration.Runs(run =>
         {
             var target =
-                packages is not null && run.Get(packages) is { } published ? V9Packages.Target(published) : null;
+                packages is not null && run.Get(packages)?.Published is { } published
+                    ? V9Packages.Target(published)
+                    : null;
             if (target is null)
             {
                 run.Report(

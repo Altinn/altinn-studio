@@ -93,7 +93,7 @@ internal sealed partial class ProjectFramework(
             }
             else if (appProjects.Count == 0)
             {
-                var published = packages is not null ? run.Get(packages) : null;
+                var published = packages is not null ? run.Get(packages)?.Published : null;
                 if (!TryResolveTarget(file.Path, published, run, out var target))
                     return;
 

@@ -706,6 +706,11 @@ public sealed class AppUpgradeServiceTests
 
         public IReadOnlyList<IMigration> Migrations() => [];
 
-        public Finding? Verify(AppDescription before, AppDescription after) => null;
+        public Task<Finding?> Verify(
+            AppDescription before,
+            AppSnapshot after,
+            ToolFolder tools,
+            CancellationToken token
+        ) => Task.FromResult<Finding?>(null);
     }
 }

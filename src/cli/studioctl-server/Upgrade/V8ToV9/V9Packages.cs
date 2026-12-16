@@ -5,14 +5,12 @@ using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
-/// <summary>
-/// What the app's package sources say about the app library and about every package the app's project references:
-/// which versions there are, and which version of the app library each is built for. The migrations that move the
-/// project to v9 work from this, so none of them has to try a restore to find out.
-/// </summary>
-internal static class V9Packages
+/// <summary>The published versions to move to and what NuGet resolves with those choices.</summary>
+internal sealed record V9Packages(PublishedPackages Published, IReadOnlyDictionary<string, NuGetVersion> Minimums)
 {
     public const string Id = "project.packages";
+    public const string Swashbuckle = "Swashbuckle.AspNetCore";
+    public const string LoggingDebug = "Microsoft.Extensions.Logging.Debug";
 
     /// <summary>The two packages of the app library, which an app moves together.</summary>
     public static readonly ValueList<string> AppLibrary =
@@ -24,11 +22,7 @@ internal static class V9Packages
     /// <summary>The first version of v9 that an app can be moved to.</summary>
     public static readonly NuGetVersion First = NuGetVersion.Parse("9.0.0-preview.18");
 
-    public static readonly Derived<PublishedPackages> Value = Derived.ByTools<PublishedPackages>(
-        Id,
-        "Package versions",
-        Read
-    );
+    public static readonly Derived<V9Packages> Value = Derived.ByTools<V9Packages>(Id, "Package versions", Read);
 
     /// <summary>Whether a package ID is one of the two packages of the app library.</summary>
     public static bool IsAppLibrary(string id) =>
@@ -56,13 +50,23 @@ internal static class V9Packages
             .FirstOrDefault();
     }
 
-    private static async Task<PublishedPackages?> Read(DerivedRun run, AppFolder folder)
+    private static async Task<V9Packages?> Read(DerivedRun run, AppFolder folder)
     {
-        var sources = new PackageSources(
-            await Dotnet.PackageSources(folder, AppPath.Parse(AppPaths.Project), run.Token)
-        );
+        var path = AppPath.Parse(AppPaths.Project);
+        var sources = new PackageSources(await Dotnet.PackageSources(folder, path, run.Token));
+        var document =
+            folder.Read(path) is { } bytes && ProjectFileDocument.TryParse(bytes, out var project, out _)
+                ? project
+                : null;
+        var referenced = document is null
+            ? []
+            : ProjectFile
+                .Read(document)
+                .References.Packages.Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
+                .Select(item => item.Name)
+                .Where(name => !name.Contains('$', StringComparison.Ordinal));
         var packages = new List<PublishedPackage>();
-        foreach (var id in AppLibrary.Concat(Referenced(folder)).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var id in AppLibrary.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var (package, unread) = await sources.Read(id, run.Token);
             if (package is not null)
@@ -75,22 +79,103 @@ internal static class V9Packages
                     )
                 );
         }
-        return new PublishedPackages(packages);
+        var published = new PublishedPackages(packages);
+        if (document is null || Target(published) is not { } target)
+            return new V9Packages(published, new Dictionary<string, NuGetVersion>());
+
+        folder.Write(path, ForRestore(document, published, target));
+        var restore = await Dotnet.Restore(folder, path, run.Token);
+        return new V9Packages(published, restore.Minimums);
     }
 
-    // The packages the app's project references by name. A project that cannot be read references none here, and
-    // the migrations that edit it say that it cannot be read.
-    private static IEnumerable<string> Referenced(AppFolder folder)
+    // A direct pin wins over a transitive dependency in NuGet. Move the pins we already know about first,
+    // so the graph includes the requirements of their new versions.
+    internal static TextContent ForRestore(
+        ProjectFileDocument document,
+        PublishedPackages published,
+        NuGetVersion target
+    )
     {
-        if (
-            folder.Read(AppPath.Parse(AppPaths.Project)) is not { } project
-            || !ProjectFileDocument.TryParse(project, out var document, out _)
-        )
-            return [];
-        return ProjectFile
-            .Read(document)
-            .References.Packages.Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
-            .Select(item => item.Name)
-            .Where(name => !name.Contains('$', StringComparison.Ordinal));
+        var project = ProjectFile.Read(document);
+        var edit = document.Edit();
+        var write = new ProjectFileWriter(edit);
+        var framework = project.Properties.FirstOrDefault(property =>
+            property.Name.Equals("TargetFramework", StringComparison.OrdinalIgnoreCase)
+        );
+        if (framework is not null && ProjectFramework.ReadFramework(framework.Value) is { } current)
+            write.SetProperty("TargetFramework", ProjectFramework.TargetFramework + current.Platform);
+        write.RemovePackageReference(Swashbuckle);
+        write.RemovePackageReference(LoggingDebug);
+
+        foreach (var item in project.References.Packages.Where(item => IsAppLibrary(item.Name)))
+        {
+            if (PackageVersions.TryReadEditable(item, out var version, out _) && version < target)
+                write.SetPackageReferenceVersion(item.Name, target.ToString());
+        }
+
+        var direct = DirectFloors(published, target, project);
+        foreach (var (id, items) in PackageVersions.GroupOtherPackages(project.References.Packages))
+        {
+            if (items is not [var item] || !PackageVersions.TryReadEditable(item, out var version, out var bracketed))
+                continue;
+
+            var original = version;
+            if (
+                published.Find(id) is { } package
+                && package.Find(version) is { } installed
+                && PackagesForV9.IsBuiltForOlderAppLibrary(installed)
+                && PackagesForV9.Replacement(package, version, target) is { } replacement
+            )
+            {
+                version = replacement.Version;
+                bracketed = false;
+            }
+
+            if (direct.TryGetValue(id, out var floor) && version < floor)
+                version = floor;
+            if (version > original)
+                write.SetPackageReferenceVersion(id, bracketed ? $"[{version}]" : version.ToString());
+        }
+        return edit.ToContent();
+    }
+
+    private static Dictionary<string, NuGetVersion> DirectFloors(
+        PublishedPackages published,
+        NuGetVersion target,
+        ProjectFile project
+    )
+    {
+        var floors = new Dictionary<string, NuGetVersion>(StringComparer.OrdinalIgnoreCase);
+        foreach (var libraryId in AppLibrary)
+        {
+            var reference = project.References.Packages.FirstOrDefault(item =>
+                string.Equals(item.Name, libraryId, StringComparison.OrdinalIgnoreCase)
+            );
+            var version =
+                PackageVersions.TryParseExact(reference?.Version, out var current, out _) && current > target
+                    ? current
+                    : target;
+            if (
+                published.Find(libraryId)?.Find(version) is not { } libraryVersion
+                || PackageVersions.SelectNeeds(libraryVersion, ProjectFramework.TargetFramework) is not { } needs
+            )
+                continue;
+
+            foreach (var needed in needs.Packages)
+            {
+                if (
+                    IsAppLibrary(needed.Id)
+                    || !needed.Versions.HasLowerBound
+                    || !needed.Versions.IsMinInclusive
+                    || needed.Versions.MinVersion is not { } min
+                )
+                    continue;
+
+                if (!floors.TryGetValue(needed.Id, out var existing) || min > existing)
+                    floors[needed.Id] = min;
+            }
+        }
+
+        return floors;
     }
 }

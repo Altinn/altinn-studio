@@ -64,7 +64,7 @@ public sealed class V8ToV9FrameworkRequirementTests
             .WithFile("App/appsettings.json", """{"AppSettings":{"AppBasePath":"custom/","EnableOidc":true}}""")
             .WithFile("App/config/texts/Resource.nb.json", """{"language":"nb","resources":[]}""");
 
-        var snapshot = V8App.WithoutProject(app).Given(V9Packages.Value, V8App.V9Published);
+        var snapshot = V8App.WithoutProject(app).WithPackages(V8App.V9Published);
         var migrations = new V8ToV9Upgrade().Migrations();
         var graph = MigrationGraph.Build(migrations);
 
@@ -106,7 +106,7 @@ public sealed class V8ToV9FrameworkRequirementTests
                 """{"id":"ttd/app","dataTypes":[{"id":"model","taskId":"Task_1"},{"id":123}]}"""
             );
 
-        var snapshot = V8App.WithoutProject(app).Given(V9Packages.Value, new PublishedPackages([]));
+        var snapshot = V8App.WithoutProject(app).WithPackages(new PublishedPackages([]));
         var migrations = new V8ToV9Upgrade().Migrations();
         var graph = MigrationGraph.Build(migrations);
 
@@ -163,7 +163,7 @@ public sealed class V8ToV9FrameworkRequirementTests
             .WithFile(AppPaths.Dockerfile, "FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build\n")
             .WithFile(AppPaths.Metadata, """{"id":"ttd/app","dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
 
-        var snapshot = V8App.WithoutProject(app).Given(V9Packages.Value, V8App.V9Published);
+        var snapshot = V8App.WithoutProject(app).WithPackages(V8App.V9Published);
         var migrations = new V8ToV9Upgrade().Migrations();
 
         var run = await UpgradeRun.Of(snapshot, [.. migrations]);

@@ -17,7 +17,7 @@ public sealed class SchemaRefsTests
     private static Task<UpgradeRun> Run(TestApp app) => Run(app, V8App.V9Published);
 
     private static Task<UpgradeRun> Run(TestApp app, PublishedPackages? packages) =>
-        UpgradeRun.Of(UpgradeRun.Snapshot(app).Given(V9Packages.Value, packages), new SchemaRefs());
+        UpgradeRun.Of(UpgradeRun.Snapshot(app).WithPackages(packages), new SchemaRefs());
 
     private static string Schema(string url) => $$"""{ "$schema": "{{url}}", "pages": {} }""";
 
@@ -217,7 +217,7 @@ public sealed class SchemaRefsTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V9Packages.Value, V8App.V9Published),
+            UpgradeRun.Snapshot(app).WithPackages(V8App.V9Published),
             new DataTypeTaskIds(),
             new SchemaRefs()
         );

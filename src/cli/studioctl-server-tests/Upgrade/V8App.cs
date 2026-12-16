@@ -17,6 +17,12 @@ internal static class V8App
         new PublishedPackage("Altinn.App.Core", [new PublishedVersion(NuGetVersion.Parse("9.0.0"), [])]),
     ]);
 
+    public static AppSnapshot WithPackages(this AppSnapshot app, PublishedPackages? packages) =>
+        app.Given(
+            V9Packages.Value,
+            packages is null ? null : new V9Packages(packages, new Dictionary<string, NuGetVersion>())
+        );
+
     public static TestApp WithV8Project(this TestApp app) =>
         app.WithFile(
             AppPaths.Project,
@@ -55,6 +61,5 @@ internal static class V8App
     public static AppSnapshot WithoutProject(TestApp app) => UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
 
     /// <summary>The app as the upgrade reads it, with no loaded project and with v9 published.</summary>
-    public static AppSnapshot Upgradable(TestApp app) =>
-        WithoutProject(app.WithV8Project()).Given(V9Packages.Value, V9Published);
+    public static AppSnapshot Upgradable(TestApp app) => WithoutProject(app.WithV8Project()).WithPackages(V9Published);
 }

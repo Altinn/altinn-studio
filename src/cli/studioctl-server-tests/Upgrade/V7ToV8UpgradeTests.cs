@@ -103,7 +103,7 @@ public sealed class V7ToV8UpgradeTests
             UpgradeRun
                 .Snapshot(Project(Reference("Altinn.App.Api", "8.7.0") + Reference("Altinn.App.Core", core)))
                 .Description;
-        Assert.Equal(valid, new V7ToV8Upgrade().Verify(Description("7.0.0"), Description(version)) is null);
+        Assert.Equal(valid, V7ToV8Upgrade.VerifyProject(Description("7.0.0"), Description(version)) is null);
     }
 
     [Theory]

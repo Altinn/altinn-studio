@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
@@ -110,6 +111,8 @@ internal sealed class AppFolder
     /// <summary>What a file of the app has in it in the folder, or <c>null</c> when it is not there.</summary>
     public byte[]? Read(AppPath path) =>
         System.IO.File.Exists(File(path)) ? System.IO.File.ReadAllBytes(File(path)) : null;
+
+    public void Write(AppPath path, TextContent content) => System.IO.File.WriteAllBytes(File(path), content.Encode());
 
     /// <summary>The file of the app that is at a place in the folder, or <c>null</c> when what is there is not the app's.</summary>
     public AppPath? AppFile(string file)
