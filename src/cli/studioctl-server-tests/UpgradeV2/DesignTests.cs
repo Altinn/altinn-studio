@@ -85,7 +85,7 @@ public sealed partial class DesignTests
             "run.Report(Finding.Unreadable(file.Path, problem)); var value = file.Path.Value;"
         );
         // A migration can name a namespace or a type of the framework that the code of an app uses.
-        // A data model migration writes serialization attributes into the app's C# source.
+        // It can also name the serialization attributes it writes into the code of an app.
         Assert.DoesNotMatch(OutsideTheApp(), "[System.Text.Json.Serialization.JsonPropertyName(\"id\")]");
         Assert.DoesNotMatch(
             OutsideTheApp(),
@@ -116,7 +116,7 @@ public sealed partial class DesignTests
 
     [GeneratedRegex(
         @"(?<![.\w])(File|Directory|Path|Environment|Process)\.|\b(FileInfo|DirectoryInfo|FileStream|StreamReader|StreamWriter)\b"
-            + @"|using\s+(static\s+)?System\.IO\b|System\.IO\.(File|Directory|Path)\w*\b|System\.Text\.Json(?!\.Serialization\.(?:JsonPropertyName|JsonIgnore|JsonIgnoreCondition)\b)|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer)\b|\bNanoJson"
+            + @"|using\s+(static\s+)?System\.IO\b|System\.IO\.(File|Directory|Path)\w*\b|System\.Text\.Json(?!\.Serialization\b)|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer|Converter)\b|\bNanoJson"
     )]
     private static partial Regex OutsideTheApp();
 }

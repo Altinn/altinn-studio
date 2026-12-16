@@ -35,7 +35,17 @@ internal sealed class V7ToV8Upgrade : IUpgrade
     }
 
     public IReadOnlyList<IMigration> Migrations(AppDescription source) =>
-        [new V8ProjectFramework(), Dockerfile(), new ProcessExtensions(), new HiddenDataPreview()];
+        [
+            new V7Interfaces(),
+            new V7Configure(),
+            new V7Gateway(),
+            new V7DataProcessor(),
+            new V7RowIds(),
+            new V8ProjectFramework(),
+            Dockerfile(),
+            new ProcessExtensions(),
+            new HiddenDataPreview(),
+        ];
 
     internal static DockerfileImages Dockerfile() =>
         new(

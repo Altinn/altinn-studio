@@ -160,7 +160,18 @@ public sealed class V7ToV8UpgradeTests
         var plan = await Plan(app);
         Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
         Assert.Equal(
-            ["project.framework", "project.dockerfile", "app.process", "app.settings"],
+            [
+                "csharp.analysis",
+                "csharp.v7Interfaces",
+                "csharp.v7Configure",
+                "csharp.v7Gateway",
+                "csharp.v7DataProcessor",
+                "csharp.v7RowIds",
+                "project.framework",
+                "project.dockerfile",
+                "app.process",
+                "app.settings",
+            ],
             plan.Steps.Select(s => s.Id)
         );
         Assert.Equal(4, plan.Changes.Count);
