@@ -3,7 +3,6 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
-using NuGet.Versioning;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -15,17 +14,10 @@ public sealed class SchemaRefsTests
     private const string Toolkit = "https://altinncdn.no/toolkits/altinn-app-frontend/4";
     private const string Bom = "\uFEFF";
 
-    private static PublishedPackages DefaultPackages =>
-        new([
-            new PublishedPackage("Altinn.App.Api", [new PublishedVersion(NuGetVersion.Parse(Version), [])]),
-            new PublishedPackage("Altinn.App.Core", [new PublishedVersion(NuGetVersion.Parse(Version), [])]),
-        ]);
+    private static Task<UpgradeRun> Run(TestApp app) => Run(app, V8App.V9Published);
 
-    private static Task<UpgradeRun> Run(TestApp app, PublishedPackages? packages = null, bool useDefault = true) =>
-        UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V9Packages.Value, useDefault ? packages ?? DefaultPackages : packages),
-            new SchemaRefs()
-        );
+    private static Task<UpgradeRun> Run(TestApp app, PublishedPackages? packages) =>
+        UpgradeRun.Of(UpgradeRun.Snapshot(app).Given(V9Packages.Value, packages), new SchemaRefs());
 
     private static string Schema(string url) => $$"""{ "$schema": "{{url}}", "pages": {} }""";
 
@@ -36,14 +28,14 @@ public sealed class SchemaRefsTests
         const string path = "App/ui/layouts/page.json";
         var app = TestApp.Empty().WithFile(path, json);
 
-        var missing = await Run(app, packages: null, useDefault: false);
+        var missing = await Run(app, packages: null);
 
         var warning = Assert.Single(missing.Step(Id).Findings);
         Assert.Equal(("schema.noVersion", FindingKind.Warning), (warning.Code, warning.Kind));
         Assert.Empty(missing.Step(Id).ChangedFiles);
         Assert.Equal(json, missing.Text(path));
 
-        var noShared = await Run(app, packages: new PublishedPackages([]), useDefault: false);
+        var noShared = await Run(app, packages: new PublishedPackages([]));
         Assert.Equal("schema.noVersion", Assert.Single(noShared.Step(Id).Findings).Code);
         Assert.Empty(noShared.Step(Id).ChangedFiles);
     }
@@ -225,7 +217,7 @@ public sealed class SchemaRefsTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V9Packages.Value, DefaultPackages),
+            UpgradeRun.Snapshot(app).Given(V9Packages.Value, V8App.V9Published),
             new DataTypeTaskIds(),
             new SchemaRefs()
         );

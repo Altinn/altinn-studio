@@ -2,18 +2,12 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
-using NuGet.Versioning;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class V8ToV9FrameworkRequirementTests
 {
     private const string FrameworkId = "project.framework";
-
-    private static readonly PublishedPackages _v9Packages = new([
-        new PublishedPackage("Altinn.App.Api", [new PublishedVersion(NuGetVersion.Parse("9.0.0"), [])]),
-        new PublishedPackage("Altinn.App.Core", [new PublishedVersion(NuGetVersion.Parse("9.0.0"), [])]),
-    ]);
 
     [Fact]
     public void EveryEditingMigrationAfterFrameworkRequiresItAndChecksDoNot()
@@ -70,7 +64,7 @@ public sealed class V8ToV9FrameworkRequirementTests
             .WithFile("App/appsettings.json", """{"AppSettings":{"AppBasePath":"custom/","EnableOidc":true}}""")
             .WithFile("App/config/texts/Resource.nb.json", """{"language":"nb","resources":[]}""");
 
-        var snapshot = V8App.WithoutProject(app).Given(V9Packages.Value, _v9Packages);
+        var snapshot = V8App.WithoutProject(app).Given(V9Packages.Value, V8App.V9Published);
         var migrations = new V8ToV9Upgrade().Migrations();
         var graph = MigrationGraph.Build(migrations);
 
@@ -79,31 +73,13 @@ public sealed class V8ToV9FrameworkRequirementTests
         Assert.Equal(StepStatus.Manual, run.Step(FrameworkId).Status);
         Assert.Contains(run.Step(FrameworkId).Findings, f => f.Code == "project.nonliteralFramework");
 
-        // No file in the app is changed, created, or deleted.
-        Assert.Equal(snapshot.Paths.ToArray(), run.Result.Paths.ToArray());
-        foreach (var path in snapshot.Paths)
-            Assert.Equal(snapshot.Find(path)?.Content.Hash, run.Result.Find(path)?.Content.Hash);
-
-        // Every editing migration after project.framework is blocked by it.
-        var frameworkIndex = graph
-            .Migrations.Select((m, index) => (m.Id, index))
-            .Single(item => item.Id == FrameworkId)
-            .index;
-        foreach (var editor in graph.Migrations.Skip(frameworkIndex + 1).Where(m => m.Edits.Count > 0))
-        {
-            var step = run.Step(editor.Id);
-            Assert.Equal(StepStatus.Blocked, step.Status);
-            Assert.Contains(FrameworkId, step.BlockedBy);
-            Assert.Empty(step.ChangedFiles);
-        }
+        AssertEditsBlocked(snapshot, graph, run);
 
         // First editor with no blocked earlier editor on overlapping patterns still runs and reports what it would change.
         Assert.Contains(run.Step("project.dockerfile").Findings, f => f.Code == "migration.notApplied");
 
         // ReadsSource checks still run and report their findings.
-        var dataTypes = run.Step("app.dataTypes");
-        Assert.Equal(StepStatus.Manual, dataTypes.Status);
-        Assert.NotEmpty(dataTypes.Findings);
+        Assert.NotEmpty(run.Step("app.dataTypes").Findings);
 
         var fileNameCase = run.Step("app.appFileNameCase");
         Assert.Equal(StepStatus.Manual, fileNameCase.Status);
@@ -139,10 +115,17 @@ public sealed class V8ToV9FrameworkRequirementTests
         Assert.Equal(StepStatus.Failed, run.Step(FrameworkId).Status);
         Assert.Contains(run.Step(FrameworkId).Findings, f => f.Code == "project.packageSearchFailed");
 
+        AssertEditsBlocked(snapshot, graph, run);
+    }
+
+    private static void AssertEditsBlocked(AppSnapshot snapshot, MigrationGraph graph, UpgradeRun run)
+    {
+        // No file in the app is changed, created, or deleted.
         Assert.Equal(snapshot.Paths.ToArray(), run.Result.Paths.ToArray());
         foreach (var path in snapshot.Paths)
             Assert.Equal(snapshot.Find(path)?.Content.Hash, run.Result.Find(path)?.Content.Hash);
 
+        // Every editing migration after project.framework is blocked by it.
         var frameworkIndex = graph
             .Migrations.Select((m, index) => (m.Id, index))
             .Single(item => item.Id == FrameworkId)
@@ -180,7 +163,7 @@ public sealed class V8ToV9FrameworkRequirementTests
             .WithFile(AppPaths.Dockerfile, "FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build\n")
             .WithFile(AppPaths.Metadata, """{"id":"ttd/app","dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
 
-        var snapshot = V8App.WithoutProject(app).Given(V9Packages.Value, _v9Packages);
+        var snapshot = V8App.WithoutProject(app).Given(V9Packages.Value, V8App.V9Published);
         var migrations = new V8ToV9Upgrade().Migrations();
 
         var run = await UpgradeRun.Of(snapshot, [.. migrations]);

@@ -48,11 +48,11 @@ public sealed class PackageFloorsTests
             ),
         ]);
 
-    private static Task<UpgradeRun> Run(string project, PublishedPackages? packages = null, bool useDefault = true) =>
+    private static Task<UpgradeRun> Run(string project) => Run(project, DefaultPackages);
+
+    private static Task<UpgradeRun> Run(string project, PublishedPackages? packages) =>
         UpgradeRun.Of(
-            UpgradeRun
-                .Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project))
-                .Given(V9Packages.Value, useDefault ? packages ?? DefaultPackages : packages),
+            UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project)).Given(V9Packages.Value, packages),
             new PackageFloors()
         );
 
@@ -246,7 +246,7 @@ public sealed class PackageFloorsTests
             </Project>
             """;
 
-        var run = await Run(project, packages: null, useDefault: false);
+        var run = await Run(project, packages: null);
 
         Assert.Equal(project, run.Text(AppPaths.Project));
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);

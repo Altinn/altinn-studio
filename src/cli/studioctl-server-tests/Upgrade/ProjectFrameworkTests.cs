@@ -19,14 +19,15 @@ public sealed class ProjectFrameworkTests
 
     private static PublishedPackages DefaultPackages => Published([Target], [Target]);
 
-    private static Task<UpgradeRun> Run(TestApp app, PublishedPackages? packages = null, bool useDefault = true) =>
-        UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V9Packages.Value, useDefault ? packages ?? DefaultPackages : packages),
-            new ProjectFramework()
-        );
+    private static Task<UpgradeRun> Run(TestApp app) => Run(app, DefaultPackages);
 
-    private static Task<UpgradeRun> Run(string project, PublishedPackages? packages = null, bool useDefault = true) =>
-        Run(TestApp.Empty().WithFile(AppPaths.Project, project), packages, useDefault);
+    private static Task<UpgradeRun> Run(TestApp app, PublishedPackages? packages) =>
+        UpgradeRun.Of(UpgradeRun.Snapshot(app).Given(V9Packages.Value, packages), new ProjectFramework());
+
+    private static Task<UpgradeRun> Run(string project) => Run(project, DefaultPackages);
+
+    private static Task<UpgradeRun> Run(string project, PublishedPackages? packages) =>
+        Run(TestApp.Empty().WithFile(AppPaths.Project, project), packages);
 
     [Fact]
     public async Task MovesFrameworkAndAppLibraryPackagesWhileLeavingTheRestAsWritten()
@@ -224,7 +225,7 @@ public sealed class ProjectFrameworkTests
                 """
             );
 
-        var run = await Run(app, packages: null, useDefault: false);
+        var run = await Run(app, packages: null);
 
         Assert.Contains("<TargetFramework>net11.0</TargetFramework>", run.Text(AppPaths.Project));
         Assert.DoesNotContain("NoWarn", run.Text(AppPaths.Project), StringComparison.Ordinal);
@@ -409,11 +410,7 @@ public sealed class ProjectFrameworkTests
         const string project =
             "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>";
 
-        var run = await Run(
-            project,
-            packages: new PublishedPackages([Package("Altinn.App.Api", [Target])]),
-            useDefault: false
-        );
+        var run = await Run(project, packages: new PublishedPackages([Package("Altinn.App.Api", [Target])]));
 
         Assert.Equal(project, run.Text(AppPaths.Project));
         Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
@@ -427,11 +424,7 @@ public sealed class ProjectFrameworkTests
         const string project =
             "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>";
 
-        var run = await Run(
-            project,
-            packages: Published(["8.12.0", "9.0.0-preview.9"], ["8.12.0", "9.0.0-preview.9"]),
-            useDefault: false
-        );
+        var run = await Run(project, packages: Published(["8.12.0", "9.0.0-preview.9"], ["8.12.0", "9.0.0-preview.9"]));
 
         Assert.Equal(project, run.Text(AppPaths.Project));
         Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
@@ -517,8 +510,7 @@ public sealed class ProjectFrameworkTests
               </ItemGroup>
             </Project>
             """,
-            packages: null,
-            useDefault: false
+            packages: null
         );
 
         Assert.Equal(StepStatus.Completed, projectRefRun.Step(Id).Status);
@@ -548,7 +540,7 @@ public sealed class ProjectFrameworkTests
               </ItemGroup>
             </Project>
             """;
-        var conditionalRun = await Run(conditionalGroup, packages: null, useDefault: false);
+        var conditionalRun = await Run(conditionalGroup, packages: null);
 
         Assert.Equal(conditionalGroup, conditionalRun.Text(AppPaths.Project));
         Assert.Equal(StepStatus.Manual, conditionalRun.Step(Id).Status);
@@ -567,7 +559,7 @@ public sealed class ProjectFrameworkTests
                 AppPaths.BuildPropsName,
                 """<Project><ItemGroup><ProjectReference Include="../Library/Altinn.App.Core.csproj" /></ItemGroup></Project>"""
             );
-        var mixedRun = await Run(inheritedMixed, packages: null, useDefault: false);
+        var mixedRun = await Run(inheritedMixed, packages: null);
 
         Assert.Equal(localPackageProject, mixedRun.Text(AppPaths.Project));
         Assert.Equal(StepStatus.Manual, mixedRun.Step(Id).Status);
