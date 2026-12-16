@@ -22,6 +22,7 @@ namespace Altinn.Studio.Designer.Controllers.Organisation;
 /// </summary>
 [ApiController]
 [Authorize]
+[AutoValidateAntiforgeryToken]
 [Route("designer/api/{org}/code-lists")]
 public class OrgCodeListController : ControllerBase
 {
