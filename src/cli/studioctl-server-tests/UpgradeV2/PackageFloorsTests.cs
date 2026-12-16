@@ -57,6 +57,40 @@ public sealed class PackageFloorsTests
         );
 
     [Fact]
+    public async Task UsesTheManifestOfTheNewerPrereleaseTheProjectKeeps()
+    {
+        var release = NuGetVersion.Parse("9.0.0");
+        var preview = NuGetVersion.Parse("9.1.0-preview.1");
+        var packages = new PublishedPackages([
+            new PublishedPackage(
+                "Altinn.App.Api",
+                [
+                    new PublishedVersion(release, [Group("net11.0", ("Azure.Identity", "1.20.0"))]),
+                    new PublishedVersion(preview, [Group("net11.0", ("Azure.Identity", "1.21.0"))]),
+                ]
+            ),
+            new PublishedPackage(
+                "Altinn.App.Core",
+                [new PublishedVersion(release, []), new PublishedVersion(preview, [])]
+            ),
+        ]);
+        var run = await Run(
+            """
+            <Project>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="[9.1.0-preview.1]" />
+                <PackageReference Include="Azure.Identity" Version="1.17.1" />
+              </ItemGroup>
+            </Project>
+            """,
+            packages
+        );
+
+        Assert.Contains("1.21.0", run.Text(AppPaths.Project));
+        Assert.Equal("project.packageRaised", Assert.Single(run.Findings).Code);
+    }
+
+    [Fact]
     public async Task RaisesDirectReferencesBelowTheV9FloorsAndKeepsHigherOnes()
     {
         var run = await Run(

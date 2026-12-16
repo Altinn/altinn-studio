@@ -32,11 +32,11 @@ internal sealed class PackageFloors : IMigration
             if (published is null || V9Packages.Target(published) is not { } target)
                 return;
 
-            var floors = DirectFloors(published, target);
+            var said = ProjectFile.Read(file.Document);
+            var floors = DirectFloors(published, target, said);
             if (floors.Count == 0)
                 return;
 
-            var said = ProjectFile.Read(file.Document);
             var write = new ProjectFileWriter(file.Edit);
             foreach (var (id, items) in PackageVersions.GroupOtherPackages(said.References.Packages))
             {
@@ -80,13 +80,24 @@ internal sealed class PackageFloors : IMigration
         });
     }
 
-    private static Dictionary<string, NuGetVersion> DirectFloors(PublishedPackages published, NuGetVersion target)
+    private static Dictionary<string, NuGetVersion> DirectFloors(
+        PublishedPackages published,
+        NuGetVersion target,
+        ProjectFile project
+    )
     {
         var floors = new Dictionary<string, NuGetVersion>(StringComparer.OrdinalIgnoreCase);
         foreach (var libraryId in V9Packages.AppLibrary)
         {
+            var reference = project.References.Packages.FirstOrDefault(item =>
+                string.Equals(item.Name, libraryId, StringComparison.OrdinalIgnoreCase)
+            );
+            var version =
+                PackageVersions.TryParseExact(reference?.Version, out var current, out _) && current > target
+                    ? current
+                    : target;
             if (
-                published.Find(libraryId)?.Find(target) is not { } libraryVersion
+                published.Find(libraryId)?.Find(version) is not { } libraryVersion
                 || PackageVersions.SelectNeeds(libraryVersion, ProjectFramework.TargetFramework) is not { } needs
             )
                 continue;
