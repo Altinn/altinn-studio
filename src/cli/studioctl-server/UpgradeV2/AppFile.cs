@@ -51,12 +51,16 @@ internal sealed class AppFileSet<T>(string pattern, AppFileParser<T> parse) : Ap
 }
 
 /// <summary>
-/// Paths in an app, written as a path in which <c>*</c> stands for any part of one name and <c>**</c> for any number
-/// of folders, such as <c>App/config/texts/resource.*.json</c> and <c>App/ui/**/*.json</c>.
+/// Paths in an app, written as a path in which <c>*</c> stands for any part of one name, <c>?</c> for one character,
+/// and <c>**</c> for any number of folders, such as <c>App/config/texts/resource.*.json</c> and
+/// <c>App/ui/**/*.json</c>.
 /// </summary>
 internal readonly record struct FilePattern(string Value)
 {
     private const string AnyFolders = "**";
+
+    /// <summary>Whether the pattern names one path with no wildcards.</summary>
+    public bool IsLiteral => !Value.AsSpan().ContainsAny('*', '?');
 
     public bool Matches(AppPath path, bool ignoreCase) => Matches(Value.Split('/'), path.Value.Split('/'), ignoreCase);
 

@@ -129,4 +129,29 @@ public sealed class FilePatternTests
         Assert.Contains("lists/b.json", Assert.Single(run.Step("app.read").Findings).Message, StringComparison.Ordinal);
         Assert.Equal((StepStatus.Blocked, "app.read"), (run.Step("one").Status, run.Step("one").BlockedBy[0]));
     }
+
+    [Fact]
+    public async Task APatternWithAQuestionMarkFindsMatchingFilesInASnapshot()
+    {
+        var pattern = new FilePattern("a?.json");
+        var app = UpgradeRun.Snapshot(Names.App("ab.json", "ac.json", "abc.json", "a.json"));
+        Assert.Equal(["ab.json", "ac.json"], app.Find(pattern).Select(file => file.Path.Value));
+
+        var read = new TestMigration(
+            "read",
+            migration =>
+            {
+                var files = migration.Reads(Names.FileSet(pattern.Value));
+                migration.Runs(run =>
+                    run.Report(
+                        Finding.Checked("test.seen", string.Join(",", run.Read(files).Select(file => file.Path)))
+                    )
+                );
+            }
+        );
+
+        var result = await UpgradeRun.Of(app, read);
+
+        Assert.Equal("ab.json,ac.json", Assert.Single(result.Findings).Message);
+    }
 }

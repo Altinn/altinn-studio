@@ -94,7 +94,7 @@ internal sealed class AppSnapshot
     /// <summary>The files at the paths of a pattern, in the order of their paths.</summary>
     public ValueList<SnapshotFile> Find(FilePattern pattern)
     {
-        if (!pattern.Value.Contains('*'))
+        if (pattern.IsLiteral)
             return _files.TryGetValue(pattern.Value, out var file) ? [file] : [];
 
         var ignoreCase = _ignoreCase;
