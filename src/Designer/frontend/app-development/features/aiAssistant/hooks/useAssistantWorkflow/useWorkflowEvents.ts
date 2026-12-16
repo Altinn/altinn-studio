@@ -4,6 +4,7 @@ import type {
   PermissionRequest,
   WorkflowEvent,
   WorkflowStatus,
+  WorkflowStatusData,
 } from '@designer/assistant';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
@@ -38,17 +39,11 @@ export const useWorkflowEvents = ({
     setWorkflowStatus,
   });
 
-  // Fetches the initiating tab's user message when adopting a run this tab didn't start.
-  const refreshMessagesForAdoptedRun = useCallback(
-    (threadId: string) => {
+  const applyRunningStatus = useCallback(
+    (threadId: string, data: WorkflowStatusData | undefined) => {
+      // Fetches the initiating tab's user message when adopting a run this tab didn't start.
       if (runTracker.claimAdoptedRunRefresh(threadId)) refreshMessages(threadId);
-    },
-    [runTracker, refreshMessages],
-  );
-
-  const applyStatusMessage = useCallback(
-    (threadId: string, statusMessage: string, toolUseId?: string, elapsedMs?: number) => {
-      runTracker.anchorTrailClock(threadId, elapsedMs);
+      runTracker.anchorTrailClock(threadId, data?.elapsed_ms);
       setWorkflowStatus(threadId, (status) => {
         // No active workflow here means another tab started the run — adopt
         // it, unless the status is a straggler from a run that just ended.
@@ -58,14 +53,14 @@ export const useWorkflowEvents = ({
           : { isActive: true, sessionId: threadId };
         const receivedAtMs = performance.now();
         return withStatusMessage(activeStatus, {
-          text: statusMessage,
-          toolUseId,
+          text: data?.message || DEFAULT_WORKFLOW_WAIT_MESSAGE,
+          toolUseId: data?.tool_use_id,
           runStartedAtMs: runTracker.getRunStartedAtMs(threadId) ?? receivedAtMs,
           receivedAtMs,
         });
       });
     },
-    [runTracker, setWorkflowStatus],
+    [refreshMessages, runTracker, setWorkflowStatus],
   );
 
   const applyPermissionRequest = useCallback(
@@ -105,22 +100,10 @@ export const useWorkflowEvents = ({
           runTracker.markTerminated(threadId);
           setWorkflowStatus(threadId, { isActive: false });
         } else {
-          refreshMessagesForAdoptedRun(threadId);
-          applyStatusMessage(
-            threadId,
-            event.data?.message || DEFAULT_WORKFLOW_WAIT_MESSAGE,
-            event.data?.tool_use_id,
-            event.data?.elapsed_ms,
-          );
+          applyRunningStatus(threadId, event.data);
         }
       } else if (event.type === 'workflow_status') {
-        refreshMessagesForAdoptedRun(threadId);
-        applyStatusMessage(
-          threadId,
-          event.data.message || DEFAULT_WORKFLOW_WAIT_MESSAGE,
-          event.data?.tool_use_id,
-          event.data?.elapsed_ms,
-        );
+        applyRunningStatus(threadId, event.data);
       } else if (event.type === 'permission_request') {
         if (event.data.resolved) {
           // Answered in another tab or timed out.
@@ -148,7 +131,7 @@ export const useWorkflowEvents = ({
       }
     },
     [
-      applyStatusMessage,
+      applyRunningStatus,
       applyPermissionRequest,
       clearPermissionRequest,
       handleAssistantMessage,
@@ -156,7 +139,6 @@ export const useWorkflowEvents = ({
       createMessage,
       setWorkflowStatus,
       runTracker,
-      refreshMessagesForAdoptedRun,
       refreshMessages,
     ],
   );
