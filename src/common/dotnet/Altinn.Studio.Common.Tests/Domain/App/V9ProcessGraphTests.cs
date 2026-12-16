@@ -18,7 +18,7 @@ public sealed class V9ProcessGraphTests
             $"<bpmn:definitions {Namespaces}>\n  <bpmn:process id=\"p\">\n"
             + string.Concat(elements.Select(e => "    " + e + "\n"))
             + "  </bpmn:process>\n</bpmn:definitions>\n";
-        Assert.True(FormsProcessDocument.TryParse(TextContent.From(xml), out var document, out _));
+        Assert.True(FormsProcessDocument.TryParse(TextContent.From(xml).Encode(), out var document, out _));
         return document;
     }
 

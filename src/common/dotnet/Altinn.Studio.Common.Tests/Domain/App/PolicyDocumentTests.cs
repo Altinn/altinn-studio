@@ -21,7 +21,7 @@ public sealed class PolicyDocumentTests
 
     private static FormsPolicyDocument Document(string text)
     {
-        Assert.True(FormsPolicyDocument.TryParse(TextContent.From(text), out var document, out var error));
+        Assert.True(FormsPolicyDocument.TryParse(TextContent.From(text).Encode(), out var document, out var error));
         Assert.Null(error);
         return document;
     }
@@ -103,7 +103,7 @@ public sealed class PolicyDocumentTests
     [Fact]
     public void AFileThatIsNotXmlHasNoDocument()
     {
-        Assert.False(FormsPolicyDocument.TryParse(TextContent.From("<a>\n<b></a>"), out _, out var error));
+        Assert.False(FormsPolicyDocument.TryParse(TextContent.From("<a>\n<b></a>").Encode(), out _, out var error));
         Assert.Equal(2, Assert.IsType<AppFileError.NotXml>(error).Position.Line);
         Assert.False(FormsPolicyDocument.TryParse([0xFF], out _, out var notUtf8));
         Assert.IsType<AppFileError.NotUtf8>(notUtf8);

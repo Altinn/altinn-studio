@@ -104,40 +104,14 @@ sealed class ProjectFileDocument : IAppDocument
         ReadOnlySpan<byte> utf8,
         [NotNullWhen(true)] out ProjectFileDocument? document,
         [NotNullWhen(false)] out AppFileError? error
-    )
-    {
-        if (TextContent.TryDecode(utf8, out TextContent? content))
-        {
-            return TryParse(content, out document, out error);
-        }
-
-        document = null;
-        error = new AppFileError.NotUtf8();
-        return false;
-    }
-
-    /// <summary>
-    /// Parses the text of the file, or says why nothing in it can be read. A document type declaration is read past,
-    /// as MSBuild reads past it.
-    /// </summary>
-    public static bool TryParse(
-        TextContent content,
-        [NotNullWhen(true)] out ProjectFileDocument? document,
-        [NotNullWhen(false)] out AppFileError? error
-    )
-    {
-        SerializationCompat.ThrowIfNull(content, nameof(content));
-        if (XmlSource.TryRead(content.Value, ignoreDocumentType: true, out XmlSource? xml, out XmlReadError problem))
-        {
-            document = new ProjectFileDocument(content, xml);
-            error = null;
-            return true;
-        }
-
-        document = null;
-        error = new AppFileError.NotXml(new TextPosition(problem.Line, problem.Column), problem.Message);
-        return false;
-    }
+    ) =>
+        XmlAppFile.TryRead(
+            utf8,
+            ignoreDocumentType: true,
+            static (text, xml) => new ProjectFileDocument(text, xml),
+            out document,
+            out error
+        );
 
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content, _xml);

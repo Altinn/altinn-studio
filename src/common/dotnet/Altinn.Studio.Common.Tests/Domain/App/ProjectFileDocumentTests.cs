@@ -13,7 +13,7 @@ public sealed class ProjectFileDocumentTests
 {
     private static ProjectFileDocument Document(string text)
     {
-        Assert.True(ProjectFileDocument.TryParse(TextContent.From(text), out var document, out var error));
+        Assert.True(ProjectFileDocument.TryParse(TextContent.From(text).Encode(), out var document, out var error));
         Assert.Null(error);
         return document;
     }
@@ -77,7 +77,9 @@ public sealed class ProjectFileDocumentTests
     [Fact]
     public void AFileThatIsNotXmlInUtf8HasNoDocument()
     {
-        Assert.False(ProjectFileDocument.TryParse(TextContent.From("<Project>"), out var document, out var error));
+        Assert.False(
+            ProjectFileDocument.TryParse(TextContent.From("<Project>").Encode(), out var document, out var error)
+        );
         Assert.Null(document);
         Assert.IsType<AppFileError.NotXml>(error);
 
@@ -107,7 +109,7 @@ public sealed class ProjectFileDocumentTests
         const string text =
             "<!DOCTYPE Project [<!ENTITY e \"v\">]><Project><PropertyGroup><A>&e;</A></PropertyGroup></Project>";
 
-        Assert.False(ProjectFileDocument.TryParse(TextContent.From(text), out _, out var error));
+        Assert.False(ProjectFileDocument.TryParse(TextContent.From(text).Encode(), out _, out var error));
         Assert.IsType<AppFileError.NotXml>(error);
     }
 
@@ -573,7 +575,7 @@ public sealed class ProjectFileDocumentTests
         writer.AddGlobalUsing("N");
         writer.AddProjectReferences("../Lib/Lib.csproj");
 
-        Assert.True(ProjectFileDocument.TryParse(edit.ToContent(), out var document, out _));
+        Assert.True(ProjectFileDocument.TryParse(edit.ToContent().Encode(), out var document, out _));
         var file = ProjectFile.Read(document);
         Assert.Equal(new ProjectFile.Property("ImplicitUsings", "enable", false), Assert.Single(file.Properties));
         Assert.Equal("N", Assert.Single(file.Usings).Name);
