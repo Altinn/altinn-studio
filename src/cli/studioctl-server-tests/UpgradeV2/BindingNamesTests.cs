@@ -70,4 +70,43 @@ public sealed class BindingNamesTests
         Assert.Equal("layouts.bindingConflict", finding.Code);
         Assert.Contains("add_button, addButton", finding.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task AnEscapedBindingNameIsRenamedWithoutCorruptingThePage()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Page,
+                """{"data":{"layout":[{"id":"group","type":"RepeatingGroup","textResourceBindings":{"\u0061dd_button":"add"}}]}}"""
+            );
+
+        var run = await UpgradeRun.Of(app, new BindingNames());
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"group","type":"RepeatingGroup","textResourceBindings":{"addButton":"add"}}]}}""",
+            run.Text(Page)
+        );
+        var finding = Assert.Single(run.Step("layouts.bindingNames").Findings);
+        Assert.Equal("layouts.bindingName", finding.Code);
+    }
+
+    [Fact]
+    public async Task AConvertedQueryParameterNamedTypeIsLeftUntouched()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Page,
+                """{"data":{"layout":[{"id":"options","type":"Dropdown","mapping":{"Model.Kind":"type"}}]}}"""
+            );
+
+        var run = await UpgradeRun.Of(app, new DeprecatedLayoutProperties(), new BindingNames());
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"options","type":"Dropdown","queryParameters":{"type": ["dataModel", "Model.Kind"]}}]}}""",
+            run.Text(Page)
+        );
+        Assert.Empty(run.Step("layouts.bindingNames").Findings);
+    }
 }
