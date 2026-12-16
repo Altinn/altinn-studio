@@ -1,33 +1,15 @@
-import type { Source } from './ChatThread';
-
 export interface AssistantMessageData {
-  response?: string;
-  message?: string;
   content?: string;
-  timestamp?: string | number;
-  filesChanged?: string[];
-  sources?: Source[];
   /** The session branch that the assistant pushed a commit to. Designer checks out only this branch. */
   pushedBranch?: string;
   traceId?: string;
-  attachmentInstructionFlagged?: boolean;
   eventId?: string;
 }
-
-/**
- * Activity phase the backend emits with status and chunk events. The UI
- * highlights the matching pill in the activity row. Keep these strings in
- * sync with `_PHASE_*` constants in
- * `src/AI/assistant/agents/graph/nodes/agentic_loop_node.py`.
- */
-export type WorkflowPhase = 'thinking' | 'reading' | 'writing' | 'verifying' | 'committing';
 
 export interface WorkflowStatusData {
   message?: string;
   status?: string;
   done?: boolean;
-  mode?: string;
-  phase?: WorkflowPhase;
   /** Milliseconds since the run started, stamped by the assistant service.
    *  Lets a tab that adopts an in-flight run anchor its trail timers at the
    *  actual run start instead of at the first event it happens to receive. */
@@ -36,9 +18,6 @@ export interface WorkflowStatusData {
    *  a follow-up call message to its pending placeholder and collapse
    *  them into a single journal entry. */
   tool_use_id?: string;
-  /** Marks this status as a placeholder emitted while the model is
-   *  still streaming the tool_use input.  Replaced when the call lands. */
-  pending?: boolean;
 }
 
 export interface WorkflowEventBase {
@@ -58,7 +37,6 @@ export interface WorkflowStatusEvent extends WorkflowEventBase {
 export interface AssistantMessageChunkData {
   text: string;
   turn?: number;
-  phase?: WorkflowPhase;
 }
 
 export interface AssistantMessageChunkEvent extends WorkflowEventBase {
