@@ -58,6 +58,45 @@ internal static class LibraryMembers
                 .GetMembers(name)
                 .Any(member =>
                     SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member), symbol)
+                    || ImplementsWithAddedGlobalUsings(symbol, member)
                 )
         );
+
+    // An earlier migration may have added a parameter whose type relies on a namespace the upgrade adds as a global
+    // using, which V8Project does not yet import. That parameter binds as an error type here, so Roslyn cannot match
+    // the method to the interface member even though it implements it once the upgrade's global usings are in place.
+    private static bool ImplementsWithAddedGlobalUsings(ISymbol symbol, ISymbol member)
+    {
+        if (
+            symbol is not IMethodSymbol method
+            || member is not IMethodSymbol contract
+            || method.Parameters.Length != contract.Parameters.Length
+            || !method.Parameters.Any(parameter => parameter.Type.TypeKind == TypeKind.Error)
+        )
+            return false;
+
+        bool matchesName =
+            method.MethodKind == MethodKind.ExplicitInterfaceImplementation
+                ? method.Name == $"{contract.ContainingType.ToDisplayString()}.{contract.Name}"
+                : method.DeclaredAccessibility == Accessibility.Public && method.Name == contract.Name;
+        if (!matchesName)
+            return false;
+
+        for (int i = 0; i < method.Parameters.Length; i++)
+        {
+            var actual = method.Parameters[i].Type;
+            var expected = contract.Parameters[i].Type;
+            if (SymbolEqualityComparer.Default.Equals(actual, expected))
+                continue;
+            if (
+                actual.TypeKind == TypeKind.Error
+                && actual.Name == expected.Name
+                && expected.ContainingNamespace is { } @namespace
+                && TypeNames.AtHandAfterTheUpgrade.Contains(@namespace.ToDisplayString())
+            )
+                continue;
+            return false;
+        }
+        return true;
+    }
 }
