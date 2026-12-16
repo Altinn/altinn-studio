@@ -127,6 +127,22 @@ public sealed class LegacyRuleInputsTests
     [InlineData("var ruleHandlerObject = { 'present': helper, \"__proto__\": extra };", false)]
     [InlineData("var ruleHandlerObject = {}; Object.prototype.missing = helper;", false)]
     [InlineData("var ruleHandlerObject = {}; ruleHandlerObject.__defineGetter__('missing', helper);", false)]
+    [InlineData("var ruleHandlerObject = {}; globalThis.ruleHandlerObject.missing = helper;", false)]
+    [InlineData("var ruleHandlerObject = {}; self.ruleHandlerObject.missing = helper;", false)]
+    [InlineData("var ruleHandlerObject = {}; top.ruleHandlerObject.missing = helper;", false)]
+    [InlineData("var ruleHandlerObject = {}; parent.ruleHandlerObject.missing = helper;", false)]
+    [InlineData("var ruleHandlerObject = {}; frames.ruleHandlerObject.missing = helper;", false)]
+    [InlineData("var ruleHandlerObject = {}; document.write(source);", false)]
+    [InlineData("var ruleHandlerObject = {}; Function(source)();", false)]
+    [InlineData("var ruleHandlerObject = {}; Reflect.apply(load, null, []);", false)]
+    [InlineData("var ruleHandlerObject = {}; setTimeout(source);", false)]
+    [InlineData("var ruleHandlerObject = {}; setInterval(source);", false)]
+    [InlineData("var ruleHandlerObject = {}; [].constructor.constructor(source)();", false)]
+    [InlineData("var ruleHandlerObject = {}; Object.getPrototypeOf(other).missing = helper;", false)]
+    [InlineData("var ruleHandlerObject = {}; other.__defineSetter__('missing', helper);", false)]
+    [InlineData("var ruleHandlerObject = {}; var shared = { parent };", false)]
+    [InlineData("var ruleHandlerObject = {}; with (scope) { load(); }", false)]
+    [InlineData("var ruleHandlerObject = {}; import('data:text/javascript,ruleHandlerObject.missing=1');", false)]
     public void HandlerLacksAFunctionOnlyWhenNothingCanAddIt(string script, bool lacks)
     {
         var parser = new RuleHandlerParser("RuleHandler.js");

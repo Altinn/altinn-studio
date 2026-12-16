@@ -9,9 +9,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// </summary>
 internal sealed class RuleHandlerParser
 {
-    // Through these a script can reach the global object, a prototype or code this parser never sees, so it can
-    // add a handler object or a member by a name that appears nowhere as a plain member.
-    private static readonly HashSet<string> _reachingNames = new(StringComparer.Ordinal)
+    // Through these a script can reach the global object or code this parser never sees, so it can add a handler
+    // object or a member by a name that appears nowhere as a plain member. Only a reference reaches them, not a
+    // member name or an object key of the same name.
+    private static readonly HashSet<string> _globalNames = new(StringComparer.Ordinal)
     {
         "window",
         "globalThis",
@@ -25,6 +26,11 @@ internal sealed class RuleHandlerParser
         "Reflect",
         "setTimeout",
         "setInterval",
+    };
+
+    // These reach a prototype in any position, including as a member name or an object key.
+    private static readonly HashSet<string> _prototypeNames = new(StringComparer.Ordinal)
+    {
         "constructor",
         "prototype",
         "__proto__",
@@ -286,9 +292,20 @@ internal sealed class RuleHandlerParser
     }
 
     private static bool ReachesBeyondTheScript(Node node) =>
-        node is ThisExpression or WithStatement or ImportExpression
-        || (node is Identifier identifier && _reachingNames.Contains(identifier.Name))
-        || node.ChildNodes.Any(ReachesBeyondTheScript);
+        node switch
+        {
+            ThisExpression or WithStatement or ImportExpression => true,
+            Identifier identifier => _globalNames.Contains(identifier.Name) || IsPrototypeName(identifier),
+            MemberExpression { Computed: false } member => IsPrototypeName(member.Property)
+                || ReachesBeyondTheScript(member.Object),
+            // The value of a shorthand property such as { parent } is still a reference.
+            Property { Computed: false } property => IsPrototypeName(property.Key)
+                || ReachesBeyondTheScript(property.Value),
+            _ => node.ChildNodes.Any(ReachesBeyondTheScript),
+        };
+
+    private static bool IsPrototypeName(Node name) =>
+        name is Identifier identifier && _prototypeNames.Contains(identifier.Name);
 
     // Acornima's offsets belong to the exact revision we parsed. The file may have changed
     // on disk since the legacy inputs were captured.
