@@ -4,7 +4,6 @@ using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
@@ -211,64 +210,22 @@ internal readonly record struct PipelinePlace(AppPath Path, int Line)
     public Evidence Evidence(string symbol = "") => new(Path, Line, symbol);
 }
 
-/// <summary>
-/// A working view of one C# file as the preview pipeline passes inspect and rewrite it. Re-rooting the tree on each
-/// pass keeps line spans and syntax tree queries accurate without touching the opened file until the end.
-/// </summary>
-internal sealed class PipelineFile
+internal static class PipelineLocations
 {
-    private SourceText? _text;
-
-    public PipelineFile(CSharpFile source)
-        : this(source.Path, source.Root, source.Semantics, source) { }
-
-    internal PipelineFile(
-        AppPath path,
-        CompilationUnitSyntax root,
-        SemanticModel? semantics = null,
-        CSharpFile? source = null
-    )
+    public static void Update(this CSharpFile file, CompilationUnitSyntax root)
     {
-        Path = path;
-        Root = root;
-        Semantics = semantics;
-        Source = source;
+        var tree = file.Root.SyntaxTree;
+        file.Replace(tree.WithRootAndOptions(root, tree.Options).GetCompilationUnitRoot());
     }
 
-    public AppPath Path { get; }
-    public CompilationUnitSyntax Root { get; private set; }
-    public SemanticModel? Semantics { get; }
-    public CSharpFile? Source { get; }
-    public bool Modified { get; private set; }
+    public static PipelinePlace At(this CSharpFile file, SyntaxNode node) => file.AtPosition(node.SpanStart);
 
-    public void Update(CompilationUnitSyntax newRoot, bool trackChange = true)
-    {
-        var tree = Root.SyntaxTree.WithRootAndOptions(newRoot, Root.SyntaxTree.Options);
-        Root = tree.GetCompilationUnitRoot();
-        _text = null;
-        if (trackChange)
-            Modified = true;
-    }
+    public static PipelinePlace AtPosition(this CSharpFile file, int position) =>
+        new(file.Path, file.Root.SyntaxTree.GetText().Lines.GetLineFromPosition(position).LineNumber + 1);
 
-    public PipelinePlace At(SyntaxNode node) => AtPosition(node.SpanStart);
-
-    public PipelinePlace AtPosition(int position)
-    {
-        _text ??= Root.SyntaxTree.GetText();
-        var line = _text.Lines.GetLineFromPosition(position).LineNumber + 1;
-        return new PipelinePlace(Path, line);
-    }
-
-    /// <summary>
-    /// The line of the method a call names, which in a chain over several lines is not the line the chain starts on.
-    /// </summary>
-    public PipelinePlace CallSite(InvocationExpressionSyntax invocation) =>
-        invocation.Expression switch
-        {
-            MemberAccessExpressionSyntax access => At(access.Name),
-            MemberBindingExpressionSyntax binding => At(binding.Name),
-            _ => At(invocation),
-        };
+    // In a chain over several lines the method name can be on a later line than the receiver.
+    public static PipelinePlace CallSite(this CSharpFile file, InvocationExpressionSyntax invocation) =>
+        file.At(ApiUses.Method(invocation) as SyntaxNode ?? invocation);
 }
 
 /// <summary>

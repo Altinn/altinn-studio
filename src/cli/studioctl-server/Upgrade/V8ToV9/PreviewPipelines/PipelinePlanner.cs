@@ -154,11 +154,7 @@ internal static partial class PipelinePlanner
     }
 
     /// <summary>Reports a <c>PipelineBuilder</c> declared outside pipeline methods, such as a field.</summary>
-    public static void ReportStrayBuilders(
-        PipelineFile file,
-        HashSet<SyntaxNode> reported,
-        List<PlannedFinding> findings
-    )
+    public static void ReportStrayBuilders(CSharpFile file, HashSet<SyntaxNode> reported, List<PlannedFinding> findings)
     {
         var sites = new SortedDictionary<int, PipelinePlace>();
         foreach (
@@ -193,7 +189,7 @@ internal static partial class PipelinePlanner
     /// its pre-rewrite line.
     /// </summary>
     public static Func<PipelinePlace, PipelinePlace> LocationShifter(
-        Dictionary<PipelineFile, Dictionary<SyntaxNode, SyntaxNode>> replacements
+        Dictionary<CSharpFile, Dictionary<SyntaxNode, SyntaxNode>> replacements
     )
     {
         if (replacements.Count == 0)

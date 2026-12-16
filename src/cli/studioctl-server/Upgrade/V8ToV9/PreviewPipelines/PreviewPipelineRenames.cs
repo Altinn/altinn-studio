@@ -17,7 +17,7 @@ internal static class PreviewPipelineRenames
     /// the renamed one does not return, so that <see cref="RenameEverywhere"/> leaves it and reports it. Runs before
     /// anything is rewritten, so that it sees the code as the app wrote it.
     /// </summary>
-    public static void MarkHeldResults(IEnumerable<PipelineFile> files, PipelineTypeNames names)
+    public static void MarkHeldResults(IEnumerable<CSharpFile> files, PipelineTypeNames names)
     {
         foreach (var file in files)
         {
@@ -40,8 +40,7 @@ internal static class PreviewPipelineRenames
                     file.Root.ReplaceNodes(
                         held,
                         static (_, call) => call.WithAdditionalAnnotations(PipelineSyntax.HeldAsReturned)
-                    ),
-                    trackChange: false
+                    )
                 );
             }
         }
@@ -52,7 +51,7 @@ internal static class PreviewPipelineRenames
     /// the current vocabulary, as <c>&lt;see cref="PipelineBuilder.Finally"/&gt;</c> becomes
     /// <c>&lt;c&gt;Stage&lt;/c&gt;</c>, and a removed type as it is written.
     /// </summary>
-    public static void RewriteDocReferences(PipelineFile file, PipelineTypeNames names, List<Finding> findings)
+    public static void RewriteDocReferences(CSharpFile file, PipelineTypeNames names, List<Finding> findings)
     {
         var replacements = new Dictionary<XmlNodeSyntax, XmlNodeSyntax>();
         var crefs = file
@@ -120,7 +119,7 @@ internal static class PreviewPipelineRenames
     /// Makes the renames that mean the same wherever they stand, and reports them per file, with each call
     /// <see cref="MarkHeldResults"/> marked.
     /// </summary>
-    public static void RenameEverywhere(PipelineFile file, PipelineTypeNames names, List<Finding> findings)
+    public static void RenameEverywhere(CSharpFile file, PipelineTypeNames names, List<Finding> findings)
     {
         var rewriter = new RenameRewriter(file, names);
         var renamed = PipelineMethodRewriter.Kept(rewriter.Visit(file.Root), file.Root);
@@ -155,7 +154,7 @@ internal static class PreviewPipelineRenames
     /// or a renamed member in code a directive disables, and a renamed member read or parameter named where the
     /// upgrade cannot tell whether it is the App library's. A method reported as a whole is skipped.
     /// </summary>
-    public static void ReportLeftovers(PipelineFile file, PipelineTypeNames names, List<Finding> findings)
+    public static void ReportLeftovers(CSharpFile file, PipelineTypeNames names, List<Finding> findings)
     {
         var found = new HashSet<(PipelinePlace Location, string Symbol, string Text)>();
         bool Visible(SyntaxNode node) => !node.HasAnnotation(PipelineSyntax.LeftAsItIs);
@@ -272,7 +271,7 @@ internal static class PreviewPipelineRenames
         }
     }
 
-    private sealed class RenameRewriter(PipelineFile file, PipelineTypeNames names)
+    private sealed class RenameRewriter(CSharpFile file, PipelineTypeNames names)
         : CSharpSyntaxRewriter(visitIntoStructuredTrivia: true)
     {
         public List<(PipelinePlace Location, string Symbol, string Description)> Renamed { get; } = [];

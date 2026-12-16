@@ -10,12 +10,15 @@ namespace Studioctl.Tests.Upgrade;
 /// <summary>Unit tests for the standalone preview pipeline rewrite units and public API constants.</summary>
 public sealed partial class PreviewPipelineUnitsTests
 {
-    private static PipelineFile Parse(string path, string code) =>
+    private static CSharpFile Parse(string path, string code) =>
         new(
             AppPath.Parse(path),
+            V8Code.Files,
+            CSharpDocument.Read(System.Text.Encoding.UTF8.GetBytes(code)),
             CSharpSyntaxTree
                 .ParseText(code, cancellationToken: TestContext.Current.CancellationToken)
-                .GetCompilationUnitRoot(TestContext.Current.CancellationToken)
+                .GetCompilationUnitRoot(TestContext.Current.CancellationToken),
+            null
         );
 
     /// <summary>

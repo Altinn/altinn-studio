@@ -332,7 +332,7 @@ internal sealed class PipelineMethodRewriter(string variant, bool returnsVoid, b
 
             var leading = new List<SyntaxTrivia>();
             foreach (var comment in comments)
-                leading.AddRange(multiline ? [indent, comment, endOfLine] : [comment, SyntaxFactory.Space]);
+                leading.AddRange([indent, comment, endOfLine]);
 
             if (multiline)
                 leading.Add(indent);

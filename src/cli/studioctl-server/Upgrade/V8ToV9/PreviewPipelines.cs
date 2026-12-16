@@ -28,8 +28,8 @@ internal sealed class PreviewPipelines : IMigration
         var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {
-            var files = run.Open(code).Select(static file => new PipelineFile(file)).ToArray();
-            if (files.Length == 0)
+            var files = run.Open(code);
+            if (files.Count == 0)
                 return;
 
             var names = new PipelineTypeNames(files.Select(static file => file.Root));
@@ -40,7 +40,7 @@ internal sealed class PreviewPipelines : IMigration
             var tellsBuildersApart = !names.AppDeclares(PipelineApiNames.Builder);
             var methods = new List<PipelineMethod>();
             var reported = new HashSet<SyntaxNode>();
-            var leftAsItIs = new List<(PipelineFile File, SyntaxNode Node)>();
+            var leftAsItIs = new List<(CSharpFile File, SyntaxNode Node)>();
 
             foreach (var file in files)
             {
@@ -64,7 +64,7 @@ internal sealed class PreviewPipelines : IMigration
                             [new Evidence(path, 0, PipelineApiNames.Builder)]
                         )
                     );
-                    reported.UnionWith(found);
+
                     leftAsItIs.AddRange(found.Select(method => (file, (SyntaxNode)method)));
                     continue;
                 }
@@ -95,9 +95,9 @@ internal sealed class PreviewPipelines : IMigration
             foreach (var file in tellsBuildersApart ? files : [])
                 PipelinePlanner.ReportStrayBuilders(file, reported, plannedFindings);
 
-            var replacements = new Dictionary<PipelineFile, Dictionary<SyntaxNode, SyntaxNode>>();
-            var modifiedFiles = new HashSet<PipelineFile>();
-            void Replace(PipelineFile file, SyntaxNode original, SyntaxNode replacement, bool trackChange)
+            var replacements = new Dictionary<CSharpFile, Dictionary<SyntaxNode, SyntaxNode>>();
+
+            void Replace(CSharpFile file, SyntaxNode original, SyntaxNode replacement)
             {
                 if (!replacements.TryGetValue(file, out var fileReplacements))
                 {
@@ -106,31 +106,26 @@ internal sealed class PreviewPipelines : IMigration
                 }
 
                 fileReplacements[original] = replacement;
-                if (trackChange)
-                    modifiedFiles.Add(file);
             }
 
             foreach (var (method, rewriter) in rewriters)
             {
                 run.Token.ThrowIfCancellationRequested();
-                Replace(method.File, method.Method, rewriter.Rewrite(method.Method), trackChange: true);
+                Replace(method.File, method.Method, rewriter.Rewrite(method.Method));
             }
 
             foreach (var (file, node, rewritten) in stepRewrites)
-                Replace(file, node, rewritten, trackChange: true);
+                Replace(file, node, rewritten);
 
             foreach (var (file, node) in leftAsItIs)
-                Replace(file, node, node.WithAdditionalAnnotations(PipelineSyntax.LeftAsItIs), trackChange: false);
+                Replace(file, node, node.WithAdditionalAnnotations(PipelineSyntax.LeftAsItIs));
 
             var shift = PipelinePlanner.LocationShifter(replacements);
             var findings = plannedFindings.Select(build => build(shift)).ToList();
             foreach (var (file, fileReplacements) in replacements)
             {
                 run.Token.ThrowIfCancellationRequested();
-                file.Update(
-                    file.Root.ReplaceNodes(fileReplacements.Keys, (original, _) => fileReplacements[original]),
-                    trackChange: modifiedFiles.Contains(file)
-                );
+                file.Update(file.Root.ReplaceNodes(fileReplacements.Keys, (original, _) => fileReplacements[original]));
             }
 
             foreach (var file in tellsBuildersApart ? files : [])
@@ -149,12 +144,6 @@ internal sealed class PreviewPipelines : IMigration
             {
                 run.Token.ThrowIfCancellationRequested();
                 PreviewPipelineRenames.ReportLeftovers(file, names, findings);
-            }
-
-            foreach (var file in files)
-            {
-                if (file.Modified && file.Source is not null)
-                    file.Source.Replace(file.Root);
             }
 
             foreach (var finding in findings)

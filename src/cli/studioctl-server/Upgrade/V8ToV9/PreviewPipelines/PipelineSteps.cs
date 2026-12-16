@@ -16,7 +16,7 @@ internal enum PipelineStepKind
 /// What a function passed to a service task composition is now: what it returns, the result types renamed in it,
 /// and whether it loses the <c>MailboxClosedReason</c> an <c>onClosed</c> took.
 /// </summary>
-/// <param name="Parameters">How many parameters the function took, or <c>-1</c> for any.</param>
+/// <param name="Parameters">How many parameters the function took.</param>
 internal sealed record PipelineStepRole(
     PipelineStepKind Kind,
     string Result,
@@ -100,7 +100,7 @@ internal sealed record PipelineStepRole(
     public bool CanChange => Renames.Count > 0 || UnwrapsConclude || DropsReason;
 
     /// <summary>The role of a function whose result one of this role returns: the same result, with its own parameters.</summary>
-    public PipelineStepRole Callee => this with { DropsReason = false, Parameters = -1 };
+    public PipelineStepRole Callee => this with { DropsReason = false };
 
     public string Description =>
         Kind switch
@@ -135,15 +135,20 @@ internal sealed record PipelineStepRole(
 /// type too.
 /// </summary>
 internal sealed class PipelineStepTies(
-    IReadOnlyList<PipelineFile> files,
+    IReadOnlyList<CSharpFile> files,
     PipelineHelperResolver resolver,
     PipelineTypeNames names
 )
 {
-    private sealed record Site(PipelineStepFunction Target, PipelineStepRole Role, SyntaxNode Reference, object Owner);
+    private sealed record Site(
+        PipelineStepFunction Target,
+        PipelineStepRole Role,
+        SyntaxNode Reference,
+        PipelineStepFunction? Caller
+    );
 
     private readonly List<Site> _sites = [];
-    private readonly List<(PipelineFile File, SyntaxNode Node, PipelineStepRole Role)> _unfollowed = [];
+    private readonly List<(CSharpFile File, SyntaxNode Node, PipelineStepRole Role)> _unfollowed = [];
     private readonly Dictionary<PipelineStepFunction, PipelineMethodRewriter> _localOwners = [];
 
     /// <summary>What makes a composition's steps impossible to rewrite in place: an <c>onClosed</c> lambda using its reason.</summary>
@@ -187,7 +192,7 @@ internal sealed class PipelineStepTies(
                         rewriter.Steps[lambda] = new PipelineStepRewriter(role, names);
 
                     foreach (var call in PipelineSyntax.ReturnedCalls(lambda))
-                        Follow(composition.File, call, role.Callee, composition, rewriter);
+                        Follow(composition.File, call, role.Callee, null, rewriter);
 
                     break;
                 case (IdentifierNameSyntax or MemberAccessExpressionSyntax) and var group:
@@ -198,7 +203,7 @@ internal sealed class PipelineStepTies(
                     );
                     if (targets is [var target] && (!target.IsLocal || IsWithin(target, composition.Method)))
                     {
-                        _sites.Add(new Site(target, role, ReferenceName(group), composition));
+                        _sites.Add(new Site(target, role, ReferenceName(group), null));
                         if (target.IsLocal)
                             _localOwners[target] = rewriter;
                     }
@@ -221,7 +226,7 @@ internal sealed class PipelineStepTies(
     /// Decides which tied functions are rewritten and which are reported, and reports what the compositions pass that
     /// the upgrade cannot follow.
     /// </summary>
-    public List<(PipelineFile File, SyntaxNode Node, SyntaxNode Rewritten)> Decide(List<PlannedFinding> findings)
+    public List<(CSharpFile File, SyntaxNode Node, SyntaxNode Rewritten)> Decide(List<PlannedFinding> findings)
     {
         // Each function a step returns the result of becomes a step's too, under the role of the first site.
         var expanded = new HashSet<PipelineStepFunction>();
@@ -241,14 +246,11 @@ internal sealed class PipelineStepTies(
         bool blockedMore;
         do
         {
-            live =
-            [
-                .. _sites.Where(site => site.Owner is not PipelineStepFunction owner || !blocked.ContainsKey(owner)),
-            ];
+            live = [.. _sites.Where(site => site.Caller is null || !blocked.ContainsKey(site.Caller))];
             blockedMore = false;
             foreach (var group in live.GroupBy(static site => site.Target))
             {
-                if (!blocked.ContainsKey(group.Key) && Blocked(group.Key, [.. group], live) is { } reason)
+                if (!blocked.ContainsKey(group.Key) && Blocked(group.Key, [.. group]) is { } reason)
                 {
                     blocked[group.Key] = reason;
                     blockedMore = true;
@@ -256,7 +258,7 @@ internal sealed class PipelineStepTies(
             }
         } while (blockedMore);
 
-        var members = new List<(PipelineFile File, SyntaxNode Node, SyntaxNode Rewritten)>();
+        var members = new List<(CSharpFile File, SyntaxNode Node, SyntaxNode Rewritten)>();
         var targets = live.GroupBy(static site => site.Target)
             .OrderBy(static group => group.Key.File.Path.Value, StringComparer.Ordinal)
             .ThenBy(static group => group.Key.Declaration.SpanStart);
@@ -314,10 +316,10 @@ internal sealed class PipelineStepTies(
     }
 
     private void Follow(
-        PipelineFile file,
+        CSharpFile file,
         InvocationExpressionSyntax call,
         PipelineStepRole role,
-        object owner,
+        PipelineStepFunction? caller,
         PipelineMethodRewriter? rewriter
     )
     {
@@ -334,7 +336,7 @@ internal sealed class PipelineStepTies(
         if (target.IsLocal && rewriter is null)
             return;
 
-        _sites.Add(new Site(target, role, ReferenceName(call.Expression), owner));
+        _sites.Add(new Site(target, role, ReferenceName(call.Expression), caller));
         if (target.IsLocal && rewriter is not null)
             _localOwners[target] = rewriter;
     }
@@ -441,7 +443,7 @@ internal sealed class PipelineStepTies(
             );
     }
 
-    private PlannedFinding? Blocked(PipelineStepFunction target, List<Site> sites, List<Site> live)
+    private PlannedFinding? Blocked(PipelineStepFunction target, List<Site> sites)
     {
         var first = sites[0].Role;
         if (sites.FirstOrDefault(site => !site.Role.RewritesLike(first)) is { } other)
@@ -468,7 +470,7 @@ internal sealed class PipelineStepTies(
         if (!Changes(target, first))
             return null;
 
-        var references = live.Where(site => site.Target == target).Select(static site => site.Reference).ToHashSet();
+        var references = sites.Select(static site => site.Reference).ToHashSet();
         if (OtherReference(target, references) is { } elsewhere)
         {
             var loc = target.File.At(target.Declaration);
@@ -617,7 +619,7 @@ internal sealed class PipelineStepTies(
 
     private PipelinePlace? OtherReference(PipelineStepFunction target, HashSet<SyntaxNode> references)
     {
-        IEnumerable<(PipelineFile File, SyntaxNode Scope)> scopes = target.IsLocal
+        IEnumerable<(CSharpFile File, SyntaxNode Scope)> scopes = target.IsLocal
             ? [(target.File, target.Declaration.Ancestors().OfType<MemberDeclarationSyntax>().First())]
             : files.Select(static file => (file, (SyntaxNode)file.Root));
         foreach (var (file, scope) in scopes)
@@ -639,7 +641,7 @@ internal sealed class PipelineStepTies(
         return null;
     }
 
-    private bool ResolvesElsewhere(IdentifierNameSyntax name, PipelineFile file, PipelineStepFunction target)
+    private bool ResolvesElsewhere(IdentifierNameSyntax name, CSharpFile file, PipelineStepFunction target)
     {
         ExpressionSyntax expression =
             name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;

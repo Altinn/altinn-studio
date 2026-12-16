@@ -14,9 +14,9 @@ internal enum PipelineRole
 }
 
 /// <summary>A method that takes or returns the previews' builder, and what is known about it.</summary>
-internal sealed class PipelineMethod(PipelineFile file, MethodDeclarationSyntax method, PipelineRole role)
+internal sealed class PipelineMethod(CSharpFile file, MethodDeclarationSyntax method, PipelineRole role)
 {
-    public PipelineFile File { get; } = file;
+    public CSharpFile File { get; } = file;
     public MethodDeclarationSyntax Method { get; } = method;
     public PipelineRole Role { get; } = role;
 
@@ -28,9 +28,9 @@ internal sealed class PipelineMethod(PipelineFile file, MethodDeclarationSyntax 
 }
 
 /// <summary>A method or local function of the app that a composition can pass as a step.</summary>
-internal sealed class PipelineStepFunction(PipelineFile file, SyntaxNode declaration)
+internal sealed class PipelineStepFunction(CSharpFile file, SyntaxNode declaration)
 {
-    public PipelineFile File { get; } = file;
+    public CSharpFile File { get; } = file;
 
     /// <summary>A <see cref="MethodDeclarationSyntax"/> or a <see cref="LocalFunctionStatementSyntax"/>.</summary>
     public SyntaxNode Declaration { get; } = declaration;
@@ -82,7 +82,7 @@ internal sealed class PipelineHelperResolver
 
     public IEnumerable<PipelineStepFunction> Methods => _functionsByType.Values.SelectMany(static methods => methods);
 
-    public PipelineHelperResolver(IEnumerable<PipelineFile> files, IEnumerable<PipelineMethod> methods)
+    public PipelineHelperResolver(IEnumerable<CSharpFile> files, IEnumerable<PipelineMethod> methods)
     {
         foreach (var file in files)
         {
@@ -161,7 +161,7 @@ internal sealed class PipelineHelperResolver
     /// <summary>The app's functions that a call's target or a method group names, among those whose parameters fit.</summary>
     public IReadOnlyList<PipelineStepFunction> ResolveFunction(
         ExpressionSyntax target,
-        PipelineFile file,
+        CSharpFile file,
         Func<ParameterListSyntax, bool> fits
     )
     {
@@ -314,7 +314,7 @@ internal sealed class PipelineHelperResolver
         };
 
     /// <summary>The one <see cref="PipelineStepFunction"/> for the local function, however often it is found.</summary>
-    private PipelineStepFunction LocalFunction(LocalFunctionStatementSyntax declaration, PipelineFile file)
+    private PipelineStepFunction LocalFunction(LocalFunctionStatementSyntax declaration, CSharpFile file)
     {
         if (!_localFunctions.TryGetValue((declaration.SyntaxTree, declaration.Span), out var function))
         {

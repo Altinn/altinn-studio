@@ -285,7 +285,7 @@ internal static class PipelineExternalStages
     private static string CalledName(InvocationExpressionSyntax invocation) =>
         ((MemberAccessExpressionSyntax)invocation.Expression).Name.Identifier.ValueText;
 
-    private static CompositionProblem HandleUse(PipelineFile file, IdentifierNameSyntax use)
+    private static CompositionProblem HandleUse(CSharpFile file, IdentifierNameSyntax use)
     {
         var site = file.At(use);
         var name = use.Identifier.ValueText;
