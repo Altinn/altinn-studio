@@ -57,11 +57,10 @@ public sealed class FrontendSchemasTests
     }
 
     [Fact]
-    public async Task WarnsForMissingSettingsAndLayouts()
+    public async Task WarnsForMissingSettingsWhenThereArePages()
     {
-        var run = await UpgradeRun.Of(App().WithFile("App/ui/extra/asset.txt", ""), new FrontendSchemas());
+        var run = await UpgradeRun.Of(App().WithFile("App/ui/extra/layouts/Page.json", "{}"), new FrontendSchemas());
         Assert.Contains(run.Findings, f => f.Code == "layouts.missingSettings");
-        Assert.Contains(run.Findings, f => f.Code == "layouts.missingPages");
     }
 
     [Fact]

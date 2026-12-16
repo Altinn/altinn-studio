@@ -15,7 +15,7 @@ internal sealed class MissingSettings : IMigration
         var settings = migration.Edits(FormsAppFiles.UiFolderSettings);
         migration.Runs(run =>
         {
-            if (run.Read(sets) is null)
+            if (run.Read(sets) is not { } mapping)
             {
                 run.Report(
                     Finding.Failed(
@@ -28,14 +28,14 @@ internal sealed class MissingSettings : IMigration
             foreach (var folder in UiPaths.Group(run.Read(folders)))
             {
                 var path = AppPath.Parse(AppPaths.TaskSettings(folder.Key));
-                if (folder.Contains(path))
-                    continue;
                 var layouts = UiFolders.Layouts(folder);
                 if (layouts.Length == 0)
                 {
-                    run.Report(UiFolders.MissingLayouts(folder.Key));
+                    run.Report(UiFolders.MissingLayouts(folder.Key, mapping.Document));
                     continue;
                 }
+                if (folder.Contains(path))
+                    continue;
                 var pages = layouts
                     .Where(p =>
                         p.Directory == $"{path.Directory}/layouts"

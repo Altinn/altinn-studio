@@ -11,12 +11,8 @@ internal sealed class Addresses : IMigration
     public void Define(MigrationBuilder migration)
     {
         var pages = migration.Edits(FormsAppFiles.LayoutSetPages);
-        var folders = migration.Reads(FormsAppFiles.UiFolderFiles);
         migration.Runs(run =>
         {
-            foreach (var folder in UiPaths.Group(run.Read(folders)))
-                if (UiFolders.Layouts(folder).Length == 0)
-                    run.Report(UiFolders.MissingLayouts(folder.Key));
             foreach (var page in run.Open(pages))
             {
                 var parser = new Frontend3LayoutParser(page.Document);

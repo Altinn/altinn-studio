@@ -47,6 +47,20 @@ public sealed class Frontend3To4UpgradeTests
     }
 
     [Fact]
+    public async Task ATaskWithoutPagesGetsOneWarningAndNoSettings()
+    {
+        using var app = new AppFolder(Source().WithoutFile(Page).WithFile("App/ui/RuleHandler.js", ""));
+
+        var plan = await Plan(app);
+
+        Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
+        var warning = Assert.Single(plan.Steps.SelectMany(step => step.Findings), f => f.Kind == FindingKind.Warning);
+        Assert.Equal("layouts.missingPages", warning.Code);
+        Assert.Equal("Task_1 has no pages in App/ui/form.", warning.Message);
+        Assert.DoesNotContain(plan.Changes, change => change.Path.Value == "App/ui/form/Settings.json");
+    }
+
+    [Fact]
     public async Task FormAndReceiptUseSeparateFoldersAndFrontend4Schemas()
     {
         using var app = new AppFolder(

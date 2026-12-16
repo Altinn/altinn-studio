@@ -53,7 +53,7 @@ internal sealed class FrontendSchemas : IMigration
             foreach (var folder in UiPaths.Group(run.Read(folders)))
             {
                 var path = AppPath.Parse(AppPaths.TaskSettings(folder.Key));
-                if (!folder.Contains(path))
+                if (!folder.Contains(path) && UiFolders.Layouts(folder).Length > 0)
                     run.Report(
                         Finding.Warning(
                             "layouts.missingSettings",
@@ -61,8 +61,6 @@ internal sealed class FrontendSchemas : IMigration
                             [new Evidence(path)]
                         )
                     );
-                if (UiFolders.Layouts(folder).Length == 0)
-                    run.Report(UiFolders.MissingLayouts(folder.Key));
             }
 
             void Set(OpenFile<JsonSchemaDocument> file, string name)
