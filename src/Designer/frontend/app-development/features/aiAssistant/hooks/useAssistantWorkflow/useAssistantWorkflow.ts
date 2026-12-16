@@ -31,12 +31,11 @@ import {
   withStatusMessage,
 } from './workflowStatus';
 import type { SetWorkflowStatus, WorkflowStatusByThread } from './workflowStatus';
+import { RunTracker } from './RunTracker';
 
 const DEFAULT_WORKFLOW_WAIT_MESSAGE = 'Vent litt...';
 const WORKFLOW_ERROR_MESSAGE =
   'Beklager, noe gikk galt under behandlingen av forespørselen din. Prøv igjen, eller ta kontakt med oss.';
-// Status events this soon after a terminal event are stragglers from the finished run.
-const ADOPTION_GRACE_AFTER_TERMINAL_MS = 10_000;
 const MAX_HANDLED_ASSISTANT_EVENTS = 200;
 
 export interface UseAssistantWorkflowResult {
@@ -61,14 +60,8 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const { mutateAsync: resetRepository } = useResetRepositoryMutation(org, app);
   const { mutateAsync: checkoutBranch } = useCheckoutBranchMutation(org, app);
   const currentBranch = currentBranchInfo?.branchName;
-  // Trail-clock anchor per thread; each step records its offset from this.
-  const workflowStartedAtMsByThreadRef = useRef<Record<string, number>>({});
+  const [runTracker] = useState(() => new RunTracker());
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
-  // When each thread's run last ended.
-  const terminatedAtMsByThreadRef = useRef<Record<string, number>>({});
-  // Threads whose messages are already fetched for the current run.
-  const runMessagesRefreshedThreadsRef = useRef<Set<string>>(new Set());
-  const pendingStartsByThreadRef = useRef<Record<string, Promise<void>>>({});
 
   const {
     selectedThreadId,
@@ -84,61 +77,37 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     setWorkflowStatusByThread((prev) => updateThreadStatus(prev, threadId, status));
   }, []);
 
-  const markThreadTerminated = useCallback((threadId: string) => {
-    terminatedAtMsByThreadRef.current[threadId] = performance.now();
-    runMessagesRefreshedThreadsRef.current.delete(threadId);
-    // The next run must anchor its own trail clock.
-    delete workflowStartedAtMsByThreadRef.current[threadId];
-  }, []);
-
   const markThreadStillRunning = useCallback(
     (threadId: string, previousStatus: WorkflowStatus | undefined) => {
-      delete terminatedAtMsByThreadRef.current[threadId];
+      runTracker.markStillRunning(threadId);
       setWorkflowStatus(threadId, createStillRunningStatus(threadId, previousStatus));
     },
-    [setWorkflowStatus],
+    [runTracker, setWorkflowStatus],
   );
-
-  const isRecentlyTerminated = useCallback((threadId: string): boolean => {
-    const terminatedAtMs = terminatedAtMsByThreadRef.current[threadId];
-    return (
-      terminatedAtMs !== undefined &&
-      performance.now() - terminatedAtMs < ADOPTION_GRACE_AFTER_TERMINAL_MS
-    );
-  }, []);
 
   const markWorkflowCompleted = useCallback(
     (threadId: string, assistantMessage: AssistantMessageData) => {
-      markThreadTerminated(threadId);
+      runTracker.markTerminated(threadId);
       setWorkflowStatus(threadId, createCompletedStatus(threadId, assistantMessage));
     },
-    [setWorkflowStatus, markThreadTerminated],
+    [runTracker, setWorkflowStatus],
   );
 
   // Fetches the initiating tab's user message when adopting a run this tab didn't start.
   const refreshMessagesForAdoptedRun = useCallback(
     (threadId: string) => {
-      if (isRecentlyTerminated(threadId)) return;
-      if (runMessagesRefreshedThreadsRef.current.has(threadId)) return;
-      runMessagesRefreshedThreadsRef.current.add(threadId);
-      refreshMessages(threadId);
+      if (runTracker.claimAdoptedRunRefresh(threadId)) refreshMessages(threadId);
     },
-    [isRecentlyTerminated, refreshMessages],
+    [runTracker, refreshMessages],
   );
 
   const applyStatusMessage = useCallback(
     (threadId: string, statusMessage: string, toolUseId?: string, elapsedMs?: number) => {
-      // elapsed_ms (time since run start, set by the assistant service) is
-      // authoritative for the trail clock.
-      if (elapsedMs !== undefined) {
-        workflowStartedAtMsByThreadRef.current[threadId] = performance.now() - elapsedMs;
-      } else {
-        workflowStartedAtMsByThreadRef.current[threadId] ??= performance.now();
-      }
+      runTracker.anchorTrailClock(threadId, elapsedMs);
       setWorkflowStatus(threadId, (status) => {
         // No active workflow here means another tab started the run — adopt
         // it, unless the status is a straggler from a run that just ended.
-        if (!status?.isActive && isRecentlyTerminated(threadId)) return status;
+        if (!status?.isActive && runTracker.isRecentlyTerminated(threadId)) return status;
         const activeStatus: WorkflowStatus = status?.isActive
           ? status
           : { isActive: true, sessionId: threadId };
@@ -146,12 +115,12 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
         return withStatusMessage(activeStatus, {
           text: statusMessage,
           toolUseId,
-          runStartedAtMs: workflowStartedAtMsByThreadRef.current[threadId] ?? receivedAtMs,
+          runStartedAtMs: runTracker.getRunStartedAtMs(threadId) ?? receivedAtMs,
           receivedAtMs,
         });
       });
     },
-    [isRecentlyTerminated, setWorkflowStatus],
+    [runTracker, setWorkflowStatus],
   );
 
   const applyPermissionRequest = useCallback(
@@ -248,7 +217,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
           event.data?.status === 'failed' ||
           event.data?.done === true;
         if (isTerminal) {
-          markThreadTerminated(threadId);
+          runTracker.markTerminated(threadId);
           setWorkflowStatus(threadId, { isActive: false });
         } else {
           refreshMessagesForAdoptedRun(threadId);
@@ -278,7 +247,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
           });
         }
       } else if (event.type === 'error') {
-        markThreadTerminated(threadId);
+        runTracker.markTerminated(threadId);
         setWorkflowStatus(threadId, { isActive: false });
         if (event.data?.status === 'cancelled') {
           // Drop the message the cancelling tab deleted.
@@ -306,7 +275,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       ownsThread,
       createMessage,
       setWorkflowStatus,
-      markThreadTerminated,
+      runTracker,
       refreshMessagesForAdoptedRun,
       refreshMessages,
     ],
@@ -327,10 +296,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     ): Promise<void> => {
       if (!currentBranch)
         throw new Error('Current branch is unknown — branch query has not loaded');
-      delete terminatedAtMsByThreadRef.current[threadId];
-      // No adoption refetch needed — this tab wrote the user message itself.
-      runMessagesRefreshedThreadsRef.current.add(threadId);
-      workflowStartedAtMsByThreadRef.current[threadId] = performance.now();
+      runTracker.markStarted(threadId);
       setWorkflowStatus(threadId, createStartedStatus(threadId));
       const start = startWorkflow({
         threadId,
@@ -341,21 +307,18 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
           attachments,
         }),
       });
-      pendingStartsByThreadRef.current[threadId] = start;
+      runTracker.setPendingStart(threadId, start);
       try {
         await start;
       } catch (error) {
-        runMessagesRefreshedThreadsRef.current.delete(threadId);
-        delete workflowStartedAtMsByThreadRef.current[threadId];
+        runTracker.markStartFailed(threadId);
         setWorkflowStatus(threadId, { isActive: false });
         throw error;
       } finally {
-        if (pendingStartsByThreadRef.current[threadId] === start) {
-          delete pendingStartsByThreadRef.current[threadId];
-        }
+        runTracker.clearPendingStart(threadId, start);
       }
     },
-    [currentBranch, startWorkflow, setWorkflowStatus],
+    [currentBranch, runTracker, startWorkflow, setWorkflowStatus],
   );
 
   const runWorkflowForSession = useCallback(
@@ -420,8 +383,8 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     const statusBeforeCancel = workflowStatusByThread[threadId];
     // The assistant service cannot cancel a run that has not started yet, and the start request
     // answers when the run has started.
-    const pendingStart = pendingStartsByThreadRef.current[threadId];
-    markThreadTerminated(threadId);
+    const pendingStart = runTracker.getPendingStart(threadId);
+    runTracker.markTerminated(threadId);
     setWorkflowStatus(threadId, { isActive: false });
 
     const latestPersistedMessage = chatMessages.at(-1);
@@ -465,7 +428,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     markThreadStillRunning,
     restoreCancelledMessage,
     workflowStatusByThread,
-    markThreadTerminated,
+    runTracker,
   ]);
 
   const clearCancelledMessageContent = useCallback(() => {
