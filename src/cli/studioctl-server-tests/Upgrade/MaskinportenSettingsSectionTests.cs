@@ -888,10 +888,7 @@ public sealed class MaskinportenSettingsSectionTests
     [Fact]
     public async Task RegisteredAfterServiceTaskElementsAndBeforeSettingsAndComplementsRemovedApis()
     {
-        var migrations = new V8ToV9Upgrade()
-            .Migrations(UpgradeRun.Snapshot(TestApp.Empty()).Description)
-            .Select(migration => migration.Id)
-            .ToList();
+        var migrations = new V8ToV9Upgrade().Migrations().Select(migration => migration.Id).ToList();
 
         var serviceTasks = migrations.IndexOf("app.serviceTaskElements");
         var maskinporten = migrations.IndexOf("app.maskinportenSettingsSection");

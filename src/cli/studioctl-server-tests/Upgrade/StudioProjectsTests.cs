@@ -393,7 +393,7 @@ public sealed class StudioProjectsTests : IDisposable
     public void StudioProjectsModeOmitsPackageVersionMigrationsAndNeverNeedsV9Packages()
     {
         var upgrade = UpgradeWithStudioProjects(_root.FullName);
-        var migrations = upgrade.Migrations(UpgradeRun.Snapshot(TestApp.Empty()).Description);
+        var migrations = upgrade.Migrations();
         var graph = MigrationGraph.Build(migrations);
         var ids = migrations.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
 

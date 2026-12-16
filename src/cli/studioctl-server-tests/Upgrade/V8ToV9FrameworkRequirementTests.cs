@@ -18,7 +18,7 @@ public sealed class V8ToV9FrameworkRequirementTests
     [Fact]
     public void EveryEditingMigrationAfterFrameworkRequiresItAndChecksDoNot()
     {
-        var migrations = new V8ToV9Upgrade().Migrations(UpgradeRun.Snapshot(TestApp.Empty()).Description);
+        var migrations = new V8ToV9Upgrade().Migrations();
         var graph = MigrationGraph.Build(migrations);
 
         var frameworkIndex = graph
@@ -71,7 +71,7 @@ public sealed class V8ToV9FrameworkRequirementTests
             .WithFile("App/config/texts/Resource.nb.json", """{"language":"nb","resources":[]}""");
 
         var snapshot = UpgradeRun.Snapshot(app).Given(V8Project.Value, null).Given(V9Packages.Value, _v9Packages);
-        var migrations = new V8ToV9Upgrade().Migrations(snapshot.Description);
+        var migrations = new V8ToV9Upgrade().Migrations();
         var graph = MigrationGraph.Build(migrations);
 
         var run = await UpgradeRun.Of(snapshot, [.. migrations]);
@@ -134,7 +134,7 @@ public sealed class V8ToV9FrameworkRequirementTests
             .Snapshot(app)
             .Given(V8Project.Value, null)
             .Given(V9Packages.Value, new PublishedPackages([]));
-        var migrations = new V8ToV9Upgrade().Migrations(snapshot.Description);
+        var migrations = new V8ToV9Upgrade().Migrations();
         var graph = MigrationGraph.Build(migrations);
 
         var run = await UpgradeRun.Of(snapshot, [.. migrations]);
@@ -184,7 +184,7 @@ public sealed class V8ToV9FrameworkRequirementTests
             .WithFile(AppPaths.Metadata, """{"id":"ttd/app","dataTypes":[{"id":"model","taskId":"Task_1"}]}""");
 
         var snapshot = UpgradeRun.Snapshot(app).Given(V8Project.Value, null).Given(V9Packages.Value, _v9Packages);
-        var migrations = new V8ToV9Upgrade().Migrations(snapshot.Description);
+        var migrations = new V8ToV9Upgrade().Migrations();
 
         var run = await UpgradeRun.Of(snapshot, [.. migrations]);
 

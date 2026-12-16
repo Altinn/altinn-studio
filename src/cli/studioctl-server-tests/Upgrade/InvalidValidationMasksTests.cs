@@ -146,10 +146,7 @@ public sealed class InvalidValidationMasksTests
     [Fact]
     public async Task RegisteredInUpgradeAfterSubformPdfConfigAndBeforeIndexAndNavigationValidation()
     {
-        var migrations = new V8ToV9Upgrade()
-            .Migrations(UpgradeRun.Snapshot(TestApp.Empty()).Description)
-            .Select(migration => migration.Id)
-            .ToList();
+        var migrations = new V8ToV9Upgrade().Migrations().Select(migration => migration.Id).ToList();
 
         var subform = migrations.IndexOf("app.subformPdfConfig");
         var masks = migrations.IndexOf("app.invalidValidationMasks");
@@ -180,7 +177,7 @@ public sealed class InvalidValidationMasksTests
 
         var snapshot = V8App.Upgradable(app);
         var chain = new V8ToV9Upgrade()
-            .Migrations(snapshot.Description)
+            .Migrations()
             .Where(migration =>
                 migration.Id == "project.framework"
                 || migration.Id.StartsWith("layouts.", StringComparison.Ordinal)

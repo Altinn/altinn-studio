@@ -34,7 +34,7 @@ internal sealed class V7ToV8Upgrade : IUpgrade
         );
     }
 
-    public IReadOnlyList<IMigration> Migrations(AppDescription source) =>
+    public IReadOnlyList<IMigration> Migrations() =>
         [
             new V7Interfaces(),
             new V7Configure(),

@@ -252,7 +252,7 @@ internal sealed class V8ToV9Upgrade(
         return true;
     }
 
-    public IReadOnlyList<IMigration> Migrations(AppDescription source)
+    public IReadOnlyList<IMigration> Migrations()
     {
         var useStudioProjects = projectMode is V9ProjectMode.UseStudioProjects;
         var framework = new ProjectFramework(

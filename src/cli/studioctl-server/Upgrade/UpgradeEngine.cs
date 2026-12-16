@@ -18,7 +18,7 @@ internal interface IUpgrade
     /// <summary>
     /// The migrations, in order. The result of the upgrade is what running them one at a time in this order gives.
     /// </summary>
-    IReadOnlyList<IMigration> Migrations(AppDescription source);
+    IReadOnlyList<IMigration> Migrations();
 
     /// <summary>Says what is wrong with the app as the migrations left it, or returns <c>null</c>.</summary>
     Finding? Verify(AppDescription before, AppDescription after);
@@ -53,7 +53,7 @@ internal sealed class UpgradeEngine
             if (request.Upgrade.Unsupported(source.Description) is { } unsupported)
                 return new UpgradePlan(UpgradeOutcome.Unsupported, unsupported, report.Steps);
 
-            var graph = MigrationGraph.Build(request.Upgrade.Migrations(source.Description));
+            var graph = MigrationGraph.Build(request.Upgrade.Migrations());
             using var toolFolder = new ToolFolder();
             var scheduler = new Scheduler(graph, source, toolFolder, report, token);
             var schedule = await scheduler.Run();

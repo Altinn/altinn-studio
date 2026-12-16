@@ -78,7 +78,7 @@ internal sealed class TestUpgrade(params IMigration[] migrations) : IUpgrade
 
     public Finding? Unsupported(AppDescription source) => NotTaken(source);
 
-    public IReadOnlyList<IMigration> Migrations(AppDescription source) => migrations;
+    public IReadOnlyList<IMigration> Migrations() => migrations;
 
     public Finding? Verify(AppDescription before, AppDescription after) => Problem;
 }

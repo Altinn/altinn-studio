@@ -61,13 +61,13 @@ public sealed class TaskFoldersTests
         var snapshot = V8App.Upgradable(app);
         var upgrade = new V8ToV9Upgrade();
 
-        var first = await UpgradeRun.Of(snapshot, [.. upgrade.Migrations(snapshot.Description)]);
+        var first = await UpgradeRun.Of(snapshot, [.. upgrade.Migrations()]);
 
         Assert.Equal(["layouts.movedFolders"], Found(first));
         Assert.False(Has(first, AppPaths.LayoutSets));
         Assert.Equal(settings, first.Text("App/ui/Task_1/Settings.json"));
 
-        var second = await UpgradeRun.Of(first.Result, [.. upgrade.Migrations(first.Result.Description)]);
+        var second = await UpgradeRun.Of(first.Result, [.. upgrade.Migrations()]);
 
         Assert.Equal(StepStatus.Completed, second.Step("layouts.tasks").Status);
         Assert.Empty(Found(second));
