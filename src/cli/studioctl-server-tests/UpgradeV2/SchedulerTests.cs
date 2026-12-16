@@ -253,6 +253,69 @@ public sealed class SchedulerTests
         }
     }
 
+    [Fact]
+    public async Task ABlockedMigrationNamesReadingTheAppWhenAnUnreadableFileCausedIt()
+    {
+        var second = new TestMigration(
+            "second",
+            migration =>
+            {
+                migration.Requires("first");
+                var edit = migration.Edits(Names.B);
+                migration.Runs(run =>
+                    Names.Add(run.Open(edit) ?? throw new InvalidOperationException("No file."), "second")
+                );
+            }
+        );
+
+        var run = await UpgradeRun.Of(
+            Names.App("b.json").WithFile("a.json", "not json"),
+            Names.Adds("first", Names.A),
+            second
+        );
+
+        var blocked = run.Step("second");
+        Assert.Equal(StepStatus.Blocked, blocked.Status);
+        Assert.Equal(["app.read"], blocked.BlockedBy);
+        var finding = Assert.Single(blocked.Findings);
+        Assert.Equal("migration.notApplied", finding.Code);
+        Assert.Contains("because 'Reading the app' did not complete", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ABlockedMigrationNamesADerivedValueWhenItCausedIt()
+    {
+        var project = new Derived<string>("test.value", "The value", _ => throw new InvalidOperationException("Boom."));
+        var first = new TestMigration(
+            "first",
+            migration =>
+            {
+                migration.Needs(project);
+                migration.Runs(_ => { });
+            }
+        );
+        var second = new TestMigration(
+            "second",
+            migration =>
+            {
+                migration.Requires("first");
+                var edit = migration.Edits(Names.B);
+                migration.Runs(run =>
+                    Names.Add(run.Open(edit) ?? throw new InvalidOperationException("No file."), "second")
+                );
+            }
+        );
+
+        var run = await UpgradeRun.Of(Names.App("b.json"), first, second);
+
+        var blocked = run.Step("second");
+        Assert.Equal(StepStatus.Blocked, blocked.Status);
+        Assert.Equal(["test.value"], blocked.BlockedBy);
+        var finding = Assert.Single(blocked.Findings);
+        Assert.Equal("migration.notApplied", finding.Code);
+        Assert.Contains("because 'The value' did not complete", finding.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

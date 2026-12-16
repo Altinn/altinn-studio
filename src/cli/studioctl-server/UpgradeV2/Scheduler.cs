@@ -288,7 +288,7 @@ internal sealed class Scheduler(
             ];
             if (ran.Writes.Count > 0)
             {
-                var names = graph.Migrations.Where(m => blockedBy.Contains(m.Id)).Select(m => $"'{m.Name}'");
+                var names = blockedBy.Select(id => $"'{StepName(id)}'");
                 found.Add(
                     Finding.Unchanged(
                         "migration.notApplied",
@@ -311,6 +311,17 @@ internal sealed class Scheduler(
 
         var status = ran.Findings.Any(f => f.Kind == FindingKind.Manual) ? StepStatus.Manual : StepStatus.Completed;
         return Step(migration, status, [.. ran.Findings], [.. ran.Writes.Select(write => write.Path)]);
+    }
+
+    private string StepName(string id)
+    {
+        if (id == ReadingId)
+            return ReadingName;
+        if (graph.Migrations.FirstOrDefault(m => m.Id == id) is { } migration)
+            return migration.Name;
+        if (graph.Migrations.SelectMany(m => m.Needs).FirstOrDefault(d => d.Id == id) is { } derived)
+            return derived.Name;
+        return id;
     }
 
     private static UpgradeStep Step(
