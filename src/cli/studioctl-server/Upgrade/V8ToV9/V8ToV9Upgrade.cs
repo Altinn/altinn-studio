@@ -283,6 +283,8 @@ internal sealed class V8ToV9Upgrade(
             .. (useStudioProjects ? Array.Empty<IMigration>() : [new PackagesForV9(), new PackageFloors()]),
             new UnusedPdfFormatters(),
             new KnownScenarios(),
+            new UnlockForLaterTask(),
+            new DeleteAppOwnedDataAtProcessEnd(),
             new MovedNamespaces(
                 "csharp.openApiNamespace",
                 "OpenAPI namespace",
@@ -353,6 +355,7 @@ internal sealed class V8ToV9Upgrade(
             // After the renaming of text keys, so that a description moves to the key its text has now.
             new ValidationTextKeys(),
             new RequiredIndicatorTexts(),
+            new NullLayoutProperties(),
             new OrganizationLookups(),
             new BindingNames(),
             new Datepickers(),

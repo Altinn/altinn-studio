@@ -181,7 +181,7 @@ internal sealed class UnusedPdfFormatters : IMigration
 
     // The tree without nodes that each have lines of their own. A comment on the lines above a node stays, without the
     // node's indentation, which would be added to that of the next line.
-    private static CompilationUnitSyntax WithoutLines(CompilationUnitSyntax root, List<SyntaxNode> nodes)
+    internal static CompilationUnitSyntax WithoutLines(CompilationUnitSyntax root, List<SyntaxNode> nodes)
     {
         root = root.TrackNodes(nodes);
         foreach (var original in nodes)
