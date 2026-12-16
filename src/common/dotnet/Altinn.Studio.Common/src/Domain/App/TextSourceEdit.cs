@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -46,53 +45,5 @@ internal sealed class TextSourceEdit
 
     /// <summary>The text with the changes made. The same text when there are none.</summary>
     /// <exception cref="InvalidOperationException">Two changes touch the same place.</exception>
-    public string Apply()
-    {
-        if (IsEmpty)
-        {
-            return _text;
-        }
-
-        var ordered = new List<(Splice Splice, int Order)>(_splices.Count);
-        for (int i = 0; i < _splices.Count; i++)
-        {
-            ordered.Add((_splices[i], i));
-        }
-
-        ordered.Sort(
-            static (left, right) =>
-                left.Splice.Start != right.Splice.Start
-                    ? left.Splice.Start.CompareTo(right.Splice.Start)
-                    : left.Order.CompareTo(right.Order)
-        );
-
-        var result = new StringBuilder(_text.Length + 64);
-        int cursor = 0;
-        foreach ((Splice splice, _) in ordered)
-        {
-            if (splice.Start < cursor)
-            {
-                throw new InvalidOperationException("Two changes touch the same place in the text.");
-            }
-
-            result.Append(_text, cursor, splice.Start - cursor).Append(splice.Text);
-            cursor = splice.End;
-        }
-
-        return result.Append(_text, cursor, _text.Length - cursor).ToString();
-    }
-
-    private readonly struct Splice
-    {
-        public Splice(int start, int end, string text)
-        {
-            Start = start;
-            End = end;
-            Text = text;
-        }
-
-        public int Start { get; }
-        public int End { get; }
-        public string Text { get; }
-    }
+    public string Apply() => Splice.Apply(_text, _splices, "Two changes touch the same place in the text.");
 }

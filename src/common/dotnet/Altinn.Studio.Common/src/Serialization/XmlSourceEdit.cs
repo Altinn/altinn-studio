@@ -196,42 +196,7 @@ internal sealed class XmlSourceEdit
 
     /// <summary>The text with the changes made. The same text when there are none.</summary>
     /// <exception cref="InvalidOperationException">Two changes touch the same place.</exception>
-    public string Apply()
-    {
-        if (IsEmpty)
-        {
-            return Text;
-        }
-
-        // A stable sort keeps what was added at one place in the order it was asked for.
-        var ordered = new List<(Splice Splice, int Order)>(_splices.Count);
-        for (int i = 0; i < _splices.Count; i++)
-        {
-            ordered.Add((_splices[i], i));
-        }
-
-        ordered.Sort(
-            static (left, right) =>
-                left.Splice.Start != right.Splice.Start
-                    ? left.Splice.Start.CompareTo(right.Splice.Start)
-                    : left.Order.CompareTo(right.Order)
-        );
-
-        var result = new StringBuilder(Text.Length + 256);
-        int cursor = 0;
-        foreach ((Splice splice, _) in ordered)
-        {
-            if (splice.Start < cursor)
-            {
-                throw new InvalidOperationException("Two changes touch the same place in the XML text.");
-            }
-
-            result.Append(Text, cursor, splice.Start - cursor).Append(splice.Text);
-            cursor = splice.End;
-        }
-
-        return result.Append(Text, cursor, Text.Length - cursor).ToString();
-    }
+    public string Apply() => Splice.Apply(Text, _splices, "Two changes touch the same place in the XML text.");
 
     // The element as text. With an indent it is on lines of its own, each ended by a line break. Without one it is on
     // one line and has no line break.
@@ -386,20 +351,6 @@ internal sealed class XmlSourceEdit
         }
 
         return escaped.ToString();
-    }
-
-    private readonly struct Splice
-    {
-        public Splice(int start, int end, string text)
-        {
-            Start = start;
-            End = end;
-            Text = text;
-        }
-
-        public int Start { get; }
-        public int End { get; }
-        public string Text { get; }
     }
 }
 

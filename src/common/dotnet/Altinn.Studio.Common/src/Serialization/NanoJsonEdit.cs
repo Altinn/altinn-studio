@@ -193,34 +193,7 @@ internal sealed class NanoJsonEdit
             Plan(changes, splices);
         }
 
-        // A stable sort keeps an insertion ahead of a removal that starts at the same place.
-        var ordered = new List<(Splice Splice, int Order)>(splices.Count);
-        for (int i = 0; i < splices.Count; i++)
-        {
-            ordered.Add((splices[i], i));
-        }
-
-        ordered.Sort(
-            static (left, right) =>
-                left.Splice.Start != right.Splice.Start
-                    ? left.Splice.Start.CompareTo(right.Splice.Start)
-                    : left.Order.CompareTo(right.Order)
-        );
-
-        var result = new StringBuilder(_source.Length + 64);
-        int cursor = 0;
-        foreach ((Splice splice, _) in ordered)
-        {
-            if (splice.Start < cursor)
-            {
-                throw new InvalidOperationException("Two changes touch the same place in the JSON text.");
-            }
-
-            result.Append(_source, cursor, splice.Start - cursor).Append(splice.Text);
-            cursor = splice.End;
-        }
-
-        return result.Append(_source, cursor, _source.Length - cursor).ToString();
+        return Splice.Apply(_source, splices, "Two changes touch the same place in the JSON text.");
     }
 
     private void Plan(ContainerChanges changes, List<Splice> splices)
@@ -643,20 +616,6 @@ internal sealed class NanoJsonEdit
         }
 
         return changes;
-    }
-
-    private readonly struct Splice
-    {
-        public Splice(int start, int end, string text)
-        {
-            Start = start;
-            End = end;
-            Text = text;
-        }
-
-        public int Start { get; }
-        public int End { get; }
-        public string Text { get; }
     }
 
     // A property of an object or an item of a list. An item has no name, so its name ends where it starts.
