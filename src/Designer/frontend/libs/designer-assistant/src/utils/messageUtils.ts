@@ -1,8 +1,6 @@
 import type { AssistantMessage, UserAttachment, UserMessage } from '../types/ChatThread';
 import { MessageAuthor } from '../types/MessageAuthor';
 
-export { formatAssistantMessageContent } from './formatAssistantMessageContent';
-
 export function createAssistantMessage(content: string): AssistantMessage {
   return {
     role: MessageAuthor.Assistant,
