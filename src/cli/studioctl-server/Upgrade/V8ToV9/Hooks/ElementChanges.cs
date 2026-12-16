@@ -357,17 +357,48 @@ internal sealed partial class Operations
     {
         if (call.Name != "Update" || Symbol(call.Element(plan.Body)) is not { } element)
             return false;
-        var previous = plan.Calls.LastOrDefault(c => c.Node.SpanStart < call.Node.SpanStart && Same(c.Target, element));
-        if (previous == null)
+        if (element is not (ILocalSymbol or IParameterSymbol))
             return false;
-        return !plan.Body.Operations.Any(op =>
-            op.Syntax.SpanStart > previous.Node.Span.End
-            && op.Syntax.SpanStart < call.Node.SpanStart
-            && Same(Symbol(op), element)
-            && op.Parent
-                is IPropertyReferenceOperation { Parent: IAssignmentOperation or IInvocationOperation }
-                    or IArgumentOperation
-        );
+        var value = Elements
+            .Values(plan.Body, element)
+            .Where(v => v.Syntax.Span.End < call.Node.SpanStart)
+            .MaxBy(v => v.Syntax.Span.End);
+        if (value == null || Strip(value) is not IInvocationOperation invocation || Storage.Read(invocation) == null)
+            return false;
+
+        foreach (var use in plan.Body.Operations)
+        {
+            if (
+                use.Syntax.SpanStart < value.Syntax.Span.End
+                || use.Syntax.SpanStart >= call.Node.SpanStart
+                || use is not (ILocalReferenceOperation or IParameterReferenceOperation)
+                || !Same(Symbol(use), element)
+            )
+                continue;
+            var holder = Consumer(use);
+            switch (holder.Parent)
+            {
+                case IPropertyReferenceOperation property when property.Instance == holder:
+                    if (
+                        property.Property.Name
+                        is "Tags"
+                            or "Metadata"
+                            or "UserDefinedMetadata"
+                            or "Refs"
+                            or "DeleteStatus"
+                            or "References"
+                    )
+                        return false;
+                    break;
+                case ISimpleAssignmentOperation assignment when assignment.Target == holder:
+                case IIsPatternOperation
+                or IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals }:
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return true;
     }
 
     private void Metadata(Storage call)
@@ -395,7 +426,15 @@ internal sealed partial class Operations
             return;
         }
         string? result = call.Id(plan) is { } id ? $"{M}.GetDataElement({id})" : null;
-        if (Stage(call, [], result, call.Target is ILocalSymbol or IParameterSymbol))
+        var type = call.Target switch
+        {
+            ILocalSymbol local => local.Type,
+            IParameterSymbol parameter => parameter.Type,
+            IFieldSymbol field => field.Type,
+            IPropertySymbol property => property.Type,
+            _ => null,
+        };
+        if (Stage(call, [], result, type?.ToDisplayString() == "Altinn.Platform.Storage.Interface.Models.DataElement"))
             plan.Move(call, $"removed {call.Member}: {Locks}", result != null);
     }
 }

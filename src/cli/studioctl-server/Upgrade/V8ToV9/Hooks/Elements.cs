@@ -136,12 +136,18 @@ internal sealed class Bindings(Configuration config, Transition graph)
         return result.Count == 0 ? null : [.. result];
     }
 
-    public IEnumerable<IOperation> LookupValues(Body body, IOperation? element, int depth = 0)
+    public IEnumerable<IOperation> LookupValues(
+        Body body,
+        IOperation? element,
+        int depth = 0,
+        bool followCallers = true
+    )
     {
         if (element == null || depth > Transition.Limit)
             return [];
         if (
-            element is IParameterReferenceOperation parameter
+            followCallers
+            && element is IParameterReferenceOperation parameter
             && parameter.Parameter.ContainingSymbol is IMethodSymbol method
         )
             return graph
@@ -159,18 +165,29 @@ internal sealed class Bindings(Configuration config, Transition graph)
                     .FirstOrDefault(l => l.Locals.Any(s => Same(s, local.Local))) is
                 { } loop
             )
-                return LookupValues(body, Strip(loop.Collection), depth + 1);
+                return LookupValues(body, Strip(loop.Collection), depth + 1, followCallers);
         }
         return Elements.Lookups(element);
+    }
+
+    public string[]? LookupTypes(Body body, IOperation? element, bool followCallers = true)
+    {
+        var types = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in LookupValues(body, element, followCallers: followCallers))
+        {
+            if (Constants(value) is not { } names)
+                return null;
+            types.UnionWith(names);
+        }
+        return types.Count == 0 ? null : [.. types];
     }
 
     public string[] Types(Body body, Storage call)
     {
         if (call.Add)
             return Constants(call.Value("dataType", "dataTypeId", "dataTypeString")) ?? [];
-        var looked = LookupValues(body, call.Element(body)).Select(v => Constants(v)).ToList();
-        if (looked.Count > 0 && looked.All(v => v != null))
-            return [.. looked.SelectMany(v => v ?? []).Distinct()];
+        if (LookupTypes(body, call.Element(body)) is { } looked)
+            return looked;
         var type = (call.Value("type") as ITypeOfOperation)?.TypeOperand ?? Strip(call.Value("dataToSerialize"))?.Type;
         if (type == null || type.SpecialType == SpecialType.System_Object)
             return [];

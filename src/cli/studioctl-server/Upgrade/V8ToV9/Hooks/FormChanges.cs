@@ -15,10 +15,7 @@ internal sealed partial class Operations
             Leave(call, "the upgrade did not recognize its arguments");
             return;
         }
-        var lookup = binding
-            .LookupValues(plan.Body, call.Element(plan.Body))
-            .SelectMany(v => binding.Constants(v) ?? [])
-            .ToList();
+        var lookup = binding.LookupTypes(plan.Body, call.Element(plan.Body), followCallers: false);
         foreach (var route in plan.Routes)
         {
             var adds = plans
@@ -28,7 +25,7 @@ internal sealed partial class Operations
             foreach (var add in adds)
             {
                 var type = add.Value("dataType", "dataTypeString", "dataTypeId");
-                if (lookup.Count > 0 && type?.ConstantValue.Value is string name && !lookup.Contains(name))
+                if (lookup is { Length: > 0 } && type?.ConstantValue.Value is string name && !lookup.Contains(name))
                     continue;
                 var others = plan
                     .Routes.Where(r => r.Start != route.Start)
@@ -85,7 +82,7 @@ internal sealed partial class Operations
         var reads = $"{call.Member} now reads the form with {M}.GetFormData";
         plan.Move(call, "");
         var local = ReadLocal(call);
-        if (local != null && Elements.Values(plan.Body, local).Count() == 1)
+        if (local != null && SingleWrite(local))
         {
             var aliases = Aliases(local);
             var uses = Uses(aliases, call).ToList();
@@ -155,10 +152,39 @@ internal sealed partial class Operations
         );
     }
 
-    private static ILocalSymbol? ReadLocal(Storage call) =>
-        call.Operation.SemanticModel?.GetDeclaredSymbol(
-            call.Node.FirstAncestorOrSelf<VariableDeclaratorSyntax>() ?? (SyntaxNode)call.Node
-        ) as ILocalSymbol;
+    private static IOperation Consumer(IOperation value)
+    {
+        while (value.Parent is IAwaitOperation or IConversionOperation or IParenthesizedOperation)
+            value = value.Parent;
+        return value;
+    }
+
+    private static ILocalSymbol? ReadLocal(Storage call)
+    {
+        var value = Consumer(call.Operation);
+        return value.Parent switch
+        {
+            IVariableInitializerOperation { Parent: IVariableDeclaratorOperation variable } => variable.Symbol,
+            ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } assignment
+                when assignment.Value == value => target.Local,
+            _ => null,
+        };
+    }
+
+    private bool SingleWrite(ILocalSymbol local) =>
+        plan.Body.Operations.Count(op =>
+            op switch
+            {
+                IVariableDeclaratorOperation v => Same(v.Symbol, local),
+                ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } => Same(target.Local, local),
+                IArgumentOperation
+                {
+                    Parameter.RefKind: RefKind.Ref or RefKind.Out,
+                    Value: ILocalReferenceOperation argument
+                } => Same(argument.Local, local),
+                _ => false,
+            }
+        ) == 1;
 
     private HashSet<ISymbol> Aliases(ILocalSymbol local)
     {
