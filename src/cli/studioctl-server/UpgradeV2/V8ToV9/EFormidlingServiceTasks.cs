@@ -259,8 +259,6 @@ internal sealed class EFormidlingServiceTasks : IMigration
         public sealed record Blocked(Finding Cause) : InsertOutcome;
     }
 
-    private sealed record FlowInfo(SequenceFlowEntry Entry, V9SequenceFlow Parsed);
-
     private static EFormidlingGate ReadGate(ValueList<OpenFile<AppSettingsDocument>> files, List<Finding> findings)
     {
         var baseFile = files.FirstOrDefault(file =>
@@ -406,41 +404,12 @@ internal sealed class EFormidlingServiceTasks : IMigration
     )
     {
         var doc = processFile.Document;
-        var v9 = new V9ProcessParser(doc);
+        var graph = new V9ProcessGraph(doc);
         var writer = new V9ProcessWriter(processFile.Edit);
 
-        var elementsById = doc
-            .Elements.Where(e => e.Id is not null)
-            .GroupBy(e => e.Id ?? string.Empty, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-
-        var parsedTasks = new List<(ProcessTaskEntry Entry, V9ProcessTask Parsed)>();
-        var parsedTasksById = new Dictionary<string, (ProcessTaskEntry Entry, V9ProcessTask Parsed)>(
-            StringComparer.Ordinal
-        );
-        foreach (var task in doc.Tasks)
-        {
-            if (v9.TryParse(task, out var parsed, out _))
-            {
-                parsedTasks.Add((task, parsed));
-                parsedTasksById.TryAdd(parsed.Id, (task, parsed));
-            }
-        }
-
-        var gatewaysById = new Dictionary<string, (ExclusiveGatewayEntry Entry, V9ExclusiveGateway Parsed)>(
-            StringComparer.Ordinal
-        );
-        foreach (var gateway in doc.ExclusiveGateways)
-        {
-            if (v9.TryParse(gateway, out var parsed, out _))
-                gatewaysById.TryAdd(parsed.Id, (gateway, parsed));
-        }
-
-        var outgoingBySource = BuildOutgoingFlows(doc, v9);
-        var incomingByTarget = BuildIncomingFlows(doc, v9);
-
         var eFormidlingTaskId = $"EFormidlingTask_{sendAfterTaskId}";
-        if (!elementsById.TryGetValue(sendAfterTaskId, out var anchorMatches) || anchorMatches.Count != 1)
+        var anchorMatches = graph.ElementsWithId(sendAfterTaskId);
+        if (anchorMatches.Count != 1)
         {
             return new InsertOutcome.Blocked(
                 Finding.Warning(
@@ -453,17 +422,16 @@ internal sealed class EFormidlingServiceTasks : IMigration
         }
 
         var anchor = anchorMatches[0];
-        var anchorFlows = outgoingBySource.TryGetValue(sendAfterTaskId, out var sourceFlows) ? sourceFlows : [];
+        var anchorFlows = graph.OutgoingFlows(sendAfterTaskId);
         var pdfTaskId = PdfProcessPlanner.PdfTaskIdFor(sendAfterTaskId);
         if (
             anchorFlows.Count == 1
-            && LeadsToPdfTask(anchorFlows[0], pdfTaskId, elementsById, outgoingBySource, incomingByTarget)
-            && elementsById.TryGetValue(pdfTaskId, out var pdfMatches)
-            && pdfMatches.Count == 1
+            && LeadsToPdfTask(anchorFlows[0], pdfTaskId, graph)
+            && graph.ElementsWithId(pdfTaskId) is [var pdfAnchor]
         )
         {
-            anchor = pdfMatches[0];
-            anchorFlows = outgoingBySource.TryGetValue(pdfTaskId, out var pdfFlows) ? pdfFlows : [];
+            anchor = pdfAnchor;
+            anchorFlows = graph.OutgoingFlows(pdfTaskId);
         }
 
         var anchorId = anchor.Id ?? sendAfterTaskId;
@@ -481,7 +449,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
         }
 
         var flow = anchorFlows[0];
-        if (flow.Parsed.Id is not { Length: > 0 } flowId)
+        if (flow.Value.Id is not { Length: > 0 } flowId)
         {
             return new InsertOutcome.Blocked(
                 Finding.Warning(
@@ -492,7 +460,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
             );
         }
 
-        var originalTarget = flow.Parsed.Target;
+        var originalTarget = flow.Value.Target;
         var serviceTaskConfig = new V9ServiceTaskConfig.EFormidling(
             new V9EFormidlingConfig(
                 DisabledEverywhere: !gate.EnabledAnywhere,
@@ -510,16 +478,16 @@ internal sealed class EFormidlingServiceTasks : IMigration
             )
         );
 
-        if (elementsById.TryGetValue(eFormidlingTaskId, out var existing) && existing.Count > 0)
+        var existing = graph.ElementsWithId(eFormidlingTaskId);
+        if (existing.Count > 0)
         {
             if (
                 originalTarget == eFormidlingTaskId
                 && existing.Count == 1
-                && parsedTasksById.TryGetValue(eFormidlingTaskId, out var existingTask)
-                && existingTask.Parsed.Element == ProcessTaskElement.ServiceTask
-                && v9.HasTaskExtension(existingTask.Entry, serviceTaskConfig)
-                && outgoingBySource.TryGetValue(eFormidlingTaskId, out var existingOut)
-                && existingOut.Count == 1
+                && graph.TryGetTask(eFormidlingTaskId, out var existingTask)
+                && existingTask.Value.Element == ProcessTaskElement.ServiceTask
+                && new V9ProcessParser(doc).HasTaskExtension(existingTask.Entry, serviceTaskConfig)
+                && graph.OutgoingFlows(eFormidlingTaskId).Count == 1
             )
             {
                 run.Report(
@@ -543,7 +511,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
         }
 
         var newFlowId = $"Flow_{eFormidlingTaskId}_to_{originalTarget}";
-        if (elementsById.ContainsKey(newFlowId))
+        if (graph.ContainsElementId(newFlowId))
         {
             return new InsertOutcome.Blocked(
                 Finding.Warning(
@@ -555,21 +523,36 @@ internal sealed class EFormidlingServiceTasks : IMigration
         }
 
         WarnAboutMissingRequiredFields(metadataPath, config, run);
-        WarnAboutExistingEFormidlingTasks(processFile.Path, parsedTasks, run);
+        WarnAboutExistingEFormidlingTasks(processFile.Path, graph.Tasks, run);
 
         writer.InsertServiceTask(flow.Entry, anchor, eFormidlingTaskId, ServiceTaskName, newFlowId, serviceTaskConfig);
 
-        EnsureGatewayDataTypes(
-            processFile.Path,
-            writer,
-            originalTarget,
-            sendAfterTaskId,
-            gatewayDataTypeId,
-            gatewaysById,
-            outgoingBySource,
-            visited: [],
-            run
-        );
+        foreach (
+            var pin in ServiceTaskGatewayPinning.PinDownstreamGateways(graph, writer, originalTarget, gatewayDataTypeId)
+        )
+        {
+            run.Report(
+                pin.Pinned
+                    ? Finding.Warning(
+                        "eformidling.pinnedGatewayModel",
+                        $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
+                            + $"from task '{sendAfterTaskId}', which the inserted eFormidling service task now "
+                            + $"precedes. Set <altinn:connectedDataTypeId>{gatewayDataTypeId}</altinn:connectedDataTypeId> "
+                            + "on the gateway, the data model of the task's UI settings (its layout set in v8), to "
+                            + "preserve that behavior.",
+                        [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
+                    )
+                    : Finding.Warning(
+                        "eformidling.unknownGatewayModel",
+                        $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
+                            + $"from task '{sendAfterTaskId}', which the inserted eFormidling service task now "
+                            + "precedes. The task's UI settings name no data model, so nothing was pinned - set "
+                            + "<altinn:connectedDataTypeId> on the gateway if its expressions read the data model "
+                            + "without naming a data type.",
+                        [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
+                    )
+            );
+        }
 
         if (doc.HasDiagram)
         {
@@ -633,12 +616,12 @@ internal sealed class EFormidlingServiceTasks : IMigration
 
     private static void WarnAboutExistingEFormidlingTasks(
         AppPath processPath,
-        List<(ProcessTaskEntry Entry, V9ProcessTask Parsed)> tasks,
+        ValueList<V9ProcessGraph.Task> tasks,
         MigrationRun run
     )
     {
         var existing = tasks
-            .Where(t => t.Parsed.Element == ProcessTaskElement.ServiceTask && t.Parsed.TaskType == "eFormidling")
+            .Where(t => t.Value.Element == ProcessTaskElement.ServiceTask && t.Value.TaskType == "eFormidling")
             .ToList();
         if (existing.Count == 0)
             return;
@@ -646,144 +629,25 @@ internal sealed class EFormidlingServiceTasks : IMigration
         run.Report(
             Finding.Warning(
                 "eformidling.existingTasks",
-                $"The process already contains eFormidling service task(s) [{string.Join(", ", existing.Select(t => t.Parsed.Id))}]. "
+                $"The process already contains eFormidling service task(s) [{string.Join(", ", existing.Select(t => t.Value.Id))}]. "
                     + "The legacy configuration in applicationmetadata.json would have sent a shipment in "
                     + "addition to those tasks, so a migrated service task was still inserted - remove one of "
                     + "them if a single shipment is intended.",
-                [.. existing.Select(t => new Evidence(processPath, t.Entry.Range.Start.Line, t.Parsed.Id))]
+                [.. existing.Select(t => new Evidence(processPath, t.Entry.Range.Start.Line, t.Value.Id))]
             )
         );
     }
 
-    private static bool LeadsToPdfTask(
-        FlowInfo flow,
-        string pdfTaskId,
-        Dictionary<string, List<ProcessElementEntry>> elementsById,
-        Dictionary<string, List<FlowInfo>> outgoingBySource,
-        Dictionary<string, List<FlowInfo>> incomingByTarget
-    )
+    private static bool LeadsToPdfTask(V9ProcessGraph.Flow flow, string pdfTaskId, V9ProcessGraph graph)
     {
-        var targetId = flow.Parsed.Target;
+        var targetId = flow.Value.Target;
         if (targetId == pdfTaskId)
             return true;
 
-        return elementsById.TryGetValue(targetId, out var targets)
-            && targets.Count > 0
-            && targets[0].LocalName == "exclusiveGateway"
-            && incomingByTarget.TryGetValue(targetId, out var incoming)
-            && incoming.Count == 1
-            && outgoingBySource.TryGetValue(targetId, out var outgoing)
-            && outgoing.Exists(f => f.Parsed.Target == pdfTaskId);
-    }
-
-    private static void EnsureGatewayDataTypes(
-        AppPath processPath,
-        V9ProcessWriter writer,
-        string elementId,
-        string sourceTaskId,
-        string? dataTypeId,
-        Dictionary<string, (ExclusiveGatewayEntry Entry, V9ExclusiveGateway Parsed)> gatewaysById,
-        Dictionary<string, List<FlowInfo>> outgoingBySource,
-        HashSet<string> visited,
-        MigrationRun run
-    )
-    {
-        if (!gatewaysById.TryGetValue(elementId, out var gateway) || !visited.Add(elementId))
-            return;
-
-        var outgoing = outgoingBySource.TryGetValue(elementId, out var list) ? list : [];
-        var hasConditions = outgoing.Exists(f => f.Parsed.ConditionExpression is not null);
-        if (hasConditions && gateway.Parsed.ConnectedDataTypeId is null)
-        {
-            if (dataTypeId is null)
-            {
-                run.Report(
-                    Finding.Warning(
-                        "eformidling.unknownGatewayModel",
-                        $"Gateway '{elementId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{sourceTaskId}', which the inserted eFormidling service task now "
-                            + "precedes. The task's UI settings name no data model, so nothing was pinned - set "
-                            + "<altinn:connectedDataTypeId> on the gateway if its expressions read the data model "
-                            + "without naming a data type.",
-                        [new Evidence(processPath, gateway.Entry.Range.Start.Line, elementId)]
-                    )
-                );
-            }
-            else
-            {
-                writer.SetGatewayConnectedDataType(gateway.Entry, dataTypeId);
-                run.Report(
-                    Finding.Warning(
-                        "eformidling.pinnedGatewayModel",
-                        $"Gateway '{elementId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{sourceTaskId}', which the inserted eFormidling service task now "
-                            + $"precedes. Set <altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> "
-                            + "on the gateway, the data model of the task's UI settings (its layout set in v8), to "
-                            + "preserve that behavior.",
-                        [new Evidence(processPath, gateway.Entry.Range.Start.Line, elementId)]
-                    )
-                );
-            }
-        }
-
-        foreach (var flow in outgoing)
-        {
-            EnsureGatewayDataTypes(
-                processPath,
-                writer,
-                flow.Parsed.Target,
-                sourceTaskId,
-                dataTypeId,
-                gatewaysById,
-                outgoingBySource,
-                visited,
-                run
-            );
-        }
-    }
-
-    private static Dictionary<string, List<FlowInfo>> BuildOutgoingFlows(
-        FormsProcessDocument document,
-        V9ProcessParser parser
-    )
-    {
-        var map = new Dictionary<string, List<FlowInfo>>(StringComparer.Ordinal);
-        foreach (var entry in document.SequenceFlows)
-        {
-            if (!parser.TryParse(entry, out var parsed, out _))
-                continue;
-            if (!map.TryGetValue(parsed.Source, out var list))
-            {
-                list = [];
-                map.Add(parsed.Source, list);
-            }
-
-            list.Add(new FlowInfo(entry, parsed));
-        }
-
-        return map;
-    }
-
-    private static Dictionary<string, List<FlowInfo>> BuildIncomingFlows(
-        FormsProcessDocument document,
-        V9ProcessParser parser
-    )
-    {
-        var map = new Dictionary<string, List<FlowInfo>>(StringComparer.Ordinal);
-        foreach (var entry in document.SequenceFlows)
-        {
-            if (!parser.TryParse(entry, out var parsed, out _))
-                continue;
-            if (!map.TryGetValue(parsed.Target, out var list))
-            {
-                list = [];
-                map.Add(parsed.Target, list);
-            }
-
-            list.Add(new FlowInfo(entry, parsed));
-        }
-
-        return map;
+        return graph.ElementsWithId(targetId) is [var target, ..]
+            && target.LocalName == "exclusiveGateway"
+            && graph.IncomingFlows(targetId).Count == 1
+            && graph.OutgoingFlows(targetId).Any(f => f.Value.Target == pdfTaskId);
     }
 
     private static bool AppRegistersEFormidlingServices(ValueList<CSharpSource> codeFiles)

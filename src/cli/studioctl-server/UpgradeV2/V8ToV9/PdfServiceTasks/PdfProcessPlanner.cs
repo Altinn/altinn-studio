@@ -51,21 +51,13 @@ internal static class PdfProcessPlanner
     /// </summary>
     public static ValueList<string> CustomPdfSources(FormsProcessDocument document)
     {
-        var v9 = new V9ProcessParser(document);
-        var taskElementsById = new Dictionary<string, ProcessElementEntry>(StringComparer.Ordinal);
-        foreach (var element in document.Elements)
-        {
-            if (element.Id is { Length: > 0 } id && !taskElementsById.ContainsKey(id))
-                taskElementsById.Add(id, element);
-        }
-
-        var outgoingBySource = BuildOutgoingFlows(document, v9);
+        var graph = new V9ProcessGraph(document);
         var sources = new List<string>();
-        foreach (var entry in document.Tasks)
+        foreach (var task in graph.Tasks)
         {
+            var pdf = task.Value;
             if (
-                !v9.TryParse(entry, out var pdf, out _)
-                || pdf.Element != ProcessTaskElement.ServiceTask
+                pdf.Element != ProcessTaskElement.ServiceTask
                 || pdf.TaskType != "pdf"
                 || pdf.HasAutoPdfTaskIds
                 || !pdf.Id.StartsWith(PdfTaskPrefix, StringComparison.Ordinal)
@@ -76,11 +68,11 @@ internal static class PdfProcessPlanner
 
             var sourceTaskId = pdf.Id[PdfTaskPrefix.Length..];
             if (
-                taskElementsById.TryGetValue(sourceTaskId, out var sourceElement)
+                sourceTaskId.Length > 0
+                && graph.ElementsWithId(sourceTaskId) is [var sourceElement, ..]
                 && sourceElement.LocalName == "task"
-                && outgoingBySource.TryGetValue(pdf.Id, out var outgoing)
-                && outgoing is [var flow]
-                && flow.Parsed.Id == PdfFlowId(pdf.Id, flow.Parsed.Target)
+                && graph.OutgoingFlows(pdf.Id) is [var flow]
+                && flow.Value.Id == PdfFlowId(pdf.Id, flow.Value.Target)
             )
             {
                 sources.Add(sourceTaskId);
@@ -100,34 +92,8 @@ internal static class PdfProcessPlanner
             return new([], [], []);
 
         var doc = processFile.Document;
-        var v9 = new V9ProcessParser(doc);
+        var graph = new V9ProcessGraph(doc);
         var writer = new V9ProcessWriter(processFile.Edit);
-
-        var elementsById = doc
-            .Elements.Where(e => e.Id is not null)
-            .GroupBy(e => e.Id ?? string.Empty, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-
-        var parsedTasksById = new Dictionary<string, (ProcessTaskEntry Entry, V9ProcessTask Parsed)>(
-            StringComparer.Ordinal
-        );
-        foreach (var task in doc.Tasks)
-        {
-            if (v9.TryParse(task, out var parsed, out _) && !parsedTasksById.ContainsKey(parsed.Id))
-                parsedTasksById.Add(parsed.Id, (task, parsed));
-        }
-
-        var gatewaysById = new Dictionary<string, (ExclusiveGatewayEntry Entry, V9ExclusiveGateway Parsed)>(
-            StringComparer.Ordinal
-        );
-        foreach (var gateway in doc.ExclusiveGateways)
-        {
-            if (v9.TryParse(gateway, out var parsed, out _) && !gatewaysById.ContainsKey(parsed.Id))
-                gatewaysById.Add(parsed.Id, (gateway, parsed));
-        }
-
-        var outgoingBySource = BuildOutgoingFlows(doc, v9);
-        var incomingByTarget = BuildIncomingFlows(doc, v9);
 
         var insertedTasks = new List<string>();
         var skippedTasks = new List<string>();
@@ -139,9 +105,10 @@ internal static class PdfProcessPlanner
         foreach (var (taskId, dataTypeId) in tasks)
         {
             var hasOwnUiFolder = tasksWithOwnUiFolder.Contains(taskId);
-            if (!elementsById.TryGetValue(taskId, out var matching) || matching.Count != 1)
+            var matching = graph.ElementsWithId(taskId);
+            if (matching.Count != 1)
             {
-                var count = matching?.Count ?? 0;
+                var count = matching.Count;
                 findings.Add(
                     Finding.Warning(
                         "pdf.sourceCount",
@@ -173,7 +140,7 @@ internal static class PdfProcessPlanner
                 continue;
             }
 
-            var outgoing = outgoingBySource.TryGetValue(taskId, out var list) ? list : [];
+            var outgoing = graph.OutgoingFlows(taskId);
             if (outgoing.Count != 1)
             {
                 findings.Add(
@@ -191,12 +158,12 @@ internal static class PdfProcessPlanner
             var taskFlow = outgoing[0];
             var pdfTaskId = PdfTaskIdFor(taskId);
 
-            if (elementsById.ContainsKey(pdfTaskId) || insertedIds.Contains(pdfTaskId))
+            if (graph.ContainsElementId(pdfTaskId) || insertedIds.Contains(pdfTaskId))
             {
                 if (
-                    parsedTasksById.TryGetValue(pdfTaskId, out var existingTask)
-                    && existingTask.Parsed.Element == ProcessTaskElement.ServiceTask
-                    && existingTask.Parsed.TaskType == "pdf"
+                    graph.TryGetTask(pdfTaskId, out var existingTask)
+                    && existingTask.Value.Element == ProcessTaskElement.ServiceTask
+                    && existingTask.Value.TaskType == "pdf"
                 )
                 {
                     findings.Add(
@@ -222,14 +189,8 @@ internal static class PdfProcessPlanner
             }
 
             var flow = taskFlow;
-            var taskType = parsedTasksById.TryGetValue(taskId, out var parsedTask) ? parsedTask.Parsed.TaskType : null;
-            var routing = FindGatewayActionRouting(
-                taskType,
-                taskFlow,
-                gatewaysById,
-                outgoingBySource,
-                incomingByTarget
-            );
+            var taskType = graph.TryGetTask(taskId, out var parsedTask) ? parsedTask.Value.TaskType : null;
+            var routing = FindGatewayActionRouting(taskType, taskFlow, graph);
             switch (routing)
             {
                 case GatewayActionRouting.SignBranch signBranch:
@@ -253,15 +214,15 @@ internal static class PdfProcessPlanner
                     continue;
             }
 
-            if (flow.Parsed.Id is not { Length: > 0 } flowId)
+            if (flow.Value.Id is not { Length: > 0 } flowId)
             {
                 skippedTasks.Add(taskId);
                 continue;
             }
 
-            var originalTarget = flow.Parsed.Target;
+            var originalTarget = flow.Value.Target;
             var newFlowId = PdfFlowId(pdfTaskId, originalTarget);
-            if (elementsById.ContainsKey(newFlowId) || insertedIds.Contains(newFlowId))
+            if (graph.ContainsElementId(newFlowId) || insertedIds.Contains(newFlowId))
             {
                 findings.Add(
                     Finding.Warning(
@@ -288,10 +249,7 @@ internal static class PdfProcessPlanner
                 );
             }
 
-            var sourceAnchor =
-                elementsById.TryGetValue(flow.Parsed.Source, out var anchors) && anchors.Count > 0
-                    ? anchors[0]
-                    : sourceElement;
+            var sourceAnchor = graph.ElementsWithId(flow.Value.Source) is [var anchor, ..] ? anchor : sourceElement;
 
             writer.InsertServiceTask(
                 flow.Entry,
@@ -305,22 +263,41 @@ internal static class PdfProcessPlanner
             insertedIds.Add(newFlowId);
             insertedTasks.Add(taskId);
 
-            EnsureGatewayDataTypes(
-                processFile.Path,
-                writer,
-                originalTarget,
-                taskId,
-                dataTypeId,
-                gatewaysById,
-                outgoingBySource,
-                pinnedGateways,
-                visited: [],
-                findings
-            );
+            foreach (
+                var pin in ServiceTaskGatewayPinning.PinDownstreamGateways(
+                    graph,
+                    writer,
+                    originalTarget,
+                    dataTypeId,
+                    pinnedGateways
+                )
+            )
+            {
+                findings.Add(
+                    pin.Pinned
+                        ? Finding.Warning(
+                            "pdf.pinnedGatewayModel",
+                            $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
+                                + $"from task '{taskId}', which the inserted PDF service task now precedes. Set "
+                                + $"<altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> on the "
+                                + "gateway to preserve that behavior - adjust it if the gateway expressions target "
+                                + "a different data model.",
+                            [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
+                        )
+                        : Finding.Warning(
+                            "pdf.unknownGatewayModel",
+                            $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
+                                + $"from task '{taskId}', which the inserted PDF service task now precedes. The "
+                                + "data type could not be determined from applicationmetadata.json - please set "
+                                + "<altinn:connectedDataTypeId> on the gateway manually.",
+                            [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
+                        )
+                );
+            }
 
             if (doc.HasDiagram)
             {
-                var flowSourceId = flow.Parsed.Source;
+                var flowSourceId = flow.Value.Source;
                 if (writer.TryAddDiagramTaskAndEdge(flowSourceId, pdfTaskId, flowId, newFlowId, originalTarget))
                 {
                     addedShapes = true;
@@ -360,85 +337,37 @@ internal static class PdfProcessPlanner
         return new([.. insertedTasks], [.. skippedTasks], [.. orderedFindings]);
     }
 
-    private sealed record FlowInfo(SequenceFlowEntry Entry, V9SequenceFlow Parsed);
-
     private abstract record GatewayActionRouting
     {
         public sealed record None : GatewayActionRouting;
 
-        public sealed record SignBranch(string GatewayId, FlowInfo SignFlow) : GatewayActionRouting;
+        public sealed record SignBranch(string GatewayId, V9ProcessGraph.Flow SignFlow) : GatewayActionRouting;
 
         public sealed record Unsupported(string GatewayId) : GatewayActionRouting;
     }
 
-    private static Dictionary<string, List<FlowInfo>> BuildOutgoingFlows(
-        FormsProcessDocument document,
-        V9ProcessParser parser
-    )
-    {
-        var map = new Dictionary<string, List<FlowInfo>>(StringComparer.Ordinal);
-        foreach (var entry in document.SequenceFlows)
-        {
-            if (!parser.TryParse(entry, out var parsed, out _))
-                continue;
-            if (!map.TryGetValue(parsed.Source, out var list))
-            {
-                list = [];
-                map.Add(parsed.Source, list);
-            }
-
-            list.Add(new FlowInfo(entry, parsed));
-        }
-
-        return map;
-    }
-
-    private static Dictionary<string, List<FlowInfo>> BuildIncomingFlows(
-        FormsProcessDocument document,
-        V9ProcessParser parser
-    )
-    {
-        var map = new Dictionary<string, List<FlowInfo>>(StringComparer.Ordinal);
-        foreach (var entry in document.SequenceFlows)
-        {
-            if (!parser.TryParse(entry, out var parsed, out _))
-                continue;
-            if (!map.TryGetValue(parsed.Target, out var list))
-            {
-                list = [];
-                map.Add(parsed.Target, list);
-            }
-
-            list.Add(new FlowInfo(entry, parsed));
-        }
-
-        return map;
-    }
-
     private static GatewayActionRouting FindGatewayActionRouting(
         string? taskType,
-        FlowInfo taskFlow,
-        Dictionary<string, (ExclusiveGatewayEntry Entry, V9ExclusiveGateway Parsed)> gatewaysById,
-        Dictionary<string, List<FlowInfo>> outgoingBySource,
-        Dictionary<string, List<FlowInfo>> incomingByTarget
+        V9ProcessGraph.Flow taskFlow,
+        V9ProcessGraph graph
     )
     {
-        var targetId = taskFlow.Parsed.Target;
-        if (FindGatewayActionGateway(targetId, gatewaysById, outgoingBySource, visited: []) is not { } gateway)
+        var targetId = taskFlow.Value.Target;
+        if (FindGatewayActionGateway(targetId, graph) is not { } gateway)
             return new GatewayActionRouting.None();
 
         var gatewayId = gateway.Id;
+        var flows = graph.OutgoingFlows(gatewayId);
+        var signFlow = flows.FirstOrDefault(flow => HasActionCondition(flow.Value, "sign"));
         if (
             gatewayId == targetId
             && taskType == "signing"
             && gateway.DefaultFlowId is null
-            && incomingByTarget.TryGetValue(gatewayId, out var incoming)
-            && incoming.Count == 1
-            && outgoingBySource.TryGetValue(gatewayId, out var flows)
+            && graph.IncomingFlows(gatewayId).Count == 1
             && flows.Count == 2
-            && flows.Find(flow => HasActionCondition(flow.Parsed, "sign")) is { } signFlow
-            && flows.Exists(flow => !ReferenceEquals(flow, signFlow) && HasActionCondition(flow.Parsed, "reject"))
-            && FindGatewayActionGateway(signFlow.Parsed.Target, gatewaysById, outgoingBySource, visited: []) is null
+            && signFlow is not null
+            && flows.Any(flow => !ReferenceEquals(flow, signFlow) && HasActionCondition(flow.Value, "reject"))
+            && FindGatewayActionGateway(signFlow.Value.Target, graph) is null
         )
         {
             return new GatewayActionRouting.SignBranch(gatewayId, signFlow);
@@ -447,30 +376,18 @@ internal static class PdfProcessPlanner
         return new GatewayActionRouting.Unsupported(gatewayId);
     }
 
-    private static V9ExclusiveGateway? FindGatewayActionGateway(
-        string elementId,
-        Dictionary<string, (ExclusiveGatewayEntry Entry, V9ExclusiveGateway Parsed)> gatewaysById,
-        Dictionary<string, List<FlowInfo>> outgoingBySource,
-        HashSet<string> visited
-    )
+    private static V9ExclusiveGateway? FindGatewayActionGateway(string elementId, V9ProcessGraph graph)
     {
-        if (!gatewaysById.TryGetValue(elementId, out var gateway) || !visited.Add(elementId))
-            return null;
-
-        if (!outgoingBySource.TryGetValue(elementId, out var outgoing))
-            return null;
-
-        if (
-            outgoing.Exists(flow =>
-                flow.Parsed.ConditionExpression is { } condition && ReferencesGatewayAction(condition)
-            )
-        )
-            return gateway.Parsed;
-
-        foreach (var flow in outgoing)
+        foreach (var gateway in graph.ReachableExclusiveGateways(elementId))
         {
-            if (FindGatewayActionGateway(flow.Parsed.Target, gatewaysById, outgoingBySource, visited) is { } downstream)
-                return downstream;
+            if (
+                graph
+                    .OutgoingFlows(gateway.Value.Id)
+                    .Any(flow => flow.Value.ConditionExpression is { } condition && ReferencesGatewayAction(condition))
+            )
+            {
+                return gateway.Value;
+            }
         }
 
         return null;
@@ -498,71 +415,4 @@ internal static class PdfProcessPlanner
     private static bool ReadsGatewayAction(FormsExpression expression) =>
         expression is FormsExpression.FunctionCall call
         && (call.Function == "gatewayAction" || call.Arguments.Any(ReadsGatewayAction));
-
-    private static void EnsureGatewayDataTypes(
-        AppPath processPath,
-        V9ProcessWriter writer,
-        string elementId,
-        string sourceTaskId,
-        string? dataTypeId,
-        Dictionary<string, (ExclusiveGatewayEntry Entry, V9ExclusiveGateway Parsed)> gatewaysById,
-        Dictionary<string, List<FlowInfo>> outgoingBySource,
-        HashSet<string> pinnedGateways,
-        HashSet<string> visited,
-        List<Finding> findings
-    )
-    {
-        if (!gatewaysById.TryGetValue(elementId, out var gateway) || !visited.Add(elementId))
-            return;
-
-        var outgoing = outgoingBySource.TryGetValue(elementId, out var list) ? list : [];
-        var hasConditions = outgoing.Exists(f => f.Parsed.ConditionExpression is not null);
-        if (hasConditions && gateway.Parsed.ConnectedDataTypeId is null && pinnedGateways.Add(elementId))
-        {
-            if (dataTypeId is null)
-            {
-                findings.Add(
-                    Finding.Warning(
-                        "pdf.unknownGatewayModel",
-                        $"Gateway '{elementId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{sourceTaskId}', which the inserted PDF service task now precedes. The "
-                            + "data type could not be determined from applicationmetadata.json - please set "
-                            + "<altinn:connectedDataTypeId> on the gateway manually.",
-                        [new Evidence(processPath, gateway.Entry.Range.Start.Line, elementId)]
-                    )
-                );
-            }
-            else
-            {
-                writer.SetGatewayConnectedDataType(gateway.Entry, dataTypeId);
-                findings.Add(
-                    Finding.Warning(
-                        "pdf.pinnedGatewayModel",
-                        $"Gateway '{elementId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{sourceTaskId}', which the inserted PDF service task now precedes. Set "
-                            + $"<altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> on the "
-                            + "gateway to preserve that behavior - adjust it if the gateway expressions target "
-                            + "a different data model.",
-                        [new Evidence(processPath, gateway.Entry.Range.Start.Line, elementId)]
-                    )
-                );
-            }
-        }
-
-        foreach (var flow in outgoing)
-        {
-            EnsureGatewayDataTypes(
-                processPath,
-                writer,
-                flow.Parsed.Target,
-                sourceTaskId,
-                dataTypeId,
-                gatewaysById,
-                outgoingBySource,
-                pinnedGateways,
-                visited,
-                findings
-            );
-        }
-    }
 }
