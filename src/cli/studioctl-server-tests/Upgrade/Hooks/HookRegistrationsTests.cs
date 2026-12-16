@@ -71,7 +71,7 @@ public sealed class HookRegistrationsTests
 
         var result = await ConvertHooks(app);
 
-        Assert.Equal(Program("services.AddTransient<Hook>();", after), result.Text("Program.cs"));
+        Assert.Equal(WithProcessImport(Program("services.AddTransient<Hook>();", after)), result.Text("Program.cs"));
         Assert.Contains("Program.cs:12: registered Hook as IOnTaskEndingHandler.", result.Warnings);
         result.Compiles(Target.Value);
     }
@@ -140,8 +140,10 @@ public sealed class HookRegistrationsTests
 
         Assert.Empty(result.Todos);
         Assert.Equal(
-            Program(
-                $"services.AddScoped<{IOnTaskEndingHandler}, Specific>().AddTransient<{IOnTaskEndingHandler}, Shared>();"
+            WithProcessImport(
+                Program(
+                    $"services.AddScoped<{IOnTaskEndingHandler}, Specific>().AddTransient<{IOnTaskEndingHandler}, Shared>();"
+                )
             ),
             result.Text("Program.cs")
         );
@@ -179,9 +181,11 @@ public sealed class HookRegistrationsTests
 
         Assert.Empty(result.Todos);
         Assert.Equal(
-            Program(
-                $"services.AddTransient<{IOnProcessEndedHandler}, Second>();",
-                $"services.AddScoped<{IOnProcessEndedHandler}, First>();"
+            WithProcessImport(
+                Program(
+                    $"services.AddTransient<{IOnProcessEndedHandler}, Second>();",
+                    $"services.AddScoped<{IOnProcessEndedHandler}, First>();"
+                )
             ),
             result.Text("Program.cs")
         );
@@ -216,7 +220,7 @@ public sealed class HookRegistrationsTests
             message => message.Text.EndsWith("No registration of Base was found.", StringComparison.Ordinal)
         );
         Assert.Equal(
-            Program($"services.AddTransient<{IOnProcessEndedHandler}, Derived>();"),
+            WithProcessImport(Program($"services.AddTransient<{IOnProcessEndedHandler}, Derived>();")),
             result.Text("Program.cs")
         );
         result.Compiles(Target.Value);

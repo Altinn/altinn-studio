@@ -14,20 +14,12 @@ internal static class Handler
         var file = hook.Source;
         var model = hook.Model;
         var contract = hook.Contract;
-        string Name(string name) =>
-            TypeNames
-                .Written(
-                    Contract.Namespace + name,
-                    hook.Declaration ?? throw new InvalidOperationException(),
-                    hook.Model,
-                    changes.Names
-                )
-                .ToString();
+        var source = original;
+        string Name(string name) => changes.ProcessType(file, source, name).ToString();
         string handler = Name(contract.Handler);
         string result = Name("HandlerResult");
         string ending = MethodBody.LineEnding(file.Root);
         var scope = contract.Task ? TaskScope.Analyze(original, model, hook.Method.Parameters[0]) : null;
-        var source = original;
         var symbol = hook.Method;
         if (plan is { Changed: true })
         {

@@ -9,7 +9,7 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.Hooks;
 
 internal sealed record Contract(string Old, string Member, string Event)
 {
-    public const string Namespace = "Altinn.App.Core.Features.Process.";
+    public const string Namespace = "Altinn.App.Core.Features.Process";
     public string Handler => $"IOn{Event}Handler";
     public bool Task => Old != "IProcessEnd";
     public int Instance => Task ? 1 : 0;

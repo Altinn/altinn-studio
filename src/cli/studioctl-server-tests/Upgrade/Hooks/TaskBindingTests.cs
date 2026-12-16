@@ -1001,7 +1001,7 @@ public sealed class TaskBindingTests
 
         var result = await ConvertHooks(app);
 
-        Assert.Equal(InApp(after), result.Text(HookPath));
+        Assert.Equal(InHandlerFile(after), result.Text(HookPath));
         Assert.Empty(result.Todos);
     }
 
@@ -1220,7 +1220,7 @@ public sealed class TaskBindingTests
 
         var result = await ConvertHooks(app);
 
-        Assert.Equal(InApp(after), result.Text(HookPath));
+        Assert.Equal(source == after ? InApp(after) : InHandlerFile(after), result.Text(HookPath));
         Assert.Contains(At(source, anchor, "TODO", text), result.Messages);
     }
 
@@ -1483,7 +1483,7 @@ public sealed class TaskBindingTests
         var result = await ConvertHooks(app);
 
         Assert.Equal(
-            InApp(
+            InHandlerFile(
                 $$"""
                 public class ProcessTaskEnd : {{IOnTaskEndingHandler}}
                 {

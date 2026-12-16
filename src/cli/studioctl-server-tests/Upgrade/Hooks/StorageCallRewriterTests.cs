@@ -584,7 +584,7 @@ public sealed class StorageCallRewriterTests
 
         var result = await ConvertHooks(app);
 
-        Assert.Equal(InApp(after), result.Text(HookPath));
+        Assert.Equal(InHandlerFile(after), result.Text(HookPath));
         Assert.Empty(result.Todos);
         result.Compiles(Target.Value);
     }
@@ -1333,7 +1333,7 @@ public sealed class StorageCallRewriterTests
 
         var result = await ConvertHooks(app);
 
-        Assert.Equal(InApp(after), result.Text(HookPath));
+        Assert.Equal(InHandlerFile(after), result.Text(HookPath));
         Assert.Single(result.Todos);
     }
 
@@ -1361,7 +1361,7 @@ public sealed class StorageCallRewriterTests
         var result = await ConvertHooks(app);
 
         Assert.Equal(
-            InApp(
+            InHandlerFile(
                 $$"""
                 public class SkjulteVedleggProcessor : {{IOnTaskEndingHandler}}
                 {
@@ -1440,7 +1440,7 @@ public sealed class StorageCallRewriterTests
         var result = await ConvertHooks(app);
 
         Assert.Equal(
-            InApp(
+            InHandlerFile(
                 $$"""
                 public class Model { public string? WebSakSokeOrd { get; set; } }
 
@@ -1557,7 +1557,7 @@ public sealed class StorageCallRewriterTests
         var result = await ConvertHooks(app);
 
         Assert.Equal(
-            InApp(
+            InHandlerFile(
                 $$"""
                 public class Hook : {{IOnTaskEndingHandler}}
                 {

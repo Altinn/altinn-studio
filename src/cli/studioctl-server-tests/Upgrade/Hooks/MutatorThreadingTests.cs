@@ -273,7 +273,7 @@ public sealed class MutatorThreadingTests
 
         var result = await ConvertHooks(app);
 
-        Assert.Equal(InApp(after), result.Text(HookPath));
+        Assert.Equal(InHandlerFile(after), result.Text(HookPath));
         Assert.Empty(result.Todos);
         result.Compiles(Target.Value);
     }

@@ -38,7 +38,7 @@ public sealed class ProcessEndedPortTests
         );
 
         Assert.Equal(
-            InApp(
+            InHandlerFile(
                 $$"""
                 public class ProcessEnd(ILogger<ProcessEnd> logger) : {{IOnProcessEndedHandler}}
                 {
@@ -55,7 +55,7 @@ public sealed class ProcessEndedPortTests
             result.Text("logic/ProcessEnd.cs")
         );
         Assert.Equal(
-            Program($"services.AddTransient<{IOnProcessEndedHandler}, ProcessEnd>();"),
+            WithProcessImport(Program($"services.AddTransient<{IOnProcessEndedHandler}, ProcessEnd>();")),
             result.Text("Program.cs")
         );
         result.Compiles(Target.Value);

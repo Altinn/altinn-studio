@@ -28,12 +28,18 @@ internal sealed class Changes(IReadOnlyList<CSharpFile> files)
         );
     }
 
+    private readonly HashSet<CSharpFile> _importProcess = [];
+
+    public TypeSyntax ProcessType(CSharpFile file, SyntaxNode at, string name)
+    {
+        var type = TypeName.Written($"{Contract.Namespace}.{name}", at, file.Semantics, Names, [Contract.Namespace]);
+        if (type is IdentifierNameSyntax && !Names.Imports(at, Contract.Namespace))
+            _importProcess.Add(file);
+        return type;
+    }
+
     public void Retarget(CSharpFile file, TypeSyntax reference, string handler) =>
-        Replace(
-            file,
-            reference,
-            TypeNames.Written(Contract.Namespace + handler, reference, file.Semantics, Names).WithTriviaFrom(reference)
-        );
+        Replace(file, reference, ProcessType(file, reference, handler).WithTriviaFrom(reference));
 
     public void Insert(SyntaxNode at, SyntaxNode node) => _before.Add(at, node);
 
@@ -80,6 +86,8 @@ internal sealed class Changes(IReadOnlyList<CSharpFile> files)
                 .ToList();
             if (removed.Count > 0)
                 root = UnusedPdfFormatters.WithoutLines(root, removed);
+            if (_importProcess.Contains(file))
+                root = root.AddUsings(UsingDirectives.Create(Contract.Namespace, UsingDirectives.NewLine(root)));
             file.Replace(root);
             run.Report(
                 Finding.Changed(

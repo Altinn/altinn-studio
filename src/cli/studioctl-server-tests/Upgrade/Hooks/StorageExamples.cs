@@ -637,6 +637,8 @@ internal static class StorageExamples
 
     public static Advice Todo(string text) => new(text, "TODO");
 
+    public static string InHandlerFile(string members) => HookExamples.WithProcessImport(InApp(members));
+
     /// <summary>A class in the app's namespace, after <see cref="Usings"/>.</summary>
     public static string InApp(string members) =>
         $$"""

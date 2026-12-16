@@ -60,15 +60,15 @@ internal sealed record HookResult(UpgradeRun Run)
 
 internal static class HookExamples
 {
-    public const string IOnTaskStartingHandler = "global::Altinn.App.Core.Features.Process.IOnTaskStartingHandler";
-    public const string IOnTaskEndingHandler = "global::Altinn.App.Core.Features.Process.IOnTaskEndingHandler";
-    public const string IOnTaskAbandoningHandler = "global::Altinn.App.Core.Features.Process.IOnTaskAbandoningHandler";
-    public const string IOnProcessEndedHandler = "global::Altinn.App.Core.Features.Process.IOnProcessEndedHandler";
-    public const string OnTaskStartingContext = "global::Altinn.App.Core.Features.Process.OnTaskStartingContext";
-    public const string OnTaskEndingContext = "global::Altinn.App.Core.Features.Process.OnTaskEndingContext";
-    public const string OnTaskAbandoningContext = "global::Altinn.App.Core.Features.Process.OnTaskAbandoningContext";
-    public const string OnProcessEndedContext = "global::Altinn.App.Core.Features.Process.OnProcessEndedContext";
-    public const string HandlerResult = "global::Altinn.App.Core.Features.Process.HandlerResult";
+    public const string IOnTaskStartingHandler = "IOnTaskStartingHandler";
+    public const string IOnTaskEndingHandler = "IOnTaskEndingHandler";
+    public const string IOnTaskAbandoningHandler = "IOnTaskAbandoningHandler";
+    public const string IOnProcessEndedHandler = "IOnProcessEndedHandler";
+    public const string OnTaskStartingContext = "OnTaskStartingContext";
+    public const string OnTaskEndingContext = "OnTaskEndingContext";
+    public const string OnTaskAbandoningContext = "OnTaskAbandoningContext";
+    public const string OnProcessEndedContext = "OnProcessEndedContext";
+    public const string HandlerResult = "HandlerResult";
     public const string IInstanceDataMutator = "global::Altinn.App.Core.Features.IInstanceDataMutator";
 
     /// <summary>The usings a fixture's hook class needs; the v8 app template has no implicit usings.</summary>
@@ -350,6 +350,15 @@ internal static class HookExamples
             ? throw new ArgumentException($"Not in the fixture: {text}", nameof(text))
             : source[..index].Count(static c => c == '\n') + 1;
     }
+
+    public static string WithProcessImport(string source) =>
+        source.Replace(
+            "\n\nnamespace App",
+            "\nusing Altinn.App.Core.Features.Process;\n\nnamespace App",
+            StringComparison.Ordinal
+        );
+
+    public static string InHandlerFile(string members) => HookExamples.WithProcessImport(InApp(members));
 
     /// <summary>A class in the app's namespace, after <see cref="Usings"/>.</summary>
     public static string InApp(string members) =>

@@ -68,9 +68,9 @@ public sealed class ProcessHooksTests
             new RemovedApis()
         );
         var evidence = run.Step("csharp.removedApis").Findings.SelectMany(f => f.Evidence).ToList();
-        Assert.DoesNotContain(evidence, e => e.Path.Value == Path || e.Path.Value == "App/Program.cs" && e.Line == 11);
+        Assert.DoesNotContain(evidence, e => e.Path.Value == Path || e.Path.Value == "App/Program.cs" && e.Line == 12);
         Assert.Contains(evidence, e => e.Path.Value == "App/Blocked.cs");
-        Assert.Contains(evidence, e => e.Path.Value == "App/Program.cs" && e.Line == 12);
+        Assert.Contains(evidence, e => e.Path.Value == "App/Program.cs" && e.Line == 13);
     }
 
     [Theory]
@@ -91,12 +91,51 @@ public sealed class ProcessHooksTests
         Assert.Equal(code, code.ReplaceLineEndings("\r\n"));
     }
 
-    [Fact]
-    public async Task ImportedNamesAreShortUnlessShadowed()
+    [Theory]
+    [InlineData("")]
+    [InlineData("using Altinn.App.Core.Features.Process;\n")]
+    public async Task ImportsProcessOnce(string imports)
     {
-        var source = "using Altinn.App.Core.Features.Process;\nusing HandlerResult = System.String;\n" + _source;
-        var result = await ConvertHooks(TestApp.Empty().WithFile(Path, source));
-        Assert.Contains($"Task<{HandlerResult}> Execute(OnTaskEndingContext context)", result.Run.Text(Path));
+        var result = await ConvertHooks(TestApp.Empty().WithFile(Path, imports + _source));
+        var code = result.Run.Text(Path);
+        Assert.Single(code.Split('\n'), line => line == "using Altinn.App.Core.Features.Process;");
+        Assert.Contains("class Hook : IOnTaskEndingHandler", code);
+        Assert.Contains("Task<HandlerResult> Execute(OnTaskEndingContext context)", code);
+        Assert.Contains("HandlerResult.Success()", code);
+        result.Compiles(Target.Value);
+    }
+
+    [Theory]
+    [InlineData("using Altinn.App.Core.Features.Process;\nusing HandlerResult = System.String;", "", "")]
+    [InlineData("", "public class HandlerResult { }", "")]
+    [InlineData("", "", "public class HandlerResult { }")]
+    [InlineData("using Other;", "", "")]
+    public async Task QualifiesOnlyTheShadowedName(string imports, string sibling, string nested)
+    {
+        var source =
+            imports
+            + "\n"
+            + InApp(
+                $$"""
+                {{sibling}}
+                public class Hook : IProcessTaskEnd
+                {
+                    {{nested}}
+                    public Task End(string taskId, Instance instance) => Task.CompletedTask;
+                }
+                """
+            );
+        var app = TestApp.Empty().WithFile(Path, source);
+        if (imports == "using Other;")
+            app = app.WithFile("App/Other.cs", "namespace Other; public class HandlerResult { }");
+        var result = await ConvertHooks(app);
+        var code = result.Run.Text(Path);
+        Assert.Contains("class Hook : IOnTaskEndingHandler", code);
+        Assert.Contains(
+            "Task<global::Altinn.App.Core.Features.Process.HandlerResult> Execute(OnTaskEndingContext context)",
+            code
+        );
+        Assert.Contains("global::Altinn.App.Core.Features.Process.HandlerResult.Success()", code);
         result.Compiles(Target.Value);
     }
 }

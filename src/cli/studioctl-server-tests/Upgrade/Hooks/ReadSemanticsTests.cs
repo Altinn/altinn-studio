@@ -350,7 +350,7 @@ public sealed class ReadSemanticsTests
 
         var result = await ConvertHooks(app);
 
-        Assert.Equal(InApp(after), result.Text(HookPath));
+        Assert.Equal(InHandlerFile(after), result.Text(HookPath));
         Assert.Equal(
             skipsWrite,
             result.Todos.Any(todo => todo.Contains("This return skips the write of form.", StringComparison.Ordinal))
@@ -543,7 +543,7 @@ public sealed class ReadSemanticsTests
         var result = await ConvertHooks(app);
 
         Assert.Equal(
-            InApp(
+            InHandlerFile(
                 $$"""
                 public class Skjema { public string? Status { get; set; } }
 
