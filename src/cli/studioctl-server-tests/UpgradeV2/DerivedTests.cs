@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
@@ -14,13 +15,23 @@ public sealed class DerivedTests
     private static readonly TestApp _app = TestApp.Empty().WithFile("App/A.cs", "class A { }\n");
 
     // A migration that needs the value through the C# files it declares, and says whether the files have semantics.
-    private static TestMigration Needs(string id, Derived<CSharpProject> project, List<bool>? compiled = null) =>
+    private static TestMigration Needs(
+        string id,
+        Derived<CSharpProject> project,
+        ConcurrentQueue<bool>? compiled = null
+    ) =>
         new(
             id,
             migration =>
             {
                 var code = migration.Reads(new CSharpFiles("App/**/*.cs", compiledAs: project));
-                migration.Runs(run => compiled?.AddRange(run.Read(code).Select(file => file.Semantics is not null)));
+                migration.Runs(run =>
+                {
+                    if (compiled is null)
+                        return;
+                    foreach (var file in run.Read(code))
+                        compiled.Enqueue(file.Semantics is not null);
+                });
             }
         );
 
@@ -37,12 +48,14 @@ public sealed class DerivedTests
                 return Task.FromResult<CSharpProject?>(TestProject.Referencing());
             }
         );
-        var compiled = new List<bool>();
+        var first = new ConcurrentQueue<bool>();
+        var second = new ConcurrentQueue<bool>();
 
-        var run = await UpgradeRun.Of(_app, Needs("first", project, compiled), Needs("second", project, compiled));
+        var run = await UpgradeRun.Of(_app, Needs("first", project, first), Needs("second", project, second));
 
         Assert.Equal(1, times);
-        Assert.Equal([true], compiled.Distinct());
+        Assert.Equal([true, true], first);
+        Assert.Equal([true, true], second);
         Assert.Equal(["first", "second"], run.Steps.Select(step => step.Id));
         Assert.Equal(
             [UpgradeProgressState.Started, UpgradeProgressState.Completed],
@@ -62,7 +75,7 @@ public sealed class DerivedTests
                 return Task.FromResult<CSharpProject?>(null);
             }
         );
-        var compiled = new List<bool>();
+        var compiled = new ConcurrentQueue<bool>();
 
         var run = await UpgradeRun.Of(_app, Needs("needs", project, compiled));
 
@@ -70,7 +83,7 @@ public sealed class DerivedTests
         Assert.Equal(StepStatus.Completed, run.Step("test.project").Status);
         Assert.Equal(["project.notLoaded"], run.Step("test.project").Findings.Select(finding => finding.Code));
         Assert.Equal(StepStatus.Completed, run.Step("needs").Status);
-        Assert.Equal([false], compiled.Distinct());
+        Assert.Equal([false, false], compiled);
     }
 
     [Fact]
@@ -81,7 +94,7 @@ public sealed class DerivedTests
             "The project",
             _ => throw new InvalidOperationException("No SDK.")
         );
-        var compiled = new List<bool>();
+        var compiled = new ConcurrentQueue<bool>();
 
         var run = await UpgradeRun.Of(
             Names.App("a.json").WithFile("App/A.cs", "class A { }\n"),
@@ -107,7 +120,7 @@ public sealed class DerivedTests
             "The project",
             _ => throw new InvalidOperationException("Not asked for.")
         );
-        var compiled = new List<bool>();
+        var compiled = new ConcurrentQueue<bool>();
 
         var run = await UpgradeRun.Of(
             UpgradeRun.Snapshot(_app).Given(project, TestProject.Referencing()),
@@ -115,6 +128,6 @@ public sealed class DerivedTests
         );
 
         Assert.Equal(["needs"], run.Steps.Select(step => step.Id));
-        Assert.Equal([true], compiled.Distinct());
+        Assert.Equal([true, true], compiled);
     }
 }
