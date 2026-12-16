@@ -9,7 +9,7 @@ namespace Studioctl.Tests.Upgrade;
 public sealed class ProjectFrameworkTests
 {
     private const string Id = "project.framework";
-    private const string Target = "9.0.0-preview.12";
+    private const string Target = "9.0.0-preview.18";
 
     private static PublishedPackages Published(string[] api, string[] core) =>
         new([Package("Altinn.App.Api", api), Package("Altinn.App.Core", core)]);
@@ -106,15 +106,15 @@ public sealed class ProjectFrameworkTests
             <Project Sdk="Microsoft.NET.Sdk.Web">
               <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
               <ItemGroup>
-                <PackageReference Include="Altinn.App.Api" Version="[9.0.0-preview.12]" />
-                <PackageReference Include="Altinn.App.Core" Version="9.0.0-preview.14" />
+                <PackageReference Include="Altinn.App.Api" Version="[9.0.0-preview.18]" />
+                <PackageReference Include="Altinn.App.Core" Version="9.0.0-preview.19" />
               </ItemGroup>
             </Project>
             """
         );
 
-        Assert.Contains("Include=\"Altinn.App.Api\" Version=\"[9.0.0-preview.12]\"", run.Text(AppPaths.Project));
-        Assert.Contains("Include=\"Altinn.App.Core\" Version=\"9.0.0-preview.14\"", run.Text(AppPaths.Project));
+        Assert.Contains("Include=\"Altinn.App.Api\" Version=\"[9.0.0-preview.18]\"", run.Text(AppPaths.Project));
+        Assert.Contains("Include=\"Altinn.App.Core\" Version=\"9.0.0-preview.19\"", run.Text(AppPaths.Project));
         Assert.Contains("<TargetFramework>net11.0</TargetFramework>", run.Text(AppPaths.Project));
         var finding = Assert.Single(run.Step(Id).Findings);
         Assert.Equal((FindingKind.Changed, "project.frameworkMoved"), (finding.Kind, finding.Code));
@@ -373,7 +373,9 @@ public sealed class ProjectFrameworkTests
     [InlineData("9.0.0-preview.7", false)]
     [InlineData("9.*", false)]
     [InlineData("$(CoreVersion)", false)]
-    [InlineData("9.0.0-preview.10", true)]
+    [InlineData("9.0.0-preview.10", false)]
+    [InlineData("9.0.0-preview.17", false)]
+    [InlineData("9.0.0-preview.18", true)]
     public async Task InheritedAppLibraryVersionsMustBeExactV9AtOrAboveMinimum(string inheritedVersion, bool allowed)
     {
         const string project =

@@ -9,7 +9,7 @@ namespace Studioctl.Tests.Upgrade;
 public sealed class PackagesForV9Tests
 {
     private const string Id = "project.packagesForV9";
-    private const string Target = "9.0.0-preview.12";
+    private const string Target = "9.0.0-preview.18";
 
     private static PublishedVersion Version(
         string version,
@@ -130,7 +130,7 @@ public sealed class PackagesForV9Tests
             "Altinn.Plugin",
             [
                 Version("1.0.0", "net8.0", ("Altinn.App.Api", "[8.0.0, )")),
-                Version("2.0.0", "net11.0", ("Altinn.App.Api", "[9.0.0-preview.15, )")),
+                Version("2.0.0", "net11.0", ("Altinn.App.Api", "[9.0.0-preview.19, )")),
             ]
         );
         const string project = $"""

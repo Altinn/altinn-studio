@@ -23,14 +23,14 @@ public sealed class V8ToV9VerifyTests
     }
 
     [Theory]
-    [InlineData("8.12.13", "9.0.0-preview.12", "9.0.0-preview.12", true)]
+    [InlineData("8.12.13", "9.0.0-preview.18", "9.0.0-preview.18", true)]
     [InlineData("8.12.13", "9.0.5", "9.0.5", true)]
     [InlineData("8.12.13", "9.0.7", "9.0.5", true)]
     [InlineData("8.12.13", "8.12.13", "9.0.5", false)]
     [InlineData("8.12.13", "9.0.5", "8.12.13", false)]
     [InlineData("8.12.13", "9.0.5", null, false)]
     [InlineData("8.12.13", "9.0.5", "10.0.0", false)]
-    [InlineData("8.12.13", "9.0.0-preview.9", "9.0.0-preview.12", false)]
+    [InlineData("8.12.13", "9.0.0-preview.17", "9.0.0-preview.18", false)]
     [InlineData("8.12.13", "9.*", "9.0.5", false)]
     [InlineData("9.0.6", "9.0.5", "9.0.6", false)]
     [InlineData("9.0.6", "9.0.6", "9.0.7", true)]

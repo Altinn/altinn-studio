@@ -197,13 +197,13 @@ public sealed class PackageSourcesTests
 
     [Theory]
     [InlineData(
-        new[] { "9.0.0-preview.10", "9.0.0-preview.12" },
-        new[] { "9.0.0-preview.10", "9.0.0-preview.12" },
-        "9.0.0-preview.12"
+        new[] { "9.0.0-preview.18", "9.0.0-preview.19" },
+        new[] { "9.0.0-preview.18", "9.0.0-preview.19" },
+        "9.0.0-preview.19"
     )]
     [InlineData(new[] { "9.0.0", "9.1.0-preview.1" }, new[] { "9.0.0", "9.1.0-preview.1" }, "9.0.0")]
-    [InlineData(new[] { "9.0.0-preview.12" }, new[] { "9.0.0-preview.11" }, null)]
-    [InlineData(new[] { "8.9.0", "9.0.0-preview.9", "10.0.0" }, new[] { "8.9.0", "9.0.0-preview.9", "10.0.0" }, null)]
+    [InlineData(new[] { "9.0.0-preview.19" }, new[] { "9.0.0-preview.18" }, null)]
+    [InlineData(new[] { "8.9.0", "9.0.0-preview.17", "10.0.0" }, new[] { "8.9.0", "9.0.0-preview.17", "10.0.0" }, null)]
     public void TheVersionToMoveToIsTheNewestOfV9ThatBothPackagesHaveAReleaseFirst(
         string[] api,
         string[] core,

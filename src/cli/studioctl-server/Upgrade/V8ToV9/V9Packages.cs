@@ -22,7 +22,7 @@ internal static class V9Packages
     ];
 
     /// <summary>The first version of v9 that an app can be moved to.</summary>
-    public static readonly NuGetVersion First = NuGetVersion.Parse("9.0.0-preview.10");
+    public static readonly NuGetVersion First = NuGetVersion.Parse("9.0.0-preview.18");
 
     public static readonly Derived<PublishedPackages> Value = Derived.ByTools<PublishedPackages>(
         Id,

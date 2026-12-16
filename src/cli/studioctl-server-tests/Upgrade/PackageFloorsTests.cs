@@ -9,7 +9,7 @@ namespace Studioctl.Tests.Upgrade;
 public sealed class PackageFloorsTests
 {
     private const string Id = "project.packageFloors";
-    private const string Target = "9.0.0-preview.12";
+    private const string Target = "9.0.0-preview.18";
 
     private static PackageNeeds Group(string framework, params (string Id, string Range)[] deps) =>
         new(framework, [.. deps.Select(dep => new NeededPackage(dep.Id, VersionRange.Parse(dep.Range)))]);

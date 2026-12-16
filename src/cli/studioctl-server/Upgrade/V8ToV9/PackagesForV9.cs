@@ -14,6 +14,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </remarks>
 internal sealed class PackagesForV9 : IMigration
 {
+    // The upgraded app needs the newer handler APIs. A dependency already built for v9
+    // can still accept that target even if its supported range starts earlier.
+    private static readonly NuGetVersion _firstCompatible = NuGetVersion.Parse("9.0.0-preview.10");
+
     public string Id => "project.packagesForV9";
     public string Name => "Packages built for v9";
     public string CleanMessage => "No referenced packages built for an older Altinn.App";
@@ -138,7 +142,7 @@ internal sealed class PackagesForV9 : IMigration
     private static bool IsBuiltForOlderAppLibrary(PublishedVersion version)
     {
         var ranges = AppLibraryRanges(version) ?? [.. V9Packages.AppLibrary.SelectMany(version.Accepts)];
-        return ranges.Count > 0 && ranges.Any(range => !range.HasLowerBound || range.MinVersion < V9Packages.First);
+        return ranges.Count > 0 && ranges.Any(range => !range.HasLowerBound || range.MinVersion < _firstCompatible);
     }
 
     private static bool IsBuiltForV9(PublishedVersion candidate, NuGetVersion target)
@@ -148,7 +152,7 @@ internal sealed class PackagesForV9 : IMigration
             && ranges.All(range =>
                 range.HasLowerBound
                 && range.MinVersion.Major == V9Packages.First.Major
-                && range.MinVersion >= V9Packages.First
+                && range.MinVersion >= _firstCompatible
                 && range.Satisfies(target)
             );
     }
