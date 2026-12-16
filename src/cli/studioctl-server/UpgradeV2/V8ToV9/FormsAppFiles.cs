@@ -125,6 +125,9 @@ internal static class FormsAppFiles
     /// <summary>The code of the app, compiled as its project compiled it before the upgrade.</summary>
     public static readonly CSharpFiles Code = new(AppPaths.App + "/**/*.cs", compiledAs: V8Project.Value);
 
+    /// <summary>Every C# source file in the repository, including test projects, read as syntax only.</summary>
+    public static readonly CSharpFiles AllCode = new("**/*.cs");
+
     /// <summary>The classes of the data models.</summary>
     public static readonly CSharpFiles DataModels = Code.Only(AppPaths.Models + "/**/*.cs");
 
@@ -141,6 +144,24 @@ internal static class FormsAppFiles
     public static readonly AppFile<DockerfileDocument> Dockerfile = new(
         AppPaths.Dockerfile,
         DockerfileDocument.TryParse
+    );
+
+    /// <summary>An app-folder container build file, when a repository keeps one beside <c>App.csproj</c>.</summary>
+    public static readonly AppFile<DockerfileDocument> AppDockerfile = new(
+        AppPaths.App + "/" + AppPaths.Dockerfile,
+        DockerfileDocument.TryParse
+    );
+
+    /// <summary>The VS Code launch configuration at the repository root.</summary>
+    public static readonly AppFile<VsCodeLaunchDocument> VsCodeLaunch = new(
+        AppPaths.VsCodeLaunch,
+        VsCodeLaunchDocument.TryParse
+    );
+
+    /// <summary>The VS Code launch configuration inside <c>App/</c>.</summary>
+    public static readonly AppFile<VsCodeLaunchDocument> AppVsCodeLaunch = new(
+        AppPaths.App + "/" + AppPaths.VsCodeLaunch,
+        VsCodeLaunchDocument.TryParse
     );
 
     /// <summary>The authorization policy: who may do what with the instances of the app, and when.</summary>
