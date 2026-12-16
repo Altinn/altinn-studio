@@ -48,7 +48,7 @@ internal sealed class Addresses : IMigration
                         Finding.Changed(
                             Id,
                             $"Renamed AddressComponent '{component.Id}' to Address.",
-                            [LayoutComponents.At(page, component)]
+                            [new Evidence(page.Path, entry.Range.Start.Line, component.Id)]
                         )
                     );
                 }

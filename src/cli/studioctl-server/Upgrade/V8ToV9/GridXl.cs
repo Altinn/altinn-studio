@@ -18,24 +18,19 @@ internal sealed class GridXl : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, writeV8, _) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var writeV8 = new V8LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
-                {
-                    if (!v8.TryParse(component, out var read, out _) || read.Grid is not { HasXl: true })
-                        continue;
+                if (read.Grid is not { HasXl: true })
+                    continue;
 
-                    writeV8.RemoveGridXl(component);
-                    run.Report(
-                        Finding.Changed(
-                            "layouts.gridXl",
-                            $"Removed the width for the widest screens (xl) from the grid of '{read.Id}' in {page.Path}, which v9 does not read.",
-                            [new Evidence(page.Path, component.Range.Start.Line, read.Id)]
-                        )
-                    );
-                }
+                writeV8.RemoveGridXl(component);
+                run.Report(
+                    Finding.Changed(
+                        "layouts.gridXl",
+                        $"Removed the width for the widest screens (xl) from the grid of '{read.Id}' in {page.Path}, which v9 does not read.",
+                        [new Evidence(page.Path, component.Range.Start.Line, read.Id)]
+                    )
+                );
             }
         });
     }

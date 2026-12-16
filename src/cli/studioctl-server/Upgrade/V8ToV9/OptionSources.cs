@@ -23,46 +23,38 @@ internal sealed class OptionSources : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
-                {
-                    if (
-                        !v8.TryParse(component, out var read, out _)
-                        || read is not V8OptionsComponent { UsedSource: { } used } options
-                    )
-                        continue;
+                if (read is not V8OptionsComponent { UsedSource: { } used } options)
+                    continue;
 
-                    var removed = options.Sources.Where(source => source != used).ToArray();
-                    // v9 opens a form that says secure is false beside another source, so that is left as written.
-                    var secure = used != ComponentOptionSource.OptionsId && options.Secure == true;
-                    if (removed.Length == 0 && !secure)
-                        continue;
+                var removed = options.Sources.Where(source => source != used).ToArray();
+                // v9 opens a form that says secure is false beside another source, so that is left as written.
+                var secure = used != ComponentOptionSource.OptionsId && options.Secure == true;
+                if (removed.Length == 0 && !secure)
+                    continue;
 
-                    v9.SetOptionSource(component, used);
-                    var evidence = new Evidence(page.Path, component.Range.Start.Line, options.Id);
-                    var held = removed.Where(source => Holds(options, source)).ToArray();
-                    var names = removed.Select(Written).Concat(secure ? ["secure"] : []);
-                    run.Report(
-                        held.Length > 0
-                            ? Finding.Warning(
-                                "layouts.optionSource",
-                                $"'{options.Id}' in {page.Path} had both {Written(used)} and {string.Join(" and ", held.Select(Written))}. "
-                                    + $"The app frontend used {Written(used)}, and v9 does not open a form with more than one source, "
-                                    + $"so the upgrade removed {string.Join(" and ", held.Select(source => Described(options, source)))}. "
-                                    + $"Check that {Written(used)} is the source you meant.",
-                                [evidence]
-                            )
-                            : Finding.Changed(
-                                "layouts.unusedOptionSource",
-                                $"Removed {string.Join(" and ", names)} from '{options.Id}' in {page.Path}, which the app "
-                                    + $"frontend did not use beside {Written(used)} and v9 does not open a form with.",
-                                [evidence]
-                            )
-                    );
-                }
+                v9.SetOptionSource(component, used);
+                var evidence = new Evidence(page.Path, component.Range.Start.Line, options.Id);
+                var held = removed.Where(source => Holds(options, source)).ToArray();
+                var names = removed.Select(Written).Concat(secure ? ["secure"] : []);
+                run.Report(
+                    held.Length > 0
+                        ? Finding.Warning(
+                            "layouts.optionSource",
+                            $"'{options.Id}' in {page.Path} had both {Written(used)} and {string.Join(" and ", held.Select(Written))}. "
+                                + $"The app frontend used {Written(used)}, and v9 does not open a form with more than one source, "
+                                + $"so the upgrade removed {string.Join(" and ", held.Select(source => Described(options, source)))}. "
+                                + $"Check that {Written(used)} is the source you meant.",
+                            [evidence]
+                        )
+                        : Finding.Changed(
+                            "layouts.unusedOptionSource",
+                            $"Removed {string.Join(" and ", names)} from '{options.Id}' in {page.Path}, which the app "
+                                + $"frontend did not use beside {Written(used)} and v9 does not open a form with.",
+                            [evidence]
+                        )
+                );
             }
         });
     }

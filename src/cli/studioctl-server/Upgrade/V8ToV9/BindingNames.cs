@@ -43,40 +43,32 @@ internal sealed class BindingNames : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
+                switch (read)
                 {
-                    if (!v8.TryParse(component, out var read, out _))
-                        continue;
-
-                    switch (read)
-                    {
-                        case V8PersonLookup person:
-                            Rename(
-                                run,
-                                page,
-                                component,
-                                person.Id,
-                                person.DataModelBindingNames,
-                                _personLookup,
-                                v9.RenameDataModelBinding
-                            );
-                            break;
-                        case V8RepeatingGroup group:
-                            Rename(
-                                run,
-                                page,
-                                component,
-                                group.Id,
-                                group.TextResourceBindingNames,
-                                _repeatingGroup,
-                                v9.RenameTextResourceBinding
-                            );
-                            break;
-                    }
+                    case V8PersonLookup person:
+                        Rename(
+                            run,
+                            page,
+                            component,
+                            person.Id,
+                            person.DataModelBindingNames,
+                            _personLookup,
+                            v9.RenameDataModelBinding
+                        );
+                        break;
+                    case V8RepeatingGroup group:
+                        Rename(
+                            run,
+                            page,
+                            component,
+                            group.Id,
+                            group.TextResourceBindingNames,
+                            _repeatingGroup,
+                            v9.RenameTextResourceBinding
+                        );
+                        break;
                 }
             }
         });

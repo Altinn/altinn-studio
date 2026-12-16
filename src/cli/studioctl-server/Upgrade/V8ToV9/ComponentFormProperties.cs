@@ -27,52 +27,47 @@ internal sealed class ComponentFormProperties : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
+                if (read.FormProperties is not { } properties)
+                    continue;
+
+                var evidence = new Evidence(page.Path, component.Range.Start.Line, read.Id);
+                var removed = new List<string>();
+                if (properties.Required is { } required)
                 {
-                    if (!v8.TryParse(component, out var read, out _) || read.FormProperties is not { } properties)
-                        continue;
-
-                    var evidence = new Evidence(page.Path, component.Range.Start.Line, read.Id);
-                    var removed = new List<string>();
-                    if (properties.Required is { } required)
+                    if (Conflict(read.Type, required, properties.MinimumCount) is { } conflict)
                     {
-                        if (Conflict(read.Type, required, properties.MinimumCount) is { } conflict)
-                        {
-                            run.Report(
-                                Finding.Manual(
-                                    "layouts.minimum",
-                                    $"The {read.Type} '{read.Id}' in {page.Path} {conflict} The upgrade kept `required`, "
-                                        + "which v9 does not take on it. Set the least number of items you mean, then remove `required`.",
-                                    [evidence]
-                                )
-                            );
-                        }
-                        else
-                        {
-                            v9.RemoveRequired(component);
-                            removed.Add("required");
-                        }
-                    }
-
-                    if (properties.HasReadOnly)
-                    {
-                        v9.RemoveReadOnly(component);
-                        removed.Add("readOnly");
-                    }
-
-                    if (removed.Count > 0)
                         run.Report(
-                            Finding.Changed(
-                                "layouts.formProperties",
-                                $"Removed {string.Join(" and ", removed)} from the {read.Type} '{read.Id}' in {page.Path}, which v9 does not take on it.",
+                            Finding.Manual(
+                                "layouts.minimum",
+                                $"The {read.Type} '{read.Id}' in {page.Path} {conflict} The upgrade kept `required`, "
+                                    + "which v9 does not take on it. Set the least number of items you mean, then remove `required`.",
                                 [evidence]
                             )
                         );
+                    }
+                    else
+                    {
+                        v9.RemoveRequired(component);
+                        removed.Add("required");
+                    }
                 }
+
+                if (properties.HasReadOnly)
+                {
+                    v9.RemoveReadOnly(component);
+                    removed.Add("readOnly");
+                }
+
+                if (removed.Count > 0)
+                    run.Report(
+                        Finding.Changed(
+                            "layouts.formProperties",
+                            $"Removed {string.Join(" and ", removed)} from the {read.Type} '{read.Id}' in {page.Path}, which v9 does not take on it.",
+                            [evidence]
+                        )
+                    );
             }
         });
     }

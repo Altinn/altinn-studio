@@ -13,49 +13,38 @@ internal sealed class ValidationTriggers : IMigration
         var pages = migration.Edits(FormsAppFiles.LayoutSetPages);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (
+                var (component, evidence, _, v3, v4) in LayoutPages.Frontend3<Frontend3LayoutComponent>(run.Open(pages))
+            )
             {
-                var parser = new Frontend3LayoutParser(page.Document);
-                var v3 = new Frontend3LayoutWriter(page.Edit);
-                var v4 = new V8LayoutWriter(page.Edit);
-
-                foreach (var component in parser.Components)
+                var entry = component.Entry;
+                if (LayoutComponents.IsFormField(component.Type))
                 {
-                    var entry = component.Entry;
-                    if (LayoutComponents.IsFormField(component.Type))
-                    {
-                        bool changed = v3.RemoveTriggers(entry);
-                        if (component.ShowValidations is ["AllExceptRequired"])
-                            changed |= v3.RemoveShowValidations(entry);
-                        if (!changed)
-                            continue;
-                    }
-                    else if (
-                        component.Type == "RepeatingGroup"
-                        && component.Triggers.Any(t => t is "validation" or "validateRow")
-                    )
-                    {
-                        v3.RemoveTriggers(entry);
-                        v4.ValidateOnSaveRow(entry);
-                    }
-                    else if (component.Type is "NavigationButtons" or "NavigationBar" && Pages(component) is { } scope)
-                    {
-                        v3.RemoveTriggers(entry);
-                        if (component.Type == "NavigationButtons")
-                            v4.ValidateOnNext(entry, scope);
-                        else
-                            v4.ValidateOnForward(entry, scope);
-                    }
-                    else
+                    bool changed = v3.RemoveTriggers(entry);
+                    if (component.ShowValidations is ["AllExceptRequired"])
+                        changed |= v3.RemoveShowValidations(entry);
+                    if (!changed)
                         continue;
-                    run.Report(
-                        Finding.Changed(
-                            Id,
-                            $"Updated validation for '{component.Id}'.",
-                            [LayoutComponents.At(page, component)]
-                        )
-                    );
                 }
+                else if (
+                    component.Type == "RepeatingGroup"
+                    && component.Triggers.Any(t => t is "validation" or "validateRow")
+                )
+                {
+                    v3.RemoveTriggers(entry);
+                    v4.ValidateOnSaveRow(entry);
+                }
+                else if (component.Type is "NavigationButtons" or "NavigationBar" && Pages(component) is { } scope)
+                {
+                    v3.RemoveTriggers(entry);
+                    if (component.Type == "NavigationButtons")
+                        v4.ValidateOnNext(entry, scope);
+                    else
+                        v4.ValidateOnForward(entry, scope);
+                }
+                else
+                    continue;
+                run.Report(Finding.Changed(Id, $"Updated validation for '{component.Id}'.", [evidence]));
             }
         });
     }

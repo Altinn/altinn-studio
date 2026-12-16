@@ -26,54 +26,49 @@ internal sealed class OrganizationLookups : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
-                {
-                    if (!v8.TryParse(component, out var read, out _) || read is not V8OrganisationLookup lookup)
-                        continue;
+                if (read is not V8OrganisationLookup lookup)
+                    continue;
 
-                    var evidence = new Evidence(page.Path, component.Range.Start.Line, lookup.Id);
-                    var conflicts = _bindings
-                        .Select(binding =>
-                            (
-                                binding.Name,
-                                Written: binding
-                                    .OldNames.Append(binding.Name)
-                                    .Where(lookup.DataModelBindingNames.Contains)
-                                    .ToArray()
-                            )
+                var evidence = new Evidence(page.Path, component.Range.Start.Line, lookup.Id);
+                var conflicts = _bindings
+                    .Select(binding =>
+                        (
+                            binding.Name,
+                            Written: binding
+                                .OldNames.Append(binding.Name)
+                                .Where(lookup.DataModelBindingNames.Contains)
+                                .ToArray()
                         )
-                        .Where(binding => binding.Written.Length > 1)
-                        .ToArray();
-                    if (conflicts.Length > 0)
-                    {
-                        foreach (var (name, written) in conflicts)
-                            run.Report(BindingNames.Conflict(page.Path, lookup.Id, written, name, evidence));
-                        continue;
-                    }
+                    )
+                    .Where(binding => binding.Written.Length > 1)
+                    .ToArray();
+                if (conflicts.Length > 0)
+                {
+                    foreach (var (name, written) in conflicts)
+                        run.Report(BindingNames.Conflict(page.Path, lookup.Id, written, name, evidence));
+                    continue;
+                }
 
-                    if (lookup.Type == V8OrganisationLookup.OldType)
-                    {
-                        v9.SetType(component, V8OrganisationLookup.NewType);
-                        run.Report(
-                            Finding.Changed(
-                                "layouts.organizationLookupType",
-                                $"Changed the type of '{lookup.Id}' in {page.Path} from {V8OrganisationLookup.OldType} to {V8OrganisationLookup.NewType}.",
-                                [evidence]
-                            )
-                        );
-                    }
+                if (lookup.Type == V8OrganisationLookup.OldType)
+                {
+                    v9.SetType(component, V8OrganisationLookup.NewType);
+                    run.Report(
+                        Finding.Changed(
+                            "layouts.organizationLookupType",
+                            $"Changed the type of '{lookup.Id}' in {page.Path} from {V8OrganisationLookup.OldType} to {V8OrganisationLookup.NewType}.",
+                            [evidence]
+                        )
+                    );
+                }
 
-                    foreach (var (name, oldNames) in _bindings)
+                foreach (var (name, oldNames) in _bindings)
+                {
+                    foreach (var oldName in oldNames.Where(lookup.DataModelBindingNames.Contains))
                     {
-                        foreach (var oldName in oldNames.Where(lookup.DataModelBindingNames.Contains))
-                        {
-                            v9.RenameDataModelBinding(component, oldName, name);
-                            run.Report(BindingNames.Renamed(page.Path, lookup.Id, oldName, name, evidence));
-                        }
+                        v9.RenameDataModelBinding(component, oldName, name);
+                        run.Report(BindingNames.Renamed(page.Path, lookup.Id, oldName, name, evidence));
                     }
                 }
             }

@@ -21,24 +21,19 @@ internal sealed class FileUploadsWithTags : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
-                {
-                    if (!v8.TryParse(component, out var read, out _) || read.Type != OldType)
-                        continue;
+                if (read.Type != OldType)
+                    continue;
 
-                    v9.SetType(component, NewType);
-                    run.Report(
-                        Finding.Changed(
-                            "layouts.fileUploadType",
-                            $"Changed the type of '{read.Id}' in {page.Path} from {OldType} to {NewType}.",
-                            [new Evidence(page.Path, component.Range.Start.Line, read.Id)]
-                        )
-                    );
-                }
+                v9.SetType(component, NewType);
+                run.Report(
+                    Finding.Changed(
+                        "layouts.fileUploadType",
+                        $"Changed the type of '{read.Id}' in {page.Path} from {OldType} to {NewType}.",
+                        [new Evidence(page.Path, component.Range.Start.Line, read.Id)]
+                    )
+                );
             }
         });
     }

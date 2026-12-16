@@ -19,29 +19,23 @@ internal sealed class OptionalIndicators : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            var any = false;
-            foreach (var page in run.Open(pages))
+            var files = run.Open(pages);
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(files))
             {
-                any = true;
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
-                {
-                    if (!v8.TryParse(component, out var read, out _) || read.OptionalIndicator != true)
-                        continue;
+                if (read.OptionalIndicator != true)
+                    continue;
 
-                    v9.FollowOptionalIndicatorSettings(component);
-                    run.Report(
-                        Finding.Changed(
-                            "layouts.markersRemoved",
-                            $"Removed labelSettings.optionalIndicator from '{read.Id}' in {page.Path}. v9 shows the optional marker without it.",
-                            [new Evidence(page.Path, component.Range.Start.Line, read.Id)]
-                        )
-                    );
-                }
+                v9.FollowOptionalIndicatorSettings(component);
+                run.Report(
+                    Finding.Changed(
+                        "layouts.markersRemoved",
+                        $"Removed labelSettings.optionalIndicator from '{read.Id}' in {page.Path}. v9 shows the optional marker without it.",
+                        [new Evidence(page.Path, component.Range.Start.Line, read.Id)]
+                    )
+                );
             }
 
-            if (any)
+            if (files.Count > 0)
                 run.Report(
                     Finding.Info(
                         "layouts.markerDefaults",

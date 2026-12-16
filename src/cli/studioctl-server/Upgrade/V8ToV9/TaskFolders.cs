@@ -107,14 +107,9 @@ internal sealed class TaskFolders : IMigration
             Names = Files.Keys.Concat(Settings.Keys).ToHashSet(StringComparer.Ordinal);
             foreach (var page in pages)
             {
-                var parser = new V8LayoutParser(page.Document);
-                foreach (var entry in page.Document.Components)
+                foreach (var (_, component) in LayoutPages.Parsed(page.Document))
                 {
-                    // The layout components check says which components cannot be read.
-                    if (
-                        parser.TryParse(entry, out var component, out _)
-                        && component is V8Subform { LayoutSet: { } set }
-                    )
+                    if (component is V8Subform { LayoutSet: { } set })
                         Subforms.Add(set);
                 }
             }

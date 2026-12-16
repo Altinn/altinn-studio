@@ -13,26 +13,18 @@ internal sealed class GroupDescriptions : IMigration
         var pages = migration.Edits(FormsAppFiles.LayoutSetPages);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (
+                var (component, evidence, _, _, v4) in LayoutPages.Frontend3<Frontend3LayoutComponent>(run.Open(pages))
+            )
             {
-                var parser = new Frontend3LayoutParser(page.Document);
-                var v4 = new V8LayoutWriter(page.Edit);
-
-                foreach (var component in parser.Components)
-                {
-                    var entry = component.Entry;
-                    if (
-                        component.Type is "Group" or "RepeatingGroup"
-                        && v4.RenameTextResourceBinding(entry, "body", "description")
-                    )
-                        run.Report(
-                            Finding.Changed(
-                                Id,
-                                $"Renamed the body binding of '{component.Id}' to description.",
-                                [LayoutComponents.At(page, component)]
-                            )
-                        );
-                }
+                var entry = component.Entry;
+                if (
+                    component.Type is "Group" or "RepeatingGroup"
+                    && v4.RenameTextResourceBinding(entry, "body", "description")
+                )
+                    run.Report(
+                        Finding.Changed(Id, $"Renamed the body binding of '{component.Id}' to description.", [evidence])
+                    );
             }
         });
     }

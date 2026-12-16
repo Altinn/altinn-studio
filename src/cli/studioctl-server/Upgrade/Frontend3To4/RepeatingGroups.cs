@@ -13,43 +13,36 @@ internal sealed class RepeatingGroups : IMigration
         var pages = migration.Edits(FormsAppFiles.LayoutSetPages);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (component, evidence, _, v3, v4) in LayoutPages.Frontend3<Frontend3Group>(run.Open(pages)))
             {
-                var parser = new Frontend3LayoutParser(page.Document);
-                var v3 = new Frontend3LayoutWriter(page.Edit);
-                var v4 = new V8LayoutWriter(page.Edit);
+                var entry = component.Entry;
+                if (component.Repeats != true)
+                    continue;
+                v4.SetType(entry, "RepeatingGroup");
 
-                foreach (var component in parser.Components.OfType<Frontend3Group>())
+                run.Report(Finding.Changed(Id, $"Changed '{component.Id}' to RepeatingGroup.", [evidence]));
+                if (!component.HasFilter)
+                    continue;
+                v3.RemoveFilter(entry);
+                if (!component.HasHiddenRow && component.Conditions.Count > 0)
+                    v4.SetHiddenRow(entry, HiddenRow(component));
+                string? warning = component switch
                 {
-                    var entry = component.Entry;
-                    if (component.Repeats != true)
-                        continue;
-                    v4.SetType(entry, "RepeatingGroup");
-                    var evidence = LayoutComponents.At(page, component);
-                    run.Report(Finding.Changed(Id, $"Changed '{component.Id}' to RepeatingGroup.", [evidence]));
-                    if (!component.HasFilter)
-                        continue;
-                    v3.RemoveFilter(entry);
-                    if (!component.HasHiddenRow && component.Conditions.Count > 0)
-                        v4.SetHiddenRow(entry, HiddenRow(component));
-                    string? warning = component switch
-                    {
-                        { HasHiddenRow: true } => "Kept the existing hiddenRow and removed the filter.",
-                        { Conditions.Count: 0, InvalidConditions: 0 } => null,
-                        { Conditions.Count: 0 } =>
-                            "Removed the filter because none of its conditions could be converted to hiddenRow.",
-                        { InvalidConditions: > 0 } => "Only part of the filter could be converted to hiddenRow.",
-                        _ => "Converted the filter to hiddenRow.",
-                    };
-                    if (warning != null)
-                        run.Report(
-                            Finding.Warning(
-                                "layouts.rowFilter",
-                                $"'{component.Id}' in {page.Path}. {warning} Check which rows are visible.",
-                                [evidence]
-                            )
-                        );
-                }
+                    { HasHiddenRow: true } => "Kept the existing hiddenRow and removed the filter.",
+                    { Conditions.Count: 0, InvalidConditions: 0 } => null,
+                    { Conditions.Count: 0 } =>
+                        "Removed the filter because none of its conditions could be converted to hiddenRow.",
+                    { InvalidConditions: > 0 } => "Only part of the filter could be converted to hiddenRow.",
+                    _ => "Converted the filter to hiddenRow.",
+                };
+                if (warning != null)
+                    run.Report(
+                        Finding.Warning(
+                            "layouts.rowFilter",
+                            $"'{component.Id}' in {evidence.Path}. {warning} Check which rows are visible.",
+                            [evidence]
+                        )
+                    );
             }
         });
     }

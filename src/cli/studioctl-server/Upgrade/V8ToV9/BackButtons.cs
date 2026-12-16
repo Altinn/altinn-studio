@@ -18,27 +18,19 @@ internal sealed class BackButtons : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
-                {
-                    if (
-                        !v8.TryParse(component, out var read, out _)
-                        || read is not V8NavigationButtons { ShowBackButton: true } buttons
-                    )
-                        continue;
+                if (read is not V8NavigationButtons { ShowBackButton: true } buttons)
+                    continue;
 
-                    v9.ShowBackButton(component);
-                    run.Report(
-                        Finding.Changed(
-                            "layouts.showBackButton",
-                            $"Removed showBackButton from '{buttons.Id}' in {page.Path}, which shows the back button in v9 without it.",
-                            [new Evidence(page.Path, component.Range.Start.Line, buttons.Id)]
-                        )
-                    );
-                }
+                v9.ShowBackButton(component);
+                run.Report(
+                    Finding.Changed(
+                        "layouts.showBackButton",
+                        $"Removed showBackButton from '{buttons.Id}' in {page.Path}, which shows the back button in v9 without it.",
+                        [new Evidence(page.Path, component.Range.Start.Line, buttons.Id)]
+                    )
+                );
             }
         });
     }

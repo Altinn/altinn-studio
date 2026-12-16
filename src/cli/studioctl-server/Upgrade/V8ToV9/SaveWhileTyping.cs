@@ -12,7 +12,6 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 internal sealed class SaveWhileTyping : IMigration
 {
     // Ten times the default wait of v9.
-    private const int LongWait = 4000;
 
     public string Id => "layouts.saveWhileTyping";
     public string Name => "Saving while typing";
@@ -23,45 +22,36 @@ internal sealed class SaveWhileTyping : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, writeV8, writeV9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var writeV8 = new V8LayoutWriter(page.Edit);
-                var writeV9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
+                if (read is not V8TypingComponent { SaveWhileTyping: { } saves } typing)
+                    continue;
+
+                var evidence = new Evidence(page.Path, component.Range.Start.Line, typing.Id);
+                if (saves)
                 {
-                    if (
-                        !v8.TryParse(component, out var read, out _)
-                        || read is not V8TypingComponent { SaveWhileTyping: { } saves } typing
-                    )
-                        continue;
-
-                    var evidence = new Evidence(page.Path, component.Range.Start.Line, typing.Id);
-                    if (saves)
-                    {
-                        writeV8.RemoveSaveWhileTyping(component);
-                        run.Report(
-                            Finding.Changed(
-                                "layouts.saveWhileTypingDefault",
-                                $"Removed saveWhileTyping: true from '{typing.Id}' in {page.Path}. v9 saves while typing without it, after the same wait.",
-                                [evidence]
-                            )
-                        );
-                        continue;
-                    }
-
-                    writeV9.SetSaveWhileTyping(component, LongWait);
+                    writeV8.RemoveSaveWhileTyping(component);
                     run.Report(
-                        Finding.Warning(
-                            "layouts.saveWhileTyping",
-                            $"'{typing.Id}' in {page.Path} did not save while typing, which v9 cannot be told. It now waits "
-                                + $"{LongWait} milliseconds before it saves, where the default is 400. To save less often, set "
-                                + "autoSaveBehavior to onChangePage, for all tasks in App/ui/Settings.json or for one task under "
-                                + "pages in App/ui/<task>/Settings.json.",
+                        Finding.Changed(
+                            "layouts.saveWhileTypingDefault",
+                            $"Removed saveWhileTyping: true from '{typing.Id}' in {page.Path}. v9 saves while typing without it, after the same wait.",
                             [evidence]
                         )
                     );
+                    continue;
                 }
+
+                writeV9.SetSaveWhileTyping(component, LayoutPages.LongWait);
+                run.Report(
+                    Finding.Warning(
+                        "layouts.saveWhileTyping",
+                        $"'{typing.Id}' in {page.Path} did not save while typing, which v9 cannot be told. It now waits "
+                            + $"{LayoutPages.LongWait} milliseconds before it saves, where the default is 400. To save less often, set "
+                            + "autoSaveBehavior to onChangePage, for all tasks in App/ui/Settings.json or for one task under "
+                            + "pages in App/ui/<task>/Settings.json.",
+                        [evidence]
+                    )
+                );
             }
         });
     }

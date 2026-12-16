@@ -27,39 +27,34 @@ internal sealed class Datepickers : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
+                if (read is not V8Datepicker datepicker)
+                    continue;
+
+                var evidence = new Evidence(page.Path, component.Range.Start.Line, datepicker.Id);
+                if (datepicker.TimeStamp is null)
                 {
-                    if (!v8.TryParse(component, out var read, out _) || read is not V8Datepicker datepicker)
-                        continue;
+                    v9.SetTimeStamp(component, true);
+                    run.Report(
+                        Finding.Changed(
+                            "layouts.datepickerTimeStamp",
+                            $"Made the date picker '{datepicker.Id}' in {page.Path} store the time with the date, as it did.",
+                            [evidence]
+                        )
+                    );
+                }
 
-                    var evidence = new Evidence(page.Path, component.Range.Start.Line, datepicker.Id);
-                    if (datepicker.TimeStamp is null)
-                    {
-                        v9.SetTimeStamp(component, true);
-                        run.Report(
-                            Finding.Changed(
-                                "layouts.datepickerTimeStamp",
-                                $"Made the date picker '{datepicker.Id}' in {page.Path} store the time with the date, as it did.",
-                                [evidence]
-                            )
-                        );
-                    }
-
-                    if (datepicker.Format is { } format && _unicodeFormats.TryGetValue(format, out var unicode))
-                    {
-                        v9.SetFormat(component, unicode);
-                        run.Report(
-                            Finding.Changed(
-                                "layouts.datepickerFormat",
-                                $"Changed the format of the date picker '{datepicker.Id}' in {page.Path} from {format} to {unicode}, which says the same.",
-                                [evidence]
-                            )
-                        );
-                    }
+                if (datepicker.Format is { } format && _unicodeFormats.TryGetValue(format, out var unicode))
+                {
+                    v9.SetFormat(component, unicode);
+                    run.Report(
+                        Finding.Changed(
+                            "layouts.datepickerFormat",
+                            $"Changed the format of the date picker '{datepicker.Id}' in {page.Path} from {format} to {unicode}, which says the same.",
+                            [evidence]
+                        )
+                    );
                 }
             }
         });

@@ -19,58 +19,50 @@ internal sealed class Headings : IMigration
         var pages = migration.Edits(FormsAppFiles.Layouts);
         migration.Runs(run =>
         {
-            foreach (var page in run.Open(pages))
+            foreach (var (page, component, read, _, v9) in LayoutPages.V8(run.Open(pages)))
             {
-                var v8 = new V8LayoutParser(page.Document);
-                var v9 = new V9LayoutWriter(page.Edit);
-                foreach (var component in page.Document.Components)
+                if (read is V8Summary2 summary && summary.OverrideComponentTypes.Contains(V8Header.OldType))
                 {
-                    if (!v8.TryParse(component, out var read, out _))
-                        continue;
+                    v9.ReplaceOverrideComponentType(component, V8Header.OldType, V8Header.NewType);
+                    run.Report(
+                        Finding.Changed(
+                            "layouts.headingType",
+                            $"Changed componentType in the overrides of '{summary.Id}' in {page.Path} from {V8Header.OldType} to {V8Header.NewType}.",
+                            [new Evidence(page.Path, component.Range.Start.Line, summary.Id)]
+                        )
+                    );
+                    continue;
+                }
 
-                    if (read is V8Summary2 summary && summary.OverrideComponentTypes.Contains(V8Header.OldType))
-                    {
-                        v9.ReplaceOverrideComponentType(component, V8Header.OldType, V8Header.NewType);
-                        run.Report(
-                            Finding.Changed(
-                                "layouts.headingType",
-                                $"Changed componentType in the overrides of '{summary.Id}' in {page.Path} from {V8Header.OldType} to {V8Header.NewType}.",
-                                [new Evidence(page.Path, component.Range.Start.Line, summary.Id)]
-                            )
-                        );
-                        continue;
-                    }
+                if (read is not V8Header heading)
+                    continue;
 
-                    if (read is not V8Header heading)
-                        continue;
+                if (heading.Type == V8Header.OldType)
+                {
+                    v9.SetType(component, V8Header.NewType);
+                    run.Report(
+                        Changed(
+                            "layouts.headingType",
+                            $"Changed the type of '{heading.Id}' in {page.Path} from {V8Header.OldType} to {V8Header.NewType}.",
+                            page,
+                            component,
+                            heading
+                        )
+                    );
+                }
 
-                    if (heading.Type == V8Header.OldType)
-                    {
-                        v9.SetType(component, V8Header.NewType);
-                        run.Report(
-                            Changed(
-                                "layouts.headingType",
-                                $"Changed the type of '{heading.Id}' in {page.Path} from {V8Header.OldType} to {V8Header.NewType}.",
-                                page,
-                                component,
-                                heading
-                            )
-                        );
-                    }
-
-                    if (heading.Size is null)
-                    {
-                        v9.SetSize(component, V8Header.DefaultSize);
-                        run.Report(
-                            Changed(
-                                "layouts.headingSize",
-                                $"Gave the heading '{heading.Id}' in {page.Path} the size {V8Header.DefaultSize}, which it has been shown at.",
-                                page,
-                                component,
-                                heading
-                            )
-                        );
-                    }
+                if (heading.Size is null)
+                {
+                    v9.SetSize(component, V8Header.DefaultSize);
+                    run.Report(
+                        Changed(
+                            "layouts.headingSize",
+                            $"Gave the heading '{heading.Id}' in {page.Path} the size {V8Header.DefaultSize}, which it has been shown at.",
+                            page,
+                            component,
+                            heading
+                        )
+                    );
                 }
             }
         });

@@ -134,12 +134,10 @@ internal sealed class PdfDataElementCreators
     {
         foreach (var page in layouts)
         {
-            var parser = new V8LayoutParser(page.Document);
-            foreach (var component in page.Document.Components)
+            foreach (var (_, read) in LayoutPages.Parsed(page.Document))
             {
                 if (
-                    parser.TryParse(component, out var read, out _)
-                    && read is V8Subform { LayoutSet: { Length: > 0 } layoutSet }
+                    read is V8Subform { LayoutSet: { Length: > 0 } layoutSet }
                     && findDataTypeForLayoutSet(layoutSet) is { Length: > 0 } dataType
                 )
                 {
