@@ -11,15 +11,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 internal sealed class Derived<T> : IDerived
     where T : class
 {
-    private readonly Func<DerivedRun, AppFolder, Task<T?>>? _tools;
-    private readonly Func<DerivedRun, Task<T?>>? _work;
-
-    public Derived(string id, string name, Func<DerivedRun, Task<T?>> work)
-    {
-        Id = id;
-        Name = name;
-        _work = work;
-    }
+    private readonly Func<DerivedRun, AppFolder, Task<T?>> _tools;
 
     internal Derived(string id, string name, Func<DerivedRun, AppFolder, Task<T?>> tools)
     {
@@ -32,12 +24,7 @@ internal sealed class Derived<T> : IDerived
     public string Name { get; }
 
     async Task<object?> IDerived.Work(DerivedRun run, AppSnapshot app, ToolFolder toolFolder) =>
-        (_work, _tools) switch
-        {
-            ({ } work, _) => await work(run),
-            (_, { } tools) => await toolFolder.Use(app, folder => tools(run, folder), run.Token),
-            _ => throw new InvalidOperationException($"'{Id}' has nothing that works it out."),
-        };
+        await toolFolder.Use(app, folder => _tools(run, folder), run.Token);
 }
 
 /// <summary>Makes derived values that tools work out. Tools run one at a time, in a private folder.</summary>
@@ -98,6 +85,8 @@ internal sealed class Derivations(
     CancellationToken token
 )
 {
+    public IReadOnlyList<IDerived> Needed => needed;
+
     private readonly ConcurrentDictionary<IDerived, Lazy<Task<Worked>>> _worked = new();
 
     /// <summary>

@@ -39,10 +39,10 @@ public sealed class DerivedTests
     public async Task ItIsWorkedOutOnceForEveryMigrationThatNeedsIt()
     {
         var times = 0;
-        var project = new Derived<CSharpProject>(
+        var project = Derived.ByTools<CSharpProject>(
             "test.project",
             "The project",
-            _ =>
+            (_, _) =>
             {
                 Interlocked.Increment(ref times);
                 return Task.FromResult<CSharpProject?>(TestProject.Referencing());
@@ -66,10 +66,10 @@ public sealed class DerivedTests
     [Fact]
     public async Task WhatItReportsIsAStepBeforeTheMigrationsAndWithoutAValueTheyDoWithout()
     {
-        var project = new Derived<CSharpProject>(
+        var project = Derived.ByTools<CSharpProject>(
             "test.project",
             "The project",
-            run =>
+            (run, _) =>
             {
                 run.Report(Finding.Warning("project.notLoaded", "The project could not be loaded."));
                 return Task.FromResult<CSharpProject?>(null);
@@ -89,10 +89,10 @@ public sealed class DerivedTests
     [Fact]
     public async Task WhenWorkingItOutFailsTheMigrationsThatNeedItAreBlockedAndTheOthersRun()
     {
-        var project = new Derived<CSharpProject>(
+        var project = Derived.ByTools<CSharpProject>(
             "test.project",
             "The project",
-            _ => throw new InvalidOperationException("No SDK.")
+            (_, _) => throw new InvalidOperationException("No SDK.")
         );
         var compiled = new ConcurrentQueue<bool>();
 
@@ -115,10 +115,10 @@ public sealed class DerivedTests
     [Fact]
     public async Task AValueAtHandIsNotWorkedOut()
     {
-        var project = new Derived<CSharpProject>(
+        var project = Derived.ByTools<CSharpProject>(
             "test.project",
             "The project",
-            _ => throw new InvalidOperationException("Not asked for.")
+            (_, _) => throw new InvalidOperationException("Not asked for.")
         );
         var compiled = new ConcurrentQueue<bool>();
 

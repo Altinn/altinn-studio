@@ -12,10 +12,10 @@ namespace Studioctl.Tests.Upgrade;
 /// </summary>
 public sealed class CSharpSemanticsTests
 {
-    private static readonly Derived<CSharpProject> _project = new(
+    private static readonly Derived<CSharpProject> _project = Derived.ByTools<CSharpProject>(
         "test.project",
         "The project",
-        _ => Task.FromResult<CSharpProject?>(null)
+        (_, _) => Task.FromResult<CSharpProject?>(null)
     );
     private static readonly CSharpFiles _code = new("App/**/*.cs", compiledAs: _project);
 

@@ -23,7 +23,6 @@ internal sealed class Scheduler(
 
     private readonly Dictionary<int, UpgradeStep> _ended = [];
     private readonly Dictionary<Task<Ran>, (int Index, ValueList<string> BlockedBy)> _running = [];
-    private readonly int _derivedSteps = graph.Migrations.SelectMany(m => m.Needs).Distinct().Count();
     private readonly Derivations _derivations = new(
         source,
         [.. graph.Migrations.SelectMany(m => m.Needs).Distinct()],
@@ -41,7 +40,7 @@ internal sealed class Scheduler(
         try
         {
             // What is worked out from the app before the upgrade waits for nothing, so it starts now.
-            foreach (var derived in graph.Migrations.SelectMany(m => m.Needs).Distinct())
+            foreach (var derived in _derivations.Needed)
                 _ = _derivations.Ensure(derived);
             var waiting = Enumerable.Range(0, graph.Migrations.Count).ToList();
             while (waiting.Count > 0 || _running.Count > 0)
@@ -130,7 +129,7 @@ internal sealed class Scheduler(
     private void End(int index, UpgradeStep step)
     {
         _ended.Add(index, step);
-        report.Ended(1 + _derivedSteps + index, step);
+        report.Ended(1 + _derivations.Needed.Count + index, step);
     }
 
     // Runs a migration once every derived value it needs is worked out. It does not run when working one out failed.
@@ -319,7 +318,7 @@ internal sealed class Scheduler(
             return ReadingName;
         if (graph.Migrations.FirstOrDefault(m => m.Id == id) is { } migration)
             return migration.Name;
-        if (graph.Migrations.SelectMany(m => m.Needs).FirstOrDefault(d => d.Id == id) is { } derived)
+        if (_derivations.Needed.FirstOrDefault(d => d.Id == id) is { } derived)
             return derived.Name;
         return id;
     }

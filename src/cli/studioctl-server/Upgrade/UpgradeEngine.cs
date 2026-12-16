@@ -99,16 +99,7 @@ internal sealed class UpgradeEngine
 
         var names = graph.Migrations.ToDictionary(m => m.Id, m => m.Name, StringComparer.Ordinal);
         var evidence = again.SelectMany(m => m.Evidence.Concat(m.Files.Select(file => new Evidence(file)))).Distinct();
-        if (again.All(m => m.Failure is null))
-        {
-            var changes = again.Select(m => $"'{names[m.MigrationId]}' changes {string.Join(", ", m.Files)}");
-            return Finding.Failed(
-                "upgrade.notStable",
-                $"The upgrade did not settle: run again on its own result, {string.Join("; ", changes)}. No changes were applied.",
-                [.. evidence]
-            );
-        }
-
+        var prefix = again.All(m => m.Failure is null) ? "run again on its own result, " : "";
         var what = again.Select(m =>
             m.Failure is not null
                 ? $"'{names[m.MigrationId]}' failed when run on its own result: {m.Failure}"
@@ -116,7 +107,7 @@ internal sealed class UpgradeEngine
         );
         return Finding.Failed(
             "upgrade.notStable",
-            $"The upgrade did not settle: {string.Join("; ", what)}. No changes were applied.",
+            $"The upgrade did not settle: {prefix}{string.Join("; ", what)}. No changes were applied.",
             [.. evidence]
         );
     }

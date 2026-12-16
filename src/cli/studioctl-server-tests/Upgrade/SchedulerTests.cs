@@ -285,7 +285,11 @@ public sealed class SchedulerTests
     [Fact]
     public async Task ABlockedMigrationNamesADerivedValueWhenItCausedIt()
     {
-        var project = new Derived<string>("test.value", "The value", _ => throw new InvalidOperationException("Boom."));
+        var project = Derived.ByTools<string>(
+            "test.value",
+            "The value",
+            (_, _) => throw new InvalidOperationException("Boom.")
+        );
         var first = new TestMigration(
             "first",
             migration =>
