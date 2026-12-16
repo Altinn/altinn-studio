@@ -119,7 +119,7 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
 
         var action = Assert.Single(result.Findings);
         Assert.Equal("maskinporten.identifyScopes", action.Code);
-        Assert.True(action.RequiresManualWork);
+        Assert.Equal(UpgradeFindingKind.Warning, action.Kind);
         Assert.Equal(
             [
                 new UpgradeEvidence("App/Program.cs", 1, "UseMaskinportenAuthorization"),
@@ -127,13 +127,10 @@ public sealed class MaskinportenScopeInventoryTests : IDisposable
             ],
             action.Evidence
         );
-        Assert.Single(result.Todos);
-        Assert.Contains(result.Todos, todo => todo.Contains("written as literals", StringComparison.Ordinal));
-        Assert.Contains(result.Todos, todo => todo.Contains("Velg scopes fra Maskinporten", StringComparison.Ordinal));
-        Assert.Contains(
-            result.Todos,
-            todo => todo.Contains("studioctl app maskinporten set", StringComparison.Ordinal)
-        );
+        Assert.Empty(result.Todos);
+        Assert.Contains("written as literals", action.Message, StringComparison.Ordinal);
+        Assert.Contains("Velg scopes fra Maskinporten", action.Message, StringComparison.Ordinal);
+        Assert.Contains("studioctl app maskinporten set", action.Message, StringComparison.Ordinal);
     }
 
     [Fact]
