@@ -131,4 +131,18 @@ public sealed class LegacyRuleInputsTests
 
         Assert.Equal(lacks, parser.LacksDataProcessingFunction("missing"));
     }
+
+    // Each of these gives window.ruleHandlerObject a 'missing' member when v4 ran the script.
+    [Theory]
+    [InlineData("var ruleHandlerObject = {}; window['ruleHandlerObject'].missing = helper;")]
+    [InlineData("var ruleHandlerObject = { init: function() { this.missing = helper; } }; ruleHandlerObject.init();")]
+    [InlineData("var ruleHandlerObject = { __proto__: extra };")]
+    [InlineData("var ruleHandlerObject = {}; eval('ruleHandlerObject.missing = helper');")]
+    public void HandlerThatAddsTheMemberIndirectlyDoesNotLackIt(string script)
+    {
+        var parser = new RuleHandlerParser("RuleHandler.js");
+        parser.Parse(script);
+
+        Assert.False(parser.LacksDataProcessingFunction("missing"));
+    }
 }
