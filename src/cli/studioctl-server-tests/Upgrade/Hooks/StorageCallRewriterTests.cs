@@ -600,7 +600,7 @@ public sealed class StorageCallRewriterTests
         var ported = result.Text(HookPath);
 
         var second = await UpgradeRun.Of(
-            result.Run.Result.Given(V8Code.Analysis, Target.Value),
+            result.Run.Result.WithAnalysis(V8Code.Analysis, Target.Value),
             new Altinn.Studio.Cli.Upgrade.V8ToV9.ProcessHooks()
         );
 

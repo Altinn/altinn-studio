@@ -22,7 +22,7 @@ public sealed class V7RowIdsTests
                                 .Replace("Row", "Item", StringComparison.Ordinal)
                         )
                 )
-                .Given(V7Code.Analysis, compiled ? _project.Value : null),
+                .WithAnalysis(V7Code.Analysis, compiled ? _project.Value : null),
             new V7RowIds()
         );
 

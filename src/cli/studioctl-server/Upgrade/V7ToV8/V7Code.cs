@@ -9,7 +9,7 @@ namespace Altinn.Studio.Cli.Upgrade.V7ToV8;
 internal static class V7Code
 {
     // v8 keeps most of Interface as obsolete types, but moves IProcessEngine out of it.
-    public static readonly Derived<CSharpProject> Analysis = new FormsProject(
+    public static readonly Derived<ProjectAnalysis> Analysis = new FormsProject(
         "v7",
         "Altinn.App.Core.Interface.IProcessEngine"
     ).Analysis();

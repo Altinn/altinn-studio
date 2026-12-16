@@ -9,12 +9,12 @@ internal sealed class FormsProject(string version, string libraryType)
 {
     public const string Pattern = AppPaths.App + "/**/*.cs";
 
-    public Derived<CSharpProject> Analysis() =>
-        Derived.ByTools<CSharpProject>("csharp.analysis", "Semantic analysis", Load);
+    public Derived<ProjectAnalysis> Analysis() =>
+        Derived.ByTools<ProjectAnalysis>("csharp.analysis", "Semantic analysis", Load);
 
-    private async Task<CSharpProject?> Load(DerivedRun run, AppFolder folder)
+    private async Task<ProjectAnalysis?> Load(ToolRun run, AppFolder folder)
     {
-        CSharpProject? project = null;
+        ProjectAnalysis? analysis = null;
         string? problem;
         try
         {
@@ -24,7 +24,7 @@ internal sealed class FormsProject(string version, string libraryType)
                 new FilePattern(Pattern),
                 run.Token
             );
-            project = loaded.Project;
+            analysis = loaded.Analysis;
             problem = Problem(loaded, run.Token);
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -40,7 +40,7 @@ internal sealed class FormsProject(string version, string libraryType)
                     "Compiled the app against its current packages. The C# migrations know what every name in the code means."
                 )
             );
-            return project;
+            return analysis;
         }
 
         run.Report(
@@ -49,7 +49,7 @@ internal sealed class FormsProject(string version, string libraryType)
                 $"Could not compile the app against its current packages: {problem}. The upgrade still runs. The C# migrations work from what each file says, and may leave more for you to check."
             )
         );
-        return null;
+        return analysis is null ? null : analysis with { Project = null };
     }
 
     /// <summary>Why a loaded project cannot say what the names in the app mean, or <c>null</c> when it can.</summary>

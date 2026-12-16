@@ -56,7 +56,7 @@ public sealed class CSharpProjectLoaderTests
     [Fact]
     public async Task AFileIsParsedAndItsNamesMeanWhatTheProjectSays()
     {
-        var project = Derived.ByTools<CSharpProject>(
+        var project = Derived.ByTools<ProjectAnalysis>(
             "test.project",
             "The project",
             async (run, folder) =>
@@ -72,7 +72,7 @@ public sealed class CSharpProjectLoaderTests
                     loaded.Compilation?.GetDiagnostics(run.Token) ?? [],
                     diagnostic => diagnostic.Severity == DiagnosticSeverity.Error
                 );
-                return loaded.Project;
+                return loaded.Analysis;
             }
         );
         var code = new CSharpFiles(Pattern, compiledAs: project);
@@ -160,7 +160,10 @@ public sealed class CSharpProjectLoaderTests
         Assert.NotNull(Problem(TestProject.Referencing(other)));
 
         string? Problem(CSharpProject app) =>
-            project.Problem(new LoadedCSharpProject(app.WithoutCode, null, []), TestContext.Current.CancellationToken);
+            project.Problem(
+                new LoadedCSharpProject(app.WithoutCode, new ProjectAnalysis(null, null), []),
+                TestContext.Current.CancellationToken
+            );
     }
 
     [Fact]
@@ -176,13 +179,16 @@ public sealed class CSharpProjectLoaderTests
         Assert.Contains(
             "No SDK",
             V8Code.Project.Problem(
-                new LoadedCSharpProject(withoutV8, null, ["No SDK"]),
+                new LoadedCSharpProject(withoutV8, new ProjectAnalysis(null, null), ["No SDK"]),
                 TestContext.Current.CancellationToken
             ),
             StringComparison.Ordinal
         );
         Assert.NotNull(
-            V8Code.Project.Problem(new LoadedCSharpProject(null, null, []), TestContext.Current.CancellationToken)
+            V8Code.Project.Problem(
+                new LoadedCSharpProject(null, new ProjectAnalysis(null, null), []),
+                TestContext.Current.CancellationToken
+            )
         );
 
         static string? Problem(CSharpCompilation project, string code) =>
@@ -191,7 +197,7 @@ public sealed class CSharpProjectLoaderTests
                     project.AddSyntaxTrees(
                         CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken)
                     ),
-                    null,
+                    new ProjectAnalysis(null, null),
                     []
                 ),
                 TestContext.Current.CancellationToken

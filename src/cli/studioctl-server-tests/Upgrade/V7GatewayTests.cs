@@ -27,7 +27,7 @@ public sealed class V7GatewayTests
         UpgradeRun.Of(
             UpgradeRun
                 .Snapshot(TestApp.Empty().WithFile(Path, code))
-                .Given(V7Code.Analysis, compiled ? _project.Value : null),
+                .WithAnalysis(V7Code.Analysis, compiled ? _project.Value : null),
             new V7Gateway()
         );
 

@@ -23,6 +23,12 @@ internal static class TestProject
 
     public static IEnumerable<MetadataReference> Runtime => _runtime.Value;
 
+    public static AppSnapshot WithAnalysis(
+        this AppSnapshot app,
+        Derived<ProjectAnalysis> analysis,
+        CSharpProject? project
+    ) => app.Given(analysis, new ProjectAnalysis(project, null));
+
     public static CSharpProject Referencing(params (string Assembly, string Code)[] libraries) =>
         Referencing(CSharpDocument.WithoutProject, libraries);
 

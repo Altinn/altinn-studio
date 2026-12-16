@@ -317,7 +317,8 @@ internal sealed class MigrationRun
     private static CSharpDocument CSharp(CSharpFiles kind, AppFileContent content) =>
         content.Open(kind) as CSharpDocument ?? throw new InvalidOperationException("The content is not C# source.");
 
-    private CSharpProject? Project(CSharpFiles kind) => kind.Project is { } project ? _derived.Get(project) : null;
+    private CSharpProject? Project(CSharpFiles kind) =>
+        kind.Project is { } project ? _derived.Get(project)?.Project : null;
 
     private CompiledCode Compiled(AppSnapshot app, CSharpFiles kind) => CompiledCode.Of(app, kind, Project(kind));
 

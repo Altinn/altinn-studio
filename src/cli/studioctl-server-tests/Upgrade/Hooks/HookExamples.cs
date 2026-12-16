@@ -325,7 +325,9 @@ internal static class HookExamples
             packages.Length == 0
                 ? SourceProject.Value
                 : TestProject.Referencing([("Altinn.App.Core", Source(false)), .. packages]);
-        return new(await UpgradeRun.Of(UpgradeRun.Snapshot(app).Given(V8Code.Analysis, project), new ProcessHooks()));
+        return new(
+            await UpgradeRun.Of(UpgradeRun.Snapshot(app).WithAnalysis(V8Code.Analysis, project), new ProcessHooks())
+        );
     }
 
     public static Advice Warning(string text) => new(text, "WARN");

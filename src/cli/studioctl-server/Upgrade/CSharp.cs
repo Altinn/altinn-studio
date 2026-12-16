@@ -23,7 +23,7 @@ internal sealed class CSharpFiles : AppFileKind
 
     /// <param name="pattern">Where the files are.</param>
     /// <param name="compiledAs">The project that compiles them, or none for files read as syntax only.</param>
-    public CSharpFiles(string pattern, Derived<CSharpProject>? compiledAs = null)
+    public CSharpFiles(string pattern, Derived<ProjectAnalysis>? compiledAs = null)
         : base(new FilePattern(pattern))
     {
         Project = compiledAs;
@@ -42,7 +42,7 @@ internal sealed class CSharpFiles : AppFileKind
     /// </summary>
     public CSharpFiles Only(string pattern) => new(pattern, Compiled);
 
-    internal Derived<CSharpProject>? Project { get; }
+    internal Derived<ProjectAnalysis>? Project { get; }
 
     // The files that are compiled together, which these are some of.
     internal CSharpFiles Compiled => _among ?? this;

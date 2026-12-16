@@ -59,7 +59,7 @@ internal static partial class Dotnet
                         or System.Xml.XmlException
             )
         {
-            return new RestoreResult(new Dictionary<string, NuGetVersion>(), error.Message);
+            return new RestoreResult(new Dictionary<string, NuGetVersion>(), error.Message, null);
         }
     }
 
@@ -95,7 +95,7 @@ internal static partial class Dotnet
         var (output, exitCode) = await Run(folder.Path, arguments, token);
         var result = File.Exists(assets)
             ? RestoreResult.Read(await File.ReadAllBytesAsync(assets, token))
-            : new RestoreResult(new Dictionary<string, NuGetVersion>(), null);
+            : new RestoreResult(new Dictionary<string, NuGetVersion>(), null, null);
         if (exitCode == 0)
             return result;
 

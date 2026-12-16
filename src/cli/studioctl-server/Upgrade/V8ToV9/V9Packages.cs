@@ -81,7 +81,46 @@ internal sealed record V9Packages(
             .FirstOrDefault();
     }
 
-    private static async Task<V9Packages?> Read(DerivedRun run, AppFolder folder)
+    // Keep one shortest path from the app's other references. Ignore the old library's dependency tree
+    // unless another direct reference itself asked for the missing package.
+    internal static IEnumerable<Finding> LostDependencies(
+        ResolvedPackages before,
+        ResolvedPackages after,
+        AppPath project
+    )
+    {
+        var seen = Removals
+            .Select(removal => removal.PackageId)
+            .Concat(AppLibrary)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var retired = before.ReachableFrom(seen);
+        var queue = new Queue<(string Id, string Path)>();
+        foreach (var id in before.Direct.Order(StringComparer.OrdinalIgnoreCase))
+        {
+            if (seen.Add(id))
+                queue.Enqueue((id, id));
+        }
+
+        while (queue.TryDequeue(out var parent))
+        {
+            if (!before.Dependencies.TryGetValue(parent.Id, out var children))
+                continue;
+            foreach (var id in children.Order(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!seen.Add(id) || !before.Dependencies.ContainsKey(id))
+                    continue;
+                queue.Enqueue((id, $"{parent.Path} -> {id}"));
+                if (!after.Dependencies.ContainsKey(id) && (!retired.Contains(id) || before.Direct.Contains(parent.Id)))
+                    yield return Finding.Warning(
+                        "project.lostDependency",
+                        $"{project} no longer gets {id} through {parent.Path}. If the app uses {id} directly, add a package reference to it.",
+                        [new Evidence(project, Symbol: id)]
+                    );
+            }
+        }
+    }
+
+    private static async Task<V9Packages?> Read(ToolRun run, AppFolder folder)
     {
         var path = AppPath.Parse(AppPaths.Project);
         var sources = new PackageSources(await Dotnet.PackageSources(folder, path, run.Token));

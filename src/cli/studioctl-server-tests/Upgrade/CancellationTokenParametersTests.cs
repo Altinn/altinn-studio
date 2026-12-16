@@ -862,12 +862,15 @@ public sealed class CancellationTokenParametersTests
             CSharpSyntaxTree.ParseText(migrated, path: Path, cancellationToken: token)
         );
         Assert.DoesNotContain(v9Compilation.GetDiagnostics(token), d => d.Severity == DiagnosticSeverity.Error);
-        var problem = V8Code.Project.Problem(new LoadedCSharpProject(v9Compilation, _v9.Value, []), token);
+        var problem = V8Code.Project.Problem(
+            new LoadedCSharpProject(v9Compilation, new ProjectAnalysis(_v9.Value, null), []),
+            token
+        );
         Assert.NotNull(problem);
         Assert.Contains("does not find v8", problem, StringComparison.Ordinal);
 
         var withV8Project = await UpgradeRun.Of(
-            first.Result.Given(V8Code.Analysis, _v8.Value),
+            first.Result.WithAnalysis(V8Code.Analysis, _v8.Value),
             new CancellationTokenParameters()
         );
         var withoutProject = await UpgradeRun.Of(

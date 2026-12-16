@@ -63,7 +63,7 @@ internal static class V8App
     public static AppSnapshot Snapshot(TestApp app, bool compiled, Func<CSharpProject> project)
     {
         var snapshot = UpgradeRun.Snapshot(app);
-        return compiled ? snapshot.Given(V8Code.Analysis, project()) : snapshot;
+        return compiled ? snapshot.WithAnalysis(V8Code.Analysis, project()) : snapshot;
     }
 
     public static AppSnapshot WithoutProject(TestApp app) => UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);

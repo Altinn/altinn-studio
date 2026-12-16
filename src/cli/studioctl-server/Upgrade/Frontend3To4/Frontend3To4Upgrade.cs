@@ -30,7 +30,7 @@ internal sealed class Frontend3To4Upgrade : IUpgrade
             new TextDataSources(),
         ];
 
-    public Task<Finding?> Verify(AppDescription before, AppSnapshot after, ToolFolder tools, CancellationToken token)
+    public Task<Finding?> Verify(AppDescription before, AppSnapshot after, VerificationRun run)
     {
         if (after.Description is not AppDescription.FormsApp { FrontendVersion.Major: 4 })
             return Task.FromResult<Finding?>(

@@ -23,7 +23,15 @@ internal interface IUpgrade
     /// <summary>
     /// Checks the settled result without changing it. A failure rejects the plan, a manual finding keeps its edits.
     /// </summary>
-    Task<Finding?> Verify(AppDescription before, AppSnapshot after, ToolFolder tools, CancellationToken token);
+    Task<Finding?> Verify(AppDescription before, AppSnapshot after, VerificationRun run);
+}
+
+internal sealed class VerificationRun(Derivations values, ToolFolder tools, CancellationToken token) : ToolRun(token)
+{
+    public ToolFolder Tools => tools;
+
+    public T? Get<T>(Derived<T> value)
+        where T : class => values.Get(value);
 }
 
 /// <summary>The app to upgrade, and the upgrade.</summary>
@@ -64,23 +72,27 @@ internal sealed class UpgradeEngine
 
             report.ReportBlockedMigrations();
             report.Started(VerifyingId, VerifyingName);
+            var run = new VerificationRun(scheduler.Values, toolFolder, token);
             var problem =
                 await NotStable(scheduler, graph, schedule.Result)
-                ?? await request.Upgrade.Verify(source.Description, schedule.Result, toolFolder, token);
-            if (problem is not null)
-                problem = toolFolder.InApp(problem);
-            if (problem is { Kind: FindingKind.Manual })
-                report.Ended(
-                    Report.Stage.Verification,
-                    new UpgradeStep(VerifyingId, VerifyingName, StepStatus.Manual, [problem])
-                );
-            else if (problem is not null)
+                ?? await request.Upgrade.Verify(source.Description, schedule.Result, run);
+            if (problem is { Kind: not FindingKind.Manual })
             {
                 report.Ended(VerifyingId, VerifyingName, UpgradeProgressState.Failed);
-                return new UpgradePlan(UpgradeOutcome.Failed, problem, report.Steps);
+                return new UpgradePlan(UpgradeOutcome.Failed, toolFolder.InApp(problem), report.Steps);
             }
-            else
+            if (problem is not null)
+                run.Report(problem);
+            if (run.Findings.Count == 0)
                 report.Ended(VerifyingId, VerifyingName, UpgradeProgressState.Completed);
+            else
+            {
+                var status = problem is null ? StepStatus.Completed : StepStatus.Manual;
+                report.Ended(
+                    Report.Stage.Verification,
+                    new UpgradeStep(VerifyingId, VerifyingName, status, [.. run.Findings.Select(toolFolder.InApp)])
+                );
+            }
 
             var complete = report.Steps.All(step => step.Status == StepStatus.Completed);
             return new UpgradePlan(

@@ -57,7 +57,7 @@ internal sealed class KnownScenarios : IMigration
         var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {
-            if (run.Get(project) is not { } v8Project)
+            if (run.Get(project)?.Project is not { } v8Project)
             {
                 run.Report(
                     Finding.Unchanged(

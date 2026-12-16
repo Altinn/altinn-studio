@@ -709,8 +709,7 @@ public sealed class AppUpgradeServiceTests
         public Task<Finding?> Verify(
             AppDescription before,
             AppSnapshot after,
-            ToolFolder tools,
-            CancellationToken token
+            VerificationRun run
         ) => Task.FromResult<Finding?>(null);
     }
 }

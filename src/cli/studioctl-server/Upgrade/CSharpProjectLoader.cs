@@ -7,6 +7,9 @@ using Microsoft.CodeAnalysis.MSBuild;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
+// The restore can succeed even when the code does not compile. Only the latter costs us semantics.
+internal sealed record ProjectAnalysis(CSharpProject? Project, ResolvedPackages? Packages);
+
 /// <summary>
 /// A project as MSBuild loaded it: its compilation with the code that was in the folder, the same as a
 /// <see cref="CSharpProject"/> for the code of any snapshot, and what MSBuild and the restore said went wrong. A
@@ -14,7 +17,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// </summary>
 internal sealed record LoadedCSharpProject(
     CSharpCompilation? Compilation,
-    CSharpProject? Project,
+    ProjectAnalysis Analysis,
     ValueList<string> Failures
 );
 
@@ -33,7 +36,8 @@ internal static class CSharpProjectLoader
     )
     {
         var failures = new List<string>();
-        if ((await Dotnet.Restore(folder, projectFile, token)).Error is { } restoreError)
+        var restore = await Dotnet.Restore(folder, projectFile, token);
+        if (restore.Error is { } restoreError)
             failures.Add(restoreError);
 
         MSBuildRegistration.EnsureRegistered();
@@ -58,7 +62,7 @@ internal static class CSharpProjectLoader
         lock (loadFailures)
             failures.InsertRange(0, loadFailures);
         if (compilation is null)
-            return new LoadedCSharpProject(null, null, [.. failures]);
+            return new LoadedCSharpProject(null, new ProjectAnalysis(null, restore.Packages), [.. failures]);
 
         var appCode = compilation
             .SyntaxTrees.Select(tree => (Tree: tree, Path: folder.AppFile(tree.FilePath)))
@@ -70,10 +74,13 @@ internal static class CSharpProjectLoader
             .ToHashSet();
         return new LoadedCSharpProject(
             compilation,
-            new CSharpProject(
-                project.ParseOptions as CSharpParseOptions ?? CSharpDocument.WithoutProject,
-                compilation.RemoveSyntaxTrees(appCode.Select(file => file.Tree)),
-                notCompiled
+            new ProjectAnalysis(
+                new CSharpProject(
+                    project.ParseOptions as CSharpParseOptions ?? CSharpDocument.WithoutProject,
+                    compilation.RemoveSyntaxTrees(appCode.Select(file => file.Tree)),
+                    notCompiled
+                ),
+                restore.Packages
             ),
             [.. failures]
         );

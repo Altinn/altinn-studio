@@ -49,7 +49,7 @@ internal static class ProcessHookScenarioApp
             .WithFile("App/Other.cs", neighbour);
 
     public static Task<UpgradeRun> Run(TestApp app, IMigration migration) =>
-        UpgradeRun.Of(UpgradeRun.Snapshot(app).Given(V8Code.Analysis, _project.Value), migration);
+        UpgradeRun.Of(UpgradeRun.Snapshot(app).WithAnalysis(V8Code.Analysis, _project.Value), migration);
 
     private static readonly Lazy<CSharpProject> _project = new(() =>
         TestProject.Referencing(

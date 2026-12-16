@@ -706,7 +706,7 @@ public sealed class ExclusiveGatewaySignatureTests
                 """
             );
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, _v8.Value),
+            UpgradeRun.Snapshot(app).WithAnalysis(V8Code.Analysis, _v8.Value),
             new ExclusiveGatewaySignature(),
             new AsyncSuffixApis()
         );

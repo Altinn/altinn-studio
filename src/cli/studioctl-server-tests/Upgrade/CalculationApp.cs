@@ -64,7 +64,7 @@ internal static class CalculationApp
     );
 
     public static AppSnapshot Snapshot(TestApp app, bool compiled = false) =>
-        UpgradeRun.Snapshot(app).Given(V8Code.Analysis, compiled ? _appProject.Value : null);
+        UpgradeRun.Snapshot(app).WithAnalysis(V8Code.Analysis, compiled ? _appProject.Value : null);
 
     public static TestApp Form(string model) =>
         TestApp

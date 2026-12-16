@@ -11,9 +11,9 @@ namespace Altinn.Studio.Cli.Upgrade;
 internal sealed class Derived<T> : IDerived
     where T : class
 {
-    private readonly Func<DerivedRun, AppFolder, Task<T?>> _tools;
+    private readonly Func<ToolRun, AppFolder, Task<T?>> _tools;
 
-    internal Derived(string id, string name, Func<DerivedRun, AppFolder, Task<T?>> tools)
+    internal Derived(string id, string name, Func<ToolRun, AppFolder, Task<T?>> tools)
     {
         Id = id;
         Name = name;
@@ -23,7 +23,7 @@ internal sealed class Derived<T> : IDerived
     public string Id { get; }
     public string Name { get; }
 
-    async Task<object?> IDerived.Work(DerivedRun run, AppSnapshot app, ToolFolder toolFolder) =>
+    async Task<object?> IDerived.Work(ToolRun run, AppSnapshot app, ToolFolder toolFolder) =>
         await toolFolder.Use(app, folder => _tools(run, folder), run.Token);
 }
 
@@ -34,7 +34,7 @@ internal static class Derived
     /// <param name="id">Names the step.</param>
     /// <param name="name">What a person sees the step as.</param>
     /// <param name="work">Works the value out. The folder has every file of the app.</param>
-    public static Derived<T> ByTools<T>(string id, string name, Func<DerivedRun, AppFolder, Task<T?>> work)
+    public static Derived<T> ByTools<T>(string id, string name, Func<ToolRun, AppFolder, Task<T?>> work)
         where T : class => new(id, name, work);
 }
 
@@ -47,7 +47,7 @@ internal interface IDerived
     /// <summary>What a person sees the step as, such as <c>Loading the project</c>.</summary>
     string Name { get; }
 
-    Task<object?> Work(DerivedRun run, AppSnapshot app, ToolFolder toolFolder);
+    Task<object?> Work(ToolRun run, AppSnapshot app, ToolFolder toolFolder);
 }
 
 /// <summary>Reaches a derived value a migration declared to need.</summary>
@@ -60,12 +60,12 @@ internal sealed class Needed<T>
     internal Derived<T> Derived { get; }
 }
 
-/// <summary>One working out of a derived value, and what it reports.</summary>
-internal sealed class DerivedRun
+/// <summary>A derived value or the final check, and what it reports.</summary>
+internal class ToolRun
 {
     private readonly List<Finding> _findings = [];
 
-    internal DerivedRun(CancellationToken token) => Token = token;
+    internal ToolRun(CancellationToken token) => Token = token;
 
     public CancellationToken Token { get; }
 
@@ -131,7 +131,7 @@ internal sealed class Derivations(
             return new Worked(given, Failed: false);
         }
 
-        var run = new DerivedRun(token);
+        var run = new ToolRun(token);
         object? value = null;
         List<Finding> findings;
         try

@@ -17,7 +17,7 @@ public sealed class DerivedTests
     // A migration that needs the value through the C# files it declares, and says whether the files have semantics.
     private static TestMigration Needs(
         string id,
-        Derived<CSharpProject> project,
+        Derived<ProjectAnalysis> project,
         ConcurrentQueue<bool>? compiled = null
     ) =>
         new(
@@ -39,13 +39,13 @@ public sealed class DerivedTests
     public async Task ItIsWorkedOutOnceForEveryMigrationThatNeedsIt()
     {
         var times = 0;
-        var project = Derived.ByTools<CSharpProject>(
+        var project = Derived.ByTools<ProjectAnalysis>(
             "test.project",
             "The project",
             (_, _) =>
             {
                 Interlocked.Increment(ref times);
-                return Task.FromResult<CSharpProject?>(TestProject.Referencing());
+                return Task.FromResult<ProjectAnalysis?>(new ProjectAnalysis(TestProject.Referencing(), null));
             }
         );
         var first = new ConcurrentQueue<bool>();
@@ -66,13 +66,13 @@ public sealed class DerivedTests
     [Fact]
     public async Task WhatItReportsIsAStepBeforeTheMigrationsAndWithoutAValueTheyDoWithout()
     {
-        var project = Derived.ByTools<CSharpProject>(
+        var project = Derived.ByTools<ProjectAnalysis>(
             "test.project",
             "The project",
             (run, _) =>
             {
                 run.Report(Finding.Warning("project.notLoaded", "The project could not be loaded."));
-                return Task.FromResult<CSharpProject?>(null);
+                return Task.FromResult<ProjectAnalysis?>(null);
             }
         );
         var compiled = new ConcurrentQueue<bool>();
@@ -89,7 +89,7 @@ public sealed class DerivedTests
     [Fact]
     public async Task WhenWorkingItOutFailsTheMigrationsThatNeedItAreBlockedAndTheOthersRun()
     {
-        var project = Derived.ByTools<CSharpProject>(
+        var project = Derived.ByTools<ProjectAnalysis>(
             "test.project",
             "The project",
             (_, _) => throw new InvalidOperationException("No SDK.")
@@ -115,7 +115,7 @@ public sealed class DerivedTests
     [Fact]
     public async Task AValueAtHandIsNotWorkedOut()
     {
-        var project = Derived.ByTools<CSharpProject>(
+        var project = Derived.ByTools<ProjectAnalysis>(
             "test.project",
             "The project",
             (_, _) => throw new InvalidOperationException("Not asked for.")
@@ -123,7 +123,7 @@ public sealed class DerivedTests
         var compiled = new ConcurrentQueue<bool>();
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(_app).Given(project, TestProject.Referencing()),
+            UpgradeRun.Snapshot(_app).WithAnalysis(project, TestProject.Referencing()),
             Needs("needs", project, compiled)
         );
 

@@ -410,8 +410,7 @@ internal sealed class V8ToV9Upgrade(
     public async Task<Finding?> Verify(
         AppDescription before,
         AppSnapshot after,
-        ToolFolder tools,
-        CancellationToken token
+        VerificationRun run
     )
     {
         if (VerifyProject(before, after.Description) is { } problem)
@@ -421,14 +420,20 @@ internal sealed class V8ToV9Upgrade(
         if (after.Find(project) is null)
             return null;
 
-        var restore = await tools.Use(after, folder => Dotnet.Restore(folder, project, token), token);
-        return restore.Error is { } error
-            ? Finding.Manual(
+        var restore = await run.Tools.Use(after, folder => Dotnet.Restore(folder, project, run.Token), run.Token);
+        if (restore.Error is { } error)
+            return Finding.Manual(
                 "project.restoreFailed",
                 $"Could not restore the upgraded {project}. Resolve the package errors and run dotnet restore again. {error}",
                 [new Evidence(project)]
-            )
-            : null;
+            );
+
+        if (run.Get(V8Code.Analysis)?.Packages is { } original && restore.Packages is { } result)
+        {
+            foreach (var warning in V9Packages.LostDependencies(original, result, project))
+                run.Report(warning);
+        }
+        return null;
     }
 
     internal Finding? VerifyProject(AppDescription before, AppDescription after)

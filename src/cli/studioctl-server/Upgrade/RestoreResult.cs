@@ -7,7 +7,11 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// NuGet still writes the dependency graph when it rejects a downgrade. A minimum comes from what a resolved
 /// package asks for, even when a direct reference made NuGet choose a lower version.
 /// </summary>
-internal sealed record RestoreResult(IReadOnlyDictionary<string, NuGetVersion> Minimums, string? Error)
+internal sealed record RestoreResult(
+    IReadOnlyDictionary<string, NuGetVersion> Minimums,
+    string? Error,
+    ResolvedPackages? Packages
+)
 {
     internal static RestoreResult Read(ReadOnlyMemory<byte> assets)
     {
@@ -35,16 +39,38 @@ internal sealed record RestoreResult(IReadOnlyDictionary<string, NuGetVersion> M
             }
         }
 
+        var direct = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty("project", out var project) && project.TryGetProperty("frameworks", out var frameworks))
+        {
+            foreach (var framework in frameworks.EnumerateObject())
+            {
+                if (framework.Value.TryGetProperty("dependencies", out var references))
+                    direct.UnionWith(references.EnumerateObject().Select(reference => reference.Name));
+            }
+        }
+
+        var graph = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var packages = root.GetProperty("targets")
             .EnumerateObject()
             .SelectMany(target => target.Value.EnumerateObject());
         foreach (var package in packages)
         {
+            HashSet<string>? children = null;
+            if (package.Value.TryGetProperty("type", out var type) && type.GetString() == "package")
+            {
+                var name = package.Name.Split('/')[0];
+                if (!graph.TryGetValue(name, out children))
+                {
+                    children = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    graph.Add(name, children);
+                }
+            }
             if (!package.Value.TryGetProperty("dependencies", out var dependencies))
                 continue;
             foreach (var dependency in dependencies.EnumerateObject())
             {
                 var id = dependency.Name;
+                children?.Add(id);
                 var required = dependency.Value.GetString();
                 if (requests.TryGetValue(id, out var by))
                     by.Add($"{package.Name} requires {id} {required}.");
@@ -62,6 +88,31 @@ internal sealed record RestoreResult(IReadOnlyDictionary<string, NuGetVersion> M
 
         foreach (var by in requests.Values)
             errors.AddRange(by.Distinct(StringComparer.Ordinal));
-        return new RestoreResult(minimums, errors.Count == 0 ? null : string.Join(Environment.NewLine, errors));
+        return new RestoreResult(
+            minimums,
+            errors.Count == 0 ? null : string.Join(Environment.NewLine, errors),
+            new ResolvedPackages(direct, graph)
+        );
+    }
+}
+
+internal sealed record ResolvedPackages(
+    IReadOnlySet<string> Direct,
+    IReadOnlyDictionary<string, HashSet<string>> Dependencies
+)
+{
+    public HashSet<string> ReachableFrom(IEnumerable<string> roots)
+    {
+        var packages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Stack<string>(roots);
+        while (pending.TryPop(out var id))
+        {
+            if (packages.Add(id) && Dependencies.TryGetValue(id, out var children))
+            {
+                foreach (var child in children)
+                    pending.Push(child);
+            }
+        }
+        return packages;
     }
 }

@@ -23,13 +23,8 @@ internal sealed class Scheduler(
 
     private readonly Dictionary<int, UpgradeStep> _ended = [];
     private readonly Dictionary<Task<Ran>, (int Index, ValueList<string> BlockedBy)> _running = [];
-    private readonly Derivations _derivations = new(
-        source,
-        [.. graph.Migrations.SelectMany(m => m.Needs).Distinct()],
-        toolFolder,
-        report,
-        token
-    );
+    public Derivations Values { get; } =
+        new(source, [.. graph.Migrations.SelectMany(m => m.Needs).Distinct()], toolFolder, report, token);
     private readonly Dictionary<AppPath, List<string>> _changedBy = [];
     private readonly AppSnapshot _source = source;
     private AppSnapshot _current = source;
@@ -40,8 +35,8 @@ internal sealed class Scheduler(
         try
         {
             // What is worked out from the app before the upgrade waits for nothing, so it starts now.
-            foreach (var derived in _derivations.Needed)
-                _ = _derivations.Ensure(derived);
+            foreach (var derived in Values.Needed)
+                _ = Values.Ensure(derived);
             var waiting = Enumerable.Range(0, graph.Migrations.Count).ToList();
             while (waiting.Count > 0 || _running.Count > 0)
             {
@@ -73,7 +68,7 @@ internal sealed class Scheduler(
             }
             finally
             {
-                await _derivations.Settled();
+                await Values.Settled();
             }
         }
 
@@ -137,7 +132,7 @@ internal sealed class Scheduler(
     {
         foreach (var derived in migration.Needs)
         {
-            if (!await _derivations.Ensure(derived))
+            if (!await Values.Ensure(derived))
                 return new Ran([], [], null) { NotDerived = derived };
         }
         return Execute(migration, app);
@@ -265,7 +260,7 @@ internal sealed class Scheduler(
 
     private Ran Execute(MigrationDefinition migration, AppSnapshot app)
     {
-        var run = new MigrationRun(migration, app, _source, _derivations, token);
+        var run = new MigrationRun(migration, app, _source, Values, token);
         try
         {
             migration.Run(run);
@@ -321,7 +316,7 @@ internal sealed class Scheduler(
             return ReadingName;
         if (graph.Migrations.FirstOrDefault(m => m.Id == id) is { } migration)
             return migration.Name;
-        if (_derivations.Needed.FirstOrDefault(d => d.Id == id) is { } derived)
+        if (Values.Needed.FirstOrDefault(d => d.Id == id) is { } derived)
             return derived.Name;
         return id;
     }

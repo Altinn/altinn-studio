@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
@@ -31,6 +32,49 @@ public sealed class RestoreResultTests
         Assert.Contains("NU1605", result.Error);
         Assert.Contains("Example/1.0.0 requires Dependency [2.1.0, 3.0.0)", result.Error);
         Assert.DoesNotContain("NU1902", result.Error);
+    }
+
+    [Fact]
+    public void LostDependenciesNameTheReferenceThatBroughtThemInOnceAndSkipRetiredBranches()
+    {
+        var before = RestoreResult.Read(
+            """
+            {
+              "project":{"frameworks":{"net8.0":{"dependencies":{"Client":{},"Altinn.App.Api":{},"Swashbuckle.AspNetCore":{}}}}},
+              "targets":{"net8.0":{
+                "Client/1":{"type":"package","dependencies":{"Feature":"1","StillHere":"1","Altinn.App.Core":"8"}},
+                "Feature/1":{"type":"package","dependencies":{"Shared":"1"}},
+                "Shared/1":{"type":"package"},
+                "Leaf/1":{"type":"package"},
+                "StillHere/1":{"type":"package","dependencies":{"FEATURE":"1","Leaf":"1"}},
+                "Altinn.App.Api/8":{"type":"package","dependencies":{"Old":"1","Feature":"1"}},
+                "Altinn.App.Core/8":{"type":"package","dependencies":{"Old":"1"}},
+                "Old/1":{"type":"package"},
+                "Swashbuckle.AspNetCore/1":{"type":"package","dependencies":{"Unused":"1"}},
+                "Unused/1":{"type":"package"}
+              }}
+            }
+            """u8.ToArray()
+        );
+        var after = RestoreResult.Read(
+            """
+            {"targets":{"net11.0":{"Client/2":{"type":"package"},"stillhere/2":{"type":"package"}}}}
+            """u8.ToArray()
+        );
+
+        var warnings = V9Packages
+            .LostDependencies(
+                Assert.IsType<ResolvedPackages>(before.Packages),
+                Assert.IsType<ResolvedPackages>(after.Packages),
+                AppPath.Parse(AppPaths.Project)
+            )
+            .ToList();
+
+        Assert.Equal(["Feature", "Leaf"], warnings.Select(f => f.Evidence.Single().Symbol));
+        Assert.All(warnings, f => Assert.Equal(FindingKind.Warning, f.Kind));
+        Assert.Contains("Feature through Client.", warnings[0].Message);
+        Assert.Contains("Leaf through Client -> StillHere.", warnings[1].Message);
+        Assert.Contains("add a package reference", warnings[1].Message);
     }
 
     [Fact]

@@ -798,7 +798,7 @@ public sealed class AsyncSuffixApisTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, project),
+            UpgradeRun.Snapshot(app).WithAnalysis(V8Code.Analysis, project),
             new ImplicitUsings(),
             new AsyncSuffixApis(),
             new RedundantUsings()
@@ -890,7 +890,7 @@ public sealed class AsyncSuffixApisTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, _v8.Value),
+            UpgradeRun.Snapshot(app).WithAnalysis(V8Code.Analysis, _v8.Value),
             new ImplicitUsings(),
             new AsyncSuffixApis(),
             new RedundantUsings()

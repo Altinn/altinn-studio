@@ -37,7 +37,10 @@ public sealed class ProcessHooksTests
             .WithFile("App/Program.cs", Program("services.AddTransient<IProcessTaskEnd, Hook>();"));
         var first = await ConvertHooks(app);
         Assert.Contains("ShouldRunForTask", first.Run.Text(Path));
-        var second = await UpgradeRun.Of(first.Run.Result.Given(V8Code.Analysis, Target.Value), new ProcessHooks());
+        var second = await UpgradeRun.Of(
+            first.Run.Result.WithAnalysis(V8Code.Analysis, Target.Value),
+            new ProcessHooks()
+        );
         Assert.Empty(second.Step("csharp.processHooks").Findings);
         Assert.Equal(first.Run.Text(Path), second.Text(Path));
         Assert.Equal(first.Run.Text("App/Program.cs"), second.Text("App/Program.cs"));
@@ -63,7 +66,7 @@ public sealed class ProcessHooksTests
                 )
             );
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, SourceProject.Value),
+            UpgradeRun.Snapshot(app).WithAnalysis(V8Code.Analysis, SourceProject.Value),
             new ProcessHooks(),
             new RemovedApis()
         );

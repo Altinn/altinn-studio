@@ -164,7 +164,7 @@ public sealed class ConditionalRenderingTests
                         """{"dataTypes":[{"id":"model","appLogic":{"classRef":"Local.Form"}}]}"""
                     )
             )
-            .Given(V8Code.Analysis, compiled ? TestProject.Referencing() : null);
+            .WithAnalysis(V8Code.Analysis, compiled ? TestProject.Referencing() : null);
 
     [Fact]
     public async Task ARuleBecomesWhenItsComponentsAreHiddenAndIsRemoved()

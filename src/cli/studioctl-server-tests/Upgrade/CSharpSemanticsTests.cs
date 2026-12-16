@@ -12,15 +12,15 @@ namespace Studioctl.Tests.Upgrade;
 /// </summary>
 public sealed class CSharpSemanticsTests
 {
-    private static readonly Derived<CSharpProject> _project = Derived.ByTools<CSharpProject>(
+    private static readonly Derived<ProjectAnalysis> _project = Derived.ByTools<ProjectAnalysis>(
         "test.project",
         "The project",
-        (_, _) => Task.FromResult<CSharpProject?>(null)
+        (_, _) => Task.FromResult<ProjectAnalysis?>(null)
     );
     private static readonly CSharpFiles _code = new("App/**/*.cs", compiledAs: _project);
 
     private static AppSnapshot Compiled(TestApp app, CSharpProject? project = null) =>
-        UpgradeRun.Snapshot(app).Given(_project, project ?? TestProject.Referencing());
+        UpgradeRun.Snapshot(app).WithAnalysis(_project, project ?? TestProject.Referencing());
 
     // The type each field of the app is declared with, as the compiler names it, or "?" without semantics.
     // A name the compiler does not know is "unknown" and the name.

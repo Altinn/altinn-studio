@@ -11,7 +11,7 @@ internal static class V8Code
 {
     internal static readonly FormsProject Project = new("v8", "Altinn.App.Core.Features.IProcessTaskEnd");
 
-    public static readonly Derived<CSharpProject> Analysis = Project.Analysis();
+    public static readonly Derived<ProjectAnalysis> Analysis = Project.Analysis();
 
     /// <summary>The code of the app, compiled as its project compiled it before the upgrade.</summary>
     public static readonly CSharpFiles Files = new(FormsProject.Pattern, compiledAs: V8Code.Analysis);

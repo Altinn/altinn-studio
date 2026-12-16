@@ -679,7 +679,7 @@ public sealed class RemovedArgumentsTests
             """;
         var snapshot = UpgradeRun
             .Snapshot(TestApp.Empty().WithFile("App/Usings.cs", Usings).WithFile(Path, code))
-            .Given(V8Code.Analysis, _v8.Value);
+            .WithAnalysis(V8Code.Analysis, _v8.Value);
 
         var run = await UpgradeRun.Of(snapshot, new AsyncSuffixApis(), new RemovedArguments());
 
