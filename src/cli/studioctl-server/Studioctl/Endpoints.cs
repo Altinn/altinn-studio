@@ -117,7 +117,7 @@ internal static class Endpoints
             return Results.BadRequest(new CommandResponse(result.Message));
 
         return Results.Ok(
-            new UpgradeResponse(result.Message, result.ExitCode, result.Output, result.Error, [.. ProjectSteps(result)])
+            new UpgradeResponse(result.Message, result.ExitCode, result.Error, [.. ProjectSteps(result)])
         );
     }
 
@@ -209,7 +209,6 @@ internal static class Endpoints
     private sealed record UpgradeResponse(
         string Message,
         int ExitCode,
-        string Output,
         string Error,
         IReadOnlyList<UpgradeStepResponse> Steps
     );

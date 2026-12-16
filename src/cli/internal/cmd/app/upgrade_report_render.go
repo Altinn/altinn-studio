@@ -11,13 +11,10 @@ import (
 // label - even in a run that only reported OK.
 const upgradeStatusWidth = 4
 
-// PrintUpgradeResult prints what an upgrade reported, in turn: its steps, any free text, any error, and
+// PrintUpgradeResult prints what an upgrade reported, in turn: its steps, any error, and
 // the closing verdict.
 func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult) {
 	renderUpgradeSteps(out, result.Steps)
-	if result.Output != "" {
-		out.Print(result.Output)
-	}
 	if result.Error != "" {
 		out.Error(result.Error)
 	}

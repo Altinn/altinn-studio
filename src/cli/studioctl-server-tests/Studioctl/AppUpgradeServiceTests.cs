@@ -395,7 +395,6 @@ public sealed class AppUpgradeServiceTests
         Assert.False(result.IsValid);
         Assert.Equal(1, result.ExitCode);
         Assert.Equal(UpgradeOutcome.Refused, result.Outcome);
-        Assert.Empty(result.Output);
         Assert.Empty(result.Error);
         Assert.Empty(Endpoints.ProjectSteps(result));
         Assert.Contains(Path.GetFullPath(app.PathOf("global.json")), result.Message, StringComparison.Ordinal);
@@ -663,7 +662,6 @@ public sealed class AppUpgradeServiceTests
         Assert.Equal(2, unsupported.ExitCode);
         Assert.Equal(UpgradeOutcome.Unsupported, unsupported.Outcome);
         Assert.Equal("upgrade failed", unsupported.Message);
-        Assert.Empty(unsupported.Output);
         var unsupportedProblem = Assert.IsType<Finding>(unsupported.Problem);
         Assert.Equal(
             (FindingKind.Failed, "project.unsupportedSource"),
@@ -714,7 +712,6 @@ public sealed class AppUpgradeServiceTests
         Assert.Equal(2, central.ExitCode);
         Assert.Equal(UpgradeOutcome.Unsupported, central.Outcome);
         Assert.Equal("upgrade failed", central.Message);
-        Assert.Empty(central.Output);
         var centralProblem = Assert.IsType<Finding>(central.Problem);
         Assert.Equal((FindingKind.Manual, "project.uneditableVersion"), (centralProblem.Kind, centralProblem.Code));
         Assert.Equal(centralProblem.Message + Environment.NewLine, central.Error);

@@ -20,7 +20,6 @@ internal sealed record AppUpgradeResult(
     IReadOnlyList<UpgradeProgress>? Events = null
 )
 {
-    public string Output => "";
     public string Error => IsValid && Problem is not null ? Problem.Message + Environment.NewLine : "";
     public IReadOnlyList<UpgradeStep> Steps { get; init; } = Steps ?? [];
     public IReadOnlyList<AppFileChange> Changes { get; init; } = Changes ?? [];

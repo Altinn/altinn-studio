@@ -71,7 +71,7 @@ public sealed class AppUpgradeEndpointsTests
         var result = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
         Assert.Equal(3, result.GetProperty("exitCode").GetInt32());
         Assert.Equal("upgrade completed", result.GetProperty("message").GetString());
-        Assert.Equal("", result.GetProperty("output").GetString());
+        Assert.False(result.TryGetProperty("output", out _));
         Assert.Equal("", result.GetProperty("error").GetString());
 
         var steps = result.GetProperty("steps").EnumerateArray().ToArray();
@@ -285,7 +285,7 @@ public sealed class AppUpgradeEndpointsTests
             JsonSerializerOptions.Web
         );
         Assert.Equal(0, json.GetProperty("exitCode").GetInt32());
-        Assert.Equal("", json.GetProperty("output").GetString());
+        Assert.False(json.TryGetProperty("output", out _));
         Assert.Equal("", json.GetProperty("error").GetString());
         var steps = json.GetProperty("steps").EnumerateArray().ToArray();
         Assert.True(steps.Length > 1);
@@ -370,7 +370,7 @@ public sealed class AppUpgradeEndpointsTests
         );
         Assert.Equal(2, json.GetProperty("exitCode").GetInt32());
         Assert.Equal("upgrade failed", json.GetProperty("message").GetString());
-        Assert.Equal("", json.GetProperty("output").GetString());
+        Assert.False(json.TryGetProperty("output", out _));
         Assert.Contains(expectedErrorSubstring, json.GetProperty("error").GetString() ?? "", StringComparison.Ordinal);
         Assert.Empty(json.GetProperty("steps").EnumerateArray());
         Assert.Equal(project, app.Text(AppPaths.Project));
