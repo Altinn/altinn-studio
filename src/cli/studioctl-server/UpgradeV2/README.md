@@ -1,6 +1,6 @@
 # UpgradeV2
 
-The engine that `studioctl app upgrade` is moving to, and the migrations that have moved. studioctl does not use it yet. It runs [the old engine](../Upgrade) until every migration is here, and [UPGRADES.md](../../UPGRADES.md) describes that one.
+The engine and migrations for all three kinds of `studioctl app upgrade` (`frontend-v4`, `backend-v8` and `v9`).
 
 ## How an upgrade runs
 
@@ -40,10 +40,4 @@ Copy the shape of a sample and its test.
 - **Say what was changed in a finding**, one for each thing changed, with the path the app has the file at.
 - **A migration does the same when it is run again.** [UpgradeRun](../../studioctl-server-tests/UpgradeV2/UpgradeRun.cs) runs a migration in a test as the engine does, on an app that exists only in memory, and checks this.
 
-[DesignTests](../../studioctl-server-tests/UpgradeV2/DesignTests.cs) fails when a migration reads or writes files, takes JSON apart, starts a program, or refers to the old engine.
-
-## Move a migration from the old engine
-
-The old migration and its tests say what the migration must do. Write it anew from that. Its structure comes from the engine it was written for, and copying it brings that engine along.
-
-A moved migration must not break an app that the old one upgraded. It does not have to write the same bytes or say the same words.
+[DesignTests](../../studioctl-server-tests/UpgradeV2/DesignTests.cs) fails when a migration reads or writes files, takes JSON apart, starts a program, or refers to the host.

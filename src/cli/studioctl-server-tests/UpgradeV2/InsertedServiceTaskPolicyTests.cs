@@ -122,7 +122,7 @@ public sealed class InsertedServiceTaskPolicyTests
     public async Task ThePolicyOfANewAppIsLeftAsItIs()
     {
         var policy = await File.ReadAllTextAsync(
-            Path.Combine(AppContext.BaseDirectory, "Upgrade/v8Tov9/TestData/template-policy.xml"),
+            Path.Combine(AppContext.BaseDirectory, "UpgradeV2/TestData/template-policy.xml"),
             TestContext.Current.CancellationToken
         );
 

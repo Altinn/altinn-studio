@@ -19,9 +19,9 @@ public sealed partial class DesignTests
 
     [Theory]
     [MemberData(nameof(AllFiles))]
-    public void NothingRefersToTheOldUpgradeCode(string file)
+    public void TheEngineAndMigrationsDoNotReferToTheHost(string file)
     {
-        Assert.DoesNotMatch(OldNamespace(), File.ReadAllText(Path.Combine(_root, file)));
+        Assert.DoesNotMatch(HostNamespace(), File.ReadAllText(Path.Combine(_root, file)));
     }
 
     /// <summary>
@@ -60,8 +60,10 @@ public sealed partial class DesignTests
         Assert.NotEmpty(MigrationFiles);
         Assert.Contains(Files(SearchOption.AllDirectories), file => file.StartsWith(Shared, StringComparison.Ordinal));
         Assert.Equal("V8ToV9", UpgradeNamespace().Match("using Altinn.Studio.Cli.UpgradeV2.V8ToV9;").Groups[1].Value);
-        Assert.Matches(OldNamespace(), "using Altinn.Studio.Cli.Upgrade.v8Tov9;");
-        Assert.DoesNotMatch(OldNamespace(), "using Altinn.Studio.Cli.UpgradeV2.V8ToV9;");
+        Assert.Matches(HostNamespace(), "using Altinn.Studio.Cli.Upgrade;");
+        Assert.Matches(HostNamespace(), "using Altinn.Studio.StudioctlServer.Studioctl;");
+        Assert.DoesNotMatch(HostNamespace(), "using Altinn.Studio.StudioctlServer.Platform;");
+        Assert.DoesNotMatch(HostNamespace(), "using Altinn.Studio.Cli.UpgradeV2.V8ToV9;");
         foreach (
             var forbidden in new[]
             {
@@ -108,8 +110,8 @@ public sealed partial class DesignTests
         throw new DirectoryNotFoundException("The source of UpgradeV2 is not above the tests.");
     }
 
-    [GeneratedRegex(@"Altinn\.Studio\.Cli\.Upgrade(?!V2)")]
-    private static partial Regex OldNamespace();
+    [GeneratedRegex(@"Altinn\.Studio\.(Cli\.Upgrade|StudioctlServer\.Studioctl)\b")]
+    private static partial Regex HostNamespace();
 
     [GeneratedRegex(@"Altinn\.Studio\.Cli\.UpgradeV2\.(\w+)")]
     private static partial Regex UpgradeNamespace();

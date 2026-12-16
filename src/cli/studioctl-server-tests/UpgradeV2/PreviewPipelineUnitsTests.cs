@@ -25,7 +25,7 @@ public sealed partial class PreviewPipelineUnitsTests
     [Fact]
     public void PipelineNames_TheUpgradeWritesAndReplaces_MatchTheAppLibrarysPublicApi()
     {
-        var snapshot = Path.Combine(AppContext.BaseDirectory, "Upgrade", "v8Tov9", "TestData", "AppCorePublicApi.txt");
+        var snapshot = Path.Combine(AppContext.BaseDirectory, "UpgradeV2", "TestData", "AppCorePublicApi.txt");
         Assert.True(
             File.Exists(snapshot),
             "The App library's public API snapshot is copied next to the tests from src/App/backend/test, which this "
