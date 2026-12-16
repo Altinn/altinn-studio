@@ -128,4 +128,94 @@ public sealed class TextResourceKeysTests
         Assert.Empty(run.Step(Id).Findings);
         Assert.Empty((await UpgradeRun.Of(TestApp.Empty(), new TextResourceKeys())).Step(Id).Findings);
     }
+
+    [Fact]
+    public async Task AnEscapedKeyRenamesOnlyTheId()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Nb, """{"resources":[{"id":"MissingContent\u0054ype","value":"MissingContentType"}]}""");
+
+        var run = await UpgradeRun.Of(app, new TextResourceKeys());
+
+        Assert.Equal(
+            """{"resources":[{"id":"validation_errors.missing_content_type","value":"MissingContentType"}]}""",
+            run.Text(Nb)
+        );
+    }
+
+    [Fact]
+    public async Task RenamesEveryOccurrenceOfAKeyWhileKeepingKeyValuesCaseSensitive()
+    {
+        const string before = """
+            { /* "pdfPreviewText" */
+              "resources": [
+                {"id":"pdfPreviewText", "value":"tekst"},
+                {"id":"pdfPreviewText", "value":"æøå"},
+                {"id":"PDFPreviewText", "value":"pdfPreviewText"},
+              ],
+            }
+            """;
+        var app = TestApp.Empty().WithFile(Nb, before);
+
+        var run = await UpgradeRun.Of(app, new TextResourceKeys());
+
+        Assert.Equal(
+            before.Replace("\"id\":\"pdfPreviewText\"", "\"id\":\"pdf.preview_text\"", StringComparison.Ordinal),
+            run.Text(Nb)
+        );
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal([3, 4], finding.Evidence.Select(where => where.Line));
+    }
+
+    [Fact]
+    public async Task AnEscapedTargetKeyStillCountsAsAConflict()
+    {
+        const string before = """
+            {"resources":[
+              {"id":"pdfPreviewText","value":"first"},
+              {"id":"pdf\u002epreview_text","value":"second"}
+            ]}
+            """;
+        var app = TestApp.Empty().WithFile(Nb, before);
+
+        var run = await UpgradeRun.Of(app, new TextResourceKeys());
+
+        Assert.Equal(before, run.Text(Nb));
+        var conflict = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("texts.conflict", FindingKind.Manual), (conflict.Code, conflict.Kind));
+        Assert.Equal([2, 3], conflict.Evidence.Select(where => where.Line));
+    }
+
+    [Fact]
+    public async Task ADuplicateIdEntryIsLeftToTheCheckWhileOtherLanguagesStillMigrate()
+    {
+        const string duplicate = """{"resources":[{"id":"original","id":"pdfPreviewText"}]}""";
+        var app = TestApp.Empty().WithFile(Nb, duplicate).WithFile(En, """{"resources":[{"id":"pdfPreviewText"}]}""");
+
+        var run = await UpgradeRun.Of(app, new TextResources(), new TextResourceKeys());
+
+        Assert.Equal(duplicate, run.Text(Nb));
+        Assert.Equal("""{"resources":[{"id":"pdf.preview_text"}]}""", run.Text(En));
+        Assert.Equal("file.unreadablePart", Assert.Single(run.Step("app.textResources").Findings).Code);
+    }
+
+    [Fact]
+    public async Task InvalidUtf8OrRepeatedResourcesBlocksTheMigration()
+    {
+        var invalidUtf8 = TestApp
+            .Empty()
+            .WithFile("App/config/texts/resource.nn.json", [0xFF])
+            .WithFile(En, """{"resources":[{"id":"pdfPreviewText"}]}""");
+        var utf8Run = await UpgradeRun.Of(invalidUtf8, new TextResourceKeys());
+        Assert.Equal("file.unreadable", Assert.Single(utf8Run.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, utf8Run.Step(Id).Status);
+        Assert.Equal("""{"resources":[{"id":"pdfPreviewText"}]}""", utf8Run.Text(En));
+
+        const string repeated = """{"Resources":[],"resources":[{"id":"pdfPreviewText"}]}""";
+        var repeatedRun = await UpgradeRun.Of(TestApp.Empty().WithFile(Nb, repeated), new TextResourceKeys());
+        Assert.Equal("file.unreadablePart", Assert.Single(repeatedRun.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, repeatedRun.Step(Id).Status);
+        Assert.Equal(repeated, repeatedRun.Text(Nb));
+    }
 }

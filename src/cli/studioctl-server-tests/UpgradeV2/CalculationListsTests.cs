@@ -144,6 +144,8 @@ public sealed class CalculationListsTests
     [InlineData("""{ "calculations": { "a": { "expression": 1 } }, "Calculations": [] }""")]
     [InlineData("[]")]
     [InlineData("""{ "calculations": { "a": { "expression": 1 } } } xyz""")]
+    [InlineData("""{ "calculations": { "a": { "expression": 1 } """)]
+    [InlineData("")]
     public async Task AFileWithoutCalculationsToFindIsLeftToAPerson(string calculations)
     {
         var run = await Run(calculations);
@@ -182,6 +184,7 @@ public sealed class CalculationListsTests
 
     [Theory]
     [InlineData("App/models/sub/model.calculation.json")]
+    [InlineData("App/models/model.Calculation.json")]
     [InlineData("App/model.calculation.json")]
     public async Task LeavesFilesTheAppDoesNotRead(string path)
     {
@@ -224,5 +227,15 @@ public sealed class CalculationListsTests
             .WithFile("App/models/c.calculation.json", """{"$schema":"x"}""");
 
         Assert.Empty((await UpgradeRun.Of(app, new Calculations())).Step("app.calculations").Findings);
+    }
+
+    [Fact]
+    public async Task AnAppWithoutModelsFolderHasNothingToSay()
+    {
+        var app = TestApp.Empty().WithFile(AppPaths.Metadata, "{}");
+
+        var run = await UpgradeRun.Of(app, new CalculationLists());
+
+        Assert.Empty(run.Step(Id).Findings);
     }
 }

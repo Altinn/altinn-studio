@@ -192,6 +192,7 @@ public sealed class GeneratedFileContentTypesTests
     [Theory]
     [InlineData("customPayment")]
     [InlineData("Payment")]
+    [InlineData(" payment ")]
     public async Task ATaskTypeTheAppLibraryDoesNotHaveStoresNothing(string type)
     {
         var metadata = """{ "dataTypes": [{ "id": "receipt", "allowedContentTypes": ["application/json"] }] }""";
@@ -279,5 +280,66 @@ public sealed class GeneratedFileContentTypesTests
         );
 
         Assert.Empty(run.Step(Id).Findings);
+    }
+
+    [Fact]
+    public async Task LeavesRefDataAsPdfAloneWithoutAPdfServiceTask()
+    {
+        const string metadata =
+            """{ "dataTypes": [{ "id": "ref-data-as-pdf", "allowedContentTypes": ["application/json"] }] }""";
+
+        var run = await Run(Process(Task("Task_1", "data")), metadata);
+
+        Assert.Equal(metadata, run.Text(AppPaths.Metadata));
+        Assert.Empty(run.Step(Id).Findings);
+    }
+
+    [Fact]
+    public async Task ReadsTheFirstReceiptElementAndLeavesRepeatedAllowedContentTypesToTheCheck()
+    {
+        const string metadata = """
+            {
+              "dataTypes": [
+                { "id": "first", "allowedContentTypes": ["application/pdf"], "AllowedContentTypes": ["text/plain"] },
+                { "id": "second", "allowedContentTypes": ["text/plain"] }
+              ]
+            }
+            """;
+        var process = Process(
+            Task(
+                "Task_2",
+                "payment",
+                "<altinn:paymentConfig>"
+                    + "<altinn:paymentReceiptPdfDataType>first</altinn:paymentReceiptPdfDataType>"
+                    + "<altinn:paymentReceiptPdfDataType>second</altinn:paymentReceiptPdfDataType>"
+                    + "</altinn:paymentConfig>"
+            )
+        );
+
+        var run = await UpgradeRun.Of(
+            TestApp.Empty().WithFile(AppPaths.Process, process).WithFile(AppPaths.Metadata, metadata),
+            new DataTypes(),
+            new GeneratedFileContentTypes()
+        );
+
+        Assert.Equal(metadata, run.Text(AppPaths.Metadata));
+        Assert.Empty(run.Step(Id).Findings);
+        Assert.Equal(
+            "/dataTypes/0/allowedContentTypes",
+            Assert.Single(run.Step("app.dataTypes").Findings).Evidence[0].Symbol
+        );
+    }
+
+    [Fact]
+    public async Task AnUnreadableProcessBlocksTheMigration()
+    {
+        const string metadata =
+            """{ "dataTypes": [{ "id": "receipt", "allowedContentTypes": ["application/json"] }] }""";
+
+        var run = await Run("<bpmn:definitions", metadata);
+
+        Assert.Equal("file.unreadable", Assert.Single(run.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, run.Step(Id).Status);
+        Assert.Equal(metadata, run.Text(AppPaths.Metadata));
     }
 }

@@ -79,4 +79,30 @@ public sealed class DatepickersTests
         Assert.Equal(page, run.Text(Page));
         Assert.Empty(run.Step("layouts.datepickers").Findings);
     }
+
+    [Fact]
+    public async Task APageWhereALegacyFormatAppearsOnlyInCommentsIsLeftUntouched()
+    {
+        const string page = """
+            {
+              "data": {
+                "layout": [
+                  // "format": "DD/MM/YYYY"
+                  {
+                    "id": "date",
+                    "type": "Datepicker",
+                    "timeStamp": false,
+                    "format": "dd/MM/yyyy"
+                  }
+                ]
+              }
+            }
+            """;
+        var app = TestApp.Empty().WithFile(Page, page);
+
+        var run = await UpgradeRun.Of(app, new Datepickers());
+
+        Assert.Equal(page, run.Text(Page));
+        Assert.Empty(run.Step("layouts.datepickers").Findings);
+    }
 }
