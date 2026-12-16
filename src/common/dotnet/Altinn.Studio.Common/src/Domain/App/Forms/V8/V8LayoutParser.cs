@@ -72,6 +72,22 @@ sealed class V8LayoutParser
     internal const string DataTypeName = "dataType";
     internal const string SimpleBindingName = "simpleBinding";
     internal const string ValueName = "value";
+    internal const string TargetName = "target";
+    internal const string TaskIdName = "taskId";
+    internal const string ComponentRefName = "componentRef";
+    internal const string ExcludedChildrenName = "excludedChildren";
+
+    // Summary properties that Summary2 has no counterpart for.
+    internal static readonly string[] SummaryOnlyPropertyNames = ["display", "largeGroup", "textResourceBindings"];
+
+    // Expression functions that refer to a component or a page, with the position of the argument that names it.
+    private static readonly Dictionary<string, int> _referencingFunctions = new(StringComparer.Ordinal)
+    {
+        ["component"] = 1,
+        ["displayValue"] = 1,
+        ["linkToComponent"] = 2,
+        ["linkToPage"] = 2,
+    };
 
     // The texts a summary of a component was titled with in v8.
     internal static readonly string[] SummaryTitleNames = ["summaryTitle", "summaryAccessibleTitle"];
@@ -452,6 +468,229 @@ sealed class V8LayoutParser
 
         problem = null;
         return true;
+    }
+
+    /// <summary>
+    /// Reads a component's <c>id</c> and <c>type</c> without validating its other properties. Returns <c>false</c>
+    /// when the entry in <c>data.layout</c> is not a JSON object.
+    /// </summary>
+    public bool TryReadComponentIdentity(LayoutComponentEntry component, out string? id, out string? type)
+    {
+        SerializationCompat.ThrowIfNull(component, nameof(component));
+        if (!ReferenceEquals(component.Document, _document))
+        {
+            throw new ArgumentException("The component is not from the document this parser reads.", nameof(component));
+        }
+
+        id = null;
+        type = null;
+        if (component.Node.Type != NanoJsonType.Object)
+        {
+            return false;
+        }
+
+        if (
+            AppFileJson.Find(component.Node, IdName, out NanoJsonProperty idProp, exactCase: true) > 0
+            && idProp.Value.TryGetString(out string readId)
+        )
+        {
+            id = readId;
+        }
+
+        if (
+            AppFileJson.Find(component.Node, TypeName, out NanoJsonProperty typeProp, exactCase: true) > 0
+            && typeProp.Value.TryGetString(out string readType)
+        )
+        {
+            type = readType;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Every expression reference to a component or a page inside page-level <c>data</c> properties other than
+    /// <c>layout</c>.
+    /// </summary>
+    public ValueList<V8PageReference> ReadPageReferences()
+    {
+        if (_document.Data.Type != NanoJsonType.Object)
+        {
+            return [];
+        }
+
+        var references = new List<V8PageReference>();
+        foreach (NanoJsonProperty property in _document.Data.EnumerateObject())
+        {
+            if (property.IsPropertyName(FormsLayoutDocument.LayoutName.AsSpan()))
+            {
+                continue;
+            }
+
+            var found = new List<V8LayoutReference>();
+            CollectReferences(property.Value, found);
+            foreach (V8LayoutReference reference in found)
+            {
+                references.Add(new V8PageReference(property.Name, reference));
+            }
+        }
+
+        return [.. references];
+    }
+
+    /// <summary>Every expression reference to a component or a page anywhere inside a component.</summary>
+    public ValueList<V8LayoutReference> ReadComponentReferences(LayoutComponentEntry component)
+    {
+        SerializationCompat.ThrowIfNull(component, nameof(component));
+        if (!ReferenceEquals(component.Document, _document))
+        {
+            throw new ArgumentException("The component is not from the document this parser reads.", nameof(component));
+        }
+
+        var found = new List<V8LayoutReference>();
+        CollectReferences(component.Node, found);
+        return [.. found];
+    }
+
+    /// <summary>
+    /// Reads the <c>target</c> of a <c>Summary2</c> component. Returns <c>false</c> when <c>target</c> is present and
+    /// not a JSON object. Gives <c>null</c> when <c>target</c> is absent or <c>null</c>.
+    /// </summary>
+    public bool TryReadSummary2Target(LayoutComponentEntry component, out V8Summary2Target? target)
+    {
+        SerializationCompat.ThrowIfNull(component, nameof(component));
+        if (!ReferenceEquals(component.Document, _document))
+        {
+            throw new ArgumentException("The component is not from the document this parser reads.", nameof(component));
+        }
+
+        target = null;
+        if (AppFileJson.Find(component.Node, TargetName, out NanoJsonProperty property, exactCase: true) == 0)
+        {
+            return true;
+        }
+
+        if (property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.Type != NanoJsonType.Object)
+        {
+            return false;
+        }
+
+        string? targetType =
+            AppFileJson.Find(property.Value, TypeName, out NanoJsonProperty tProp, exactCase: true) > 0
+            && tProp.Value.TryGetString(out string readType)
+                ? readType
+                : null;
+        string? targetId =
+            AppFileJson.Find(property.Value, IdName, out NanoJsonProperty idProp, exactCase: true) > 0
+            && idProp.Value.TryGetString(out string readId)
+                ? readId
+                : null;
+        bool hasTaskId = AppFileJson.Find(property.Value, TaskIdName, out _, exactCase: true) > 0;
+        target = new V8Summary2Target(targetType, targetId, hasTaskId);
+        return true;
+    }
+
+    /// <summary>
+    /// Reads a legacy <c>Summary</c> component for conversion to <c>Summary2</c>. Returns <c>false</c> when
+    /// <c>componentRef</c> is not a string or <c>excludedChildren</c> is present and not a list of strings.
+    /// </summary>
+    public bool TryReadLegacySummary(LayoutComponentEntry component, [NotNullWhen(true)] out V8LegacySummary? summary)
+    {
+        SerializationCompat.ThrowIfNull(component, nameof(component));
+        if (!ReferenceEquals(component.Document, _document))
+        {
+            throw new ArgumentException("The component is not from the document this parser reads.", nameof(component));
+        }
+
+        summary = null;
+        if (
+            AppFileJson.Find(component.Node, ComponentRefName, out NanoJsonProperty refProp, exactCase: true) == 0
+            || !refProp.Value.TryGetString(out string componentRef)
+        )
+        {
+            return false;
+        }
+
+        ValueList<string>? excluded = null;
+        bool hasExcluded =
+            AppFileJson.Find(component.Node, ExcludedChildrenName, out NanoJsonProperty exclProp, exactCase: true) > 0;
+        if (hasExcluded)
+        {
+            if (exclProp.Value.Type != NanoJsonType.Array)
+            {
+                return false;
+            }
+
+            var childIds = new string[exclProp.Value.Count];
+            int index = 0;
+            foreach (NanoJsonValue item in exclProp.Value.EnumerateArray())
+            {
+                if (!item.TryGetString(out string childId))
+                {
+                    return false;
+                }
+
+                childIds[index++] = childId;
+            }
+
+            excluded = new ValueList<string>(childIds);
+        }
+
+        var dropped = new List<string>();
+        foreach (string name in SummaryOnlyPropertyNames)
+        {
+            if (AppFileJson.Find(component.Node, name, out _, exactCase: true) > 0)
+            {
+                dropped.Add(name);
+            }
+        }
+
+        summary = new V8LegacySummary(componentRef, excluded, hasExcluded, [.. dropped]);
+        return true;
+    }
+
+    private static void CollectReferences(NanoJsonValue node, List<V8LayoutReference> found)
+    {
+        if (node.Type == NanoJsonType.Array)
+        {
+            int index = 0;
+            string? function = null;
+            int targetPosition = -1;
+            foreach (NanoJsonValue item in node.EnumerateArray())
+            {
+                if (index == 0)
+                {
+                    if (
+                        item.TryGetString(out string name)
+                        && _referencingFunctions.TryGetValue(name, out int pos)
+                        && pos < node.Count
+                    )
+                    {
+                        function = name;
+                        targetPosition = pos;
+                    }
+                }
+                else if (function is not null && index == targetPosition)
+                {
+                    found.Add(new V8LayoutReference(function, item.TryGetString(out string target) ? target : null));
+                }
+
+                CollectReferences(item, found);
+                index++;
+            }
+        }
+        else if (node.Type == NanoJsonType.Object)
+        {
+            foreach (NanoJsonProperty property in node.EnumerateObject())
+            {
+                CollectReferences(property.Value, found);
+            }
+        }
     }
 
     // Where a component that a person chooses among options takes them from.
@@ -2491,4 +2730,105 @@ sealed record V8SimpleBinding
     /// The data type whose data model has the field, or <c>null</c> for the data type the layout set fills in.
     /// </summary>
     public string? DataType { get; }
+}
+
+/// <summary>A call of an expression function that names a component or page, and its string target when constant.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8LayoutReference
+{
+    internal V8LayoutReference(string function, string? target)
+    {
+        Function = function;
+        Target = target;
+    }
+
+    /// <summary>The expression function name (<c>component</c>, <c>displayValue</c>, <c>linkToComponent</c>, or <c>linkToPage</c>).</summary>
+    public string Function { get; }
+
+    /// <summary>The constant component or page name, or <c>null</c> when the argument is an expression.</summary>
+    public string? Target { get; }
+}
+
+/// <summary>A reference found inside a page-level property under <c>data</c> (other than <c>layout</c>).</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8PageReference
+{
+    internal V8PageReference(string propertyName, V8LayoutReference reference)
+    {
+        PropertyName = propertyName;
+        Reference = reference;
+    }
+
+    /// <summary>The name of the property under <c>data</c>.</summary>
+    public string PropertyName { get; }
+
+    /// <summary>The reference found inside that property.</summary>
+    public V8LayoutReference Reference { get; }
+}
+
+/// <summary>The <c>target</c> object of a <c>Summary2</c> component.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8Summary2Target
+{
+    internal V8Summary2Target(string? type, string? id, bool hasTaskId)
+    {
+        Type = type;
+        Id = id;
+        HasTaskId = hasTaskId;
+    }
+
+    /// <summary>The target <c>type</c>, or <c>null</c> when absent (defaults to <c>component</c>).</summary>
+    public string? Type { get; }
+
+    /// <summary>The target <c>id</c>, or <c>null</c> when absent.</summary>
+    public string? Id { get; }
+
+    /// <summary>Whether <c>target.taskId</c> is already written.</summary>
+    public bool HasTaskId { get; }
+}
+
+/// <summary>A legacy <c>Summary</c> component parsed for conversion to <c>Summary2</c>.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8LegacySummary
+{
+    internal V8LegacySummary(
+        string componentRef,
+        ValueList<string>? excludedChildren,
+        bool hasExcludedChildren,
+        ValueList<string> droppedProperties
+    )
+    {
+        ComponentRef = componentRef;
+        ExcludedChildren = excludedChildren;
+        HasExcludedChildren = hasExcludedChildren;
+        DroppedProperties = droppedProperties;
+    }
+
+    /// <summary>The id of the component the summary displays.</summary>
+    public string ComponentRef { get; }
+
+    /// <summary>The ids of excluded children, or <c>null</c> when <c>excludedChildren</c> is absent.</summary>
+    public ValueList<string>? ExcludedChildren { get; }
+
+    /// <summary>Whether <c>excludedChildren</c> is written on the component.</summary>
+    public bool HasExcludedChildren { get; }
+
+    /// <summary>Summary-only properties present on the component that <c>Summary2</c> has no counterpart for.</summary>
+    public ValueList<string> DroppedProperties { get; }
 }

@@ -34,6 +34,25 @@ sealed class V8ApplicationMetadataWriter
     public bool RemoveAllowedContributors(DataTypeEntry dataType) =>
         Remove(dataType, V8ApplicationMetadataParser.AllowedContributorsName);
 
+    /// <summary>
+    /// Removes the root-level legacy <c>enablePdfCreation</c> flag from the metadata file, when written.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public bool RemoveEnablePdfCreation()
+    {
+        var document =
+            _edit.Document as FormsApplicationMetadataDocument
+            ?? throw new InvalidOperationException("The changes are not to an application metadata file.");
+        return Remove(document.Root, V8ApplicationMetadataParser.EnablePdfCreationName);
+    }
+
+    /// <summary>
+    /// Removes the legacy <c>enablePdfCreation</c> flag from a data type, when written.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is written more than once.</exception>
+    public bool RemoveEnablePdfCreation(DataTypeEntry dataType) =>
+        Remove(dataType, V8ApplicationMetadataParser.EnablePdfCreationName);
+
     private bool Remove(DataTypeEntry dataType, string name)
     {
         SerializationCompat.ThrowIfNull(dataType, nameof(dataType));
@@ -42,12 +61,17 @@ sealed class V8ApplicationMetadataWriter
             throw new ArgumentException("The data type is not from the document being changed.", nameof(dataType));
         }
 
-        switch (AppFileJson.Find(dataType.Node, name, out NanoJsonProperty written))
+        return Remove(dataType.Node, name);
+    }
+
+    private bool Remove(NanoJsonValue container, string name)
+    {
+        switch (AppFileJson.Find(container, name, out NanoJsonProperty written))
         {
             case 0:
                 return false;
             case 1:
-                _edit.Json.Remove(dataType.Node, written);
+                _edit.Json.Remove(container, written);
                 return true;
             default:
                 throw new InvalidOperationException($"'{name}' is written more than once.");

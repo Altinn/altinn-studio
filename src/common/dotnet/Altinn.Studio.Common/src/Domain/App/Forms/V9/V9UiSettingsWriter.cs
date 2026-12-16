@@ -74,6 +74,101 @@ sealed class V9UiSettingsWriter
         }
     }
 
+    /// <summary>Sets the <c>$schema</c> URI of the settings file.</summary>
+    public void SetSchema(string schema)
+    {
+        SerializationCompat.ThrowIfNull(schema, nameof(schema));
+        string json = NanoJsonEdit.Quote(schema);
+        switch (
+            AppFileJson.Find(
+                Document.Root,
+                V9UiSettingsParser.SchemaName,
+                out NanoJsonProperty written,
+                exactCase: true
+            )
+        )
+        {
+            case 0:
+                _edit.Json.Add(Document.Root, V9UiSettingsParser.SchemaName, json);
+                break;
+            case 1:
+                _edit.Json.Replace(written.Value, json);
+                break;
+            default:
+                throw new InvalidOperationException($"'{V9UiSettingsParser.SchemaName}' is written more than once.");
+        }
+    }
+
+    /// <summary>Sets <c>pages.pdfLayoutName</c> (and optional <c>pages.hideAppNameInPdf</c>) along with <c>pages.order</c>.</summary>
+    public void SetPdfPages(string pdfLayoutName, IEnumerable<string> order, FormsExpression? hideAppNameInPdf = null)
+    {
+        SerializationCompat.ThrowIfNull(pdfLayoutName, nameof(pdfLayoutName));
+        SerializationCompat.ThrowIfNull(order, nameof(order));
+        string orderJson = "[" + string.Join(", ", order.Select(NanoJsonEdit.Quote)) + "]";
+        string hidePart = hideAppNameInPdf is null
+            ? string.Empty
+            : ",\n  " + NanoJsonEdit.Quote(V9UiSettingsParser.HideAppNameInPdfKey) + ": " + hideAppNameInPdf.ToJson();
+        string pagesJson =
+            "{\n  "
+            + NanoJsonEdit.Quote(V9UiSettingsParser.PdfLayoutNameKey)
+            + ": "
+            + NanoJsonEdit.Quote(pdfLayoutName)
+            + ",\n  "
+            + NanoJsonEdit.Quote(V9UiSettingsParser.OrderName)
+            + ": "
+            + orderJson
+            + hidePart
+            + "\n}";
+
+        switch (
+            AppFileJson.Find(Document.Root, V9UiSettingsParser.PagesName, out NanoJsonProperty section, exactCase: true)
+        )
+        {
+            case 0:
+                _edit.Json.Add(Document.Root, V9UiSettingsParser.PagesName, pagesJson);
+                break;
+            case 1:
+                _edit.Json.Replace(section.Value, pagesJson);
+                break;
+            default:
+                throw new InvalidOperationException($"'{V9UiSettingsParser.PagesName}' is written more than once.");
+        }
+    }
+
+    /// <summary>Removes <c>pages.groups</c> from the settings, when written.</summary>
+    public bool RemovePageGroups() => RemoveFromPages(V9UiSettingsParser.GroupsName);
+
+    /// <summary>Removes <c>pages.pdfLayoutName</c> from the settings, when written.</summary>
+    public bool RemovePdfLayoutName() => RemoveFromPages(V9UiSettingsParser.PdfLayoutNameKey);
+
+    private bool RemoveFromPages(string name)
+    {
+        switch (
+            AppFileJson.Find(Document.Root, V9UiSettingsParser.PagesName, out NanoJsonProperty section, exactCase: true)
+        )
+        {
+            case 0:
+                return false;
+            case 1 when section.Value.Type != NanoJsonType.Object:
+                return false;
+            case 1:
+                break;
+            default:
+                throw new InvalidOperationException($"'{V9UiSettingsParser.PagesName}' is written more than once.");
+        }
+
+        switch (AppFileJson.Find(section.Value, name, out NanoJsonProperty written, exactCase: true))
+        {
+            case 0:
+                return false;
+            case 1:
+                _edit.Json.Remove(section.Value, written);
+                return true;
+            default:
+                throw new InvalidOperationException($"'{name}' is written more than once.");
+        }
+    }
+
     private void Set(string name, string value)
     {
         SerializationCompat.ThrowIfNull(value, nameof(value));

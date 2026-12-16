@@ -137,4 +137,63 @@ public sealed class UiSettingsDocumentTests
             edit.ToContent().Value
         );
     }
+
+    [Fact]
+    public void V9ParsesSchemaAndHideAppNameInPdfAndWritesPdfSettingsAndRemovals()
+    {
+        var document = Document(
+            """
+            {
+              "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layoutSettings.schema.v1.json",
+              "pages": {
+                "order": ["Page1"],
+                "groups": [{ "order": ["Page1"] }],
+                "pdfLayoutName": "PdfLayout",
+                "hideAppNameInPdf": true
+              }
+            }
+            """
+        );
+        var parser = new V9UiSettingsParser(document);
+        Assert.True(parser.TryParse(out var settings, out _));
+        Assert.Equal(
+            "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layoutSettings.schema.v1.json",
+            settings.Schema
+        );
+        Assert.True(parser.TryParsePages(out var pages, out _));
+        Assert.Equal(new FormsExpression.Bool(true), pages?.HideAppNameInPdf);
+
+        var edit = document.Edit();
+        var writer = new V9UiSettingsWriter(edit);
+        Assert.True(writer.RemovePageGroups());
+        Assert.True(writer.RemovePdfLayoutName());
+        writer.SetPageOrder([]);
+
+        var afterRemoval = Document(edit.ToContent().Value);
+        var afterParser = new V9UiSettingsParser(afterRemoval);
+        Assert.True(afterParser.TryParsePages(out var afterPages, out _));
+        Assert.NotNull(afterPages);
+        Assert.Empty(afterPages.Order);
+        Assert.Null(afterPages.Groups);
+        Assert.Null(afterPages.PdfLayoutName);
+
+        Assert.True(FormsUiSettingsDocument.TryParse(FormsUiSettingsDocument.Empty, out var empty, out _));
+        var pdfEdit = empty.Edit();
+        var pdfWriter = new V9UiSettingsWriter(pdfEdit);
+        pdfWriter.SetSchema("https://altinncdn.no/schemas/json/layout/layoutSettings.schema.v1.json");
+        pdfWriter.SetDefaultDataType("model");
+        pdfWriter.SetPdfPages("PdfLayout", [], new FormsExpression.Bool(true));
+
+        var pdfDoc = Document(pdfEdit.ToContent().Value);
+        var pdfParser = new V9UiSettingsParser(pdfDoc);
+        Assert.True(pdfParser.TryParse(out var pdfSettings, out _));
+        Assert.Equal("https://altinncdn.no/schemas/json/layout/layoutSettings.schema.v1.json", pdfSettings.Schema);
+        Assert.Equal("model", pdfSettings.DefaultDataType);
+        Assert.True(pdfParser.TryParsePages(out var pdfPages, out _));
+        Assert.NotNull(pdfPages);
+        Assert.Equal("PdfLayout", pdfPages.PdfLayoutName);
+        Assert.Equal(new FormsExpression.Bool(true), pdfPages.HideAppNameInPdf);
+        Assert.True(pdfPages.HasOrder);
+        Assert.Empty(pdfPages.Order);
+    }
 }

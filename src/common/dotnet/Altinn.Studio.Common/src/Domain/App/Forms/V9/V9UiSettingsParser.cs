@@ -18,10 +18,12 @@ sealed class V9UiSettingsParser
 {
     internal const string DefaultDataTypeName = "defaultDataType";
     internal const string TypeName = "type";
+    internal const string SchemaName = "$schema";
     internal const string PagesName = "pages";
     internal const string OrderName = "order";
     internal const string GroupsName = "groups";
     internal const string PdfLayoutNameKey = "pdfLayoutName";
+    internal const string HideAppNameInPdfKey = "hideAppNameInPdf";
 
     private readonly FormsUiSettingsDocument _document;
 
@@ -44,9 +46,14 @@ sealed class V9UiSettingsParser
             return false;
         }
 
-        value = new V9UiSettings(dataType, type);
+        value = new V9UiSettings(dataType, type, ReadSchema());
         return true;
     }
+
+    private string? ReadSchema() =>
+        AppFileJson.TryReadString(_document.Root, SchemaName, out string? schema, out _, out _, exactCase: true)
+            ? schema
+            : null;
 
     /// <summary>
     /// Parses the <c>pages</c> section of a folder's <c>Settings.json</c> (page order, page groups and
@@ -112,7 +119,19 @@ sealed class V9UiSettingsParser
             return false;
         }
 
-        value = new V9UiPages(order ?? [], order is not null, groups, pdfLayoutName);
+        FormsExpression? hideAppNameInPdf = null;
+        int hideCount = AppFileJson.Find(
+            pages,
+            HideAppNameInPdfKey,
+            out NanoJsonProperty hideProperty,
+            exactCase: true
+        );
+        if (hideCount == 1 && hideProperty.Value.Type != NanoJsonType.Null)
+        {
+            hideAppNameInPdf = FormsExpression.Read(hideProperty.Value);
+        }
+
+        value = new V9UiPages(order ?? [], order is not null, groups, pdfLayoutName, hideAppNameInPdf);
         return true;
     }
 
@@ -252,10 +271,11 @@ internal
 #endif
 sealed record V9UiSettings
 {
-    internal V9UiSettings(string? defaultDataType, string? type)
+    internal V9UiSettings(string? defaultDataType, string? type, string? schema = null)
     {
         DefaultDataType = defaultDataType;
         Type = type;
+        Schema = schema;
     }
 
     /// <summary>The data type the pages fill in, or <c>null</c> when none is written.</summary>
@@ -266,6 +286,9 @@ sealed record V9UiSettings
     /// the task the folder is named for.
     /// </summary>
     public string? Type { get; }
+
+    /// <summary>The <c>$schema</c> URI written in the settings, or <c>null</c> when absent or not a single string.</summary>
+    public string? Schema { get; }
 }
 
 /// <summary>
@@ -283,13 +306,15 @@ sealed record V9UiPages
         ValueList<string> order,
         bool hasOrder,
         ValueList<ValueList<string>>? groups,
-        string? pdfLayoutName
+        string? pdfLayoutName,
+        FormsExpression? hideAppNameInPdf = null
     )
     {
         Order = order;
         HasOrder = hasOrder;
         Groups = groups;
         PdfLayoutName = pdfLayoutName;
+        HideAppNameInPdf = hideAppNameInPdf;
     }
 
     /// <summary>The page names listed in <c>pages.order</c>, or empty when none is written.</summary>
@@ -306,4 +331,7 @@ sealed record V9UiPages
 
     /// <summary>The custom PDF layout named by <c>pages.pdfLayoutName</c>, or <c>null</c> when absent or <c>null</c>.</summary>
     public string? PdfLayoutName { get; }
+
+    /// <summary>The <c>pages.hideAppNameInPdf</c> boolean or expression, or <c>null</c> when absent.</summary>
+    public FormsExpression? HideAppNameInPdf { get; }
 }

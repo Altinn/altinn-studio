@@ -280,4 +280,69 @@ public sealed class ApplicationMetadataDocumentTests
         Assert.False(new V9ApplicationMetadataParser(Parse(text)).TryParseApplication(out _, out var found));
         Assert.Equal(problem, $"{found.Kind} {found.Path}");
     }
+
+    [Theory]
+    [InlineData("""{"id":"ttd/myapp"}""", null)]
+    [InlineData("""{"id":"ttd/myapp","enablePdfCreation":true}""", true)]
+    [InlineData("""{"id":"ttd/myapp","EnablePdfCreation":false}""", false)]
+    public void V8ParsesRootEnablePdfCreation(string text, bool? expected)
+    {
+        Assert.True(new V8ApplicationMetadataParser(Parse(text)).TryParseEnablePdfCreation(out var value, out _));
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData("""{"enablePdfCreation":null}""", "WrongType /enablePdfCreation")]
+    [InlineData("""{"enablePdfCreation":"true"}""", "WrongType /enablePdfCreation")]
+    [InlineData("""{"enablePdfCreation":true,"EnablePdfCreation":false}""", "Repeated /enablePdfCreation")]
+    public void InvalidRootEnablePdfCreationGivesAProblem(string text, string expected)
+    {
+        Assert.False(new V8ApplicationMetadataParser(Parse(text)).TryParseEnablePdfCreation(out _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
+
+    [Fact]
+    public void V8ParsesPdfCreationAutoCreateAndShadowFieldsOnADataType()
+    {
+        var document = Items(
+            """
+            {
+              "id": "model",
+              "taskId": "Task_1",
+              "EnablePdfCreation": true,
+              "appLogic": {
+                "classRef": "Altinn.App.Models.Model",
+                "autoCreate": true,
+                "shadowFields": { "saveToDataType": "shadow" }
+              }
+            }
+            """
+        );
+        var parser = new V8ApplicationMetadataParser(document);
+        Assert.True(parser.HasEnablePdfCreation(document.DataTypes[0]));
+        Assert.True(parser.TryParse(document.DataTypes[0], out var dataType, out _));
+        Assert.Equal(true, dataType.EnablePdfCreation);
+        Assert.True(dataType.AutoCreate);
+        Assert.Equal("shadow", dataType.SaveShadowFieldsTo);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","enablePdfCreation":null}""", "WrongType /dataTypes/0/enablePdfCreation")]
+    [InlineData("""{"id":"a","enablePdfCreation":"false"}""", "WrongType /dataTypes/0/enablePdfCreation")]
+    [InlineData(
+        """{"id":"a","enablePdfCreation":true,"EnablePdfCreation":false}""",
+        "Repeated /dataTypes/0/enablePdfCreation"
+    )]
+    [InlineData("""{"id":"a","appLogic":{"autoCreate":"yes"}}""", "WrongType /dataTypes/0/appLogic/autoCreate")]
+    [InlineData("""{"id":"a","appLogic":{"shadowFields":[]}}""", "WrongType /dataTypes/0/appLogic/shadowFields")]
+    [InlineData(
+        """{"id":"a","appLogic":{"shadowFields":{"saveToDataType":7}}}""",
+        "WrongType /dataTypes/0/appLogic/shadowFields/saveToDataType"
+    )]
+    public void InvalidPdfCreationOrAppLogicGivesAProblem(string item, string expected)
+    {
+        var document = Items(item);
+        Assert.False(new V8ApplicationMetadataParser(document).TryParse(document.DataTypes[0], out _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
 }

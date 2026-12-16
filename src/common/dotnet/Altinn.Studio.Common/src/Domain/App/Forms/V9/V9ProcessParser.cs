@@ -82,6 +82,7 @@ sealed class V9ProcessParser
             ? null
             : DataType(signing, "signeeStatesDataTypeId");
 
+        string? paymentDataType = payment?.Child(FormsProcess.AltinnNamespace, "paymentDataType")?.Text.Trim();
         value = new V9ProcessTask(
             id,
             taskType,
@@ -89,9 +90,24 @@ sealed class V9ProcessParser
             DataType(signing, "signingPdfDataType"),
             signeeStates,
             DataType(payment, "paymentReceiptPdfDataType"),
-            taskType is "pdf" or "subformPdf" ? PdfDataType : null
+            taskType is "pdf" or "subformPdf" ? PdfDataType : null,
+            paymentDataType is { Length: > 0 } ? paymentDataType : null,
+            taskType == "pdf" && HasDescendant(task.Node, "autoPdfTaskIds")
         );
         return true;
+    }
+
+    private static bool HasDescendant(XmlSourceElement element, string localName)
+    {
+        foreach (XmlSourceElement child in element.Children)
+        {
+            if (child.LocalName == localName || HasDescendant(child, localName))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Parses one sequence flow, or says what is wrong with it and where.</summary>
@@ -117,7 +133,18 @@ sealed class V9ProcessParser
             return false;
         }
 
-        value = new V9SequenceFlow(source, target);
+        string? id = flow.Node.Attribute(string.Empty, "id")?.Value;
+        string? condition = null;
+        foreach (XmlSourceElement child in flow.Node.Children)
+        {
+            if (child.LocalName == "conditionExpression")
+            {
+                condition = child.Text;
+                break;
+            }
+        }
+
+        value = new V9SequenceFlow(source, target, id, condition);
         return true;
     }
 
@@ -138,10 +165,51 @@ sealed class V9ProcessParser
         }
 
         string path = Process + ExclusiveGatewayEntry.Element + "[" + (gateway.Index + 1) + "]";
-        value = TryParseReference(gateway.Node, "id", path, gateway.Range, out string? id, out problem)
-            ? new V9ExclusiveGateway(id)
-            : null;
-        return value is not null;
+        if (!TryParseReference(gateway.Node, "id", path, gateway.Range, out string? id, out problem))
+        {
+            value = null;
+            return false;
+        }
+
+        string? defaultFlowId = gateway.Node.Attribute(string.Empty, "default")?.Value;
+        string? connectedDataTypeId = null;
+        foreach (XmlSourceElement child in gateway.Node.Children)
+        {
+            if (child.LocalName != ProcessTaskParsing.ExtensionElements)
+            {
+                continue;
+            }
+
+            foreach (XmlSourceElement ext in child.Children)
+            {
+                if (ext.LocalName != "gatewayExtension")
+                {
+                    continue;
+                }
+
+                foreach (XmlSourceElement inner in ext.Children)
+                {
+                    if (inner.LocalName == "connectedDataTypeId")
+                    {
+                        connectedDataTypeId = inner.Text;
+                        break;
+                    }
+                }
+
+                if (connectedDataTypeId is not null)
+                {
+                    break;
+                }
+            }
+
+            if (connectedDataTypeId is not null)
+            {
+                break;
+            }
+        }
+
+        value = new V9ExclusiveGateway(id, defaultFlowId, connectedDataTypeId);
+        return true;
     }
 
     // An attribute that names an element of the process, which has to name one.
@@ -303,7 +371,9 @@ sealed record V9ProcessTask
         string? signingPdfDataType,
         string? signeeStatesDataType,
         string? paymentReceiptDataType,
-        string? pdfDataType
+        string? pdfDataType,
+        string? paymentDataType,
+        bool hasAutoPdfTaskIds
     )
     {
         Id = id;
@@ -313,6 +383,8 @@ sealed record V9ProcessTask
         SigneeStatesDataType = signeeStatesDataType;
         PaymentReceiptDataType = paymentReceiptDataType;
         PdfDataType = pdfDataType;
+        PaymentDataType = paymentDataType;
+        HasAutoPdfTaskIds = hasAutoPdfTaskIds;
     }
 
     /// <summary>The id of the task.</summary>
@@ -347,6 +419,15 @@ sealed record V9ProcessTask
     /// <c>ref-data-as-pdf</c>. <c>null</c> for a task of another type.
     /// </summary>
     public string? PdfDataType { get; }
+
+    /// <summary>
+    /// The data type a payment task creates an element of, from <c>paymentConfig/paymentDataType</c>, or <c>null</c>
+    /// when it names none or for a task of another type.
+    /// </summary>
+    public string? PaymentDataType { get; }
+
+    /// <summary>Whether a <c>pdf</c> service task declares <c>autoPdfTaskIds</c>.</summary>
+    public bool HasAutoPdfTaskIds { get; }
 }
 
 /// <summary>A sequence flow of the process as v9 of the app library reads it. Only the parser creates one.</summary>
@@ -357,10 +438,12 @@ internal
 #endif
 sealed record V9SequenceFlow
 {
-    internal V9SequenceFlow(string source, string target)
+    internal V9SequenceFlow(string source, string target, string? id = null, string? conditionExpression = null)
     {
         Source = source;
         Target = target;
+        Id = id;
+        ConditionExpression = conditionExpression;
     }
 
     /// <summary>The id of the element an instance leaves by the flow.</summary>
@@ -368,6 +451,12 @@ sealed record V9SequenceFlow
 
     /// <summary>The id of the element the flow leads to.</summary>
     public string Target { get; }
+
+    /// <summary>The id of the sequence flow, or <c>null</c> when none is written.</summary>
+    public string? Id { get; }
+
+    /// <summary>The text of the flow's <c>conditionExpression</c>, or <c>null</c> when it has none.</summary>
+    public string? ConditionExpression { get; }
 }
 
 /// <summary>
@@ -381,13 +470,24 @@ internal
 #endif
 sealed record V9ExclusiveGateway
 {
-    internal V9ExclusiveGateway(string id)
+    internal V9ExclusiveGateway(string id, string? defaultFlowId = null, string? connectedDataTypeId = null)
     {
         Id = id;
+        DefaultFlowId = defaultFlowId;
+        ConnectedDataTypeId = connectedDataTypeId;
     }
 
     /// <summary>The id of the gateway.</summary>
     public string Id { get; }
+
+    /// <summary>The id of the gateway's default outgoing flow, or <c>null</c> when none is set.</summary>
+    public string? DefaultFlowId { get; }
+
+    /// <summary>
+    /// The explicit <c>connectedDataTypeId</c> of the gateway's <c>gatewayExtension</c>, or <c>null</c> when none is
+    /// written.
+    /// </summary>
+    public string? ConnectedDataTypeId { get; }
 }
 
 /// <summary>

@@ -33,6 +33,94 @@ sealed class V9LayoutWriter
         _edit.Json.RemoveItem(component.Document.Layout, component.Node);
     }
 
+    /// <summary>
+    /// Sets the <c>target</c> of a <c>Summary2</c> component to a layout-set target naming <paramref name="taskId"/>.
+    /// </summary>
+    public void SetSummary2LayoutSetTarget(LayoutComponentEntry component, string taskId)
+    {
+        SerializationCompat.ThrowIfNull(taskId, nameof(taskId));
+        Set(
+            component,
+            V8LayoutParser.TargetName,
+            "{ \"type\": \"layoutSet\", \"taskId\": " + NanoJsonEdit.Quote(taskId) + " }"
+        );
+    }
+
+    /// <summary>Adds <c>taskId</c> to the existing <c>target</c> object of a <c>Summary2</c> component.</summary>
+    public void SetSummary2TargetTaskId(LayoutComponentEntry component, string taskId)
+    {
+        CheckDocument(component);
+        SerializationCompat.ThrowIfNull(taskId, nameof(taskId));
+        if (
+            AppFileJson.Find(component.Node, V8LayoutParser.TargetName, out NanoJsonProperty target, exactCase: true)
+                != 1
+            || target.Value.Type != NanoJsonType.Object
+        )
+        {
+            throw new InvalidOperationException("Summary2 target is not a single JSON object.");
+        }
+
+        string json = NanoJsonEdit.Quote(taskId);
+        switch (
+            AppFileJson.Find(target.Value, V8LayoutParser.TaskIdName, out NanoJsonProperty written, exactCase: true)
+        )
+        {
+            case 0:
+                _edit.Json.Add(target.Value, V8LayoutParser.TaskIdName, json);
+                break;
+            case 1:
+                _edit.Json.Replace(written.Value, json);
+                break;
+            default:
+                throw new InvalidOperationException("Summary2 target.taskId is written more than once.");
+        }
+    }
+
+    /// <summary>
+    /// Converts a legacy <c>Summary</c> component to <c>Summary2</c>: rewrites <c>type</c>, replaces
+    /// <c>componentRef</c> with <c>target</c>, replaces <c>excludedChildren</c> with <c>overrides</c> when present,
+    /// and removes Summary-only properties (<c>display</c>, <c>largeGroup</c>, <c>textResourceBindings</c>).
+    /// </summary>
+    public void ConvertSummaryToSummary2(
+        LayoutComponentEntry component,
+        string componentRef,
+        string? taskId,
+        ValueList<string>? excludedChildren
+    )
+    {
+        CheckDocument(component);
+        SerializationCompat.ThrowIfNull(componentRef, nameof(componentRef));
+        SetType(component, V8Summary2.ComponentType);
+
+        string targetJson = taskId is null
+            ? "{ \"type\": \"component\", \"id\": " + NanoJsonEdit.Quote(componentRef) + " }"
+            : "{ \"type\": \"component\", \"id\": "
+                + NanoJsonEdit.Quote(componentRef)
+                + ", \"taskId\": "
+                + NanoJsonEdit.Quote(taskId)
+                + " }";
+        Remove(component, V8LayoutParser.ComponentRefName);
+        _edit.Json.Add(component.Node, V8LayoutParser.TargetName, targetJson);
+
+        if (excludedChildren is { } excluded)
+        {
+            string overridesJson =
+                "["
+                + string.Join(
+                    ", ",
+                    excluded.Select(id => "{ \"componentId\": " + NanoJsonEdit.Quote(id) + ", \"hidden\": true }")
+                )
+                + "]";
+            Remove(component, V8LayoutParser.ExcludedChildrenName);
+            _edit.Json.Add(component.Node, V8LayoutParser.OverridesName, overridesJson);
+        }
+
+        foreach (string name in V8LayoutParser.SummaryOnlyPropertyNames)
+        {
+            Remove(component, name);
+        }
+    }
+
     /// <summary>Gives a component its type, which says what the app frontend shows it as.</summary>
     /// <exception cref="InvalidOperationException">The type is written more than once.</exception>
     public void SetType(LayoutComponentEntry component, string type) =>

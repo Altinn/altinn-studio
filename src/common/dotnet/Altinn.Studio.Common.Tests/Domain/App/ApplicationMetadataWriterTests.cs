@@ -255,4 +255,69 @@ public sealed class ApplicationMetadataWriterTests
             new V9ApplicationMetadataWriter(document.Edit()).SetConfirmOnProcessEnd(true)
         );
     }
+
+    [Fact]
+    public void EnablePdfCreationIsRemovedFromRootAndDataTypesWithoutTouchingCommentsOrNestedObjects()
+    {
+        const string source = """
+            {
+              /* commented out
+                "enablePdfCreation": true,
+              */
+              "dataTypes": [
+                {"id":"a", "e\u006eablePdfCreation":/*note*/true, "maxCount":2},
+                {"enablePdfCreation":false, "id":"b", "extra":{"enablePdfCreation":true}},
+              ],
+              "title": "\"enablePdfCreation\": true",
+              "EnablePdfCreation": true
+            }
+            """;
+        const string expected = """
+            {
+              /* commented out
+                "enablePdfCreation": true,
+              */
+              "dataTypes": [
+                {"id":"a", /*note*/ "maxCount":2},
+                {"id":"b", "extra":{"enablePdfCreation":true}},
+              ],
+              "title": "\"enablePdfCreation\": true"
+            }
+            """;
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(source), out var document, out _));
+        var edit = document.Edit();
+        var writer = new V8ApplicationMetadataWriter(edit);
+
+        Assert.True(writer.RemoveEnablePdfCreation());
+        Assert.True(writer.RemoveEnablePdfCreation(document.DataTypes[0]));
+        Assert.True(writer.RemoveEnablePdfCreation(document.DataTypes[1]));
+
+        var updated = edit.ToContent().Value;
+        Assert.Equal(expected, updated);
+
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(updated), out var second, out _));
+        var secondEdit = second.Edit();
+        var secondWriter = new V8ApplicationMetadataWriter(secondEdit);
+        Assert.False(secondWriter.RemoveEnablePdfCreation());
+        Assert.False(secondWriter.RemoveEnablePdfCreation(second.DataTypes[0]));
+        Assert.False(secondWriter.RemoveEnablePdfCreation(second.DataTypes[1]));
+        Assert.Same(second.Content, secondEdit.ToContent());
+    }
+
+    [Theory]
+    [InlineData("""{"enablePdfCreation":true,"dataTypes":[{"enablePdfCreation":false}]}""", """{"dataTypes":[{}]}""")]
+    [InlineData("{\r\n  \"id\":\"a\",\r\n  \"enablePdfCreation\":true\r\n}\r\n", "{\r\n  \"id\":\"a\"\r\n}\r\n")]
+    public void RemovingEnablePdfCreationPreservesOtherPropertiesAndLineEndings(string source, string expected)
+    {
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(source), out var document, out _));
+        var edit = document.Edit();
+        var writer = new V8ApplicationMetadataWriter(edit);
+        writer.RemoveEnablePdfCreation();
+        foreach (var dataType in document.DataTypes)
+        {
+            writer.RemoveEnablePdfCreation(dataType);
+        }
+
+        Assert.Equal(expected, edit.ToContent().Value);
+    }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -22,6 +23,21 @@ abstract record FormsExpression
 
     /// <summary>How deep calls are nested in the expression: 0 for a value, 1 for a call of values.</summary>
     public abstract int Depth { get; }
+
+    /// <summary>Parses a frontend expression written as JSON, such as a gateway condition expression.</summary>
+    public static bool TryParse(string text, [NotNullWhen(true)] out FormsExpression? expression)
+    {
+        SerializationCompat.ThrowIfNull(text, nameof(text));
+        using NanoJsonReader reader = AppFileJson.CreateReader(allowDuplicateKeys: false);
+        if (reader.TryRead(text, out NanoJsonValue value, out _))
+        {
+            expression = Read(value);
+            return expression is not null;
+        }
+
+        expression = null;
+        return false;
+    }
 
     /// <summary>A text.</summary>
     public sealed record Text(string Value) : FormsExpression

@@ -27,10 +27,12 @@ sealed class FormsProcessDocument : IAppDocument
         Content = content;
         _xml = xml;
         var problems = new List<AppFileProblem>();
+        var elements = new List<ProcessElementEntry>();
         var tasks = new List<ProcessTaskEntry>();
         var flows = new List<SequenceFlowEntry>();
         var gateways = new List<ExclusiveGatewayEntry>();
         var endEvents = new List<ProcessEndEventEntry>();
+        XmlSourceElement? processElement = null;
         if (!xml.Root.Is(FormsProcess.BpmnNamespace, Definitions))
         {
             problems.Add(new AppFileProblem(AppFileProblemKind.WrongType, "/", Range(xml.Root)));
@@ -60,8 +62,10 @@ sealed class FormsProcessDocument : IAppDocument
                 problems.Add(Problem(AppFileProblemKind.Missing, xml.Root));
             }
 
+            processElement = process;
             foreach (XmlSourceElement child in process?.Children ?? [])
             {
+                elements.Add(new ProcessElementEntry(this, child, elements.Count, Range(child)));
                 ProcessTaskElement? element =
                     child.Is(FormsProcess.BpmnNamespace, "task") ? ProcessTaskElement.Task
                     : child.Is(FormsProcess.BpmnNamespace, "serviceTask") ? ProcessTaskElement.ServiceTask
@@ -85,6 +89,9 @@ sealed class FormsProcessDocument : IAppDocument
             }
         }
 
+        ProcessElement = processElement;
+        DiagramPlane = FindDescendant(xml.Root, "BPMNPlane");
+        Elements = [.. elements];
         Tasks = [.. tasks];
         SequenceFlows = [.. flows];
         ExclusiveGateways = [.. gateways];
@@ -92,8 +99,36 @@ sealed class FormsProcessDocument : IAppDocument
         Problems = [.. problems];
     }
 
+    private static XmlSourceElement? FindDescendant(XmlSourceElement root, string localName)
+    {
+        foreach (XmlSourceElement child in root.Children)
+        {
+            if (child.LocalName == localName)
+            {
+                return child;
+            }
+
+            if (FindDescendant(child, localName) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The text of the file.</summary>
     public TextContent Content { get; }
+
+    /// <summary>Every direct child element of the process, in document order.</summary>
+    public ValueList<ProcessElementEntry> Elements { get; }
+
+    /// <summary>Whether the process file includes a BPMN diagram plane.</summary>
+    public bool HasDiagram => DiagramPlane is not null;
+
+    internal XmlSourceElement? ProcessElement { get; }
+
+    internal XmlSourceElement? DiagramPlane { get; }
 
     /// <summary>
     /// The tasks of the process, each a place to read from and to write to, in the order they are written. Empty when
@@ -189,6 +224,41 @@ enum ProcessTaskElement
 
     /// <summary><c>bpmn:serviceTask</c>, which the app carries out and moves on from by itself.</summary>
     ServiceTask,
+}
+
+/// <summary>
+/// One direct child element of the process element in a process file: its element name and id attribute as written.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class ProcessElementEntry
+{
+    internal ProcessElementEntry(FormsProcessDocument document, XmlSourceElement node, int index, TextRange range)
+    {
+        Document = document;
+        Node = node;
+        Index = index;
+        Range = range;
+    }
+
+    /// <summary>The position among the elements of the process, from 0.</summary>
+    public int Index { get; }
+
+    /// <summary>The local name of the element, such as <c>task</c>, <c>serviceTask</c> or <c>sequenceFlow</c>.</summary>
+    public string LocalName => Node.LocalName;
+
+    /// <summary>The <c>id</c> attribute of the element, or <c>null</c> when it has none.</summary>
+    public string? Id => Node.Attribute(string.Empty, "id")?.Value;
+
+    /// <summary>Where the element is written.</summary>
+    public TextRange Range { get; }
+
+    internal FormsProcessDocument Document { get; }
+
+    internal XmlSourceElement Node { get; }
 }
 
 /// <summary>

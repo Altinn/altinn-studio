@@ -1332,4 +1332,106 @@ public sealed class LayoutDocumentTests
         Assert.False(withExtraData.HasOnlyLayout);
         Assert.False(withExtraRoot.HasOnlyLayout);
     }
+
+    [Fact]
+    public void FormsExpressionParsesJsonText()
+    {
+        Assert.True(FormsExpression.TryParse("""["equals", ["gatewayAction"], "sign"]""", out var expr));
+        var call = Assert.IsType<FormsExpression.FunctionCall>(expr);
+        Assert.Equal("equals", call.Function);
+        Assert.Equal(2, call.Arguments.Count);
+        Assert.False(FormsExpression.TryParse("{not json", out _));
+    }
+
+    [Fact]
+    public void V8ParserReadsComponentIdentityReferencesSummary2TargetAndLegacySummary()
+    {
+        var document = Document(
+            """
+            {
+              "data": {
+                "hidden": ["equals", ["component", "field-a"], "x"],
+                "layout": [
+                  { "id": "s2", "type": "Summary2", "target": { "type": "page", "id": "Page1" } },
+                  {
+                    "id": "old",
+                    "type": "Summary",
+                    "componentRef": "group-1",
+                    "excludedChildren": ["child-1"],
+                    "display": { "hideChangeButton": true },
+                    "hidden": ["linkToPage", "go", "Page2"]
+                  }
+                ]
+              }
+            }
+            """
+        );
+        var parser = new V8LayoutParser(document);
+
+        var pageRefs = parser.ReadPageReferences();
+        Assert.Single(pageRefs);
+        Assert.Equal(
+            ("hidden", "component", "field-a"),
+            (pageRefs[0].PropertyName, pageRefs[0].Reference.Function, pageRefs[0].Reference.Target)
+        );
+
+        Assert.True(parser.TryReadComponentIdentity(document.Components[0], out var id0, out var type0));
+        Assert.Equal(("s2", "Summary2"), (id0, type0));
+        Assert.True(parser.TryReadSummary2Target(document.Components[0], out var target));
+        Assert.Equal(("page", "Page1", false), (target?.Type, target?.Id, target?.HasTaskId));
+
+        var compRefs = parser.ReadComponentReferences(document.Components[1]);
+        Assert.Single(compRefs);
+        Assert.Equal(("linkToPage", "Page2"), (compRefs[0].Function, compRefs[0].Target));
+        Assert.True(parser.TryReadLegacySummary(document.Components[1], out var legacy));
+        Assert.Equal("group-1", legacy.ComponentRef);
+        Assert.Equal(["child-1"], legacy.ExcludedChildren);
+        Assert.Equal(["display"], legacy.DroppedProperties);
+    }
+
+    [Fact]
+    public void V9WriterRetargetsSummary2AndConvertsLegacySummary()
+    {
+        var document = Document(
+            """
+            {
+              "data": {
+                "layout": [
+                  { "id": "s2-none", "type": "Summary2" },
+                  { "id": "s2-page", "type": "Summary2", "target": { "type": "page", "id": "Page1" } },
+                  {
+                    "id": "old",
+                    "type": "Summary",
+                    "componentRef": "group-1",
+                    "excludedChildren": ["child-1"],
+                    "display": { "hideChangeButton": true },
+                    "grid": { "xs": 12 }
+                  }
+                ]
+              }
+            }
+            """
+        );
+        var edit = document.Edit();
+        var writer = new V9LayoutWriter(edit);
+
+        writer.SetSummary2LayoutSetTarget(document.Components[0], "Task_1");
+        writer.SetSummary2TargetTaskId(document.Components[1], "Task_1");
+        writer.ConvertSummaryToSummary2(document.Components[2], "group-1", "Task_1", ["child-1"]);
+
+        var updated = Document(edit.ToContent().Value);
+        var parser = new V8LayoutParser(updated);
+        Assert.True(parser.TryReadSummary2Target(updated.Components[0], out var t0));
+        Assert.Equal(("layoutSet", (string?)null, true), (t0?.Type, t0?.Id, t0?.HasTaskId));
+        Assert.True(parser.TryReadSummary2Target(updated.Components[1], out var t1));
+        Assert.Equal(("page", "Page1", true), (t1?.Type, t1?.Id, t1?.HasTaskId));
+        Assert.True(parser.TryReadComponentIdentity(updated.Components[2], out _, out var type2));
+        Assert.Equal("Summary2", type2);
+        Assert.True(parser.TryReadSummary2Target(updated.Components[2], out var t2));
+        Assert.Equal(("component", "group-1", true), (t2?.Type, t2?.Id, t2?.HasTaskId));
+        Assert.Contains("\"overrides\"", updated.Content.Value, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"componentRef\"", updated.Content.Value, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"display\"", updated.Content.Value, StringComparison.Ordinal);
+        Assert.Contains("\"grid\"", updated.Content.Value, StringComparison.Ordinal);
+    }
 }

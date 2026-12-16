@@ -643,4 +643,134 @@ public sealed class ProcessDocumentTests
             edit.ToContent().Value
         );
     }
+
+    [Fact]
+    public void V9ReadsPaymentDataTypeAutoPdfTaskIdsFlowConditionsAndGatewayDetails()
+    {
+        var document = Document(
+            $"""
+            <bpmn:definitions {Namespaces}>
+              <bpmn:process id="p">
+                <bpmn:task id="Pay_1">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>payment</altinn:taskType>
+                      <altinn:paymentConfig>
+                        <altinn:paymentDataType>payModel</altinn:paymentDataType>
+                      </altinn:paymentConfig>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:serviceTask id="PdfTask_1">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>pdf</altinn:taskType>
+                      <altinn:autoPdfTaskIds><altinn:taskId>Pay_1</altinn:taskId></altinn:autoPdfTaskIds>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:serviceTask>
+                <bpmn:exclusiveGateway id="Gw_1" default="Flow_default">
+                  <bpmn:extensionElements>
+                    <altinn:gatewayExtension>
+                      <altinn:connectedDataTypeId>model</altinn:connectedDataTypeId>
+                    </altinn:gatewayExtension>
+                  </bpmn:extensionElements>
+                </bpmn:exclusiveGateway>
+                <bpmn:sequenceFlow id="Flow_cond" sourceRef="Gw_1" targetRef="End_1">
+                  <bpmn:conditionExpression>["equals", ["gatewayAction"], "sign"]</bpmn:conditionExpression>
+                </bpmn:sequenceFlow>
+                <bpmn:sequenceFlow id="Flow_default" sourceRef="Gw_1" targetRef="End_1" />
+                <bpmn:endEvent id="End_1" />
+              </bpmn:process>
+            </bpmn:definitions>
+            """
+        );
+        var v9 = new V9ProcessParser(document);
+
+        Assert.Equal(6, document.Elements.Count);
+        Assert.False(document.HasDiagram);
+        Assert.True(v9.TryParse(document.Tasks[0], out var pay, out _));
+        Assert.Equal("payModel", pay.PaymentDataType);
+        Assert.False(pay.HasAutoPdfTaskIds);
+        Assert.True(v9.TryParse(document.Tasks[1], out var pdf, out _));
+        Assert.True(pdf.HasAutoPdfTaskIds);
+        Assert.True(v9.TryParse(document.ExclusiveGateways[0], out var gw, out _));
+        Assert.Equal("Flow_default", gw.DefaultFlowId);
+        Assert.Equal("model", gw.ConnectedDataTypeId);
+        Assert.True(v9.TryParse(document.SequenceFlows[0], out var cond, out _));
+        Assert.Equal("Flow_cond", cond.Id);
+        Assert.Equal("""["equals", ["gatewayAction"], "sign"]""", cond.ConditionExpression);
+        Assert.True(v9.TryParse(document.SequenceFlows[1], out var def, out _));
+        Assert.Null(def.ConditionExpression);
+    }
+
+    [Fact]
+    public void V9WriterInsertsPdfServiceTaskPinsGatewayAndUpdatesDiagram()
+    {
+        var document = Document(
+            """
+            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+              <bpmn:process id="p">
+                <bpmn:task id="Task_1">
+                  <bpmn:extensionElements>
+                    <altinn:taskExtension>
+                      <altinn:taskType>data</altinn:taskType>
+                    </altinn:taskExtension>
+                  </bpmn:extensionElements>
+                </bpmn:task>
+                <bpmn:exclusiveGateway id="Gw_1" />
+                <bpmn:sequenceFlow id="Flow_1" sourceRef="Task_1" targetRef="Gw_1" />
+              </bpmn:process>
+              <bpmndi:BPMNDiagram id="Diagram_1">
+                <bpmndi:BPMNPlane id="Plane_1" bpmnElement="p">
+                  <bpmndi:BPMNShape id="Task_1_di" bpmnElement="Task_1">
+                    <dc:Bounds x="100" y="100" width="100" height="80" />
+                  </bpmndi:BPMNShape>
+                  <bpmndi:BPMNShape id="Gw_1_di" bpmnElement="Gw_1">
+                    <dc:Bounds x="300" y="115" width="50" height="50" />
+                  </bpmndi:BPMNShape>
+                  <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
+                    <di:waypoint x="200" y="140" />
+                    <di:waypoint x="300" y="140" />
+                  </bpmndi:BPMNEdge>
+                </bpmndi:BPMNPlane>
+              </bpmndi:BPMNDiagram>
+            </bpmn:definitions>
+            """
+        );
+        Assert.True(document.HasDiagram);
+        var edit = document.Edit();
+        var writer = new V9ProcessWriter(edit);
+
+        writer.InsertPdfServiceTask(
+            document.SequenceFlows[0],
+            document.Elements[0],
+            "PdfTask_Task_1",
+            "Lag PDF",
+            "Flow_PdfTask_Task_1_to_Gw_1",
+            autoPdfTaskId: "Task_1"
+        );
+        writer.SetGatewayConnectedDataType(document.ExclusiveGateways[0], "model");
+        Assert.True(
+            writer.TryAddDiagramTaskAndEdge("Task_1", "PdfTask_Task_1", "Flow_1", "Flow_PdfTask_Task_1_to_Gw_1", "Gw_1")
+        );
+
+        var updated = Document(edit.ToContent().Value);
+        var v9 = new V9ProcessParser(updated);
+        Assert.Equal(2, updated.Tasks.Count);
+        Assert.True(v9.TryParse(updated.Tasks[1], out var pdfTask, out _));
+        Assert.Equal("PdfTask_Task_1", pdfTask.Id);
+        Assert.Equal(ProcessTaskElement.ServiceTask, pdfTask.Element);
+        Assert.Equal("pdf", pdfTask.TaskType);
+        Assert.True(pdfTask.HasAutoPdfTaskIds);
+        Assert.True(v9.TryParse(updated.ExclusiveGateways[0], out var gw, out _));
+        Assert.Equal("model", gw.ConnectedDataTypeId);
+        Assert.Equal(2, updated.SequenceFlows.Count);
+        Assert.True(v9.TryParse(updated.SequenceFlows[0], out var f1, out _));
+        Assert.Equal(("Task_1", "PdfTask_Task_1"), (f1.Source, f1.Target));
+        Assert.True(v9.TryParse(updated.SequenceFlows[1], out var f2, out _));
+        Assert.Equal(("PdfTask_Task_1", "Gw_1"), (f2.Source, f2.Target));
+        Assert.Contains("PdfTask_Task_1_di", updated.Content.Value, StringComparison.Ordinal);
+        Assert.Contains("Flow_PdfTask_Task_1_to_Gw_1_di", updated.Content.Value, StringComparison.Ordinal);
+    }
 }
