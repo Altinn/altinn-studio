@@ -71,7 +71,7 @@ sealed class LaunchSettingsWriter
         Own(profile);
         const string name = LaunchSettingsParser.DotNetRunMessagesName;
         string json = value ? "true" : "false";
-        switch (LaunchSettingsDocument.Find(profile.Node, name, out NanoJsonProperty written))
+        switch (AppFileJson.Find(profile.Node, name, out NanoJsonProperty written, exactCase: true))
         {
             case 0:
                 _edit.Json.Add(profile.Node, name, json);

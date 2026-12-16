@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Text;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -158,7 +157,7 @@ sealed class RuleEntry
         Rules = rules;
         Property = rule;
         Id = rule.Name;
-        Path = rulesPath + "/" + Escape(Id);
+        Path = rulesPath + "/" + AppFileJson.Escape(Id);
         Range = range;
     }
 
@@ -180,21 +179,4 @@ sealed class RuleEntry
 
     // Where it is in the file, as a JSON pointer.
     internal string Path { get; }
-
-    // A name in a JSON pointer has ~ written as ~0 and / as ~1.
-    private static string Escape(string name)
-    {
-        var escaped = new StringBuilder(name.Length);
-        foreach (char c in name)
-        {
-            _ = c switch
-            {
-                '~' => escaped.Append("~0"),
-                '/' => escaped.Append("~1"),
-                _ => escaped.Append(c),
-            };
-        }
-
-        return escaped.ToString();
-    }
 }

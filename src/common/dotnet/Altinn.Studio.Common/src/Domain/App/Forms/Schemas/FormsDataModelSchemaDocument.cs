@@ -164,23 +164,9 @@ sealed class FormsDataModelSchemaDocument : IAppDocument
                 return default;
             }
 
-            if (!reference.StartsWith("#/", StringComparison.Ordinal) || !visited.Add(reference))
-            {
+            if (!visited.Add(reference))
                 return default;
-            }
-
-            NanoJsonValue target = _file.Root;
-            string[] segments = reference.Substring(2).Split('/');
-            for (int i = 0; i < segments.Length; i++)
-            {
-                string key = UnescapePointer(segments[i]);
-                if (target.Type != NanoJsonType.Object || !TryGetProperty(target, key, out target))
-                {
-                    return default;
-                }
-            }
-
-            node = target;
+            node = ResolvePointer(reference);
         }
 
         return node.Type == NanoJsonType.Object ? node : default;
@@ -336,7 +322,20 @@ sealed class FormsDataModelSchemaDocument : IAppDocument
         return false;
     }
 
-    internal static string UnescapePointer(string segment)
+    internal NanoJsonValue ResolvePointer(string reference)
+    {
+        if (!reference.StartsWith("#/", StringComparison.Ordinal))
+            return default;
+        var target = _file.Root;
+        foreach (string segment in reference.Substring(2).Split('/'))
+        {
+            if (target.Type != NanoJsonType.Object || !TryGetProperty(target, UnescapePointer(segment), out target))
+                return default;
+        }
+        return target;
+    }
+
+    private static string UnescapePointer(string segment)
     {
         if (segment.AsSpan().IndexOf('~') < 0)
         {

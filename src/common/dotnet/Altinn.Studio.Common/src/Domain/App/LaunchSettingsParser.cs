@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Text;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -43,7 +42,7 @@ sealed class LaunchSettingsParser
         }
 
         value = null;
-        string path = "/" + LaunchSettingsDocument.ProfilesName + "/" + Escape(profile.Name);
+        string path = "/" + LaunchSettingsDocument.ProfilesName + "/" + AppFileJson.Escape(profile.Name);
         if (profile.Node.Type != NanoJsonType.Object)
         {
             problem = new AppFileProblem(AppFileProblemKind.WrongType, path, profile.Range);
@@ -83,7 +82,7 @@ sealed class LaunchSettingsParser
         out NanoJsonValue value
     )
     {
-        int count = LaunchSettingsDocument.Find(profile.Node, name, out NanoJsonProperty written);
+        int count = AppFileJson.Find(profile.Node, name, out NanoJsonProperty written, exactCase: true);
         value = written.Value;
         if (count > 1)
         {
@@ -97,10 +96,6 @@ sealed class LaunchSettingsParser
 
         return new AppFileProblem(AppFileProblemKind.WrongType, path + "/" + name, _document.Range(value));
     }
-
-    // A name as a step of a JSON pointer.
-    private static string Escape(string name) =>
-        new StringBuilder(name).Replace("~", "~0").Replace("/", "~1").ToString();
 }
 
 /// <summary>

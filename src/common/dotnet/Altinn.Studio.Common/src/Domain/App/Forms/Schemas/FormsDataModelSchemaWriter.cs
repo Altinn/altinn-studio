@@ -223,63 +223,17 @@ sealed class FormsDataModelSchemaWriter
         }
 
         string reference = refNode.StringValue ?? string.Empty;
-        NanoJsonValue resolved = ResolvePointer(document, reference);
-        if (resolved.Type != NanoJsonType.Object)
+        NanoJsonValue resolved = document.Resolve(document.ResolvePointer(reference), pureReferences: true);
+        if (
+            resolved.Type != NanoJsonType.Object
+            || FormsDataModelSchemaDocument.TryGetProperty(resolved, "$ref", out _)
+        )
         {
             return null;
         }
 
         SchemaNode inlined = SchemaNode.From(resolved, source);
         node.ReplaceContents(inlined);
-        return node;
-    }
-
-    private static NanoJsonValue ResolvePointer(FormsDataModelSchemaDocument document, string reference)
-    {
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-        NanoJsonValue node = default;
-        string currentRef = reference;
-        while (true)
-        {
-            if (!currentRef.StartsWith("#/", StringComparison.Ordinal) || !visited.Add(currentRef))
-            {
-                return default;
-            }
-
-            NanoJsonValue target = document.Root;
-            string[] segments = currentRef.Substring(2).Split('/');
-            for (int i = 0; i < segments.Length; i++)
-            {
-                string key = FormsDataModelSchemaDocument.UnescapePointer(segments[i]);
-                if (
-                    target.Type != NanoJsonType.Object
-                    || !FormsDataModelSchemaDocument.TryGetProperty(target, key, out target)
-                )
-                {
-                    return default;
-                }
-            }
-
-            if (target.Type != NanoJsonType.Object)
-            {
-                return default;
-            }
-
-            if (FormsDataModelSchemaDocument.TryGetProperty(target, "$ref", out NanoJsonValue nextRef))
-            {
-                if (target.Count != 1 || !nextRef.TryGetString(out string next))
-                {
-                    return default;
-                }
-
-                currentRef = next;
-                continue;
-            }
-
-            node = target;
-            break;
-        }
-
         return node;
     }
 

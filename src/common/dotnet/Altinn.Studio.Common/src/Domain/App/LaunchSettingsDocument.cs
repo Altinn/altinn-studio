@@ -31,7 +31,7 @@ sealed class LaunchSettingsDocument : IAppDocument
         _file = file;
         var problems = new List<AppFileProblem>();
         var entries = new List<LaunchProfileEntry>();
-        int count = Find(file.Root, ProfilesName, out NanoJsonProperty written);
+        int count = AppFileJson.Find(file.Root, ProfilesName, out NanoJsonProperty written, exactCase: true);
         if (count > 1)
         {
             problems.Add(new AppFileProblem(AppFileProblemKind.Repeated, "/" + ProfilesName, Range(written.Value)));
@@ -132,28 +132,6 @@ sealed class LaunchSettingsDocument : IAppDocument
 
     // Where a value is written. The parser asks when it has a problem to report.
     internal TextRange Range(NanoJsonValue value) => _file.Range(value);
-
-    // How many properties of an object have a name as it is spelled, and the last of them, which dotnet run reads.
-    internal static int Find(NanoJsonValue container, string name, out NanoJsonProperty last)
-    {
-        last = default;
-        if (container.Type != NanoJsonType.Object)
-        {
-            return 0;
-        }
-
-        int count = 0;
-        foreach (NanoJsonProperty property in container.EnumerateObject())
-        {
-            if (property.IsPropertyName(name.AsSpan()))
-            {
-                last = property;
-                count++;
-            }
-        }
-
-        return count;
-    }
 }
 
 /// <summary>

@@ -32,7 +32,7 @@ sealed class VsCodeLaunchDocument : IAppDocument
 
         CollectPrograms(file.Root, lines, programs);
 
-        int count = Find(file.Root, ConfigurationsName, out NanoJsonProperty written);
+        int count = AppFileJson.Find(file.Root, ConfigurationsName, out NanoJsonProperty written, exactCase: true);
         if (count > 1)
         {
             problems.Add(
@@ -132,27 +132,6 @@ sealed class VsCodeLaunchDocument : IAppDocument
                 );
             }
         }
-    }
-
-    private static int Find(NanoJsonValue container, string name, out NanoJsonProperty last)
-    {
-        last = default;
-        if (container.Type != NanoJsonType.Object)
-        {
-            return 0;
-        }
-
-        int count = 0;
-        foreach (NanoJsonProperty property in container.EnumerateObject())
-        {
-            if (property.IsPropertyName(name.AsSpan()))
-            {
-                last = property;
-                count++;
-            }
-        }
-
-        return count;
     }
 }
 

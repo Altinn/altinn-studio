@@ -154,22 +154,5 @@ sealed class CalculationEntry
         "/"
         + FormsCalculationsDocument.CalculationsName
         + "/"
-        + (Name is null ? Index.ToString(System.Globalization.CultureInfo.InvariantCulture) : Escape(Name));
-
-    // A name in a JSON pointer has ~ written as ~0 and / as ~1.
-    private static string Escape(string name)
-    {
-        var escaped = new System.Text.StringBuilder(name.Length);
-        foreach (char c in name)
-        {
-            _ = c switch
-            {
-                '~' => escaped.Append("~0"),
-                '/' => escaped.Append("~1"),
-                _ => escaped.Append(c),
-            };
-        }
-
-        return escaped.ToString();
-    }
+        + (Name is null ? Index.ToString(System.Globalization.CultureInfo.InvariantCulture) : AppFileJson.Escape(Name));
 }

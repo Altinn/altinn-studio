@@ -9,6 +9,10 @@ namespace Altinn.Studio.Common.Domain.App;
 /// </summary>
 internal static class AppFileJson
 {
+    // A name as one segment of a JSON pointer.
+    internal static string Escape(string name) =>
+        new System.Text.StringBuilder(name).Replace("~", "~0").Replace("/", "~1").ToString();
+
     // An edit can reject duplicate keys where accepting the last value would hide an ambiguity.
     internal static NanoJsonReader CreateReader(bool allowDuplicateKeys = true) =>
         new(allowTrailingCommas: true, allowComments: true, allowDuplicateKeys: allowDuplicateKeys);
