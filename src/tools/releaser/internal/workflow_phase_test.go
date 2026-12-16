@@ -113,6 +113,9 @@ func TestWorkflow_Run_PublishPhaseReleasesFinishedArtifacts(t *testing.T) {
 	t.Parallel()
 
 	outputDir := t.TempDir()
+	build := phaseTestConfig(t, internal.PhaseBuild, outputDir)
+	build.ToSignDir = t.TempDir()
+	runPhaseWorkflow(t, build, &fakeGH{}, &fakeSigningBuilder{})
 	staged := filepath.Join(outputDir, "staged.bin")
 	writeFile(t, staged, "staged")
 	cfg := phaseTestConfig(t, internal.PhasePublish, outputDir)
@@ -133,6 +136,43 @@ func TestWorkflow_Run_PublishPhaseReleasesFinishedArtifacts(t *testing.T) {
 	}
 	if len(gh.assets) != 1 || filepath.Base(gh.assets[0]) != "finished-asset" {
 		t.Fatalf("assets = %v, want only the finished asset", gh.assets)
+	}
+}
+
+func TestWorkflow_PublishRejectsDifferentStagedRelease(t *testing.T) {
+	t.Parallel()
+
+	for _, change := range []string{"commit", "version", "missing metadata"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			output := t.TempDir()
+			if change != "missing metadata" {
+				build := phaseTestConfig(t, internal.PhaseBuild, output)
+				build.ToSignDir = t.TempDir()
+				runPhaseWorkflow(t, build, &fakeGH{}, &fakeSigningBuilder{})
+			}
+
+			cfg := phaseTestConfig(t, internal.PhasePublish, output)
+			cfg.SignedDir = t.TempDir()
+			git := &fakeGit{currentBranch: "main", remoteBranchExists: true, workingTreeClean: true}
+			if change == "commit" {
+				git.headCommit = "another-commit"
+			}
+			if change == "version" {
+				cfg.Version = "v1.2.4"
+				cfg.ChangelogPath = writeChangelog(t, strings.ReplaceAll(phaseTestChangelog, "v1.2.3", cfg.Version))
+			}
+			gh, builder := &fakeGH{}, &fakeSigningBuilder{}
+			workflow, err := internal.NewWorkflow(t.Context(), cfg, git, gh, builder, internal.NopLogger{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = workflow.Run(t.Context())
+			if err == nil || !strings.Contains(err.Error(), "staged release") || builder.finished || gh.called {
+				t.Fatalf("expected rejection before packing or publishing, got %v, finished=%t, published=%t",
+					err, builder.finished, gh.called)
+			}
+		})
 	}
 }
 
