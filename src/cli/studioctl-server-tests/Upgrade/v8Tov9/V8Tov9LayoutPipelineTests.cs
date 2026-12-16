@@ -826,6 +826,41 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
             Assert.DoesNotContain("MANUAL", _app.Read("ui/Task_1/layouts/Page.json"), StringComparison.Ordinal);
     }
 
+    // v4 skipped every conditional rule while window.conditionalRuleHandlerObject was unset
+    // (HiddenComponentsProvider.tsx:91), whether RuleHandler.js was missing or never declared the object.
+    [Theory]
+    [InlineData("var ruleHandlerObject = { sum: function (obj) { return obj.a + obj.b; } };")]
+    [InlineData("// No conditional rendering functions")]
+    public async Task RuleWhoseHandlerNeverDeclaresTheConditionalObjectIsDroppedAndTheFoldersMove(string script)
+    {
+        WriteV9Project();
+        WriteNeverAppliedRule(
+            """{"selectedFunction":"hide","selectedFields":{"x":"a"}}""",
+            handler: false,
+            pages: true
+        );
+        _app.Write("ui/first/RuleHandler.js", script);
+        _app.Write("ui/second/layouts/Page.json", """{"data":{"layout":[{"id":"b","type":"Input"}]}}""");
+        var report = new UpgradeReport();
+
+        await OfflineUpgrade.Run(_app.Root, report);
+
+        var dropped = Assert.Single(
+            report.Findings,
+            f =>
+                f.Code.StartsWith("layouts.conditional", StringComparison.Ordinal)
+                && f.Message.Contains("'hide'", StringComparison.Ordinal)
+        );
+        Assert.Equal(UpgradeFindingKind.Warning, dropped.Kind);
+        Assert.Contains("v8 never applied", dropped.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            report.Findings,
+            f => f.Code.StartsWith("layouts.", StringComparison.Ordinal) && f.RequiresManualWork
+        );
+        Assert.False(File.Exists(Path.Combine(_app.Root, "App/ui/layout-sets.json")));
+        Assert.DoesNotContain("MANUAL", _app.Read("ui/Task_1/layouts/Page.json"), StringComparison.Ordinal);
+    }
+
     // Without certainty that the handler lacks the function, the rule may have run in v8.
     [Theory]
     [InlineData("var conditionalRuleHandlerObject = {}; Object.assign(conditionalRuleHandlerObject, extra);")]
