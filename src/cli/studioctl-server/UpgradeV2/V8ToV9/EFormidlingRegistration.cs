@@ -17,6 +17,7 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 internal sealed class EFormidlingRegistration : IMigration
 {
     private const string Extensions = "Altinn.App.Core.EFormidling.Extensions";
+    private const string ExtensionsType = Extensions + ".ServiceCollectionExtensions";
     private const string DefaultReceivers = "Altinn.App.Core.EFormidling.Implementation.DefaultEFormidlingReceivers";
     private static readonly HashSet<string> _methods = new(StringComparer.Ordinal)
     {
@@ -35,22 +36,25 @@ internal sealed class EFormidlingRegistration : IMigration
         {
             var files = run.Open(code);
             var names = CSharpNames.Of(files.Select(file => file.Root));
-            // A method of the app with the name would be called instead of the library's.
-            if (
-                files.Any(file =>
-                    file.Root.DescendantNodes()
-                        .OfType<MethodDeclarationSyntax>()
-                        .Any(method => _methods.Contains(method.Identifier.Text))
+            var appMethods = files
+                .SelectMany(file => file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+                .Where(method => _methods.Contains(method.Identifier.Text))
+                .ToList();
+            bool globalStaticImport = files.Any(file =>
+                file.Root.Usings.Any(directive =>
+                    directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && IsStaticExtensionsImport(directive)
                 )
-            )
-                return;
+            );
 
             foreach (var file in files)
             {
                 var replaced = new Dictionary<InvocationExpressionSyntax, ExpressionSyntax>();
                 foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    if (Registration(call, names) is not { } registration)
+                    if (
+                        Registration(call, file.Semantics, names, appMethods, globalStaticImport)
+                        is not { } registration
+                    )
                         continue;
                     var (method, types) = registration;
                     var evidence = new Evidence(file.Path, Line(call), method.Identifier.Text);
@@ -71,7 +75,8 @@ internal sealed class EFormidlingRegistration : IMigration
                         continue;
                     }
 
-                    var receivers = types.Count == 2 && !names.Refers(types[1], DefaultReceivers) ? types[1] : null;
+                    var receivers =
+                        types.Count == 2 && !IsDefaultReceivers(types[1], file.Semantics, names) ? types[1] : null;
                     replaced[call] = Builder(call, access, types[0], receivers);
                     run.Report(
                         Finding.Changed(
@@ -105,7 +110,10 @@ internal sealed class EFormidlingRegistration : IMigration
     // The method and type arguments of a call of the library's v8 registration.
     private static (SimpleNameSyntax Method, SeparatedSyntaxList<TypeSyntax> Types)? Registration(
         InvocationExpressionSyntax call,
-        CSharpNames names
+        SemanticModel? semantics,
+        CSharpNames names,
+        List<MethodDeclarationSyntax> appMethods,
+        bool globalStaticImport
     )
     {
         var (receiver, method) = call.Expression switch
@@ -117,11 +125,76 @@ internal sealed class EFormidlingRegistration : IMigration
         };
         if (method is not GenericNameSyntax generic || !_methods.Contains(generic.Identifier.Text))
             return null;
-        bool library =
-            names.Imports(call, Extensions)
-            || receiver is not null && names.Refers(receiver, Extensions + ".ServiceCollectionExtensions");
-        return library ? (generic, generic.TypeArgumentList.Arguments) : null;
+        if (semantics is not null)
+        {
+            var info = semantics.GetSymbolInfo(call);
+            if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol bound)
+                return null;
+            var target = (bound.ReducedFrom ?? bound).OriginalDefinition;
+            bool isLibrary = AppLibrary.Declares(target) && target.ContainingType.ToDisplayString() == ExtensionsType;
+            return isLibrary ? (generic, generic.TypeArgumentList.Arguments) : null;
+        }
+        bool qualified = receiver is not null && names.Refers(receiver, ExtensionsType);
+        bool library = qualified || names.Imports(call, Extensions) || ImportsStatically(call, globalStaticImport);
+        if (!library)
+            return null;
+        if (!qualified && CouldBeAppMethod(call, generic.Identifier.Text, appMethods))
+            return null;
+        return (generic, generic.TypeArgumentList.Arguments);
     }
+
+    private static bool IsDefaultReceivers(TypeSyntax type, SemanticModel? semantics, CSharpNames names) =>
+        semantics is not null
+            ? semantics.GetTypeInfo(type).Type is { } symbol
+                && symbol.ToDisplayString() == DefaultReceivers
+                && AppLibrary.Declares(symbol)
+            : names.Refers(type, DefaultReceivers);
+
+    private static bool CouldBeAppMethod(
+        InvocationExpressionSyntax call,
+        string name,
+        List<MethodDeclarationSyntax> appMethods
+    )
+    {
+        bool onReceiver = call.Expression is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax;
+        int arguments = call.ArgumentList.Arguments.Count;
+        return appMethods.Any(method =>
+            method.Identifier.Text == name
+            && (onReceiver && IsExtension(method) ? Accepts(method, arguments + 1) : Accepts(method, arguments))
+        );
+    }
+
+    private static bool IsExtension(MethodDeclarationSyntax method) =>
+        method.ParameterList.Parameters.Count > 0
+        && method.ParameterList.Parameters[0].Modifiers.Any(SyntaxKind.ThisKeyword);
+
+    private static bool Accepts(MethodDeclarationSyntax method, int arguments)
+    {
+        var parameters = method.ParameterList.Parameters;
+        bool hasParams = parameters.Count > 0 && parameters[^1].Modifiers.Any(SyntaxKind.ParamsKeyword);
+        int required = parameters.Count(p => p.Default is null && !p.Modifiers.Any(SyntaxKind.ParamsKeyword));
+        return arguments >= required && (hasParams || arguments <= parameters.Count);
+    }
+
+    private static bool ImportsStatically(SyntaxNode at, bool globalImport) =>
+        globalImport
+        || at.Ancestors()
+            .SelectMany(scope =>
+                scope switch
+                {
+                    CompilationUnitSyntax unit => unit.Usings,
+                    BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
+                    _ => [],
+                }
+            )
+            .Any(IsStaticExtensionsImport);
+
+    private static bool IsStaticExtensionsImport(UsingDirectiveSyntax directive) =>
+        directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
+        && directive.Alias is null
+        && directive.Name is { } name
+        && string.Concat(name.ToString().Where(c => !char.IsWhiteSpace(c)))
+            .Replace("global::", "", StringComparison.Ordinal) == ExtensionsType;
 
     private static ExpressionSyntax Builder(
         InvocationExpressionSyntax call,

@@ -1,6 +1,8 @@
 using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.UpgradeV2;
 
@@ -9,14 +11,99 @@ public sealed class EFormidlingRegistrationTests
     private const string Id = "csharp.eFormidlingRegistration";
     private const string Usings = "using Altinn.App.Core.EFormidling.Extensions;\n";
 
+    private static string Library(string members) =>
+        $$"""
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Altinn.App.Core.EFormidling.Interface
+            {
+                public interface IEFormidlingMetadata { }
+                public interface IEFormidlingReceivers { }
+            }
+
+            namespace Altinn.App.Core.EFormidling.Implementation
+            {
+                public class DefaultEFormidlingReceivers : Altinn.App.Core.EFormidling.Interface.IEFormidlingReceivers { }
+            }
+
+            namespace Altinn.App.Core.EFormidling.Extensions
+            {
+                using Altinn.App.Core.EFormidling.Interface;
+
+                public static class ServiceCollectionExtensions
+                {
+                    {{members}}
+                }
+            }
+            """;
+
+    private static readonly Lazy<CSharpProject> _v8 = new(() =>
+        TestProject.Referencing(
+            (
+                "Altinn.App.Core",
+                Library(
+                    """
+                    public static void AddEFormidlingServices<T>(this IServiceCollection services, IConfiguration config)
+                        where T : class, IEFormidlingMetadata { }
+
+                    public static void AddEFormidlingServices2<TM, TR>(this IServiceCollection services, IConfiguration config)
+                        where TM : class, IEFormidlingMetadata
+                        where TR : class, IEFormidlingReceivers { }
+                    """
+                )
+            )
+        )
+    );
+
+    private static readonly Lazy<CSharpProject> _v9 = new(() =>
+        TestProject.Referencing(
+            (
+                "Altinn.App.Core",
+                Library(
+                    """
+                    public static Builder AddEFormidling(this IServiceCollection services) => new();
+
+                    public class Builder
+                    {
+                        public Builder WithMetadata<T>() where T : IEFormidlingMetadata => this;
+                        public Builder WithReceivers<T>() where T : IEFormidlingReceivers => this;
+                    }
+                    """
+                )
+            )
+        )
+    );
+
     private static Task<UpgradeRun> Upgrade(string program, params (string Path, string Code)[] others) =>
-        UpgradeRun.Of(
-            others.Aggregate(
-                TestApp.Empty().WithFile("App/Program.cs", program),
-                (app, file) => app.WithFile(file.Path, file.Code)
-            ),
+        Upgrade(compiled: false, program, others);
+
+    private static Task<UpgradeRun> Upgrade(bool compiled, string program, params (string Path, string Code)[] others)
+    {
+        var app = others.Aggregate(
+            TestApp.Empty().WithFile("App/Program.cs", program),
+            (current, file) => current.WithFile(file.Path, file.Code)
+        );
+        var snapshot = UpgradeRun.Snapshot(app);
+        return UpgradeRun.Of(
+            compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot,
             new EFormidlingRegistration()
         );
+    }
+
+    private static void AssertCompilesAgainstV9(UpgradeRun run, params string[] paths)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var errors = UpgradedApp
+            .Compile(
+                _v9.Value.WithoutCode,
+                paths.Select(path => CSharpSyntaxTree.ParseText(run.Text(path), path: path, cancellationToken: token))
+            )
+            .GetDiagnostics(token)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+    }
 
     private static string Register(string statement) =>
         Usings
@@ -141,5 +228,112 @@ public sealed class EFormidlingRegistrationTests
             ],
             run.Step(Id).Findings.Select(finding => (finding.Code, finding.Kind))
         );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RewritesTheLibraryCallInsideAWrapperOfTheSameName(bool compiled)
+    {
+        const string code = """
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+            using Altinn.App.Core.EFormidling.Extensions;
+            using Altinn.App.Core.EFormidling.Interface;
+
+            public class App
+            {
+                public void AddEFormidlingServices<T>(IServiceCollection services, IConfiguration config)
+                    where T : class, IEFormidlingMetadata =>
+                    services.AddEFormidlingServices<T>(config);
+            }
+            """;
+
+        var run = await Upgrade(compiled, code);
+
+        Assert.Contains(
+            "services.AddEFormidling().WithMetadata<T>();",
+            run.Text("App/Program.cs"),
+            StringComparison.Ordinal
+        );
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.registration.useBuilder", FindingKind.Changed), (finding.Code, finding.Kind));
+        AssertCompilesAgainstV9(run, "App/Program.cs");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RewritesACallImportedThroughUsingStatic(bool compiled)
+    {
+        const string code = """
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+            using static Altinn.App.Core.EFormidling.Extensions.ServiceCollectionExtensions;
+            using Altinn.App.Core.EFormidling.Interface;
+
+            public class App
+            {
+                public void Register<T>(IServiceCollection services, IConfiguration config)
+                    where T : class, IEFormidlingMetadata =>
+                    services.AddEFormidlingServices<T>(config);
+            }
+            """;
+
+        var run = await Upgrade(compiled, code);
+
+        Assert.Contains(
+            "services.AddEFormidling().WithMetadata<T>();",
+            run.Text("App/Program.cs"),
+            StringComparison.Ordinal
+        );
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.registration.useBuilder", FindingKind.Changed), (finding.Code, finding.Kind));
+        AssertCompilesAgainstV9(run, "App/Program.cs");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnAppsOwnExtensionMethodDoesNotStopOtherRegistrations(bool compiled)
+    {
+        const string program = """
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+            using Altinn.App.Core.EFormidling.Extensions;
+            using Altinn.App.Core.EFormidling.Interface;
+
+            public class Meta : IEFormidlingMetadata { }
+            public class Recv : IEFormidlingReceivers { }
+
+            public class App
+            {
+                public void Register(IServiceCollection services, IConfiguration config, object custom)
+                {
+                    custom.AddEFormidlingServices<Meta>(config);
+                    services.AddEFormidlingServices2<Meta, Recv>(config);
+                }
+            }
+            """;
+        const string own = """
+            public static class OwnExtensions
+            {
+                public static void AddEFormidlingServices<T>(this object target, object config) { }
+            }
+            """;
+
+        var run = await Upgrade(compiled, program, ("App/Extensions.cs", own));
+
+        Assert.Contains(
+            "custom.AddEFormidlingServices<Meta>(config);",
+            run.Text("App/Program.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "services.AddEFormidling().WithMetadata<Meta>().WithReceivers<Recv>();",
+            run.Text("App/Program.cs"),
+            StringComparison.Ordinal
+        );
+        AssertCompilesAgainstV9(run, "App/Program.cs", "App/Extensions.cs");
     }
 }
