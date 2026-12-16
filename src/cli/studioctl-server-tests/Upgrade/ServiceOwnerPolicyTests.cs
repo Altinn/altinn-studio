@@ -155,10 +155,37 @@ public sealed class ServiceOwnerPolicyTests
     }
 
     [Fact]
-    public async Task AltinnAuthorizationReadsEachCategoryOfATargetOnItsOwn()
+    public async Task SeparateSubjectGroupsMustBothMatchTheServiceOwner()
     {
-        // The service owner is one of the subjects, and read, write and complete are among the actions, so Altinn
-        // authorization permits the service owner all of them, even though they are written beside a role.
+        var restricted = Rule(
+            "1",
+            AnyOf(AllOf(SubjectRole("dagl")), AllOf(SubjectOrg("ttd"))),
+            AnyOf(
+                AllOf(
+                    Match(
+                        PolicyMatch.StringEqual,
+                        "example",
+                        "urn:altinn:accesspackage",
+                        PolicyAttributes.SubjectCategory
+                    )
+                )
+            ),
+            AppResource(),
+            Actions("read", "write")
+        );
+        var complete = Rule("2", AnyOf(AllOf(SubjectOrg("ttd"))), AppResource(), Actions("complete"));
+
+        var run = await Run(Policy(restricted, complete));
+
+        Assert.Equal(
+            Policy(restricted, complete, Added("3", "ttd", "myapp", "read", "write")),
+            run.Text(AppPaths.Policy)
+        );
+    }
+
+    [Fact]
+    public async Task TheSubjectAndActionMustMatchWithinTheSameAlternative()
+    {
         var policy = Policy(
             Rule(
                 "1",
@@ -172,7 +199,13 @@ public sealed class ServiceOwnerPolicyTests
             )
         );
 
-        AssertUnchanged(await Run(policy), policy);
+        var run = await Run(policy);
+
+        Assert.EndsWith(
+            Added("2", "ttd", "myapp", "read", "write", "complete") + "\n</xacml:Policy>",
+            run.Text(AppPaths.Policy),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

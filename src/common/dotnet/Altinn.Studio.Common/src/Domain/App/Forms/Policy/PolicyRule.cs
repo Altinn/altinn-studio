@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -37,21 +38,35 @@ internal
 #endif
 sealed record PolicyRule
 {
-    internal PolicyRule(
-        string id,
-        PolicyEffect effect,
-        ValueList<PolicyAllOf> subjects,
-        ValueList<PolicyAllOf> resources,
-        ValueList<PolicyAllOf> actions,
-        bool hasCondition
-    )
+    internal PolicyRule(string id, PolicyEffect effect, ValueList<PolicyAnyOf> target, bool hasCondition)
     {
         Id = id;
         Effect = effect;
-        Subjects = subjects;
-        Resources = resources;
-        Actions = actions;
+        Target = target;
+        Subjects = Alternatives(PolicyAttributes.SubjectCategory);
+        Resources = Alternatives(PolicyAttributes.ResourceCategory);
+        Actions = Alternatives(PolicyAttributes.ActionCategory);
         HasCondition = hasCondition;
+    }
+
+    // The v9 build check needs the XACML grouping that Altinn authorization ignores.
+    internal ValueList<PolicyAnyOf> Target { get; }
+
+    private ValueList<PolicyAllOf> Alternatives(string category)
+    {
+        var alternatives = new List<PolicyAllOf>();
+        foreach (var alternative in Target.SelectMany(group => group.Alternatives))
+        {
+            ValueList<PolicyMatch> matches =
+            [
+                .. alternative.Matches.Where(m => m.Category == category).Select(m => m.Match),
+            ];
+            if (matches.Count > 0)
+            {
+                alternatives.Add(new PolicyAllOf(matches));
+            }
+        }
+        return [.. alternatives];
     }
 
     /// <summary>The <c>RuleId</c>, which is never empty.</summary>
@@ -282,3 +297,7 @@ sealed record PolicyMatch
             };
     }
 }
+
+internal sealed record PolicyAnyOf(ValueList<PolicyAlternative> Alternatives);
+
+internal sealed record PolicyAlternative(ValueList<(string Category, PolicyMatch Match)> Matches);

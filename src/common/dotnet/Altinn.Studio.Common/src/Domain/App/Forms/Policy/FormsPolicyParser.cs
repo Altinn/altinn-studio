@@ -97,31 +97,23 @@ sealed class FormsPolicyParser
             return false;
         }
 
-        var subjects = new List<PolicyAllOf>();
-        var resources = new List<PolicyAllOf>();
-        var actions = new List<PolicyAllOf>();
-        if (
-            target is not null
-            && !TryParseTarget(target, path + "/" + Target, subjects, resources, actions, out problem)
-        )
+        var groups = new List<PolicyAnyOf>();
+        if (target is not null && !TryParseTarget(target, path + "/" + Target, groups, out problem))
         {
             return false;
         }
 
-        value = new PolicyRule(id, effect, [.. subjects], [.. resources], [.. actions], condition is not null);
+        value = new PolicyRule(id, effect, [.. groups], condition is not null);
         return true;
     }
 
     private bool TryParseTarget(
         XmlSourceElement target,
         string path,
-        List<PolicyAllOf> subjects,
-        List<PolicyAllOf> resources,
-        List<PolicyAllOf> actions,
+        List<PolicyAnyOf> groups,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
-        int anyOfs = 0;
         foreach (XmlSourceElement anyOf in target.Children)
         {
             if (!anyOf.Is(FormsPolicyDocument.XacmlNamespace, AnyOf))
@@ -130,8 +122,8 @@ sealed class FormsPolicyParser
                 return false;
             }
 
-            string anyOfPath = path + "/" + AnyOf + "[" + ++anyOfs + "]";
-            int allOfs = 0;
+            string anyOfPath = path + "/" + AnyOf + "[" + (groups.Count + 1) + "]";
+            var alternatives = new List<PolicyAlternative>();
             foreach (XmlSourceElement allOf in anyOf.Children)
             {
                 if (!allOf.Is(FormsPolicyDocument.XacmlNamespace, AllOf))
@@ -140,11 +132,8 @@ sealed class FormsPolicyParser
                     return false;
                 }
 
-                string allOfPath = anyOfPath + "/" + AllOf + "[" + ++allOfs + "]";
-                var subject = new List<PolicyMatch>();
-                var resource = new List<PolicyMatch>();
-                var action = new List<PolicyMatch>();
-                int matches = 0;
+                string allOfPath = anyOfPath + "/" + AllOf + "[" + (alternatives.Count + 1) + "]";
+                var matches = new List<(string Category, PolicyMatch Match)>();
                 foreach (XmlSourceElement match in allOf.Children)
                 {
                     if (!match.Is(FormsPolicyDocument.XacmlNamespace, Match))
@@ -153,51 +142,35 @@ sealed class FormsPolicyParser
                         return false;
                     }
 
-                    string matchPath = allOfPath + "/" + Match + "[" + ++matches + "]";
+                    string matchPath = allOfPath + "/" + Match + "[" + (matches.Count + 1) + "]";
                     if (!TryParseMatch(match, matchPath, out PolicyMatch? parsed, out string? category, out problem))
                     {
                         return false;
                     }
 
-                    // Altinn authorization asks nothing of a match of any other category.
-                    List<PolicyMatch>? of = category switch
-                    {
-                        PolicyAttributes.SubjectCategory => subject,
-                        PolicyAttributes.ResourceCategory => resource,
-                        PolicyAttributes.ActionCategory => action,
-                        _ => null,
-                    };
-                    of?.Add(parsed);
+                    matches.Add((category, parsed));
                 }
 
-                if (matches == 0)
+                if (matches.Count == 0)
                 {
                     problem = Problem(AppFileProblemKind.Missing, allOfPath + "/" + Match, allOf);
                     return false;
                 }
 
-                Add(subjects, subject);
-                Add(resources, resource);
-                Add(actions, action);
+                alternatives.Add(new PolicyAlternative([.. matches]));
             }
 
-            if (allOfs == 0)
+            if (alternatives.Count == 0)
             {
                 problem = Problem(AppFileProblemKind.Missing, anyOfPath + "/" + AllOf, anyOf);
                 return false;
             }
+
+            groups.Add(new PolicyAnyOf([.. alternatives]));
         }
 
         problem = null;
         return true;
-
-        static void Add(List<PolicyAllOf> alternatives, List<PolicyMatch> matches)
-        {
-            if (matches.Count > 0)
-            {
-                alternatives.Add(new PolicyAllOf([.. matches]));
-            }
-        }
     }
 
     private bool TryParseMatch(

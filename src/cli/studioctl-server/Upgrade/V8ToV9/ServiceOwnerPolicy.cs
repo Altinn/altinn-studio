@@ -114,7 +114,9 @@ internal sealed class ServiceOwnerPolicy : IMigration
                 }
             }
 
-            var missing = required.Where(action => !Granted(rules, org, app, action, endEvents)).ToList();
+            var missing = required
+                .Where(action => !rules.Any(r => V9ServiceOwnerPolicy.Grants(r.Rule, org, app, action, endEvents)))
+                .ToList();
             if (missing.Count == 0)
                 return;
 
@@ -143,40 +145,6 @@ internal sealed class ServiceOwnerPolicy : IMigration
                 )
             );
         });
-    }
-
-    // Whether a rule that permits, and holds in any task, gives the service owner an action. Complete is done at an
-    // end event, so a rule that holds at one of the end events of the process gives it too.
-    private static bool Granted(
-        List<(PolicyRuleEntry Entry, PolicyRule Rule)> rules,
-        string org,
-        string app,
-        string action,
-        List<string>? endEvents
-    )
-    {
-        var subject = new Dictionary<string, string>(StringComparer.Ordinal) { [PolicyAttributes.Org] = org };
-        var resource = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [PolicyAttributes.Org] = org,
-            [PolicyAttributes.App] = app,
-        };
-        List<Dictionary<string, string>> resources =
-            action == Complete && endEvents is { Count: > 0 }
-                ?
-                [
-                    .. endEvents.Select(endEvent => new Dictionary<string, string>(resource)
-                    {
-                        [PolicyAttributes.EndEvent] = endEvent,
-                    }),
-                ]
-                : [resource];
-        return rules.Any(r =>
-            r.Rule is { Effect: PolicyEffect.Permit, HasCondition: false }
-            && r.Rule.IsFor(subject) == true
-            && r.Rule.Grants(action) == true
-            && resources.Exists(at => r.Rule.Covers(at) == true)
-        );
     }
 
     private static bool Uses(List<(PolicyRuleEntry Entry, PolicyRule Rule)> rules, string attributeId, string value) =>

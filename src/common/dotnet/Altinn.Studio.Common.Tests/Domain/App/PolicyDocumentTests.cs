@@ -134,6 +134,8 @@ public sealed class PolicyDocumentTests
         Assert.True(rule.IsFor(Attributes("urn:altinn:org", "TTD")));
         Assert.False(rule.IsFor(Attributes("urn:altinn:rolecode", "priv")));
         Assert.True(rule.Grants("write"));
+        Assert.True(V9ServiceOwnerPolicy.Grants(rule, "ttd", "myapp", "read", null));
+        Assert.False(V9ServiceOwnerPolicy.Grants(rule, "ttd", "myapp", "write", null));
         Assert.False(rule.Grants("delete"));
         Assert.True(
             rule.Covers(Attributes("urn:altinn:org", "ttd", "urn:altinn:app", "myapp", "urn:altinn:task", "T"))
