@@ -19,7 +19,7 @@ func TestWindowsFileVersion(t *testing.T) {
 		"v1.2.3-preview.bad":             "",
 	} {
 		got, err := install.WindowsFileVersion(input)
-		if got != want || (err != nil) != (want == "") {
+		if (err == nil && got.String() != want) || (err != nil) != (want == "") {
 			t.Errorf("WindowsFileVersion(%q) = %q, %v, want %q", input, got, err, want)
 		}
 	}

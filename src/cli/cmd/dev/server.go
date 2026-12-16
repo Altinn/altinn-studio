@@ -12,6 +12,7 @@ import (
 	"altinn.studio/studioctl/internal/config"
 	"altinn.studio/studioctl/internal/install"
 	"altinn.studio/studioctl/internal/osutil"
+	"altinn.studio/studioctl/internal/winmeta"
 )
 
 const (
@@ -53,7 +54,12 @@ func publishStudioctlServerToDir(goos, goarch, publishDir, buildVersion string) 
 		if versionErr != nil {
 			return "", fmt.Errorf("server file version: %w", versionErr)
 		}
-		args = append(args, "-p:Company="+windowsCompany, "-p:Product="+windowsProduct, "-p:FileVersion="+fileVersion)
+		args = append(
+			args,
+			"-p:Company="+winmeta.Company,
+			"-p:Product="+winmeta.Product,
+			"-p:FileVersion="+fileVersion.String(),
+		)
 	}
 
 	cmd := processutil.CommandContext(context.Background(), "dotnet", args...)
@@ -68,13 +74,13 @@ func publishStudioctlServerToDir(goos, goarch, publishDir, buildVersion string) 
 	if goos == osutil.OSWindows {
 		// The .NET apphost inherits the DLL's original filename. Give the executable its own identity.
 		path := filepath.Join(publishDir, config.StudioctlServerName+".exe")
-		if err := stampWindowsExecutable(
+		if err := winmeta.Stamp(
 			path,
 			config.StudioctlServerName,
 			"Altinn Studio CLI Server",
 			buildVersion,
 		); err != nil {
-			return "", err
+			return "", fmt.Errorf("embed Windows metadata: %w", err)
 		}
 	}
 	return publishDir, nil
