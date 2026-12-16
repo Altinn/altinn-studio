@@ -285,6 +285,7 @@ internal sealed class V8ToV9Upgrade(
             new KnownScenarios(),
             new UnlockForLaterTask(),
             new DeleteAppOwnedDataAtProcessEnd(),
+            new ProcessHooks(),
             new MovedNamespaces(
                 "csharp.openApiNamespace",
                 "OpenAPI namespace",

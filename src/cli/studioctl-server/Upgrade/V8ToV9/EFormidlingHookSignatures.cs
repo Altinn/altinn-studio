@@ -74,7 +74,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
             foreach (var group in hooks.GroupBy(hook => hook.File))
             {
                 var file = group.Key;
-                var lineEnding = LineEnding(file.Root);
+                var lineEnding = MethodBody.LineEnding(file.Root);
                 var rewritten = group.ToDictionary(
                     hook => hook.Method,
                     hook => Rewritten(hook, AccessorTypeAt(file, hook.Method, names), lineEnding)
@@ -376,7 +376,11 @@ internal sealed class EFormidlingHookSignatures : IMigration
         var method = hook.Method;
         var instance = method.ParameterList.Parameters[0];
         if (instance.Identifier.ValueText != "_" && Uses(method, instance.Identifier.ValueText))
-            method = WithInstance(method, instance.Identifier.Text, lineEnding);
+            method = MethodBody.Prepend(
+                method,
+                [SyntaxFactory.ParseStatement($"var {instance.Identifier.Text} = {AccessorName}.Instance;")],
+                lineEnding
+            );
 
         var parameters = method.ParameterList;
         var accessor = parameters
@@ -405,97 +409,6 @@ internal sealed class EFormidlingHookSignatures : IMigration
     private static bool Uses(MethodDeclarationSyntax method, string name) =>
         ((SyntaxNode?)method.Body ?? method.ExpressionBody) is { } body
         && body.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == name);
-
-    // The method with var {name} = dataAccessor.Instance; first. An expression body becomes a block that declares the
-    // local and then returns or throws the expression.
-    private static MethodDeclarationSyntax WithInstance(MethodDeclarationSyntax method, string name, string lineEnding)
-    {
-        var local = SyntaxFactory.ParseStatement($"var {name} = {AccessorName}.Instance;");
-        if (method.Body is { Statements: [var first, ..] } body)
-        {
-            var indentation = first
-                .GetLeadingTrivia()
-                .LastOrDefault(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia));
-            bool ownLine =
-                body.OpenBraceToken.TrailingTrivia.Any(SyntaxKind.EndOfLineTrivia)
-                || first.GetLeadingTrivia().Any(SyntaxKind.EndOfLineTrivia);
-            local = local
-                .WithLeadingTrivia(
-                    indentation == default ? SyntaxFactory.TriviaList() : SyntaxFactory.TriviaList(indentation)
-                )
-                .WithTrailingTrivia(
-                    ownLine ? SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(lineEnding)) : SyntaxFactory.TriviaList()
-                );
-            return method.WithBody(body.WithStatements(body.Statements.Insert(0, local)));
-        }
-        if (method.ExpressionBody is not { } arrow)
-            return method;
-
-        string outer = Indentation(method);
-        string inner = outer + (outer.Contains('\t', StringComparison.Ordinal) ? "\t" : "    ");
-        var semicolon = SyntaxFactory.Token(SyntaxKind.SemicolonToken);
-        StatementSyntax result = arrow.Expression is ThrowExpressionSyntax thrown
-            ? SyntaxFactory.ThrowStatement(
-                SyntaxFactory.Token(SyntaxKind.ThrowKeyword).WithTrailingTrivia(SyntaxFactory.Space),
-                thrown.Expression.WithoutLeadingTrivia(),
-                semicolon
-            )
-            : SyntaxFactory.ReturnStatement(
-                SyntaxFactory.Token(SyntaxKind.ReturnKeyword).WithTrailingTrivia(SyntaxFactory.Space),
-                arrow.Expression.WithoutLeadingTrivia(),
-                semicolon
-            );
-        var block = SyntaxFactory.Block(
-            SyntaxFactory.Token(
-                [SyntaxFactory.EndOfLine(lineEnding), SyntaxFactory.Whitespace(outer)],
-                SyntaxKind.OpenBraceToken,
-                [SyntaxFactory.EndOfLine(lineEnding)]
-            ),
-            SyntaxFactory.List(
-                new[] { local, result }.Select(statement =>
-                    statement
-                        .WithLeadingTrivia(SyntaxFactory.Whitespace(inner))
-                        .WithTrailingTrivia(SyntaxFactory.EndOfLine(lineEnding))
-                )
-            ),
-            SyntaxFactory.Token(
-                [SyntaxFactory.Whitespace(outer)],
-                SyntaxKind.CloseBraceToken,
-                method.SemicolonToken.TrailingTrivia
-            )
-        );
-
-        // The block starts on a line of its own, so what separated the parameters from the arrow goes.
-        var beforeArrow = arrow.ArrowToken.GetPreviousToken();
-        var trimmed = method.ReplaceToken(
-            beforeArrow,
-            beforeArrow.WithTrailingTrivia(
-                beforeArrow
-                    .TrailingTrivia.Reverse()
-                    .SkipWhile(trivia =>
-                        trivia.IsKind(SyntaxKind.WhitespaceTrivia) || trivia.IsKind(SyntaxKind.EndOfLineTrivia)
-                    )
-                    .Reverse()
-            )
-        );
-        return trimmed.WithExpressionBody(null).WithSemicolonToken(default).WithBody(block);
-    }
-
-    // The whitespace the line of the method starts with.
-    private static string Indentation(MethodDeclarationSyntax method) =>
-        method
-            .GetLeadingTrivia()
-            .Reverse()
-            .TakeWhile(trivia => !trivia.IsKind(SyntaxKind.EndOfLineTrivia))
-            .LastOrDefault(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia))
-            .ToString();
-
-    // The line ending of the file, so that a line put in ends as the lines around it.
-    private static string LineEnding(CompilationUnitSyntax root) =>
-        root.DescendantTrivia().FirstOrDefault(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia)).ToString()
-            is { Length: > 0 } ending
-            ? ending
-            : "\n";
 
     private static string? Simple(TypeSyntax? type) =>
         type switch

@@ -31,12 +31,10 @@ internal sealed record RemovableHook(
                         BaseType.SpecialType: SpecialType.System_Object,
                         AllInterfaces: [var service]
                     } type
-                || !AppLibrary.Declares(service)
                 || service.ToDisplayString() != contract
                 || !type.GetAttributes().IsEmpty
                 || !type.ContainingNamespace.GetMembers().Any(other => !Same(type, other))
-                || service.GetMembers(member) is not [IMethodSymbol api]
-                || type.FindImplementationForInterfaceMember(api) is not IMethodSymbol method
+                || Implementation(type, service, member) is not IMethodSymbol method
                 || !TryReadMethods(declaration, model, method, out var body, out var helper, out var helperBody)
                 || body is null
                 || OnlyRegistration(files, type, service, declaration) is not var (services, registration)
@@ -151,7 +149,9 @@ internal sealed record RemovableHook(
                         } statement
                     || call.Expression.DescendantNodes().OfType<InvocationExpressionSyntax>().Any()
                     || model.GetOperation(call) is not IInvocationOperation invocation
-                    || !Registers(invocation, service, type)
+                    || ReadRegistration(invocation) is not var (registered, implementation, _)
+                    || !Same(registered, service)
+                    || !Same(implementation, type)
                 )
                     return null;
                 found = (file, statement);
@@ -160,7 +160,9 @@ internal sealed record RemovableHook(
         return found;
     }
 
-    private static bool Registers(IInvocationOperation call, INamedTypeSymbol service, INamedTypeSymbol type)
+    public static (ITypeSymbol Service, ITypeSymbol? Implementation, IArgumentOperation? Factory)? ReadRegistration(
+        IInvocationOperation call
+    )
     {
         var method = call.TargetMethod;
         if (
@@ -179,26 +181,33 @@ internal sealed record RemovableHook(
                     or "Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions"
                 )
         )
-            return false;
+            return null;
 
         ITypeSymbol? ArgumentType(string name) =>
             (call.Arguments.FirstOrDefault(a => a.Parameter?.Name == name)?.Value as ITypeOfOperation)?.TypeOperand;
 
         var registered =
             method.TypeArguments.FirstOrDefault() ?? ArgumentType("serviceType") ?? ArgumentType("service");
-        if (!Same(registered, service))
-            return false;
+        if (registered is null)
+            return null;
 
-        if (call.Arguments.FirstOrDefault(a => a.Parameter?.Name == "implementationFactory") is { } factory)
-            return Unwrap(factory.Value)
-                    is IDelegateCreationOperation
-                    {
-                        Target: IAnonymousFunctionOperation { Body.Operations: [IReturnOperation returned] }
-                    }
-                && Same(Unwrap(returned.ReturnedValue)?.Type, type);
-
-        return Same(method.TypeArguments.ElementAtOrDefault(1) ?? ArgumentType("implementationType"), type);
+        var factory = call.Arguments.FirstOrDefault(a => a.Parameter?.Name == "implementationFactory");
+        if (factory is null)
+            return (registered, method.TypeArguments.ElementAtOrDefault(1) ?? ArgumentType("implementationType"), null);
+        var implementation = Unwrap(factory.Value)
+            is IDelegateCreationOperation
+            {
+                Target: IAnonymousFunctionOperation { Body.Operations: [IReturnOperation returned] }
+            }
+            ? Unwrap(returned.ReturnedValue)?.Type
+            : null;
+        return (registered, implementation, factory);
     }
+
+    public static IMethodSymbol? Implementation(INamedTypeSymbol type, INamedTypeSymbol service, string member) =>
+        AppLibrary.Declares(service) && service.GetMembers(member) is [IMethodSymbol api]
+            ? type.FindImplementationForInterfaceMember(api) as IMethodSymbol
+            : null;
 
     public static bool Same(ISymbol? left, ISymbol? right) => SymbolEqualityComparer.Default.Equals(left, right);
 
