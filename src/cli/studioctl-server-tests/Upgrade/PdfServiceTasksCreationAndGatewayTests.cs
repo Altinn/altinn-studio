@@ -4,7 +4,7 @@ using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
-using static Studioctl.Tests.Upgrade.PdfServiceTasksTests;
+using static Studioctl.Tests.Upgrade.PdfTaskApp;
 
 namespace Studioctl.Tests.Upgrade;
 

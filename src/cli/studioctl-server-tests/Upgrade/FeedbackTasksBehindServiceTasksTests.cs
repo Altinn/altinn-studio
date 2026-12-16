@@ -2,33 +2,12 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.Bpmn;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class FeedbackTasksBehindServiceTasksTests
 {
-    private static string Process(params string[] elements) =>
-        "<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:altinn=\"http://altinn.no/process\">\n  <bpmn:process id=\"p\">\n"
-        + string.Concat(elements.Select(element => "    " + element + "\n"))
-        + "  </bpmn:process>\n</bpmn:definitions>\n";
-
-    private static string Task(string id, string type, string element = "task") =>
-        $"<bpmn:{element} id=\"{id}\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>{type}</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:{element}>";
-
-    private static string ServiceTask(string id, string type) => Task(id, type, "serviceTask");
-
-    private static string Gateway(string id) => $"<bpmn:exclusiveGateway id=\"{id}\" />";
-
-    private static string Flow(string source, string target) =>
-        $"<bpmn:sequenceFlow id=\"{source}-{target}\" sourceRef=\"{source}\" targetRef=\"{target}\" />";
-
-    private static async Task<UpgradeStep> Run(string process, IMigration migration)
-    {
-        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(AppPaths.Process, process), migration);
-        Assert.Equal(process, run.Text(AppPaths.Process));
-        return run.Step(migration.Id);
-    }
-
     [Theory]
     [InlineData("eFormidling", "feedback", "eFormidling")]
     [InlineData("fiksArkiv", "feedback", "Fiks Arkiv")]

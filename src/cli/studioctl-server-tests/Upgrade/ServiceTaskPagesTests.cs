@@ -4,14 +4,12 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TaskPages;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class ServiceTaskPagesTests
 {
-    private const string Namespaces =
-        "xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:altinn=\"http://altinn.no/process\"";
-
     /// <summary>The page Altinn Studio Designer generates for a v8 PDF task, after the layout migrations.</summary>
     private static string DesignerPage() =>
         """
@@ -23,11 +21,6 @@ public sealed class ServiceTaskPagesTests
             { "id": "service-task-back-button", "type": "ActionButton", "textResourceBindings": { "title": "service_task_custom_pdf_default.back_button" }, "action": "reject", "buttonStyle": "secondary" }
             """;
 
-    private const string PreviewWaitingPage = """
-        { "size": "L", "id": "service-task-waiting-title", "type": "Heading", "textResourceBindings": { "title": "service_task.waiting_title" } },
-        { "id": "service-task-waiting-body", "type": "Paragraph", "textResourceBindings": { "title": "service_task.waiting_body" } }
-        """;
-
     private static string Settings(string order = "\"ServiceTask\"") =>
         $$"""
             {
@@ -37,22 +30,6 @@ public sealed class ServiceTaskPagesTests
                 "order": [{{order}}]
               }
             }
-            """;
-
-    private static string Process(params string[] tasks) =>
-        $"<bpmn:definitions {Namespaces}>\n  <bpmn:process id=\"p\">\n"
-        + string.Join("\n", tasks)
-        + "\n  </bpmn:process>\n</bpmn:definitions>\n";
-
-    private static string Task(string id, string type, string element = "task") =>
-        $"""
-                <bpmn:{element} id="{id}" name="{id}">
-                  <bpmn:extensionElements>
-                    <altinn:taskExtension>
-                      <altinn:taskType>{type}</altinn:taskType>
-                    </altinn:taskExtension>
-                  </bpmn:extensionElements>
-                </bpmn:{element}>
             """;
 
     private static string ServiceTask(string id, string type) => Task(id, type, "serviceTask");
@@ -181,7 +158,7 @@ public sealed class ServiceTaskPagesTests
             TestApp.Empty().WithFile(AppPaths.Process, Process(PdfServiceTask("PdfTask"))),
             "PdfTask",
             Settings(),
-            PreviewWaitingPage
+            WaitingPage
         );
 
         var run = await Migrate(app);
@@ -435,7 +412,7 @@ public sealed class ServiceTaskPagesTests
             TestApp.Empty().WithFile(AppPaths.Process, Process(Task("Arkiv", "fiksArkiv"))),
             "Arkiv",
             """{ "pages": { "groups": [{ "order": ["Waiting"] }] } }""",
-            PreviewWaitingPage
+            WaitingPage
         );
 
         var run = await Migrate(app);
@@ -746,52 +723,7 @@ public sealed class ServiceTaskPagesTests
 
     private static Task<UpgradeRun> RunSubformUpgrade(string taskPageComponents)
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                AppPaths.Process,
-                Process(
-                    Task("Task_1", "data"),
-                    """
-                        <bpmn:serviceTask id="SubformPdf" name="SubformPdf">
-                          <bpmn:extensionElements>
-                            <altinn:taskExtension>
-                              <altinn:taskType>subformPdf</altinn:taskType>
-                              <altinn:subformPdfConfig>
-                                <altinn:subformComponentId>Subform</altinn:subformComponentId>
-                                <altinn:subformDataTypeId>SubformModel</altinn:subformDataTypeId>
-                              </altinn:subformPdfConfig>
-                            </altinn:taskExtension>
-                          </bpmn:extensionElements>
-                        </bpmn:serviceTask>
-                    """
-                )
-            )
-            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"Model"},{"id":"SubformModel"}]}""")
-            .WithFile(
-                AppPaths.LayoutSets,
-                """
-                {
-                  "sets": [
-                    { "id": "form", "dataType": "Model", "tasks": ["Task_1"] },
-                    { "id": "subform", "dataType": "SubformModel", "type": "subform" },
-                    { "id": "subform-pdf", "dataType": "Model", "tasks": ["SubformPdf"] }
-                  ]
-                }
-                """
-            )
-            .WithFile("App/ui/form/Settings.json", """{ "pages": { "order": ["Page1"] } }""")
-            .WithFile(
-                "App/ui/form/layouts/Page1.json",
-                """{ "data": { "layout": [{ "id": "Subform", "type": "Subform", "layoutSet": "subform" }] } }"""
-            )
-            .WithFile("App/ui/subform/Settings.json", """{ "pages": { "order": ["Page1"] } }""")
-            .WithFile("App/ui/subform/layouts/Page1.json", """{ "data": { "layout": [] } }""")
-            .WithFile("App/ui/subform-pdf/Settings.json", """{ "pages": { "order": ["ServiceTask"] } }""")
-            .WithFile(
-                "App/ui/subform-pdf/layouts/ServiceTask.json",
-                $$"""{ "data": { "layout": [{{taskPageComponents}}] } }"""
-            );
+        var app = SubformApp(taskPageComponents);
 
         return UpgradeRun.Of(
             V8App.WithoutProject(app),

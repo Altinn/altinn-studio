@@ -3,6 +3,7 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.PdfTaskApp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -86,16 +87,6 @@ public sealed class EFormidlingServiceTasksTests
             }
             """;
 
-    private static XElement ProcessRoot(UpgradeRun run)
-    {
-        var doc = XDocument.Parse(run.Text(ProcessPath));
-        var root = doc.Root ?? throw new InvalidOperationException("process.bpmn has no root element");
-        return root.Elements().Single(e => e.Name.LocalName == "process");
-    }
-
-    private static XElement? ElementById(XElement process, string id) =>
-        process.Elements().FirstOrDefault(e => e.Attribute("id")?.Value == id);
-
     private static XElement RequireById(XElement process, string id)
     {
         var element = ElementById(process, id);
@@ -161,7 +152,7 @@ public sealed class EFormidlingServiceTasksTests
     }
 
     private static string? PinnedDataType(UpgradeRun run) =>
-        RequireById(ProcessRoot(run), "Gateway_1")
+        RequireById(ProcessOf(run), "Gateway_1")
             .Descendants()
             .SingleOrDefault(e => e.Name.LocalName == "connectedDataTypeId")
             ?.Value;
@@ -177,7 +168,7 @@ public sealed class EFormidlingServiceTasksTests
             .WithFile(Program, "services.AddEFormidlingServices2<Metadata, Receiver>();");
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
-        var process = ProcessRoot(run);
+        var process = ProcessOf(run);
 
         var task = ElementById(process, "EFormidlingTask_Task_1");
         Assert.NotNull(task);
@@ -209,7 +200,7 @@ public sealed class EFormidlingServiceTasksTests
             .WithFile(ProcessPath, LinearProcess());
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
-        var config = EFormidlingConfig(RequireById(ProcessRoot(run), "EFormidlingTask_Task_1"));
+        var config = EFormidlingConfig(RequireById(ProcessOf(run), "EFormidlingTask_Task_1"));
 
         var disabled = Assert.Single(config.Elements(), e => e.Name.LocalName == "disabled");
         Assert.Null(disabled.Attribute("env"));
@@ -232,7 +223,7 @@ public sealed class EFormidlingServiceTasksTests
             .WithFile("App/appsettings.Production.json", GateJson(enabled: false));
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
-        var config = EFormidlingConfig(RequireById(ProcessRoot(run), "EFormidlingTask_Task_1"));
+        var config = EFormidlingConfig(RequireById(ProcessOf(run), "EFormidlingTask_Task_1"));
 
         var disabled = Assert.Single(config.Elements(), e => e.Name.LocalName == "disabled");
         Assert.Equal("production", disabled.Attribute("env")?.Value);
@@ -269,7 +260,7 @@ public sealed class EFormidlingServiceTasksTests
             .WithFile(Settings, GateJson(enabled: true));
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
-        var process = ProcessRoot(run);
+        var process = ProcessOf(run);
 
         Assert.NotNull(ElementById(process, "EFormidlingTask_Task_1"));
         Assert.Equal("EFormidlingTask_Task_1", ElementById(process, "Flow_end")?.Attribute("targetRef")?.Value);
@@ -313,7 +304,7 @@ public sealed class EFormidlingServiceTasksTests
             .WithFile(Settings, GateJson(enabled: true));
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
-        var process = ProcessRoot(run);
+        var process = ProcessOf(run);
 
         Assert.Equal("Gateway_1", ElementById(process, "Flow_to_gw")?.Attribute("targetRef")?.Value);
         Assert.Equal("PdfTask_Task_1", ElementById(process, "Flow_sign")?.Attribute("targetRef")?.Value);
@@ -361,7 +352,7 @@ public sealed class EFormidlingServiceTasksTests
             .WithFile(Settings, GateJson(enabled: true));
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
-        var process = ProcessRoot(run);
+        var process = ProcessOf(run);
 
         Assert.Equal("EndEvent_1", ElementById(process, "Flow_end")?.Attribute("targetRef")?.Value);
         Assert.Equal("PdfTask_Task_1", ElementById(process, "Flow_sign")?.Attribute("targetRef")?.Value);
@@ -401,7 +392,7 @@ public sealed class EFormidlingServiceTasksTests
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
         Assert.DoesNotContain("eFormidling", run.Text(Metadata), StringComparison.Ordinal);
-        Assert.Null(ElementById(ProcessRoot(run), "EFormidlingTask_Task_1"));
+        Assert.Null(ElementById(ProcessOf(run), "EFormidlingTask_Task_1"));
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
         var warning = Assert.Single(run.Step(Id).Findings);
         Assert.Equal(("eformidling.emptyBlock", FindingKind.Warning), (warning.Code, warning.Kind));
@@ -463,7 +454,7 @@ public sealed class EFormidlingServiceTasksTests
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
-        Assert.Null(ElementById(ProcessRoot(run), "EFormidlingTask_Task_1"));
+        Assert.Null(ElementById(ProcessOf(run), "EFormidlingTask_Task_1"));
         Assert.Contains("eFormidling", run.Text(Metadata), StringComparison.Ordinal);
         Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
         var finding = Assert.Single(run.Step(Id).Findings);
@@ -614,7 +605,7 @@ public sealed class EFormidlingServiceTasksTests
         );
         var gate = Assert.Single(run.Step(Id).Findings, f => f.Code == "eformidling.disabledEnvironments");
         Assert.Contains("[development, production]", gate.Message, StringComparison.Ordinal);
-        var disabled = EFormidlingConfig(RequireById(ProcessRoot(run), "EFormidlingTask_Task_1"))
+        var disabled = EFormidlingConfig(RequireById(ProcessOf(run), "EFormidlingTask_Task_1"))
             .Elements()
             .Where(e => e.Name.LocalName == "disabled")
             .Select(e => e.Attribute("env")?.Value);
@@ -631,7 +622,7 @@ public sealed class EFormidlingServiceTasksTests
             .WithFile(Settings, GateJson(enabled: true));
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
-        var config = EFormidlingConfig(RequireById(ProcessRoot(run), "EFormidlingTask_Task_1"));
+        var config = EFormidlingConfig(RequireById(ProcessOf(run), "EFormidlingTask_Task_1"));
 
         Assert.DoesNotContain(config.Elements(), e => e.Name.LocalName == "serviceId");
         Assert.Contains(run.Step(Id).Findings, f => f.Code == "eformidling.droppedServiceId");
@@ -678,7 +669,7 @@ public sealed class EFormidlingServiceTasksTests
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
-        Assert.NotNull(ElementById(ProcessRoot(run), "EFormidlingTask_Task_1"));
+        Assert.NotNull(ElementById(ProcessOf(run), "EFormidlingTask_Task_1"));
         var missing = Assert.Single(run.Step(Id).Findings, f => f.Code == "eformidling.missingRequiredFields");
         Assert.Equal(FindingKind.Warning, missing.Kind);
         Assert.Equal(
@@ -712,7 +703,7 @@ public sealed class EFormidlingServiceTasksTests
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
         Assert.Empty(run.Step(Id).Findings);
-        Assert.Null(ElementById(ProcessRoot(run), "EFormidlingTask_Task_1"));
+        Assert.Null(ElementById(ProcessOf(run), "EFormidlingTask_Task_1"));
     }
 
     [Theory]
