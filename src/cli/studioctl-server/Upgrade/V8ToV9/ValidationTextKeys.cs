@@ -164,7 +164,7 @@ internal sealed class ValidationTextKeys : IMigration
         if (semantics is not null)
         {
             var info = semantics.GetSymbolInfo(description);
-            return (info.Symbol ?? info.CandidateSymbols.FirstOrDefault())
+            return info.BoundOrFirstCandidate()
                     is IPropertySymbol { Name: Description, ContainingType.Name: ValidationIssue } property
                 && AppLibrary.Declares(property);
         }
@@ -225,8 +225,7 @@ internal sealed class ValidationTextKeys : IMigration
         if (semantics is not null)
         {
             var info = semantics.GetSymbolInfo(call);
-            return (info.Symbol ?? info.CandidateSymbols.FirstOrDefault())
-                    is IMethodSymbol { Name: CreateValidationIssue } method
+            return info.BoundOrFirstCandidate() is IMethodSymbol { Name: CreateValidationIssue } method
                 && method.ContainingType.OriginalDefinition.Name == Validator
                 && AppLibrary.Declares(method);
         }

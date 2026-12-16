@@ -274,10 +274,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                     if (!_methods.Contains(name.Identifier.Text))
                         continue;
                     var info = semantics.GetSymbolInfo(name);
-                    if (
-                        (info.Symbol ?? info.CandidateSymbols.FirstOrDefault())
-                        is not IMethodSymbol { Parameters.Length: 3 } method
-                    )
+                    if (info.BoundOrFirstCandidate() is not IMethodSymbol { Parameters.Length: 3 } method)
                         continue;
                     if (!calls.TryGetValue(method.OriginalDefinition, out var at))
                         calls[method.OriginalDefinition] = at = [];

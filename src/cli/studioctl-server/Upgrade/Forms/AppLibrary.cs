@@ -7,6 +7,15 @@ namespace Altinn.Studio.Cli.Upgrade.Forms;
 /// <summary>What the code of an app uses of the app library.</summary>
 internal static class AppLibrary
 {
+    public static ISymbol? BoundOrFirstCandidate(this SymbolInfo info) =>
+        info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+
+    public static bool Calls(SemanticModel semantics, InvocationExpressionSyntax call, string type, string name) =>
+        semantics.GetSymbolInfo(call).Symbol is IMethodSymbol method
+        && method.Name == name
+        && method.ContainingType.Name == type
+        && Declares(method);
+
     public static bool Implements(IMethodSymbol symbol, string feature, string memberName)
     {
         var owner = symbol.ContainingType;

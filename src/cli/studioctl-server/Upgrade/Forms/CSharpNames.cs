@@ -151,6 +151,19 @@ internal sealed class CSharpNames
         return written.StartsWith("global::", StringComparison.Ordinal) ? written["global::".Length..] : written;
     }
 
+    /// <summary>The types a name is declared with where it is used. A declaration without a type gives null.</summary>
+    public static List<TypeSyntax?> Declarations(ExpressionSyntax name) =>
+        name switch
+        {
+            IdentifierNameSyntax identifier => Declarations(identifier, identifier.Identifier.Text, inMember: true),
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: var member } => Declarations(
+                member,
+                member.Identifier.Text,
+                inMember: false
+            ),
+            _ => [],
+        };
+
     /// <summary>
     /// The types a name is declared with where it is used: by every declaration of it in the member it is used in, or
     /// else by the members of the type the member is in. A declaration without a type written gives null. A name that
@@ -280,17 +293,4 @@ internal sealed class CSharpNames
                     _ => default,
                 }
             );
-
-    /// <summary>The types a name is declared with where it is used. A declaration without a type gives null.</summary>
-    public static List<TypeSyntax?> Declarations(ExpressionSyntax name) =>
-        name switch
-        {
-            IdentifierNameSyntax identifier => Declarations(identifier, identifier.Identifier.Text, inMember: true),
-            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: var member } => Declarations(
-                member,
-                member.Identifier.Text,
-                inMember: false
-            ),
-            _ => [],
-        };
 }

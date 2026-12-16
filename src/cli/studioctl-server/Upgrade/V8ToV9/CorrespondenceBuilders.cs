@@ -30,7 +30,7 @@ internal static class CorrespondenceBuilders
         if (semantics is not null)
         {
             var info = semantics.GetSymbolInfo(call);
-            if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol method)
+            if (info.BoundOrFirstCandidate() is IMethodSymbol method)
                 return AppLibrary.Declares(method)
                     && method.ContainingType.ContainingNamespace?.ToDisplayString() == Namespace;
         }

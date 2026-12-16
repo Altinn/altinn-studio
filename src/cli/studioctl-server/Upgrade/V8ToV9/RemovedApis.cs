@@ -83,7 +83,6 @@ internal sealed class RemovedApis : IMigration
             var asLeft = run.Read(left);
             var before = run.Read(source);
             var leftNames = CSharpNames.Of(asLeft.Select(file => file.Root));
-            var sourceNames = CSharpNames.Of(before.Select(file => file.Root));
 
             ApiFile Left(CSharpSource file) =>
                 new(file.Path, file.Root, file.Semantics, leftNames, null, projectFile, globalUsings);
@@ -98,7 +97,7 @@ internal sealed class RemovedApis : IMigration
                     file.Path,
                     file.Root,
                     file.Semantics,
-                    sourceNames,
+                    leftNames,
                     leftByPath.GetValueOrDefault(file.Path)?.Root,
                     projectFile,
                     globalUsings
@@ -154,7 +153,7 @@ internal sealed record RemovedApi(string Code, string Summary, Func<ApiFile, IEn
 /// <param name="Path">Where the app has the file.</param>
 /// <param name="Root">The tree the detector reads.</param>
 /// <param name="Semantics">What the names of that tree mean, or <c>null</c> when the project is not loaded.</param>
-/// <param name="Names">The names of the code the tree is one file of.</param>
+/// <param name="Names">The names in the files left by earlier migrations.</param>
 /// <param name="Left">
 /// The tree the migrations before left, when <paramref name="Root"/> is the code before the upgrade and the file is
 /// still there.

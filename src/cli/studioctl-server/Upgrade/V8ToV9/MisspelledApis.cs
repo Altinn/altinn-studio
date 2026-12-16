@@ -104,19 +104,17 @@ internal sealed class MisspelledApis : IMigration
                         if (token.ValueText == FileAnalysisNamespace && InUsingDirective(token))
                             continue;
                         if (!data.Contains(token.ValueText))
+                        {
                             renamed.Add(token);
-                        else if (file.Semantics is null)
-                            unknown.Add(token);
-                        else if (LibraryMembers.Named(file.Semantics, token))
-                            renamed.Add(token);
+                            continue;
+                        }
                     }
-                    else if (CouldBelongToTheLibrary(token))
-                    {
-                        if (file.Semantics is null)
-                            unknown.Add(token);
-                        else if (LibraryMembers.Named(file.Semantics, token))
-                            renamed.Add(token);
-                    }
+                    else if (!CouldBelongToTheLibrary(token))
+                        continue;
+                    if (file.Semantics is null)
+                        unknown.Add(token);
+                    else if (LibraryMembers.Named(file.Semantics, token))
+                        renamed.Add(token);
                 }
 
                 foreach (var group in renamed.GroupBy(token => token.ValueText))

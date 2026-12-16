@@ -516,7 +516,7 @@ internal sealed class CorrespondenceApis : IMigration
             if (semantics is not null)
             {
                 var info = semantics.GetSymbolInfo(call);
-                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol method)
+                if (info.BoundOrFirstCandidate() is IMethodSymbol method)
                 {
                     if (!AppLibrary.Declares(method) || !InNamespace(method.ContainingType, Builders))
                         return Payload.Stream;

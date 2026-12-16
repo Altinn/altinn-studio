@@ -150,13 +150,8 @@ internal static class RemovedMaskinportenApis
     private static IEnumerable<ApiUse> PackageUses(ApiFile file)
     {
         var usings = Usings(file.Root, Package).ToList();
-        var uses = usings
-            .Concat(TypeReferences(file.Root, _packageTypes))
-            .Concat(Implementing(file.Root, _packageTypes))
-            .Concat(Calls(file.Root, _packageMethods));
-        return usings.Count > 0
-            ? uses.Concat(TypeReferences(file.Root, _commonTypes)).Concat(Implementing(file.Root, _commonTypes))
-            : uses;
+        var uses = usings.Concat(Types(file.Root, _packageTypes)).Concat(Calls(file.Root, _packageMethods));
+        return usings.Count > 0 ? uses.Concat(Types(file.Root, _commonTypes)) : uses;
     }
 
     private enum Reference

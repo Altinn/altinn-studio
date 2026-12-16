@@ -129,7 +129,7 @@ internal sealed class EFormidlingRegistration : IMigration
         if (semantics is not null)
         {
             var info = semantics.GetSymbolInfo(call);
-            if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol bound)
+            if (info.BoundOrFirstCandidate() is not IMethodSymbol bound)
                 return null;
             var target = (bound.ReducedFrom ?? bound).OriginalDefinition;
             bool isLibrary = AppLibrary.Declares(target) && target.ContainingType.ToDisplayString() == ExtensionsType;

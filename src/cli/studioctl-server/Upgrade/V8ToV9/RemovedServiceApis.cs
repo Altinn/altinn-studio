@@ -399,8 +399,7 @@ internal static class RemovedServiceApis
         bool Imports(SyntaxNode at, string @namespace) =>
             file.GlobalUsings.Contains(@namespace) || file.Names.Imports(at, @namespace);
 
-        var bare = Implementing(file.Root, _internalNames)
-            .Concat(TypeReferences(file.Root, _internalNames))
+        var bare = Types(file.Root, _internalNames)
             .Where(use => Imports(use.At, _internal[Class(use.Symbol)].Namespace));
         var qualified = _internal
             .Values.Select(type => type.Namespace)

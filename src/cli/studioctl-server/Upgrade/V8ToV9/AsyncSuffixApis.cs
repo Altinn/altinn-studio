@@ -210,9 +210,7 @@ internal sealed class AsyncSuffixApis : IMigration
         if (semantics is not null)
         {
             return call.Expression is SimpleNameSyntax or MemberAccessExpressionSyntax
-                && semantics.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: RemoveHiddenData } method
-                && AppLibrary.Declares(method)
-                && method.ContainingType.Name == "LayoutEvaluator";
+                && AppLibrary.Calls(semantics, call, "LayoutEvaluator", RemoveHiddenData);
         }
         return call.Expression switch
         {

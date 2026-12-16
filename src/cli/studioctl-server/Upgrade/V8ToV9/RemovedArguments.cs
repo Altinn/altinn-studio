@@ -114,7 +114,7 @@ internal sealed class RemovedArguments : IMigration
         {
             var info = semantics.GetSymbolInfo(call);
             if (
-                (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol method
+                info.BoundOrFirstCandidate() is not IMethodSymbol method
                 || method.ContainingType.Name is not (ValidationType or "ValidationService")
                 || !AppLibrary.Declares(method)
             )
@@ -208,9 +208,7 @@ internal sealed class RemovedArguments : IMigration
         // methods that lost the Async suffix awaits the call or reports it.
         private bool IsRemovedRemoveHiddenData(InvocationExpressionSyntax call) =>
             call.ArgumentList.Arguments.Count == 2
-            && semantics.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: RemoveHiddenData } method
-            && method.ContainingType.Name == "LayoutEvaluator"
-            && AppLibrary.Declares(method);
+            && AppLibrary.Calls(semantics, call, "LayoutEvaluator", RemoveHiddenData);
 
         // The parameter an argument is given to. A call that an earlier migration gave a v9 argument no longer binds
         // against v8, and then its arguments are matched to the parameters of the method it names, by name or place.
@@ -250,7 +248,7 @@ internal sealed class RemovedArguments : IMigration
         private bool MayBeTheOption(IdentifierNameSyntax name)
         {
             var info = semantics.GetSymbolInfo(name);
-            return (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) switch
+            return info.BoundOrFirstCandidate() switch
             {
                 null => true,
                 ITypeSymbol type => IsOption(type),

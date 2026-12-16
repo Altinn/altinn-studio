@@ -19,7 +19,7 @@ internal static class LibraryMembers
     {
         var symbol = token.Parent switch
         {
-            SimpleNameSyntax name => Bound(semantics.GetSymbolInfo(name)),
+            SimpleNameSyntax name => semantics.GetSymbolInfo(name).BoundOrFirstCandidate(),
             MethodDeclarationSyntax or PropertyDeclarationSyntax => semantics.GetDeclaredSymbol(token.Parent),
             _ => null,
         };
@@ -28,9 +28,6 @@ internal static class LibraryMembers
         return symbol is not null
             && (AppLibrary.Declares(symbol) || Overrides(symbol) || Implements(symbol, token.ValueText));
     }
-
-    // A call that does not compile still names the methods it could mean.
-    private static ISymbol? Bound(SymbolInfo info) => info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
 
     private static bool Overrides(ISymbol symbol)
     {
