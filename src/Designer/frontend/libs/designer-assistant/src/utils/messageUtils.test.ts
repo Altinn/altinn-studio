@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   createAssistantMessage,
   createUserMessage,
-  formatFileSize,
   filterCriticalFileNames,
   isUrlSafe,
 } from './messageUtils';
@@ -80,20 +79,6 @@ describe('messageUtils', () => {
     it('matches critical file names case-insensitively', () => {
       const changedFiles = ['App/config/authorization/Policy.XML'];
       expect(filterCriticalFileNames(changedFiles)).toEqual(changedFiles);
-    });
-  });
-
-  describe('formatFileSize', () => {
-    it.each([
-      { bytes: 0, expected: '0 B' },
-      { bytes: 500, expected: '500 B' },
-      { bytes: 1023, expected: '1023 B' },
-      { bytes: 1024, expected: '1.0 KB' },
-      { bytes: 1536, expected: '1.5 KB' },
-      { bytes: 1024 * 1024, expected: '1.0 MB' },
-      { bytes: 5 * 1024 * 1024, expected: '5.0 MB' },
-    ])('formats $bytes bytes as "$expected"', ({ bytes, expected }) => {
-      expect(formatFileSize(bytes)).toBe(expected);
     });
   });
 
