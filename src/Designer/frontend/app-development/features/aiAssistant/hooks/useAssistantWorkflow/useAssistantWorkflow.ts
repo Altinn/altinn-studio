@@ -39,7 +39,6 @@ export interface UseAssistantWorkflowResult {
   respondToPermission: (requestId: string, granted: boolean) => Promise<void>;
   cancelledMessageContent: string | null;
   clearCancelledMessageContent: () => void;
-  messages: Message[];
 }
 
 export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistantWorkflowResult => {
@@ -535,7 +534,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     respondToPermission,
     cancelledMessageContent,
     clearCancelledMessageContent,
-    messages: chatMessages,
   };
 };
 
