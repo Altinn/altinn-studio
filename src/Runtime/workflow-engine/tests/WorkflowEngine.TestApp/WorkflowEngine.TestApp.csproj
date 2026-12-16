@@ -8,6 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- For dotnet ef, which uses this project as its startup project. No shipped project needs it. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/WorkflowEngine.Core/WorkflowEngine.Core.csproj" />
     <ProjectReference Include="../../src/WorkflowEngine.Commands/WorkflowEngine.Commands.csproj" />
     <ProjectReference Include="../../src/WorkflowEngine.Data/WorkflowEngine.Data.csproj" />
