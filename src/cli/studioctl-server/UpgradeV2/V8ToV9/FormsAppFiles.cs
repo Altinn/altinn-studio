@@ -69,6 +69,14 @@ internal static class FormsAppFiles
         AppSettingsDocument.TryParse
     );
 
+    /// <summary>
+    /// Every <c>appsettings*.json</c> file in the repository, including sibling projects beside <c>App/</c>.
+    /// </summary>
+    public static readonly AppFileSet<AppSettingsDocument> AllAppSettings = new(
+        "**/" + AppPaths.AppSettingsFilePattern,
+        AppSettingsDocument.TryParse
+    );
+
     /// <summary>The pages of the app's forms: the files of every <c>layouts</c> folder among the UI folders.</summary>
     public static readonly AppFileSet<FormsLayoutDocument> Layouts = new(
         AppPaths.Ui + "/**/" + AppPaths.LayoutsFolderName + "/*.json",
