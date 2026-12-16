@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       dry-run:
-        description: Build and sign the latest version, even if it is released, without creating a release
+        description: Sign and verify the latest version without uploading signed files or creating a release
         type: boolean
         default: false
 
@@ -98,9 +98,11 @@ jobs:
 
       # Artifacts drop file modes, so the staged release travels as a tar to keep the executables executable.
       - name: Pack staged release
+        if: ${{ !inputs.dry-run }}
         run: tar -C build/release -cf "$RUNNER_TEMP/staged.tar" .
 
       - name: Upload staged release
+        if: ${{ !inputs.dry-run }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: studioctl-staged
@@ -138,6 +140,30 @@ jobs:
           name: studioctl-to-sign
           path: ${{ runner.temp }}\to-sign
 
+      # Check the downloaded artifact independently of the build before using the signing identity.
+      - name: Check studioctl signing inputs
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'to-sign'
+          $expected = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+          [void]$expected.Add('install.ps1')
+          foreach ($arch in 'amd64', 'arm64') {
+            [void]$expected.Add("studioctl-windows-$arch.exe")
+            $server = "staged-resources-windows-$arch/studioctl-server"
+            foreach ($file in 'studioctl-server.exe', 'studioctl-server.dll', 'Altinn.Studio.AppDist.dll', 'Altinn.Studio.Common.dll') {
+              [void]$expected.Add("$server/$file")
+            }
+          }
+          foreach ($file in Get-ChildItem -LiteralPath $folder -File -Recurse -Force) {
+            $path = [System.IO.Path]::GetRelativePath($folder, $file.FullName).Replace('\', '/')
+            if (-not $expected.Remove($path)) {
+              throw "Unexpected signing input: $path"
+            }
+          }
+          if ($expected.Count) {
+            throw "Missing signing inputs: $($expected -join ', ')"
+          }
+
       - name: Sign
         uses: ./.github/actions/sign-windows
         with:
@@ -149,6 +175,7 @@ jobs:
           certificate-profile: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
 
       - name: Upload signed files
+        if: ${{ !inputs.dry-run }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: studioctl-signed
@@ -159,6 +186,7 @@ jobs:
   publish:
     name: Publish release
     needs: [build, sign-windows]
+    if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
