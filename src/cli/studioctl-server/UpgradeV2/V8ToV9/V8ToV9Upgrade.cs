@@ -33,6 +33,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new PackagesForV9(),
             new PackageFloors(),
             new UnusedPdfFormatters(),
+            new KnownScenarios(),
             new MovedNamespaces(
                 "csharp.openApiNamespace",
                 "OpenAPI namespace",
