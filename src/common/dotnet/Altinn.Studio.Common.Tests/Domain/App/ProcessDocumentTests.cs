@@ -99,6 +99,10 @@ public sealed class ProcessDocumentTests
         Assert.Equal(1, Assert.IsType<AppFileError.NotXml>(error).Position.Line);
         Assert.False(FormsProcessDocument.TryParse([0xFF], out _, out var notUtf8));
         Assert.IsType<AppFileError.NotUtf8>(notUtf8);
+        Assert.False(
+            FormsProcessDocument.TryParse(TextContent.From("<!DOCTYPE definitions><definitions/>"), out _, out var dtd)
+        );
+        Assert.IsType<AppFileError.NotXml>(dtd);
     }
 
     [Fact]

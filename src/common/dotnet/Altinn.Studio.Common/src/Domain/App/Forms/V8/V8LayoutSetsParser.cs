@@ -228,3 +228,14 @@ sealed class V8UiSettings
             out problem
         );
 }
+
+/// <summary>
+/// A declaration in the v8 UI mapping. IDs are case-sensitive. The same task can occur more than once,
+/// even in the same set. A declaration alone does not establish that its folder or data type exists.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8LayoutSet(string Id, string? DataType, string? Type, ValueList<string> Tasks);

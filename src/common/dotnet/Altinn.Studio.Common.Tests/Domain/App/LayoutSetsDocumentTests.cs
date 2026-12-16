@@ -22,7 +22,7 @@ public sealed class LayoutSetsDocumentTests
             """
             {
               "sets": [
-                { "id": "form", "dataType": "model", "tasks": ["Task_1", "Task_2"] },
+                { "id": "form", "dataType": "model", "tasks": ["Task_1", "Task_1", "task_1", "Task_2"] },
                 { "id": 7 },
                 { "id": "sub", "type": "subform" },
               ],
@@ -37,7 +37,7 @@ public sealed class LayoutSetsDocumentTests
         Assert.True(parser.TryParse(document.Sets[2], out var subform, out _));
 
         Assert.Equal(
-            ("form", "model", null, "Task_1 Task_2"),
+            ("form", "model", null, "Task_1 Task_1 task_1 Task_2"),
             (form.Id, form.DataType, form.Type, string.Join(" ", form.Tasks))
         );
         Assert.Equal("WrongType /sets/1/id", $"{problem.Kind} {problem.Path}");

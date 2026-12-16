@@ -17,6 +17,31 @@ public sealed class TextResourcesDocumentTests
         return document;
     }
 
+    [Theory]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    [InlineData("\n")]
+    public void RepeatedIdsKeepTheirOrderAndPhysicalLines(string newline)
+    {
+        var document = Document(
+            """{"Resources":[/*"""
+                + newline
+                + "*/"
+                + newline
+                + """{"\u0069d":"first.key"},{"ID":"second"},{"Id":"second"}]}"""
+        );
+        var parser = new FormsTextResourcesParser(document);
+        Assert.Equal(
+            ["first.key", "second", "second"],
+            document.Resources.Select(entry =>
+            {
+                Assert.Equal(3, entry.Range.Start.Line);
+                Assert.True(parser.TryParse(entry, out var resource, out _));
+                return resource.Id;
+            })
+        );
+    }
+
     [Fact]
     public void ADocumentGivesTheResourcesAsPlacesInTheOrderTheyAreWritten()
     {

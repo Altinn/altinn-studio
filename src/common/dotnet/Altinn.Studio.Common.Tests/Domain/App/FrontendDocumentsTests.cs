@@ -38,10 +38,10 @@ public sealed class FrontendDocumentsTests
         Assert.True(FormsLayoutSetsDocument.TryParse(FormsLayoutSetsDocument.Empty, out var sets, out _));
         var edit = sets.Edit();
         V8LayoutSetsWriter.AddSet(edit, "form", binding.Value.DataType, binding.Value.Task);
-        var read = V8LayoutSets.Parse(edit.ToContent(), out _);
-        Assert.NotNull(read);
-        Assert.Equal("a\"b", Assert.Single(read.Sets).DataType);
-        Assert.Equal("t\\x", Assert.Single(read.Sets[0].Tasks));
+        Assert.True(FormsLayoutSetsDocument.TryParse(edit.ToContent(), out var read, out _));
+        Assert.True(new V8LayoutSetsParser(read).TryParse(Assert.Single(read.Sets), out var set, out _));
+        Assert.Equal("a\"b", set.DataType);
+        Assert.Equal("t\\x", Assert.Single(set.Tasks));
     }
 
     [Fact]

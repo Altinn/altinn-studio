@@ -13,24 +13,6 @@ internal static class AppFileJson
     internal static NanoJsonReader CreateReader(bool allowDuplicateKeys = true) =>
         new(allowTrailingCommas: true, allowComments: true, allowDuplicateKeys: allowDuplicateKeys);
 
-    // A reader may use the runtime's effective value. An edit or a diagnostic also needs to know
-    // whether another declaration (including a differently cased spelling) would be hidden.
-    internal static (NanoJsonValue Value, bool IsRepeated) ReadProperty(NanoJsonValue parent, string name)
-    {
-        NanoJsonValue value = default;
-        bool repeated = false;
-        foreach (var property in parent.EnumerateObject())
-        {
-            if (property.IsPropertyNameIgnoreCase(name.AsSpan()))
-            {
-                repeated = value.Type != NanoJsonType.Undefined;
-                value = property.Value;
-            }
-        }
-
-        return (value, repeated);
-    }
-
     // How many properties of an object have a name, and the last of them, which is the one that is read. The app
     // library ignores case in a name. The app frontend, which reads the layout pages, does not.
     internal static int Find(NanoJsonValue container, string name, out NanoJsonProperty last, bool exactCase = false)
