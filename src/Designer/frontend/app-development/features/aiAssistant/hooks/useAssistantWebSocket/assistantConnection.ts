@@ -60,13 +60,6 @@ function ensureAgentMessageDispatcher(connection: HubConnection): void {
   dispatchedConnections.add(connection);
 
   connection.on(AssistantClientsName.ReceiveAgentMessage, (message: WorkflowEvent) => {
-    if (
-      message.type === 'workflow_status' &&
-      message.data?.message?.toLowerCase() === 'session created'
-    ) {
-      return;
-    }
-
     agentMessageSubscribers.forEach((subscriber) => {
       try {
         subscriber(message);
