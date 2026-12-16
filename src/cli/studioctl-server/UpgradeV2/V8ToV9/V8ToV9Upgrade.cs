@@ -131,13 +131,15 @@ internal sealed class V8ToV9Upgrade(Func<string, NuGetVersion, CancellationToken
         var framework = new ProjectFramework();
         return
         [
-            new AssemblyName(),
             framework,
             .. AfterFramework(
                 framework.Id,
                 [
                     new DockerfileImages(),
                     new DependentProjects(),
+                    // After DockerfileImages and DependentProjects so a blocked assembly rename does not keep them
+                    // from reporting what they find when project.framework needs manual work.
+                    new AssemblyName(),
                     new RemovedPackage(
                         "project.swashbuckle",
                         "Swashbuckle package",

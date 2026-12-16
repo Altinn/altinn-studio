@@ -234,25 +234,29 @@ public sealed class ProjectFrameworkTests
     }
 
     [Theory]
-    [InlineData("<Project />")]
     [InlineData(
-        "<Project><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks></PropertyGroup></Project>"
+        "<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>"
     )]
     [InlineData(
-        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"
+        "<Project><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>"
     )]
     [InlineData(
-        "<Project><PropertyGroup Condition=\"'$(Configuration)' == 'Debug'\"><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>"
     )]
     [InlineData(
-        "<Project><PropertyGroup><TargetFramework Condition=\"'$(Configuration)' == 'Debug'\">net10.0</TargetFramework></PropertyGroup></Project>"
-    )]
-    [InlineData("<Project><TargetFramework>net10.0</TargetFramework></Project>")]
-    [InlineData(
-        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><Import Project=\"custom.props\" /></Project>"
+        "<Project><PropertyGroup Condition=\"'$(Configuration)' == 'Debug'\"><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>"
     )]
     [InlineData(
-        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><DirectoryBuildPropsPath>custom.props</DirectoryBuildPropsPath></PropertyGroup></Project>"
+        "<Project><PropertyGroup><TargetFramework Condition=\"'$(Configuration)' == 'Debug'\">net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>"
+    )]
+    [InlineData(
+        "<Project><TargetFramework>net10.0</TargetFramework><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>"
+    )]
+    [InlineData(
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup><Import Project=\"custom.props\" /></Project>"
+    )]
+    [InlineData(
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><DirectoryBuildPropsPath>custom.props</DirectoryBuildPropsPath></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>"
     )]
     public async Task RefusesUnsupportedFrameworkDeclarations(string project)
     {
@@ -338,16 +342,7 @@ public sealed class ProjectFrameworkTests
         "project.conditionalReferences"
     )]
     [InlineData(
-        "<PackageReference Include=\"Altinn.App.Api\" Version=\"$(AppVersion)\" />",
-        "project.uneditableVersion"
-    )]
-    [InlineData("<PackageReference Include=\"Altinn.App.Api\" />", "project.uneditableVersion")]
-    [InlineData(
         "<PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" VersionOverride=\"8.11.3\" />",
-        "project.uneditableVersion"
-    )]
-    [InlineData(
-        "<PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" Condition=\"'$(Configuration)' == 'Debug'\" />",
         "project.uneditableVersion"
     )]
     [InlineData(
@@ -450,5 +445,335 @@ public sealed class ProjectFrameworkTests
         Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
         var finding = Assert.Single(run.Step(Id).Findings);
         Assert.Equal(("checkout.missingProject", FindingKind.Failed), (finding.Code, finding.Kind));
+    }
+
+    [Theory]
+    [InlineData("<Project />")]
+    [InlineData(
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"
+    )]
+    [InlineData(
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Core\" Version=\"8.11.3\" /></ItemGroup></Project>"
+    )]
+    [InlineData(
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api.Experimental\" Version=\"8.11.3-pr.1\" /><PackageReference Include=\"Altinn.App.Core.Experimental\" Version=\"8.11.3-pr.1\" /></ItemGroup></Project>"
+    )]
+    [InlineData(
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Custom.Wrapper.AltinnApps\" Version=\"1.0.0\" /></ItemGroup></Project>"
+    )]
+    public async Task FailsWhenProjectHasNoDirectAltinnAppApiReference(string project)
+    {
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Failed, "project.unsupportedSource"), (finding.Kind, finding.Code));
+        Assert.Equal(AppPath.Parse(AppPaths.Project), Assert.Single(finding.Evidence).Path);
+    }
+
+    [Theory]
+    [InlineData("4.2.0")]
+    [InlineData("5.0.0")]
+    [InlineData("6.0.0")]
+    [InlineData("7.5.0")]
+    [InlineData("10.0.0")]
+    [InlineData("[7.0,8.0)")]
+    [InlineData("[8.0,9.0]")]
+    [InlineData("[8.0,10.0)")]
+    [InlineData("[8.0,9.0.0-preview.2)")]
+    [InlineData(" [8.0,10.0) ")]
+    [InlineData("[8.0,)")]
+    [InlineData("(,9.0)")]
+    [InlineData("[8.*,10)")]
+    [InlineData("8.5.0.1")]
+    [InlineData("$(Version)")]
+    public async Task FailsWhenApiVersionDoesNotTargetV8OrV9(string apiVersion)
+    {
+        var project = $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{apiVersion}" />
+              </ItemGroup>
+            </Project>
+            """;
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Failed, "project.unsupportedSource"), (finding.Kind, finding.Code));
+        Assert.Contains("8.x", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("9.x", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("8.11.3", "7.5.0")]
+    [InlineData("8.11.3", "9.0.0")]
+    [InlineData("9.0.0", "8.11.3")]
+    [InlineData("10.0.0", "10.0.0")]
+    [InlineData("[9,11)", "9.*")]
+    [InlineData("9.*", "[9,10]")]
+    public async Task FailsWhenApiAndCoreHaveMixedOrUnsupportedMajorVersions(string apiVersion, string coreVersion)
+    {
+        var project = $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{apiVersion}" />
+                <PackageReference Include="altinn.app.core" Version="{coreVersion}" />
+              </ItemGroup>
+            </Project>
+            """;
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Failed, "project.unsupportedSource"), (finding.Kind, finding.Code));
+    }
+
+    [Theory]
+    [InlineData("[8.11.3]")]
+    [InlineData(" [ 08.11.3.0 ] ")]
+    [InlineData("8.11")]
+    [InlineData("8.11.3")]
+    [InlineData("9.0.0-preview.7")]
+    [InlineData("[9.0.0-preview.7]")]
+    [InlineData("9.0-preview.8")]
+    [InlineData("9.0.0.0-preview.8")]
+    public async Task AcceptsSupportedExactV8AndV9Versions(string version)
+    {
+        var project = $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{version}" />
+                <PackageReference Include="Altinn.App.Core" Version="{version}" />
+              </ItemGroup>
+            </Project>
+            """;
+
+        var run = await Run(project);
+
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+        Assert.Contains($"Version=\"{Target}\"", run.Text(AppPaths.Project), StringComparison.Ordinal);
+        Assert.Contains("<TargetFramework>net11.0</TargetFramework>", run.Text(AppPaths.Project));
+    }
+
+    [Theory]
+    [InlineData("[8.5,8.99]")]
+    [InlineData("[8.0,9.0)")]
+    [InlineData("[8.0,9.0.0-0)")]
+    [InlineData("8.*")]
+    [InlineData("9.*")]
+    [InlineData("[9.0,10.0)")]
+    public async Task ConventionalSingleMajorRangesAreNotRefusedAsUnsupportedSource(string version)
+    {
+        var project = $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{version}" />
+                <PackageReference Include="Altinn.App.Core" Version="{version}" />
+              </ItemGroup>
+            </Project>
+            """;
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Manual, "project.ambiguousVersions"), (finding.Kind, finding.Code));
+    }
+
+    [Fact]
+    public async Task ResolvedPropertyOrCentralPackageVersionReportsUneditableVersionAsManual()
+    {
+        const string propertyProject = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+                <AppVersion>8.11.3</AppVersion>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="$(AppVersion)" />
+              </ItemGroup>
+            </Project>
+            """;
+        var propertyRun = await Run(propertyProject);
+
+        Assert.Equal(propertyProject, propertyRun.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Manual, propertyRun.Step(Id).Status);
+        Assert.Equal("project.uneditableVersion", Assert.Single(propertyRun.Step(Id).Findings).Code);
+
+        const string centralProject = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" /></ItemGroup>
+            </Project>
+            """;
+        var centralApp = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.PackagesPropsName,
+                """
+                <Project>
+                  <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+                  <ItemGroup><PackageVersion Include="Altinn.App.Api" Version="8.11.3" /></ItemGroup>
+                </Project>
+                """
+            )
+            .WithFile(AppPaths.Project, centralProject);
+        var centralRun = await Run(centralApp);
+
+        Assert.Equal(centralProject, centralRun.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Manual, centralRun.Step(Id).Status);
+        Assert.Equal("project.uneditableVersion", Assert.Single(centralRun.Step(Id).Findings).Code);
+    }
+
+    [Theory]
+    [InlineData("8.11.3", true)]
+    [InlineData("8.*", false)]
+    [InlineData("7.0.0", false)]
+    [InlineData("$(Unknown)", false)]
+    public async Task CentralVersionRequiresAnExactV8PinToReportUneditableInsteadOfUnsupported(
+        string version,
+        bool exactV8
+    )
+    {
+        const string project = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" /></ItemGroup>
+            </Project>
+            """;
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.PackagesPropsName,
+                $"""
+                <Project>
+                  <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+                  <ItemGroup><PackageVersion Include="Altinn.App.Api" Version="{version}" /></ItemGroup>
+                </Project>
+                """
+            )
+            .WithFile(AppPaths.Project, project);
+
+        var run = await Run(app);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        var finding = Assert.Single(run.Step(Id).Findings);
+        if (exactV8)
+        {
+            Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
+            Assert.Equal((FindingKind.Manual, "project.uneditableVersion"), (finding.Kind, finding.Code));
+        }
+        else
+        {
+            Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
+            Assert.Equal((FindingKind.Failed, "project.unsupportedSource"), (finding.Kind, finding.Code));
+        }
+    }
+
+    [Theory]
+    [InlineData(
+        "<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"9.0.0-preview.8\" Condition=\"'$(Configuration)' == 'Debug'\" /><PackageReference Include=\"Altinn.App.Api\" Version=\"9.0.0-preview.9\" Condition=\"'$(Configuration)' == 'Release'\" /></ItemGroup>"
+    )]
+    [InlineData(
+        "<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" Condition=\"'$(Configuration)' == 'Debug'\" /></ItemGroup>"
+    )]
+    [InlineData("<ItemGroup><PackageReference Include=\"Altinn.App.Api\" /></ItemGroup>")]
+    [InlineData("<ItemGroup><PackageReference Remove=\"Altinn.App.Api\" /></ItemGroup>")]
+    public async Task FailsWhenApiReferenceIsConditionalRemovedOrHasNoResolvableVersion(string itemGroup)
+    {
+        var project = $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              {itemGroup}
+            </Project>
+            """;
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Failed, "project.unsupportedSource"), (finding.Kind, finding.Code));
+    }
+
+    [Fact]
+    public async Task AcceptsDirectProjectReferencesAndApiOnlyReference()
+    {
+        var projectRefRun = await Run(
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../../../src/Altinn.App.Api/Altinn.App.Api.csproj" />
+                <ProjectReference Include="../../../src/Altinn.App.Core/Altinn.App.Core.csproj" />
+              </ItemGroup>
+            </Project>
+            """,
+            packages: null,
+            useDefault: false
+        );
+
+        Assert.Equal(StepStatus.Completed, projectRefRun.Step(Id).Status);
+        Assert.Contains("<TargetFramework>net11.0</TargetFramework>", projectRefRun.Text(AppPaths.Project));
+
+        var apiOnlyRun = await Run(
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="[8.11.3]" /></ItemGroup>
+            </Project>
+            """
+        );
+
+        Assert.Equal(StepStatus.Completed, apiOnlyRun.Step(Id).Status);
+        Assert.Contains($"Version=\"{Target}\"", apiOnlyRun.Text(AppPaths.Project), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RefusesConditionalProjectReferenceItemGroupAndInheritedMixedReferences()
+    {
+        const string conditionalGroup = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup Condition="'$(UseLocalAltinn)' == 'true'">
+                <ProjectReference Include="../Library/Altinn.App.Api.csproj" />
+              </ItemGroup>
+            </Project>
+            """;
+        var conditionalRun = await Run(conditionalGroup, packages: null, useDefault: false);
+
+        Assert.Equal(conditionalGroup, conditionalRun.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Manual, conditionalRun.Step(Id).Status);
+        Assert.Equal("project.conditionalReferences", Assert.Single(conditionalRun.Step(Id).Findings).Code);
+
+        const string localPackageProject = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.8" /></ItemGroup>
+            </Project>
+            """;
+        var inheritedMixed = TestApp
+            .Empty()
+            .WithFile(AppPaths.Project, localPackageProject)
+            .WithFile(
+                AppPaths.BuildPropsName,
+                """<Project><ItemGroup><ProjectReference Include="../Library/Altinn.App.Core.csproj" /></ItemGroup></Project>"""
+            );
+        var mixedRun = await Run(inheritedMixed, packages: null, useDefault: false);
+
+        Assert.Equal(localPackageProject, mixedRun.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Manual, mixedRun.Step(Id).Status);
+        Assert.Equal("project.mixedReferences", Assert.Single(mixedRun.Step(Id).Findings).Code);
     }
 }
