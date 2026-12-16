@@ -21,6 +21,8 @@ internal static class TestProject
         ]
     );
 
+    public static IEnumerable<MetadataReference> Runtime => _runtime.Value;
+
     public static CSharpProject Referencing(params (string Assembly, string Code)[] libraries) =>
         Referencing(CSharpDocument.WithoutProject, libraries);
 
@@ -29,7 +31,7 @@ internal static class TestProject
         params (string Assembly, string Code)[] libraries
     )
     {
-        var references = new List<MetadataReference>(_runtime.Value);
+        var references = new List<MetadataReference>(Runtime);
         foreach (var (assembly, code) in libraries)
             references.Add(Library(assembly, code, references));
         return new(

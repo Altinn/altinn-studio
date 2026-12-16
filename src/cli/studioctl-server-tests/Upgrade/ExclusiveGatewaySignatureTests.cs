@@ -2,8 +2,6 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -582,25 +580,13 @@ public sealed class ExclusiveGatewaySignatureTests
         )
     );
 
-    private static void AssertCompilesAgainstV9(UpgradeRun run)
-    {
-        var trees = run
-            .Result.Paths.Where(path => path.Value.EndsWith(".cs", StringComparison.Ordinal))
-            .Select(path =>
-                CSharpSyntaxTree.ParseText(
-                    run.Text(path.Value),
-                    path: path.Value,
-                    cancellationToken: TestContext.Current.CancellationToken
-                )
-            );
-        var errors = UpgradedApp
-            .Compile(_v9.Value.WithoutCode, trees)
-            .GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .Select(diagnostic => diagnostic.ToString())
-            .ToList();
-        Assert.True(errors.Count == 0, "Migrated app does not compile against v9:\n" + string.Join("\n", errors));
-    }
+    private static void AssertCompilesAgainstV9(UpgradeRun run) =>
+        UpgradedApp.AssertCompiles(
+            run,
+            _v9.Value.WithoutCode,
+            run.Result.Paths.Where(path => path.Value.EndsWith(".cs", StringComparison.Ordinal))
+                .Select(path => path.Value)
+        );
 
     [Theory]
     [InlineData(true)]

@@ -378,25 +378,8 @@ public sealed class DataProcessorOrderingTests
         return (tryStatement.Block.NormalizeWhitespace().ToFullString(), finallyStatements);
     }
 
-    private static void CompilesInUpgradedApp(UpgradeRun run, params string[] paths)
-    {
-        var compilation = UpgradedApp.Compile(
-            _appProject.Value.WithoutCode,
-            paths.Select(path =>
-                CSharpSyntaxTree.ParseText(
-                    run.Text(path),
-                    CSharpDocument.WithoutProject,
-                    path,
-                    cancellationToken: TestContext.Current.CancellationToken
-                )
-            )
-        );
-        var errors = compilation
-            .GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0, string.Join("\n", errors));
-    }
+    private static void CompilesInUpgradedApp(UpgradeRun run, params string[] paths) =>
+        UpgradedApp.AssertCompiles(run, _appProject.Value.WithoutCode, paths, CSharpDocument.WithoutProject);
 
     private static string OrderingProgram(string registrations, bool includeGeneratedUsing = false) =>
         $$"""

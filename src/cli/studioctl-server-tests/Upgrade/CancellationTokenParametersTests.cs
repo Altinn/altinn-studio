@@ -694,22 +694,13 @@ public sealed class CancellationTokenParametersTests
         )
     );
 
-    private static List<Diagnostic> V9CompileErrors(UpgradeRun run)
-    {
-        var token = TestContext.Current.CancellationToken;
-        var trees = run
-            .Result.Paths.Where(path => path.Value.EndsWith(".cs", StringComparison.Ordinal))
-            .Select(path =>
-                CSharpSyntaxTree.ParseText(run.Text(path.Value), path: path.Value, cancellationToken: token)
-            );
-        return
-        [
-            .. UpgradedApp
-                .Compile(_v9.Value.WithoutCode, trees)
-                .GetDiagnostics(token)
-                .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
-        ];
-    }
+    private static List<Diagnostic> V9CompileErrors(UpgradeRun run) =>
+        UpgradedApp.Errors(
+            run,
+            _v9.Value.WithoutCode,
+            run.Result.Paths.Where(path => path.Value.EndsWith(".cs", StringComparison.Ordinal))
+                .Select(path => path.Value)
+        );
 
     private static void AssertCompilesAgainstV9(UpgradeRun run)
     {

@@ -1,8 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -185,25 +183,8 @@ public sealed class CorrespondenceApisTests
         );
     }
 
-    private static void CompilesAgainstV9(UpgradeRun run, string path = Path)
-    {
-        var errors = UpgradedApp
-            .Compile(
-                _v9.Value.WithoutCode,
-                [
-                    CSharpSyntaxTree.ParseText(
-                        run.Text(path),
-                        CSharpDocument.WithoutProject,
-                        path,
-                        cancellationToken: TestContext.Current.CancellationToken
-                    ),
-                ]
-            )
-            .GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0, string.Join("\n", errors));
-    }
+    private static void CompilesAgainstV9(UpgradeRun run, string path = Path) =>
+        UpgradedApp.AssertCompiles(run, _v9.Value.WithoutCode, [path], CSharpDocument.WithoutProject);
 
     private static List<string> Codes(UpgradeRun run) =>
         [.. run.Step(Id).Findings.Select(finding => $"{finding.Code}:{finding.Evidence[0].Line}")];

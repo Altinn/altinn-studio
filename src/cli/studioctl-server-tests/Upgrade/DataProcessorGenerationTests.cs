@@ -205,11 +205,6 @@ public sealed class DataProcessorGenerationTests
         Assert.Empty(generated.FailedRules);
         Assert.Single(generated.ConvertedRules);
         var source = Assert.IsType<string>(generated.GeneratedCode);
-        var references = (
-            (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException()
-        )
-            .Split(Path.PathSeparator)
-            .Select(file => MetadataReference.CreateFromFile(file));
         var compilation = CSharpCompilation.Create(
             "Rules_" + Guid.NewGuid().ToString("N"),
             [
@@ -217,7 +212,7 @@ public sealed class DataProcessorGenerationTests
                 CSharpSyntaxTree.ParseText(Model(type), cancellationToken: TestContext.Current.CancellationToken),
                 CSharpSyntaxTree.ParseText(Sdk, cancellationToken: TestContext.Current.CancellationToken),
             ],
-            references,
+            TestProject.Runtime,
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable

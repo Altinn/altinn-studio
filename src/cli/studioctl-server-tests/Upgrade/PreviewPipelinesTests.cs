@@ -370,7 +370,6 @@ public sealed partial class PreviewPipelinesTests
         params string[] preprocessorSymbols
     )
     {
-        var ct = TestContext.Current.CancellationToken;
         var options =
             preprocessorSymbols.Length > 0
                 ? CSharpDocument.WithoutProject.WithPreprocessorSymbols(preprocessorSymbols)
@@ -385,11 +384,7 @@ public sealed partial class PreviewPipelinesTests
                         p.StartsWith("App/", StringComparison.Ordinal) && p.EndsWith(".cs", StringComparison.Ordinal)
                     ),
             ];
-        var compilation = UpgradedApp.Compile(
-            _currentSdk.Value.WithoutCode,
-            selected.Select(path => CSharpSyntaxTree.ParseText(run.Text(path), options, path, cancellationToken: ct))
-        );
-        return [.. compilation.GetDiagnostics(ct).Where(static d => d.Severity == DiagnosticSeverity.Error)];
+        return UpgradedApp.Errors(run, _currentSdk.Value.WithoutCode, selected, options);
     }
 
     private static void AssertCompilesAgainstCurrent(

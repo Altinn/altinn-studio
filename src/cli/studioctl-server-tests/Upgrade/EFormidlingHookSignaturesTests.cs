@@ -2,7 +2,6 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -124,25 +123,8 @@ public sealed class EFormidlingHookSignaturesTests
     private static Task<UpgradeRun> Run(string code, bool compiled) =>
         Run(TestApp.Empty().WithFile(Path, code), compiled);
 
-    private static void CompilesAgainstV9(UpgradeRun run, params string[] paths)
-    {
-        var compilation = UpgradedApp.Compile(
-            _v9.Value.WithoutCode,
-            paths.Select(path =>
-                CSharpSyntaxTree.ParseText(
-                    run.Text(path),
-                    CSharpDocument.WithoutProject,
-                    path,
-                    cancellationToken: TestContext.Current.CancellationToken
-                )
-            )
-        );
-        var errors = compilation
-            .GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0, string.Join("\n", errors));
-    }
+    private static void CompilesAgainstV9(UpgradeRun run, params string[] paths) =>
+        UpgradedApp.AssertCompiles(run, _v9.Value.WithoutCode, paths, CSharpDocument.WithoutProject);
 
     [Theory]
     [InlineData(true)]

@@ -3,8 +3,6 @@ using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -140,25 +138,8 @@ public sealed class DataProcessingTests
         return [.. result];
     }
 
-    private static void CompilesInUpgradedApp(UpgradeRun run, params string[] paths)
-    {
-        var compilation = UpgradedApp.Compile(
-            _appProject.Value.WithoutCode,
-            paths.Select(path =>
-                CSharpSyntaxTree.ParseText(
-                    run.Text(path),
-                    CSharpDocument.WithoutProject,
-                    path,
-                    cancellationToken: TestContext.Current.CancellationToken
-                )
-            )
-        );
-        var errors = compilation
-            .GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0, string.Join("\n", errors));
-    }
+    private static void CompilesInUpgradedApp(UpgradeRun run, params string[] paths) =>
+        UpgradedApp.AssertCompiles(run, _appProject.Value.WithoutCode, paths, CSharpDocument.WithoutProject);
 
     [Theory]
     [InlineData(false)]

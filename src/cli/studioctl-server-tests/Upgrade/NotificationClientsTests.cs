@@ -3,7 +3,6 @@ using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -176,26 +175,14 @@ public sealed class NotificationClientsTests
     private static TestApp App(string code) => TestApp.Empty().WithFile(Path, code);
 
     // The errors of the code of the app against v9, other than those of the files given.
-    private static List<Diagnostic> ErrorsAgainstV9(UpgradeRun run, params string[] except)
-    {
-        var trees = run
-            .Result.Find(new FilePattern("App/**/*.cs"))
-            .Where(file => !except.Contains(file.Path.Value))
-            .Select(file =>
-                CSharpSyntaxTree.ParseText(
-                    run.Text(file.Path.Value),
-                    path: file.Path.Value,
-                    cancellationToken: TestContext.Current.CancellationToken
-                )
-            );
-        return
-        [
-            .. UpgradedApp
-                .Compile(_v9.Value.WithoutCode, trees)
-                .GetDiagnostics(TestContext.Current.CancellationToken)
-                .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
-        ];
-    }
+    private static List<Diagnostic> ErrorsAgainstV9(UpgradeRun run, params string[] except) =>
+        UpgradedApp.Errors(
+            run,
+            _v9.Value.WithoutCode,
+            run.Result.Find(new FilePattern("App/**/*.cs"))
+                .Where(file => !except.Contains(file.Path.Value))
+                .Select(file => file.Path.Value)
+        );
 
     private static void AssertCompilesAgainstV9(UpgradeRun run) => Assert.Empty(ErrorsAgainstV9(run));
 

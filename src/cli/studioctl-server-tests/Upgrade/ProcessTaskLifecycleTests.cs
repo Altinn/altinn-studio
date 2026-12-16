@@ -4,7 +4,6 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
@@ -800,15 +799,7 @@ public sealed class ProcessTaskLifecycleTests
 
     private static void AssertCompilesAgainstV9ExceptPortStubs(UpgradeRun run, int stubs, params string[] paths)
     {
-        var token = TestContext.Current.CancellationToken;
-        var compilation = UpgradedApp.Compile(
-            _v9.Value.WithoutCode,
-            paths.Select(path => CSharpSyntaxTree.ParseText(run.Text(path), path: path, cancellationToken: token))
-        );
-        var errors = compilation
-            .GetDiagnostics(token)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToList();
+        var errors = UpgradedApp.Errors(run, _v9.Value.WithoutCode, paths);
         Assert.True(
             errors.All(static error => error.Id == "CS1029") && errors.Count == stubs,
             $"Expected only the errors of {stubs} port stub(s) against v9:\n" + string.Join("\n", errors)

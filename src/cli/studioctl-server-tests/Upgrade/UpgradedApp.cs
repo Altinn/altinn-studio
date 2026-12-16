@@ -10,6 +10,34 @@ namespace Studioctl.Tests.Upgrade;
 /// </summary>
 internal static class UpgradedApp
 {
+    public static List<Diagnostic> Errors(
+        UpgradeRun run,
+        CSharpCompilation compilation,
+        IEnumerable<string> paths,
+        CSharpParseOptions? options = null
+    )
+    {
+        var token = TestContext.Current.CancellationToken;
+        var trees = paths.Select(path =>
+            CSharpSyntaxTree.ParseText(run.Text(path), options, path, cancellationToken: token)
+        );
+        return
+        [
+            .. Compile(compilation, trees).GetDiagnostics(token).Where(d => d.Severity == DiagnosticSeverity.Error),
+        ];
+    }
+
+    public static void AssertCompiles(
+        UpgradeRun run,
+        CSharpCompilation compilation,
+        IEnumerable<string> paths,
+        CSharpParseOptions? options = null
+    )
+    {
+        var errors = Errors(run, compilation, paths, options);
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+    }
+
     /// <summary>The compilation with code added, and with those namespaces at hand as far as it has them.</summary>
     public static CSharpCompilation Compile(CSharpCompilation compilation, IEnumerable<SyntaxTree> code)
     {

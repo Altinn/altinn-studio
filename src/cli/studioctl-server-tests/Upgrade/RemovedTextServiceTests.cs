@@ -1,8 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -62,19 +60,8 @@ public sealed class RemovedTextServiceTests
         );
     }
 
-    private static void AssertCompilesAgainstV9(UpgradeRun run, params string[] paths)
-    {
-        var token = TestContext.Current.CancellationToken;
-        var errors = UpgradedApp
-            .Compile(
-                _v9.Value.WithoutCode,
-                paths.Select(path => CSharpSyntaxTree.ParseText(run.Text(path), path: path, cancellationToken: token))
-            )
-            .GetDiagnostics(token)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0, string.Join("\n", errors));
-    }
+    private static void AssertCompilesAgainstV9(UpgradeRun run, params string[] paths) =>
+        UpgradedApp.AssertCompiles(run, _v9.Value.WithoutCode, paths);
 
     [Fact]
     public async Task GivesTheCodeAnIAppResourcesAndCallsGetTextsOnIt()

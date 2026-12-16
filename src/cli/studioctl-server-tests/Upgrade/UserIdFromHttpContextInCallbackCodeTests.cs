@@ -3,7 +3,6 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
@@ -476,25 +475,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         CSharpProject target,
         CSharpParseOptions parseOptions,
         params string[] paths
-    )
-    {
-        var compilation = UpgradedApp.Compile(
-            target.WithoutCode,
-            paths.Select(path =>
-                CSharpSyntaxTree.ParseText(
-                    run.Text(path),
-                    parseOptions,
-                    path,
-                    cancellationToken: TestContext.Current.CancellationToken
-                )
-            )
-        );
-        var errors = compilation
-            .GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0, "The rewritten app does not compile against v9:\n" + string.Join("\n", errors));
-    }
+    ) => UpgradedApp.AssertCompiles(run, target.WithoutCode, paths, parseOptions);
 
     private static async Task<UpgradeRun> AssertRewritten(
         Sdk sdk,

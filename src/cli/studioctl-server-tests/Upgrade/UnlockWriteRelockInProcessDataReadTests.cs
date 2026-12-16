@@ -2,8 +2,6 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -308,25 +306,8 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
     private static Task<UpgradeRun> Run(Surface surface, string path, string source, IMigration? migration = null) =>
         Run(surface, TestApp.Empty().WithFile(ModelsPath, Models).WithFile(path, source), migration);
 
-    private static void AssertCompiles(UpgradeRun run, Surface surface, params string[] paths)
-    {
-        var compilation = UpgradedApp.Compile(
-            Project(surface).WithoutCode,
-            paths.Select(path =>
-                CSharpSyntaxTree.ParseText(
-                    run.Text(path),
-                    CSharpDocument.WithoutProject,
-                    path,
-                    cancellationToken: TestContext.Current.CancellationToken
-                )
-            )
-        );
-        var errors = compilation
-            .GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.True(errors.Count == 0, string.Join("\n", errors));
-    }
+    private static void AssertCompiles(UpgradeRun run, Surface surface, params string[] paths) =>
+        UpgradedApp.AssertCompiles(run, Project(surface).WithoutCode, paths, CSharpDocument.WithoutProject);
 
     private static int LineOf(string source, string text)
     {
