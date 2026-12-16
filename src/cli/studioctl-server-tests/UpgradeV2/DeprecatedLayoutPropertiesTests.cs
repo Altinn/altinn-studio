@@ -25,6 +25,10 @@ public sealed class DeprecatedLayoutPropertiesTests
         """{"id":"a","type":"Dropdown","optionsId":"colors","queryParameters":{"foreign": ["dataModel", "Animals.IsForeign"]}}"""
     )]
     [InlineData(
+        """{"id":"a","type":"FileUpload","optionsId":"tags","mapping":{"A":"a"}}""",
+        """{"id":"a","type":"FileUpload","optionsId":"tags","queryParameters":{"a": ["dataModel", "A"]}}"""
+    )]
+    [InlineData(
         """{"id":"a","type":"FileUploadWithTag","mapping":{"A":"a"}}""",
         """{"id":"a","type":"FileUploadWithTag","queryParameters":{"a": ["dataModel", "A"]}}"""
     )]
@@ -53,6 +57,11 @@ public sealed class DeprecatedLayoutPropertiesTests
         """{"id":"a","type":"Button","mode":"save","mapping":{"Name":"name"}}""",
         """{"id":"a","type":"Button"}"""
     )]
+    [InlineData(
+        """{"id":"a","type":"Button","mode":"submit","mapping":{"Name":"name"}}""",
+        """{"id":"a","type":"Button"}"""
+    )]
+    [InlineData("""{"id":"a","type":"Button","mode":"save"}""", """{"id":"a","type":"Button"}""")]
     [InlineData("""{"id":"a","type":"Button","mode":"submit"}""", """{"id":"a","type":"Button"}""")]
     [InlineData("""{"id":"a","type":"List","mapping":{}}""", """{"id":"a","type":"List"}""")]
     public async Task WhatV8MappedAndWhatAButtonDidIsWrittenInV9sWay(string before, string after)
@@ -96,9 +105,13 @@ public sealed class DeprecatedLayoutPropertiesTests
     [InlineData("Date", false, true, true)]
     [InlineData("Heading", false, false, false)]
     [InlineData("Header", false, false, false)]
+    [InlineData("ImageUpload", false, true, true)]
+    [InlineData("Number", false, true, true)]
     [InlineData("Option", false, true, true)]
     [InlineData("OrganizationLookup", false, true, true)]
     [InlineData("Paragraph", false, false, false)]
+    [InlineData("PersonLookup", false, true, true)]
+    [InlineData("SimpleTable", false, true, true)]
     [InlineData("Text", false, true, true)]
     [InlineData("Payment", true, false, true)]
     [InlineData("Input", true, true, true)]
@@ -127,6 +140,18 @@ public sealed class DeprecatedLayoutPropertiesTests
     }
 
     [Theory]
+    [InlineData(
+        """{"id":"a","type":"AddToList","textResourceBindings":{"summaryTitle":null,"summaryAccessibleTitle":"s"}}""",
+        """{"id":"a","type":"AddToList"}"""
+    )]
+    [InlineData(
+        """{"id":"a","type":"ButtonGroup","textResourceBindings":{"summaryTitle":null,"summaryAccessibleTitle":"s"}}""",
+        """{"id":"a","type":"ButtonGroup"}"""
+    )]
+    [InlineData(
+        """{"id":"a","type":"Heading","textResourceBindings":{"summaryTitle":null,"summaryAccessibleTitle":"s"}}""",
+        """{"id":"a","type":"Heading"}"""
+    )]
     [InlineData(
         """{"id":"a","type":"Paragraph","textResourceBindings":{"summaryTitle":null,"summaryAccessibleTitle":"s"}}""",
         """{"id":"a","type":"Paragraph"}"""
@@ -181,5 +206,55 @@ public sealed class DeprecatedLayoutPropertiesTests
 
         Assert.Equal(Layout(component), run.Text(Page));
         Assert.Empty(run.Step(Id).Findings);
+    }
+
+    [Fact]
+    public async Task PreservesCommentsSchemaUrlNorwegianCharactersAndLeavesSettingsJsonUntouched()
+    {
+        const string settings = """{"data":{"layout":[{"id":"c","type":"Dropdown","mapping":{"A":"a"}}]}}""";
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Page,
+                """
+                {
+                  "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layout.schema.v1.json",
+                  "data": {
+                    "layout": [
+                      {
+                        // The colours on offer depend on where the animal is from
+                        "id": "colors",
+                        "type": "Dropdown",
+                        "optionsId": "colors",
+                        "textResourceBindings": { "title": "Velg farge på dyret" },
+                        "dataModelBindings": { "simpleBinding": "Dyr.Farge_æøå" },
+                        "formatting": { "number": { "format": "+47 ### ## ###" } },
+                        "mapping": { "Animals.IsForeign": "foreign" }
+                      },
+                      {
+                        // Payment refetch
+                        "id": "pay",
+                        "type": "PaymentDetails",
+                        "mapping": { "Order.Total": "total" }
+                      }
+                    ]
+                  }
+                }
+                """
+            )
+            .WithFile("App/ui/form/Settings.json", settings);
+
+        var run = await UpgradeRun.Of(app, new DeprecatedLayoutProperties());
+
+        var after = run.Text(Page);
+        Assert.Contains("// The colours on offer depend on where the animal is from", after, StringComparison.Ordinal);
+        Assert.Contains("// Payment refetch", after, StringComparison.Ordinal);
+        Assert.Contains("Velg farge på dyret", after, StringComparison.Ordinal);
+        Assert.Contains("Dyr.Farge_æøå", after, StringComparison.Ordinal);
+        Assert.Contains("+47 ### ## ###", after, StringComparison.Ordinal);
+        Assert.DoesNotContain("\\u", after, StringComparison.Ordinal);
+        Assert.Contains("queryParameters", after, StringComparison.Ordinal);
+        Assert.Contains("refetchDependencies", after, StringComparison.Ordinal);
+        Assert.Equal(settings, run.Text("App/ui/form/Settings.json"));
     }
 }
