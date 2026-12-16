@@ -126,7 +126,9 @@ public sealed class DataProcessingTests
 
     private static ValueList<V9Calculation> ReadCalculations(UpgradeRun run, string path = CalcFile)
     {
-        Assert.True(FormsCalculationsDocument.TryParse(TextContent.From(run.Text(path)), out var document, out _));
+        Assert.True(
+            FormsCalculationsDocument.TryParse(TextContent.From(run.Text(path)).Encode(), out var document, out _)
+        );
         var parser = new V9CalculationsParser(document);
         Assert.True(parser.TryParseList(out _));
         var result = new List<V9Calculation>();
@@ -231,7 +233,9 @@ public sealed class DataProcessingTests
         Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
         Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
         Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Equal(["r"], rules.DataProcessing.Select(r => r.Id));
     }
 
@@ -277,7 +281,9 @@ public sealed class DataProcessingTests
             calc.Expression
         );
 
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Empty(rules.DataProcessing);
     }
 
@@ -302,7 +308,11 @@ public sealed class DataProcessingTests
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.calculations").Status);
         Assert.True(
-            FormsDataModelSchemaDocument.TryParse(TextContent.From(run.Text(SchemaFile)), out var schema, out _)
+            FormsDataModelSchemaDocument.TryParse(
+                TextContent.From(run.Text(SchemaFile)).Encode(),
+                out var schema,
+                out _
+            )
         );
         Assert.Contains("""["number", "null"]""", schema.Content.Value, StringComparison.Ordinal);
         Assert.Single(ReadCalculations(run));
@@ -413,7 +423,9 @@ public sealed class DataProcessingTests
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Contains(step.Findings, finding => finding.Code == "layouts.expressionConflicts");
         Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Single(rules.DataProcessing);
     }
 
@@ -470,7 +482,9 @@ public sealed class DataProcessingTests
             StringComparison.Ordinal
         );
 
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Empty(rules.DataProcessing);
 
         CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
@@ -522,7 +536,9 @@ public sealed class DataProcessingTests
         Assert.Contains("unsupported", manualFinding.Message, StringComparison.Ordinal);
 
         // Converted rules removed; only the unconvertible rule stays in RuleConfiguration.json.
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Equal(["manual"], rules.DataProcessing.Select(r => r.Id));
 
         CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
@@ -549,7 +565,9 @@ public sealed class DataProcessingTests
         Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
         Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
         Assert.Equal(DefaultProgram, run.Text(AppPaths.Program));
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Equal(["bad"], rules.DataProcessing.Select(r => r.Id));
     }
 
@@ -575,7 +593,9 @@ public sealed class DataProcessingTests
         Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
         Assert.Contains(run.Step("layouts.calculations").Findings, f => f.Code == "layouts.processorConflict");
         Assert.Equal("// hand-edited processor\n", run.Text(ProcessorFile));
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Single(rules.DataProcessing);
     }
 
@@ -632,7 +652,9 @@ public sealed class DataProcessingTests
         Assert.Contains(step.Findings, f => f.Code == "layouts.processorCreated");
         Assert.Contains(step.Findings, f => f.Code == "layouts.processorRegistration" && f.Kind == FindingKind.Manual);
         Assert.NotNull(run.Result.Find(AppPath.Parse(ProcessorFile)));
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Empty(rules.DataProcessing);
     }
 
@@ -707,7 +729,9 @@ public sealed class DataProcessingTests
         Assert.Equal("file.unreadablePart", check.Code);
         Assert.Contains("/data/ruleConnection/bad/selectedFunction", check.Message, StringComparison.Ordinal);
 
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
+        );
         Assert.Equal(["bad"], rules.DataProcessing.Select(r => r.Id));
         Assert.Single(ReadCalculations(run));
     }

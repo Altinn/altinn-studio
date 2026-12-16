@@ -9,11 +9,8 @@ using Assert = Xunit.Assert;
 
 public sealed class DataModelSchemaDocumentTests
 {
-    private static FormsDataModelSchemaDocument Document(string text)
-    {
-        Assert.True(FormsDataModelSchemaDocument.TryParse(TextContent.From(text), out var document, out _));
-        return document;
-    }
+    private static FormsDataModelSchemaDocument Document(string text) =>
+        JsonDocumentTest.Read<FormsDataModelSchemaDocument>(text, FormsDataModelSchemaDocument.TryParse);
 
     [Fact]
     public void AllowsNullOnScalarAndArrayTypesDirectly()

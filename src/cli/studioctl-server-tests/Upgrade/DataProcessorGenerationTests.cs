@@ -173,7 +173,9 @@ public sealed class DataProcessorGenerationTests
                 },
             }
         );
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(configJson), out var configDoc, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(configJson).Encode(), out var configDoc, out _)
+        );
         var parser = new V8RuleConfigurationParser(configDoc);
         var entry = Assert.Single(configDoc.DataProcessing);
         Assert.True(parser.TryParse(entry, out V8DataProcessingRule? rule, out _));

@@ -201,7 +201,9 @@ public sealed class ConditionalRenderingTests
 
         var run = await UpgradeRun.Of(app, new ConditionalRendering());
 
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var left, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var left, out _)
+        );
         Assert.Empty(left.ConditionalRendering);
         Assert.Equal(["sum"], left.DataProcessing.Select(rule => rule.Id));
         Assert.Equal(

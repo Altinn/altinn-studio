@@ -9,11 +9,8 @@ using Assert = Xunit.Assert;
 
 public sealed class LaunchSettingsDocumentTests
 {
-    private static LaunchSettingsDocument Document(string text)
-    {
-        Assert.True(LaunchSettingsDocument.TryParse(TextContent.From(text), out var document, out _));
-        return document;
-    }
+    private static LaunchSettingsDocument Document(string text) =>
+        JsonDocumentTest.Read<LaunchSettingsDocument>(text, LaunchSettingsDocument.TryParse);
 
     private static string Write(string text, System.Action<LaunchSettingsDocument, LaunchSettingsWriter> write)
     {
@@ -72,9 +69,9 @@ public sealed class LaunchSettingsDocumentTests
     [Fact]
     public void AFileThatIsNotAJsonObjectHasNoDocument()
     {
-        Assert.False(LaunchSettingsDocument.TryParse(TextContent.From("[]"), out _, out var notObject));
+        Assert.False(LaunchSettingsDocument.TryParse(TextContent.From("[]").Encode(), out _, out var notObject));
         Assert.IsType<AppFileError.NotAnObject>(notObject);
-        Assert.False(LaunchSettingsDocument.TryParse(TextContent.From("{"), out _, out var notJson));
+        Assert.False(LaunchSettingsDocument.TryParse(TextContent.From("{").Encode(), out _, out var notJson));
         Assert.IsType<AppFileError.NotJson>(notJson);
     }
 

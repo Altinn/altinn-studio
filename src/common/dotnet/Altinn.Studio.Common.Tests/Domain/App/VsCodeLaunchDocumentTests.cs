@@ -10,12 +10,8 @@ using Assert = Xunit.Assert;
 
 public sealed class VsCodeLaunchDocumentTests
 {
-    private static VsCodeLaunchDocument Document(string text)
-    {
-        Assert.True(VsCodeLaunchDocument.TryParse(TextContent.From(text), out var document, out var error));
-        Assert.Null(error);
-        return document;
-    }
+    private static VsCodeLaunchDocument Document(string text) =>
+        JsonDocumentTest.Read<VsCodeLaunchDocument>(text, VsCodeLaunchDocument.TryParse);
 
     [Fact]
     public void ReadsAndUpdatesProgramPathsWhilePreservingCommentsAndTrailingCommas()
@@ -115,17 +111,17 @@ public sealed class VsCodeLaunchDocumentTests
         Assert.False(VsCodeLaunchDocument.TryParse([0x7B, 0xFF, 0x7D], out _, out var error));
         Assert.IsType<AppFileError.NotUtf8>(error);
 
-        Assert.False(VsCodeLaunchDocument.TryParse(TextContent.From("["), out _, out error));
+        Assert.False(VsCodeLaunchDocument.TryParse(TextContent.From("[").Encode(), out _, out error));
         Assert.IsType<AppFileError.NotJson>(error);
 
-        Assert.False(VsCodeLaunchDocument.TryParse(TextContent.From("[]"), out _, out error));
+        Assert.False(VsCodeLaunchDocument.TryParse(TextContent.From("[]").Encode(), out _, out error));
         Assert.IsType<AppFileError.NotAnObject>(error);
     }
 
     [Fact]
     public void AWriterWritesOnlyIntoItsOwnDocument()
     {
-        Assert.True(FormsTextResourcesDocument.TryParse(TextContent.From("{}"), out var other, out _));
+        Assert.True(FormsTextResourcesDocument.TryParse(TextContent.From("{}").Encode(), out var other, out _));
         Assert.Throws<ArgumentException>(() => new VsCodeLaunchWriter(other.Edit()));
 
         var first = Document("""{"program": "a"}""");

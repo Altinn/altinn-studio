@@ -74,19 +74,6 @@ sealed class FormsRuleConfigurationDocument : IAppDocument
         return document is not null;
     }
 
-    /// <summary>Parses the text of the file, or says why nothing in it can be read.</summary>
-    public static bool TryParse(
-        TextContent content,
-        [NotNullWhen(true)] out FormsRuleConfigurationDocument? document,
-        [NotNullWhen(false)] out AppFileError? error
-    )
-    {
-        document = JsonObjectFile.TryRead(content, out JsonObjectFile? file, out error)
-            ? new FormsRuleConfigurationDocument(file)
-            : null;
-        return document is not null;
-    }
-
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content);
 

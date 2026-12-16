@@ -584,7 +584,7 @@ public sealed class ProjectFileDocumentTests
     [Fact]
     public void AWriterWritesOnlyIntoAProjectFile()
     {
-        Assert.True(FormsTextResourcesDocument.TryParse(TextContent.From("{}"), out var other, out _));
+        Assert.True(FormsTextResourcesDocument.TryParse(TextContent.From("{}").Encode(), out var other, out _));
 
         Assert.Throws<ArgumentException>(() => new ProjectFileWriter(other.Edit()));
     }

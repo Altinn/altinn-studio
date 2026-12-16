@@ -54,7 +54,7 @@ public sealed class JsonSchemaDocumentTests
     [InlineData("""{"$schema":"https://example.com/a"}""", "https://example.com/a")]
     public void ReadsOnlyExactCaseRootStringSchema(string json, string? expected)
     {
-        Assert.True(JsonSchemaDocument.TryParse(TextContent.From(json), out var document, out _));
+        Assert.True(JsonSchemaDocument.TryParse(TextContent.From(json).Encode(), out var document, out _));
         Assert.Equal(expected, document.Schema);
 
         if (expected is null)
@@ -84,7 +84,7 @@ public sealed class JsonSchemaDocumentTests
     public void SettingTheSameSchemaChangesNothing()
     {
         const string json = """{ "$schema": "https://example.com/a" }""";
-        Assert.True(JsonSchemaDocument.TryParse(TextContent.From(json), out var document, out _));
+        Assert.True(JsonSchemaDocument.TryParse(TextContent.From(json).Encode(), out var document, out _));
         var edit = document.Edit();
         Assert.True(new JsonSchemaWriter(edit).SetSchema("https://example.com/a"));
         Assert.Same(document.Content, edit.ToContent());

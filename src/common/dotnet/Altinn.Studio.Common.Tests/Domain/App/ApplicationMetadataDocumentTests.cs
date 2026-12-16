@@ -20,10 +20,12 @@ public sealed class ApplicationMetadataDocumentTests
         Assert.IsType<AppFileError.NotUtf8>(notUtf8);
 
         var broken = TextContent.From("{\n  \"dataTypes\": [\n");
-        Assert.False(FormsApplicationMetadataDocument.TryParse(broken, out _, out var notJson));
+        Assert.False(FormsApplicationMetadataDocument.TryParse(broken.Encode(), out _, out var notJson));
         Assert.Equal(3, Assert.IsType<AppFileError.NotJson>(notJson).Position.Line);
 
-        Assert.False(FormsApplicationMetadataDocument.TryParse(TextContent.From("[]"), out _, out var notAnObject));
+        Assert.False(
+            FormsApplicationMetadataDocument.TryParse(TextContent.From("[]").Encode(), out _, out var notAnObject)
+        );
         Assert.IsType<AppFileError.NotAnObject>(notAnObject);
     }
 
@@ -254,12 +256,8 @@ public sealed class ApplicationMetadataDocumentTests
 
     private static FormsApplicationMetadataDocument Items(string items) => Parse($$"""{"dataTypes":[{{items}}]}""");
 
-    private static FormsApplicationMetadataDocument Parse(string text)
-    {
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(text), out var document, out var error));
-        Assert.Null(error);
-        return document;
-    }
+    private static FormsApplicationMetadataDocument Parse(string text) =>
+        JsonDocumentTest.Read<FormsApplicationMetadataDocument>(text, FormsApplicationMetadataDocument.TryParse);
 
     [Theory]
     [InlineData("""{"id":"ttd/myapp"}""", null)]

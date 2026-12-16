@@ -136,7 +136,7 @@ public sealed class DockerfileDocumentTests
     [Fact]
     public void AWriterWritesOnlyIntoItsOwnDockerfileDocument()
     {
-        Assert.True(FormsTextResourcesDocument.TryParse(TextContent.From("{}"), out var other, out _));
+        Assert.True(FormsTextResourcesDocument.TryParse(TextContent.From("{}").Encode(), out var other, out _));
         Assert.Throws<ArgumentException>(() => new DockerfileWriter(other.Edit()));
 
         var first = Document("FROM mcr.microsoft.com/dotnet/sdk:8.0\n");

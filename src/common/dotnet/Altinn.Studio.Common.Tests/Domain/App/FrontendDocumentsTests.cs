@@ -31,14 +31,14 @@ public sealed class FrontendDocumentsTests
     public void BindingUsesClassRefPresenceAndEscapesTheNamesInTheMapping()
     {
         var input = TextContent.From("""{"dataTypes":[{"id":"a\"b","taskId":"t\\x","appLogic":{"classRef":null}}]}""");
-        Assert.True(FormsApplicationMetadataDocument.TryParse(input, out var app, out _));
+        Assert.True(FormsApplicationMetadataDocument.TryParse(input.Encode(), out var app, out _));
         var binding = Frontend3ApplicationMetadataParser.FormBinding(app, out var problems);
         Assert.Empty(problems);
         Assert.NotNull(binding);
-        Assert.True(FormsLayoutSetsDocument.TryParse(FormsLayoutSetsDocument.Empty, out var sets, out _));
+        Assert.True(FormsLayoutSetsDocument.TryParse(FormsLayoutSetsDocument.Empty.Encode(), out var sets, out _));
         var edit = sets.Edit();
         V8LayoutSetsWriter.AddSet(edit, "form", binding.Value.DataType, binding.Value.Task);
-        Assert.True(FormsLayoutSetsDocument.TryParse(edit.ToContent(), out var read, out _));
+        Assert.True(FormsLayoutSetsDocument.TryParse(edit.ToContent().Encode(), out var read, out _));
         Assert.True(new V8LayoutSetsParser(read).TryParse(Assert.Single(read.Sets), out var set, out _));
         Assert.Equal("a\"b", set.DataType);
         Assert.Equal("t\\x", Assert.Single(set.Tasks));
@@ -78,12 +78,12 @@ public sealed class FrontendDocumentsTests
     [InlineData("""{"a":1,"$schema":"new","b":true}""")]
     public void WritesSchemaFirstAndOnlyOnce(string input)
     {
-        Assert.True(JsonSchemaDocument.TryParse(TextContent.From(input), out var doc, out _));
+        Assert.True(JsonSchemaDocument.TryParse(TextContent.From(input).Encode(), out var doc, out _));
         var edit = doc.Edit();
         Assert.True(new JsonSchemaWriter(edit).SetSchemaFirst("new"));
         var text = edit.ToContent();
         Assert.StartsWith("{\"$schema\"", text.Value);
-        Assert.True(JsonSchemaDocument.TryParse(text, out var result, out _));
+        Assert.True(JsonSchemaDocument.TryParse(text.Encode(), out var result, out _));
         Assert.Equal("new", result.Schema);
         Assert.False(new JsonSchemaWriter(result.Edit()).SetSchemaFirst("new"));
     }
@@ -94,7 +94,7 @@ public sealed class FrontendDocumentsTests
         var input = TextContent.From(
             """{"resources":[{"variables":[{},null,{"dataSource":"model"},{"DataSource":"ignore"}]}]}"""
         );
-        Assert.True(FormsTextResourcesDocument.TryParse(input, out var doc, out _));
+        Assert.True(FormsTextResourcesDocument.TryParse(input.Encode(), out var doc, out _));
         Assert.True(new FormsTextResourcesParser(doc).TryParseDataSources(out var sources, out _));
         Assert.Equal(["model"], sources);
     }
@@ -103,7 +103,7 @@ public sealed class FrontendDocumentsTests
     public void DuplicateRootSchemasAreAmbiguous()
     {
         var text = TextContent.From("""{"$schema":"first","$schema":"last"}""");
-        Assert.True(JsonSchemaDocument.TryParse(text, out var doc, out _));
+        Assert.True(JsonSchemaDocument.TryParse(text.Encode(), out var doc, out _));
         Assert.Equal(AppFileProblemKind.Repeated, Assert.Single(doc.Problems).Kind);
     }
 
@@ -112,7 +112,7 @@ public sealed class FrontendDocumentsTests
     [InlineData("""{"DataTypes":[{"id":"a","taskId":"t","appLogic":{"classRef":"x"}}]}""")]
     public void Frontend3RequiresTheExactDataTypesName(string text)
     {
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(text), out var doc, out _));
+        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(text).Encode(), out var doc, out _));
         Assert.Null(Frontend3ApplicationMetadataParser.FormBinding(doc, out var problems));
         Assert.Equal("/dataTypes", Assert.Single(problems).Path);
     }

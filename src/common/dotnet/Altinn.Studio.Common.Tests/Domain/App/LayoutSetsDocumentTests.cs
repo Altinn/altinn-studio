@@ -9,11 +9,8 @@ using Assert = Xunit.Assert;
 
 public sealed class LayoutSetsDocumentTests
 {
-    private static FormsLayoutSetsDocument Document(string text)
-    {
-        Assert.True(FormsLayoutSetsDocument.TryParse(TextContent.From(text), out var document, out _));
-        return document;
-    }
+    private static FormsLayoutSetsDocument Document(string text) =>
+        JsonDocumentTest.Read<FormsLayoutSetsDocument>(text, FormsLayoutSetsDocument.TryParse);
 
     [Fact]
     public void V8ParsesEachLayoutSetAndOneThatCannotBeReadDoesNotKeepTheOthersFromBeingParsed()

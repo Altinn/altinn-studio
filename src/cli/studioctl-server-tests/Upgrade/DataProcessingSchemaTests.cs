@@ -266,7 +266,9 @@ public sealed class DataProcessingSchemaTests
 
     private static ValueList<V9Calculation> ReadCalculations(UpgradeRun run)
     {
-        Assert.True(FormsCalculationsDocument.TryParse(TextContent.From(run.Text(CalcFile)), out var document, out _));
+        Assert.True(
+            FormsCalculationsDocument.TryParse(TextContent.From(run.Text(CalcFile)).Encode(), out var document, out _)
+        );
         var parser = new V9CalculationsParser(document);
         Assert.True(parser.TryParseList(out _));
         var result = new List<V9Calculation>();

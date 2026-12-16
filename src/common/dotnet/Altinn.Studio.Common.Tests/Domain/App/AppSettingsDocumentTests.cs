@@ -13,11 +13,8 @@ public sealed class AppSettingsDocumentTests
     private static readonly AppSetting<bool> _flag = AppSetting.Flag("Section:Inner:Flag");
     private static readonly AppSetting<string> _text = AppSetting.Text("Section:Text");
 
-    private static AppSettingsDocument Document(string text)
-    {
-        Assert.True(AppSettingsDocument.TryParse(TextContent.From(text), out var document, out _));
-        return document;
-    }
+    private static AppSettingsDocument Document(string text) =>
+        JsonDocumentTest.Read<AppSettingsDocument>(text, AppSettingsDocument.TryParse);
 
     [Theory]
     [InlineData("""{"Section":{"Inner":{"Flag":true}}}""", true)]

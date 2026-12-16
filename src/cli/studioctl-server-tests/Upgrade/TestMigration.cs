@@ -41,7 +41,7 @@ internal static class Names
             : throw new InvalidOperationException("The file is not a list of names.");
 
     public static ValueList<string> In(UpgradeRun run, string path) =>
-        FormsApplicationMetadataDocument.TryParse(TextContent.From(run.Text(path)), out var document, out _)
+        FormsApplicationMetadataDocument.TryParse(TextContent.From(run.Text(path)).Encode(), out var document, out _)
             ? In(document)
             : throw new InvalidOperationException("The file is not a list of names.");
 

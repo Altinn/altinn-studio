@@ -44,11 +44,13 @@ public sealed class BrowserAssetsDocumentTests
                 ),
             ]
         );
-        Assert.True(FormsBrowserAssetsDocument.TryParse(FormsBrowserAssetsDocument.Empty, out var document, out _));
+        Assert.True(
+            FormsBrowserAssetsDocument.TryParse(FormsBrowserAssetsDocument.Empty.Encode(), out var document, out _)
+        );
         var edit = document.Edit();
         new V9BrowserAssetsWriter(edit).SetAssets(assets);
-        Assert.True(FormsBrowserAssetsDocument.TryParse(TextContent.From(json), out var expected, out _));
-        Assert.True(FormsBrowserAssetsDocument.TryParse(edit.ToContent(), out var written, out _));
+        Assert.True(FormsBrowserAssetsDocument.TryParse(TextContent.From(json).Encode(), out var expected, out _));
+        Assert.True(FormsBrowserAssetsDocument.TryParse(edit.ToContent().Encode(), out var written, out _));
         Assert.True(AppFileJson.SameValue(expected.Root, written.Root));
     }
 
@@ -61,7 +63,7 @@ public sealed class BrowserAssetsDocumentTests
             """;
         var expected = new V9BrowserAssets([new V9BrowserStylesheet("https://example.org/app.css")], []);
 
-        Assert.True(FormsBrowserAssetsDocument.TryParse(TextContent.From(json), out var document, out _));
+        Assert.True(FormsBrowserAssetsDocument.TryParse(TextContent.From(json).Encode(), out var document, out _));
         Assert.True(new V9BrowserAssetsParser(document).Matches(expected));
     }
 
@@ -75,14 +77,16 @@ public sealed class BrowserAssetsDocumentTests
     {
         var expected = new V9BrowserAssets([new V9BrowserStylesheet("https://example.org/app.css")], []);
 
-        Assert.True(FormsBrowserAssetsDocument.TryParse(TextContent.From(json), out var document, out _));
+        Assert.True(FormsBrowserAssetsDocument.TryParse(TextContent.From(json).Encode(), out var document, out _));
         Assert.False(new V9BrowserAssetsParser(document).Matches(expected));
     }
 
     [Fact]
     public void WriterCreatesJsonThatRoundTripsThroughParserAndMatches()
     {
-        Assert.True(FormsBrowserAssetsDocument.TryParse(FormsBrowserAssetsDocument.Empty, out var document, out _));
+        Assert.True(
+            FormsBrowserAssetsDocument.TryParse(FormsBrowserAssetsDocument.Empty.Encode(), out var document, out _)
+        );
         var expected = new V9BrowserAssets(
             [
                 new V9BrowserStylesheet("https://example.org/a.css"),
@@ -110,7 +114,7 @@ public sealed class BrowserAssetsDocumentTests
         new V9BrowserAssetsWriter(edit).SetAssets(expected);
         var written = edit.ToContent();
 
-        Assert.True(FormsBrowserAssetsDocument.TryParse(written, out var reparsed, out _));
+        Assert.True(FormsBrowserAssetsDocument.TryParse(written.Encode(), out var reparsed, out _));
         var parser = new V9BrowserAssetsParser(reparsed);
         Assert.True(parser.Matches(expected));
     }

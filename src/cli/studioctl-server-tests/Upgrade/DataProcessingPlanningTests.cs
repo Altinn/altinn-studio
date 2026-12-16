@@ -1221,7 +1221,9 @@ public sealed class DataProcessingPlanningTests
 
     private static ValueList<V9Calculation> ReadCalculations(UpgradeRun run)
     {
-        Assert.True(FormsCalculationsDocument.TryParse(TextContent.From(run.Text(CalcFile)), out var document, out _));
+        Assert.True(
+            FormsCalculationsDocument.TryParse(TextContent.From(run.Text(CalcFile)).Encode(), out var document, out _)
+        );
         var parser = new V9CalculationsParser(document);
         Assert.True(parser.TryParseList(out _));
         var result = new List<V9Calculation>();
@@ -1235,7 +1237,9 @@ public sealed class DataProcessingPlanningTests
 
     private static string[] ReadRuleIds(UpgradeRun run, string path = Rules)
     {
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(path)), out var doc, out _));
+        Assert.True(
+            FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(path)).Encode(), out var doc, out _)
+        );
         return [.. doc.DataProcessing.Select(r => r.Id)];
     }
 

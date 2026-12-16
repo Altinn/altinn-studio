@@ -10,11 +10,8 @@ using Assert = Xunit.Assert;
 
 public sealed class RuleConfigurationDocumentTests
 {
-    private static FormsRuleConfigurationDocument Document(string text)
-    {
-        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(text), out var document, out _));
-        return document;
-    }
+    private static FormsRuleConfigurationDocument Document(string text) =>
+        JsonDocumentTest.Read<FormsRuleConfigurationDocument>(text, FormsRuleConfigurationDocument.TryParse);
 
     // Each rule as its id and what is written under it.
     private static FormsRuleConfigurationDocument Rules(params (string Id, string Rule)[] rules) =>
@@ -203,7 +200,7 @@ public sealed class RuleConfigurationDocumentTests
         writer.RemoveRule(document.DataProcessing[0]);
         writer.RemoveRule(document.ConditionalRendering[0]);
 
-        Assert.True(FormsRuleConfigurationDocument.TryParse(edit.ToContent(), out var changed, out _));
+        Assert.True(FormsRuleConfigurationDocument.TryParse(edit.ToContent().Encode(), out var changed, out _));
         Assert.Empty(changed.ConditionalRendering);
         Assert.Equal(["keep"], changed.DataProcessing.Select(rule => rule.Id));
         Assert.Contains(
@@ -226,7 +223,7 @@ public sealed class RuleConfigurationDocumentTests
 
         new V8RuleConfigurationWriter(edit).RemoveComponent(document.ConditionalRendering[0], "details");
 
-        Assert.True(FormsRuleConfigurationDocument.TryParse(edit.ToContent(), out var changed, out _));
+        Assert.True(FormsRuleConfigurationDocument.TryParse(edit.ToContent().Encode(), out var changed, out _));
         Assert.True(
             new V8RuleConfigurationParser(changed).TryParse(
                 changed.ConditionalRendering[0],

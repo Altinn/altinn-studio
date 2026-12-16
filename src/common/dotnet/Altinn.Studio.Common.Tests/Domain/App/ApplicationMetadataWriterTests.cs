@@ -212,7 +212,7 @@ public sealed class ApplicationMetadataWriterTests
     private static FormsApplicationMetadataDocument Items(string items)
     {
         var text = TextContent.From($$"""{"dataTypes":[{{items}}]}""");
-        Assert.True(FormsApplicationMetadataDocument.TryParse(text, out var document, out _));
+        Assert.True(FormsApplicationMetadataDocument.TryParse(text.Encode(), out var document, out _));
         return document;
     }
 
@@ -236,7 +236,9 @@ public sealed class ApplicationMetadataWriterTests
     [InlineData("""{ "OnProcessEnd": { "Confirm": false } }""", """{ "OnProcessEnd": { "Confirm": true } }""")]
     public void ConfirmingAtProcessEndIsSetWhereItIsWrittenOrAddedLast(string text, string expected)
     {
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(text), out var document, out _));
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(TextContent.From(text).Encode(), out var document, out _)
+        );
         var edit = document.Edit();
 
         new V9ApplicationMetadataWriter(edit).SetConfirmOnProcessEnd(true);
@@ -249,7 +251,9 @@ public sealed class ApplicationMetadataWriterTests
     [InlineData("""{ "onProcessEnd": { "confirm": true, "confirm": false } }""")]
     public void ConfirmingIsNotSetWhereTheApplicationDoesNotParse(string text)
     {
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(text), out var document, out _));
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(TextContent.From(text).Encode(), out var document, out _)
+        );
 
         Assert.Throws<InvalidOperationException>(() =>
             new V9ApplicationMetadataWriter(document.Edit()).SetConfirmOnProcessEnd(true)
@@ -284,7 +288,9 @@ public sealed class ApplicationMetadataWriterTests
               "title": "\"enablePdfCreation\": true"
             }
             """;
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(source), out var document, out _));
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(TextContent.From(source).Encode(), out var document, out _)
+        );
         var edit = document.Edit();
         var writer = new V8ApplicationMetadataWriter(edit);
 
@@ -295,7 +301,9 @@ public sealed class ApplicationMetadataWriterTests
         var updated = edit.ToContent().Value;
         Assert.Equal(expected, updated);
 
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(updated), out var second, out _));
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(TextContent.From(updated).Encode(), out var second, out _)
+        );
         var secondEdit = second.Edit();
         var secondWriter = new V8ApplicationMetadataWriter(secondEdit);
         Assert.False(secondWriter.RemoveEnablePdfCreation());
@@ -309,7 +317,9 @@ public sealed class ApplicationMetadataWriterTests
     [InlineData("{\r\n  \"id\":\"a\",\r\n  \"enablePdfCreation\":true\r\n}\r\n", "{\r\n  \"id\":\"a\"\r\n}\r\n")]
     public void RemovingEnablePdfCreationPreservesOtherPropertiesAndLineEndings(string source, string expected)
     {
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(source), out var document, out _));
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(TextContent.From(source).Encode(), out var document, out _)
+        );
         var edit = document.Edit();
         var writer = new V8ApplicationMetadataWriter(edit);
         writer.RemoveEnablePdfCreation();
@@ -330,13 +340,17 @@ public sealed class ApplicationMetadataWriterTests
     [InlineData("""{"id": "ttd/test", "eFormidling": null}""", """{"id": "ttd/test" }""")]
     public void EFormidlingIsRemovedWithoutTouchingOtherProperties(string source, string expected)
     {
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(source), out var document, out _));
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(TextContent.From(source).Encode(), out var document, out _)
+        );
         var edit = document.Edit();
         Assert.True(new V8ApplicationMetadataWriter(edit).RemoveEFormidling());
         var updated = edit.ToContent().Value;
         Assert.Equal(expected, updated);
 
-        Assert.True(FormsApplicationMetadataDocument.TryParse(TextContent.From(updated), out var second, out _));
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(TextContent.From(updated).Encode(), out var second, out _)
+        );
         var secondEdit = second.Edit();
         Assert.False(new V8ApplicationMetadataWriter(secondEdit).RemoveEFormidling());
         Assert.Same(second.Content, secondEdit.ToContent());

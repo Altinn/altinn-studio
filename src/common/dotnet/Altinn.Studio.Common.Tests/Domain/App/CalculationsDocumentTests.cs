@@ -11,11 +11,8 @@ using Assert = Xunit.Assert;
 
 public sealed class CalculationsDocumentTests
 {
-    private static FormsCalculationsDocument Document(string text)
-    {
-        Assert.True(FormsCalculationsDocument.TryParse(TextContent.From(text), out var document, out _));
-        return document;
-    }
+    private static FormsCalculationsDocument Document(string text) =>
+        JsonDocumentTest.Read<FormsCalculationsDocument>(text, FormsCalculationsDocument.TryParse);
 
     [Theory]
     [InlineData("""{"calculations":{"a":{"expression":1},"b":{"expression":2}}}""")]
@@ -206,14 +203,14 @@ public sealed class CalculationsDocumentTests
     [Fact]
     public void V9AppendsCalculationsToAnEmptyOrExistingList()
     {
-        Assert.True(FormsCalculationsDocument.TryParse(FormsCalculationsDocument.Empty, out var empty, out _));
+        Assert.True(FormsCalculationsDocument.TryParse(FormsCalculationsDocument.Empty.Encode(), out var empty, out _));
         var createdEdit = empty.Edit();
         new V9CalculationsWriter(createdEdit).AddCalculation(
             "total",
             new FormsExpression.FunctionCall("plus", [new FormsExpression.Number(1), new FormsExpression.Number(2)])
         );
 
-        Assert.True(FormsCalculationsDocument.TryParse(createdEdit.ToContent(), out var created, out _));
+        Assert.True(FormsCalculationsDocument.TryParse(createdEdit.ToContent().Encode(), out var created, out _));
         var createdParser = new V9CalculationsParser(created);
         Assert.True(createdParser.TryParseList(out _));
         Assert.True(createdParser.TryParse(Assert.Single(created.Calculations), out var first, out _));
@@ -225,7 +222,7 @@ public sealed class CalculationsDocumentTests
 
         var existingEdit = created.Edit();
         new V9CalculationsWriter(existingEdit).AddCalculation("other", new FormsExpression.Number(3));
-        Assert.True(FormsCalculationsDocument.TryParse(existingEdit.ToContent(), out var updated, out _));
+        Assert.True(FormsCalculationsDocument.TryParse(existingEdit.ToContent().Encode(), out var updated, out _));
         Assert.Equal(2, updated.Calculations.Count);
     }
 }

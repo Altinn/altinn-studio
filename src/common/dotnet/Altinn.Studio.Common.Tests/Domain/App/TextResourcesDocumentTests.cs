@@ -11,11 +11,8 @@ using Assert = Xunit.Assert;
 
 public sealed class TextResourcesDocumentTests
 {
-    private static FormsTextResourcesDocument Document(string text)
-    {
-        Assert.True(FormsTextResourcesDocument.TryParse(TextContent.From(text), out var document, out _));
-        return document;
-    }
+    private static FormsTextResourcesDocument Document(string text) =>
+        JsonDocumentTest.Read<FormsTextResourcesDocument>(text, FormsTextResourcesDocument.TryParse);
 
     [Theory]
     [InlineData("\r\n")]
@@ -89,9 +86,9 @@ public sealed class TextResourcesDocumentTests
     [Fact]
     public void AFileThatIsNotAJsonObjectHasNoDocument()
     {
-        Assert.False(FormsTextResourcesDocument.TryParse(TextContent.From("[]"), out _, out var notObject));
+        Assert.False(FormsTextResourcesDocument.TryParse(TextContent.From("[]").Encode(), out _, out var notObject));
         Assert.IsType<AppFileError.NotAnObject>(notObject);
-        Assert.False(FormsTextResourcesDocument.TryParse(TextContent.From("{"), out _, out var notJson));
+        Assert.False(FormsTextResourcesDocument.TryParse(TextContent.From("{").Encode(), out _, out var notJson));
         Assert.IsType<AppFileError.NotJson>(notJson);
         Assert.False(FormsTextResourcesDocument.TryParse([0xFF], out _, out var notUtf8));
         Assert.IsType<AppFileError.NotUtf8>(notUtf8);

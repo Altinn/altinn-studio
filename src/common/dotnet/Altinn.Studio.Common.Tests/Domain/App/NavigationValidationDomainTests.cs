@@ -50,7 +50,7 @@ public sealed class NavigationValidationDomainTests
         );
 
         const string legacy = """{"sets":[],"uiSettings":{"validationOnNavigation":{"page":"all","show":[]}}}""";
-        Assert.True(FormsLayoutSetsDocument.TryParse(TextContent.From(legacy), out var setsDoc, out _));
+        Assert.True(FormsLayoutSetsDocument.TryParse(TextContent.From(legacy).Encode(), out var setsDoc, out _));
         Assert.True(new V8LayoutSetsParser(setsDoc).TryParseUiSettings(out var uiSettings, out _));
         Assert.NotNull(uiSettings);
         Assert.True(uiSettings.TryParseValidationOnNavigation(out var legacyVal, out _));
