@@ -7,9 +7,7 @@ namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
 /// A VS Code launch configuration (<c>.vscode/launch.json</c>) as it is written, with comments and trailing commas.
-/// It knows where the <c>program</c> paths of launch configurations are written and nothing of what they mean:
-/// <see cref="VsCodeLaunch"/> gives what they say, and <see cref="VsCodeLaunchWriter"/> changes them through
-/// <see cref="Edit"/>.
+/// The <c>program</c> paths can be changed through <see cref="Edit"/>.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -28,9 +26,8 @@ sealed class VsCodeLaunchDocument : IAppDocument
         _file = file;
         var problems = new List<AppFileProblem>();
         var programs = new List<VsCodeLaunchProgramEntry>();
-        using var lines = new TextLines(Content.Value);
 
-        CollectPrograms(file.Root, lines, programs);
+        CollectPrograms(file.Root, programs);
 
         int count = AppFileJson.Find(file.Root, ConfigurationsName, out NanoJsonProperty written, exactCase: true);
         if (count > 1)
@@ -48,7 +45,7 @@ sealed class VsCodeLaunchDocument : IAppDocument
                     continue;
                 }
 
-                CollectPrograms(configuration, lines, programs);
+                CollectPrograms(configuration, programs);
                 foreach (NanoJsonProperty property in configuration.EnumerateObject())
                 {
                     if (
@@ -60,7 +57,7 @@ sealed class VsCodeLaunchDocument : IAppDocument
                         )
                     )
                     {
-                        CollectPrograms(property.Value, lines, programs);
+                        CollectPrograms(property.Value, programs);
                     }
                 }
             }
@@ -116,20 +113,13 @@ sealed class VsCodeLaunchDocument : IAppDocument
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content);
 
-    private void CollectPrograms(NanoJsonValue container, TextLines lines, List<VsCodeLaunchProgramEntry> programs)
+    private void CollectPrograms(NanoJsonValue container, List<VsCodeLaunchProgramEntry> programs)
     {
         foreach (NanoJsonProperty property in container.EnumerateObject())
         {
             if (property.IsPropertyName(ProgramName.AsSpan()) && property.Value.TryGetString(out string? value))
             {
-                programs.Add(
-                    new VsCodeLaunchProgramEntry(
-                        this,
-                        property.Value,
-                        value,
-                        lines.Range(property.Value.Start, property.Value.End)
-                    )
-                );
+                programs.Add(new VsCodeLaunchProgramEntry(this, property.Value, value));
             }
         }
     }
@@ -145,25 +135,17 @@ internal
 #endif
 sealed class VsCodeLaunchProgramEntry
 {
-    internal VsCodeLaunchProgramEntry(
-        VsCodeLaunchDocument document,
-        NanoJsonValue valueNode,
-        string value,
-        TextRange range
-    )
+    internal VsCodeLaunchProgramEntry(VsCodeLaunchDocument document, NanoJsonValue valueNode, string value)
     {
         Document = document;
         ValueNode = valueNode;
-        Value = value;
-        Range = range;
+        Path = value;
     }
-
-    /// <summary>Where the program value is written.</summary>
-    public TextRange Range { get; }
 
     internal VsCodeLaunchDocument Document { get; }
 
     internal NanoJsonValue ValueNode { get; }
 
-    internal string Value { get; }
+    /// <summary>The program path.</summary>
+    public string Path { get; }
 }

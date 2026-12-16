@@ -84,16 +84,15 @@ internal sealed class AssemblyName : IMigration
         if (file is null)
             return;
 
-        var said = VsCodeLaunch.Read(file.Document);
         var write = new VsCodeLaunchWriter(file.Edit);
         var changed = false;
-        foreach (var program in said.Programs)
+        foreach (var program in file.Document.Programs)
         {
             var updated = ReplaceDllName(program.Path);
             if (string.Equals(updated, program.Path, StringComparison.Ordinal))
                 continue;
 
-            write.SetProgram(program.Entry, updated);
+            write.SetProgram(program, updated);
             changed = true;
         }
 

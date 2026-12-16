@@ -42,20 +42,19 @@ public sealed class VsCodeLaunchDocumentTests
 
         var document = Document(input);
         Assert.Empty(document.Problems);
-        var launch = VsCodeLaunch.Read(document);
         Assert.Equal(
             [
                 "${workspaceFolder}/App/bin/Debug/net8.0/Altinn.App.dll",
                 "${workspaceFolder}\\App\\bin\\Debug\\net8.0\\Altinn.App.dll",
             ],
-            launch.Programs.Select(program => program.Path)
+            document.Programs.Select(program => program.Path)
         );
 
         var edit = document.Edit();
         var writer = new VsCodeLaunchWriter(edit);
-        foreach (var program in launch.Programs)
+        foreach (var program in document.Programs)
         {
-            writer.SetProgram(program.Entry, program.Path.Replace("Altinn.App.dll", "Altinn.Application.dll"));
+            writer.SetProgram(program, program.Path.Replace("Altinn.App.dll", "Altinn.Application.dll"));
         }
 
         Assert.Equal(
@@ -86,12 +85,11 @@ public sealed class VsCodeLaunchDocumentTests
     public void SupportsRootProgramProperty()
     {
         var document = Document("""{ "program": "${workspaceFolder}/App/bin/Debug/net8.0/Altinn.App.dll" }""");
-        var launch = VsCodeLaunch.Read(document);
-        var program = Assert.Single(launch.Programs);
+        var program = Assert.Single(document.Programs);
 
         var edit = document.Edit();
         new VsCodeLaunchWriter(edit).SetProgram(
-            program.Entry,
+            program,
             "${workspaceFolder}/App/bin/Debug/net8.0/Altinn.Application.dll"
         );
 

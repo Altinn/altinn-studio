@@ -29,11 +29,10 @@ internal sealed class DockerfileImages(string targetFramework, Func<AppPath?, Fi
                 return;
             }
 
-            var said = Dockerfile.Read(file.Document);
             var write = new DockerfileWriter(file.Edit);
             var changed = new List<Evidence>();
             var foundDotnetImage = false;
-            foreach (var image in said.BaseImages)
+            foreach (var image in file.Document.BaseImages)
             {
                 if (!IsDotnetBaseImage(image.Repository) || image.Tag is null)
                     continue;
@@ -42,8 +41,8 @@ internal sealed class DockerfileImages(string targetFramework, Func<AppPath?, Fi
                 if (string.Equals(image.Tag, _imageTag, StringComparison.Ordinal))
                     continue;
 
-                write.SetTag(image.Entry, _imageTag);
-                changed.Add(new Evidence(file.Path, image.Entry.Line, "FROM"));
+                write.SetTag(image, _imageTag);
+                changed.Add(new Evidence(file.Path, image.Line, "FROM"));
             }
 
             if (changed.Count > 0)

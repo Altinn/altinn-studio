@@ -33,8 +33,7 @@ public sealed class DockerfileDocumentTests
         );
 
         Assert.Empty(document.Problems);
-        var dockerfile = Dockerfile.Read(document);
-        Assert.Equal(4, dockerfile.BaseImages.Count);
+        Assert.Equal(4, document.BaseImages.Count);
         Assert.Equal(
             [
                 (2, "mcr.microsoft.com/dotnet/sdk", "8.0-alpine"),
@@ -42,7 +41,7 @@ public sealed class DockerfileDocumentTests
                 (5, "localhost:5000/tools/helper", "1.2"),
                 (6, "scratch", null),
             ],
-            dockerfile.BaseImages.Select(image => (image.Entry.Line, image.Repository, image.Tag))
+            document.BaseImages.Select(image => (image.Line, image.Repository, image.Tag))
         );
     }
 
@@ -66,9 +65,9 @@ public sealed class DockerfileDocumentTests
 
         var edit = document.Edit();
         var writer = new DockerfileWriter(edit);
-        foreach (var image in Dockerfile.Read(document).BaseImages)
+        foreach (var image in document.BaseImages)
         {
-            writer.SetTag(image.Entry, "11.0-alpine");
+            writer.SetTag(image, "11.0-alpine");
         }
 
         var updated = edit.ToContent();

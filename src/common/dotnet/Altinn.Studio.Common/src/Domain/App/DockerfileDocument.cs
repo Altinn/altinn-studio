@@ -6,9 +6,7 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// A container build file (<c>Dockerfile</c>) as it is written. It knows where the <c>FROM</c> base images are written
-/// and nothing of what they mean: <see cref="Dockerfile"/> gives what they say, and <see cref="DockerfileWriter"/>
-/// changes them through <see cref="Edit"/>.
+/// A container build file (<c>Dockerfile</c>) as it is written. The <c>FROM</c> base images can be changed through <see cref="Edit"/>.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -24,7 +22,6 @@ sealed class DockerfileDocument : IAppDocument
         Content = content;
         var text = content.Value;
         var entries = new List<DockerfileBaseImageEntry>();
-        using var lines = new TextLines(text);
         int lineNumber = 0;
         int position = 0;
         while (position <= text.Length)
@@ -35,7 +32,7 @@ sealed class DockerfileDocument : IAppDocument
             int contentEnd = lineEnd > lineStart && text[lineEnd - 1] == '\r' ? lineEnd - 1 : lineEnd;
             lineNumber++;
 
-            if (TryReadFrom(text, lineStart, contentEnd, lineNumber, lines, out DockerfileBaseImageEntry? entry))
+            if (TryReadFrom(text, lineStart, contentEnd, lineNumber, out DockerfileBaseImageEntry? entry))
             {
                 entries.Add(entry);
             }
@@ -98,7 +95,6 @@ sealed class DockerfileDocument : IAppDocument
         int lineStart,
         int lineEnd,
         int lineNumber,
-        TextLines lines,
         [NotNullWhen(true)] out DockerfileBaseImageEntry? entry
     )
     {
@@ -152,15 +148,7 @@ sealed class DockerfileDocument : IAppDocument
             tag = null;
         }
 
-        entry = new DockerfileBaseImageEntry(
-            this,
-            lineNumber,
-            lines.Range(lineStart, lineEnd),
-            repository,
-            tag,
-            tagStart,
-            tagEnd
-        );
+        entry = new DockerfileBaseImageEntry(this, lineNumber, repository, tag, tagStart, tagEnd);
         return true;
     }
 }
@@ -178,7 +166,6 @@ sealed class DockerfileBaseImageEntry
     internal DockerfileBaseImageEntry(
         DockerfileDocument document,
         int line,
-        TextRange range,
         string repository,
         string? tag,
         int tagStart,
@@ -187,7 +174,6 @@ sealed class DockerfileBaseImageEntry
     {
         Document = document;
         Line = line;
-        Range = range;
         Repository = repository;
         Tag = tag;
         TagStart = tagStart;
@@ -197,14 +183,13 @@ sealed class DockerfileBaseImageEntry
     /// <summary>The 1-based line number of the <c>FROM</c> instruction.</summary>
     public int Line { get; }
 
-    /// <summary>Where the <c>FROM</c> instruction is written.</summary>
-    public TextRange Range { get; }
-
     internal DockerfileDocument Document { get; }
 
-    internal string Repository { get; }
+    /// <summary>The base image repository.</summary>
+    public string Repository { get; }
 
-    internal string? Tag { get; }
+    /// <summary>The tag, if written.</summary>
+    public string? Tag { get; }
 
     internal int TagStart { get; }
 
