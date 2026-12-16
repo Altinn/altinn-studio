@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration.ConditionalRenderingRules;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -353,15 +354,45 @@ public sealed class NavigationValidationAdvisorTests : IDisposable
     }
 
     [Fact]
-    public async Task UnreadableLayout_ProducesTodo()
+    public async Task UnreadableLayout_WarnsBecauseTheLayoutStepReportsTheTodo()
     {
         _app.Write("ui/Task_1/layouts/B.json", "{not json");
 
+        var result = await Analyze();
+
+        Assert.Empty(result.Todos);
         Assert.Contains(
             "could not check navigation validation",
-            Assert.Single((await Analyze()).Todos),
+            Assert.Single(result.Warnings),
             StringComparison.Ordinal
         );
+        Assert.Equal("layouts.navigationUnreadable", Assert.Single(result.Findings).Code);
+    }
+
+    [Fact]
+    public async Task PendingRuleMarker_WarnsBecauseTheLayoutStepReportsTheTodo()
+    {
+        _app.Write(
+            "ui/Task_1/layouts/B.json",
+            ManualRuleMarker.Render(
+                $$"""
+                {
+                  "data": {
+                    "layout": [{
+                      "id": "a",
+                      "hidden": {{ManualRuleMarker.Placeholder("rule").ToJsonString()}}
+                    }]
+                  }
+                }
+                """
+            )
+        );
+
+        var result = await Analyze();
+
+        Assert.Empty(result.Todos);
+        Assert.Contains("finish the layout conversion", Assert.Single(result.Warnings), StringComparison.Ordinal);
+        Assert.Equal("layouts.navigationUnconverted", Assert.Single(result.Findings).Code);
     }
 
     [Theory]

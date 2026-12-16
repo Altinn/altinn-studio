@@ -73,7 +73,7 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         {
             var path = UpgradeEvidence.Relative(projectFolder, issue.FilePath);
             builder.Findings.Add(
-                UpgradeFinding.Manual(
+                UpgradeFinding.Warning(
                     "layouts.navigationUnreadable",
                     $"{path}: could not check navigation validation because the layout is not valid JSON. Fix the file and run the upgrade again.",
                     [UpgradeEvidence.File(path)]
@@ -84,7 +84,7 @@ internal sealed class NavigationValidationAdvisor(string projectFolder)
         {
             var path = UpgradeEvidence.Relative(projectFolder, file);
             builder.Findings.Add(
-                UpgradeFinding.Manual(
+                UpgradeFinding.Warning(
                     "layouts.navigationUnconverted",
                     $"{path}: finish the layout conversion and run the upgrade again to check navigation validation.",
                     [UpgradeEvidence.File(path)]

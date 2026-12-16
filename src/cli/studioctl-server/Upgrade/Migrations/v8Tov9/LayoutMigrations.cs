@@ -290,7 +290,7 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         }
         if (kept.Count > 0)
             findings.Add(
-                UpgradeFinding.Manual(
+                UpgradeFinding.Warning(
                     "layouts.keptRules",
                     $"Kept legacy rule files in {kept.Count} layout set(s) that still need manual work.",
                     [.. kept.Select(set => UpgradeEvidence.File(set.RelativeFolder))]
