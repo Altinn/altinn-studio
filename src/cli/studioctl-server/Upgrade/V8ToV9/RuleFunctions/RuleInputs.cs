@@ -3,8 +3,23 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 
-internal static class RuleInputs
+internal sealed record HandlerScript(AppPath Path, RuleHandler? Read, string? Error);
+
+internal sealed class RuleInputs(ValueList<RawSource> handlers, ValueList<RawSource> optionFiles)
 {
+    private readonly Dictionary<AppPath, RawSource> _handlers = handlers.ToDictionary(file => file.Path);
+    public Func<string, ValueList<FormsOption>?> OptionList { get; } = Options(optionFiles);
+    public IEnumerable<AppPath> HandlerPaths => _handlers.Keys;
+
+    public HandlerScript? Handler(AppPath path)
+    {
+        if (!_handlers.TryGetValue(path, out var raw))
+            return null;
+        if (!TextContent.TryDecode(raw.Bytes.Span, out var script))
+            return new(path, null, null);
+        return new(path, RuleHandler.Read(script.Value, out var error), error);
+    }
+
     // The data type each layout set fills in, and the class of its data model, by the id of the layout set.
     internal static Dictionary<string, (string DataType, string? ClassRef)> DataTypes(
         ReadFile<FormsLayoutSetsDocument>? layoutSets,
@@ -46,7 +61,7 @@ internal static class RuleInputs
         return sets;
     }
 
-    internal static Func<string, ValueList<FormsOption>?> Options(ValueList<RawSource> files)
+    private static Func<string, ValueList<FormsOption>?> Options(ValueList<RawSource> files)
     {
         var raw = files
             .Where(file => file.Path.FileName.EndsWith(".json", StringComparison.Ordinal))

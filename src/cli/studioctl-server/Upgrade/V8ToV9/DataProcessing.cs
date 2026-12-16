@@ -40,8 +40,7 @@ internal sealed class DataProcessing : IMigration
             var modelInfoBySet = RuleInputs.DataTypes(layoutSetDoc, run.Read(metadata));
             var modelTypes = DataModelFields.Compile(run.Read(models));
             var allPages = run.Read(pages);
-            var allHandlers = run.Read(handlers).ToDictionary(file => file.Path, file => file);
-            var optionList = RuleInputs.Options(run.Read(optionFiles));
+            var inputs = new RuleInputs(run.Read(handlers), run.Read(optionFiles));
             var openCalculations = run.Open(calculations).ToDictionary(file => file.Path);
             var openSchemas = run.Open(schemas).ToDictionary(file => file.Path);
             var openCode = run.Open(code);
@@ -74,12 +73,16 @@ internal sealed class DataProcessing : IMigration
                     ?? throw new InvalidOperationException("A rule configuration is in a folder.");
                 var layoutSet = folder.FileName;
                 var handlerPath = folder.Combine("RuleHandler.js");
-                var (handler, handlerError) = ReadHandler(allHandlers, handlerPath);
+                var script = inputs.Handler(handlerPath);
+                var handler = script?.Read;
+                var handlerError = script switch
+                {
+                    null => "RuleHandler.js was not found",
+                    { Read: null, Error: null } => "RuleHandler.js is not UTF-8",
+                    _ => script.Error,
+                };
 
-                if (
-                    !modelInfoBySet.TryGetValue(layoutSet, out var modelInfo)
-                    || string.IsNullOrEmpty(modelInfo.ClassRef)
-                )
+                if (!modelInfoBySet.TryGetValue(layoutSet, out var modelInfo) || modelInfo.ClassRef is null)
                 {
                     ReportUnresolvedSet(
                         run,
@@ -102,7 +105,12 @@ internal sealed class DataProcessing : IMigration
                     .Where(input => !string.IsNullOrEmpty(input.Field))
                     .Select(input => RulePaths.WithoutRowIndices(input.Field))
                     .ToHashSet(StringComparer.Ordinal);
-                var inputOptions = CalculationInputOptions.Load(setPages, modelInfo.DataType, neededFields, optionList);
+                var inputOptions = CalculationInputOptions.Load(
+                    setPages,
+                    modelInfo.DataType,
+                    neededFields,
+                    inputs.OptionList
+                );
                 var fields = DataModelFields.Of(modelTypes, modelInfo.ClassRef);
 
                 calculationInputs.Add(
@@ -151,7 +159,7 @@ internal sealed class DataProcessing : IMigration
                     calculationPlan.PendingByLayoutSet.GetValueOrDefault(set.LayoutSet) ?? []
                 ))
                 .ToList();
-            var knownLayoutSets = CollectKnownLayoutSets(configFiles, allHandlers.Keys, allPages, layoutSetDoc);
+            var knownLayoutSets = CollectKnownLayoutSets(configFiles, inputs.HandlerPaths, allPages, layoutSetDoc);
             var processorPlan = ProcessorPlanner.Plan(processorInputs, knownLayoutSets, openCode, existingCodeByPath);
             ApplyProcessorPlan(run, code, processorPlan, writersByConfig);
         });
@@ -265,19 +273,6 @@ internal sealed class DataProcessing : IMigration
                 )
             );
         }
-    }
-
-    private static (RuleHandler? Handler, string? Error) ReadHandler(
-        Dictionary<AppPath, RawSource> allHandlers,
-        AppPath handlerPath
-    )
-    {
-        if (!allHandlers.TryGetValue(handlerPath, out var rawHandler))
-            return (null, "RuleHandler.js was not found");
-        if (!TextContent.TryDecode(rawHandler.Bytes.Span, out var script))
-            return (null, "RuleHandler.js is not UTF-8");
-        var handler = RuleHandler.Read(script.Value, out var error);
-        return (handler, error);
     }
 
     private static void ReportUnresolvedSet(

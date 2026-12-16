@@ -53,8 +53,7 @@ internal sealed class ConditionalRendering : IMigration
             var app = new AppRules(
                 run.Open(pages),
                 run.Read(sourcePages),
-                run.Read(handlers),
-                run.Read(optionFiles),
+                new RuleInputs(run.Read(handlers), run.Read(optionFiles)),
                 RuleInputs.DataTypes(run.Read(layoutSets), run.Read(metadata)),
                 DataModelFields.Compile(run.Read(models))
             );
@@ -134,7 +133,7 @@ internal sealed class ConditionalRendering : IMigration
             return (
                 "layouts.conditionalHandler",
                 $"{named} calls '{rule.Function}' in {handler.Path}, which cannot be read as JavaScript: "
-                    + $"{handler.Error}. {Todo}"
+                    + $"{handler.Error ?? "it is not UTF-8"}. {Todo}"
             );
 
         if (rule.Components.All(id => set.Component(id) is null))
@@ -158,52 +157,28 @@ internal sealed class ConditionalRendering : IMigration
     private static string Names(IEnumerable<string> ids) => string.Join(", ", ids.Select(id => $"'{id}'"));
 
     // What the rules of every layout set of the app work on.
-    private sealed class AppRules
+    private sealed class AppRules(
+        ValueList<OpenFile<FormsLayoutDocument>> pages,
+        ValueList<ReadFile<FormsLayoutDocument>> sourcePages,
+        RuleInputs inputs,
+        Dictionary<string, (string DataType, string? ClassRef)> dataTypes,
+        Compilation models
+    )
     {
-        private readonly ValueList<OpenFile<FormsLayoutDocument>> _pages;
-        private readonly ValueList<ReadFile<FormsLayoutDocument>> _sourcePages;
-        private readonly ValueList<RawSource> _handlers;
-        private readonly Func<string, ValueList<FormsOption>?> _options;
-        private readonly Dictionary<string, (string DataType, string? ClassRef)> _dataTypes;
-        private readonly Compilation _models;
-
-        public AppRules(
-            ValueList<OpenFile<FormsLayoutDocument>> pages,
-            ValueList<ReadFile<FormsLayoutDocument>> sourcePages,
-            ValueList<RawSource> handlers,
-            ValueList<RawSource> optionFiles,
-            Dictionary<string, (string DataType, string? ClassRef)> dataTypes,
-            Compilation models
-        )
-        {
-            _pages = pages;
-            _sourcePages = sourcePages;
-            _handlers = handlers;
-            _options = RuleInputs.Options(optionFiles);
-            _dataTypes = dataTypes;
-            _models = models;
-        }
-
         public LayoutSetRules LayoutSet(AppPath folder, HashSet<string> neededFields)
         {
             var layouts = folder.Combine(AppPaths.LayoutsFolderName).Value;
             var handlerPath = folder.Combine("RuleHandler.js");
-            var handler = new HandlerScript(handlerPath, null, null);
-            if (_handlers.FirstOrDefault(each => each.Path == handlerPath) is not { } raw)
-                handler = null;
-            else if (!TextContent.TryDecode(raw.Bytes.Span, out var script))
-                handler = handler with { Error = "it is not UTF-8" };
-            else
-                handler = handler with { Read = RuleHandler.Read(script.Value, out var error), Error = error };
-            var model = _dataTypes.TryGetValue(folder.FileName, out var found) ? found : default;
+            var handler = inputs.Handler(handlerPath);
+            var model = dataTypes.TryGetValue(folder.FileName, out var found) ? found : default;
             return new LayoutSetRules(
                 handler,
-                [.. _pages.Where(page => page.Path.Directory == layouts)],
-                [.. _sourcePages.Where(page => page.Path.Directory == layouts)],
+                [.. pages.Where(page => page.Path.Directory == layouts)],
+                [.. sourcePages.Where(page => page.Path.Directory == layouts)],
                 model.DataType,
-                model.ClassRef is { } classRef ? DataModelFields.Of(_models, classRef) : null,
+                model.ClassRef is { } classRef ? DataModelFields.Of(models, classRef) : null,
                 neededFields,
-                id => id is "." or ".." ? null : _options(id)
+                id => id is "." or ".." ? null : inputs.OptionList(id)
             );
         }
     }
@@ -379,9 +354,6 @@ internal sealed class ConditionalRendering : IMigration
             return null;
         }
     }
-
-    // The functions of the rules of a layout set, or why they cannot be read.
-    private sealed record HandlerScript(AppPath Path, RuleHandler? Read, string? Error);
 
     // A component a rule hides or shows, and what it is hidden by so far in this run.
     private sealed class Target(AppPath page, LayoutComponentEntry entry, V8LayoutComponent read, V9LayoutWriter writer)
