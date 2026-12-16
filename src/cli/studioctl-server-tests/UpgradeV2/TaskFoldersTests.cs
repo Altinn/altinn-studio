@@ -379,4 +379,460 @@ public sealed class TaskFoldersTests
         Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
         Assert.False(Has(run, AppPaths.UiSettings));
     }
+
+    [Theory]
+    [InlineData("data")]
+    [InlineData("payment")]
+    [InlineData("signing")]
+    public async Task BindingPreservesBomCrlfAndLeadingCommentsForTaskTypesRequiringADataType(string taskType)
+    {
+        const string before =
+            "// { leading comment\r\n{\r\n  \"pages\" : { \"order\" : [\"A B\"] }, // comment\r\n}\r\n";
+        byte[] sourceBytes = [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(before)];
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+            .WithFile(AppPaths.Metadata, Metadata)
+            .WithFile(AppPaths.Process, Process(("Task_1", taskType)))
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/form/Settings.json", sourceBytes);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
+        Assert.False(Has(run, AppPaths.LayoutSets));
+        const string expected =
+            "// { leading comment\r\n{\r\n  \"pages\" : { \"order\" : [\"A B\"] },\r\n  \"defaultDataType\" : \"model\", // comment\r\n}\r\n";
+        byte[] expectedBytes = [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(expected)];
+        Assert.Equal(expectedBytes, Bytes(run, "App/ui/Task_1/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData("""{ "defaultDataType":"model", "extra" : "A B" }""")]
+    [InlineData("""{"DefaultDataType":"model","extra":"A B"}""")]
+    [InlineData("""{"default\u0044ataType":"mo\u0064el"}""")]
+    public async Task ExistingMatchingSettingsAreCopiedWithoutRewriting(string settings)
+    {
+        var app = App("""{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/form/Settings.json", settings);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
+        Assert.Equal(settings, run.Text("App/ui/Task_1/Settings.json"));
+        Assert.DoesNotContain("layouts.taskSettings", Found(run));
+    }
+
+    [Theory]
+    [InlineData("""{"defaultDataType":"Model"}""")]
+    [InlineData("""{"TYPE":"receipt"}""")]
+    [InlineData("""{"defaultDataType":"model","defaultDataType":"other"}""")]
+    [InlineData("""{"defaultDataType":1}""")]
+    [InlineData("""{"DEFAULTDATATYPE":"  "}""")]
+    public async Task ConflictingOrUnreadableSourceSettingsStopTheMove(string settings)
+    {
+        const string layoutSets = """{"sets":[{"id":"form","dataType":"model","type":"subform"}]}""";
+        var app = App(layoutSets)
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/form/Settings.json", settings);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Equal(["layouts.settingsConflict"], Found(run));
+        Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
+    }
+
+    [Fact]
+    public async Task MalformedSourceSettingsBlockTheMove()
+    {
+        const string layoutSets = """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""";
+        var app = App(layoutSets)
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/form/Settings.json", """{"pages":""");
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
+        Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+    }
+
+    [Fact]
+    public async Task EquivalentGlobalSettingsAreLeftByteForByte()
+    {
+        byte[] existing = "\uFEFF// keep\r\n{ \"hideCloseButton\" : true, }\r\n"u8.ToArray();
+        var app = App(
+                """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}],"uiSettings":{"hideCloseButton":true}}"""
+            )
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile(AppPaths.UiSettings, existing);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
+        Assert.False(Has(run, AppPaths.LayoutSets));
+        Assert.Equal(existing, Bytes(run, AppPaths.UiSettings));
+    }
+
+    [Fact]
+    public async Task GlobalSettingsWithExtraPropertiesConflictWithUiSettings()
+    {
+        const string layoutSets =
+            """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}],"uiSettings":{"hideCloseButton":true}}""";
+        var app = App(layoutSets)
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile(AppPaths.UiSettings, """{"hideCloseButton":true,"preserve":1}""");
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Equal(["layouts.globalSettingsConflict"], Found(run));
+        Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    public async Task UnreadableGlobalSettingsBlockTheMove(string globalSettings)
+    {
+        const string layoutSets =
+            """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}],"uiSettings":{"hideCloseButton":true}}""";
+        var app = App(layoutSets)
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile(AppPaths.UiSettings, globalSettings);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
+        Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+    }
+
+    [Theory]
+    [InlineData("..")]
+    [InlineData(".git")]
+    [InlineData(".vs")]
+    [InlineData("CON.txt")]
+    [InlineData("com1")]
+    [InlineData("a\\b")]
+    [InlineData("c:other")]
+    [InlineData("layout-sets.json")]
+    [InlineData("Settings.json")]
+    [InlineData("name.")]
+    [InlineData("name ")]
+    [InlineData("name\0")]
+    public async Task EverySetAndTaskIdMustBeAValidFolderName(string invalid)
+    {
+        var encoded = System.Text.Json.JsonSerializer.Serialize(invalid);
+        foreach (
+            var mapping in new[]
+            {
+                $$"""{"sets":[{"id":{{encoded}}}]}""",
+                $$"""{"sets":[{"id":"form","dataType":"model","tasks":[{{encoded}}]}]}""",
+            }
+        )
+        {
+            var app = App(mapping).WithFile("App/ui/form/layouts/Page.json", Page);
+
+            var run = await Upgrade(app);
+
+            Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+            Assert.Equal(["layouts.invalidMapping"], Found(run));
+            Assert.Equal(mapping, run.Text(AppPaths.LayoutSets));
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"sets":[{"id":null}]}""", "file.unreadablePart")]
+    [InlineData("""{"sets":[{"id":""}]}""", "file.unreadablePart")]
+    [InlineData("""{"sets":[{"id":"form","dataType":"model","tasks":[null]}]}""", "file.unreadablePart")]
+    [InlineData("""{"sets":[{"id":"form","dataType":"model","tasks":[""]}]}""", "layouts.invalidMapping")]
+    public async Task NullOrEmptySetAndTaskIdsStopTheMove(string mapping, string code)
+    {
+        var app = App(mapping).WithFile("App/ui/form/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Contains(code, Found(run));
+        Assert.Equal(mapping, run.Text(AppPaths.LayoutSets));
+    }
+
+    [Theory]
+    [InlineData("bin")]
+    [InlineData("obj")]
+    public async Task TaskFoldersNamedBinOrObjAreAllowed(string taskId)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, $$"""{"sets":[{"id":"form","dataType":"model","tasks":["{{taskId}}"]}]}""")
+            .WithFile(AppPaths.Metadata, Metadata)
+            .WithFile(AppPaths.Process, Process((taskId, "data")))
+            .WithFile("App/ui/form/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
+        Assert.False(Has(run, AppPaths.LayoutSets));
+        Assert.True(Has(run, $"App/ui/{taskId}/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData(
+        """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1","task_1"]}]}""",
+        "layouts.duplicateDestination"
+    )]
+    [InlineData(
+        """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]},{"id":"second","dataType":"item","tasks":["Task_1"]}]}""",
+        "layouts.duplicateDestination"
+    )]
+    [InlineData(
+        """{"sets":[{"id":"form","dataType":"model","tasks":["second"]},{"id":"second","dataType":"item","tasks":["Task_2"]}]}""",
+        "layouts.sourceOverwrite"
+    )]
+    [InlineData("""{"sets":[{"id":"form","dataType":"Model","tasks":["Task_1"]}]}""", "layouts.undeclaredDataType")]
+    [InlineData("""{"sets":[{"id":"form","type":"subform"}]}""", "layouts.missingDataType")]
+    public async Task DuplicateCaseDestinationsSourceOverwritesAndCaseSensitiveDataTypesStopTheMove(
+        string mapping,
+        string code
+    )
+    {
+        var app = App(mapping)
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/second/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Contains(code, Found(run));
+        Assert.Equal(mapping, run.Text(AppPaths.LayoutSets));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+    }
+
+    [Theory]
+    [InlineData("feedback", "task")]
+    [InlineData("pdf", "serviceTask")]
+    [InlineData("subformPdf", "serviceTask")]
+    public async Task TaskTypesWithOptionalDataTypeMoveWithoutCreatingSettings(string taskType, string element)
+    {
+        var process =
+            "<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:altinn=\"http://altinn.no/process\">\n  <bpmn:process id=\"p\">\n"
+            + $"    <bpmn:{element} id=\"Task_1\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>{taskType}</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:{element}>\n"
+            + "  </bpmn:process>\n</bpmn:definitions>\n";
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","tasks":["Task_1"]}]}""")
+            .WithFile(AppPaths.Metadata, Metadata)
+            .WithFile(AppPaths.Process, process)
+            .WithFile("App/ui/form/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
+        Assert.False(Has(run, AppPaths.LayoutSets));
+        Assert.Equal(Page, run.Text("App/ui/Task_1/layouts/Page.json"));
+        Assert.False(Has(run, "App/ui/Task_1/Settings.json"));
+    }
+
+    [Theory]
+    [InlineData("FEEDBACK")]
+    [InlineData(" pdf ")]
+    [InlineData("custom")]
+    public async Task UnknownTaskTypeSpellingsWithoutDataTypeAreLeftToAPerson(string taskType)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","tasks":["Task_1"]}]}""")
+            .WithFile(AppPaths.Metadata, Metadata)
+            .WithFile(AppPaths.Process, Process(("Task_1", taskType)))
+            .WithFile("App/ui/form/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Equal(["layouts.unknownTaskType"], Found(run));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+    }
+
+    [Fact]
+    public async Task MissingMetadataReportsMetadataUnavailableAndMalformedMetadataBlocks()
+    {
+        const string layoutSets = """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""";
+        var withoutMetadata = TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, layoutSets)
+            .WithFile(AppPaths.Process, Process(("Task_1", "signing")))
+            .WithFile("App/ui/form/layouts/Page.json", Page);
+
+        var missingRun = await Upgrade(withoutMetadata);
+
+        Assert.Equal(StepStatus.Manual, missingRun.Step("layouts.tasks").Status);
+        Assert.Equal(["layouts.metadataUnavailable"], Found(missingRun));
+        Assert.Equal(layoutSets, missingRun.Text(AppPaths.LayoutSets));
+
+        var malformedRun = await Upgrade(withoutMetadata.WithFile(AppPaths.Metadata, "{"));
+
+        Assert.Equal(StepStatus.Blocked, malformedRun.Step("layouts.tasks").Status);
+        Assert.Equal(layoutSets, malformedRun.Text(AppPaths.LayoutSets));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"other","dataType":"missing"}""", "layouts.undeclaredDataType")]
+    [InlineData("""{"id":"other","tasks":["Task_2"]}""", "layouts.unknownTaskType")]
+    public async Task AnUnresolvedSetHoldsBackEveryOtherSetToo(string otherSet, string code)
+    {
+        var mapping = $$"""{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]},{{otherSet}}]}""";
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, mapping)
+            .WithFile(AppPaths.Metadata, Metadata)
+            .WithFile(AppPaths.Process, Process(("Task_1", "data"), ("Task_2", "custom")))
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/other/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Equal([code], Found(run));
+        Assert.Equal(mapping, run.Text(AppPaths.LayoutSets));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(Has(run, "App/ui/Task_2/layouts/Page.json"));
+    }
+
+    [Theory]
+    [InlineData("model", true)]
+    [InlineData("extra", true)]
+    [InlineData("missing", false)]
+    public async Task DuplicateDataTypeIdsInMetadataStillAllowValidReferences(string dataType, bool moves)
+    {
+        const string duplicateMetadata = """{"dataTypes":[{"id":"extra"},{"id":"model"},{"ID":"extra"}]}""";
+        var mapping = $$$"""{"sets":[{"id":"form","dataType":"{{{dataType}}}","tasks":["Task_1","Task_2"]}]}""";
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, mapping)
+            .WithFile(AppPaths.Metadata, duplicateMetadata)
+            .WithFile(AppPaths.Process, Process(("Task_1", "data"), ("Task_2", "data")))
+            .WithFile("App/ui/form/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(moves ? StepStatus.Completed : StepStatus.Manual, run.Step("layouts.tasks").Status);
+        if (!moves)
+        {
+            Assert.All(Found(run), code => Assert.Equal("layouts.undeclaredDataType", code));
+            Assert.Equal(mapping, run.Text(AppPaths.LayoutSets));
+            return;
+        }
+
+        Assert.False(Has(run, AppPaths.LayoutSets));
+        foreach (var task in new[] { "Task_1", "Task_2" })
+        {
+            Assert.Equal(Page, run.Text($"App/ui/{task}/layouts/Page.json"));
+            Assert.Contains(
+                $"\"defaultDataType\": \"{dataType}\"",
+                run.Text($"App/ui/{task}/Settings.json"),
+                StringComparison.Ordinal
+            );
+        }
+    }
+
+    [Fact]
+    public async Task SubformReferencedInAPageWithCommentsAndTrailingCommasKeepsItsFolderAndReportsTasksWithoutTypeHint()
+    {
+        const string commentedPage = """
+            {
+              // Entries are filled in on the subform's own pages.
+              "data": { "layout": [{ "id": "sub", "type": "Subform", "layoutSet": "items", },], },
+            }
+            """;
+        var sharedTask = App(
+                """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]},{"id":"items","dataType":"item","tasks":["Task_1"]}]}"""
+            )
+            .WithFile("App/ui/form/layouts/Page.json", commentedPage)
+            .WithFile("App/ui/items/layouts/Item.json", Page);
+
+        var moved = await Upgrade(sharedTask);
+
+        Assert.Equal(StepStatus.Completed, moved.Step("layouts.tasks").Status);
+        Assert.True(Has(moved, "App/ui/Task_1/layouts/Page.json"));
+        Assert.True(Has(moved, "App/ui/items/layouts/Item.json"));
+
+        var ownTask = App(
+                """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]},{"id":"items","dataType":"item","tasks":["Task_2"]}]}"""
+            )
+            .WithFile("App/ui/form/layouts/Page.json", commentedPage)
+            .WithFile("App/ui/items/layouts/Item.json", Page);
+
+        var held = await Upgrade(ownTask);
+
+        Assert.Equal(StepStatus.Manual, held.Step("layouts.tasks").Status);
+        var finding = Assert.Single(held.Step("layouts.tasks").Findings);
+        Assert.Equal("layouts.subformTask", finding.Code);
+        Assert.Contains("Task_2", finding.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("remove type", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Task_1")]
+    [InlineData("Task_1", "Task_2")]
+    [InlineData("form", "Task_2")]
+    public async Task UnresolvedMinimumRequirementsFollowEachTaskPageAfterTheMove(params string[] tasks)
+    {
+        var destinations = System.Text.Json.JsonSerializer.Serialize(tasks);
+        const string pageWithMinimum =
+            """{"data":{"layout":[{"id":"item","type":"RepeatingGroup","required":true,"minCount":0}]}}""";
+        var app = App($$"""{"sets":[{"id":"form","dataType":"model","tasks":{{destinations}}}]}""")
+            .WithFile("App/ui/form/layouts/Page.json", pageWithMinimum)
+            .WithFile("App/ui/form/resources/icon.svg", "<svg />");
+
+        var first = await Upgrade(app);
+        var second = await UpgradeRun.Of(
+            first.Result.Given(V8Project.Value, null),
+            new LayoutComponents(),
+            new RuleConfigurations(),
+            new OrganizationLookups(),
+            new BindingNames(),
+            new ComponentFormProperties(),
+            new DeprecatedLayoutProperties(),
+            new ConditionalRendering(),
+            new DataProcessing(),
+            new TaskFolders()
+        );
+
+        Assert.Equal(StepStatus.Completed, first.Step("layouts.tasks").Status);
+        Assert.Empty(second.Step("layouts.tasks").Findings);
+        foreach (var task in tasks)
+            Assert.True(Has(first, $"App/ui/{task}/layouts/Page.json"));
+        if (!tasks.Contains("form", StringComparer.Ordinal))
+            Assert.False(Has(first, "App/ui/form/layouts/Page.json"));
+
+        var expectedPaths = tasks.Select(task => AppPath.Parse($"App/ui/{task}/layouts/Page.json")).Order().ToArray();
+        var repeated = second
+            .Step("layouts.formProperties")
+            .Findings.Where(finding => finding.Code == "layouts.minimum")
+            .OrderBy(finding => finding.Evidence[0].Path)
+            .ToArray();
+        Assert.Equal(expectedPaths, repeated.Select(finding => finding.Evidence[0].Path));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""{"data": [] }""")]
+    [InlineData("""{"data": { "layout": {} } }""")]
+    [InlineData("""{"data": """)]
+    public async Task NonLayoutJsonInALayoutsFolderBlocksTheMove(string notALayout)
+    {
+        const string layoutSets = """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""";
+        var app = App(layoutSets)
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/form/layouts/Notes.json", notALayout);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
+        Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+    }
 }
