@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect } from 'react';
 import type {
-  AssistantMessageData,
   ConnectionStatus,
   PermissionRequest,
   WorkflowEvent,
@@ -10,17 +9,15 @@ import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebS
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { createWorkflowErrorMessage, WORKFLOW_ERROR_MESSAGE } from '../../utils/messageUtils';
 import {
-  createCompletedStatus,
   withPermissionRequest,
   withoutPermissionRequest,
   withStatusMessage,
 } from './workflowStatus';
 import type { SetWorkflowStatus } from './workflowStatus';
 import type { RunTracker } from './RunTracker';
-import { useSwitchToPushedBranch } from './useSwitchToPushedBranch';
+import { useHandleAssistantMessage } from './useHandleAssistantMessage';
 
 const DEFAULT_WORKFLOW_WAIT_MESSAGE = 'Vent litt...';
-const MAX_HANDLED_ASSISTANT_EVENTS = 200;
 
 export type UseWorkflowEventsProps = {
   threads: AssistantThreadState;
@@ -35,16 +32,11 @@ export const useWorkflowEvents = ({
 }: UseWorkflowEventsProps): ConnectionStatus => {
   const { createMessage, refreshMessages } = threads;
   const { connectionStatus, onAgentMessage } = useAssistantWebSocket();
-  const switchToPushedBranch = useSwitchToPushedBranch();
-  const handledAssistantEventsRef = useRef<Set<string>>(new Set());
-
-  const markWorkflowCompleted = useCallback(
-    (threadId: string, assistantMessage: AssistantMessageData) => {
-      runTracker.markTerminated(threadId);
-      setWorkflowStatus(threadId, createCompletedStatus(threadId, assistantMessage));
-    },
-    [runTracker, setWorkflowStatus],
-  );
+  const handleAssistantMessage = useHandleAssistantMessage({
+    refreshMessages,
+    runTracker,
+    setWorkflowStatus,
+  });
 
   // Fetches the initiating tab's user message when adopting a run this tab didn't start.
   const refreshMessagesForAdoptedRun = useCallback(
@@ -92,38 +84,6 @@ export const useWorkflowEvents = ({
   const ownsThread = useCallback(
     (threadId: string) => threads.chatThreads.some((thread) => thread.id === threadId),
     [threads.chatThreads],
-  );
-
-  const handleAssistantMessage = useCallback(
-    (event: WorkflowEvent & { type: 'assistant_message' }) => {
-      const threadId = event.session_id;
-      if (!threadId) return;
-
-      const assistantMessage = event.data;
-      // Designer saves the answer before it forwards the event. The first copy can come from a
-      // replica that could not save the answer, so each copy gets the messages again.
-      // If you save a copy here, the thread shows the answer two times.
-      refreshMessages(threadId);
-
-      // eventId is stamped on every answer; traceId only exists when Langfuse is on.
-      const dedupeId = assistantMessage.eventId ?? assistantMessage.traceId;
-      const dedupeKey = dedupeId ? `${threadId}:${dedupeId}` : null;
-      if (dedupeKey) {
-        const handledEvents = handledAssistantEventsRef.current;
-        if (handledEvents.has(dedupeKey)) return;
-        handledEvents.add(dedupeKey);
-        if (handledEvents.size > MAX_HANDLED_ASSISTANT_EVENTS) {
-          handledEvents.delete(handledEvents.values().next().value);
-        }
-      }
-
-      markWorkflowCompleted(threadId, assistantMessage);
-
-      if (assistantMessage.pushedBranch) {
-        switchToPushedBranch(assistantMessage.pushedBranch);
-      }
-    },
-    [switchToPushedBranch, markWorkflowCompleted, refreshMessages],
   );
 
   const handleWorkflowEvent = useCallback(
