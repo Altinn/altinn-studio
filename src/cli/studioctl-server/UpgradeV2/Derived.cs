@@ -1,20 +1,10 @@
 using System.Collections.Concurrent;
-using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Cli.UpgradeV2;
 
 /// <summary>
-/// A value the engine works out from the app for everything that needs it: such as the app's project, which takes a
-/// restore to load. Working it out is a step of the upgrade, with a name and findings.
-/// <list type="bullet">
-/// <item>
-/// A value worked out from the app before the upgrade is worked out once, when the upgrade starts.
-/// </item>
-/// <item>
-/// A value worked out from kinds of file that migrations edit is worked out for the app as the migration that needs
-/// it sees it, and again only when those files have changed. A migration that needs it reads those files.
-/// </item>
-/// </list>
+/// A value the engine works out from the app before the upgrade, once, for everything that needs it: such as the
+/// app's project, which takes a restore to load. Working it out is a step of the upgrade, with a name and findings.
 /// It can turn out to have no value, which is not a failure: what needs it then does without. When working it out
 /// fails, what needs it is blocked.
 /// </summary>
@@ -31,17 +21,15 @@ internal sealed class Derived<T> : IDerived
         _work = work;
     }
 
-    internal Derived(string id, string name, ValueList<AppFileKind> from, Func<DerivedRun, AppFolder, Task<T?>> tools)
+    internal Derived(string id, string name, Func<DerivedRun, AppFolder, Task<T?>> tools)
     {
         Id = id;
         Name = name;
-        From = from;
         _tools = tools;
     }
 
     public string Id { get; }
     public string Name { get; }
-    public ValueList<AppFileKind> From { get; } = [];
 
     async Task<object?> IDerived.Work(DerivedRun run, AppSnapshot app, ToolFolder toolFolder) =>
         (_work, _tools) switch
@@ -56,27 +44,11 @@ internal sealed class Derived<T> : IDerived
 internal static class Derived
 {
     /// <summary>A value worked out in a folder that has the app before the upgrade as files.</summary>
-    public static Derived<T> ByTools<T>(string id, string name, Func<DerivedRun, AppFolder, Task<T?>> work)
-        where T : class => new(id, name, [], work);
-
-    /// <summary>
-    /// A value worked out in a folder that has the app as files, as the migration that needs the value sees it.
-    /// </summary>
     /// <param name="id">Names the step.</param>
     /// <param name="name">What a person sees the step as.</param>
-    /// <param name="from">
-    /// The kinds of file the value depends on. It is worked out again when one of those files has changed, and not
-    /// when any other file has.
-    /// </param>
     /// <param name="work">Works the value out. The folder has every file of the app.</param>
-    public static Derived<T> ByTools<T>(
-        string id,
-        string name,
-        ValueList<AppFileKind> from,
-        Func<DerivedRun, AppFolder, Task<T?>> work
-    )
-        where T : class =>
-        from.Count > 0 ? new(id, name, from, work) : throw new ArgumentException("No kind of file.", nameof(from));
+    public static Derived<T> ByTools<T>(string id, string name, Func<DerivedRun, AppFolder, Task<T?>> work)
+        where T : class => new(id, name, work);
 }
 
 /// <summary>A derived value, whatever it is a value of.</summary>
@@ -87,12 +59,6 @@ internal interface IDerived
 
     /// <summary>What a person sees the step as, such as <c>Loading the project</c>.</summary>
     string Name { get; }
-
-    /// <summary>
-    /// The kinds of file the value is worked out from, as migrations leave them. None for a value worked out from
-    /// the app before the upgrade.
-    /// </summary>
-    ValueList<AppFileKind> From { get; }
 
     Task<object?> Work(DerivedRun run, AppSnapshot app, ToolFolder toolFolder);
 }
@@ -122,8 +88,7 @@ internal sealed class DerivedRun
 }
 
 /// <summary>
-/// Works out the derived values of one upgrade, each once for the files it is worked out from, however many
-/// migrations need it at the same time.
+/// Works out the derived values of one upgrade, each once, however many migrations need it at the same time.
 /// </summary>
 internal sealed class Derivations(
     AppSnapshot source,
@@ -133,30 +98,25 @@ internal sealed class Derivations(
     CancellationToken token
 )
 {
-    private readonly ConcurrentDictionary<(IDerived Derived, string Files), Lazy<Task<Worked>>> _worked = new();
+    private readonly ConcurrentDictionary<IDerived, Lazy<Task<Worked>>> _worked = new();
 
     /// <summary>
-    /// Works a value out for an app, or waits for the working out that is under way. Gives whether there is a value
-    /// to get, which there is not when working it out failed.
+    /// Works a value out, or waits for the working out that is under way. Gives whether there is a value to get,
+    /// which there is not when working it out failed.
     /// </summary>
-    /// <param name="derived">The value.</param>
-    /// <param name="app">The app as the migration that needs the value sees it.</param>
-    /// <param name="tell">Whether the working out is a step of the upgrade that the host hears of.</param>
-    public async Task<bool> Ensure(IDerived derived, AppSnapshot app, bool tell = true)
+    public async Task<bool> Ensure(IDerived derived)
     {
-        var from = From(derived, app);
         var worked = _worked.GetOrAdd(
-            (derived, Files(derived, from)),
-            _ => new Lazy<Task<Worked>>(() => Task.Run(() => Work(derived, from, tell), token))
+            derived,
+            value => new Lazy<Task<Worked>>(() => Task.Run(() => Work(value), token))
         );
         return !(await worked.Value).Failed;
     }
 
-    /// <summary>The value for an app, or <c>null</c> when it turned out to have none.</summary>
-    public T? Get<T>(Derived<T> derived, AppSnapshot app)
+    /// <summary>The value, or <c>null</c> when it turned out to have none.</summary>
+    public T? Get<T>(Derived<T> derived)
         where T : class =>
-        _worked.TryGetValue((derived, Files(derived, From(derived, app))), out var worked)
-        && worked.Value.IsCompletedSuccessfully
+        _worked.TryGetValue(derived, out var worked) && worked.Value.IsCompletedSuccessfully
             ? worked.Value.Result.Value as T
             : throw new InvalidOperationException($"'{derived.Id}' is not worked out.");
 
@@ -173,29 +133,13 @@ internal sealed class Derivations(
         }
     }
 
-    // The app a value is worked out from: the one before the upgrade, unless it depends on files migrations edit.
-    private AppSnapshot From(IDerived derived, AppSnapshot app) => derived.From.Count == 0 ? source : app;
-
-    // Names the files a value is worked out from, by where they are and what is in them.
-    private static string Files(IDerived derived, AppSnapshot app) =>
-        string.Join(
-            "\n",
-            derived
-                .From.SelectMany(kind => app.Find(kind.Pattern))
-                .Select(file => $"{file.Path}:{file.Content.Hash}")
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-        );
-
-    private async Task<Worked> Work(IDerived derived, AppSnapshot app, bool tell)
+    private async Task<Worked> Work(IDerived derived)
     {
-        if (tell)
-            report.Started(derived.Id, derived.Name);
+        report.Started(derived.Id, derived.Name);
         var place = 1 + needed.IndexOf(derived);
         if (source.TryGiven(derived, out var given))
         {
-            if (tell)
-                report.EndedWithNothingToSay(place, derived.Id, derived.Name);
+            report.EndedWithNothingToSay(place, derived.Id, derived.Name);
             return new Worked(given, Failed: false);
         }
 
@@ -204,7 +148,7 @@ internal sealed class Derivations(
         List<Finding> findings;
         try
         {
-            value = await derived.Work(run, app, toolFolder);
+            value = await derived.Work(run, source, toolFolder);
             token.ThrowIfCancellationRequested();
             findings = [.. run.Findings];
         }
@@ -214,9 +158,9 @@ internal sealed class Derivations(
         }
 
         var failed = findings.Any(f => f.Kind == FindingKind.Failed);
-        if (tell && findings.Count == 0)
+        if (findings.Count == 0)
             report.EndedWithNothingToSay(place, derived.Id, derived.Name);
-        else if (tell)
+        else
         {
             var status = (failed, findings.Any(f => f.Kind == FindingKind.Manual)) switch
             {

@@ -164,7 +164,7 @@ internal sealed class MigrationRun
         Free(kind, path);
         var created = new AppFileContent(TextContent.From(code));
         var document = CSharp(kind, created);
-        var options = Project(_app, kind)?.ParseOptions ?? CSharpDocument.WithoutProject;
+        var options = Project(kind)?.ParseOptions ?? CSharpDocument.WithoutProject;
         var file = new CSharpFile(path, kind, document, Root(document.Tree(options, path)), null);
         _created.Add(new Opened(file, kind, null) { Created = created });
         return file;
@@ -201,7 +201,7 @@ internal sealed class MigrationRun
         where T : class
     {
         Declared(needed.By);
-        return _derived.Get(needed.Derived, _app);
+        return _derived.Get(needed.Derived);
     }
 
     public void Report(Finding finding) => _findings.Add(finding);
@@ -317,10 +317,9 @@ internal sealed class MigrationRun
     private static CSharpDocument CSharp(CSharpFiles kind, AppFileContent content) =>
         content.Open(kind) as CSharpDocument ?? throw new InvalidOperationException("The content is not C# source.");
 
-    private CSharpProject? Project(AppSnapshot app, CSharpFiles kind) =>
-        kind.Project is { } project ? _derived.Get(project, app) : null;
+    private CSharpProject? Project(CSharpFiles kind) => kind.Project is { } project ? _derived.Get(project) : null;
 
-    private CompiledCode Compiled(AppSnapshot app, CSharpFiles kind) => CompiledCode.Of(app, kind, Project(app, kind));
+    private CompiledCode Compiled(AppSnapshot app, CSharpFiles kind) => CompiledCode.Of(app, kind, Project(kind));
 
     private static CompilationUnitSyntax Root(SyntaxTree tree) =>
         tree.GetRoot() as CompilationUnitSyntax ?? throw new InvalidOperationException("The tree is not of a C# file.");

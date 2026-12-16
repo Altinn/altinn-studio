@@ -131,12 +131,7 @@ internal sealed class MigrationBuilder
         return files;
     }
 
-    // A migration that needs a value reads the files the value is worked out from.
-    private void Need(IDerived derived)
-    {
-        _needs.Add(derived);
-        _reads.AddRange(derived.From);
-    }
+    private void Need(IDerived derived) => _needs.Add(derived);
 
     private Declared<TKind> Declare<TKind>(List<AppFileKind> declared, TKind kind)
         where TKind : AppFileKind

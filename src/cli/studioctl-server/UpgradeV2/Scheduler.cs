@@ -39,8 +39,8 @@ internal sealed class Scheduler(
     {
         var unreadable = Read();
         // What is worked out from the app before the upgrade waits for nothing, so it starts now.
-        foreach (var derived in graph.Migrations.SelectMany(m => m.Needs).Distinct().Where(d => d.From.Count == 0))
-            _ = _derivations.Ensure(derived, _source);
+        foreach (var derived in graph.Migrations.SelectMany(m => m.Needs).Distinct())
+            _ = _derivations.Ensure(derived);
         var waiting = Enumerable.Range(0, graph.Migrations.Count).ToList();
         try
         {
@@ -93,7 +93,7 @@ internal sealed class Scheduler(
         }
 
         var app = _current;
-        _running.Add(Task.Run(() => Run(migration, app, tell: true), token), (index, blockedBy));
+        _running.Add(Task.Run(() => Run(migration, app), token), (index, blockedBy));
     }
 
     // Ends a migration that ran, and makes its changes part of the app when they are kept.
@@ -130,13 +130,12 @@ internal sealed class Scheduler(
         report.Ended(1 + _derivedSteps + index, step);
     }
 
-    // Runs a migration once every derived value it needs is worked out for the app it runs on. It does not run when
-    // working one out failed.
-    private async Task<Ran> Run(MigrationDefinition migration, AppSnapshot app, bool tell)
+    // Runs a migration once every derived value it needs is worked out. It does not run when working one out failed.
+    private async Task<Ran> Run(MigrationDefinition migration, AppSnapshot app)
     {
         foreach (var derived in migration.Needs)
         {
-            if (!await _derivations.Ensure(derived, app, tell))
+            if (!await _derivations.Ensure(derived))
                 return new Ran([], [], null) { NotDerived = derived };
         }
         return Execute(migration, app);
@@ -151,7 +150,7 @@ internal sealed class Scheduler(
         var steps = report.Steps.ToDictionary(step => step.Id, StringComparer.Ordinal);
         var runs = graph
             .Migrations.Where(m => steps[m.Id].Status is StepStatus.Completed or StepStatus.Manual)
-            .Select(m => (m.Id, Run: Task.Run(() => Run(m, result, tell: false), token)))
+            .Select(m => (m.Id, Run: Task.Run(() => Run(m, result), token)))
             .ToList();
         var changed = new List<(string, ValueList<AppPath>)>();
         foreach (var (id, run) in runs)
