@@ -253,6 +253,9 @@ internal sealed partial class Operations
                 yield return assignment;
             else if (current.Parent is IIncrementOrDecrementOperation increment)
                 yield return increment;
+            // A loop can change the form through an item without assigning to the form itself.
+            else if (current.Parent is IForEachLoopOperation loop && loop.Collection == current)
+                yield return current;
             else if (current.Parent is IInvocationOperation invocation)
                 yield return invocation;
             else if (

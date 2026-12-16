@@ -5,6 +5,42 @@ namespace Studioctl.Tests.Upgrade.Hooks;
 
 public sealed class StorageSafetyTests
 {
+    [Fact]
+    public async Task AConditionalWriteAfterEditingCollectionItemsStillReplacesTheForm()
+    {
+        var result = await Run(
+            """
+            var key = new InstanceIdentifier(instance);
+            var id = Guid.Parse(instance.Data.First().Id);
+            var draft = await data.GetFormData(key.InstanceGuid, typeof(Draft), instance.Org, instance.AppId, key.InstanceOwnerPartyId, id) as Draft;
+            if (draft != null)
+            {
+                bool changed = false;
+                foreach (var item in draft.Items)
+                {
+                    item.Count++;
+                    changed = true;
+                }
+                if (changed)
+                {
+                    await data.UpdateData(draft, key.InstanceGuid, typeof(Draft), instance.Org, instance.AppId, key.InstanceOwnerPartyId, id);
+                }
+            }
+            """,
+            "public class Draft { public List<Form> Items { get; } = new(); }"
+        );
+        Assert.Contains("ReplaceFormData(dataMutator, new DataElementIdentifier(id), draft)", result.Text(HookPath));
+        Assert.Contains(
+            result.Warnings,
+            w =>
+                w.EndsWith(
+                    "IDataClient.UpdateData now makes draft the element's form with dataMutator.ReplaceFormData. v8 saved draft as it was here; v9 saves it as it is when the step ends, so later changes to it are saved too.",
+                    StringComparison.Ordinal
+                )
+        );
+        result.Compiles(Target.Value);
+    }
+
     private static Task<HookResult> Run(string body, string members = "", string metadata = "")
     {
         var source = InApp(
