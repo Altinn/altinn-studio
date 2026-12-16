@@ -7,6 +7,8 @@ internal sealed class V8ToV9Upgrade : IUpgrade
 {
     public Task<Finding?> Preflight(string appFolder, CancellationToken token) => Task.FromResult<Finding?>(null);
 
+    public Finding? Unsupported(AppDescription source) => null;
+
     public IReadOnlyList<IMigration> Migrations(AppDescription source) =>
         [
             new RemovedPackage(

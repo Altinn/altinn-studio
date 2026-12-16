@@ -128,6 +128,31 @@ public sealed class UpgradeEngineTests
     }
 
     [Fact]
+    public async Task AnAppTheUpgradeDoesNotTakeIsNotMigrated()
+    {
+        using var app = new AppFolder(TestApp.MinimalV8());
+        var reason = Finding.Failed("test.unsupported", "Not from this version.");
+        var progress = new List<UpgradeProgress>();
+        AppDescription? asked = null;
+        var upgrade = new TestUpgrade(Names.Adds("one", Names.A))
+        {
+            NotTaken = source =>
+            {
+                asked = source;
+                return reason;
+            },
+        };
+
+        var plan = await Plan(app, upgrade, progress.Add);
+
+        Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(asked);
+        Assert.Equal((UpgradeOutcome.Unsupported, reason), (plan.Outcome, plan.Problem));
+        Assert.False(plan.CanApply);
+        Assert.Empty(plan.Steps);
+        Assert.Empty(progress);
+    }
+
+    [Fact]
     public async Task AFailedMigrationLeavesNothingToApply()
     {
         using var app = new AppFolder(Names.App("a.json", "b.json"));

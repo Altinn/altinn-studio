@@ -71,9 +71,12 @@ internal static class Names
 internal sealed class TestUpgrade(params IMigration[] migrations) : IUpgrade
 {
     public Finding? Refusal { get; init; }
+    public Func<AppDescription, Finding?> NotTaken { get; init; } = _ => null;
     public Finding? Problem { get; init; }
 
     public Task<Finding?> Preflight(string appFolder, CancellationToken token) => Task.FromResult(Refusal);
+
+    public Finding? Unsupported(AppDescription source) => NotTaken(source);
 
     public IReadOnlyList<IMigration> Migrations(AppDescription source) => migrations;
 

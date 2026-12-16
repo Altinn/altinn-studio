@@ -10,6 +10,12 @@ internal interface IUpgrade
     Task<Finding?> Preflight(string appFolder, CancellationToken token);
 
     /// <summary>
+    /// Says why the upgrade does not take the app as it was read, such as an app on another version than the one the
+    /// upgrade starts from, or returns <c>null</c>. No migration runs on an app the upgrade does not take.
+    /// </summary>
+    Finding? Unsupported(AppDescription source);
+
+    /// <summary>
     /// The migrations, in order. The result of the upgrade is what running them one at a time in this order gives.
     /// </summary>
     IReadOnlyList<IMigration> Migrations(AppDescription source);
@@ -44,6 +50,9 @@ internal sealed class UpgradeEngine
 
             var checkout = new Checkout(request.AppFolder);
             var source = checkout.Read(token);
+            if (request.Upgrade.Unsupported(source.Description) is { } unsupported)
+                return new UpgradePlan(UpgradeOutcome.Unsupported, unsupported, report.Steps);
+
             var graph = MigrationGraph.Build(request.Upgrade.Migrations(source.Description));
             using var toolFolder = new ToolFolder();
             var scheduler = new Scheduler(graph, source, toolFolder, report, token);

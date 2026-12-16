@@ -15,6 +15,9 @@ internal enum UpgradeOutcome
     /// <summary>The upgrade did not start, and the plan says why.</summary>
     Refused,
 
+    /// <summary>The upgrade does not take this app, and the plan says why. No migration ran.</summary>
+    Unsupported,
+
     /// <summary>The upgrade could not be planned. Nothing can be applied.</summary>
     Failed,
 }
