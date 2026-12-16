@@ -145,11 +145,11 @@ public sealed class AppUpgradeServiceTests
         Assert.False(Directory.Exists(Path.Combine(app.Root, "App", "obj")));
         Assert.Contains("net10.0", app.Text(AppPaths.Project), StringComparison.Ordinal);
 
-        var events = new List<AppUpgradeProgress>();
-        void Observe(AppUpgradeProgress activity)
+        var events = new List<UpgradeProgress>();
+        void Observe(UpgradeProgress activity)
         {
             events.Add(activity);
-            if (activity is { Id: "workspace.apply", State: AppUpgradeProgressState.Started })
+            if (activity is { Id: "workspace.apply", State: UpgradeProgressState.Started })
                 app.Write("Sibling.txt", "concurrent");
         }
 
@@ -158,23 +158,23 @@ public sealed class AppUpgradeServiceTests
         Assert.Equal(proposed.Outcome, result.Outcome);
         Assert.Equal("service.wait", events[0].Id);
         Assert.Equal("git.staging", events[^1].Id);
-        Assert.Equal(AppUpgradeProgressState.Completed, events[^1].State);
+        Assert.Equal(UpgradeProgressState.Completed, events[^1].State);
         foreach (var group in events.Select((ev, idx) => (Event: ev, Index: idx)).GroupBy(item => item.Event.Id))
         {
-            var terminal = Assert.Single(group, item => item.Event.State != AppUpgradeProgressState.Started);
+            var terminal = Assert.Single(group, item => item.Event.State != UpgradeProgressState.Started);
             if (group.Count() == 1)
-                Assert.True(terminal.Event.State is AppUpgradeProgressState.Skipped or AppUpgradeProgressState.Blocked);
+                Assert.True(terminal.Event.State is UpgradeProgressState.Skipped or UpgradeProgressState.Blocked);
             else
                 Assert.True(
-                    Assert.Single(group, item => item.Event.State == AppUpgradeProgressState.Started).Index
+                    Assert.Single(group, item => item.Event.State == UpgradeProgressState.Started).Index
                         < terminal.Index
                 );
         }
 
-        var finished = events.Where(e => e.State != AppUpgradeProgressState.Started).ToList();
+        var finished = events.Where(e => e.State != UpgradeProgressState.Started).ToList();
         Assert.Equal(finished, result.Events);
         var startedIds = events
-            .Where(e => e.State == AppUpgradeProgressState.Started)
+            .Where(e => e.State == UpgradeProgressState.Started)
             .Select(e => e.Id)
             .ToHashSet(StringComparer.Ordinal);
         var eventSteps = result.Events.Select(ev => ev.Step).OfType<UpgradeStep>().ToArray();
@@ -203,11 +203,11 @@ public sealed class AppUpgradeServiceTests
         CommitEverything(app);
         var projectFile = app.PathOf(AppPaths.Project);
         var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, false);
-        var events = new List<AppUpgradeProgress>();
-        void Observe(AppUpgradeProgress activity)
+        var events = new List<UpgradeProgress>();
+        void Observe(UpgradeProgress activity)
         {
             events.Add(activity);
-            if (activity is { Id: "workspace.apply", State: AppUpgradeProgressState.Started })
+            if (activity is { Id: "workspace.apply", State: UpgradeProgressState.Started })
                 File.SetAttributes(projectFile, File.GetAttributes(projectFile) | FileAttributes.ReadOnly);
         }
 
@@ -220,7 +220,7 @@ public sealed class AppUpgradeServiceTests
             Assert.Equal(UpgradeOutcome.Failed, result.Outcome);
             Assert.Equal("checkout.publicationFailed", result.Problem?.Code);
             Assert.Equal("workspace.apply", events[^1].Id);
-            Assert.Equal(AppUpgradeProgressState.Failed, events[^1].State);
+            Assert.Equal(UpgradeProgressState.Failed, events[^1].State);
             Assert.NotEmpty(result.Changes);
             Assert.Null(result.StagingStep);
             Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
@@ -264,10 +264,7 @@ public sealed class AppUpgradeServiceTests
         var problem = Assert.IsType<Finding>(result.Problem);
         Assert.Equal("git.ignoredDestination", problem.Code);
         Assert.Equal(AppPath.Parse(destination), Assert.Single(problem.Evidence).Path);
-        Assert.Equal(
-            AppUpgradeProgressState.Blocked,
-            Assert.Single(result.Events, e => e.Id == "workspace.apply").State
-        );
+        Assert.Equal(UpgradeProgressState.Blocked, Assert.Single(result.Events, e => e.Id == "workspace.apply").State);
         Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
     }
 
@@ -278,11 +275,11 @@ public sealed class AppUpgradeServiceTests
         CommitEverything(app);
         var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, false);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        var events = new List<AppUpgradeProgress>();
-        void Observe(AppUpgradeProgress activity)
+        var events = new List<UpgradeProgress>();
+        void Observe(UpgradeProgress activity)
         {
             events.Add(activity);
-            if (activity is { Id: "upgrade.verify", State: AppUpgradeProgressState.Started })
+            if (activity is { Id: "upgrade.verify", State: UpgradeProgressState.Started })
                 cancellation.Cancel();
         }
 
@@ -291,7 +288,7 @@ public sealed class AppUpgradeServiceTests
             service.RunAsync(request, cancellation.Token, Observe)
         );
         Assert.True(cancellation.IsCancellationRequested);
-        Assert.Contains(events, e => e is { Id: "upgrade.verify", State: AppUpgradeProgressState.Started });
+        Assert.Contains(events, e => e is { Id: "upgrade.verify", State: UpgradeProgressState.Started });
         Assert.DoesNotContain(events, e => e.Id == "workspace.apply");
         using var repo = new Repository(app.Root);
         Assert.False(repo.RetrieveStatus().IsDirty);
@@ -471,11 +468,8 @@ public sealed class AppUpgradeServiceTests
 
         Assert.True(result.IsValid);
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal(
-            AppUpgradeProgressState.Skipped,
-            Assert.Single(result.Events, e => e.Id == "checkout.check").State
-        );
-        Assert.Equal(AppUpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "git.staging").State);
+        Assert.Equal(UpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "checkout.check").State);
+        Assert.Equal(UpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "git.staging").State);
         Assert.Null(result.StagingStep);
         Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
         Assert.Contains("""["one"]""", app.Text("a.json"), StringComparison.Ordinal);
@@ -502,7 +496,7 @@ public sealed class AppUpgradeServiceTests
         var finding = Assert.Single(stagingStep.Findings);
         Assert.Equal("git.noRepository", finding.Code);
         Assert.Equal(FindingKind.Unchanged, finding.Kind);
-        Assert.Equal(AppUpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "git.staging").State);
+        Assert.Equal(UpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "git.staging").State);
         Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
         var projectedStaging = Assert.Single(Endpoints.ProjectSteps(result), s => s.Name == "Staging changes");
         Assert.Equal("SKIP", Assert.Single(projectedStaging.Messages).Status);
@@ -547,7 +541,7 @@ public sealed class AppUpgradeServiceTests
             token,
             ev =>
             {
-                if (ev is { Id: "service.wait", State: AppUpgradeProgressState.Started })
+                if (ev is { Id: "service.wait", State: UpgradeProgressState.Started })
                     secondStartedWaiting.TrySetResult();
             }
         );
@@ -746,11 +740,11 @@ public sealed class AppUpgradeServiceTests
     {
         using var app = new TestAppFolder(Names.App("a.json"));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        var events = new List<AppUpgradeProgress>();
-        void Observe(AppUpgradeProgress activity)
+        var events = new List<UpgradeProgress>();
+        void Observe(UpgradeProgress activity)
         {
             events.Add(activity);
-            if (activity is { Id: "workspace.apply", State: AppUpgradeProgressState.Started })
+            if (activity is { Id: "workspace.apply", State: UpgradeProgressState.Started })
                 cancellation.Cancel();
         }
 
@@ -763,7 +757,7 @@ public sealed class AppUpgradeServiceTests
             )
         );
 
-        Assert.Equal(("workspace.apply", AppUpgradeProgressState.Cancelled), (events[^1].Id, events[^1].State));
+        Assert.Equal(("workspace.apply", UpgradeProgressState.Cancelled), (events[^1].Id, events[^1].State));
         Assert.Equal(Names.None, app.Text("a.json"));
     }
 

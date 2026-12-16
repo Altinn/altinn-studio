@@ -38,6 +38,9 @@ internal enum UpgradeProgressState
     Skipped,
     Blocked,
     Failed,
+
+    /// <summary>The host stopped the stage because cancellation was requested.</summary>
+    Cancelled,
 }
 
 /// <summary>
