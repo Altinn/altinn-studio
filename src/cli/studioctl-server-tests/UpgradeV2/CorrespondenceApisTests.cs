@@ -257,8 +257,8 @@ public sealed class CorrespondenceApisTests
                     public CorrespondenceRequest Build(DateTimeOffset deleteAfter) =>
                         CorrespondenceRequestBuilder
                             .Create()
-                            .WithResourceId("resource")
-                            .WithSendersReference("ref")
+                            .WithResourceId("resource") // the org
+                            .WithSendersReference("ref") // until then
                             .Build();
 
                     public void Statements(string sender)
@@ -855,6 +855,63 @@ public sealed class CorrespondenceApisTests
             "global::Altinn.App.Core.Features.CorrespondenceAuthenticationMethod.Default()",
             run.Text(Path),
             StringComparison.Ordinal
+        );
+        CompilesAgainstV9(run);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KeepsCommentsAtTheEndOfRemovedBuilderCalls(bool compiled)
+    {
+        var run = await Run(
+            Usings
+                + """
+                public class Send
+                {
+                    public CorrespondenceRequest MovedToPreviousLine(DateTimeOffset deleteAfter) =>
+                        CorrespondenceRequestBuilder
+                            .Create()
+                            .WithResourceId("resource")
+                            .WithSendersReference("ref") 
+                            .WithAllowSystemDeleteAfter(deleteAfter) // TODO: confirm this date
+                            .Build();
+
+                    public CorrespondenceRequest KeepsCommentOnBothLines(DateTimeOffset deleteAfter) =>
+                        CorrespondenceRequestBuilder
+                            .Create()
+                            .WithResourceId("resource") // keep resource
+                            .WithSender("991825827") // keep sender note
+                            .WithSendersReference("ref") // keep ref
+                            .WithAllowSystemDeleteAfter(deleteAfter)
+                            .Build();
+                }
+                """,
+            compiled
+        );
+
+        Assert.Equal(
+            Usings
+                + """
+                public class Send
+                {
+                    public CorrespondenceRequest MovedToPreviousLine(DateTimeOffset deleteAfter) =>
+                        CorrespondenceRequestBuilder
+                            .Create()
+                            .WithResourceId("resource")
+                            .WithSendersReference("ref") // TODO: confirm this date
+                            .Build();
+
+                    public CorrespondenceRequest KeepsCommentOnBothLines(DateTimeOffset deleteAfter) =>
+                        CorrespondenceRequestBuilder
+                            .Create()
+                            .WithResourceId("resource") // keep resource
+                            // keep sender note
+                            .WithSendersReference("ref") // keep ref
+                            .Build();
+                }
+                """,
+            run.Text(Path)
         );
         CompilesAgainstV9(run);
     }

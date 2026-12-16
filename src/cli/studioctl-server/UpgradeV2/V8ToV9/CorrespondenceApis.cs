@@ -181,17 +181,53 @@ internal sealed class CorrespondenceApis : IMigration
             );
         }
 
-        // What a chain is without its last call. Where the chain goes on on the next line, the line ends as the
-        // receiver's did, so a comment on the line of the call goes with it. Otherwise it ends as the call did.
+        // What a chain is without its last call. Keeps any comment written on the receiver's line or at the end of the
+        // removed call, moving a comment from the removed call to the end of the receiver's line.
         private static ExpressionSyntax Before(InvocationExpressionSyntax call, bool goesOn)
         {
-            var receiver = ((MemberAccessExpressionSyntax)call.Expression).Expression;
-            var trailing =
-                goesOn && receiver.GetTrailingTrivia().Any(SyntaxKind.EndOfLineTrivia)
-                    ? receiver.GetTrailingTrivia()
-                    : call.GetTrailingTrivia();
+            var access = (MemberAccessExpressionSyntax)call.Expression;
+            var receiver = access.Expression;
+            var trailing = Trailing(
+                receiver.GetTrailingTrivia(),
+                call.GetTrailingTrivia(),
+                access.OperatorToken.LeadingTrivia,
+                goesOn
+            );
             return receiver.WithLeadingTrivia(call.GetLeadingTrivia()).WithTrailingTrivia(trailing);
         }
+
+        private static SyntaxTriviaList Trailing(
+            SyntaxTriviaList receiver,
+            SyntaxTriviaList call,
+            SyntaxTriviaList dotLeading,
+            bool goesOn
+        )
+        {
+            bool receiverHasComment = HasComment(receiver);
+            bool callHasComment = HasComment(call);
+            if (receiverHasComment && callHasComment)
+            {
+                if (!receiver.Any(SyntaxKind.EndOfLineTrivia))
+                    return receiver.AddRange(call);
+                var indent = dotLeading.LastOrDefault(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia));
+                var trimmed = call.SkipWhile(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia));
+                return receiver.AddRange(indent.IsKind(SyntaxKind.WhitespaceTrivia) ? [indent, .. trimmed] : trimmed);
+            }
+            if (callHasComment)
+                return call;
+            if (receiverHasComment)
+                return receiver;
+            return goesOn && receiver.Any(SyntaxKind.EndOfLineTrivia) ? receiver : call;
+        }
+
+        private static bool HasComment(SyntaxTriviaList trivia) =>
+            trivia.Any(item =>
+                item.Kind()
+                    is SyntaxKind.SingleLineCommentTrivia
+                        or SyntaxKind.MultiLineCommentTrivia
+                        or SyntaxKind.SingleLineDocumentationCommentTrivia
+                        or SyntaxKind.MultiLineDocumentationCommentTrivia
+            );
 
         // Where the receiver can stand in place of the call: a chain that goes on, a value that is used, or a
         // statement whose receiver is itself a call.
