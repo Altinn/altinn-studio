@@ -49,11 +49,13 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
 
         Assert.Equal(MigrationStatus.Manual, result.Status);
         var manual = result.Findings.Where(finding => finding.RequiresManualWork).ToArray();
-        Assert.Equal(3, manual.Length);
+        Assert.Equal(2, manual.Length);
         Assert.All(manual, finding => Assert.Equal("layouts.conditionalTargets", finding.Code));
         Assert.Equal(["App/" + config, "App/" + LayoutPath], manual[0].Evidence.Select(site => site.Path));
-        Assert.Equal(["App/" + config], manual[1].Evidence.Select(site => site.Path));
-        Assert.Equal(["App/" + config, "App/" + other], manual[2].Evidence.Select(site => site.Path));
+        Assert.Equal(["App/" + config, "App/" + other], manual[1].Evidence.Select(site => site.Path));
+        var dropped = Assert.Single(result.Findings, finding => finding.Code == "layouts.conditionalMissingTarget");
+        Assert.Equal(UpgradeFindingKind.Warning, dropped.Kind);
+        Assert.Equal(["App/" + config], dropped.Evidence.Select(site => site.Path));
         Assert.Equal(
             ["layouts.markersUnchanged", "layouts.markerPending", "layouts.markerPending", "layouts.markerDefaults"],
             result
@@ -106,38 +108,40 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         );
         var first = await CheckLayouts();
         var firstManual = first.Findings.Where(f => f.RequiresManualWork).ToArray();
-        Assert.Equal(
-            [
-                "layouts.conditionalTargets",
-                "layouts.conditionalTargets",
-                "layouts.conditionalTargets",
-                "layouts.conditionalEmpty",
-            ],
-            firstManual.Select(f => f.Code)
-        );
+        Assert.Equal(["layouts.conditionalTargets", "layouts.conditionalTargets"], firstManual.Select(f => f.Code));
         Assert.Contains("rule 'one', component 'a'", firstManual[0].Message, StringComparison.Ordinal);
         Assert.Contains("rule 'two', component 'a'", firstManual[1].Message, StringComparison.Ordinal);
-        Assert.Contains(
-            "rule 'three': component 'missing' was not found",
-            firstManual[2].Message,
-            StringComparison.Ordinal
+        // v8 never applied a rule to a component no layout has, or a rule with no components.
+        var dropped = first
+            .Findings.Where(f => f.Code is "layouts.conditionalMissingTarget" or "layouts.conditionalEmpty")
+            .ToArray();
+        Assert.All(dropped, f => Assert.Equal(UpgradeFindingKind.Warning, f.Kind));
+        Assert.Equal(
+            [
+                "Layout set 'Task_1': dropped component 'missing' from conditional rendering rule 'three' because no "
+                    + "layout has it, so v8 never applied the rule to it.",
+                "Layout set 'Task_1': dropped conditional rendering rule 'empty' because it has no target components, "
+                    + "so v8 never applied it.",
+            ],
+            dropped.Select(f => f.Message)
         );
-        Assert.Contains("rule 'empty' has no target components", firstManual[3].Message, StringComparison.Ordinal);
         UpgradeWorkspace.ApplyDirect(first.Edits);
 
         var repeat = await CheckLayouts();
 
         Assert.Empty(repeat.Edits);
-        var repeatManual = repeat.Findings.Where(f => f.RequiresManualWork).ToArray();
-        Assert.Equal(["layouts.conditionalPending", "layouts.pending"], repeatManual.Select(f => f.Code));
+        var pending = Assert.Single(repeat.Findings, f => f.Code == "layouts.conditionalPending");
+        Assert.Equal(UpgradeFindingKind.Warning, pending.Kind);
         Assert.Equal(
             [
                 UpgradeEvidence.File("App/ui/Task_1/RuleConfiguration.json"),
                 UpgradeEvidence.File("App/" + LayoutPath, symbol: "hidden"),
             ],
-            repeatManual[0].Evidence
+            pending.Evidence
         );
-        Assert.Equal(UpgradeEvidence.File("App/" + LayoutPath), Assert.Single(repeatManual[1].Evidence));
+        var repeatManual = Assert.Single(repeat.Findings, f => f.RequiresManualWork);
+        Assert.Equal("layouts.pending", repeatManual.Code);
+        Assert.Equal(UpgradeEvidence.File("App/" + LayoutPath), Assert.Single(repeatManual.Evidence));
     }
 
     [Fact]
@@ -154,10 +158,11 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         var repeat = await CheckLayouts();
 
         Assert.Empty(repeat.Edits);
-        var repeatManual = repeat.Findings.Where(f => f.RequiresManualWork).ToArray();
-        Assert.Equal(["layouts.conditionalPending", "layouts.pending"], repeatManual.Select(f => f.Code));
-        Assert.Equal(UpgradeEvidence.File("App/" + config), Assert.Single(repeatManual[0].Evidence));
-        Assert.Equal(UpgradeEvidence.File("App/" + LayoutPath), Assert.Single(repeatManual[1].Evidence));
+        var pending = Assert.Single(repeat.Findings, f => f.Code == "layouts.conditionalPending");
+        Assert.Equal(UpgradeEvidence.File("App/" + config), Assert.Single(pending.Evidence));
+        var repeatManual = Assert.Single(repeat.Findings, f => f.RequiresManualWork);
+        Assert.Equal("layouts.pending", repeatManual.Code);
+        Assert.Equal(UpgradeEvidence.File("App/" + LayoutPath), Assert.Single(repeatManual.Evidence));
     }
 
     private Task<MigrationResult> CheckLayouts() =>
@@ -726,25 +731,137 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     [Fact]
     public async Task CleanupAndTaskMovesRespectBothConsumersOfLegacyRules()
     {
-        var pages = _app.Write("ui/pages/RuleConfiguration.json", """{"data":{"conditionalRendering":{"hide":{}}}}""");
-        var calculations = _app.Write("ui/calc/RuleConfiguration.json", """{"data":{"ruleConnection":{"sum":{}}}}""");
+        _app.Write("ui/pages/layouts/Page.json", """{"data":{"layout":[{"id":"a","type":"Input"}]}}""");
+        _app.Write(
+            "ui/pages/RuleHandler.js",
+            "var conditionalRuleHandlerObject = { f: function (obj) { return new Date(); } };"
+        );
+        var pages = _app.Write(
+            "ui/pages/RuleConfiguration.json",
+            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"f","selectedFields":{"x":"a"}}}}}"""
+        );
+        var calculations = _app.Write(
+            "ui/calc/RuleConfiguration.json",
+            """{"data":{"ruleConnection":{"sum":{"selectedFunction":"sum","inputParams":{"a":"a"},"outParams":{"outParam0":"b"}}}}}"""
+        );
         var unused = _app.Write("ui/unused/RuleConfiguration.json", "{}");
         var mapping = _app.Write("ui/layout-sets.json", """{"sets":[]}""");
         var report = new UpgradeReport();
 
         await _app.Pipeline(report, TestContext.Current.CancellationToken).Run(new LayoutMigrations(_app.Root).Rules());
 
-        Assert.Contains(report.Findings, f => f.Code == "layouts.conditionalHandler");
-        Assert.Contains(report.Findings, f => f.Code == "layouts.processorHandler");
+        Assert.Contains(report.Findings, f => f.Code == "layouts.conditionalTargets" && f.RequiresManualWork);
+        Assert.Contains(report.Findings, f => f.Code == "layouts.processorHandler" && f.RequiresManualWork);
+        // The kept rule files repeat those decisions. The withheld folder move needs action of its own.
         var keptRules = Assert.Single(report.Findings, f => f.Code == "layouts.keptRules");
+        Assert.Equal(UpgradeFindingKind.Warning, keptRules.Kind);
         Assert.Equal(["App/ui/calc", "App/ui/pages"], keptRules.Evidence.Select(site => site.Path));
         var keptFolders = Assert.Single(report.Findings, f => f.Code == "layouts.keptFolders");
+        Assert.Equal(UpgradeFindingKind.Manual, keptFolders.Kind);
         Assert.Contains("calc, pages", keptFolders.Message, StringComparison.Ordinal);
         Assert.Equal("App/ui/layout-sets.json", Assert.Single(keptFolders.Evidence).Path);
         Assert.True(File.Exists(pages));
         Assert.True(File.Exists(calculations));
         Assert.True(File.Exists(mapping));
         Assert.False(File.Exists(unused));
+    }
+
+    [Theory]
+    [InlineData("layouts.conditionalEmpty", """{"selectedFunction":"hide","selectedFields":{}}""", true, true)]
+    [InlineData(
+        "layouts.conditionalMissingTarget",
+        """{"selectedFunction":"hide","selectedFields":{"x":"gone"}}""",
+        true,
+        true
+    )]
+    [InlineData(
+        "layouts.conditionalHandler",
+        """{"selectedFunction":"hide","selectedFields":{"x":"a"}}""",
+        false,
+        true
+    )]
+    [InlineData(
+        "layouts.conditionalDirectory",
+        """{"selectedFunction":"hide","selectedFields":{"x":"a"}}""",
+        true,
+        false
+    )]
+    public async Task RuleV8NeverAppliedIsDroppedAndTheFoldersMove(string code, string rule, bool handler, bool pages)
+    {
+        WriteV9Project();
+        WriteNeverAppliedRule(rule, handler, pages);
+        _app.Write("ui/second/layouts/Page.json", """{"data":{"layout":[{"id":"b","type":"Input"}]}}""");
+        var report = new UpgradeReport();
+
+        await OfflineUpgrade.Run(_app.Root, report);
+
+        var dropped = Assert.Single(report.Findings, f => f.Code == code);
+        Assert.Equal(UpgradeFindingKind.Warning, dropped.Kind);
+        Assert.Contains("'hide'", dropped.Message, StringComparison.Ordinal);
+        Assert.Contains("v8 never applied", dropped.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(report.Findings, f => f.Code.StartsWith("layouts.kept", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            report.Findings,
+            f => f.Code.StartsWith("layouts.", StringComparison.Ordinal) && f.RequiresManualWork
+        );
+        Assert.False(File.Exists(Path.Combine(_app.Root, "App/ui/first/RuleConfiguration.json")));
+        Assert.False(File.Exists(Path.Combine(_app.Root, "App/ui/first/RuleHandler.js")));
+        Assert.False(File.Exists(Path.Combine(_app.Root, "App/ui/layout-sets.json")));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App/ui/Task_2/layouts/Page.json")));
+    }
+
+    [Fact]
+    public async Task RuleV8NeverAppliedIsDroppedWhileAnotherSetsFailureKeepsTheFolders()
+    {
+        WriteV9Project();
+        WriteNeverAppliedRule(
+            """{"selectedFunction":"hide","selectedFields":{"x":"gone"}}""",
+            handler: true,
+            pages: true
+        );
+        _app.Write("ui/second/layouts/Page.json", """{"data":{"layout":[{"id":"b","type":"Input"}]}}""");
+        const string rules =
+            """{"data":{"conditionalRendering":{"real":{"selectedFunction":"f","selectedFields":{"x":"b"}}}}}""";
+        const string functions = "var conditionalRuleHandlerObject = { f: function (obj) { return new Date(); } };";
+        _app.Write("ui/second/RuleConfiguration.json", rules);
+        _app.Write("ui/second/RuleHandler.js", functions);
+        var report = new UpgradeReport();
+
+        await OfflineUpgrade.Run(_app.Root, report);
+
+        Assert.Equal(
+            UpgradeFindingKind.Warning,
+            Assert.Single(report.Findings, f => f.Code == "layouts.conditionalMissingTarget").Kind
+        );
+        Assert.True(Assert.Single(report.Findings, f => f.Code == "layouts.conditionalTargets").RequiresManualWork);
+        Assert.Equal(
+            ["App/ui/second"],
+            Assert.Single(report.Findings, f => f.Code == "layouts.keptRules").Evidence.Select(e => e.Path)
+        );
+        var keptFolders = Assert.Single(report.Findings, f => f.Code == "layouts.keptFolders");
+        Assert.Equal(UpgradeFindingKind.Manual, keptFolders.Kind);
+        Assert.Contains("in: second.", keptFolders.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(_app.Root, "App/ui/first/RuleConfiguration.json")));
+        Assert.Equal(rules, _app.Read("ui/second/RuleConfiguration.json"));
+        Assert.Equal(functions, _app.Read("ui/second/RuleHandler.js"));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App/ui/layout-sets.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App/ui/Task_2")));
+    }
+
+    // Set 'first' has one conditional rendering rule, 'hide', and its folder moves to Task_1; 'second' moves to Task_2.
+    private void WriteNeverAppliedRule(string rule, bool handler, bool pages)
+    {
+        _app.Write(
+            "ui/layout-sets.json",
+            """{"sets":[{"id":"first","dataType":"model","tasks":["Task_1"]},{"id":"second","dataType":"model","tasks":["Task_2"]}]}"""
+        );
+        _app.Write("ui/first/RuleConfiguration.json", """{"data":{"conditionalRendering":{"hide":""" + rule + "}}}");
+        if (handler)
+            _app.Write("ui/first/RuleHandler.js", "var conditionalRuleHandlerObject = { hide: obj => true };");
+        if (pages)
+            _app.Write("ui/first/layouts/Page.json", """{"data":{"layout":[{"id":"a","type":"Input"}]}}""");
+        else
+            _app.Write("ui/first/Settings.json", """{"pages":{"order":[]}}""");
     }
 
     [Theory]

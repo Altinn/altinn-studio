@@ -41,7 +41,7 @@ internal static class DataProcessorMigration
         var builder = new MigrationResultBuilder();
         var expressions = CalculationMigration.Plan(inputs, builder.Findings.Add);
         builder.Edits.AddRange(expressions.Edits);
-        var plans = inputs.Sets.Select(set => ProcessorPlan.Create(set, expressions)).ToArray();
+        var plans = inputs.Sets.Select(set => ProcessorPlan.Create(set, expressions, builder.Findings.Add)).ToArray();
         ReportExpressions(expressions, plans, builder);
 
         // A processor already on disk still owns its name, even if the original rules are gone.
@@ -67,6 +67,14 @@ internal static class DataProcessorMigration
             if (set.Rules?.RuleConnection is not { Count: > 0 })
                 continue;
             var first = followUps.Count;
+            foreach (var (id, reason) in plan.NeverApplied)
+                followUps.Add(
+                    UpgradeFinding.Warning(
+                        "layouts.processorDropped",
+                        $"Layout set '{set.Name}': dropped data processing rule '{id}' because {reason}, so v8 never applied it.",
+                        [set.Configuration]
+                    )
+                );
             if (plan.Manual.Count > 0)
                 followUps.Add(
                     UpgradeFinding.Manual(
@@ -236,26 +244,37 @@ internal static class DataProcessorMigration
             );
     }
 
-    // Resolve ownership only once. A rule is either an expression, a conflict requiring manual
+    // Resolve ownership only once. A rule is either dropped, an expression, a conflict requiring manual
     // work or a candidate for C# generation. The same partition drives collision checks and edits.
     private sealed record ProcessorPlan(
         LegacyRuleSet Set,
         string ClassName,
+        IReadOnlyDictionary<string, string> NeverApplied,
         ValueList<string> Converted,
         ValueList<string> Manual,
         Dictionary<string, DataProcessingRule> Pending
     )
     {
-        public static ProcessorPlan Create(LegacyRuleSet set, CalculationMigrationResult expressions)
+        public static ProcessorPlan Create(
+            LegacyRuleSet set,
+            CalculationMigrationResult expressions,
+            Action<UpgradeFinding> warn
+        )
         {
+            var neverApplied = set.NeverAppliedDataRules(warn);
             expressions.ConvertedRules.TryGetValue(set.Name, out var converted);
             expressions.ManualRules.TryGetValue(set.Name, out var manual);
             var pending = (set.Rules?.RuleConnection ?? [])
-                .Where(rule => converted?.Contains(rule.Key) != true && manual?.Contains(rule.Key) != true)
+                .Where(rule =>
+                    !neverApplied.ContainsKey(rule.Key)
+                    && converted?.Contains(rule.Key) != true
+                    && manual?.Contains(rule.Key) != true
+                )
                 .ToDictionary();
             return new ProcessorPlan(
                 set,
                 CSharpCodeGenerator.ProcessorClassName(set.Name),
+                neverApplied,
                 converted is null ? [] : [.. converted.Order(StringComparer.Ordinal)],
                 manual is null ? [] : [.. manual.Order(StringComparer.Ordinal)],
                 pending

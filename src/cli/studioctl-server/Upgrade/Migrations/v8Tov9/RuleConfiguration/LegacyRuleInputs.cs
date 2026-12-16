@@ -131,6 +131,25 @@ internal sealed class LegacyRuleSet
         return _parser;
     }
 
+    /// <summary>
+    /// The data processing rules the v8 frontend never applied, by rule ID, with the reason.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> NeverAppliedDataRules(Action<UpgradeFinding>? warn)
+    {
+        var handler = Handler(warn);
+        var rules = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (id, rule) in Rules?.RuleConnection ?? [])
+        {
+            if (!(rule.InputParams ?? []).Values.Any(input => !string.IsNullOrEmpty(input)))
+                rules.Add(id, "it has no mapped inputs");
+            else if (string.IsNullOrEmpty(rule.OutParams?.GetValueOrDefault("outParam0")))
+                rules.Add(id, "it has no mapped output");
+            else if (handler?.LacksDataProcessingFunction(rule.SelectedFunction ?? "") == true)
+                rules.Add(id, $"{HandlerName} does not define '{rule.SelectedFunction}'");
+        }
+        return rules;
+    }
+
     public IEnumerable<WorkspaceEdit> DeleteFiles()
     {
         if (Rules is null)

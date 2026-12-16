@@ -63,17 +63,12 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
     )
     {
         if (set.Handler(findings.Add) is not { } handler)
-            return Block(
-                "layouts.conditionalHandler",
-                $"Layout set '{set.Name}': RuleHandler.js was not found, so conditional rendering rules "
-                    + "could not be converted. Restore the handler or migrate the rules manually.",
-                set.HandlerFile
-            );
+            return Drop("layouts.conditionalHandler", $"has no {LegacyRuleSet.HandlerName}", set.HandlerFile);
         var layouts = Path.Combine(set.Folder, AppPaths.LayoutsFolderName);
         if (!Directory.Exists(layouts))
-            return Block(
+            return Drop(
                 "layouts.conditionalDirectory",
-                $"Layout set '{set.Name}': layouts directory not found; legacy rules were kept.",
+                "has no layouts folder",
                 UpgradeEvidence.File($"{set.RelativeFolder}/{AppPaths.LayoutsFolderName}")
             );
         var pages = workspace.ManualLayoutsIn(layouts).ToArray();
@@ -84,7 +79,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
                 ? [set.Configuration]
                 : [set.Configuration, .. marked.Select(path => UpgradeEvidence.File(path, symbol: "hidden"))];
             findings.Add(
-                UpgradeFinding.Manual(
+                UpgradeFinding.Warning(
                     "layouts.conditionalPending",
                     $"Layout set '{set.Name}' still contains a MANUAL CONVERSION REQUIRED marker. "
                         + "Finish that expression before re-running rule conversion.",
@@ -94,11 +89,17 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             return 0;
         }
         if (workspace.HasUnreadableFileIn(layouts))
-            return Block(
-                "layouts.conditionalUnreadable",
-                $"Layout set '{set.Name}' has an unreadable layout file. Conditional rendering was not "
-                    + "converted because its target components cannot be checked safely; legacy rules were kept."
+        {
+            findings.Add(
+                UpgradeFinding.Warning(
+                    "layouts.conditionalUnreadable",
+                    $"Layout set '{set.Name}' has an unreadable layout file. Conditional rendering was not "
+                        + "converted because its target components cannot be checked safely; legacy rules were kept.",
+                    [set.Configuration]
+                )
             );
+            return 0;
+        }
 
         var injector = new ComponentHiddenExpressionInjector(new LayoutFileManager(workspace, layouts));
         var metadata = new ConditionalRuleInputMetadata(
@@ -130,10 +131,10 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             if (rule.SelectedFields is not { Count: > 0 } fields)
             {
                 findings.Add(
-                    UpgradeFinding.Manual(
+                    UpgradeFinding.Warning(
                         "layouts.conditionalEmpty",
-                        $"Layout set '{set.Name}', rule '{ruleId}' has no target components. "
-                            + "Review and remove or migrate the rule manually.",
+                        $"Layout set '{set.Name}': dropped conditional rendering rule '{ruleId}' because it has no "
+                            + "target components, so v8 never applied it.",
                         [set.Configuration]
                     )
                 );
@@ -167,6 +168,18 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
 
             foreach (var target in unresolved)
             {
+                if (target.Status == InjectionStatus.ComponentNotFound)
+                {
+                    findings.Add(
+                        UpgradeFinding.Warning(
+                            "layouts.conditionalMissingTarget",
+                            $"Layout set '{set.Name}': dropped component '{target.ComponentId}' from conditional "
+                                + $"rendering rule '{ruleId}' because no layout has it, so v8 never applied the rule to it.",
+                            [set.Configuration]
+                        )
+                    );
+                    continue;
+                }
                 UpgradeEvidence[] evidence = target.LayoutFile is { } layoutFile
                     ? [set.Configuration, UpgradeEvidence.File(layoutFile, symbol: "hidden")]
                     : [set.Configuration];
@@ -181,13 +194,15 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
         }
         return converted;
 
-        int Block(string code, string message, UpgradeEvidence? missing = null)
+        int Drop(string code, string reason, UpgradeEvidence missing)
         {
+            var names = string.Join(", ", rules.Keys.Select(ruleId => $"'{ruleId}'"));
             findings.Add(
-                UpgradeFinding.Manual(
+                UpgradeFinding.Warning(
                     code,
-                    message,
-                    missing is null ? [set.Configuration] : [set.Configuration, missing]
+                    $"Layout set '{set.Name}' {reason}, so v8 never applied its conditional rendering rules. "
+                        + $"Dropped {names}.",
+                    [set.Configuration, missing]
                 )
             );
             return 0;
@@ -202,8 +217,6 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
     )
     {
         var component = target.ComponentId;
-        if (target.Status == InjectionStatus.ComponentNotFound)
-            return $"Layout set '{set}', rule '{ruleId}': component '{component}' was not found. Migrate this rule manually.";
         var reason =
             target.Status == InjectionStatus.PendingConversion
                 ? $"Conversion still requires manual work for component '{component}'"

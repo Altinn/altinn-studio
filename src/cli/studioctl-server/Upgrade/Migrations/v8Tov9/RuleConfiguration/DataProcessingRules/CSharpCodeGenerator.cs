@@ -40,11 +40,11 @@ internal sealed class CSharpCodeGenerator(
             ProcessorProblem? problem = null;
             try
             {
+                // Rules the v8 frontend never applied, such as one without inputs or output, never get here.
                 var inputs = (rule.InputParams ?? []).Where(pair => !string.IsNullOrEmpty(pair.Value)).ToArray();
-                if (inputs.Length == 0)
-                    throw new ProcessorRejectedException(ProcessorIssue.NoInputs);
-                if (rule.OutParams?.GetValueOrDefault("outParam0") is not { Length: > 0 } outputPath)
-                    throw new ProcessorRejectedException(ProcessorIssue.OutputCount);
+                var outputPath =
+                    rule.OutParams?.GetValueOrDefault("outParam0")
+                    ?? throw new InvalidOperationException($"Rule '{id}' has no output.");
                 var output = Member(outputPath);
                 if (output.Write is not { } write)
                     throw new ProcessorRejectedException(ProcessorIssue.RepeatedOutput, outputPath);

@@ -105,4 +105,30 @@ public sealed class LegacyRuleInputsTests
         Assert.Equal("{}", app.Read(config));
         Assert.Equal(changed, app.Read(handler));
     }
+
+    // v8 skipped a rule whose function the handler object lacks. Anything that can add the member keeps the rule.
+    [Theory]
+    [InlineData("var ruleHandlerObject = { present: function(obj) { return 1; } };", true)]
+    [InlineData("var ruleHandlerObject = { present: obj => ruleHandlerObject.other(obj) };", true)]
+    [InlineData("var ruleHandlerObject = { missing: function(obj) { return 1; } };", false)]
+    [InlineData("var ruleHandlerObject = { 'missing': function(obj) { return 1; } };", false)]
+    [InlineData("var ruleHandlerObject = { missing: helper };", false)]
+    [InlineData("var ruleHandlerObject = {}; ruleHandlerObject.missing = function(obj) { return 1; };", false)]
+    [InlineData("var ruleHandlerObject = {}; ruleHandlerObject[name] = helper;", false)]
+    [InlineData("var ruleHandlerObject = {}; Object.assign(ruleHandlerObject, extra);", false)]
+    [InlineData("var ruleHandlerObject = {}; window.ruleHandlerObject.missing = helper;", false)]
+    [InlineData("var ruleHandlerObject = { ...extra };", false)]
+    [InlineData("var ruleHandlerObject = { [name]: helper };", false)]
+    [InlineData("var ruleHandlerObject = {}; var ruleHandlerObject = { missing: helper };", false)]
+    [InlineData("var ruleHandlerObject = {}; ruleHandlerObject = extra;", false)]
+    [InlineData("var ruleHandlerObject = createHandler();", false)]
+    [InlineData("var conditionalRuleHandlerObject = {};", false)]
+    [InlineData("var ruleHandlerObject = { present: function(obj) { return 1; } ", false)]
+    public void HandlerLacksAFunctionOnlyWhenNothingCanAddIt(string script, bool lacks)
+    {
+        var parser = new RuleHandlerParser("RuleHandler.js");
+        parser.Parse(script);
+
+        Assert.Equal(lacks, parser.LacksDataProcessingFunction("missing"));
+    }
 }

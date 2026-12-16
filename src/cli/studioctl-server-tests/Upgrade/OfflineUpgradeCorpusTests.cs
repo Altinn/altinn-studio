@@ -133,7 +133,7 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                 continue;
 
             if (
-                finding.Code is "layouts.conditionalTargets" or "layouts.conditionalEmpty"
+                finding.Code == "layouts.conditionalTargets"
                 && finding.Evidence.Count > 0
                 && markedConfigs.Contains(finding.Evidence[0].Path)
             )
@@ -163,7 +163,7 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
         var expectedMarkedConfigs = before
             .Where(f =>
                 f.RequiresManualWork
-                && f.Code is "layouts.conditionalTargets" or "layouts.conditionalEmpty"
+                && f.Code == "layouts.conditionalTargets"
                 && f.Evidence.Count > 0
             )
             .Select(f => f.Evidence[0].Path)

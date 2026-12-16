@@ -13,6 +13,7 @@ internal sealed class RuleHandlerParser
     private readonly Dictionary<string, JavaScriptFunction> _conditionalFunctions = new();
     private readonly Dictionary<string, JavaScriptFunction> _dataProcessingFunctions = new();
     private readonly Dictionary<string, object?> _globalConstants = new();
+    private HashSet<string>? _dataProcessingNames;
 
     private readonly Action<string>? _warn;
 
@@ -32,6 +33,7 @@ internal sealed class RuleHandlerParser
         _conditionalFunctions.Clear();
         _dataProcessingFunctions.Clear();
         _globalConstants.Clear();
+        _dataProcessingNames = null;
         if (jsContent is null)
             return;
         try
@@ -47,6 +49,7 @@ internal sealed class RuleHandlerParser
             var assigned = AssignedNames(program).ToHashSet(StringComparer.Ordinal);
             RemoveReassigned("conditionalRuleHandlerObject", _conditionalFunctions);
             RemoveReassigned("ruleHandlerObject", _dataProcessingFunctions);
+            _dataProcessingNames = DeclaredNames(program, "ruleHandlerObject", assigned);
 
             void RemoveReassigned(string owner, Dictionary<string, JavaScriptFunction> functions)
             {
@@ -76,6 +79,14 @@ internal sealed class RuleHandlerParser
     {
         return _dataProcessingFunctions.GetValueOrDefault(functionName);
     }
+
+    /// <summary>
+    /// Whether the handler object certainly has no member of this name, so the v8 frontend skipped rules that
+    /// select it. False when the script could not be parsed or could add the member in a way this parser does
+    /// not follow.
+    /// </summary>
+    public bool LacksDataProcessingFunction(string functionName) =>
+        _dataProcessingNames?.Contains(functionName) == false;
 
     /// <summary>
     /// Get all global constants extracted from the file
@@ -178,6 +189,56 @@ internal sealed class RuleHandlerParser
                 }
             }
         }
+    }
+
+    // The member names of a handler object declared once as an object literal. Null for a spread, a computed key,
+    // a reassignment or any use of the object other than one named member, all of which can add members.
+    private static HashSet<string>? DeclaredNames(Script program, string owner, HashSet<string> assigned)
+    {
+        // A second declaration is another use of the name, which the member check below rejects.
+        var declaration = program
+            .Body.OfType<VariableDeclaration>()
+            .SelectMany(statement => statement.Declarations)
+            .FirstOrDefault(declarator => declarator.Id is Identifier identifier && identifier.Name == owner);
+        if (declaration?.Init is not ObjectExpression literal || assigned.Contains(owner))
+            return null;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in literal.Properties)
+        {
+            if (node is not Property { Computed: false } property)
+                return null;
+            switch (property.Key)
+            {
+                case Identifier key:
+                    names.Add(key.Name);
+                    break;
+                case StringLiteral key:
+                    names.Add(key.Value);
+                    break;
+                default:
+                    return null;
+            }
+        }
+        if (!UsesNamedMembersOnly(program, owner, declaration))
+            return null;
+        var prefix = owner + ".";
+        names.UnionWith(
+            assigned
+                .Where(name => name.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(name => name[prefix.Length..])
+        );
+        return names;
+    }
+
+    private static bool UsesNamedMembersOnly(Node node, string owner, VariableDeclarator declaration)
+    {
+        if (ReferenceEquals(node, declaration))
+            return declaration.Init is null || UsesNamedMembersOnly(declaration.Init, owner, declaration);
+        if (node is MemberExpression { Computed: false, Object: Identifier member } && member.Name == owner)
+            return true;
+        if (node is Identifier identifier)
+            return identifier.Name != owner;
+        return node.ChildNodes.All(child => UsesNamedMembersOnly(child, owner, declaration));
     }
 
     // Acornima's offsets belong to the exact revision we parsed. The file may have changed

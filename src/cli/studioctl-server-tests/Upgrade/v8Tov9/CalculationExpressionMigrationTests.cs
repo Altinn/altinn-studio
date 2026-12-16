@@ -1047,6 +1047,87 @@ public sealed class CalculationExpressionMigrationTests
     }
 
     [Theory]
+    [InlineData("roundDown", "", "result", "it has no mapped inputs")]
+    [InlineData("roundDown", "a", "", "it has no mapped output")]
+    [InlineData("undefinedFunction", "a", "result", "RuleHandler.js does not define 'undefinedFunction'")]
+    public async Task RuleV8NeverAppliedIsDroppedBesideAConvertedOne(
+        string function,
+        string input,
+        string output,
+        string reason
+    )
+    {
+        using var app = CreateApp();
+        var never = new DataProcessingRule
+        {
+            SelectedFunction = function,
+            InputParams = new() { ["a"] = input },
+            OutParams = new() { ["outParam0"] = output },
+        };
+        WriteRules(
+            app,
+            new() { ["converted"] = Rule("roundDown", "other"), ["never"] = never },
+            "roundDown: function(obj) { return Math.floor(obj.a); }"
+        );
+        const string path = "logic/ConvertedLegacyRules/FormDataProcessor.cs";
+        var report = new UpgradeReport();
+
+        await RunUpgrade(app, report);
+
+        var dropped = Assert.Single(report.Findings, finding => finding.Code == "layouts.processorDropped");
+        Assert.Equal(UpgradeFindingKind.Warning, dropped.Kind);
+        Assert.Equal(
+            $"Layout set 'form': dropped data processing rule 'never' because {reason}, so v8 never applied it.",
+            dropped.Message
+        );
+        Assert.DoesNotContain(
+            report.Findings,
+            finding => finding.Message.Contains("(never)", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(report.Findings, finding => finding.Code == "layouts.processorRules");
+        Assert.DoesNotContain(report.Findings, finding => finding.Code == "layouts.keptRules");
+        Assert.Contains("model.other = ", app.Read(path), StringComparison.Ordinal);
+        Assert.DoesNotContain("Rule never", app.Read(path), StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO", app.Read(path), StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(app.Root, "App/ui/form/RuleConfiguration.json")));
+        Assert.False(File.Exists(Path.Combine(app.Root, "App/ui/form/RuleHandler.js")));
+    }
+
+    [Fact]
+    public void RuleV8NeverAppliedDoesNotTakeAnotherCalculationsOutput()
+    {
+        using var app = CreateApp();
+        var never = Rule("sum", "result");
+        never.InputParams = new() { ["a"] = "" };
+        WriteRules(
+            app,
+            new() { ["sum"] = Rule("sum", "result"), ["never"] = never },
+            "sum: function(obj) { " + Sum + " }"
+        );
+
+        var migration = Migrate(app);
+
+        Assert.Equal("sum", Assert.Single(migration.ConvertedRules["form"]));
+        Assert.Empty(migration.Fallbacks);
+    }
+
+    [Fact]
+    public async Task FunctionTheHandlerDefinesButCannotParseStaysATodo()
+    {
+        using var app = CreateApp();
+        WriteRules(app, new() { ["broken"] = Rule("broken", "result") }, "broken: function(obj) { return obj.a +; }");
+        var report = new UpgradeReport();
+
+        Assert.Equal(UpgradeOutcome.Manual, await RunUpgrade(app, report));
+
+        Assert.DoesNotContain(report.Findings, finding => finding.Code == "layouts.processorDropped");
+        Assert.True(
+            Assert.Single(report.Findings, finding => finding.Code == "layouts.processorRules").RequiresManualWork
+        );
+        Assert.True(File.Exists(Path.Combine(app.Root, "App/ui/form/RuleConfiguration.json")));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Rerun_PreservesCommittedProcessorAndInputs(bool edit)

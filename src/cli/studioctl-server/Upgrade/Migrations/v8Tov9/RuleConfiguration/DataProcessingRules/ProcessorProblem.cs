@@ -17,8 +17,6 @@ internal sealed class ProcessorRejectedException(ProcessorIssue issue, string? s
 
 internal enum ProcessorIssue
 {
-    NoInputs,
-    OutputCount,
     RepeatedOutput,
     MissingHandler,
     RowContext,

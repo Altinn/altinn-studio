@@ -55,8 +55,12 @@ internal static partial class CalculationMigration
             var types = inputs.Types(model, warn);
             var inputOptions = CalculationInputOptions.Load(reader, set.Folder, model.DataType);
             var handler = set.Handler(warn);
+            var neverApplied = set.NeverAppliedDataRules(warn);
             foreach (var (id, rule) in rules)
             {
+                // Processor planning reports these once, and they must not claim another rule's output.
+                if (neverApplied.ContainsKey(id))
+                    continue;
                 var candidate = new Candidate(layout, id, model.DataType, rule);
                 candidates.Add(candidate);
                 try
@@ -94,8 +98,6 @@ internal static partial class CalculationMigration
                         normalized.InputParams[name] = NormalizePath(input);
                     }
                     candidate.Paths = normalized;
-                    if (normalized.InputParams.Count == 0)
-                        throw new CalculationRejectedException(CalculationIssue.NoInputs);
                     var function =
                         rule.SelectedFunction == null
                             ? null

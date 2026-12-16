@@ -100,18 +100,28 @@ public sealed class ManualRuleMarkerTests
 
         var rule = new LayoutMigrations(app.Root).Rules().Single(r => r.Id == "layouts.documents");
         var result = await rule.Execute(app.Context);
-        var manual = result.Findings.Where(finding => finding.RequiresManualWork).ToArray();
+        var decisions = result
+            .Findings.Where(finding =>
+                finding.Code
+                    is "layouts.conditionalHandler"
+                        or "layouts.conditionalPending"
+                        or "layouts.conditionalDirectory"
+                        or "layouts.pending"
+                        or "layouts.unreadable"
+            )
+            .ToArray();
 
+        // The rule checks only warn: the marker and the unreadable page are what needs work.
         Assert.Equal(
             [
-                "layouts.conditionalHandler",
-                "layouts.conditionalPending",
-                "layouts.conditionalDirectory",
-                "layouts.pending",
-                "layouts.pending",
-                "layouts.unreadable",
+                ("layouts.conditionalHandler", UpgradeFindingKind.Warning),
+                ("layouts.conditionalPending", UpgradeFindingKind.Warning),
+                ("layouts.conditionalDirectory", UpgradeFindingKind.Warning),
+                ("layouts.pending", UpgradeFindingKind.Manual),
+                ("layouts.pending", UpgradeFindingKind.Manual),
+                ("layouts.unreadable", UpgradeFindingKind.Manual),
             ],
-            manual.Select(finding => finding.Code)
+            decisions.Select(finding => (finding.Code, finding.Kind))
         );
         Assert.Equal(
             [
@@ -122,11 +132,11 @@ public sealed class ManualRuleMarkerTests
                 "App/ui/d-other/layouts/Unknown.json",
                 "App/ui/e-bad/layouts/Unreadable.json",
             ],
-            manual.Select(finding => finding.Evidence[0].Path)
+            decisions.Select(finding => finding.Evidence[0].Path)
         );
         Assert.Equal(
             ["App/ui/b-set/RuleConfiguration.json", "App/ui/b-set/layouts/Marked.json"],
-            manual[1].Evidence.Select(site => site.Path)
+            decisions[1].Evidence.Select(site => site.Path)
         );
     }
 

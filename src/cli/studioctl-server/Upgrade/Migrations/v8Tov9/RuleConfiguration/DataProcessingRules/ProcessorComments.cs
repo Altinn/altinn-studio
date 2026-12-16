@@ -17,8 +17,6 @@ internal static class ProcessorComments
     private static string UnsupportedRule(ProcessorProblem.Unsupported problem) =>
         problem.Issue switch
         {
-            ProcessorIssue.NoInputs => "No mapped inputs; the legacy frontend did not execute this rule.",
-            ProcessorIssue.OutputCount => "Expected one mapped output.",
             ProcessorIssue.RepeatedOutput => $"Output '{problem.Symbol}' is inside a repeating group.",
             ProcessorIssue.MissingHandler => "Handler function is missing or could not be parsed.",
             ProcessorIssue.RowContext => $"Model path '{problem.Symbol}' requires a repeating-row context.",
