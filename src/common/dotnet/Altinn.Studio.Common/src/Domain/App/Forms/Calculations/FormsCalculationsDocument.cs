@@ -114,6 +114,29 @@ internal
 #endif
 sealed class CalculationEntry
 {
+    internal const string ExpressionName = "expression";
+
+    internal bool TryGetExpression(
+        bool exactCase,
+        out NanoJsonValue expression,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        int count = AppFileJson.Find(Node, ExpressionName, out var written, exactCase);
+        expression = written.Value;
+        if (count != 1 || expression.Type == NanoJsonType.Null)
+        {
+            problem = new AppFileProblem(
+                count > 1 ? AppFileProblemKind.Repeated : AppFileProblemKind.Missing,
+                Path + "/" + ExpressionName,
+                count == 0 ? Range : Document.Range(expression)
+            );
+            return false;
+        }
+        problem = null;
+        return true;
+    }
+
     internal CalculationEntry(FormsCalculationsDocument document, NanoJsonValue node, int index, string? name)
     {
         Document = document;

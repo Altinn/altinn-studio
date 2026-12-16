@@ -5,8 +5,13 @@ using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
-// The page order and schema are written alike by frontend 4 and its successor.
-internal sealed class FormsPageSettingsWriter(AppFileEdit edit)
+/// <summary>Writes the schema and page order shared by frontend 4 and its successor.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class FormsPageSettingsWriter(AppFileEdit edit)
 {
     private FormsUiSettingsDocument Document =>
         edit.Document as FormsUiSettingsDocument ?? throw new InvalidOperationException("Expected UI settings.");

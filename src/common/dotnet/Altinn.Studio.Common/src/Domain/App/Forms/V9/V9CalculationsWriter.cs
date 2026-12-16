@@ -107,7 +107,7 @@ sealed class V9CalculationsWriter
             + "\": "
             + NanoJsonEdit.Quote(field)
             + ",\n  \""
-            + V9CalculationsParser.ExpressionName
+            + CalculationEntry.ExpressionName
             + "\": "
             + expression.ToJson()
             + "\n}";

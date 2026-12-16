@@ -6,8 +6,7 @@ namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
 /// Parses the calculations of a <see cref="FormsCalculationsDocument"/> as a v8 app reads them: an object keyed by
-/// the field each one sets. A calculation either parses into a valid <see cref="V8Calculation"/> or gives the problem
-/// that keeps it from being one.
+/// the field each one sets.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -16,8 +15,6 @@ internal
 #endif
 sealed class V8CalculationsParser
 {
-    internal const string ExpressionName = "expression";
-
     private readonly FormsCalculationsDocument _document;
 
     /// <summary>Parses from a document.</summary>
@@ -30,7 +27,7 @@ sealed class V8CalculationsParser
     /// <summary>Parses one calculation as a v8 app reads it, or says what is wrong with it and where.</summary>
     public bool TryParse(
         CalculationEntry calculation,
-        [NotNullWhen(true)] out V8Calculation? value,
+        [NotNullWhen(true)] out string? value,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
@@ -67,49 +64,9 @@ sealed class V8CalculationsParser
             return false;
         }
 
-        // v8 reads the expression by its name as written here, case and all.
-        int count = 0;
-        NanoJsonProperty expression = default;
-        foreach (NanoJsonProperty property in calculation.Node.EnumerateObject())
-        {
-            if (property.IsPropertyName(ExpressionName.AsSpan()))
-            {
-                expression = property;
-                count++;
-            }
-        }
-
-        if (count != 1 || expression.Value.Type == NanoJsonType.Null)
-        {
-            problem = new AppFileProblem(
-                count > 1 ? AppFileProblemKind.Repeated : AppFileProblemKind.Missing,
-                calculation.Path + "/" + ExpressionName,
-                count == 0 ? calculation.Range : _document.Range(expression.Value)
-            );
+        if (!calculation.TryGetExpression(exactCase: true, out _, out problem))
             return false;
-        }
-
-        value = new V8Calculation(calculation.Name);
-        problem = null;
+        value = calculation.Name;
         return true;
     }
-}
-
-/// <summary>A calculation of a v8 app: valid, as <see cref="V8CalculationsParser"/> gave it.</summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed record V8Calculation
-{
-    internal V8Calculation(string field)
-    {
-        Field = field;
-    }
-
-    /// <summary>
-    /// The field of the data model it sets, as the name it is written under. Empty or blank when that name is.
-    /// </summary>
-    public string Field { get; }
 }

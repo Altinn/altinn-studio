@@ -43,7 +43,7 @@ internal sealed class MissingSettings : IMigration
                     )
                     .Select(p => p.FileName[..^5]);
                 var file = run.Create(settings, path, FormsUiSettingsDocument.Empty);
-                var writer = new V8UiSettingsWriter(file.Edit);
+                var writer = new FormsPageSettingsWriter(file.Edit);
                 writer.SetSchema("https://altinncdn.no/schemas/json/layout/layoutSettings.schema.v1.json");
                 writer.SetPageOrder(pages);
                 run.Report(

@@ -47,7 +47,7 @@ public sealed class CalculationsDocumentTests
         var document = Document(text);
 
         Assert.True(new V8CalculationsParser(document).TryParse(document.Calculations[0], out var calculation, out _));
-        Assert.Equal(field, calculation.Field);
+        Assert.Equal(field, calculation);
     }
 
     [Theory]
@@ -129,7 +129,7 @@ public sealed class CalculationsDocumentTests
         new V9CalculationsWriter(edit).SetCalculations([
             .. document.Calculations.Select(calculation =>
                 v8.TryParse(calculation, out var parsed, out _)
-                    ? (calculation, parsed.Field)
+                    ? (calculation, parsed)
                     : throw new InvalidOperationException()
             ),
         ]);

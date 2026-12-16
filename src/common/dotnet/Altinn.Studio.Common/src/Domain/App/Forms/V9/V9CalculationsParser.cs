@@ -17,7 +17,6 @@ internal
 sealed class V9CalculationsParser
 {
     internal const string FieldName = "field";
-    internal const string ExpressionName = "expression";
 
     private readonly FormsCalculationsDocument _document;
 
@@ -116,23 +115,14 @@ sealed class V9CalculationsParser
             return false;
         }
 
-        int count = AppFileJson.Find(calculation.Node, ExpressionName, out NanoJsonProperty expression);
-        if (count != 1 || expression.Value.Type == NanoJsonType.Null)
-        {
-            problem = new AppFileProblem(
-                count > 1 ? AppFileProblemKind.Repeated : AppFileProblemKind.Missing,
-                path + "/" + ExpressionName,
-                count == 0 ? calculation.Range : _document.Range(expression.Value)
-            );
+        if (!calculation.TryGetExpression(exactCase: false, out var expression, out problem))
             return false;
-        }
-
-        if (FormsExpression.Read(expression.Value) is not { } parsed)
+        if (FormsExpression.Read(expression) is not { } parsed)
         {
             problem = new AppFileProblem(
                 AppFileProblemKind.WrongType,
-                path + "/" + ExpressionName,
-                _document.Range(expression.Value)
+                path + "/" + CalculationEntry.ExpressionName,
+                _document.Range(expression)
             );
             return false;
         }

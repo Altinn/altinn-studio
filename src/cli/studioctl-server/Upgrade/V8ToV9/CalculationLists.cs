@@ -30,7 +30,7 @@ internal sealed class CalculationLists : IMigration
                 {
                     if (!v8.TryParse(calculation, out var before, out _))
                         break; // the Calculations check reports it
-                    carried.Add((calculation, before.Field));
+                    carried.Add((calculation, before));
                 }
 
                 if (carried.Count < file.Document.Calculations.Count)
