@@ -19,17 +19,8 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </remarks>
 internal sealed class InsertedServiceTaskPolicy : IMigration
 {
-    // Altinn authorization compares this function as exact string equality.
-    private const string StringIsIn = "urn:oasis:names:tc:xacml:1.0:function:string-is-in";
-
     // What a user needs while an instance is in a service task: to see it, and to retry the task when it fails.
     private static readonly string[] _actions = ["read", "write"];
-
-    private static readonly (string IdPrefix, string TaskType)[] _serviceTasks =
-    [
-        ("PdfTask_", "pdf"),
-        ("EFormidlingTask_", "eFormidling"),
-    ];
 
     public string Id => "app.insertedServiceTaskPolicy";
     public string Name => "User access to inserted service tasks";
@@ -69,13 +60,7 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
                 return;
             }
 
-            var parser = new FormsPolicyParser(file.Document);
-            var rules = new List<(PolicyRuleEntry Entry, PolicyRule Rule)>();
-            foreach (var entry in file.Document.Rules)
-            {
-                if (parser.TryParse(entry, out var rule, out _))
-                    rules.Add((entry, rule));
-            }
+            var rules = PolicyRules.Parsed(file.Document);
 
             // Only a policy with a rule for a task that service tasks follow can need a rule for them.
             var anchors = following
@@ -117,7 +102,12 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
             }
 
             // A new rule names the org and the app of the rule it follows, so it is only written for a task of the app.
-            var granting = rules.Where(r => _actions.Any(action => r.Rule.Grants(action) == true)).ToList();
+            var granting = rules
+                .Select(r =>
+                    (r.Entry, r.Rule, Actions: _actions.Where(action => r.Rule.Grants(action) == true).ToList())
+                )
+                .Where(r => r.Actions.Count > 0)
+                .ToList();
             if (
                 granting.Find(r =>
                     r.Rule.Resources.Any(resource => TaskOf(resource) is not null && !IsTaskOfApp(resource))
@@ -127,21 +117,16 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
             {
                 LeaveToAPerson(
                     $"Rule {outside.Rule.Id} in {file.Path} covers a task with more or less than the org and the app it is in.",
-                    outside
+                    (outside.Entry, outside.Rule)
                 );
                 return;
             }
 
-            var users = granting.Where(r => ForUsers(r.Rule)).ToList();
             var added =
                 new List<(ValueList<PolicyAllOf> Subjects, ValueList<PolicyAllOf> Resources, List<string> Actions)>();
             var writer = new FormsPolicyWriter(file.Edit);
-            foreach (var (entry, rule) in users)
+            foreach (var (entry, rule, ruleActions) in granting.Where(r => ForUsers(r.Rule)))
             {
-                var ruleActions = _actions.Where(action => rule.Grants(action) == true).ToList();
-                if (ruleActions.Count == 0)
-                    continue;
-
                 var userSubjects = rule.Subjects.Where(subject => !IsServiceOwner(subject)).ToList();
                 bool Covered(PolicyMatch org, PolicyMatch app, string task, string action)
                 {
@@ -248,26 +233,24 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
     // The PDF and eFormidling service tasks that follow each task, by the id of that task.
     private static Dictionary<string, List<(string Id, int Line)>> Following(ReadFile<FormsProcessDocument> file)
     {
-        var v9 = new V9ProcessParser(file.Document);
-        var tasks = new List<(V9ProcessTask Task, int Line)>();
-        foreach (var entry in file.Document.Tasks)
-        {
-            if (v9.TryParse(entry, out var task, out _))
-                tasks.Add((task, entry.Range.Start.Line));
-        }
-
+        var tasks = new V9ProcessGraph(file.Document).Tasks;
         var following = new Dictionary<string, List<(string Id, int Line)>>(StringComparer.Ordinal);
-        foreach (var (anchor, _) in tasks)
+        foreach (var task in tasks)
         {
-            var after = _serviceTasks
-                .SelectMany(kind =>
+            var anchor = task.Value;
+            var pdf = PdfProcessPlanner.PdfTaskIdFor(anchor.Id);
+            var send = EFormidlingServiceTasks.TaskIdFor(anchor.Id);
+            var after = tasks
+                .Where(t =>
+                    t.Value is { Element: ProcessTaskElement.ServiceTask, TaskType: "pdf" } && t.Value.Id == pdf
+                )
+                .Concat(
                     tasks.Where(t =>
-                        t.Task is { Element: ProcessTaskElement.ServiceTask } service
-                        && service.Id == kind.IdPrefix + anchor.Id
-                        && service.TaskType == kind.TaskType
+                        t.Value is { Element: ProcessTaskElement.ServiceTask, TaskType: "eFormidling" }
+                        && t.Value.Id == send
                     )
                 )
-                .Select(t => (t.Task.Id, t.Line))
+                .Select(t => (t.Value.Id, t.Entry.Range.Start.Line))
                 .ToList();
             if (after.Count > 0)
                 following[anchor.Id] = after;
@@ -295,29 +278,6 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
     private static bool CoversSubject(ValueList<PolicyAllOf> otherSubjects, PolicyAllOf subject) =>
         otherSubjects.Count == 0
         || otherSubjects.Any(other =>
-            other.Matches.All(general => subject.Matches.Any(specific => Implies(specific, general)))
+            other.Matches.All(general => subject.Matches.Any(specific => specific.Implies(general)))
         );
-
-    private static bool Implies(PolicyMatch specific, PolicyMatch general)
-    {
-        if (specific.AttributeId != general.AttributeId)
-            return false;
-        if (
-            specific.DataType == general.DataType
-            && specific.Function == general.Function
-            && specific.Value == general.Value
-        )
-            return true;
-        if (specific.DataType != PolicyAttributes.StringDataType || general.DataType != PolicyAttributes.StringDataType)
-            return false;
-        return general.Function switch
-        {
-            PolicyMatch.StringEqualIgnoreCase
-                when specific.Function is PolicyMatch.StringEqual or PolicyMatch.StringEqualIgnoreCase or StringIsIn =>
-                string.Equals(specific.Value, general.Value, StringComparison.OrdinalIgnoreCase),
-            PolicyMatch.StringEqual or StringIsIn when specific.Function is PolicyMatch.StringEqual or StringIsIn =>
-                string.Equals(specific.Value, general.Value, StringComparison.Ordinal),
-            _ => false,
-        };
-    }
 }

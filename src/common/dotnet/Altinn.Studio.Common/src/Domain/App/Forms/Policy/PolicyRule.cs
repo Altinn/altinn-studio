@@ -201,7 +201,7 @@ sealed record PolicyMatch
     public const string StringEqualIgnoreCase = "urn:oasis:names:tc:xacml:3.0:function:string-equal-ignore-case";
 
     // Altinn authorization compares these as strings that are the same.
-    private const string StringIsIn = "urn:oasis:names:tc:xacml:1.0:function:string-is-in";
+    internal const string StringIsIn = "urn:oasis:names:tc:xacml:1.0:function:string-is-in";
 
     internal PolicyMatch(string attributeId, string value, string function, string dataType, bool mustBePresent)
     {
@@ -262,5 +262,23 @@ sealed record PolicyMatch
             StringEqualIgnoreCase => string.Equals(Value, value, StringComparison.OrdinalIgnoreCase),
             _ => null,
         };
+    }
+
+    /// <summary>Whether this match guarantees another match on the same attribute.</summary>
+    public bool Implies(PolicyMatch other)
+    {
+        SerializationCompat.ThrowIfNull(other, nameof(other));
+        if (AttributeId != other.AttributeId || DataType != other.DataType)
+            return false;
+        if (Function == other.Function && Value == other.Value)
+            return true;
+        // An exact match can imply a case-insensitive one, but the converse does not hold.
+        return DataType == PolicyAttributes.StringDataType
+            && Function switch
+            {
+                StringEqual or StringIsIn => other.Accepts(Value) == true,
+                StringEqualIgnoreCase => other.Function == StringEqualIgnoreCase && other.Accepts(Value) == true,
+                _ => false,
+            };
     }
 }

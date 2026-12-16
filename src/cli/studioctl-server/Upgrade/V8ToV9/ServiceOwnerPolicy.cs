@@ -46,13 +46,7 @@ internal sealed class ServiceOwnerPolicy : IMigration
                 return;
             }
 
-            var parser = new FormsPolicyParser(file.Document);
-            var rules = new List<(PolicyRuleEntry Entry, PolicyRule Rule)>();
-            foreach (var entry in file.Document.Rules)
-            {
-                if (parser.TryParse(entry, out var rule, out _))
-                    rules.Add((entry, rule));
-            }
+            var rules = PolicyRules.Parsed(file.Document);
 
             V9Application? application = null;
             if (

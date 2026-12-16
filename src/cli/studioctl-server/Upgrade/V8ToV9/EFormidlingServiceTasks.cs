@@ -13,6 +13,8 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </summary>
 internal sealed class EFormidlingServiceTasks : IMigration
 {
+    internal static string TaskIdFor(string id) => $"EFormidlingTask_{id}";
+
     private const string ServiceTaskName = "Send med eFormidling";
 
     // ASPNETCORE_ENVIRONMENT names mapped to the Altinn hosting environments used by the BPMN 'env' attribute.
@@ -408,7 +410,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
         var graph = new V9ProcessGraph(doc);
         var writer = new V9ProcessWriter(processFile.Edit);
 
-        var eFormidlingTaskId = $"EFormidlingTask_{sendAfterTaskId}";
+        var eFormidlingTaskId = TaskIdFor(sendAfterTaskId);
         var anchorMatches = graph.ElementsWithId(sendAfterTaskId);
         if (anchorMatches.Count != 1)
         {

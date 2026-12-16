@@ -30,4 +30,17 @@ internal sealed class PolicyRules : IMigration
             }
         });
     }
+
+    internal static List<(PolicyRuleEntry Entry, PolicyRule Rule)> Parsed(FormsPolicyDocument document)
+    {
+        var parser = new FormsPolicyParser(document);
+        var rules = new List<(PolicyRuleEntry Entry, PolicyRule Rule)>();
+        foreach (var entry in document.Rules)
+        {
+            if (parser.TryParse(entry, out var rule, out _))
+                rules.Add((entry, rule));
+        }
+
+        return rules;
+    }
 }

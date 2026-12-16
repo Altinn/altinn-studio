@@ -34,7 +34,7 @@ sealed class FormsPolicyParser
         "urn:oasis:names:tc:xacml:1.0:function:anyURI-equal",
         "urn:oasis:names:tc:xacml:1.0:function:integer-one-and-only",
         "urn:oasis:names:tc:xacml:1.0:function:integer-equal",
-        "urn:oasis:names:tc:xacml:1.0:function:string-is-in",
+        PolicyMatch.StringIsIn,
         "urn:oasis:names:tc:xacml:1.0:function:time-equal",
         "urn:oasis:names:tc:xacml:1.0:function:date-equal",
         "urn:oasis:names:tc:xacml:1.0:function:dateTime-equal",
