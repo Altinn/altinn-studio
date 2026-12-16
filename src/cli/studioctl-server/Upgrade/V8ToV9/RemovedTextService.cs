@@ -154,13 +154,8 @@ internal sealed class RemovedTextService : IMigration
     // Adds a using directive after the others at the top of the file, ended as they are.
     private static CompilationUnitSyntax WithUsing(CompilationUnitSyntax root, string @namespace)
     {
-        var endOfLine = root.DescendantTrivia().FirstOrDefault(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))
-            is { RawKind: not 0 } found
-            ? found
-            : SyntaxFactory.LineFeed;
-        var directive = SyntaxFactory
-            .UsingDirective(SyntaxFactory.ParseName(@namespace).WithLeadingTrivia(SyntaxFactory.Space))
-            .WithTrailingTrivia(endOfLine);
+        var endOfLine = UsingDirectives.NewLine(root);
+        var directive = UsingDirectives.Create(@namespace, endOfLine);
         if (root.Usings.Count > 0)
             return root.WithUsings(root.Usings.Add(directive));
 

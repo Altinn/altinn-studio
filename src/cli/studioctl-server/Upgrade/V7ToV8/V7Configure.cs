@@ -45,7 +45,9 @@ internal sealed class V7Configure : IMigration
                         var indent =
                             last?.GetLeadingTrivia().LastOrDefault(t => t.IsKind(SyntaxKind.WhitespaceTrivia))
                             ?? default;
-                        var common = SyntaxFactory.ParseStatement(Common).WithTrailingTrivia(V7Code.NewLine(file.Root));
+                        var common = SyntaxFactory
+                            .ParseStatement(Common)
+                            .WithTrailingTrivia(UsingDirectives.NewLine(file.Root));
                         if (last is not null && remove.Contains(last))
                             common = common.WithTrailingTrivia(last.GetTrailingTrivia());
                         if (indent.IsKind(SyntaxKind.WhitespaceTrivia))

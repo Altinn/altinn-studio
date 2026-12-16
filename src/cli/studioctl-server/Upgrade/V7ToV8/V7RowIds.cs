@@ -113,7 +113,7 @@ internal sealed class V7RowIds : IMigration
         var json = Attribute("System.Text.Json.Serialization.JsonPropertyName");
         var condition = Written("System.Text.Json.Serialization.JsonIgnoreCondition");
         var guid = Written("System.Guid");
-        var line = V7Code.NewLine(row);
+        var line = UsingDirectives.NewLine(row);
         MemberDeclarationSyntax Member(string source) =>
             (
                 SyntaxFactory.ParseMemberDeclaration(source.ReplaceLineEndings(line.ToString()))

@@ -19,17 +19,6 @@ internal static class V7Code
 
     public static Evidence At(CSharpFile file, SyntaxNode node) => CSharpFile.At(file.Path, node, node.ToString());
 
-    public static SyntaxTrivia NewLine(SyntaxNode node) =>
-        node.DescendantTrivia().FirstOrDefault(t => t.IsKind(SyntaxKind.EndOfLineTrivia))
-            is { RawKind: (int)SyntaxKind.EndOfLineTrivia } line
-            ? line
-            : SyntaxFactory.LineFeed;
-
     public static CompilationUnitSyntax Import(CompilationUnitSyntax root, string ns) =>
-        root.AddUsings(
-            SyntaxFactory
-                .UsingDirective(SyntaxFactory.ParseName(ns))
-                .NormalizeWhitespace()
-                .WithTrailingTrivia(NewLine(root))
-        );
+        root.AddUsings(UsingDirectives.Create(ns, UsingDirectives.NewLine(root)));
 }

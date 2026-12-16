@@ -805,7 +805,7 @@ internal sealed class NotificationClients : IMigration
             var old = imports.Where(directive => Imports(directive).Any(IsOldNamespace)).ToList();
             bool needed = _calls.Count > 0 && !imports.Any(directive => Imports(directive).Contains(Future));
             root = root.TrackNodes(old);
-            root = RemoveImports(root, needed ? old.Skip(1) : old);
+            root = UsingDirectives.RemoveTracked(root, needed ? old.Skip(1) : old);
             if (needed && old.Count > 0 && root.GetCurrentNode(old[0]) is { Name: { } name } first)
             {
                 root = root.ReplaceNode(first, first.WithName(SyntaxFactory.ParseName(Future).WithTriviaFrom(name)));
@@ -813,10 +813,7 @@ internal sealed class NotificationClients : IMigration
             }
             if (needed)
             {
-                var directive = SyntaxFactory
-                    .UsingDirective(SyntaxFactory.ParseName(Future))
-                    .NormalizeWhitespace()
-                    .WithTrailingTrivia(SyntaxFactory.EndOfLine(_newLine));
+                var directive = UsingDirectives.Create(Future, SyntaxFactory.EndOfLine(_newLine));
                 // Without other usings it goes first, after what heads the file, such as a #define, which must be first.
                 root =
                     root.Usings.Count > 0
@@ -825,46 +822,6 @@ internal sealed class NotificationClients : IMigration
                             .WithUsings([directive.WithLeadingTrivia(root.GetLeadingTrivia())]);
             }
             return root;
-        }
-
-        // Removes each directive with its line. A comment or preprocessor directive before it, or a comment after it on
-        // its line, goes to what follows.
-        private static CompilationUnitSyntax RemoveImports(
-            CompilationUnitSyntax tracked,
-            IEnumerable<UsingDirectiveSyntax> directives
-        )
-        {
-            foreach (var directive in directives)
-            {
-                var current =
-                    tracked.GetCurrentNode(directive) ?? throw new InvalidOperationException("Lost a using directive.");
-                var leading = current.GetLeadingTrivia();
-                var trailing = current.GetTrailingTrivia();
-                bool keepsLeading = leading.Any(trivia =>
-                    trivia.Kind() is not (SyntaxKind.WhitespaceTrivia or SyntaxKind.EndOfLineTrivia)
-                );
-                bool keepsTrailing = trailing.Any(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia));
-                var options = SyntaxRemoveOptions.KeepNoTrivia;
-                if (keepsLeading || keepsTrailing)
-                {
-                    tracked = tracked.ReplaceNode(
-                        current,
-                        current
-                            .WithLeadingTrivia(keepsLeading ? leading : default)
-                            .WithTrailingTrivia(
-                                keepsTrailing
-                                    ? trailing.Where(trivia => !trivia.IsKind(SyntaxKind.WhitespaceTrivia))
-                                    : default
-                            )
-                    );
-                    current =
-                        tracked.GetCurrentNode(directive)
-                        ?? throw new InvalidOperationException("Lost a using directive.");
-                    options = SyntaxRemoveOptions.KeepExteriorTrivia;
-                }
-                tracked = tracked.RemoveNode(current, options) ?? tracked;
-            }
-            return tracked;
         }
 
         private string Format(Request request)

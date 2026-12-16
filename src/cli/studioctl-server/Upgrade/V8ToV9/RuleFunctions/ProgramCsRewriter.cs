@@ -105,12 +105,9 @@ internal sealed class ProgramRegistrationUpdater(
         if (root.Usings.Any(directive => directive.Name?.ToString() == DataProcessorGenerator.GeneratedNamespace))
             return root;
 
-        var directive = SyntaxFactory
-            .UsingDirective(SyntaxFactory.ParseName(DataProcessorGenerator.GeneratedNamespace))
-            .WithUsingKeyword(SyntaxFactory.Token(SyntaxKind.UsingKeyword).WithTrailingTrivia(SyntaxFactory.Space));
+        var directive = UsingDirectives.Create(DataProcessorGenerator.GeneratedNamespace, SyntaxFactory.LineFeed);
         if (root.Usings.Count == 0)
-            return root.AddUsings(directive.WithTrailingTrivia(SyntaxFactory.LineFeed));
-
+            return root.AddUsings(directive);
         var last = root.Usings[^1];
         return root.AddUsings(
             directive.WithLeadingTrivia(last.GetLeadingTrivia()).WithTrailingTrivia(last.GetTrailingTrivia())

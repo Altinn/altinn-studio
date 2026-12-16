@@ -13,8 +13,6 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </summary>
 internal sealed class RedundantUsings : IMigration
 {
-    private static readonly SyntaxAnnotation _redundant = new();
-
     // Altinn Studio generates the data model classes with their using directives, and the conversion of calculations
     // compares the code it generates with what is there when it runs again.
     private static readonly FilePattern _generated = new(AppPaths.Models + "/**/*.cs");
@@ -50,7 +48,9 @@ internal sealed class RedundantUsings : IMigration
                 if (redundant.Count == 0)
                     continue;
 
-                file.Replace(Remove(file.Root, redundant));
+                file.Replace(
+                    WithoutBlankLinesAtTheTop(UsingDirectives.RemoveTracked(file.Root.TrackNodes(redundant), redundant))
+                );
                 run.Report(
                     Finding.Changed(
                         "v9.csharp.redundantUsings",
@@ -86,46 +86,14 @@ internal sealed class RedundantUsings : IMigration
         return written.StartsWith("global::", StringComparison.Ordinal) ? written["global::".Length..] : written;
     }
 
-    // A directive goes with its line. A comment or a preprocessor directive on the lines above it stays, and so does a
-    // comment after it on its line, without the spaces before it. They go one at a time, so that what one leaves goes
-    // before the next, with the blank lines between them.
-    private static CompilationUnitSyntax Remove(CompilationUnitSyntax root, List<UsingDirectiveSyntax> directives)
-    {
-        var tracked = root.TrackNodes(directives);
-        foreach (var directive in directives)
-        {
-            var current = tracked.GetCurrentNode(directive) ?? throw new InvalidOperationException("Not tracked.");
-            var leading = current.GetLeadingTrivia();
-            var trailing = current.GetTrailingTrivia();
-            var kept = current
-                .WithLeadingTrivia(leading.All(IsBlank) ? default : leading)
-                .WithTrailingTrivia(
-                    trailing.Any(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia))
-                        ? trailing.Where(trivia => !trivia.IsKind(SyntaxKind.WhitespaceTrivia))
-                        : default
-                )
-                .WithAdditionalAnnotations(_redundant);
-            tracked = tracked.ReplaceNode(current, kept);
-            tracked =
-                tracked.RemoveNode(
-                    tracked.GetAnnotatedNodes(_redundant).Single(),
-                    SyntaxRemoveOptions.KeepExteriorTrivia
-                ) ?? throw new InvalidOperationException("A compilation unit stays when its using directives go.");
-        }
-        return WithoutBlankLinesAtTheTop(tracked);
-    }
-
     // The blank line after the directives that were first would otherwise be the first line of the file.
     private static CompilationUnitSyntax WithoutBlankLinesAtTheTop(CompilationUnitSyntax root)
     {
         var first = root.GetFirstToken(includeZeroWidth: true);
-        var blank = first.LeadingTrivia.TakeWhile(IsBlank).ToList();
+        var blank = first.LeadingTrivia.TakeWhile(UsingDirectives.IsBlank).ToList();
         var lastLine = blank.FindLastIndex(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia));
         return lastLine < 0
             ? root
             : root.ReplaceToken(first, first.WithLeadingTrivia(first.LeadingTrivia.Skip(lastLine + 1)));
     }
-
-    private static bool IsBlank(SyntaxTrivia trivia) =>
-        trivia.IsKind(SyntaxKind.WhitespaceTrivia) || trivia.IsKind(SyntaxKind.EndOfLineTrivia);
 }
