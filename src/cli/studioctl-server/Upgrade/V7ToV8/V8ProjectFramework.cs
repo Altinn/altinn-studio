@@ -23,6 +23,7 @@ internal sealed class V8ProjectFramework : IMigration
 
             var read = ProjectFile.Read(file.Document);
             var write = new ProjectFileWriter(file.Edit);
+            var edits = new ProjectEdits(run, file.Path, write);
             foreach (
                 var package in V7ToV8Upgrade
                     .References(read.References)
@@ -30,25 +31,18 @@ internal sealed class V8ProjectFramework : IMigration
                     .DistinctBy(p => p.Name)
             )
             {
-                write.SetPackageReferenceVersion(package.Name, V7ToV8Upgrade.TargetVersion);
-                run.Report(
-                    Finding.Changed(
-                        "project.packageFloor",
-                        $"Set {package.Name} to {V7ToV8Upgrade.TargetVersion} in {file.Path}.",
-                        [new Evidence(file.Path, Symbol: package.Name)]
-                    )
+                edits.Package(
+                    package.Name,
+                    V7ToV8Upgrade.TargetVersion,
+                    $"Set {package.Name} to {V7ToV8Upgrade.TargetVersion} in {file.Path}."
                 );
             }
 
             if (read.Properties.Any(p => p.Name == "TargetFramework" && p.Value != V7ToV8Upgrade.TargetFramework))
             {
-                write.SetProperty("TargetFramework", V7ToV8Upgrade.TargetFramework);
-                run.Report(
-                    Finding.Changed(
-                        "project.frameworkMoved",
-                        $"Set TargetFramework to {V7ToV8Upgrade.TargetFramework} in {file.Path}.",
-                        [new Evidence(file.Path, Symbol: "TargetFramework")]
-                    )
+                edits.Framework(
+                    V7ToV8Upgrade.TargetFramework,
+                    $"Set TargetFramework to {V7ToV8Upgrade.TargetFramework} in {file.Path}."
                 );
             }
 

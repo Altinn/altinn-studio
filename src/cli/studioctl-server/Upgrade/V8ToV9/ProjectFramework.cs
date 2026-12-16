@@ -85,6 +85,7 @@ internal sealed partial class ProjectFramework(
                 return;
 
             var write = new ProjectFileWriter(file.Edit);
+            var edits = new ProjectEdits(run, file.Path, write);
             if (studioProjects is not null)
             {
                 if (!TryConvertToStudioProjects(file.Path, said, studioProjects, write, run))
@@ -101,13 +102,10 @@ internal sealed partial class ProjectFramework(
                     if (!PackageVersions.TryParseExact(item.Version, out var current, out _) || current >= target)
                         continue;
 
-                    write.SetPackageReferenceVersion(item.Name, target.ToString());
-                    run.Report(
-                        Finding.Changed(
-                            "project.packageFloor",
-                            $"Moved {item.Name} from {item.Version} to {target} in {file.Path}.",
-                            [new Evidence(file.Path, Symbol: item.Name)]
-                        )
+                    edits.Package(
+                        item.Name,
+                        target.ToString(),
+                        $"Moved {item.Name} from {item.Version} to {target} in {file.Path}."
                     );
                 }
 
@@ -117,13 +115,9 @@ internal sealed partial class ProjectFramework(
 
             if (!string.Equals(currentFramework, desiredFramework, StringComparison.OrdinalIgnoreCase))
             {
-                write.SetProperty("TargetFramework", desiredFramework);
-                run.Report(
-                    Finding.Changed(
-                        "project.frameworkMoved",
-                        $"Target framework moved from {currentFramework} to {desiredFramework} in {file.Path}.",
-                        [new Evidence(file.Path, Symbol: "TargetFramework")]
-                    )
+                edits.Framework(
+                    desiredFramework,
+                    $"Target framework moved from {currentFramework} to {desiredFramework} in {file.Path}."
                 );
             }
         });
@@ -161,8 +155,7 @@ internal sealed partial class ProjectFramework(
         }
 
         current = frameworks[0].Value;
-        var match = FrameworkPattern().Match(current);
-        if (!match.Success)
+        if (ReadFramework(current) is not var (versionText, platform))
         {
             run.Report(
                 Finding.Manual(
@@ -174,7 +167,7 @@ internal sealed partial class ProjectFramework(
             return false;
         }
 
-        if (Version.Parse(match.Groups["version"].Value) > _targetFrameworkVersion)
+        if (Version.Parse(versionText) > _targetFrameworkVersion)
         {
             run.Report(
                 Finding.Manual(
@@ -186,7 +179,7 @@ internal sealed partial class ProjectFramework(
             return false;
         }
 
-        desired = TargetFramework + match.Groups["platform"].Value;
+        desired = TargetFramework + platform;
         return true;
     }
 
@@ -445,6 +438,11 @@ internal sealed partial class ProjectFramework(
 
     private static bool Is(string name, string expected) =>
         string.Equals(name, expected, StringComparison.OrdinalIgnoreCase);
+
+    internal static (string Version, string Platform)? ReadFramework(string value) =>
+        FrameworkPattern().Match(value) is { Success: true } match
+            ? (match.Groups["version"].Value, match.Groups["platform"].Value)
+            : null;
 
     [GeneratedRegex(
         @"^net(?<version>\d+\.\d+)(?<platform>-[a-z][a-z0-9.]*)?$",

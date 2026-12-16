@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Common.Domain.App;
 
@@ -13,7 +12,7 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// <c>TargetFramework</c> lower than the app's gets updated; anything else (properties, shared props, conditions,
 /// multiple frameworks, or imports) is left to a person.
 /// </remarks>
-internal sealed partial class DependentProjects : IMigration
+internal sealed class DependentProjects : IMigration
 {
     /// <summary>
     /// How many folders below the repository root a dependent project may sit, so that <c>Tests/Tests.csproj</c> and
@@ -80,61 +79,44 @@ internal sealed partial class DependentProjects : IMigration
             return;
         }
 
+        void Computed(string reason) =>
+            run.Report(
+                Finding.Manual(
+                    "project.dependentComputed",
+                    $"{file.Path} {reason}. Make sure it targets {appBaseFramework} or later, as it depends on the app project.",
+                    [new Evidence(file.Path, Symbol: "TargetFramework")]
+                )
+            );
         var frameworks = project.Properties.Where(property => Is(property.Name, "TargetFramework")).ToList();
         if (frameworks.Count == 0)
         {
             var source = project.ImportsFiles
                 ? "has no TargetFramework element and imports another MSBuild file"
                 : $"has no TargetFramework element (it may be inherited from {AppPaths.BuildPropsName})";
-            run.Report(
-                Finding.Manual(
-                    "project.dependentComputed",
-                    $"{file.Path} {source}. Make sure it targets {appBaseFramework} or later, as it depends on the app project.",
-                    [new Evidence(file.Path, Symbol: "TargetFramework")]
-                )
-            );
+            Computed(source);
             return;
         }
 
         if (frameworks.Count > 1)
         {
-            run.Report(
-                Finding.Manual(
-                    "project.dependentComputed",
-                    $"{file.Path} declares TargetFramework more than once. Make sure it targets {appBaseFramework} or later, as it depends on the app project.",
-                    [new Evidence(file.Path, Symbol: "TargetFramework")]
-                )
-            );
+            Computed("declares TargetFramework more than once");
             return;
         }
 
         var framework = frameworks[0];
         if (framework.Conditional)
         {
-            run.Report(
-                Finding.Manual(
-                    "project.dependentComputed",
-                    $"{file.Path} sets TargetFramework conditionally ('{framework.Value}'). Make sure it targets {appBaseFramework} or later, as it depends on the app project.",
-                    [new Evidence(file.Path, Symbol: "TargetFramework")]
-                )
-            );
+            Computed($"sets TargetFramework conditionally ('{framework.Value}')");
             return;
         }
 
         if (framework.Value.IndexOfAny(['$', '%', '@', ';']) >= 0)
         {
-            run.Report(
-                Finding.Manual(
-                    "project.dependentComputed",
-                    $"{file.Path} sets TargetFramework from a property or expression ('{framework.Value}'). Make sure it targets {appBaseFramework} or later, as it depends on the app project.",
-                    [new Evidence(file.Path, Symbol: "TargetFramework")]
-                )
-            );
+            Computed($"sets TargetFramework from a property or expression ('{framework.Value}')");
             return;
         }
 
-        var match = FrameworkPattern().Match(framework.Value);
-        if (!match.Success)
+        if (ProjectFramework.ReadFramework(framework.Value) is not var (versionText, platform))
         {
             run.Report(
                 Finding.Manual(
@@ -146,23 +128,17 @@ internal sealed partial class DependentProjects : IMigration
             return;
         }
 
-        var currentVersion = Version.Parse(match.Groups["version"].Value);
+        var currentVersion = Version.Parse(versionText);
         if (currentVersion >= appVersion)
             return;
 
         if (project.ImportsFiles)
         {
-            run.Report(
-                Finding.Manual(
-                    "project.dependentComputed",
-                    $"{file.Path} targets {framework.Value} and imports another MSBuild file. Make sure it targets {appBaseFramework} or later, as it depends on the app project.",
-                    [new Evidence(file.Path, Symbol: "TargetFramework")]
-                )
-            );
+            Computed($"targets {framework.Value} and imports another MSBuild file");
             return;
         }
 
-        var desired = appBaseFramework + match.Groups["platform"].Value;
+        var desired = appBaseFramework + platform;
         new ProjectFileWriter(file.Edit).SetProperty("TargetFramework", desired);
         run.Report(
             Finding.Changed(
@@ -184,11 +160,9 @@ internal sealed partial class DependentProjects : IMigration
         if (frameworks.Count != 1 || frameworks[0].Conditional)
             return false;
 
-        var match = FrameworkPattern().Match(frameworks[0].Value);
-        if (!match.Success)
+        if (ProjectFramework.ReadFramework(frameworks[0].Value) is not var (versionText, _))
             return false;
 
-        var versionText = match.Groups["version"].Value;
         baseFramework = "net" + versionText;
         version = Version.Parse(versionText);
         return true;
@@ -293,11 +267,4 @@ internal sealed partial class DependentProjects : IMigration
 
     private static bool Is(string name, string expected) =>
         string.Equals(name, expected, StringComparison.OrdinalIgnoreCase);
-
-    [GeneratedRegex(
-        @"^net(?<version>\d+\.\d+)(?<platform>-[a-z][a-z0-9.]*)?$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        matchTimeoutMilliseconds: 1000
-    )]
-    private static partial Regex FrameworkPattern();
 }
