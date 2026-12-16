@@ -38,6 +38,9 @@ test('ektefelle vises bare for gifte', async ({ app }) => {
 
 - `appDir` is the app's repository folder, the one that holds `App/`. It defaults to `APP_TEST_APP_DIR`, then the
   working directory. `localtestUrl` defaults to `APP_TEST_LOCALTEST_URL`, then `http://local.altinn.cloud:8000`.
+- Before a step checks what is shown, it waits for the app to settle: app-frontend has saved its changes and has no
+  calls to the app in flight. It then gives each component `renderTimeout` ms, 1 second by default, to be shown or
+  hidden as expected before it calls a mismatch.
 - `start` logs in through localtest and opens the app, which creates an instance. When the app asks the user to pick
   an instance or a party first, `start` creates the instance through the app's API. Without `party`, it picks a test
   user and party that the app's allowed party types and `policy.xml` accept, from the test users localtest has for

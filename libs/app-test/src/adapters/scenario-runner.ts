@@ -24,37 +24,45 @@ export interface ScenarioResult extends StepsResult {
   seconds: number;
 }
 
-/** How long a check waits for the page to settle after the step's last action, before it calls a mismatch. */
-const SETTLE_MILLISECONDS = 2_000;
-const SETTLE_POLL_INTERVAL = 100;
-
-/** Whether app-frontend renders what the locator finds as `shown` says, once the page has settled. */
-async function rendersAs(locator: Locator, shown: boolean): Promise<boolean> {
-  const deadline = Date.now() + SETTLE_MILLISECONDS;
-  while ((await locator.count()) > 0 !== shown) {
-    if (Date.now() > deadline) {
-      return false;
+/**
+ * Whether app-frontend renders what the locator finds as `shown` says. The session has settled before, so this waits
+ * only for React to render, up to the session's render timeout.
+ */
+async function rendersAs(session: AppSession, locator: Locator, shown: boolean): Promise<boolean> {
+  const deadline = Date.now() + session.renderTimeout;
+  try {
+    if (shown) {
+      await locator.first().waitFor({ state: 'attached', timeout: session.renderTimeout });
+      return true;
     }
-    await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_INTERVAL));
+    // Every match has to go, not only the first, so wait for the first to go until none is left.
+    while ((await locator.count()) > 0) {
+      await locator
+        .first()
+        .waitFor({ state: 'detached', timeout: Math.max(1, deadline - Date.now()) });
+    }
+    return true;
+  } catch {
+    return false;
   }
-  return true;
 }
 
 const shownOrHidden = (shown: boolean) => (shown ? 'shown' : 'hidden');
 
 async function checks(session: AppSession, step: Step, index: number): Promise<Failure[]> {
   const failures: Failure[] = [];
+  await session.settle();
   const fields = [
     ...(step.visible ?? []).map((field) => [field, true] as const),
     ...(step.hidden ?? []).map((field) => [field, false] as const),
   ];
   for (const [field, shown] of fields) {
-    if (!(await rendersAs(session.field(field), shown))) {
+    if (!(await rendersAs(session, session.field(field), shown))) {
       failures.push({ step: index, message: `${field} should be ${shownOrHidden(shown)}` });
     }
   }
   for (const [component, shown] of Object.entries(step.components ?? {})) {
-    if (!(await rendersAs(session.componentLocator(component), shown))) {
+    if (!(await rendersAs(session, session.componentLocator(component), shown))) {
       const rejected = shown ? await session.configErrors(component) : undefined;
       const whose =
         rejected?.componentId === component.replace(/(-\d+)+$/, '')

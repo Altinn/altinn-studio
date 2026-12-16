@@ -10,6 +10,8 @@ export interface AppTestOptions {
   /** The app's repository folder, which holds App/. Defaults to APP_TEST_APP_DIR, then the working directory. */
   appDir: string;
   localtestUrl: string;
+  /** How long a check waits for a component to render as expected once the app has settled, in ms. 1 second by default. */
+  renderTimeout: number | undefined;
 }
 
 export const test = base.extend<{ app: AppSession }, AppTestOptions>({
@@ -18,8 +20,9 @@ export const test = base.extend<{ app: AppSession }, AppTestOptions>({
     process.env.APP_TEST_LOCALTEST_URL ?? DEFAULT_LOCALTEST_URL,
     { option: true, scope: 'worker' },
   ],
-  app: async ({ page, appDir, localtestUrl }, use) => {
-    await use(new AppSession(page, appMap(appDir), { localtestUrl }));
+  renderTimeout: [undefined, { option: true, scope: 'worker' }],
+  app: async ({ page, appDir, localtestUrl, renderTimeout }, use) => {
+    await use(new AppSession(page, appMap(appDir), { localtestUrl, renderTimeout }));
   },
 });
 

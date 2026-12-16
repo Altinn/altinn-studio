@@ -1,4 +1,4 @@
-import type { Locator, Page, Response } from '@playwright/test';
+import type { Locator, Page, Request, Response } from '@playwright/test';
 
 import {
   allowsAnonymous,
@@ -51,6 +51,11 @@ export interface StartOptions {
 export interface SessionOptions {
   localtestUrl: string;
   timeout?: number;
+  /**
+   * How long a check waits for a component to be shown or hidden as expected once the app has settled, before it calls
+   * a mismatch. 1 second by default.
+   */
+  renderTimeout?: number;
 }
 
 const DEFAULT_TIMEOUT = 30_000;
@@ -62,6 +67,10 @@ const MAX_PARTIES = 6;
 // The language apps fall back to when the user has not chosen one.
 const APP_DEFAULT_LANGUAGE = 'nb';
 const SAVE_POLL_INTERVAL = 250;
+const DEFAULT_RENDER_TIMEOUT = 1_000;
+const SETTLE_POLL_INTERVAL = 50;
+/** How many polls in a row must find the app idle before it counts as settled. */
+const SETTLE_QUIET_POLLS = 3;
 
 /**
  * The browser's own console line for a 4xx response. A 4xx is not a problem in itself, such as the 401 app-frontend
@@ -87,6 +96,8 @@ export class AppSession {
   readonly #api: AppApi;
   readonly #options: SessionOptions;
   readonly #ruleRunners = new Map<string, RuleFunctionRunner>();
+  /** The app's API calls app-frontend has made that have not ended. */
+  readonly #inFlight = new Set<Request>();
 
   constructor(page: Page, map: AppMap, options: SessionOptions) {
     this.page = page;
@@ -110,6 +121,38 @@ export class AppSession {
       (response) =>
         response.status() >= 500 && this.problems.push(`${response.status()} ${response.url()}`),
     );
+    page.on('request', (request) => this.#isAppCall(request) && this.#inFlight.add(request));
+    page.on('requestfinished', (request) => this.#inFlight.delete(request));
+    page.on('requestfailed', (request) => this.#inFlight.delete(request));
+  }
+
+  #isAppCall(request: Request): boolean {
+    const type = request.resourceType();
+    return (
+      (type === 'fetch' || type === 'xhr') &&
+      new URL(request.url()).pathname.startsWith(`/${this.map.id}/`)
+    );
+  }
+
+  /** How long a check waits for a component to render as expected once the app has settled. */
+  get renderTimeout(): number {
+    return this.#options.renderTimeout ?? DEFAULT_RENDER_TIMEOUT;
+  }
+
+  /**
+   * Waits until app-frontend has saved its changes and has no calls to the app in flight, for a few polls in a row. It
+   * gives up quietly after the session's timeout, so a call that never ends, such as a long poll, only makes it slow.
+   */
+  async settle(): Promise<void> {
+    const deadline = Date.now() + this.#timeout;
+    let quiet = 0;
+    while (quiet < SETTLE_QUIET_POLLS && Date.now() < deadline) {
+      const idle =
+        this.#inFlight.size === 0 &&
+        (await this.page.evaluate(appFrontend.isSaved).catch(() => true));
+      quiet = idle ? quiet + 1 : 0;
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_INTERVAL));
+    }
   }
 
   get route(): InstanceRoute {
