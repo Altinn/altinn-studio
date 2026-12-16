@@ -98,6 +98,39 @@ public sealed class ServiceOwnerPolicyTests
     }
 
     [Fact]
+    public async Task AnAppWhoseNameDesignerWouldNotAcceptStillGetsAutoDeleteAndConfirmation()
+    {
+        var policy = Policy(
+            Rule("1", AnyOf(AllOf(SubjectRole("priv"))), AppResource("ttd", "claims--archive"), Actions("read"))
+        );
+        var metadata = """
+            {
+              "id": "ttd/claims--archive",
+              "org": "ttd",
+              "autoDeleteOnProcessEnd": true,
+              "dataTypes": []
+            }
+            """;
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Policy, policy)
+            .WithFile(AppPaths.Metadata, metadata)
+            .WithFile(AppPaths.Process, Process(Task("Task_Send", "eFormidling", "serviceTask")));
+
+        var run = await UpgradeRun.Of(app, new Application(), new ServiceOwnerPolicy(), new ConfirmationAtProcessEnd());
+
+        Assert.Empty(run.Step("app.application").Findings);
+        Assert.Equal(
+            Policy(
+                Rule("1", AnyOf(AllOf(SubjectRole("priv"))), AppResource("ttd", "claims--archive"), Actions("read")),
+                Added("2", "ttd", "claims--archive", "read", "write", "complete", "delete")
+            ),
+            run.Text(AppPaths.Policy)
+        );
+        Assert.Contains("\"confirm\": true", run.Text(AppPaths.Metadata), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task TheRuleGoesBeforeTheObligationsOfThePolicy()
     {
         var obligations =

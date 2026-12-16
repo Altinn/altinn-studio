@@ -12,10 +12,12 @@ public sealed class ApplicationTests
             "app.application"
         );
 
-    [Fact]
-    public async Task HasNothingToSayAboutAnAppThatV9CanRead()
+    [Theory]
+    [InlineData("""{"id":"ttd/myapp","autoDeleteOnProcessEnd":true,"onProcessEnd":{"confirm":true}}""")]
+    [InlineData("""{"id":"ttd/claims--archive","autoDeleteOnProcessEnd":true,"onProcessEnd":{"confirm":true}}""")]
+    public async Task HasNothingToSayAboutAnAppThatV9CanRead(string metadata)
     {
-        var step = await Check("""{"id":"ttd/myapp","autoDeleteOnProcessEnd":true,"onProcessEnd":{"confirm":true}}""");
+        var step = await Check(metadata);
 
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Empty(step.Findings);

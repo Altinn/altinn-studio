@@ -159,7 +159,7 @@ internal sealed class IndexCshtml : IMigration
             return (null, null);
 
         return new V9ApplicationMetadataParser(metadata.Document).TryParseApplication(out var app, out _)
-            ? (app.Id.Org.Value, app.Id.App.Value)
+            ? (app.Id.Org, app.Id.App)
             : (null, null);
     }
 

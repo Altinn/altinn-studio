@@ -62,10 +62,10 @@ internal sealed class ServiceOwnerPolicy : IMigration
 
             var org = Uses(rules, PolicyAttributes.Org, OrgPlaceholder)
                 ? OrgPlaceholder
-                : application?.Id.Org.Value ?? First(rules, PolicyAttributes.Org) ?? OrgPlaceholder;
+                : application?.Id.Org ?? First(rules, PolicyAttributes.Org) ?? OrgPlaceholder;
             var app = Uses(rules, PolicyAttributes.App, AppPlaceholder)
                 ? AppPlaceholder
-                : application?.Id.App.Value ?? First(rules, PolicyAttributes.App) ?? AppPlaceholder;
+                : application?.Id.App ?? First(rules, PolicyAttributes.App) ?? AppPlaceholder;
             ValueList<string> required =
                 application?.AutoDeleteOnProcessEnd == true
                     ? ["read", "write", Complete, "delete"]

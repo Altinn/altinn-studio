@@ -98,8 +98,8 @@ sealed class V9ApplicationMetadataParser
             return false;
         }
 
-        // A v9 app does not start without an id that is its org and its name.
-        if (id is null || !AppIdentifier.TryParse(id, out AppIdentifier identifier))
+        // A v9 app does not start without an id that is its org and its name separated by a single '/'.
+        if (id is null || !FormsApplicationId.TryParse(id, out FormsApplicationId? identifier))
         {
             problem = id is null
                 ? new AppFileProblem(AppFileProblemKind.Missing, "/" + IdName, _document.Range(root))
@@ -190,15 +190,15 @@ internal
 #endif
 sealed record V9Application
 {
-    internal V9Application(AppIdentifier id, bool autoDeleteOnProcessEnd, bool? confirmOnProcessEnd)
+    internal V9Application(FormsApplicationId id, bool autoDeleteOnProcessEnd, bool? confirmOnProcessEnd)
     {
         Id = id;
         AutoDeleteOnProcessEnd = autoDeleteOnProcessEnd;
         ConfirmOnProcessEnd = confirmOnProcessEnd;
     }
 
-    /// <summary>The org and the name of the app.</summary>
-    public AppIdentifier Id { get; }
+    /// <summary>The org and the name of the app as the app library reads them.</summary>
+    public FormsApplicationId Id { get; }
 
     /// <summary>
     /// Whether the app deletes an instance when its process ends. It does so as the service owner, after the process

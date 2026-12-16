@@ -223,6 +223,9 @@ public sealed class ApplicationMetadataDocumentTests
     [InlineData("""{"id":"ttd/myapp"}""", "ttd/myapp", false)]
     [InlineData("""{"ID":"ttd/myapp","autoDeleteOnProcessEnd":true}""", "ttd/myapp", true)]
     [InlineData("""{"id":"ttd/myapp","AutoDeleteOnProcessEnd":null}""", "ttd/myapp", false)]
+    [InlineData("""{"id":"ttd/claims--archive","autoDeleteOnProcessEnd":true}""", "ttd/claims--archive", true)]
+    [InlineData("""{"id":"TTD/My_App"}""", "TTD/My_App", false)]
+    [InlineData("""{"id":"ttd/a"}""", "ttd/a", false)]
     public void V9ParsesWhoTheAppIsAndWhetherItDeletesItsInstancesAtProcessEnd(string text, string id, bool autoDelete)
     {
         Assert.True(new V9ApplicationMetadataParser(Parse(text)).TryParseApplication(out var application, out _));
@@ -231,7 +234,11 @@ public sealed class ApplicationMetadataDocumentTests
 
     [Theory]
     [InlineData("""{"org":"ttd"}""", "Missing /id")]
+    [InlineData("""{"id":""}""", "WrongType /id")]
     [InlineData("""{"id":"myapp"}""", "WrongType /id")]
+    [InlineData("""{"id":"ttd//myapp"}""", "WrongType /id")]
+    [InlineData("""{"id":"ttd/"}""", "WrongType /id")]
+    [InlineData("""{"id":"/myapp"}""", "WrongType /id")]
     [InlineData("""{"id":5}""", "WrongType /id")]
     [InlineData("""{"id":"ttd/a","Id":"ttd/b"}""", "Repeated /id")]
     [InlineData("""{"id":"ttd/myapp","autoDeleteOnProcessEnd":"true"}""", "WrongType /autoDeleteOnProcessEnd")]
