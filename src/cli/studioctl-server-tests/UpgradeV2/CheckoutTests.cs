@@ -97,4 +97,29 @@ public sealed class CheckoutTests
 
         Assert.Equal(Names.None, app.Text("real/a.json"));
     }
+
+    [Fact]
+    public void NothingIsWrittenWhenAnAncestorOfADestinationIsAFile()
+    {
+        using var app = new AppFolder(Names.App("a.json").WithFile("App/Properties", "ordinary file"));
+        var checkout = new Checkout(app.Root);
+        var snapshot = checkout.Read(TestContext.Current.CancellationToken);
+        FileWrite[] writes =
+        [
+            Write(snapshot, "a.json", "new a"),
+            new FileWrite(
+                AppPath.Parse("App/Properties/launchSettings.json"),
+                null,
+                new AppFileContent(Altinn.Studio.Common.Domain.TextContent.From("{}"))
+            ),
+        ];
+
+        var error = Assert.Throws<IOException>(() =>
+            checkout.Apply(writes, null, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Contains("App/Properties", error.Message, StringComparison.Ordinal);
+        Assert.Equal(Names.None, app.Text("a.json"));
+        Assert.Equal("ordinary file", app.Text("App/Properties"));
+    }
 }

@@ -119,17 +119,22 @@ internal sealed class Checkout
         }
     }
 
-    // The file a path names, which is never reached through a link and never inside version control.
+    // The file a path names, which is never reached through a link, never inside version control, and has no existing
+    // ancestor that is not a folder.
     private string Resolve(AppPath path)
     {
         var file = _root;
-        foreach (var part in path.Value.Split('/'))
+        var parts = path.Value.Split('/');
+        for (var i = 0; i < parts.Length; i++)
         {
+            var part = parts[i];
             if (part.Equals(".git", StringComparison.OrdinalIgnoreCase))
                 throw new IOException($"Cannot write inside version control: {path}");
             file = Path.Combine(file, part);
             if (new FileInfo(file).LinkTarget is not null)
                 throw new IOException($"Cannot write through a link: {path}");
+            if (i < parts.Length - 1 && Path.Exists(file) && !Directory.Exists(file))
+                throw new IOException($"Cannot write {path}: {string.Join('/', parts[..(i + 1)])} is not a folder.");
         }
         return file;
     }
