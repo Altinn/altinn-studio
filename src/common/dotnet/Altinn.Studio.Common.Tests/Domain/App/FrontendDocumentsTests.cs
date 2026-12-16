@@ -100,17 +100,6 @@ public sealed class FrontendDocumentsTests
     }
 
     [Fact]
-    public void DescriptionChecksDeclaredSetsAgainstUiSettingsInEitherReadOrder()
-    {
-        var reader = new AppDescriptionReader();
-        reader.Read(AppPath.Parse(AppPaths.Index), """<meta data-altinn-app-frontend-version="4">""");
-        reader.Read(AppPath.Parse(AppPaths.TaskSettings("a")), "{}");
-        reader.Read(AppPath.Parse(AppPaths.LayoutSets), """{"sets":[{"id":"a"},{"id":"b"},{"id":"c"}]}""");
-        reader.Read(AppPath.Parse(AppPaths.TaskSettings("b")), "{}");
-        Assert.Equal(["c"], Assert.IsAssignableFrom<AppDescription.FormsApp>(reader.Build()).LayoutSetsWithoutSettings);
-    }
-
-    [Fact]
     public void DuplicateRootSchemasAreAmbiguous()
     {
         var text = TextContent.From("""{"$schema":"first","$schema":"last"}""");

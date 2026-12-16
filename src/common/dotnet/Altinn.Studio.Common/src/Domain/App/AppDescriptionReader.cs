@@ -6,7 +6,7 @@ namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
 /// Reads an <see cref="AppDescription"/> from an app's project files, the <c>Directory.Build.props</c> and
-/// <c>Directory.Packages.props</c> beside them, its index page, its layout sets, the settings files of its UI folders and
+/// <c>Directory.Packages.props</c> beside them, its index page, the settings files of its UI folders and
 /// <c>deployment/app.yaml</c>.
 /// </summary>
 /// <remarks>
@@ -46,7 +46,6 @@ sealed class AppDescriptionReader : IAppSourceReader
     private readonly SortedDictionary<string, (AppPath Path, List<ExportAttributeKind> Found)> _exportAttributes = new(
         StringComparer.Ordinal
     );
-    private FormsLayoutSetsDocument? _layoutSets;
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
 
@@ -64,7 +63,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         || IsAttributesFile(path)
         || Kind(path) != FileKind.Other
         || path.Equals(AppPaths.Index, StringComparison.OrdinalIgnoreCase)
-        || path.Equals(AppPaths.LayoutSets, StringComparison.OrdinalIgnoreCase)
         || _v9.Needs(path);
 
     /// <inheritdoc />
@@ -81,10 +79,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         else if (path.Equals(AppPaths.Index, StringComparison.OrdinalIgnoreCase))
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
-        }
-        else if (path.Equals(AppPaths.LayoutSets, StringComparison.OrdinalIgnoreCase))
-        {
-            _ = FormsLayoutSetsDocument.TryParse(content.Span, out _layoutSets, out _);
         }
         else if (_v9.Needs(path))
         {
@@ -111,10 +105,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
         }
-        else if (path.Equals(AppPaths.LayoutSets, StringComparison.OrdinalIgnoreCase))
-        {
-            _ = FormsLayoutSetsDocument.TryParse(TextContent.From(content), out _layoutSets, out _);
-        }
         else if (_v9.Needs(path))
         {
             _v9.Read(path, content);
@@ -138,20 +128,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         };
 
     private AppDescription Describe()
-    {
-        var description = DescribeProject();
-        if (description is not AppDescription.FormsApp forms || _layoutSets is null)
-            return description;
-        var folders = new HashSet<string>(_v9.Build().UiFolders, StringComparer.Ordinal);
-        var parser = new V8LayoutSetsParser(_layoutSets);
-        var missing = new List<string>();
-        foreach (var entry in _layoutSets.Sets)
-            if (parser.TryParse(entry, out var set, out _) && !folders.Contains(set.Id))
-                missing.Add(set.Id);
-        return forms with { LayoutSetsWithoutSettings = [.. missing] };
-    }
-
-    private AppDescription DescribeProject()
     {
         var paths = new List<AppPath>(_projects.Keys);
         paths.AddRange(_malformedProjects);

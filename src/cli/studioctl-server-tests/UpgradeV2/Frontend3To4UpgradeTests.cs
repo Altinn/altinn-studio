@@ -132,13 +132,4 @@ public sealed class Frontend3To4UpgradeTests
         Assert.Equal("frontend.version", plan.Problem?.Code);
         Assert.False(plan.CanApply);
     }
-
-    [Fact]
-    public async Task AnOrphanedLayoutSetFailsVerification()
-    {
-        using var app = new AppFolder(Source().WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"orphan"}]}"""));
-        var plan = await Plan(app);
-        Assert.Equal("layouts.missingFolders", plan.Problem?.Code);
-        Assert.False(plan.CanApply);
-    }
 }
