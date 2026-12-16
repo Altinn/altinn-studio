@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.Upgrade.Hooks;
 
-internal sealed record Advice(string Text, string Level);
+internal sealed record Advice(string Text, string Status);
 
 internal sealed record HookResult(UpgradeRun Run)
 {

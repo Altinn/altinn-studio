@@ -7,20 +7,42 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.Hooks;
 
 internal static class Handler
 {
-    public static void Convert(Changes changes, Hook hook, bool multiple)
+    public static void Convert(Changes changes, Hook hook, bool multiple, MethodPlan? plan)
     {
         var original = hook.Declaration ?? throw new InvalidOperationException();
-        HookFailures.Report(changes, hook.File, original, $"{hook.Type.Name} throws here.", _ => false);
-        var file = hook.File;
+
+        var file = hook.Source;
         var model = hook.Model;
         var contract = hook.Contract;
         string Name(string name) =>
-            TypeNames.Written(Contract.Namespace + name, original, model, changes.Names).ToString();
+            TypeNames
+                .Written(
+                    Contract.Namespace + name,
+                    hook.Declaration ?? throw new InvalidOperationException(),
+                    hook.Model,
+                    changes.Names
+                )
+                .ToString();
         string handler = Name(contract.Handler);
         string result = Name("HandlerResult");
         string ending = MethodBody.LineEnding(file.Root);
         var scope = contract.Task ? TaskScope.Analyze(original, model, hook.Method.Parameters[0]) : null;
-        var guard = scope?.Redundant(original);
+        var source = original;
+        var symbol = hook.Method;
+        if (plan is { Changed: true })
+        {
+            // Bind only the replacement body against v8. A removed call may have been the last
+            // use of a parameter, and a surviving expression may still need the instance.
+            var marker = new SyntaxAnnotation();
+            var tree = original.SyntaxTree;
+            var replacement = file.Root.ReplaceNode(original, plan.Apply(original).WithAdditionalAnnotations(marker));
+            var edited = tree.WithRootAndOptions(replacement, tree.Options);
+            model = model.Compilation.ReplaceSyntaxTree(tree, edited).GetSemanticModel(edited);
+            original = edited.GetRoot().GetAnnotatedNodes(marker).OfType<MethodDeclarationSyntax>().Single();
+            symbol = model.GetDeclaredSymbol(original) ?? throw new InvalidOperationException();
+        }
+        var guard =
+            scope?.Redundant(source) == null ? null : original.Body?.Statements.FirstOrDefault() as IfStatementSyntax;
         var used = original.DescendantTokens().Select(t => t.ValueText).ToHashSet(StringComparer.Ordinal);
         string context = "context";
         if (used.Contains(context))
@@ -33,11 +55,21 @@ internal static class Handler
         var locals = new List<StatementSyntax>();
         for (int i = 0; i <= contract.Instance; i++)
         {
-            if (!Hook.Uses(original, hook.Method.Parameters[i], model, guard))
+            if (i == contract.Instance && plan is { NeedsMutator: true })
+                locals.Add(
+                    ParseStatement(
+                        $"{plan.Type(Mutator.FullName, source)} {plan.Mutator} = {context}.InstanceDataMutator;"
+                    )
+                );
+            if (!Hook.Uses(original, symbol.Parameters[i], model, guard))
                 continue;
             var parameter = original.ParameterList.Parameters[i];
-            var path = i == contract.Instance ? "InstanceDataMutator.Instance" : "TaskId";
-            locals.Add(ParseStatement($"{parameter.Type} {parameter.Identifier.Text} = {context}.{path};"));
+            var path = context + ".TaskId";
+            if (i == contract.Instance)
+                path = plan is { NeedsMutator: true }
+                    ? plan.Mutator + ".Instance"
+                    : context + ".InstanceDataMutator.Instance";
+            locals.Add(ParseStatement($"{parameter.Type} {parameter.Identifier.Text} = {path};"));
         }
 
         var method = Results(original, model, result, ending);
@@ -67,14 +99,14 @@ internal static class Handler
                 .DefaultIfEmpty()
                 .Max();
             changes.Insert(
-                original,
+                source,
                 filter
                     .WithLeadingTrivia(leading.Take(count).Append(Whitespace(MethodBody.Indentation(original))))
                     .WithTrailingTrivia(EndOfLine(ending))
             );
             method = method.WithLeadingTrivia(leading.Skip(count).Prepend(EndOfLine(ending)));
         }
-        changes.Replace(file, original, method);
+        changes.Replace(file, source, method);
         changes.Retarget(file, (hook.Base ?? throw new InvalidOperationException()).Type, contract.Handler);
         foreach (var category in hook.Categories())
             changes.Retarget(file, category, contract.Handler);

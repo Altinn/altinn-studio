@@ -14,6 +14,14 @@ internal sealed class ProcessHooks : IMigration
     public void Define(MigrationBuilder migration)
     {
         var code = migration.Edits(V8Code.Files);
+        var metadata = migration.Reads(FormsAppFiles.Metadata);
+        var process = migration.Reads(FormsAppFiles.Process);
+        var projects = migration.ReadsSource(
+            new AppFileSet<Altinn.Studio.Common.Domain.App.ProjectFileDocument>(
+                "App/*.csproj",
+                Altinn.Studio.Common.Domain.App.ProjectFileDocument.TryParse
+            )
+        );
         migration.Runs(run =>
         {
             var files = run.Open(code).Where(f => f.Semantics != null).ToArray();
@@ -58,20 +66,44 @@ internal sealed class ProcessHooks : IMigration
                 }
                 var members = hook.Contract.Task ? "ShouldRunForTask(taskId) and Execute(context)" : "Execute(context)";
                 changes.Report(
-                    hook.File,
+                    hook.Source,
                     hook.Owner,
                     FindingKind.Manual,
                     $"{hook.Type.Name} implements {hook.Contract.Old}, which v9 removed, and was not ported: {reason}. "
                         + $"Move the code to {hook.Contract.Handler}: {members}, with instance data from context.InstanceDataMutator."
                 );
             }
+            var config = new Configuration(
+                run.Read(metadata)?.Document,
+                run.Read(process)?.Document,
+                run.Read(projects).Select(f => f.Document)
+            );
+            var graph = new Transition(files, hooks, config, run.Token);
+            var packages = new Packages(config, changes);
+            packages.Check(files, registrations);
+            foreach (var (symbol, routes) in graph.Routes)
+                if (graph.Bodies.TryGetValue(symbol, out var body) && routes.Any(r => r.Start.Callback))
+                    packages.Inspect(body, routes[0].Start);
+            var identity = new Identity(graph);
+            var mutator = new Mutator(graph, identity, changes, files);
+            mutator.Prepare();
+            var bindings = new Bindings(config, graph);
+            foreach (var plan in mutator.Plans.Values)
+            {
+                run.Token.ThrowIfCancellationRequested();
+                bool available = mutator.Available(plan);
+                new Operations(plan, graph, identity, bindings, config, mutator.Plans).Convert(available);
+                Diagnostics.Callback(plan, graph, identity, available);
+            }
+            Diagnostics.Check(graph, mutator.Plans, changes, bindings);
+            mutator.Apply();
             foreach (var group in hooks.GroupBy(h => h.Type, SymbolEqualityComparer.Default))
             {
                 bool multiple = group.Count(h => h.Contract.Task) > 1;
                 foreach (var hook in group)
                 {
                     run.Token.ThrowIfCancellationRequested();
-                    Handler.Convert(changes, hook, multiple);
+                    Handler.Convert(changes, hook, multiple, mutator.Plans.GetValueOrDefault(hook.Method));
                     Register(changes, hook, registrations);
                 }
             }
@@ -86,7 +118,7 @@ internal sealed class ProcessHooks : IMigration
             ? ""
             : "The process has already ended when this hook runs. A failure cannot prevent it from ending. Validate user input before the final transition is accepted. ";
         changes.Report(
-            hook.File,
+            hook.Source,
             hook.Owner,
             FindingKind.Warning,
             $"{hook.Type.Name} now implements {handler}. {guidance}"
@@ -121,6 +153,11 @@ internal sealed class ProcessHooks : IMigration
                 );
         }
         if (!found)
-            changes.Report(hook.File, hook.Owner, FindingKind.Info, $"No registration of {hook.Type.Name} was found.");
+            changes.Report(
+                hook.Source,
+                hook.Owner,
+                FindingKind.Info,
+                $"No registration of {hook.Type.Name} was found."
+            );
     }
 }

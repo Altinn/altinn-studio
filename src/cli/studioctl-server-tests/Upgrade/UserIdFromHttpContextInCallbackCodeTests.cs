@@ -540,6 +540,29 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         await AssertRewritten(Sdk.V8, Prefill, Prefilled, ExpectedWarning(Prefill, Read, Replaced));
     }
 
+    [Theory]
+    [InlineData(Sdk.V8WithAuthenticationContext)]
+    [InlineData(Sdk.V9)]
+    public async Task TheHookPortDoesNotAskForOnBehalfOfOnTheRewrittenPrefill(Sdk sdk)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(ModelsPath, Models)
+            .WithFile(ProcessorPath, Prefill)
+            .WithFile(
+                "App/config/applicationmetadata.json",
+                """{"dataTypes":[{"id":"form","appLogic":{"autoCreate":true}}]}"""
+            );
+        var run = await Run(
+            sdk,
+            app,
+            new KnownScenarios(new UserIdFromHttpContextInCallbackCode()),
+            new ProcessHooks()
+        );
+        Assert.Contains(".OnBehalfOf", run.Text(ProcessorPath));
+        Assert.Empty(run.Step("csharp.processHooks").Findings);
+    }
+
     private const string TraceMethod = """
 
                 private string TraceId() => _httpContextAccessor.HttpContext?.TraceIdentifier;

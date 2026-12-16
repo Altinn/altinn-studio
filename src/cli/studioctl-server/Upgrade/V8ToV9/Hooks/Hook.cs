@@ -75,7 +75,7 @@ internal sealed record Registration(
 }
 
 internal sealed record Hook(
-    CSharpFile File,
+    CSharpFile Source,
     Contract Contract,
     INamedTypeSymbol Type,
     TypeDeclarationSyntax Owner,
@@ -84,7 +84,7 @@ internal sealed record Hook(
     BaseTypeSyntax? Base
 )
 {
-    public SemanticModel Model => File.Semantics ?? throw new InvalidOperationException();
+    public SemanticModel Model => Source.Semantics ?? throw new InvalidOperationException();
 
     public static IEnumerable<Hook> Find(IReadOnlyList<CSharpFile> files)
     {

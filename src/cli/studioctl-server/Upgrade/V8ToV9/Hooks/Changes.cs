@@ -46,12 +46,22 @@ internal sealed class Changes(IReadOnlyList<CSharpFile> files)
         edits[at] = edits.TryGetValue(at, out var previous) ? node => change(previous(node)) : change;
     }
 
+    private readonly HashSet<SyntaxNode> _removed = [];
+
+    public void Remove(CSharpFile file, SyntaxNode node)
+    {
+        _removed.Add(node);
+        Replace(file, node, current => current);
+    }
+
     public void Apply(MigrationRun run)
     {
         foreach (var (file, edits) in _edits)
         {
             var root = file.Root;
-            var marks = edits.Keys.Where(_before.ContainsKey).ToDictionary(node => node, _ => new SyntaxAnnotation());
+            var marks = edits
+                .Keys.Where(n => _before.ContainsKey(n) || _removed.Contains(n))
+                .ToDictionary(node => node, _ => new SyntaxAnnotation());
             root = root.ReplaceNodes(
                 edits.Keys,
                 (original, current) =>
@@ -62,8 +72,14 @@ internal sealed class Changes(IReadOnlyList<CSharpFile> files)
                         : replacement;
                 }
             );
-            foreach (var (target, marker) in marks)
+            foreach (var (target, marker) in marks.Where(pair => _before.ContainsKey(pair.Key)))
                 root = root.InsertNodesBefore(root.GetAnnotatedNodes(marker).Single(), [_before[target]]);
+            var removed = marks
+                .Where(pair => _removed.Contains(pair.Key))
+                .Select(pair => root.GetAnnotatedNodes(pair.Value).Single())
+                .ToList();
+            if (removed.Count > 0)
+                root = UnusedPdfFormatters.WithoutLines(root, removed);
             file.Replace(root);
             run.Report(
                 Finding.Changed(

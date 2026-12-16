@@ -29,6 +29,21 @@ public sealed class ProcessHooksTests
     }
 
     [Fact]
+    public async Task RunningAgainKeepsTheHandlerAndItsRegistration()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Path, _source)
+            .WithFile("App/Program.cs", Program("services.AddTransient<IProcessTaskEnd, Hook>();"));
+        var first = await ConvertHooks(app);
+        Assert.Contains("ShouldRunForTask", first.Run.Text(Path));
+        var second = await UpgradeRun.Of(first.Run.Result.Given(V8Code.Analysis, Target.Value), new ProcessHooks());
+        Assert.Empty(second.Step("csharp.processHooks").Findings);
+        Assert.Equal(first.Run.Text(Path), second.Text(Path));
+        Assert.Equal(first.Run.Text("App/Program.cs"), second.Text("App/Program.cs"));
+    }
+
+    [Fact]
     public async Task OnlyUnconvertedReferencesRemain()
     {
         var app = TestApp

@@ -252,4 +252,37 @@ public sealed class HookRegistrationsTests
         Assert.Empty(result.Todos);
         result.Compiles(Target.Value);
     }
+
+    [Fact]
+    public async Task ARegistrationOfAPackageClass_StaysAsItIs_WithATodo()
+    {
+        var app = TestApp.Empty();
+        var program = Program("services.AddTransient<IProcessTaskEnd, Dibk.Ftpb.Common.AltinnApps.ProcessTaskEnd>();");
+        app = app.WithFile("App/" + "Program.cs", program);
+        app = app.WithFile("App/" + "logic/Model.cs", InApp("public class Model { }"));
+        app = app.WithFile(
+            "App/" + "App.csproj",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Dibk.Ftpb.Common.AltinnApps" Version="1.7.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var result = await ConvertHooks(app, Package);
+
+        Assert.Equal(
+            [
+                Todo(
+                    "Program.cs:11: Dibk.Ftpb.Common.AltinnApps 1.7.0 implements IProcessTaskEnd in ProcessTaskEnd, which "
+                        + "the app registers here; v9 removed that interface, so the app needs a v9 version of the "
+                        + "package. The registration was left unchanged."
+                ),
+            ],
+            result.Messages
+        );
+        Assert.Equal(program, result.Text("Program.cs"));
+    }
 }

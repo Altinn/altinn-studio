@@ -302,7 +302,7 @@ Gir
 # The studioctl v8->v9 upgrade tells SSB apps to add the presentation field
 # a Statistics Norway package sets, which the package names in Norwegian.
 @identifiers periodeFritekst
-@paths src/cli/studioctl-server/Upgrade/Migrations/v8Tov9/CSharpApiMigration/ProcessHooks/KnownPackageMembers.cs
+@paths src/cli/studioctl-server/Upgrade/V8ToV9/Hooks/Packages.cs
 periode
 
 # The studioctl v8->v9 upgrade renames the SDK's misspelled v8 API names,

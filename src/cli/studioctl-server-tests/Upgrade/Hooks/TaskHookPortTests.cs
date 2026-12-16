@@ -819,4 +819,57 @@ public sealed class TaskHookPortTests
         );
         result.Compiles(Target.Value);
     }
+
+    [Fact]
+    public async Task AThrowInACalledHelper_IsReportedAtTheCheckEvenAcrossFiles()
+    {
+        var app = TestApp.Empty();
+        var source = InApp(
+            """
+            public class Hook : IProcessTaskEnd
+            {
+                public Task End(string taskId, Instance instance)
+                {
+                    Func<Task> later = Checks.Unused;
+                    return Checks.Submit(instance);
+                }
+            }
+            """
+        );
+        app = app.WithFile("App/" + HookPath, source);
+        var checks = InApp(
+            """
+            public static class Checks
+            {
+                public static Task Submit(Instance instance)
+                {
+                    CheckMunicipality(instance);
+                    return Task.CompletedTask;
+                }
+
+                private static void CheckMunicipality(Instance instance)
+                {
+                    if (instance.Id.Length == 0) throw new InvalidOperationException();
+                }
+
+                public static Task Unused() => throw new UnauthorizedAccessException();
+            }
+            """
+        );
+        app = app.WithFile("App/" + "logic/Checks.cs", checks);
+        app = app.WithFile("App/" + "Program.cs", Program("services.AddTransient<IProcessTaskEnd, Hook>();"));
+
+        var result = await ConvertHooks(app);
+
+        Assert.Equal(
+            [
+                Warning("Program.cs:11: registered Hook as IOnTaskEndingHandler."),
+                Warning(
+                    $"logic/Checks.cs:{LineOf(checks, "throw new")}: Checks.CheckMunicipality throws here when called from Hook.End. {Retry}"
+                ),
+                Ported($"{HookPath}:{LineOf(source, "public class Hook")}", "Hook", "IOnTaskEndingHandler"),
+            ],
+            result.Messages
+        );
+    }
 }
