@@ -338,7 +338,7 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                         continue;
                     var assignments = owner
                         .Members.OfType<ConstructorDeclarationSyntax>()
-                        .SelectMany(c => c.Body?.Statements ?? [])
+                        .SelectMany(c => c.Body?.DescendantNodes(n => n is BlockSyntax) ?? [])
                         .OfType<ExpressionStatementSyntax>()
                         .Where(s =>
                             model.GetOperation(s.Expression) is ISimpleAssignmentOperation a

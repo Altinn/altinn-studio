@@ -68,6 +68,41 @@ public sealed class StorageSafetyTests
         result.Compiles(Target.Value);
     }
 
+    [Fact]
+    public async Task AnUnusedClientAssignedInsideAConstructorBlockIsRemoved()
+    {
+        const string source = """
+            public class Hook : IProcessTaskEnd
+            {
+                private readonly IInstanceClient _client;
+                public Hook(IInstanceClient client)
+                {
+                    {
+                        _client = client;
+                    }
+                }
+
+                public async Task End(string taskId, Instance instance)
+                {
+                    await Save(instance);
+                }
+
+                private async Task Save(Instance instance)
+                {
+                    await _client.UpdateDataValue(instance, "status", "done");
+                }
+            }
+            """;
+        var result = await ConvertHooks(TestApp.Empty().WithFile("App/" + HookPath, InApp(source)));
+        Assert.DoesNotContain("IInstanceClient", result.Text(HookPath));
+        Assert.DoesNotContain("_client", result.Text(HookPath));
+        Assert.Contains(
+            At(source, "private readonly", "WARN", "removed the IInstanceClient that Hook no longer uses."),
+            result.Messages
+        );
+        result.Compiles(Target.Value);
+    }
+
     private static Task<HookResult> Run(string body, string members = "", string metadata = "")
     {
         var source = InApp(
