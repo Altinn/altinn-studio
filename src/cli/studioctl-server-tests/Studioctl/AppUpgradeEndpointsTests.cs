@@ -1,14 +1,14 @@
 using System.Text.Json;
-using Altinn.Studio.Cli.UpgradeV2;
-using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Http;
 using NuGet.Versioning;
-using Studioctl.Tests.UpgradeV2;
-using TestAppFolder = Studioctl.Tests.UpgradeV2.AppFolder;
+using Studioctl.Tests.Upgrade;
+using TestAppFolder = Studioctl.Tests.Upgrade.AppFolder;
 
 namespace Studioctl.Tests.Studioctl;
 

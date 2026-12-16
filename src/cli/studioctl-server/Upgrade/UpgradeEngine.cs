@@ -1,0 +1,145 @@
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
+
+namespace Altinn.Studio.Cli.Upgrade;
+
+/// <summary>One upgrade of an app, such as from v8 to v9 of the app library.</summary>
+internal interface IUpgrade
+{
+    /// <summary>Refuses the upgrade before the app is read, or returns <c>null</c>.</summary>
+    Task<Finding?> Preflight(string appFolder, CancellationToken token);
+
+    /// <summary>
+    /// Says why the upgrade does not take the app as it was read, such as an app on another version than the one the
+    /// upgrade starts from, or returns <c>null</c>. No migration runs on an app the upgrade does not take.
+    /// </summary>
+    Finding? Unsupported(AppDescription source);
+
+    /// <summary>
+    /// The migrations, in order. The result of the upgrade is what running them one at a time in this order gives.
+    /// </summary>
+    IReadOnlyList<IMigration> Migrations(AppDescription source);
+
+    /// <summary>Says what is wrong with the app as the migrations left it, or returns <c>null</c>.</summary>
+    Finding? Verify(AppDescription before, AppDescription after);
+}
+
+/// <summary>The app to upgrade, and the upgrade.</summary>
+internal sealed record UpgradeRequest(string AppFolder, IUpgrade Upgrade);
+
+/// <summary>
+/// Plans an upgrade without touching the app. The plan says what was found and what would change, and only applying
+/// the plan writes to the app's folder.
+/// </summary>
+internal sealed class UpgradeEngine
+{
+    private const string VerifyingId = "upgrade.verify";
+    private const string VerifyingName = "Verifying the upgrade";
+
+    public async Task<UpgradePlan> Plan(
+        UpgradeRequest request,
+        Action<UpgradeProgress>? progress = null,
+        CancellationToken token = default
+    )
+    {
+        var report = new Report(progress);
+        try
+        {
+            if (await request.Upgrade.Preflight(request.AppFolder, token) is { } refusal)
+                return new UpgradePlan(UpgradeOutcome.Refused, refusal, report.Steps);
+
+            var checkout = new Checkout(request.AppFolder);
+            var source = checkout.Read(token);
+            if (request.Upgrade.Unsupported(source.Description) is { } unsupported)
+                return new UpgradePlan(UpgradeOutcome.Unsupported, unsupported, report.Steps);
+
+            var graph = MigrationGraph.Build(request.Upgrade.Migrations(source.Description));
+            using var toolFolder = new ToolFolder();
+            var scheduler = new Scheduler(graph, source, toolFolder, report, token);
+            var schedule = await scheduler.Run();
+            if (report.Steps.Any(step => step.Status == StepStatus.Failed))
+                return new UpgradePlan(UpgradeOutcome.Failed, null, report.Steps);
+
+            report.Started(VerifyingId, VerifyingName);
+            var problem =
+                await NotStable(scheduler, graph, schedule.Result)
+                ?? request.Upgrade.Verify(source.Description, schedule.Result.Description);
+            report.Ended(
+                VerifyingId,
+                VerifyingName,
+                problem is null ? UpgradeProgressState.Completed : UpgradeProgressState.Failed
+            );
+            if (problem is not null)
+                return new UpgradePlan(UpgradeOutcome.Failed, problem, report.Steps);
+
+            var complete = report.Steps.All(step => step.Status == StepStatus.Completed);
+            return new UpgradePlan(
+                complete ? UpgradeOutcome.Completed : UpgradeOutcome.Manual,
+                null,
+                report.Steps,
+                checkout,
+                Changes(source, schedule)
+            );
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return new UpgradePlan(
+                UpgradeOutcome.Failed,
+                Finding.Failed("upgrade.interrupted", error.Message),
+                report.Steps
+            );
+        }
+    }
+
+    private static async Task<Finding?> NotStable(Scheduler scheduler, MigrationGraph graph, AppSnapshot result)
+    {
+        var again = await scheduler.ChangesOnSecondRun(result);
+        if (again.Count == 0)
+            return null;
+
+        var names = graph.Migrations.ToDictionary(m => m.Id, m => m.Name, StringComparer.Ordinal);
+        var evidence = again.SelectMany(m => m.Evidence.Concat(m.Files.Select(file => new Evidence(file)))).Distinct();
+        if (again.All(m => m.Failure is null))
+        {
+            var changes = again.Select(m => $"'{names[m.MigrationId]}' changes {string.Join(", ", m.Files)}");
+            return Finding.Failed(
+                "upgrade.notStable",
+                $"The upgrade did not settle: run again on its own result, {string.Join("; ", changes)}. No changes were applied.",
+                [.. evidence]
+            );
+        }
+
+        var what = again.Select(m =>
+            m.Failure is not null
+                ? $"'{names[m.MigrationId]}' failed when run on its own result: {m.Failure}"
+                : $"'{names[m.MigrationId]}' changes {string.Join(", ", m.Files)}"
+        );
+        return Finding.Failed(
+            "upgrade.notStable",
+            $"The upgrade did not settle: {string.Join("; ", what)}. No changes were applied.",
+            [.. evidence]
+        );
+    }
+
+    // The files that are not as they were, each with the migrations that changed it.
+    private static ValueList<(FileChange Change, FileWrite Write)> Changes(AppSnapshot source, Schedule schedule)
+    {
+        var changes = new List<(FileChange, FileWrite)>();
+        foreach (var (path, changedBy) in schedule.ChangedBy.OrderBy(file => file.Key))
+        {
+            var before = source.Find(path)?.Content;
+            var after = schedule.Result.Find(path)?.Content;
+            if (before?.Hash == after?.Hash)
+                continue;
+
+            var operation = (before, after) switch
+            {
+                (null, _) => FileOperation.Create,
+                (_, null) => FileOperation.Delete,
+                _ => FileOperation.Replace,
+            };
+            changes.Add((new FileChange(path, operation, changedBy), new FileWrite(path, before, after)));
+        }
+        return [.. changes];
+    }
+}

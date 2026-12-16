@@ -1,4 +1,4 @@
-using Altinn.Studio.Cli.UpgradeV2;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;

@@ -2,7 +2,7 @@
 
 `studioctl app upgrade` moves an app to a newer version of what it is built on. This page says what the command
 does to an app and what its answer means. How an upgrade is built, and how to write a migration, is in the
-[engine's README](studioctl-server/UpgradeV2/README.md).
+[engine's README](studioctl-server/Upgrade/README.md).
 
 ## The three upgrades
 
