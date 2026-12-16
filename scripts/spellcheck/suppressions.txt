@@ -195,6 +195,13 @@ authorisation
 @paths src/cli/studioctl-server/UpgradeV2/V8ToV9/**
 Organisation
 
+# The v8 layout component type OrganisationLookup and its data model binding, which the
+# domain model reads as v8 apps write them. Prose around them stays enforced.
+@identifiers OrganisationLookup V8OrganisationLookup organisation_lookup_orgnr
+@paths src/common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V8/** src/common/dotnet/Altinn.Studio.Common.Tests/Domain/App/**
+Organisation
+organisation
+
 # official English name of a Norwegian ministry, used as sample table data
 @paths **/StudioTable*Pagination/**
 Labour

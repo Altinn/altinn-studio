@@ -57,7 +57,7 @@ internal sealed class FormsProject(string version, string libraryType)
     {
         if (loaded.Compilation is not { } compilation)
             return "the project gave no compilation";
-        // PlatformServices v6 also declares the type used to recognise v7.
+        // PlatformServices v6 also declares the type used to recognize v7.
         if (
             !compilation
                 .GetTypesByMetadataName(libraryType)

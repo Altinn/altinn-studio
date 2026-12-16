@@ -439,7 +439,7 @@ sealed class V8LayoutParser
                     !TryReadNames(
                         component,
                         DataModelBindingsName,
-                        out ValueList<string> organisationBindings,
+                        out ValueList<string> organizationBindings,
                         out problem
                     )
                 )
@@ -447,7 +447,7 @@ sealed class V8LayoutParser
                     return false;
                 }
 
-                value = new V8OrganisationLookup(common, organisationBindings);
+                value = new V8OrganisationLookup(common, organizationBindings);
                 break;
             case V8Subform.ComponentType:
                 if (!TryReadText(component, LayoutSetName, required: false, out string? layoutSet, out problem))
@@ -2653,7 +2653,7 @@ sealed record V8TypingComponent : V8LayoutComponent
 }
 
 /// <summary>
-/// A lookup of an organisation by its number. v8 knows it by the type <c>OrganisationLookup</c> and its data model
+/// A lookup of an organization by its number. v8 knows it by the type <c>OrganisationLookup</c> and its data model
 /// bindings by names in snake case, and v9 knows it by <c>OrganizationLookup</c> and its bindings by names in camel
 /// case. A page written for a test version of v9 spells the type and the bindings with a z, and the bindings in snake
 /// case.

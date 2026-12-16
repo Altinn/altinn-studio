@@ -72,7 +72,7 @@ internal sealed class InvalidValidations : IMigration
         string where
     ) => TryAddInvalid(run, page.Path, shown, v9.SetShownValidations, symbol, where);
 
-    // Inserts Invalid right after Schema when Schema is listed without Invalid, matching v8's visibility of unparseable
+    // Inserts Invalid right after Schema when Schema is listed without Invalid, matching v8's visibility of unparsable
     // input. Shared by layout pages and UI settings.
     internal static bool TryAddInvalid(
         MigrationRun run,

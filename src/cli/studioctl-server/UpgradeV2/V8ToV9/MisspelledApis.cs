@@ -32,7 +32,7 @@ internal sealed class MisspelledApis : IMigration
     // directive for the namespace as v9 spells it.
     private const string FileAnalysisNamespace = "FileAnalyzis";
 
-    private static readonly Dictionary<string, string> _onlyTheLibrarys = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, string> _onlyInTheLibrary = new(StringComparer.Ordinal)
     {
         ["AddIndicies"] = "AddIndices",
         ["AppOptionsServiceExtentions"] = "AppOptionsServiceExtensions",
@@ -99,7 +99,7 @@ internal sealed class MisspelledApis : IMigration
                 {
                     if (!token.IsKind(SyntaxKind.IdentifierToken))
                         continue;
-                    if (_onlyTheLibrarys.ContainsKey(token.ValueText))
+                    if (_onlyInTheLibrary.ContainsKey(token.ValueText))
                     {
                         if (token.ValueText == FileAnalysisNamespace && InUsingDirective(token))
                             continue;
@@ -110,7 +110,7 @@ internal sealed class MisspelledApis : IMigration
                         else if (LibraryMembers.Named(file.Semantics, token))
                             renamed.Add(token);
                     }
-                    else if (CouldBeTheLibrarys(token))
+                    else if (CouldBelongToTheLibrary(token))
                     {
                         if (file.Semantics is null)
                             unknown.Add(token);
@@ -137,7 +137,7 @@ internal sealed class MisspelledApis : IMigration
     }
 
     private static string V9(string v8) =>
-        _onlyTheLibrarys.GetValueOrDefault(v8) ?? _common.GetValueOrDefault(v8) ?? _parameters[v8];
+        _onlyInTheLibrary.GetValueOrDefault(v8) ?? _common.GetValueOrDefault(v8) ?? _parameters[v8];
 
     // The names of the properties and fields of the app, which the app may read and write as data by that name.
     private static HashSet<string> DataMembers(IEnumerable<CompilationUnitSyntax> roots) =>
@@ -159,7 +159,7 @@ internal sealed class MisspelledApis : IMigration
 
     // A name the compiler could say is the library's: a name written in the code, or a method or property that could
     // implement one, or for a parameter the name an argument is passed by.
-    private static bool CouldBeTheLibrarys(SyntaxToken token) =>
+    private static bool CouldBelongToTheLibrary(SyntaxToken token) =>
         _common.ContainsKey(token.ValueText)
             ? token.Parent is SimpleNameSyntax or MethodDeclarationSyntax or PropertyDeclarationSyntax
             : _parameters.ContainsKey(token.ValueText) && token.Parent?.Parent is NameColonSyntax;
