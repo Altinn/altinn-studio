@@ -43,9 +43,9 @@ internal sealed class ConfirmationAtProcessEnd : IMigration
                 if (!v8.TryParse(entry, out var task, out _))
                     continue;
                 var where = new Evidence(processFile.Path, entry.Range.Start.Line, task.Id);
-                if (string.Equals(task.TaskType, EFormidling, StringComparison.OrdinalIgnoreCase))
+                if (task.IsTaskType(EFormidling))
                     eFormidling.Add((task, where));
-                else if (string.Equals(task.TaskType, FiksArkiv, StringComparison.OrdinalIgnoreCase))
+                else if (task.IsTaskType(FiksArkiv))
                     fiksArkiv.Add(where);
             }
 

@@ -27,6 +27,16 @@ sealed class V8ProcessParser
         _document = document;
     }
 
+    /// <summary>
+    /// Whether a task type written in a v8 process matches <paramref name="expected"/>. v8 compares service task types
+    /// without regard to case (<c>ProcessEngine.CheckIfServiceTask</c>, <c>FiksArkivHost</c>).
+    /// </summary>
+    public static bool IsTaskType(string? taskType, string expected)
+    {
+        SerializationCompat.ThrowIfNull(expected, nameof(expected));
+        return string.Equals(taskType, expected, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Parses one task, or says what is wrong with it and where.</summary>
     public bool TryParse(
         ProcessTaskEntry task,
@@ -157,13 +167,12 @@ sealed class V8ProcessParser
     {
         disabledEverywhere = false;
         problem = null;
-        XmlSourceElement? configuration =
-            taskType == EFormidling
-                ? task
-                    .Node.Child(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements)
-                    ?.Child(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension)
-                    ?.Child(FormsProcess.AltinnNamespace, "eFormidlingConfig")
-                : null;
+        XmlSourceElement? configuration = IsTaskType(taskType, EFormidling)
+            ? task
+                .Node.Child(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements)
+                ?.Child(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension)
+                ?.Child(FormsProcess.AltinnNamespace, "eFormidlingConfig")
+            : null;
         bool? everywhere = null;
         bool inEachEnvironment = true;
         foreach (XmlSourceElement element in configuration?.Children ?? [])
@@ -234,6 +243,9 @@ sealed record V8ProcessTask
     /// environment in particular, and in each environment it names. <c>false</c> for a task of another type.
     /// </summary>
     public bool DisabledEverywhere { get; }
+
+    /// <summary>Whether the task has the given type as v8 compares task types (without regard to case).</summary>
+    public bool IsTaskType(string taskType) => V8ProcessParser.IsTaskType(TaskType, taskType);
 }
 
 /// <summary>

@@ -30,15 +30,22 @@ public sealed class FeedbackTasksBehindServiceTasksTests
     }
 
     [Theory]
-    [InlineData("eFormidling", "eFormidling")]
-    [InlineData("fiksArkiv", "Fiks Arkiv")]
-    public async Task AFeedbackTaskBehindAServiceTaskThatWaitsForAReceiptIsToBeRemoved(string type, string sender)
+    [InlineData("eFormidling", "feedback", "eFormidling")]
+    [InlineData("fiksArkiv", "feedback", "Fiks Arkiv")]
+    [InlineData("eFormidling", "Feedback", "eFormidling")]
+    [InlineData("EFormidling", "Feedback", "eFormidling")]
+    [InlineData("FiksArkiv", "Feedback", "Fiks Arkiv")]
+    public async Task AFeedbackTaskBehindAServiceTaskThatWaitsForAReceiptIsToBeRemoved(
+        string type,
+        string feedbackType,
+        string sender
+    )
     {
         var step = await Run(
             Process(
                 Task("Task_1", "data"),
                 ServiceTask("Task_Send", type),
-                Task("Task_Wait", "feedback"),
+                Task("Task_Wait", feedbackType),
                 Flow("Task_1", "Task_Send"),
                 Flow("Task_Send", "Task_Wait")
             ),

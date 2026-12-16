@@ -455,6 +455,24 @@ public sealed class ProcessDocumentTests
     }
 
     [Fact]
+    public void V8ReadsDisabledConfigurationForEFormidlingWrittenInAnotherCase()
+    {
+        var document = Process(
+            "<bpmn:serviceTask id=\"send\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>EFormidling</altinn:taskType>"
+                + "<altinn:eFormidlingConfig><altinn:disabled>true</altinn:disabled></altinn:eFormidlingConfig>"
+                + "</altinn:taskExtension></bpmn:extensionElements></bpmn:serviceTask>"
+        );
+        var v8 = new V8ProcessParser(document);
+
+        Assert.True(v8.TryParse(document.Tasks[0], out var task, out _));
+        Assert.True(task.DisabledEverywhere);
+        Assert.True(task.IsTaskType("eFormidling"));
+        Assert.False(task.IsTaskType("data"));
+        Assert.True(V8ProcessParser.IsTaskType("Feedback", "feedback"));
+        Assert.False(V8ProcessParser.IsTaskType(null, "feedback"));
+    }
+
+    [Fact]
     public void AnEFormidlingTaskDisabledByNeitherTrueNorFalseIsAProblem()
     {
         var document = Process(EFormidling("<altinn:disabled env=\"tt02\">yes</altinn:disabled>"));

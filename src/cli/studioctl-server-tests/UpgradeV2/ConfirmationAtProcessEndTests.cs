@@ -201,11 +201,23 @@ public sealed class ConfirmationAtProcessEndTests
         Assert.Equal("process.enabledConfirmation", Assert.Single(run.Step(Id).Findings).Code);
     }
 
-    [Fact]
-    public async Task AnEFormidlingTaskDisabledEverywhereConfirmedNothingAndTheFindingSaysWhatToDoWhenItIsEnabled()
+    [Theory]
+    [InlineData("eFormidling")]
+    [InlineData("EFormidling")]
+    public async Task AnEFormidlingTaskDisabledEverywhereConfirmedNothingAndTheFindingSaysWhatToDoWhenItIsEnabled(
+        string taskType
+    )
     {
         var run = await UpgradeRun.Of(
-            App(Process(Sending("<altinn:disabled>true</altinn:disabled>"))),
+            App(
+                Process(
+                    Task(
+                        "Task_Send",
+                        taskType,
+                        configuration: "<altinn:eFormidlingConfig><altinn:disabled>true</altinn:disabled></altinn:eFormidlingConfig>"
+                    )
+                )
+            ),
             new ConfirmationAtProcessEnd()
         );
 

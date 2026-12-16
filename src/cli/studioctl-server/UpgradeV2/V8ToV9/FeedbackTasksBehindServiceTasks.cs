@@ -28,15 +28,16 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
             if (run.Read(process) is not { } file)
                 return;
 
+            var v8 = new V8ProcessParser(file.Document);
             var v9 = new V9ProcessParser(file.Document);
-            var parsed = new List<(V9ProcessTask Task, Evidence Where)>();
+            var parsed = new List<(V8ProcessTask Task, Evidence Where)>();
             foreach (var entry in file.Document.Tasks)
             {
-                if (v9.TryParse(entry, out var task, out _))
+                if (v8.TryParse(entry, out var task, out _) && task.TaskType is not null)
                     parsed.Add((task, new Evidence(file.Path, entry.Range.Start.Line, task.Id)));
             }
 
-            var tasks = new Dictionary<string, (V9ProcessTask Task, Evidence Where)>(StringComparer.Ordinal);
+            var tasks = new Dictionary<string, (V8ProcessTask Task, Evidence Where)>(StringComparer.Ordinal);
             foreach (var task in parsed)
                 tasks.TryAdd(task.Task.Id, task);
 
@@ -57,7 +58,7 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
             var into = flows.ToLookup(flow => flow.Target, flow => flow.Source, StringComparer.Ordinal);
             foreach (var (feedback, where) in parsed)
             {
-                if (feedback is not { TaskType: Feedback, Element: ProcessTaskElement.Task })
+                if (feedback.Element != ProcessTaskElement.Task || !feedback.IsTaskType(Feedback))
                     continue;
 
                 var behind = ServiceTasksBefore(feedback.Id, into, gateways, tasks);
@@ -75,14 +76,14 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
 
     // The service tasks an instance comes to the task from, directly or through exclusive gateways. Any other element
     // ends the way back: a feedback task behind a data task is how both v8 and v9 are meant to be used.
-    private static List<(V9ProcessTask Task, Evidence Where)> ServiceTasksBefore(
+    private static List<(V8ProcessTask Task, Evidence Where)> ServiceTasksBefore(
         string id,
         ILookup<string, string> into,
         HashSet<string> gateways,
-        Dictionary<string, (V9ProcessTask Task, Evidence Where)> tasks
+        Dictionary<string, (V8ProcessTask Task, Evidence Where)> tasks
     )
     {
-        var found = new List<(V9ProcessTask, Evidence)>();
+        var found = new List<(V8ProcessTask, Evidence)>();
         var seen = new HashSet<string>(StringComparer.Ordinal) { id };
         var next = new Queue<string>([id]);
         while (next.Count > 0)
@@ -101,14 +102,13 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
         return found;
     }
 
-    private static Finding Behind(string feedback, V9ProcessTask service, ValueList<Evidence> where)
+    private static Finding Behind(string feedback, V8ProcessTask service, ValueList<Evidence> where)
     {
-        var sender = service.TaskType switch
-        {
-            "eFormidling" => "eFormidling",
-            "fiksArkiv" => "Fiks Arkiv",
-            _ => null,
-        };
+        string? sender = null;
+        if (service.IsTaskType("eFormidling"))
+            sender = "eFormidling";
+        else if (service.IsTaskType("fiksArkiv"))
+            sender = "Fiks Arkiv";
         return sender is null
             ? Finding.Manual(
                 "process.reviewFeedback",

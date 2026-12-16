@@ -120,6 +120,7 @@ internal sealed class FiksArkivSettings : IMigration
 
     private static void CheckGateways(MigrationRun run, ReadFile<FormsProcessDocument> file)
     {
+        var v8 = new V8ProcessParser(file.Document);
         var v9 = new V9ProcessParser(file.Document);
         var gateways = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in file.Document.ExclusiveGateways)
@@ -138,7 +139,11 @@ internal sealed class FiksArkivSettings : IMigration
         var outgoing = flows.ToLookup(flow => flow.Source, flow => flow.Target, StringComparer.Ordinal);
         foreach (var entry in file.Document.Tasks)
         {
-            if (!v9.TryParse(entry, out var task, out _) || task.TaskType != FiksArkiv)
+            if (
+                !v8.TryParse(entry, out var task, out _)
+                || task.Element != ProcessTaskElement.ServiceTask
+                || !task.IsTaskType(FiksArkiv)
+            )
                 continue;
 
             var taskAt = new Evidence(file.Path, entry.Range.Start.Line, task.Id);

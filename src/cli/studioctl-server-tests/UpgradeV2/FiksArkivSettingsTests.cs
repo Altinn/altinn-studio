@@ -342,12 +342,12 @@ public sealed class FiksArkivSettingsTests
         return run.Step(Id);
     }
 
-    [Fact]
-    public async Task AFiksArkivTaskNotFollowedByAGatewayIsToBeGivenOne()
+    [Theory]
+    [InlineData("fiksArkiv")]
+    [InlineData("FiksArkiv")]
+    public async Task AFiksArkivTaskNotFollowedByAGatewayIsToBeGivenOne(string taskType)
     {
-        var step = await RunProcess(
-            Process(ServiceTask("Task_Fiks", "fiksArkiv"), End("End"), Flow("Task_Fiks", "End"))
-        );
+        var step = await RunProcess(Process(ServiceTask("Task_Fiks", taskType), End("End"), Flow("Task_Fiks", "End")));
 
         var finding = Assert.Single(step.Findings);
         Assert.Equal(("fiksArkiv.addGateway", FindingKind.Manual), (finding.Code, finding.Kind));
