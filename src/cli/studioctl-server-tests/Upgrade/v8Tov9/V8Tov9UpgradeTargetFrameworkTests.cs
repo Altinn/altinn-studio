@@ -93,20 +93,13 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             $"FROM mcr.microsoft.com/dotnet/sdk:{tag} AS build\nFROM mcr.microsoft.com/dotnet/aspnet:{tag}\n"
         );
 
-    private async Task<AppUpgradeResult> RunDefault(bool convertPackageReferences = false, string? studioRoot = null)
-    {
-        using var service = new AppUpgradeService();
-        return await service.RunAsync(
-            new AppUpgradeRequest(
-                UpgradeKinds.V9,
-                _app.Root,
-                StudioRoot: studioRoot,
-                ConvertPackageReferences: convertPackageReferences,
-                AllowDirty: true
-            ),
-            TestContext.Current.CancellationToken
+    private Task<OldEngineResult> RunDefault(bool convertPackageReferences = false, string? studioRoot = null) =>
+        OldEngineResult.RunV9Async(
+            _app.Root,
+            studioRoot: studioRoot,
+            convertPackageReferences: convertPackageReferences,
+            cancellationToken: TestContext.Current.CancellationToken
         );
-    }
 
     [Fact]
     public async Task PlanningDoesNotPopulateAnAbsolutePackageCacheInTheCheckout()
@@ -173,11 +166,9 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             .SingleOrDefault()
             ?.Value;
 
-    private static string Report(AppUpgradeResult result) =>
-        string.Join(
-            "\n",
-            Endpoints.ProjectSteps(result).SelectMany(step => step.Messages.Select(message => message.Text))
-        ) + result.Error;
+    private static string Report(OldEngineResult result) =>
+        string.Join("\n", result.ProjectedSteps.SelectMany(step => step.Messages.Select(message => message.Text)))
+        + result.Error;
 
     [Fact]
     public async Task DefaultUpgrade_InheritedSourceReferencesMoveToNet11()

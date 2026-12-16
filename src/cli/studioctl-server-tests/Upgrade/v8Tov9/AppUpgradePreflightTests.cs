@@ -1,6 +1,5 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
-using Altinn.Studio.StudioctlServer.Studioctl;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -104,32 +103,24 @@ public sealed class AppUpgradePreflightTests : IDisposable
             .EnumerateFiles(_app.Root, "*", SearchOption.AllDirectories)
             .ToDictionary(file => file, File.ReadAllBytes);
 
-    private void AssertRefusedWithoutWrites(AppUpgradeResult result, Dictionary<string, byte[]> before)
+    private void AssertRefusedWithoutWrites(OldEngineResult result, Dictionary<string, byte[]> before)
     {
         Assert.False(result.IsValid);
         Assert.Equal(1, result.ExitCode);
         Assert.Empty(result.Output);
         Assert.Empty(result.Error);
-        Assert.Empty(Endpoints.ProjectSteps(result));
+        Assert.Empty(result.ProjectedSteps);
         var after = Snapshot();
         Assert.Equal(before.Keys.Order(), after.Keys.Order());
         Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));
     }
 
-    private async Task<AppUpgradeResult> RunUpgrade(
+    private Task<OldEngineResult> RunUpgrade(
         Func<string, string, CancellationToken, Task<UpgradeFinding?>>? findSdkProblem = null
-    )
-    {
-        using var service = findSdkProblem is null ? new AppUpgradeService() : new AppUpgradeService(findSdkProblem);
-        return await service.RunAsync(
-            new AppUpgradeRequest(
-                UpgradeKinds.V9,
-                _app.Root,
-                StudioRoot: null,
-                ConvertPackageReferences: false,
-                AllowDirty: true
-            ),
-            TestContext.Current.CancellationToken
+    ) =>
+        OldEngineResult.RunV9Async(
+            _app.Root,
+            findSdkProblem: findSdkProblem,
+            cancellationToken: TestContext.Current.CancellationToken
         );
-    }
 }
