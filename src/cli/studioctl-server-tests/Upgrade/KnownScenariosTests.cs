@@ -55,16 +55,7 @@ public sealed class KnownScenariosTests
                 </Project>
                 """
             );
-        var snapshot = V8App.WithoutProject(app);
-
-        var run = await UpgradeRun.Of(snapshot, new KnownScenarios());
-
-        var step = run.Step(Id);
-        Assert.Equal(StepStatus.Completed, step.Status);
-        var skipped = Assert.Single(step.Findings);
-        Assert.Equal("csharp.rewrite.scenariosNotChecked", skipped.Code);
-        Assert.Equal(FindingKind.Unchanged, skipped.Kind);
-        Assert.Equal("Not checked without the app's v8 compilation", skipped.Message);
+        await ScenarioSource.AssertNotChecked(app, new KnownScenarios());
     }
 
     [Fact]

@@ -1927,14 +1927,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
     public async Task WithoutSemanticModels_ChangesNothingAndSaysNotChecked()
     {
         var app = TestApp.Empty().WithFile(ModelsPath, Models).WithFile(ProcessorPath, Prefill);
-        var snapshot = V8App.WithoutProject(app);
-
-        var run = await UpgradeRun.Of(snapshot, new KnownScenarios(new UserIdFromHttpContextInCallbackCode()));
-
-        var finding = Assert.Single(run.Step(Id).Findings);
-        Assert.Equal("csharp.rewrite.scenariosNotChecked", finding.Code);
-        Assert.Equal(FindingKind.Unchanged, finding.Kind);
-        Assert.Equal(Prefill, run.Text(ProcessorPath));
+        await AssertNotChecked(app, new KnownScenarios(new UserIdFromHttpContextInCallbackCode()));
     }
 
     [Fact]

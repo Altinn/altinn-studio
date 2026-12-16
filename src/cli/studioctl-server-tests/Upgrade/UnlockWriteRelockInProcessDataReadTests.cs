@@ -298,14 +298,14 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
             [new Evidence(AppPath.Parse(path), line, "ProcessDataRead")]
         );
 
-    private static Task<UpgradeRun> Run(Surface surface, TestApp app, IMigration? migration = null) =>
+    private static Task<UpgradeRun> Run(Surface surface, TestApp app) =>
         UpgradeRun.Of(
             UpgradeRun.Snapshot(app).Given(V8Code.Analysis, Project(surface)),
-            migration ?? new KnownScenarios(new UnlockWriteRelockInProcessDataRead())
+            new KnownScenarios(new UnlockWriteRelockInProcessDataRead())
         );
 
-    private static Task<UpgradeRun> Run(Surface surface, string path, string source, IMigration? migration = null) =>
-        Run(surface, TestApp.Empty().WithFile(ModelsPath, Models).WithFile(path, source), migration);
+    private static Task<UpgradeRun> Run(Surface surface, string path, string source) =>
+        Run(surface, TestApp.Empty().WithFile(ModelsPath, Models).WithFile(path, source));
 
     private static void AssertCompiles(UpgradeRun run, Surface surface, params string[] paths) =>
         UpgradedApp.AssertCompiles(run, Project(surface).WithoutCode, paths, CSharpDocument.WithoutProject);
@@ -694,7 +694,11 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
     [Fact]
     public async Task TheKnownScenariosMigrationRunsThisScenario()
     {
-        var run = await Run(Surface.New, ProcessorPath, Kept, new KnownScenarios());
+        var app = TestApp.Empty().WithFile(ModelsPath, Models).WithFile(ProcessorPath, Kept);
+        var run = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, Project(Surface.New)),
+            new KnownScenarios()
+        );
 
         Assert.Equal([ExpectedWarning(ProcessorPath, LineOf(Kept, Unlock))], run.Step(Id).Findings);
         Assert.Equal(Rewritten, run.Text(ProcessorPath));
@@ -1195,14 +1199,7 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
     public async Task WithoutSemanticModels_ChangesNothingAndSaysNotChecked()
     {
         var app = TestApp.Empty().WithFile(ModelsPath, Models).WithFile(ProcessorPath, Kept);
-        var snapshot = V8App.WithoutProject(app);
-
-        var run = await UpgradeRun.Of(snapshot, new KnownScenarios(new UnlockWriteRelockInProcessDataRead()));
-
-        var finding = Assert.Single(run.Step(Id).Findings);
-        Assert.Equal("csharp.rewrite.scenariosNotChecked", finding.Code);
-        Assert.Equal(FindingKind.Unchanged, finding.Kind);
-        Assert.Equal(Kept, run.Text(ProcessorPath));
+        await AssertNotChecked(app, new KnownScenarios(new UnlockWriteRelockInProcessDataRead()));
     }
 
     [Fact]
