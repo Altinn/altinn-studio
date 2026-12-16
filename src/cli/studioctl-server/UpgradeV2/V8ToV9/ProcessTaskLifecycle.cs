@@ -635,9 +635,16 @@ internal sealed class ProcessTaskLifecycle : IMigration
                 var (declaring, method) = candidates
                     .OrderBy(pair => pair.Method.ExplicitInterfaceSpecifier is null)
                     .First();
+                bool collides =
+                    method.ExplicitInterfaceSpecifier is not null
+                    && methods.Any(pair =>
+                        pair.Method != method
+                        && pair.Method.ExplicitInterfaceSpecifier is null
+                        && pair.Method.Identifier.Text == phase
+                    );
                 any = true;
                 if (found.Take(method))
-                    found.Decide(new Phase(declaring, method, phase, definitions, candidates.Count > 1, taken, null));
+                    found.Decide(new Phase(declaring, method, phase, definitions, collides, taken, null));
             }
             return any;
         }

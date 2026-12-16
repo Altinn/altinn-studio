@@ -965,4 +965,45 @@ public sealed class ProcessTaskLifecycleTests
                 && f.Message.Contains("DerivedTask", StringComparison.Ordinal)
         );
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RenamesAnExplicitImplementationBesideAPrivateHelperOfTheSameName(bool compiled)
+    {
+        var run = await Run(
+            App(
+                """
+                public class Handler : IProcessTask
+                {
+                    public string Type => "custom";
+
+                    Task IProcessTask.Start(string id, Instance instance) => Start(id, instance);
+
+                    private Task Start(string id, Instance instance) => Task.Delay(1);
+                }
+                """
+            ),
+            compiled
+        );
+
+        var text = run.Text(Path);
+        Assert.Contains(
+            "    private Task RunStart(string id, Instance instance) => Start(id, instance);\n",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "    private Task Start(string id, Instance instance) => Task.Delay(1);\n",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("#error Port RunStart to stages in DefineStart", text, StringComparison.Ordinal);
+        Assert.Contains(
+            "private RunStart to port from",
+            Assert.Single(run.Step(Id).Findings).Message,
+            StringComparison.Ordinal
+        );
+        AssertCompilesAgainstV9ExceptPortStubs(run, 1, Path);
+    }
 }
