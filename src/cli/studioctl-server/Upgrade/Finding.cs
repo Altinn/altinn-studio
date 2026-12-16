@@ -47,7 +47,7 @@ internal sealed record Finding
 
     public string Code { get; }
     public FindingKind Kind { get; }
-    public string Message { get; }
+    public string Message { get; init; }
     public ValueList<Evidence> Evidence { get; }
 
     public static Finding Changed(string code, string message, ValueList<Evidence> evidence = default) =>

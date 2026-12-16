@@ -158,7 +158,7 @@ internal sealed class Derivations(
             };
             report.Ended(
                 Report.Stage.Derived,
-                new UpgradeStep(derived.Id, derived.Name, status, [.. findings]),
+                new UpgradeStep(derived.Id, derived.Name, status, [.. findings.Select(toolFolder.InApp)]),
                 needed.IndexOf(derived)
             );
         }

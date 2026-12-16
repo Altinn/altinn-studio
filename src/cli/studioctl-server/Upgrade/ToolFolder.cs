@@ -12,7 +12,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// snapshot. What a tool leaves beside the app's files, such as build output, stays for the next tool.
 /// </para>
 /// </summary>
-internal sealed class ToolFolder : IDisposable
+internal sealed class ToolFolder(string appFolder = ".") : IDisposable
 {
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private readonly Dictionary<AppPath, Written> _written = [];
@@ -33,6 +33,19 @@ internal sealed class ToolFolder : IDisposable
         {
             _oneAtATime.Release();
         }
+    }
+
+    public Finding InApp(Finding finding)
+    {
+        if (_folder is null)
+            return finding;
+
+        var message = finding.Message.Replace(
+            _folder.FullName,
+            Path.TrimEndingDirectorySeparator(appFolder),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+        );
+        return message == finding.Message ? finding : finding with { Message = message };
     }
 
     public void Dispose()

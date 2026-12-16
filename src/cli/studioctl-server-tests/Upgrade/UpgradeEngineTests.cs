@@ -38,6 +38,57 @@ public sealed class UpgradeEngineTests
             );
 
     [Fact]
+    public async Task ProjectAndPackageDiagnosticsNamePathsInTheApp()
+    {
+        using var app = new AppFolder(
+            TestApp
+                .Empty()
+                .WithFile(
+                    "NuGet.Config",
+                    """<configuration><packageSources><clear /><add key="local" value="packages" /></packageSources></configuration>"""
+                )
+                .WithFile(
+                    AppPaths.Project,
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk">
+                      <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                      <ItemGroup><PackageReference Include="Missing.Example.Package" Version="1.0.0" /></ItemGroup>
+                    </Project>
+                    """
+                )
+        );
+        var migration = new TestMigration(
+            "project",
+            migration =>
+            {
+                migration.Needs(V8Code.Analysis);
+                migration.Needs(V9Packages.Value);
+                migration.Runs(_ => { });
+            }
+        );
+        var progress = new List<UpgradeProgress>();
+
+        var plan = await Plan(app, new TestUpgrade(migration), progress.Add);
+
+        var findings = plan.Steps.SelectMany(step => step.Findings).ToList();
+        Assert.Contains(
+            findings,
+            f => f.Code == "analysis.syntax" && f.Message.Contains(app.Root, StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            findings,
+            f =>
+                f.Code == "project.packageNotRead"
+                && f.Message.Contains(app.PathOf("packages"), StringComparison.Ordinal)
+        );
+        var reported = progress.Select(p => p.Step).OfType<UpgradeStep>().SelectMany(step => step.Findings);
+        Assert.Equal(
+            findings.OrderBy(f => f.Message, StringComparer.Ordinal),
+            reported.OrderBy(f => f.Message, StringComparer.Ordinal)
+        );
+    }
+
+    [Fact]
     public async Task PlanningLeavesTheAppAsItIsAndApplyingChangesIt()
     {
         var legacy = TaskBindingApps.Legacy.WithFile(

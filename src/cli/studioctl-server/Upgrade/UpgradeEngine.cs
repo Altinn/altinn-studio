@@ -44,6 +44,7 @@ internal sealed class UpgradeEngine
         CancellationToken token = default
     )
     {
+        using var toolFolder = new ToolFolder(request.AppFolder);
         var report = new Report(progress);
         try
         {
@@ -56,7 +57,6 @@ internal sealed class UpgradeEngine
                 return new UpgradePlan(UpgradeOutcome.Unsupported, unsupported, report.Steps);
 
             var graph = MigrationGraph.Build(request.Upgrade.Migrations());
-            using var toolFolder = new ToolFolder();
             var scheduler = new Scheduler(graph, source, toolFolder, report, token);
             var schedule = await scheduler.Run();
             if (report.Steps.Any(step => step.Status == StepStatus.Failed))
@@ -66,6 +66,8 @@ internal sealed class UpgradeEngine
             var problem =
                 await NotStable(scheduler, graph, schedule.Result)
                 ?? await request.Upgrade.Verify(source.Description, schedule.Result, toolFolder, token);
+            if (problem is not null)
+                problem = toolFolder.InApp(problem);
             if (problem is { Kind: FindingKind.Manual })
                 report.Ended(
                     Report.Stage.Verification,
@@ -92,7 +94,7 @@ internal sealed class UpgradeEngine
         {
             return new UpgradePlan(
                 UpgradeOutcome.Failed,
-                Finding.Failed("upgrade.interrupted", error.Message),
+                toolFolder.InApp(Finding.Failed("upgrade.interrupted", error.Message)),
                 report.Steps
             );
         }
