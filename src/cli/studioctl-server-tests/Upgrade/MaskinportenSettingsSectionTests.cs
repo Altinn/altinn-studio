@@ -59,40 +59,49 @@ public sealed class MaskinportenSettingsSectionTests
         Assert.Contains(rows, row => row.Contains("Program.cs:3", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task UseMaskinportenAltinnAuthorization_IsHarvestedToo()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/Program.cs",
-                """builder.UseMaskinportenAltinnAuthorization("altinn:correspondence.write");"""
+    [Theory]
+    [InlineData(
+        "App/Program.cs",
+        """builder.UseMaskinportenAltinnAuthorization("altinn:correspondence.write");""",
+        "altinn:correspondence.write - ",
+        TestDisplayName = "UseMaskinportenAltinnAuthorization_IsHarvestedToo"
+    )]
+    [InlineData(
+        "App/Program.cs",
+        """
+            builder.UseMaskinportenAuthorization(
+                new MaskinportenTokenRequest { Scopes = ["my:request.scope"] }
             );
-
-        Assert.Contains(
-            ScopeRows(await Inspect(app)),
-            row => row.StartsWith("altinn:correspondence.write - ", StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
-    public async Task TokenRequestInitializer_ScopesAreHarvested()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/Program.cs",
-                """
-                builder.UseMaskinportenAuthorization(
-                    new MaskinportenTokenRequest { Scopes = ["my:request.scope"] }
-                );
-                """
+            """,
+        "my:request.scope - ",
+        TestDisplayName = "TokenRequestInitializer_ScopesAreHarvested"
+    )]
+    [InlineData(
+        "App/Program.cs",
+        """
+            builder.UseMaskinportenAuthorization(
+                new MaskinportenTokenRequest { Scopes = new[] { "my:array.scope" } }
             );
+            """,
+        "my:array.scope - ",
+        TestDisplayName = "TokenRequestInitializer_ReadsAnArrayCreationToo"
+    )]
+    [InlineData(
+        "App/logic/Sender.cs",
+        """
+            public class Sender
+            {
+                private readonly ICorrespondenceClient _client;
+            }
+            """,
+        "altinn:correspondence.write - ",
+        TestDisplayName = "CorrespondenceClient_InfersTheCorrespondenceScope"
+    )]
+    public async Task ReportsScopeFromCode(string path, string code, string prefix)
+    {
+        var app = TestApp.Empty().WithFile(path, code);
 
-        Assert.Contains(
-            ScopeRows(await Inspect(app)),
-            row => row.StartsWith("my:request.scope - ", StringComparison.Ordinal)
-        );
+        Assert.Contains(ScopeRows(await Inspect(app)), row => row.StartsWith(prefix, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -118,26 +127,6 @@ public sealed class MaskinportenSettingsSectionTests
         var finding = Assert.Single(step.Findings);
         Assert.Equal("maskinporten.identifyScopes", finding.Code);
         Assert.Equal(FindingKind.Manual, finding.Kind);
-    }
-
-    [Fact]
-    public async Task TokenRequestInitializer_ReadsAnArrayCreationToo()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/Program.cs",
-                """
-                builder.UseMaskinportenAuthorization(
-                    new MaskinportenTokenRequest { Scopes = new[] { "my:array.scope" } }
-                );
-                """
-            );
-
-        Assert.Contains(
-            ScopeRows(await Inspect(app)),
-            row => row.StartsWith("my:array.scope - ", StringComparison.Ordinal)
-        );
     }
 
     [Fact]
@@ -171,24 +160,83 @@ public sealed class MaskinportenSettingsSectionTests
         Assert.Contains(Command, action.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task ExternalPackageDefaultSection_ScopesAreNotClaimedForTheAppClients()
+    [Theory]
+    [InlineData(
+        "App/appsettings.json",
+        """
+            {
+              "MaskinportenSettings": {
+                "Environment": "test",
+                "ClientId": "abc",
+                "EncodedJwk": "xyz",
+                "Scope": "someone:elses.scope"
+              }
+            }
+            """,
+        TestDisplayName = "ExternalPackageDefaultSection_ScopesAreNotClaimedForTheAppClients"
+    )]
+    [InlineData(
+        "App/appsettings.json",
+        """
+            {
+              "SomeOtherApi": { "Scope": "not-a-maskinporten-scope" }
+            }
+            """,
+        TestDisplayName = "ScopeKeyOutsideAMaskinportenSection_IsNotClaimed"
+    )]
+    [InlineData(
+        "App/appsettings.json",
+        """
+            {
+              "MaskinportenSettings": {
+                "ClientId": "some-client-id",
+                "Environment": "test",
+                "Scope": "altinn:serviceowner/instances.read",
+                "EncodedJwk": "eyJraWQiOiJ0ZXN0In0="
+              }
+            }
+            """,
+        TestDisplayName = "DefaultSection_ExternalPackageShape_ReportsNothing"
+    )]
+    [InlineData(
+        "App/appsettings.json",
+        """
+            {
+              "MaskinportenSettings": {
+                "ClientId": "some-client-id",
+                "Environment": "prod",
+                "CertificatePkcs12Path": "/certs/client.p12"
+              }
+            }
+            """,
+        TestDisplayName = "DefaultSection_CertificateBasedExternalShape_ReportsNothing"
+    )]
+    [InlineData(
+        "App/appsettings.json",
+        """
+            {
+              "Authentication": {
+                "Authority": "https://login.microsoftonline.com/common/v2.0",
+                "ClientId": "11111111-2222-3333-4444-555555555555",
+                "ClientSecret": "not-a-jwk"
+              }
+            }
+            """,
+        TestDisplayName = "OpenIdConnectOptions_AreNotMistakenForMaskinporten"
+    )]
+    [InlineData(
+        "App/ui/node_modules/some-pkg/appsettings.json",
+        """{ "MaskinportenSettings": { "clientId": "some-client-id", "jwkBase64": "eyJraWQiOiJ0ZXN0In0=" } }""",
+        TestDisplayName = "VendoredDependencySettings_AreIgnored"
+    )]
+    [InlineData(
+        "App/appsettings.json",
+        """{ "Logging": { "LogLevel": { "Default": "Information" } } }""",
+        TestDisplayName = "NoMaskinportenConfiguration_ReportsNothing"
+    )]
+    public async Task IgnoresUnrelatedSettings(string path, string settings)
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "MaskinportenSettings": {
-                    "Environment": "test",
-                    "ClientId": "abc",
-                    "EncodedJwk": "xyz",
-                    "Scope": "someone:elses.scope"
-                  }
-                }
-                """
-            );
+        var app = TestApp.Empty().WithFile(path, settings);
 
         Assert.Empty((await Inspect(app)).Findings);
     }
@@ -245,27 +293,6 @@ public sealed class MaskinportenSettingsSectionTests
         );
         Assert.Equal(["Task_Archive", "Task_Resend"], scopeFinding.Evidence.Select(site => site.Symbol));
         Assert.All(scopeFinding.Evidence, site => Assert.Equal(AppPath.Parse(AppPaths.Process), site.Path));
-    }
-
-    [Fact]
-    public async Task CorrespondenceClient_InfersTheCorrespondenceScope()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/logic/Sender.cs",
-                """
-                public class Sender
-                {
-                    private readonly ICorrespondenceClient _client;
-                }
-                """
-            );
-
-        Assert.Contains(
-            ScopeRows(await Inspect(app)),
-            row => row.StartsWith("altinn:correspondence.write - ", StringComparison.Ordinal)
-        );
     }
 
     [Fact]
@@ -352,23 +379,6 @@ public sealed class MaskinportenSettingsSectionTests
         Assert.Contains(rows, row => row.StartsWith("ks:fiks - ", StringComparison.Ordinal));
         Assert.Contains(rows, row => row.StartsWith("my:second.scope - ", StringComparison.Ordinal));
         Assert.Contains(rows, row => row.StartsWith("my:third.scope - ", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task ScopeKeyOutsideAMaskinportenSection_IsNotClaimed()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "SomeOtherApi": { "Scope": "not-a-maskinporten-scope" }
-                }
-                """
-            );
-
-        Assert.Empty((await Inspect(app)).Findings);
     }
 
     [Fact]
@@ -487,20 +497,46 @@ public sealed class MaskinportenSettingsSectionTests
         Assert.DoesNotContain(warnings, w => w.Contains("look like credentials", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task DefaultSection_WithOnlyAuthority_IsReported()
+    [Theory]
+    [InlineData(
+        """{ "MaskinportenSettings": { "authority": "https://test.maskinporten.no/" } }""",
+        "appsettings.json: MaskinportenSettings",
+        TestDisplayName = "DefaultSection_WithOnlyAuthority_IsReported"
+    )]
+    [InlineData(
+        """
+            {
+              "MaskinportenSettings": {
+                "clientId": "x",
+                "Scope": "altinn:serviceowner/instances.read",
+                "jwkBase64": "eyJraWQiOiJ0ZXN0In0="
+              }
+            }
+            """,
+        "appsettings.json: MaskinportenSettings",
+        TestDisplayName = "DefaultSection_BuiltInKeyBesideExternalKeys_IsStillReported"
+    )]
+    [InlineData(
+        """
+            {
+              "Integrations": {
+                "MaskinportenReporting": { "authority": "https://maskinporten.no/", "clientId": "rep-client" }
+              }
+            }
+            """,
+        "appsettings.json: Integrations:MaskinportenReporting",
+        TestDisplayName = "UnboundAuthorityUnderAMaskinportenName_IsAdvisedAsLeftover"
+    )]
+    [InlineData(
+        """{ "reporting": { "clientId": "x", "Scope": "s", "jwkBase64": "eyJraWQiOiJ0ZXN0In0=" } }""",
+        "appsettings.json: reporting",
+        TestDisplayName = "UnboundObjectWithBuiltInKeyBesideExternalKeys_IsAdvisedAsLeftover"
+    )]
+    public async Task WarnsAboutSettingsSection(string settings, string expected)
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """{ "MaskinportenSettings": { "authority": "https://test.maskinporten.no/" } }"""
-            );
+        var app = TestApp.Empty().WithFile("App/appsettings.json", settings);
 
-        Assert.Contains(
-            Warnings(await Inspect(app)),
-            w => w.Contains("appsettings.json: MaskinportenSettings", StringComparison.Ordinal)
-        );
+        Assert.Contains(Warnings(await Inspect(app)), w => w.Contains(expected, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -545,73 +581,6 @@ public sealed class MaskinportenSettingsSectionTests
     }
 
     [Fact]
-    public async Task DefaultSection_ExternalPackageShape_ReportsNothing()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "MaskinportenSettings": {
-                    "ClientId": "some-client-id",
-                    "Environment": "test",
-                    "Scope": "altinn:serviceowner/instances.read",
-                    "EncodedJwk": "eyJraWQiOiJ0ZXN0In0="
-                  }
-                }
-                """
-            );
-
-        Assert.Empty((await Inspect(app)).Findings);
-    }
-
-    [Fact]
-    public async Task DefaultSection_CertificateBasedExternalShape_ReportsNothing()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "MaskinportenSettings": {
-                    "ClientId": "some-client-id",
-                    "Environment": "prod",
-                    "CertificatePkcs12Path": "/certs/client.p12"
-                  }
-                }
-                """
-            );
-
-        Assert.Empty((await Inspect(app)).Findings);
-    }
-
-    [Fact]
-    public async Task DefaultSection_BuiltInKeyBesideExternalKeys_IsStillReported()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "MaskinportenSettings": {
-                    "clientId": "x",
-                    "Scope": "altinn:serviceowner/instances.read",
-                    "jwkBase64": "eyJraWQiOiJ0ZXN0In0="
-                  }
-                }
-                """
-            );
-
-        Assert.Contains(
-            Warnings(await Inspect(app)),
-            w => w.Contains("appsettings.json: MaskinportenSettings", StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
     public async Task SectionNamedInTheCode_IsReportedWithItsPath()
     {
         var app = TestApp
@@ -651,69 +620,44 @@ public sealed class MaskinportenSettingsSectionTests
         Assert.DoesNotContain(Warnings(step), w => w.Contains("look like credentials", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task NestedSectionPath_IsResolved()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile("App/Program.cs", """services.ConfigureMaskinportenClient("integrations:fiks:maskinporten");""")
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "Integrations": {
-                    "Fiks": {
-                      "Maskinporten": { "authority": "https://test.maskinporten.no/", "clientId": "fiks-client" }
-                    }
-                  }
+    [Theory]
+    [InlineData(
+        """services.ConfigureMaskinportenClient("integrations:fiks:maskinporten");""",
+        """
+            {
+              "Integrations": {
+                "Fiks": {
+                  "Maskinporten": { "authority": "https://test.maskinporten.no/", "clientId": "fiks-client" }
                 }
-                """
-            );
-
-        Assert.Contains(
-            Warnings(await Inspect(app)),
-            w => w.Contains("appsettings.json: Integrations:Fiks:Maskinporten", StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
-    public async Task FlattenedPrefixKey_IsResolved()
+              }
+            }
+            """,
+        "appsettings.json: Integrations:Fiks:Maskinporten",
+        TestDisplayName = "NestedSectionPath_IsResolved"
+    )]
+    [InlineData(
+        """services.ConfigureMaskinportenClient("Integrations:Fiks:Maskinporten");""",
+        """
+            {
+              "Integrations:Fiks": {
+                "Maskinporten": { "authority": "https://test.maskinporten.no/", "clientId": "fiks-client" }
+              }
+            }
+            """,
+        "appsettings.json: Integrations:Fiks:Maskinporten",
+        TestDisplayName = "FlattenedPrefixKey_IsResolved"
+    )]
+    [InlineData(
+        """services.ConfigureMaskinportenClient("my-client");""",
+        """{ "my-client": { "ClientId": "x", "Environment": "test", "EncodedJwk": "eyJraWQiOiJ0ZXN0In0=" } }""",
+        "appsettings.json: my-client",
+        TestDisplayName = "NamedSection_WithExternalShape_IsStillReported"
+    )]
+    public async Task WarnsAboutBoundSection(string registration, string settings, string expected)
     {
-        var app = TestApp
-            .Empty()
-            .WithFile("App/Program.cs", """services.ConfigureMaskinportenClient("Integrations:Fiks:Maskinporten");""")
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "Integrations:Fiks": {
-                    "Maskinporten": { "authority": "https://test.maskinporten.no/", "clientId": "fiks-client" }
-                  }
-                }
-                """
-            );
+        var app = TestApp.Empty().WithFile("App/Program.cs", registration).WithFile("App/appsettings.json", settings);
 
-        Assert.Contains(
-            Warnings(await Inspect(app)),
-            w => w.Contains("appsettings.json: Integrations:Fiks:Maskinporten", StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
-    public async Task NamedSection_WithExternalShape_IsStillReported()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile("App/Program.cs", """services.ConfigureMaskinportenClient("my-client");""")
-            .WithFile(
-                "App/appsettings.json",
-                """{ "my-client": { "ClientId": "x", "Environment": "test", "EncodedJwk": "eyJraWQiOiJ0ZXN0In0=" } }"""
-            );
-
-        Assert.Contains(
-            Warnings(await Inspect(app)),
-            w => w.Contains("appsettings.json: my-client", StringComparison.Ordinal)
-        );
+        Assert.Contains(Warnings(await Inspect(app)), w => w.Contains(expected, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -748,65 +692,6 @@ public sealed class MaskinportenSettingsSectionTests
     }
 
     [Fact]
-    public async Task UnboundAuthorityUnderAMaskinportenName_IsAdvisedAsLeftover()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "Integrations": {
-                    "MaskinportenReporting": { "authority": "https://maskinporten.no/", "clientId": "rep-client" }
-                  }
-                }
-                """
-            );
-
-        Assert.Contains(
-            Warnings(await Inspect(app)),
-            w => w.Contains("appsettings.json: Integrations:MaskinportenReporting", StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
-    public async Task OpenIdConnectOptions_AreNotMistakenForMaskinporten()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """
-                {
-                  "Authentication": {
-                    "Authority": "https://login.microsoftonline.com/common/v2.0",
-                    "ClientId": "11111111-2222-3333-4444-555555555555",
-                    "ClientSecret": "not-a-jwk"
-                  }
-                }
-                """
-            );
-
-        Assert.Empty((await Inspect(app)).Findings);
-    }
-
-    [Fact]
-    public async Task UnboundObjectWithBuiltInKeyBesideExternalKeys_IsAdvisedAsLeftover()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/appsettings.json",
-                """{ "reporting": { "clientId": "x", "Scope": "s", "jwkBase64": "eyJraWQiOiJ0ZXN0In0=" } }"""
-            );
-
-        Assert.Contains(
-            Warnings(await Inspect(app)),
-            w => w.Contains("appsettings.json: reporting", StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
     public async Task UnboundObjectWithExternalKeys_IsNotReportedAsDeadSection()
     {
         var app = TestApp
@@ -838,29 +723,6 @@ public sealed class MaskinportenSettingsSectionTests
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.NotEmpty(Warnings(step));
         Assert.DoesNotContain(step.Findings, f => f.Kind == FindingKind.Manual);
-    }
-
-    [Fact]
-    public async Task VendoredDependencySettings_AreIgnored()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                "App/ui/node_modules/some-pkg/appsettings.json",
-                """{ "MaskinportenSettings": { "clientId": "some-client-id", "jwkBase64": "eyJraWQiOiJ0ZXN0In0=" } }"""
-            );
-
-        Assert.Empty((await Inspect(app)).Findings);
-    }
-
-    [Fact]
-    public async Task NoMaskinportenConfiguration_ReportsNothing()
-    {
-        var app = TestApp
-            .Empty()
-            .WithFile("App/appsettings.json", """{ "Logging": { "LogLevel": { "Default": "Information" } } }""");
-
-        Assert.Empty((await Inspect(app)).Findings);
     }
 
     [Fact]
