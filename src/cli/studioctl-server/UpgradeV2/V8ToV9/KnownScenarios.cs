@@ -33,7 +33,11 @@ internal sealed record ScenarioResult(
 internal sealed class KnownScenarios : IMigration
 {
     /// <summary>Every known scenario, in run order. One line per scenario.</summary>
-    public static readonly IReadOnlyList<IKnownScenario> All = [new UnlockWriteRelockInProcessDataRead()];
+    public static readonly IReadOnlyList<IKnownScenario> All =
+    [
+        new UnlockWriteRelockInProcessDataRead(),
+        new UserIdFromHttpContextInCallbackCode(),
+    ];
 
     private readonly IReadOnlyList<IKnownScenario> _scenarios;
 
