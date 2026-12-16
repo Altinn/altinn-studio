@@ -98,12 +98,10 @@ internal sealed class EFormidlingHookSignatures : IMigration
     // The implementations the compiler finds, and the calls of them and of the interfaces.
     private static void Compiled(ValueList<CSharpFile> files, List<Hook> hooks, List<Finding> findings)
     {
-        var byTree = files.ToDictionary(file => file.Root.SyntaxTree);
+        var index = new CompiledFiles(files);
         var implementations = new Dictionary<IMethodSymbol, string>(SymbolEqualityComparer.Default);
-        foreach (var file in files)
+        foreach (var (file, semantics) in index.Compiled)
         {
-            if (file.Semantics is not { } semantics)
-                continue;
             foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
                 if (semantics.GetDeclaredSymbol(declaration) is not { } type)
@@ -123,15 +121,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
         var migrated = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
         foreach (var (implementation, contract) in implementations)
         {
-            var declared = implementation
-                .DeclaringSyntaxReferences.Select(reference =>
-                    byTree.TryGetValue(reference.SyntaxTree, out var file)
-                    && file.Root.FindNode(reference.Span) is MethodDeclarationSyntax method
-                        ? (file, method)
-                        : default
-                )
-                .FirstOrDefault(found => found.file is not null);
-            if (declared.file is not { } file)
+            if (index.Method(implementation) is not var (file, method))
             {
                 // The library's own receivers are internal to v9, and the check of removed APIs reports them.
                 if (!AppLibrary.Declares(implementation))
@@ -139,7 +129,6 @@ internal sealed class EFormidlingHookSignatures : IMigration
                 continue;
             }
 
-            var method = declared.method;
             bool withoutReceiver = contract == ReceiversInterface && implementation.Parameters.Length == 1;
             if (withoutReceiver && HasReceiversWithReceiver(implementation.ContainingType, implementations))
             {

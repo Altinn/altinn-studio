@@ -364,30 +364,20 @@ internal sealed class ProcessTaskLifecycle : IMigration
     }
 
     /// <summary>What the compiler says, in the files the project compiles.</summary>
-    private sealed class Compiled
+    private sealed class Compiled(IReadOnlyList<CSharpFile> files, Found found)
     {
-        private readonly Found _found;
-        private readonly Dictionary<SyntaxTree, CSharpFile> _byTree = [];
-
-        public Compiled(IReadOnlyList<CSharpFile> files, Found found)
-        {
-            _found = found;
-            foreach (var file in files)
-            {
-                if (file.Semantics is not null)
-                    _byTree[file.Root.SyntaxTree] = file;
-            }
-        }
+        private readonly Found _found = found;
+        private readonly CompiledFiles _files = new(files);
 
         public void Find()
         {
             var tasks = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-            foreach (var file in _byTree.Values)
+            foreach (var (file, semantics) in _files.Compiled)
             {
                 foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (
-                        file.Semantics?.GetDeclaredSymbol(declaration) is { } task
+                        semantics.GetDeclaredSymbol(declaration) is { } task
                         && task.AllInterfaces.FirstOrDefault(IsInterface) is { } contract
                         && tasks.Add(task)
                     )
@@ -412,7 +402,8 @@ internal sealed class ProcessTaskLifecycle : IMigration
             )
                 return;
 
-            if (Declaration(implementation) is not var (declaring, method))
+            var (declaring, method) = _files.Declarations<MethodDeclarationSyntax>(implementation).FirstOrDefault();
+            if (declaring is null)
             {
                 _found.Report(
                     Finding.Manual(
@@ -453,31 +444,12 @@ internal sealed class ProcessTaskLifecycle : IMigration
             var definitions = new List<(CSharpFile, MethodDeclarationSyntax)>();
             for (var type = task; type is not null; type = type.BaseType)
             {
-                foreach (var reference in type.DeclaringSyntaxReferences)
+                foreach (var (file, declaration) in _files.Declarations<TypeDeclarationSyntax>(type))
                 {
-                    if (
-                        _byTree.TryGetValue(reference.SyntaxTree, out var file)
-                        && reference.GetSyntax() is TypeDeclarationSyntax declaration
-                    )
-                        definitions.AddRange(
-                            DefinitionsIn(declaration, phase, _found).Select(method => (file, method))
-                        );
+                    definitions.AddRange(DefinitionsIn(declaration, phase, _found).Select(method => (file, method)));
                 }
             }
             return definitions;
-        }
-
-        private (CSharpFile File, MethodDeclarationSyntax Method)? Declaration(IMethodSymbol method)
-        {
-            foreach (var reference in method.DeclaringSyntaxReferences)
-            {
-                if (
-                    _byTree.TryGetValue(reference.SyntaxTree, out var file)
-                    && reference.GetSyntax() is MethodDeclarationSyntax declaration
-                )
-                    return (file, declaration);
-            }
-            return null;
         }
 
         private static bool IsInterface(INamedTypeSymbol type) =>
@@ -516,7 +488,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
                 var (file, type) = declarations.First(declared =>
                     declared.type.BaseList?.Types.Any(t => t.Type == listed) == true
                 );
-                if (found.Names.Declares(InterfaceType) || !found.Names.Refers(listed, Interface))
+                if (!found.Names.Refers(listed, Interface))
                 {
                     found.Report(
                         Finding.Manual(

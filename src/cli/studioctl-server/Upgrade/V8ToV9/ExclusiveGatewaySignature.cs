@@ -85,8 +85,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
 
         // Whether the interface a type lists may be another than the app library's: the app declares a type of that
         // name, or the code does not import it.
-        public bool MayBeOtherGateway(TypeSyntax listed) =>
-            names.Declares(GatewayType) || !names.Refers(listed, Gateway);
+        public bool MayBeOtherGateway(TypeSyntax listed) => !names.Refers(listed, Gateway);
 
         public void AddAccessor(CSharpFile file, MethodDeclarationSyntax method, IEnumerable<Place> calls)
         {
@@ -194,20 +193,10 @@ internal sealed class ExclusiveGatewaySignature : IMigration
     }
 
     /// <summary>What the compiler says, in the files the project compiles.</summary>
-    private sealed class Compiled
+    private sealed class Compiled(IReadOnlyList<CSharpFile> files, Found found)
     {
-        private readonly Found _found;
-        private readonly Dictionary<SyntaxTree, (CSharpFile File, SemanticModel Semantics)> _byTree = [];
-
-        public Compiled(IReadOnlyList<CSharpFile> files, Found found)
-        {
-            _found = found;
-            foreach (var file in files)
-            {
-                if (file.Semantics is { } semantics)
-                    _byTree[file.Root.SyntaxTree] = (file, semantics);
-            }
-        }
+        private readonly Found _found = found;
+        private readonly CompiledFiles _files = new(files);
 
         public void Find()
         {
@@ -222,7 +211,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
             }
 
             var handled = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-            foreach (var (file, semantics) in _byTree.Values)
+            foreach (var (file, semantics) in _files.Compiled)
             {
                 foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
@@ -240,7 +229,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                         && type.FindImplementationForInterfaceMember(v9Member) is IMethodSymbol implementation
                         && implementation.ContainingType.TypeKind != TypeKind.Interface;
                     var callsOfIt = calls.GetValueOrDefault(v8.OriginalDefinition) ?? [];
-                    if (Declaration(v8) is not var (declaring, method))
+                    if (_files.Method(v8) is not var (declaring, method))
                     {
                         _found.Report(
                             Finding.Manual(
@@ -267,7 +256,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
         private Dictionary<IMethodSymbol, List<Place>> Calls()
         {
             var calls = new Dictionary<IMethodSymbol, List<Place>>(SymbolEqualityComparer.Default);
-            foreach (var (file, semantics) in _byTree.Values)
+            foreach (var (file, semantics) in _files.Compiled)
             {
                 foreach (var name in file.Root.DescendantNodes().OfType<SimpleNameSyntax>())
                 {
@@ -282,19 +271,6 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                 }
             }
             return calls;
-        }
-
-        private (CSharpFile File, MethodDeclarationSyntax Method)? Declaration(IMethodSymbol method)
-        {
-            foreach (var reference in method.DeclaringSyntaxReferences)
-            {
-                if (
-                    _byTree.TryGetValue(reference.SyntaxTree, out var file)
-                    && file.File.Root.FindNode(reference.Span) is MethodDeclarationSyntax declaration
-                )
-                    return (file.File, declaration);
-            }
-            return null;
         }
 
         private static IMethodSymbol? FilterOf(INamedTypeSymbol gateway, int parameters) =>

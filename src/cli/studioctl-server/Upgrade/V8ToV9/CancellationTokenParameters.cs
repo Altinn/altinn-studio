@@ -119,20 +119,10 @@ internal sealed class CancellationTokenParameters : IMigration
     }
 
     /// <summary>What the compiler says, in the files the project compiles.</summary>
-    private sealed class Compiled
+    private sealed class Compiled(IReadOnlyList<CSharpFile> files, Found found)
     {
-        private readonly Found _found;
-        private readonly Dictionary<SyntaxTree, (CSharpFile File, SemanticModel Semantics)> _byTree = [];
-
-        public Compiled(IReadOnlyList<CSharpFile> files, Found found)
-        {
-            _found = found;
-            foreach (var file in files)
-            {
-                if (file.Semantics is { } semantics)
-                    _byTree[file.Root.SyntaxTree] = (file, semantics);
-            }
-        }
+        private readonly Found _found = found;
+        private readonly CompiledFiles _files = new(files);
 
         public void Find()
         {
@@ -143,7 +133,7 @@ internal sealed class CancellationTokenParameters : IMigration
             var shared = new Dictionary<IMethodSymbol, IMethodSymbol>(SymbolEqualityComparer.Default);
             // The overrides the app declares, by the method they override.
             var overrides = new Dictionary<IMethodSymbol, List<IMethodSymbol>>(SymbolEqualityComparer.Default);
-            foreach (var (file, semantics) in _byTree.Values)
+            foreach (var (file, semantics) in _files.Compiled)
             {
                 foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
@@ -198,7 +188,7 @@ internal sealed class CancellationTokenParameters : IMigration
         )
         {
             var @interface = member.ContainingType.Name;
-            var declarations = family.Select(Declaration).ToList();
+            var declarations = family.Select(_files.Method).ToList();
             var own = declarations[0];
             var name = own is var (_, method)
                 ? ApiUses.Member(method)
@@ -279,7 +269,7 @@ internal sealed class CancellationTokenParameters : IMigration
         private Dictionary<IMethodSymbol, Place> Delegates()
         {
             var uses = new Dictionary<IMethodSymbol, Place>(SymbolEqualityComparer.Default);
-            foreach (var (file, semantics) in _byTree.Values)
+            foreach (var (file, semantics) in _files.Compiled)
             {
                 foreach (var name in file.Root.DescendantNodes().OfType<SimpleNameSyntax>())
                 {
@@ -292,19 +282,6 @@ internal sealed class CancellationTokenParameters : IMigration
                 }
             }
             return uses;
-        }
-
-        private (CSharpFile File, MethodDeclarationSyntax Method)? Declaration(IMethodSymbol method)
-        {
-            foreach (var reference in method.DeclaringSyntaxReferences)
-            {
-                if (
-                    _byTree.TryGetValue(reference.SyntaxTree, out var file)
-                    && file.File.Root.FindNode(reference.Span) is MethodDeclarationSyntax declaration
-                )
-                    return (file.File, declaration);
-            }
-            return null;
         }
 
         // The method, the methods it overrides, and every override of those, the method first. Their signatures change
@@ -389,7 +366,7 @@ internal sealed class CancellationTokenParameters : IMigration
         {
             var where = $"{ApiUses.Member(method)} in {file.Path}";
             ValueList<Evidence> evidence = [Evidence(file, method)];
-            if (names.Declares(changed.Name) || !names.Refers(listed, changed.FullName))
+            if (!names.Refers(listed, changed.FullName))
             {
                 found.Manual(
                     "ambiguous",
