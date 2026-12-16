@@ -53,7 +53,7 @@ public sealed class FiksArkivSettingsTests
     private static Task<UpgradeRun> Run(TestApp app, bool compiled)
     {
         var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(compiled ? snapshot.Given(V8Project.Value, V8.Value) : snapshot, new FiksArkivSettings());
+        return UpgradeRun.Of(compiled ? snapshot.Given(V8Code.Analysis, V8.Value) : snapshot, new FiksArkivSettings());
     }
 
     private static string Registration(string call, string more = "") =>

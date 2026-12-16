@@ -131,7 +131,7 @@ internal sealed class UnlockWriteRelockInProcessDataRead : IKnownScenario
                 declaration.Body is not { } block
                 || semanticModel.GetDeclaredSymbol(declaration)
                     is not { Parameters: [var first, var second, var third, ..] } method
-                || !ImplementsProcessDataRead(method)
+                || !AppLibrary.Implements(method, DataProcessorName, "ProcessDataRead")
                 || block
                     .DescendantTrivia(descendIntoTrivia: true)
                     .Any(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
@@ -306,14 +306,6 @@ internal sealed class UnlockWriteRelockInProcessDataRead : IKnownScenario
                 .Where(name =>
                     name.Identifier.ValueText == symbol.Name && Equal(model.GetSymbolInfo(name).Symbol, symbol)
                 );
-
-        private static bool ImplementsProcessDataRead(IMethodSymbol method) =>
-            method
-                .ContainingType.AllInterfaces.Where(static contract =>
-                    contract.ToDisplayString() == DataProcessorName && AppLibrary.Declares(contract)
-                )
-                .SelectMany(static contract => contract.GetMembers("ProcessDataRead"))
-                .Any(member => Equal(method.ContainingType.FindImplementationForInterfaceMember(member), method));
 
         private static bool IsDataClientCall(IInvocationOperation call, string name)
         {

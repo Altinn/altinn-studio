@@ -27,7 +27,7 @@ public sealed class V7DataProcessorTests
         UpgradeRun.Of(
             UpgradeRun
                 .Snapshot(TestApp.Empty().WithFile(Path, code))
-                .Given(V7Project.Value, compiled ? _project.Value : null),
+                .Given(V7Code.Analysis, compiled ? _project.Value : null),
             new V7DataProcessor()
         );
 

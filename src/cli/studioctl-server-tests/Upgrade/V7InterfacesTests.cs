@@ -25,7 +25,7 @@ public sealed class V7InterfacesTests
     private static Task<UpgradeRun> Run(string code, bool compiled)
     {
         var app = UpgradeRun.Snapshot(TestApp.Empty().WithFile(Path, code));
-        return UpgradeRun.Of(app.Given(V7Project.Value, compiled ? _project.Value : null), new V7Interfaces());
+        return UpgradeRun.Of(app.Given(V7Code.Analysis, compiled ? _project.Value : null), new V7Interfaces());
     }
 
     [Theory]
@@ -142,7 +142,7 @@ public sealed class V7InterfacesTests
             .WithFile("App/Global.cs", "global using Altinn.App.Core.Interface;")
             .WithFile(Path, "class Handler { IData data; }");
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V7Project.Value, compiled ? _project.Value : null),
+            UpgradeRun.Snapshot(app).Given(V7Code.Analysis, compiled ? _project.Value : null),
             new V7Interfaces()
         );
         Assert.Empty(run.Text("App/Global.cs"));

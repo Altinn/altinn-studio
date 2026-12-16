@@ -64,7 +64,7 @@ public sealed class ProcessTaskLifecycleTests
     {
         var snapshot = UpgradeRun.Snapshot(app);
         return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
             new ProcessTaskLifecycle()
         );
     }
@@ -945,7 +945,7 @@ public sealed class ProcessTaskLifecycleTests
         AssertCompilesAgainstV9ExceptPortStubs(first, 2, Path, basePath, twoStartsPath);
 
         // A resumed upgrade runs without a compilation because #error prevents it.
-        var rerun = await UpgradeRun.Of(first.Result.Given(V8Project.Value, null), new ProcessTaskLifecycle());
+        var rerun = await UpgradeRun.Of(first.Result.Given(V8Code.Analysis, null), new ProcessTaskLifecycle());
         Assert.Equal(first.Text(basePath), rerun.Text(basePath));
         Assert.Equal(first.Text(twoStartsPath), rerun.Text(twoStartsPath));
         var findings = rerun.Step(Id).Findings;

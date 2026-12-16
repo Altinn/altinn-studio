@@ -151,7 +151,7 @@ public sealed class ConfirmationAtProcessEndTests
         var snapshot = UpgradeRun.Snapshot(app);
 
         var run = await UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, FiksArkivSettingsTests.V8.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, FiksArkivSettingsTests.V8.Value) : snapshot,
             new ConfirmationAtProcessEnd()
         );
 

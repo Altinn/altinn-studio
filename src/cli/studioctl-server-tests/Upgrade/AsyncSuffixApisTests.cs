@@ -174,7 +174,7 @@ public sealed class AsyncSuffixApisTests
     private static Task<UpgradeRun> Run(TestApp app, bool compiled)
     {
         var snapshot = UpgradeRun.Snapshot(app);
-        return UpgradeRun.Of(compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot, new AsyncSuffixApis());
+        return UpgradeRun.Of(compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot, new AsyncSuffixApis());
     }
 
     private static void CompilesAgainstV9(UpgradeRun run, TestApp app)
@@ -801,7 +801,7 @@ public sealed class AsyncSuffixApisTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, project),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, project),
             new ImplicitUsings(),
             new AsyncSuffixApis(),
             new RedundantUsings()
@@ -893,7 +893,7 @@ public sealed class AsyncSuffixApisTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, _v8.Value),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, _v8.Value),
             new ImplicitUsings(),
             new AsyncSuffixApis(),
             new RedundantUsings()

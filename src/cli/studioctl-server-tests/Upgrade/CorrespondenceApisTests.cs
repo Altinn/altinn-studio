@@ -180,7 +180,7 @@ public sealed class CorrespondenceApisTests
     {
         var snapshot = UpgradeRun.Snapshot(app);
         return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, project ?? _v8.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, project ?? _v8.Value) : snapshot,
             new CorrespondenceApis()
         );
     }

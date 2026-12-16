@@ -34,5 +34,5 @@ internal static class V8App
 
     /// <summary>The app as the upgrade reads it, with no loaded project and with v9 published.</summary>
     public static AppSnapshot Upgradable(TestApp app) =>
-        UpgradeRun.Snapshot(app.WithV8Project()).Given(V8Project.Value, null).Given(V9Packages.Value, V9Published);
+        UpgradeRun.Snapshot(app.WithV8Project()).Given(V8Code.Analysis, null).Given(V9Packages.Value, V9Published);
 }

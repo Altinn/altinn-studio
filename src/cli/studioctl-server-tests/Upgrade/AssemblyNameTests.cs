@@ -257,7 +257,7 @@ public sealed class AssemblyNameTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new AssemblyName(),
             new ImplicitUsings(),
             new RedundantUsings()

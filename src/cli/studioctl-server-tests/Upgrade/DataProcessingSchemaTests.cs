@@ -262,7 +262,7 @@ public sealed class DataProcessingSchemaTests
             .WithFile(Handler, handlerJs)
             .WithFile(SchemaFile, schemaJson);
 
-    private static AppSnapshot Snapshot(TestApp app) => UpgradeRun.Snapshot(app).Given(V8Project.Value, null);
+    private static AppSnapshot Snapshot(TestApp app) => UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
 
     private static ValueList<V9Calculation> ReadCalculations(UpgradeRun run)
     {

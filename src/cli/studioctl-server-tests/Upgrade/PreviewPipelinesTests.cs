@@ -863,7 +863,7 @@ public sealed partial class PreviewPipelinesTests
         );
         var snapshot = UpgradeRun.Snapshot(app);
         if (compiled)
-            snapshot = snapshot.Given(V8Project.Value, _v8Sdk.Value);
+            snapshot = snapshot.Given(V8Code.Analysis, _v8Sdk.Value);
 
         var run = await Run(snapshot, new PreviewPipelines(), new ProcessTaskLifecycle());
 

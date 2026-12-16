@@ -464,7 +464,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
 
     private static Task<UpgradeRun> Run(Sdk sdk, TestApp app, params IMigration[] migrations) =>
         UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, Project(sdk)),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, Project(sdk)),
             migrations.Length > 0 ? migrations : [new KnownScenarios(new UserIdFromHttpContextInCallbackCode())]
         );
 
@@ -1955,7 +1955,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
     public async Task WithoutSemanticModels_ChangesNothingAndSaysNotChecked()
     {
         var app = TestApp.Empty().WithFile(ModelsPath, Models).WithFile(ProcessorPath, Prefill);
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Project.Value, null);
+        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
 
         var run = await UpgradeRun.Of(snapshot, new KnownScenarios(new UserIdFromHttpContextInCallbackCode()));
 
@@ -1973,11 +1973,11 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         Assert.Single(first.Step(Id).Findings);
 
         var secondV8 = await UpgradeRun.Of(
-            first.Result.Given(V8Project.Value, Project(Sdk.V8)),
+            first.Result.Given(V8Code.Analysis, Project(Sdk.V8)),
             new KnownScenarios(new UserIdFromHttpContextInCallbackCode())
         );
         var secondV9 = await UpgradeRun.Of(
-            first.Result.Given(V8Project.Value, Project(Sdk.V9)),
+            first.Result.Given(V8Code.Analysis, Project(Sdk.V9)),
             new KnownScenarios(new UserIdFromHttpContextInCallbackCode())
         );
 

@@ -67,7 +67,7 @@ public sealed class ValidationTextKeysTests
     {
         var snapshot = UpgradeRun.Snapshot(app);
         return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
             [.. before, new ValidationTextKeys()]
         );
     }

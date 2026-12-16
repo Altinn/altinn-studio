@@ -53,7 +53,7 @@ internal sealed class KnownScenarios : IMigration
 
     public void Define(MigrationBuilder migration)
     {
-        var project = migration.Needs(V8Project.Value);
+        var project = migration.Needs(V8Code.Analysis);
         var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {

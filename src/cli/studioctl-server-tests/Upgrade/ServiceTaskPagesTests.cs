@@ -665,7 +665,7 @@ public sealed class ServiceTaskPagesTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),
@@ -794,7 +794,7 @@ public sealed class ServiceTaskPagesTests
             );
 
         return UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),

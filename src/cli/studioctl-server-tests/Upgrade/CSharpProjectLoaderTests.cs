@@ -144,7 +144,7 @@ public sealed class CSharpProjectLoaderTests
             loaded.Failures,
             failure => failure.StartsWith("dotnet restore exited with", StringComparison.Ordinal)
         );
-        Assert.NotNull(V8Project.Problem(loaded, TestContext.Current.CancellationToken));
+        Assert.NotNull(V8Code.Project.Problem(loaded, TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -175,18 +175,18 @@ public sealed class CSharpProjectLoaderTests
         Assert.Contains("does not find v8", Problem(withoutV8, "class A { }"), StringComparison.Ordinal);
         Assert.Contains(
             "No SDK",
-            V8Project.Problem(
+            V8Code.Project.Problem(
                 new LoadedCSharpProject(withoutV8, null, ["No SDK"]),
                 TestContext.Current.CancellationToken
             ),
             StringComparison.Ordinal
         );
         Assert.NotNull(
-            V8Project.Problem(new LoadedCSharpProject(null, null, []), TestContext.Current.CancellationToken)
+            V8Code.Project.Problem(new LoadedCSharpProject(null, null, []), TestContext.Current.CancellationToken)
         );
 
         static string? Problem(CSharpCompilation project, string code) =>
-            V8Project.Problem(
+            V8Code.Project.Problem(
                 new LoadedCSharpProject(
                     project.AddSyntaxTrees(
                         CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken)

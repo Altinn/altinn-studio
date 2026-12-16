@@ -102,7 +102,7 @@ public sealed class ExclusiveGatewaySignatureTests
     {
         var snapshot = UpgradeRun.Snapshot(app);
         return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
             new ExclusiveGatewaySignature()
         );
     }
@@ -692,7 +692,7 @@ public sealed class ExclusiveGatewaySignatureTests
             );
         var snapshot = UpgradeRun.Snapshot(app);
         var run = await UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
             new ExclusiveGatewaySignature(),
             new AsyncSuffixApis()
         );
@@ -727,7 +727,7 @@ public sealed class ExclusiveGatewaySignatureTests
                 """
             );
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, _v8.Value),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, _v8.Value),
             new ExclusiveGatewaySignature(),
             new AsyncSuffixApis()
         );

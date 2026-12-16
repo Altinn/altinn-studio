@@ -31,7 +31,7 @@ public sealed class TaskFoldersTests
     // The move, with the migrations it waits for.
     private static Task<UpgradeRun> Upgrade(TestApp app) =>
         UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),
@@ -323,7 +323,7 @@ public sealed class TaskFoldersTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),
@@ -831,7 +831,7 @@ public sealed class TaskFoldersTests
 
         var first = await Upgrade(app);
         var second = await UpgradeRun.Of(
-            first.Result.Given(V8Project.Value, null),
+            first.Result.Given(V8Code.Analysis, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),

@@ -657,7 +657,7 @@ public sealed class SubformPdfConfigTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),

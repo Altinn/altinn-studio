@@ -55,7 +55,7 @@ public sealed class KnownScenariosTests
                 </Project>
                 """
             );
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Project.Value, null);
+        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
 
         var run = await UpgradeRun.Of(snapshot, new KnownScenarios());
 
@@ -71,7 +71,7 @@ public sealed class KnownScenariosTests
     public async Task WithTheV8CompilationAndNoMatches_CompletesCleanly()
     {
         var app = TestApp.Empty().WithFile("App/logic/Empty.cs", "namespace Altinn.App { public class Empty { } }");
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Project.Value, TestProject.Referencing());
+        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, TestProject.Referencing());
 
         var run = await UpgradeRun.Of(snapshot, new KnownScenarios());
 
@@ -207,7 +207,7 @@ public sealed class KnownScenariosTests
 
         var project = TestProject.Referencing(("Altinn.App.Core", stub));
         var app = TestApp.Empty().WithFile(path, code);
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Project.Value, project);
+        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, project);
 
         var run = await UpgradeRun.Of(snapshot, new KnownScenarios(), new RemovedApis());
 

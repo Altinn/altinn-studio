@@ -116,7 +116,7 @@ public sealed class EFormidlingHookSignaturesTests
     {
         var snapshot = UpgradeRun.Snapshot(app);
         return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, project ?? _v8.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, project ?? _v8.Value) : snapshot,
             new EFormidlingHookSignatures()
         );
     }
@@ -621,7 +621,7 @@ public sealed class EFormidlingHookSignaturesTests
         );
         var afterFirst = first.Text(Path);
 
-        var rerun = await UpgradeRun.Of(first.Result.Given(V8Project.Value, null), new EFormidlingHookSignatures());
+        var rerun = await UpgradeRun.Of(first.Result.Given(V8Code.Analysis, null), new EFormidlingHookSignatures());
 
         Assert.Equal(afterFirst, rerun.Text(Path));
         var finding = Assert.Single(rerun.Step(Id).Findings);

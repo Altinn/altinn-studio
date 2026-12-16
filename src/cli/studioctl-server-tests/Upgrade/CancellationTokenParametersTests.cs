@@ -114,7 +114,7 @@ public sealed class CancellationTokenParametersTests
     {
         var snapshot = UpgradeRun.Snapshot(app);
         return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot,
             new CancellationTokenParameters()
         );
     }
@@ -870,23 +870,23 @@ public sealed class CancellationTokenParametersTests
         var migrated = first.Text(Path);
         AssertCompilesAgainstV9(first);
 
-        // An app already upgraded to v9 does not have a v8 project value: V8Project.Problem rejects a v9
+        // An app already upgraded to v9 does not have a v8 project value: V8Code.Project.Problem rejects a v9
         // compilation because v9 removed IProcessTaskEnd, so a real run on a v9 app always works from syntax.
         // The engine's own second run reuses the pre-upgrade v8 references.
         var v9Compilation = _v9.Value.WithoutCode.AddSyntaxTrees(
             CSharpSyntaxTree.ParseText(migrated, path: Path, cancellationToken: token)
         );
         Assert.DoesNotContain(v9Compilation.GetDiagnostics(token), d => d.Severity == DiagnosticSeverity.Error);
-        var problem = V8Project.Problem(new LoadedCSharpProject(v9Compilation, _v9.Value, []), token);
+        var problem = V8Code.Project.Problem(new LoadedCSharpProject(v9Compilation, _v9.Value, []), token);
         Assert.NotNull(problem);
         Assert.Contains("does not find v8", problem, StringComparison.Ordinal);
 
         var withV8Project = await UpgradeRun.Of(
-            first.Result.Given(V8Project.Value, _v8.Value),
+            first.Result.Given(V8Code.Analysis, _v8.Value),
             new CancellationTokenParameters()
         );
         var withoutProject = await UpgradeRun.Of(
-            first.Result.Given(V8Project.Value, null),
+            first.Result.Given(V8Code.Analysis, null),
             new CancellationTokenParameters()
         );
 

@@ -102,7 +102,7 @@ public sealed class PdfServiceTasksCreationAndGatewayTests
     {
         var snapshot = UpgradeRun.Snapshot(app);
         return UpgradeRun.Of(
-            compiled ? snapshot.Given(V8Project.Value, _v8Project.Value) : snapshot,
+            compiled ? snapshot.Given(V8Code.Analysis, _v8Project.Value) : snapshot,
             new PdfServiceTasks()
         );
     }

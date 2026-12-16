@@ -301,7 +301,7 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
 
     private static Task<UpgradeRun> Run(Surface surface, TestApp app, IMigration? migration = null) =>
         UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, Project(surface)),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, Project(surface)),
             migration ?? new KnownScenarios(new UnlockWriteRelockInProcessDataRead())
         );
 
@@ -1153,7 +1153,7 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
         var app = TestApp.Empty().WithFile(ModelsPath, Models).WithFile(ProcessorPath, source);
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, project),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, project),
             new KnownScenarios(new UnlockWriteRelockInProcessDataRead())
         );
 
@@ -1226,7 +1226,7 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
     public async Task WithoutSemanticModels_ChangesNothingAndSaysNotChecked()
     {
         var app = TestApp.Empty().WithFile(ModelsPath, Models).WithFile(ProcessorPath, Kept);
-        var snapshot = UpgradeRun.Snapshot(app).Given(V8Project.Value, null);
+        var snapshot = UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
 
         var run = await UpgradeRun.Of(snapshot, new KnownScenarios(new UnlockWriteRelockInProcessDataRead()));
 
@@ -1243,7 +1243,7 @@ public sealed class UnlockWriteRelockInProcessDataReadTests
         Assert.Single(first.Step(Id).Findings);
 
         var second = await UpgradeRun.Of(
-            first.Result.Given(V8Project.Value, Project(Surface.New)),
+            first.Result.Given(V8Code.Analysis, Project(Surface.New)),
             new KnownScenarios(new UnlockWriteRelockInProcessDataRead())
         );
 

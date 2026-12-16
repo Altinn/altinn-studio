@@ -7,6 +7,17 @@ namespace Altinn.Studio.Cli.Upgrade.Forms;
 /// <summary>What the code of an app uses of the app library.</summary>
 internal static class AppLibrary
 {
+    public static bool Implements(IMethodSymbol symbol, string feature, string memberName)
+    {
+        var owner = symbol.ContainingType;
+        return owner
+            .AllInterfaces.Where(i => i.ToDisplayString() == feature && Declares(i))
+            .SelectMany(i => i.GetMembers(memberName))
+            .Any(member =>
+                SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(member), symbol)
+            );
+    }
+
     /// <summary>Whether the app library declares a type, method or other symbol.</summary>
     public static bool Declares(ISymbol? symbol) =>
         symbol?.ContainingAssembly?.Name is "Altinn.App.Core" or "Altinn.App.Api";

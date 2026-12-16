@@ -63,7 +63,7 @@ public sealed class ConditionalRenderingTests
                         """
                     )
             )
-            .Given(V8Project.Value, null);
+            .Given(V8Code.Analysis, null);
 
     private static IEnumerable<string> Found(UpgradeRun run) =>
         run.Step("layouts.conditionalRendering")
@@ -164,7 +164,7 @@ public sealed class ConditionalRenderingTests
                         """{"dataTypes":[{"id":"model","appLogic":{"classRef":"Local.Form"}}]}"""
                     )
             )
-            .Given(V8Project.Value, compiled ? TestProject.Referencing() : null);
+            .Given(V8Code.Analysis, compiled ? TestProject.Referencing() : null);
 
     [Fact]
     public async Task ARuleBecomesWhenItsComponentsAreHiddenAndIsRemoved()
@@ -626,7 +626,7 @@ public sealed class ConditionalRenderingTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new ConditionalRendering()
         );
 
@@ -671,7 +671,7 @@ public sealed class ConditionalRenderingTests
             );
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new DeprecatedLayoutProperties(),
             new ConditionalRendering()
         );
@@ -710,7 +710,7 @@ public sealed class ConditionalRenderingTests
             .WithFile("App/models/Form.cs", model);
 
         var bounded = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(baseApp).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(baseApp).Given(V8Code.Analysis, null),
             new ConditionalRendering()
         );
         Assert.Equal(["layouts.conditionalConverted hide"], Found(bounded));
@@ -723,7 +723,7 @@ public sealed class ConditionalRenderingTests
                         """{"data":{"layout":[{"id":"free","type":"Input","dataModelBindings":{"simpleBinding":"model.rows[2].answer"}}]}}"""
                     )
                 )
-                .Given(V8Project.Value, null),
+                .Given(V8Code.Analysis, null),
             new ConditionalRendering()
         );
         Assert.Equal(["layouts.conditionalFailed hide"], Found(unbounded));
@@ -782,7 +782,7 @@ public sealed class ConditionalRenderingTests
             .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model"}]}""");
 
         var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),

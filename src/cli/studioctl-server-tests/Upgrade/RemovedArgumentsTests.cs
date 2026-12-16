@@ -148,7 +148,7 @@ public sealed class RemovedArgumentsTests
     private static Task<UpgradeRun> Run(string code, bool compiled)
     {
         var snapshot = UpgradeRun.Snapshot(TestApp.Empty().WithFile("App/Usings.cs", Usings).WithFile(Path, code));
-        return UpgradeRun.Of(compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot, new RemovedArguments());
+        return UpgradeRun.Of(compiled ? snapshot.Given(V8Code.Analysis, _v8.Value) : snapshot, new RemovedArguments());
     }
 
     // The errors of the upgraded code compiled against v9.
@@ -675,7 +675,7 @@ public sealed class RemovedArgumentsTests
             """;
         var snapshot = UpgradeRun
             .Snapshot(TestApp.Empty().WithFile("App/Usings.cs", Usings).WithFile(Path, code))
-            .Given(V8Project.Value, _v8.Value);
+            .Given(V8Code.Analysis, _v8.Value);
 
         var run = await UpgradeRun.Of(snapshot, new AsyncSuffixApis(), new RemovedArguments());
 
@@ -692,7 +692,7 @@ public sealed class RemovedArgumentsTests
         Assert.Empty(V9Errors(run));
 
         // A resumed upgrade on the upgraded code runs without semantics and finds nothing left to do.
-        var rerun = await UpgradeRun.Of(run.Result.Given(V8Project.Value, null), new RemovedArguments());
+        var rerun = await UpgradeRun.Of(run.Result.Given(V8Code.Analysis, null), new RemovedArguments());
         Assert.Empty(rerun.Step(Id).Findings);
     }
 }

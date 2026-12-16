@@ -10,7 +10,7 @@ public sealed class V7ConfigureTests
 
     private static Task<UpgradeRun> Run(string code) =>
         UpgradeRun.Of(
-            UpgradeRun.Snapshot(TestApp.Empty().WithFile(Path, code)).Given(V7Project.Value, null),
+            UpgradeRun.Snapshot(TestApp.Empty().WithFile(Path, code)).Given(V7Code.Analysis, null),
             new V7Configure()
         );
 

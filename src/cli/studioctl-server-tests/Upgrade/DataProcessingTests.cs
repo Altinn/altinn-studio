@@ -97,7 +97,7 @@ public sealed class DataProcessingTests
     );
 
     private static AppSnapshot Snapshot(TestApp app, bool compiled = false) =>
-        UpgradeRun.Snapshot(app).Given(V8Project.Value, compiled ? _appProject.Value : null);
+        UpgradeRun.Snapshot(app).Given(V8Code.Analysis, compiled ? _appProject.Value : null);
 
     private static TestApp BaseApp(
         string ruleConnectionJson,

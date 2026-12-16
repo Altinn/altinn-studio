@@ -24,13 +24,7 @@ internal static class V7Feature
 
         if (semantics.GetDeclaredSymbol(method) is not { } symbol)
             return false;
-        var owner = symbol.ContainingType;
-        return owner
-            .AllInterfaces.Where(i => i.ToDisplayString() == feature && AppLibrary.Declares(i))
-            .SelectMany(i => i.GetMembers(method.Identifier.ValueText))
-            .Any(member =>
-                SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(member), symbol)
-            );
+        return AppLibrary.Implements(symbol, feature, method.Identifier.ValueText);
     }
 
     public static MethodDeclarationSyntax Append(MethodDeclarationSyntax method, TypeSyntax type, string name)

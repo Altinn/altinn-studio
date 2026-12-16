@@ -83,7 +83,7 @@ internal static class LibraryMembers
     }
 
     // An earlier migration may have added a parameter whose type relies on a namespace the upgrade adds as a global
-    // using, which V8Project does not yet import. That parameter binds as an error type here, so Roslyn cannot match
+    // using, which the v8 project does not yet import. That parameter binds as an error type here, so Roslyn cannot match
     // the method to the interface member even though it implements it once the upgrade's global usings are in place.
     private static bool ImplementsWithAddedGlobalUsings(ISymbol symbol, ISymbol member)
     {
