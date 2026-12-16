@@ -1,0 +1,153 @@
+using System.Net;
+using Altinn.Studio.Cli.UpgradeV2;
+using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+using NuGet.Versioning;
+
+namespace Studioctl.Tests.UpgradeV2;
+
+public sealed class PackageSourcesTests
+{
+    private const string Source = "https://packages.test/v3/index.json";
+
+    private const string ServiceIndex = """
+        {"resources":[
+          {"@id":"https://packages.test/old/","@type":"RegistrationsBaseUrl"},
+          {"@id":"https://packages.test/registration/","@type":"RegistrationsBaseUrl/3.6.0"}
+        ]}
+        """;
+
+    // A source answers from what it is given for each address, and that nothing is there for any other.
+    private sealed class FakeSource(Dictionary<string, string> documents) : HttpMessageHandler
+    {
+        public List<string> Asked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            var address = request.RequestUri?.AbsoluteUri ?? "";
+            Asked.Add(address);
+            return Task.FromResult(
+                documents.TryGetValue(address, out var document)
+                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(document) }
+                    : new HttpResponseMessage(HttpStatusCode.NotFound)
+            );
+        }
+    }
+
+    private static string Leaf(string version, string needs = "", bool listed = true) =>
+        "{\"catalogEntry\":{\"version\":\""
+        + version
+        + "\",\"listed\":"
+        + (listed ? "true" : "false")
+        + ",\"dependencyGroups\":["
+        + needs
+        + "]}}";
+
+    private static string Needs(string framework, string id, string range) =>
+        "{\"targetFramework\":\""
+        + framework
+        + "\",\"dependencies\":[{\"id\":\""
+        + id
+        + "\",\"range\":\""
+        + range
+        + "\"}]}";
+
+    [Fact]
+    public async Task APackageIsReadWithItsVersionsLowestFirstAndWhatEachNeeds()
+    {
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/some.package/index.json"] = $$"""
+                {"items":[{"items":[
+                  {{Leaf("9.0.0-preview.1", Needs("net11.0", "Altinn.App.Core", "[9.0.0-preview.10, )"))}},
+                  {{Leaf("8.0.1", Needs("net8.0", "Altinn.App.Core", "[8.0.0, )"))}},
+                  {{Leaf("8.0.0", listed: false)}}
+                ]}]}
+                """,
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).Read("Some.Package", CancellationToken.None);
+
+        Assert.Empty(unread);
+        Assert.NotNull(package);
+        Assert.Equal(["8.0.1", "9.0.0-preview.1"], package.Versions.Select(version => version.Version.ToString()));
+        var built = Assert.Single(package.Versions[1].Needs);
+        Assert.Equal("net11.0", built.Framework);
+        Assert.Equal([VersionRange.Parse("[9.0.0-preview.10, )")], package.Versions[1].Accepts("altinn.app.core"));
+        Assert.Empty(package.Versions[1].Accepts("Another.Package"));
+    }
+
+    [Fact]
+    public async Task APackageWithManyVersionsIsReadFromItsPages()
+    {
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/some.package/index.json"] =
+                    """{"items":[{"@id":"https://packages.test/registration/some.package/page/1.json"}]}""",
+                ["https://packages.test/registration/some.package/page/1.json"] = $$"""{"items":[{{Leaf("1.0.0")}}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, _) = await new PackageSources([Source], http).Read("Some.Package", CancellationToken.None);
+
+        Assert.Equal(["1.0.0"], package?.Versions.Select(version => version.Version.ToString()));
+    }
+
+    [Fact]
+    public async Task APackageNoSourceHasIsNotKnownAndASourceThatCannotBeReadIsNamed()
+    {
+        var source = new FakeSource(new() { [Source] = ServiceIndex });
+        using var http = new HttpMessageInvoker(source);
+        var sources = new PackageSources([Source, "/a/folder", "https://down.test/v3/index.json"], http);
+
+        var (package, unread) = await sources.Read("Some.Package", CancellationToken.None);
+        await sources.Read("Other.Package", CancellationToken.None);
+
+        Assert.Null(package);
+        Assert.Equal(2, unread.Count);
+        Assert.StartsWith("/a/folder: ", unread[0], StringComparison.Ordinal);
+        Assert.StartsWith("https://down.test/v3/index.json: ", unread[1], StringComparison.Ordinal);
+        // What a source says about where its packages are is asked for once.
+        Assert.Single(source.Asked, address => address == Source);
+    }
+
+    [Theory]
+    [InlineData(
+        new[] { "9.0.0-preview.10", "9.0.0-preview.12" },
+        new[] { "9.0.0-preview.10", "9.0.0-preview.12" },
+        "9.0.0-preview.12"
+    )]
+    [InlineData(new[] { "9.0.0", "9.1.0-preview.1" }, new[] { "9.0.0", "9.1.0-preview.1" }, "9.0.0")]
+    [InlineData(new[] { "9.0.0-preview.12" }, new[] { "9.0.0-preview.11" }, null)]
+    [InlineData(new[] { "8.9.0", "9.0.0-preview.9", "10.0.0" }, new[] { "8.9.0", "9.0.0-preview.9", "10.0.0" }, null)]
+    public void TheVersionToMoveToIsTheNewestOfV9ThatBothPackagesHaveAReleaseFirst(
+        string[] api,
+        string[] core,
+        string? expected
+    )
+    {
+        var packages = new PublishedPackages([Package("Altinn.App.Api", api), Package("Altinn.App.Core", core)]);
+
+        Assert.Equal(expected, V9Packages.Target(packages)?.ToString());
+    }
+
+    [Fact]
+    public void ThereIsNoVersionToMoveToWhenAPackageOfTheAppLibraryIsNotKnown()
+    {
+        var packages = new PublishedPackages([Package("Altinn.App.Api", ["9.0.0"])]);
+
+        Assert.Null(V9Packages.Target(packages));
+    }
+
+    private static PublishedPackage Package(string id, string[] versions) =>
+        new(id, [.. versions.Select(version => new PublishedVersion(NuGetVersion.Parse(version), []))]);
+}

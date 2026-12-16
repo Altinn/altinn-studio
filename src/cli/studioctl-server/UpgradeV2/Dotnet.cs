@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.UpgradeV2;
@@ -33,6 +34,27 @@ internal static partial class Dotnet
 
         var error = output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => Error().IsMatch(line));
         return $"dotnet restore exited with {exitCode}{(error is null ? "" : $": {error}")}";
+    }
+
+    /// <summary>
+    /// The package sources NuGet uses for the app: the ones its <c>NuGet.Config</c> names, and the ones of the person
+    /// and the machine. Each is an address or a folder.
+    /// </summary>
+    public static async Task<ValueList<string>> PackageSources(AppFolder folder, CancellationToken token)
+    {
+        var (output, exitCode) = await Run(folder.Path, ["nuget", "list", "source", "--format", "short"], token);
+        if (exitCode != 0)
+            throw new InvalidOperationException($"dotnet nuget list source exited with {exitCode}: {output.Trim()}");
+
+        // A line is what holds for the source, E when it is in use, and then the source.
+        return
+        [
+            .. output
+                .Split('\n')
+                .Select(line => line.Trim().Split(' ', 2))
+                .Where(parts => parts.Length == 2 && parts[0].Contains('E', StringComparison.Ordinal))
+                .Select(parts => parts[1].Trim()),
+        ];
     }
 
     private static async Task<(string Output, int ExitCode)> Run(

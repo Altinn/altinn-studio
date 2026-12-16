@@ -107,6 +107,10 @@ internal sealed class AppFolder
     /// <summary>Where a file of the app is in the folder.</summary>
     public string File(AppPath path) => System.IO.Path.Combine([Path, .. path.Value.Split('/')]);
 
+    /// <summary>What a file of the app has in it in the folder, or <c>null</c> when it is not there.</summary>
+    public byte[]? Read(AppPath path) =>
+        System.IO.File.Exists(File(path)) ? System.IO.File.ReadAllBytes(File(path)) : null;
+
     /// <summary>The file of the app that is at a place in the folder, or <c>null</c> when what is there is not the app's.</summary>
     public AppPath? AppFile(string file)
     {
