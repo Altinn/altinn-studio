@@ -49,10 +49,7 @@ internal sealed class AppUpgradeService : IDisposable
         var hostProgress = new HostProgress(progress);
         var projectFolder = Path.GetFullPath(request.ProjectFolder);
         if (!Directory.Exists(projectFolder))
-            return Refuse(
-                hostProgress,
-                Finding.Failed("checkout.missing", $"projectFolder does not exist: {projectFolder}")
-            );
+            return Refuse(Finding.Failed("checkout.missing", $"projectFolder does not exist: {projectFolder}"));
 
         using var wait = hostProgress.Start("service.wait", "Waiting for upgrade service", cancellationToken);
         await _upgradeLock.WaitAsync(cancellationToken);
@@ -75,10 +72,8 @@ internal sealed class AppUpgradeService : IDisposable
     )
     {
         UpgradePlan? plan = null;
-        AppFileChange[] changes = [];
         var stopped = false;
         UpgradeStep? stagingStep = null;
-        var staged = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             using (var checkout = progress.Start("checkout.check", "Checking git working tree", cancellationToken))
@@ -87,7 +82,6 @@ internal sealed class AppUpgradeService : IDisposable
                 {
                     checkout.End(UpgradeProgressState.Blocked);
                     return Refuse(
-                        progress,
                         gitError is null
                             ? Finding.Failed(
                                 "checkout.dirty",
@@ -110,11 +104,10 @@ internal sealed class AppUpgradeService : IDisposable
                 _ => throw new ArgumentOutOfRangeException(nameof(request)),
             };
             plan = await _engine.Plan(new UpgradeRequest(projectFolder, upgrade), progress.Record, cancellationToken);
-            changes = [.. plan.Changes.Select(c => new AppFileChange(c.Path.Value, c.Operation, c.ChangedBy))];
             if (plan.Outcome == UpgradeOutcome.Refused)
                 return Finish(plan.Outcome);
 
-            stopped = changes.Length == 0 && plan.Steps.Any(step => step.Status == StepStatus.Blocked);
+            stopped = plan.Changes.Count == 0 && plan.Steps.Any(step => step.Status == StepStatus.Blocked);
             if (!plan.CanApply || stopped)
             {
                 progress.Omit("workspace.apply", "Applying changes", UpgradeProgressState.Skipped);
@@ -124,7 +117,7 @@ internal sealed class AppUpgradeService : IDisposable
 
             if (
                 !request.AllowDirty
-                && GitOperations.CheckNewFiles(projectFolder, changes, cancellationToken) is { } blocked
+                && GitOperations.CheckNewFiles(projectFolder, plan.Changes, cancellationToken) is { } blocked
             )
             {
                 progress.Omit("workspace.apply", "Applying changes", UpgradeProgressState.Blocked);
@@ -142,7 +135,7 @@ internal sealed class AppUpgradeService : IDisposable
                 progress.Omit("git.staging", "Staging changes", UpgradeProgressState.Skipped);
             else
             {
-                stagingStep = Stage(projectFolder, changes, progress, staged, cancellationToken);
+                stagingStep = Stage(projectFolder, plan.Changes, progress, cancellationToken);
                 if (stagingStep.Findings.Single() is { Kind: FindingKind.Failed } failure)
                     return Finish(UpgradeOutcome.Failed, failure);
             }
@@ -154,24 +147,14 @@ internal sealed class AppUpgradeService : IDisposable
         }
 
         AppUpgradeResult Finish(UpgradeOutcome outcome, Finding? problem = null) =>
-            AppUpgradeResult.From(
-                outcome,
-                progress.Events,
-                plan?.Steps,
-                changes,
-                stagingStep,
-                staged,
-                problem ?? plan?.Problem,
-                stopped
-            );
+            AppUpgradeResult.From(outcome, plan?.Steps, stagingStep, problem ?? plan?.Problem, stopped);
     }
 
     // Apply either published every proposed path or threw before reaching this point.
     private static UpgradeStep Stage(
         string projectFolder,
-        IReadOnlyList<AppFileChange> changes,
+        IReadOnlyList<FileChange> changes,
         HostProgress progress,
-        HashSet<string> staged,
         CancellationToken token
     )
     {
@@ -179,7 +162,7 @@ internal sealed class AppUpgradeService : IDisposable
         const string name = "Staging changes";
         using var activity = progress.Start(id, name, token);
         token.ThrowIfCancellationRequested();
-        var finding = GitOperations.StageChanges(projectFolder, changes, path => staged.Add(path), token);
+        var finding = GitOperations.StageChanges(projectFolder, changes, token);
         var (status, state) = finding.Kind switch
         {
             FindingKind.Failed => (StepStatus.Failed, UpgradeProgressState.Failed),
@@ -191,8 +174,8 @@ internal sealed class AppUpgradeService : IDisposable
         return step;
     }
 
-    private static AppUpgradeResult Refuse(HostProgress progress, Finding problem) =>
-        AppUpgradeResult.From(UpgradeOutcome.Refused, progress.Events, problem: problem);
+    private static AppUpgradeResult Refuse(Finding problem) =>
+        AppUpgradeResult.From(UpgradeOutcome.Refused, problem: problem);
 
     public void Dispose()
     {
@@ -202,16 +185,6 @@ internal sealed class AppUpgradeService : IDisposable
     private sealed class HostProgress(Action<UpgradeProgress>? observe)
     {
         private readonly Lock _lock = new();
-        private readonly List<UpgradeProgress> _events = [];
-
-        public IReadOnlyList<UpgradeProgress> Events
-        {
-            get
-            {
-                lock (_lock)
-                    return [.. _events];
-            }
-        }
 
         public Scope Start(string id, string name, CancellationToken token)
         {
@@ -229,11 +202,7 @@ internal sealed class AppUpgradeService : IDisposable
         public void Record(UpgradeProgress ev)
         {
             lock (_lock)
-            {
-                if (ev.State != UpgradeProgressState.Started)
-                    _events.Add(ev);
                 observe?.Invoke(ev);
-            }
         }
 
         public sealed class Scope(HostProgress progress, string id, string name, CancellationToken token) : IDisposable

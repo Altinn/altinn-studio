@@ -83,8 +83,8 @@ public sealed class AppUpgradeServiceTests
 
         var repeat = await service.RunAsync(request, TestContext.Current.CancellationToken);
         Assert.Equal(0, repeat.ExitCode);
-        Assert.Empty(repeat.Changes);
-        Assert.DoesNotContain(repeat.Findings, f => f.Kind == FindingKind.Warning);
+        Assert.All(repeat.Steps, step => Assert.Empty(step.ChangedFiles));
+        Assert.DoesNotContain(repeat.Steps.SelectMany(step => step.Findings), f => f.Kind == FindingKind.Warning);
         Assert.False(repo.RetrieveStatus().IsDirty);
     }
 
@@ -107,16 +107,22 @@ public sealed class AppUpgradeServiceTests
         AssertStaged(repo, result, [AppPaths.Project, AppPaths.Dockerfile, AppPaths.Process, "App/appsettings.json"]);
     }
 
+    private static IEnumerable<string> StagedPaths(Repository repo) =>
+        repo.RetrieveStatus(new StatusOptions { DetectRenamesInIndex = false })
+            .Where(entry =>
+                (entry.State & (FileStatus.NewInIndex | FileStatus.ModifiedInIndex | FileStatus.DeletedFromIndex)) != 0
+            )
+            .Select(entry => entry.FilePath)
+            .Order();
+
     private static void AssertStaged(Repository repo, AppUpgradeResult result, string[] paths)
     {
         Assert.NotEmpty(result.Steps);
-        Assert.All(result.Changes, change => Assert.NotEmpty(change.Owners));
-        Assert.NotNull(result.StagedPaths);
-        Assert.Equal(paths.Order(), result.StagedPaths.Order());
-        var status = repo.RetrieveStatus(new StatusOptions { DetectRenamesInIndex = false });
-        Assert.Equal(paths.Order(), status.Select(entry => entry.FilePath).Order());
+        var changed = result.Steps.SelectMany(step => step.ChangedFiles).Select(path => path.Value);
+        Assert.All(paths, path => Assert.Contains(path, changed));
+        Assert.Equal(paths.Order(), StagedPaths(repo));
         Assert.All(
-            status,
+            repo.RetrieveStatus(new StatusOptions { DetectRenamesInIndex = false }),
             entry =>
                 Assert.True(
                     entry.State is FileStatus.NewInIndex or FileStatus.ModifiedInIndex or FileStatus.DeletedFromIndex
@@ -155,7 +161,8 @@ public sealed class AppUpgradeServiceTests
 
         var result = await service.RunAsync(request, token, Observe);
         Assert.True(result.IsValid);
-        Assert.Equal(proposed.Outcome, result.Outcome);
+        Assert.Equal(proposed.Outcome == UpgradeOutcome.Manual ? 3 : 0, result.ExitCode);
+        Assert.Equal("upgrade completed", result.Message);
         Assert.Equal("service.wait", events[0].Id);
         Assert.Equal("git.staging", events[^1].Id);
         Assert.Equal(UpgradeProgressState.Completed, events[^1].State);
@@ -172,12 +179,11 @@ public sealed class AppUpgradeServiceTests
         }
 
         var finished = events.Where(e => e.State != UpgradeProgressState.Started).ToList();
-        Assert.Equal(finished, result.Events);
         var startedIds = events
             .Where(e => e.State == UpgradeProgressState.Started)
             .Select(e => e.Id)
             .ToHashSet(StringComparer.Ordinal);
-        var eventSteps = result.Events.Select(ev => ev.Step).OfType<UpgradeStep>().ToArray();
+        var eventSteps = finished.Select(ev => ev.Step).OfType<UpgradeStep>().ToArray();
         Assert.All(eventSteps, step => Assert.Contains(step.Id, startedIds));
         Assert.Equivalent(
             result.Steps.Select(step => step.Id).Append("git.staging"),
@@ -188,10 +194,9 @@ public sealed class AppUpgradeServiceTests
         var stagingStep = Assert.IsType<UpgradeStep>(result.StagingStep);
         var staged = Assert.Single(stagingStep.Findings);
         Assert.Equal("git.staged", staged.Code);
-        var stagedPaths = Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths);
-        Assert.Equivalent(proposed.Changes.Select(c => c.Path.Value), result.Changes.Select(c => c.Path));
-        Assert.All(result.Changes, change => Assert.Contains(change.Path, stagedPaths));
         using var repo = new Repository(app.Root);
+        Assert.Equal(proposed.Changes.Select(c => c.Path.Value).Order(), StagedPaths(repo));
+        Assert.Equal("Sibling.txt", Assert.Single(repo.RetrieveStatus().Modified).FilePath);
         Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("Sibling.txt"));
         Assert.Equal(FileStatus.ModifiedInIndex, repo.RetrieveStatus("App/App.csproj"));
     }
@@ -217,13 +222,14 @@ public sealed class AppUpgradeServiceTests
             var result = await service.RunAsync(request, TestContext.Current.CancellationToken, Observe);
 
             Assert.Equal(1, result.ExitCode);
-            Assert.Equal(UpgradeOutcome.Failed, result.Outcome);
+            Assert.Equal("upgrade failed", result.Message);
             Assert.Equal("checkout.publicationFailed", result.Problem?.Code);
             Assert.Equal("workspace.apply", events[^1].Id);
             Assert.Equal(UpgradeProgressState.Failed, events[^1].State);
-            Assert.NotEmpty(result.Changes);
+            Assert.Contains(result.Steps, step => step.ChangedFiles.Count > 0);
             Assert.Null(result.StagingStep);
-            Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
+            using var repo = new Repository(app.Root);
+            Assert.Empty(StagedPaths(repo));
             Assert.Contains("net10.0", app.Text(AppPaths.Project), StringComparison.Ordinal);
             Assert.Contains("App.csproj", result.Error, StringComparison.Ordinal);
         }
@@ -250,13 +256,14 @@ public sealed class AppUpgradeServiceTests
 
         var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, false);
         using var service = new AppUpgradeService(CompatibleSdk);
-        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
+        var events = new List<UpgradeProgress>();
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken, events.Add);
 
-        Assert.Contains(result.Changes, c => c.Path == source && c.Operation == FileOperation.Delete);
-        Assert.Contains(result.Changes, c => c.Path == destination && c.Operation == FileOperation.Create);
+        var changed = result.Steps.SelectMany(step => step.ChangedFiles);
+        Assert.Contains(AppPath.Parse(source), changed);
+        Assert.Contains(AppPath.Parse(destination), changed);
         using var repo = new Repository(app.Root);
-        using var staged = repo.Diff.Compare<TreeChanges>(repo.Head.Tip.Tree, DiffTargets.Index);
-        Assert.Empty(staged);
+        Assert.Empty(StagedPaths(repo));
         Assert.False(repo.RetrieveStatus().IsDirty);
         Assert.False(File.Exists(app.PathOf(destination)));
         Assert.True(File.Exists(app.PathOf(source)));
@@ -264,8 +271,10 @@ public sealed class AppUpgradeServiceTests
         var problem = Assert.IsType<Finding>(result.Problem);
         Assert.Equal("git.ignoredDestination", problem.Code);
         Assert.Equal(AppPath.Parse(destination), Assert.Single(problem.Evidence).Path);
-        Assert.Equal(UpgradeProgressState.Blocked, Assert.Single(result.Events, e => e.Id == "workspace.apply").State);
-        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
+        Assert.Equal(
+            UpgradeProgressState.Blocked,
+            Assert.Single(events, e => e.State != UpgradeProgressState.Started && e.Id == "workspace.apply").State
+        );
     }
 
     [Fact]
@@ -325,8 +334,7 @@ public sealed class AppUpgradeServiceTests
         );
 
         Assert.Equal(1, result.ExitCode);
-        Assert.Equal(UpgradeOutcome.Failed, result.Outcome);
-        Assert.Empty(result.Changes);
+        Assert.Equal("Upgrade stopped before application", result.Message);
         using var repo = new Repository(app.Root);
         Assert.False(repo.RetrieveStatus().IsDirty);
     }
@@ -337,16 +345,17 @@ public sealed class AppUpgradeServiceTests
         using var app = new TestAppFolder(OfflineSourceApp());
         CommitEverything(app);
         app.Write(AppPaths.Program, "private work");
+        var before = SnapshotFiles(app.Root);
 
         using var service = new AppUpgradeService(CompatibleSdk);
         var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, false);
         var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.False(result.IsValid);
-        Assert.Equal(UpgradeOutcome.Refused, result.Outcome);
+        Assert.Equal(1, result.ExitCode);
         Assert.Equal("checkout.dirty", result.Problem?.Code);
-        Assert.Empty(result.Changes);
-        Assert.Empty(result.Findings);
+        AssertFilesUnchanged(app.Root, before);
+        Assert.Empty(result.Steps);
         Assert.Equal("private work", app.Text(AppPaths.Program));
     }
 
@@ -368,10 +377,9 @@ public sealed class AppUpgradeServiceTests
         Assert.Equal(AppPath.Parse(AppPaths.Metadata), location.Path);
         Assert.Equal("model", location.Symbol);
 
-        var change = Assert.Single(applied.Changes, c => c.Path == AppPaths.Metadata);
-        var stagedPaths = Assert.IsAssignableFrom<IReadOnlySet<string>>(applied.StagedPaths);
-        Assert.Contains(AppPaths.Metadata, stagedPaths);
-        Assert.Contains("app.dataTypeTaskIds", change.Owners);
+        Assert.Contains(AppPath.Parse(AppPaths.Metadata), step.ChangedFiles);
+        using var repo = new Repository(app.Root);
+        Assert.Equal(FileStatus.ModifiedInIndex, repo.RetrieveStatus(AppPaths.Metadata));
         Assert.Equal("""{/* c */"dataTypes":[{"id":"model","taskIds":["Task_1"]}]}""", app.Text(AppPaths.Metadata));
         Assert.DoesNotContain(step.Findings, f => f.Kind == FindingKind.Manual);
     }
@@ -394,14 +402,11 @@ public sealed class AppUpgradeServiceTests
 
         Assert.False(result.IsValid);
         Assert.Equal(1, result.ExitCode);
-        Assert.Equal(UpgradeOutcome.Refused, result.Outcome);
         Assert.Empty(result.Error);
         Assert.Empty(Endpoints.ProjectSteps(result));
         Assert.Contains(Path.GetFullPath(app.PathOf("global.json")), result.Message, StringComparison.Ordinal);
         Assert.Contains("999.0.100", result.Message, StringComparison.Ordinal);
-        var after = SnapshotFiles(app.Root);
-        Assert.Equal(before.Keys.Order(), after.Keys.Order());
-        Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));
+        AssertFilesUnchanged(app.Root, before);
     }
 
     [Theory]
@@ -433,7 +438,6 @@ public sealed class AppUpgradeServiceTests
 
         Assert.False(result.IsValid);
         Assert.Equal(1, result.ExitCode);
-        Assert.Equal(UpgradeOutcome.Refused, result.Outcome);
         Assert.Equal("sdk.start", result.Problem?.Code);
         Assert.Contains("SDK requirement failed.", result.Message, StringComparison.Ordinal);
         Assert.Empty(Endpoints.ProjectSteps(result));
@@ -447,9 +451,7 @@ public sealed class AppUpgradeServiceTests
                 Assert.Equal(TestContext.Current.CancellationToken, call.Token);
             }
         );
-        var after = SnapshotFiles(app.Root);
-        Assert.Equal(before.Keys.Order(), after.Keys.Order());
-        Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));
+        AssertFilesUnchanged(app.Root, before);
     }
 
     [Fact]
@@ -460,19 +462,27 @@ public sealed class AppUpgradeServiceTests
         app.Write("Sibling.txt", "local change");
 
         using var service = new AppUpgradeService(_ => new TestUpgrade(Names.Adds("one", Names.A)));
+        var events = new List<UpgradeProgress>();
         var result = await service.RunAsync(
             new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true),
-            TestContext.Current.CancellationToken
+            TestContext.Current.CancellationToken,
+            events.Add
         );
 
         Assert.True(result.IsValid);
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal(UpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "checkout.check").State);
-        Assert.Equal(UpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "git.staging").State);
+        Assert.Equal(
+            UpgradeProgressState.Skipped,
+            Assert.Single(events, e => e.State != UpgradeProgressState.Started && e.Id == "checkout.check").State
+        );
+        Assert.Equal(
+            UpgradeProgressState.Skipped,
+            Assert.Single(events, e => e.State != UpgradeProgressState.Started && e.Id == "git.staging").State
+        );
         Assert.Null(result.StagingStep);
-        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
         Assert.Contains("""["one"]""", app.Text("a.json"), StringComparison.Ordinal);
         using var repo = new Repository(app.Root);
+        Assert.Empty(StagedPaths(repo));
         Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("a.json"));
         Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("Sibling.txt"));
     }
@@ -483,9 +493,11 @@ public sealed class AppUpgradeServiceTests
         using var app = new TestAppFolder(Names.App("a.json"));
         using var service = new AppUpgradeService(_ => new TestUpgrade(Names.Adds("one", Names.A)));
 
+        var events = new List<UpgradeProgress>();
         var result = await service.RunAsync(
             new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: false),
-            TestContext.Current.CancellationToken
+            TestContext.Current.CancellationToken,
+            events.Add
         );
 
         Assert.True(result.IsValid);
@@ -495,8 +507,11 @@ public sealed class AppUpgradeServiceTests
         var finding = Assert.Single(stagingStep.Findings);
         Assert.Equal("git.noRepository", finding.Code);
         Assert.Equal(FindingKind.Unchanged, finding.Kind);
-        Assert.Equal(UpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "git.staging").State);
-        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
+        Assert.Equal(
+            UpgradeProgressState.Skipped,
+            Assert.Single(events, e => e.State != UpgradeProgressState.Started && e.Id == "git.staging").State
+        );
+        Assert.Null(Repository.Discover(app.Root));
         var projectedStaging = Assert.Single(Endpoints.ProjectSteps(result), s => s.Name == "Staging changes");
         Assert.Equal("SKIP", Assert.Single(projectedStaging.Messages).Status);
     }
@@ -625,11 +640,10 @@ public sealed class AppUpgradeServiceTests
         Assert.Equal([app.Root], probedFolders);
         Assert.True(result.IsValid);
         Assert.Equal(1, result.ExitCode);
-        Assert.Equal(UpgradeOutcome.Failed, result.Outcome);
         var projectStep = Assert.Single(result.Steps, s => s.Id == "project.framework");
         var finding = Assert.Single(projectStep.Findings, f => f.Code == "checkout.missingProject");
         Assert.Equal(FindingKind.Failed, finding.Kind);
-        Assert.Empty(result.Changes);
+        Assert.Empty(SnapshotFiles(app.Root));
     }
 
     [Fact]
@@ -660,7 +674,6 @@ public sealed class AppUpgradeServiceTests
         );
         Assert.True(unsupported.IsValid);
         Assert.Equal(2, unsupported.ExitCode);
-        Assert.Equal(UpgradeOutcome.Unsupported, unsupported.Outcome);
         Assert.Equal("upgrade failed", unsupported.Message);
         var unsupportedProblem = Assert.IsType<Finding>(unsupported.Problem);
         Assert.Equal(
@@ -669,10 +682,7 @@ public sealed class AppUpgradeServiceTests
         );
         Assert.Equal(unsupportedProblem.Message + Environment.NewLine, unsupported.Error);
         Assert.Empty(unsupported.Steps);
-        Assert.Empty(unsupported.Findings);
-        Assert.Empty(unsupported.Changes);
         Assert.Null(unsupported.StagingStep);
-        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(unsupported.StagedPaths));
         AssertFilesUnchanged(unsupportedApp.Root, unsupportedBefore);
         using (var repo = new Repository(unsupportedApp.Root))
             Assert.False(repo.RetrieveStatus().IsDirty);
@@ -710,26 +720,22 @@ public sealed class AppUpgradeServiceTests
         );
         Assert.True(central.IsValid);
         Assert.Equal(2, central.ExitCode);
-        Assert.Equal(UpgradeOutcome.Unsupported, central.Outcome);
         Assert.Equal("upgrade failed", central.Message);
         var centralProblem = Assert.IsType<Finding>(central.Problem);
         Assert.Equal((FindingKind.Manual, "project.uneditableVersion"), (centralProblem.Kind, centralProblem.Code));
         Assert.Equal(centralProblem.Message + Environment.NewLine, central.Error);
         Assert.Empty(central.Steps);
-        Assert.Empty(central.Findings);
-        Assert.Empty(central.Changes);
         Assert.Null(central.StagingStep);
-        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(central.StagedPaths));
         AssertFilesUnchanged(centralApp.Root, centralBefore);
         using (var repo = new Repository(centralApp.Root))
             Assert.False(repo.RetrieveStatus().IsDirty);
+    }
 
-        static void AssertFilesUnchanged(string root, Dictionary<string, byte[]> before)
-        {
-            var after = SnapshotFiles(root);
-            Assert.Equal(before.Keys.Order(), after.Keys.Order());
-            Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));
-        }
+    private static void AssertFilesUnchanged(string root, Dictionary<string, byte[]> before)
+    {
+        var after = SnapshotFiles(root);
+        Assert.Equal(before.Keys.Order(), after.Keys.Order());
+        Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));
     }
 
     [Fact]

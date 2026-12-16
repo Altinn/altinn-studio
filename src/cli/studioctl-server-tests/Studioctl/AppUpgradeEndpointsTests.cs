@@ -182,7 +182,9 @@ public sealed class AppUpgradeEndpointsTests
         var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true);
 
         var serviceResult = await service.RunAsync(request, TestContext.Current.CancellationToken);
-        var changedEvidence = Assert.Single(serviceResult.Findings, f => f.Code == "test.changed").Evidence;
+        var changedEvidence = Assert
+            .Single(serviceResult.Steps.SelectMany(s => s.Findings), f => f.Code == "test.changed")
+            .Evidence;
         Assert.Equal([where], changedEvidence);
 
         var response = await Endpoints.RunUpgrade(service, request, TestContext.Current.CancellationToken);
