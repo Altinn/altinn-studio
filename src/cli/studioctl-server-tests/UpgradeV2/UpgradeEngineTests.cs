@@ -172,6 +172,45 @@ public sealed class UpgradeEngineTests
         Assert.Equal(("upgrade.verify", UpgradeProgressState.Failed), (progress[^1].Id, progress[^1].State));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUpgradeWhoseMigrationFailsOnSecondRunFailsAndKeepsFirstRunSteps(bool throws)
+    {
+        using var app = new AppFolder(Names.App("a.json"));
+        var check = new TestMigration(
+            "check",
+            migration =>
+            {
+                var read = migration.Reads(Names.A);
+                migration.Runs(run =>
+                {
+                    var file = run.Read(read) ?? throw new InvalidOperationException("No file.");
+                    if (!Names.In(file.Document).Contains("bad"))
+                        return;
+                    if (throws)
+                        throw new InvalidOperationException("specific error");
+                    run.Report(Finding.Failed("check.invalid", "bad entry"));
+                });
+            }
+        );
+        var progress = new List<UpgradeProgress>();
+
+        var plan = await Plan(app, new TestUpgrade(check, Names.Adds("bad", Names.A)), progress.Add);
+
+        Assert.Equal(UpgradeOutcome.Failed, plan.Outcome);
+        Assert.False(plan.CanApply);
+        Assert.Equal(["check", "bad"], plan.Steps.Select(step => step.Id));
+        Assert.Equal("upgrade.notStable", plan.Problem?.Code);
+        Assert.Contains(
+            "'The check' failed when run on its own result",
+            plan.Problem?.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(throws ? "specific error" : "bad entry", plan.Problem?.Message, StringComparison.Ordinal);
+        Assert.Equal(("upgrade.verify", UpgradeProgressState.Failed), (progress[^1].Id, progress[^1].State));
+    }
+
     [Fact]
     public async Task TheUpgradeChecksTheAppBeforeAndAfter()
     {

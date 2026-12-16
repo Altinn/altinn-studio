@@ -142,28 +142,37 @@ internal sealed class Scheduler(
     }
 
     /// <summary>
-    /// Runs every migration whose changes were kept once more, on the result, and gives the files each would change.
-    /// A migration that changes its own result, or that another migration undid, shows up here.
+    /// Runs every migration whose changes were kept once more, on the result, and gives what changed or failed.
+    /// A migration that changes its own result, fails on it, or that another migration undid, shows up here.
     /// </summary>
-    public async Task<ValueList<(string MigrationId, ValueList<AppPath> Files)>> ChangesOnSecondRun(AppSnapshot result)
+    public async Task<ValueList<SecondRunIssue>> ChangesOnSecondRun(AppSnapshot result)
     {
         var steps = report.Steps.ToDictionary(step => step.Id, StringComparer.Ordinal);
         var runs = graph
             .Migrations.Where(m => steps[m.Id].Status is StepStatus.Completed or StepStatus.Manual)
             .Select(m => (m.Id, Run: Task.Run(() => Run(m, result), token)))
             .ToList();
-        var changed = new List<(string, ValueList<AppPath>)>();
+        var issues = new List<SecondRunIssue>();
         foreach (var (id, run) in runs)
         {
             var ran = await run;
             if (ran.NotDerived is { } missing)
                 throw new InvalidOperationException($"'{missing.Id}' could not be worked out for the result.");
             if (ran.Error is not null)
-                throw new InvalidOperationException($"Migration '{id}' failed when run on its own result.", ran.Error);
-            if (ran.Writes.Count > 0)
-                changed.Add((id, [.. ran.Writes.Select(write => write.Path)]));
+                issues.Add(new SecondRunIssue(id, [], ran.Error.Message));
+            else if (ran.Findings.Where(f => f.Kind == FindingKind.Failed).ToList() is { Count: > 0 } failed)
+                issues.Add(
+                    new SecondRunIssue(
+                        id,
+                        [],
+                        string.Join("; ", failed.Select(f => f.Message)),
+                        [.. failed.SelectMany(f => f.Evidence)]
+                    )
+                );
+            else if (ran.Writes.Count > 0)
+                issues.Add(new SecondRunIssue(id, [.. ran.Writes.Select(write => write.Path)]));
         }
-        return [.. changed];
+        return [.. issues];
     }
 
     // Opens every declared file of the app before the upgrade, and says once which ones cannot be read. Gives their
@@ -318,3 +327,11 @@ internal sealed class Scheduler(
 
 /// <summary>What running the migrations gave: the app after them, and which migrations changed each file, in order.</summary>
 internal sealed record Schedule(AppSnapshot Result, IReadOnlyDictionary<AppPath, ValueList<string>> ChangedBy);
+
+/// <summary>What went wrong when a migration ran once more on the result of the upgrade.</summary>
+internal sealed record SecondRunIssue(
+    string MigrationId,
+    ValueList<AppPath> Files,
+    string? Failure = null,
+    ValueList<Evidence> Evidence = default
+);

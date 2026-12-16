@@ -398,7 +398,7 @@ public sealed class SchedulerTests
         var schedule = await scheduler.Run();
         var again = await scheduler.ChangesOnSecondRun(schedule.Result);
 
-        Assert.Equal([("appends", [AppPath.Parse("a.json")])], again);
+        Assert.Equal([new SecondRunIssue("appends", [AppPath.Parse("a.json")])], again);
     }
 
     [Fact]
