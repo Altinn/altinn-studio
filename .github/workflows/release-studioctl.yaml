@@ -22,21 +22,33 @@ on:
 
 permissions: {}
 
-# A later push on the same branch waits, then finds the draft that the earlier run created.
+# Keep pending promotions while an earlier release waits for signing approval.
 concurrency:
   group: release-studioctl-${{ github.ref }}
-  cancel-in-progress: false
+  queue: max
 
 env:
   BASE_BRANCH: ${{ github.ref_name }}
   DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
 
 jobs:
+  validate-branch:
+    name: Validate release branch
+    runs-on: ubuntu-latest
+    # Reject unsupported dispatches before any job checks out code with write permissions.
+    if: github.ref_type == 'branch'
+    steps:
+      - name: Check release branch
+        run: |
+          if [[ "${BASE_BRANCH}" != "main" && ! "${BASE_BRANCH}" =~ ^release/studioctl/v[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid base branch: ${BASE_BRANCH}"
+            exit 1
+          fi
+
   resolve-release-context:
     name: Resolve release context
+    needs: validate-branch
     runs-on: ubuntu-latest
-    # workflow_dispatch can also run on a tag
-    if: github.ref_type == 'branch'
     permissions:
       # Draft releases are only visible with write access
       contents: write
@@ -73,11 +85,6 @@ jobs:
 
       - name: Checkout base branch
         run: |
-          if [[ "${BASE_BRANCH}" != "main" && ! "${BASE_BRANCH}" =~ ^release/studioctl/v[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid base branch: ${BASE_BRANCH}"
-            exit 1
-          fi
-
           git fetch origin "$BASE_BRANCH"
           git checkout -B "$BASE_BRANCH" "$GITHUB_SHA"
 
@@ -177,11 +184,6 @@ jobs:
 
       - name: Checkout base branch
         run: |
-          if [[ "${BASE_BRANCH}" != "main" && ! "${BASE_BRANCH}" =~ ^release/studioctl/v[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid base branch: ${BASE_BRANCH}"
-            exit 1
-          fi
-
           git fetch origin "$BASE_BRANCH"
           git checkout -B "$BASE_BRANCH" "$GITHUB_SHA"
 
