@@ -848,6 +848,50 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_app.Root, "App/ui/Task_2")));
     }
 
+    [Theory]
+    [InlineData("layouts.conditionalUnreadable", "layouts.unreadable", false)]
+    [InlineData("layouts.conditionalPending", "layouts.pending", true)]
+    public async Task RuleCheckOfABlockedPageWarnsAndThePageKeepsTheRulesAndFolders(
+        string warning,
+        string todo,
+        bool marked
+    )
+    {
+        WriteV9Project();
+        var page = marked
+            ? ManualRuleMarker.Render(
+                $$"""
+                {
+                  "data": {
+                    "layout": [{
+                      "id": "a",
+                      "hidden": {{ManualRuleMarker.Placeholder("hide").ToJsonString()}}
+                    }]
+                  }
+                }
+                """
+            )
+            : "{";
+        _app.Write(LayoutPath, page);
+        const string rules =
+            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"hide","selectedFields":{"x":"a"}}}}}""";
+        _app.Write("ui/Task_1/RuleConfiguration.json", rules);
+        _app.Write("ui/Task_1/RuleHandler.js", "var conditionalRuleHandlerObject = { hide: obj => true };");
+        _app.Write("ui/layout-sets.json", """{"sets":[{"id":"Task_1","dataType":"model","tasks":["Task_2"]}]}""");
+        var report = new UpgradeReport();
+
+        await OfflineUpgrade.Run(_app.Root, report);
+
+        Assert.Equal(UpgradeFindingKind.Warning, Assert.Single(report.Findings, f => f.Code == warning).Kind);
+        Assert.True(Assert.Single(report.Findings, f => f.Code == todo).RequiresManualWork);
+        Assert.True(Assert.Single(report.Findings, f => f.Code == "layouts.keptFolders").RequiresManualWork);
+        Assert.Equal(page, _app.Read(LayoutPath));
+        Assert.Equal(rules, _app.Read("ui/Task_1/RuleConfiguration.json"));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App/ui/Task_1/RuleHandler.js")));
+        Assert.True(File.Exists(Path.Combine(_app.Root, "App/ui/layout-sets.json")));
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App/ui/Task_2")));
+    }
+
     // Set 'first' has one conditional rendering rule, 'hide', and its folder moves to Task_1; 'second' moves to Task_2.
     private void WriteNeverAppliedRule(string rule, bool handler, bool pages)
     {

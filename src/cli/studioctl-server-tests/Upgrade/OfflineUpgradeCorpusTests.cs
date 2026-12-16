@@ -161,11 +161,7 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
 
         // Every marked conditional set on run 2 must correspond to a failed conditional rule on run 1.
         var expectedMarkedConfigs = before
-            .Where(f =>
-                f.RequiresManualWork
-                && f.Code == "layouts.conditionalTargets"
-                && f.Evidence.Count > 0
-            )
+            .Where(f => f.RequiresManualWork && f.Code == "layouts.conditionalTargets" && f.Evidence.Count > 0)
             .Select(f => f.Evidence[0].Path)
             .ToHashSet(StringComparer.Ordinal);
         if (!markedConfigs.IsSubsetOf(expectedMarkedConfigs))
