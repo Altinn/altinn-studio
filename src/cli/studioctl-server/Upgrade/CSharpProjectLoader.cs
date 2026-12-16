@@ -36,7 +36,7 @@ internal static class CSharpProjectLoader
     )
     {
         var failures = new List<string>();
-        var restore = await Dotnet.Restore(folder, projectFile, token);
+        var restore = await Dotnet.Restore(folder, projectFile, [], token);
         if (restore.Error is { } restoreError)
             failures.Add(restoreError);
 

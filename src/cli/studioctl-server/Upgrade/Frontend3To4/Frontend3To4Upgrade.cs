@@ -30,16 +30,15 @@ internal sealed class Frontend3To4Upgrade : IUpgrade
             new TextDataSources(),
         ];
 
-    public Task<Finding?> Verify(AppDescription before, AppSnapshot after, VerificationRun run)
+    public Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run)
     {
-        if (after.Description is not AppDescription.FormsApp { FrontendVersion.Major: 4 })
-            return Task.FromResult<Finding?>(
-                Finding.Failed(
-                    "frontend.version",
-                    "Index.cshtml must load frontend 4.",
-                    [new Evidence(AppPath.Parse(AppPaths.Index))]
-                )
+        var problem = after.Description is AppDescription.FormsApp { FrontendVersion.Major: 4 }
+            ? null
+            : Finding.Failed(
+                "frontend.version",
+                "Index.cshtml must load frontend 4.",
+                [new Evidence(AppPath.Parse(AppPaths.Index))]
             );
-        return Task.FromResult<Finding?>(null);
+        return Task.FromResult(new Verification(problem));
     }
 }

@@ -706,10 +706,7 @@ public sealed class AppUpgradeServiceTests
 
         public IReadOnlyList<IMigration> Migrations() => [];
 
-        public Task<Finding?> Verify(
-            AppDescription before,
-            AppSnapshot after,
-            VerificationRun run
-        ) => Task.FromResult<Finding?>(null);
+        public Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run) =>
+            Task.FromResult(new Verification(null));
     }
 }

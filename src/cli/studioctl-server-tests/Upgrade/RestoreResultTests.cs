@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
@@ -78,6 +79,30 @@ public sealed class RestoreResultTests
     }
 
     [Fact]
+    public async Task LockFilesKeepTheirLineEndingsAndBomWhenOnlyThoseChanged()
+    {
+        const string original = "{\r\n  \"version\": 1,\r\n  \"dependencies\": {}\r\n}";
+        var path = AppPath.Parse("App/packages.lock.json");
+        var app = AppSnapshot.Create([
+            KeyValuePair.Create(AppPath.Parse(AppPaths.Project), new AppFileContent(TextContent.Empty)),
+            KeyValuePair.Create(path, new AppFileContent(TextContent.From(original, hasBom: true))),
+        ]);
+        using var tools = new ToolFolder();
+
+        var updates = await tools.Use(
+            app,
+            folder =>
+            {
+                File.WriteAllText(folder.File(path), original.ReplaceLineEndings("\n"));
+                return Task.FromResult(Dotnet.UpdatedLockFiles(folder, app).ToList());
+            },
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Empty(updates);
+    }
+
+    [Fact]
     public async Task EachRestoreStartsWithTheLockFileOfItsSnapshot()
     {
         const string project = """
@@ -101,7 +126,7 @@ public sealed class RestoreResultTests
             UpgradeRun.Snapshot(app),
             async folder =>
             {
-                var restore = await Dotnet.Restore(folder, path, token);
+                var restore = await Dotnet.Restore(folder, path, [], token);
                 Assert.Null(restore.Error);
                 return Assert.IsType<byte[]>(folder.Read(lockFile));
             },
@@ -113,7 +138,7 @@ public sealed class RestoreResultTests
             UpgradeRun.Snapshot(next),
             async folder =>
             {
-                var restore = await Dotnet.Restore(folder, path, token);
+                var restore = await Dotnet.Restore(folder, path, [], token);
                 Assert.Null(restore.Error);
                 Assert.Null(folder.Read(lockFile));
                 return restore;

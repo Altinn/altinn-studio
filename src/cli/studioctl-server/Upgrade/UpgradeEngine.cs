@@ -21,10 +21,12 @@ internal interface IUpgrade
     IReadOnlyList<IMigration> Migrations();
 
     /// <summary>
-    /// Checks the settled result without changing it. A failure rejects the plan, a manual finding keeps its edits.
+    /// Checks the settled result. A failure rejects the plan, a manual finding keeps its edits.
     /// </summary>
-    Task<Finding?> Verify(AppDescription before, AppSnapshot after, VerificationRun run);
+    Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run);
 }
+
+internal sealed record Verification(Finding? Problem, ValueList<FileWrite> LockFiles = default);
 
 internal sealed class VerificationRun(Derivations values, ToolFolder tools, CancellationToken token) : ToolRun(token)
 {
@@ -73,9 +75,10 @@ internal sealed class UpgradeEngine
             report.ReportBlockedMigrations();
             report.Started(VerifyingId, VerifyingName);
             var run = new VerificationRun(scheduler.Values, toolFolder, token);
-            var problem =
-                await NotStable(scheduler, graph, schedule.Result)
-                ?? await request.Upgrade.Verify(source.Description, schedule.Result, run);
+            var verification = await NotStable(scheduler, graph, schedule.Result) is { } unstable
+                ? new Verification(unstable)
+                : await request.Upgrade.Verify(source.Description, schedule.Result, run);
+            var problem = verification.Problem;
             if (problem is { Kind: not FindingKind.Manual })
             {
                 report.Ended(VerifyingId, VerifyingName, UpgradeProgressState.Failed);
@@ -94,13 +97,40 @@ internal sealed class UpgradeEngine
                 );
             }
 
+            var changes = Changes(source, schedule);
+            if (verification.LockFiles.Count > 0)
+            {
+                const string id = "project.lockFiles";
+                const string name = "Package lock files";
+                report.Started(id, name);
+                var findings = new List<Finding>();
+                foreach (var write in verification.LockFiles)
+                {
+                    changes.Add((new FileChange(write.Path, FileOperation.Replace, [id]), write));
+                    findings.Add(
+                        Finding.Changed("project.lockUpdated", $"Updated {write.Path}.", [new Evidence(write.Path)])
+                    );
+                }
+                report.Ended(
+                    Report.Stage.Verification,
+                    new UpgradeStep(
+                        id,
+                        name,
+                        StepStatus.Completed,
+                        [.. findings],
+                        [.. verification.LockFiles.Select(write => write.Path)]
+                    ),
+                    index: 1
+                );
+            }
+
             var complete = report.Steps.All(step => step.Status == StepStatus.Completed);
             return new UpgradePlan(
                 complete ? UpgradeOutcome.Completed : UpgradeOutcome.Manual,
                 null,
                 report.Steps,
                 checkout,
-                Changes(source, schedule)
+                [.. changes.OrderBy(item => item.Change.Path)]
             );
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -135,10 +165,10 @@ internal sealed class UpgradeEngine
     }
 
     // The files that are not as they were, each with the migrations that changed it.
-    private static ValueList<(FileChange Change, FileWrite Write)> Changes(AppSnapshot source, Schedule schedule)
+    private static List<(FileChange Change, FileWrite Write)> Changes(AppSnapshot source, Schedule schedule)
     {
         var changes = new List<(FileChange, FileWrite)>();
-        foreach (var (path, changedBy) in schedule.ChangedBy.OrderBy(file => file.Key))
+        foreach (var (path, changedBy) in schedule.ChangedBy)
         {
             var before = source.Find(path)?.Content;
             var after = schedule.Result.Find(path)?.Content;
@@ -153,6 +183,6 @@ internal sealed class UpgradeEngine
             };
             changes.Add((new FileChange(path, operation, changedBy), new FileWrite(path, before, after)));
         }
-        return [.. changes];
+        return changes;
     }
 }

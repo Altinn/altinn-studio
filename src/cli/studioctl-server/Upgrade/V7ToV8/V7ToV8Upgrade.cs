@@ -57,8 +57,8 @@ internal sealed class V7ToV8Upgrade : IUpgrade
                     : null
         );
 
-    public Task<Finding?> Verify(AppDescription before, AppSnapshot after, VerificationRun run) =>
-        Task.FromResult(VerifyProject(before, after.Description));
+    public Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run) =>
+        Task.FromResult(new Verification(VerifyProject(before, after.Description)));
 
     internal static Finding? VerifyProject(AppDescription before, AppDescription after)
     {

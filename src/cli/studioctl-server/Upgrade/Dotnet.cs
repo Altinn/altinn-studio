@@ -42,11 +42,16 @@ internal abstract record DotnetSdk
 /// </summary>
 internal static partial class Dotnet
 {
-    public static async Task<RestoreResult> Restore(AppFolder folder, AppPath project, CancellationToken token)
+    public static async Task<RestoreResult> Restore(
+        AppFolder folder,
+        AppPath project,
+        IReadOnlyList<string> options,
+        CancellationToken token
+    )
     {
         try
         {
-            return await RestoreProject(folder, project, token);
+            return await RestoreProject(folder, project, options, token);
         }
         catch (Exception error)
             when (error
@@ -63,11 +68,16 @@ internal static partial class Dotnet
         }
     }
 
-    private static async Task<RestoreResult> RestoreProject(AppFolder folder, AppPath project, CancellationToken token)
+    private static async Task<RestoreResult> RestoreProject(
+        AppFolder folder,
+        AppPath project,
+        IReadOnlyList<string> options,
+        CancellationToken token
+    )
     {
         // The folder is no Git repository, so a project that installs Git hooks with Husky when it is restored must
         // not try to.
-        List<string> arguments = ["restore", folder.File(project), "-tl:off", "-p:HUSKY=0"];
+        List<string> arguments = ["restore", folder.File(project), "-tl:off", "-p:HUSKY=0", .. options];
         var projectFolder =
             Path.GetDirectoryName(folder.File(project))
             ?? throw new InvalidOperationException($"{project} is in no folder.");
@@ -79,11 +89,9 @@ internal static partial class Dotnet
 
         // A previous restore can leave a lock file the app never had. The tool folder already puts back
         // the original bytes of files the app did have.
-        foreach (
-            var file in folder.Files.Where(path => path.Value.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-        )
+        foreach (var path in LockFiles(folder))
         {
-            var lockFile = Path.Combine(Path.GetDirectoryName(folder.File(file)) ?? folder.Path, "packages.lock.json");
+            var lockFile = folder.File(path);
             if (folder.AppFile(lockFile) is null)
                 File.Delete(lockFile);
         }
@@ -103,6 +111,32 @@ internal static partial class Dotnet
         var error =
             result.Error ?? output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => Error().IsMatch(line));
         return result with { Error = $"dotnet restore exited with {exitCode}{(error is null ? "" : $": {error}")}" };
+    }
+
+    private static IEnumerable<AppPath> LockFiles(AppFolder folder) =>
+        folder
+            .Files.Where(path => path.Value.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            .Select(path => path.Parent?.Combine("packages.lock.json") ?? AppPath.Parse("packages.lock.json"))
+            .Distinct();
+
+    internal static IEnumerable<FileWrite> UpdatedLockFiles(AppFolder folder, AppSnapshot app)
+    {
+        foreach (var path in LockFiles(folder))
+        {
+            if (app.Find(path) is not { } original || folder.Read(original.Path) is not { } bytes)
+                continue;
+
+            var before = original.Content.Bytes.Span;
+            if (
+                before.SequenceEqual(bytes)
+                || TextContent.TryDecode(before, out var oldText)
+                    && TextContent.TryDecode(bytes, out var newText)
+                    && oldText.EqualsIgnoringBomAndLineEndings(newText)
+            )
+                continue;
+
+            yield return new FileWrite(original.Path, original.Content, new AppFileContent(() => bytes));
+        }
     }
 
     /// <summary>

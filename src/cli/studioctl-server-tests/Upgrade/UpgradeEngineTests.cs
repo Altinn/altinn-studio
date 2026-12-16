@@ -163,6 +163,55 @@ public sealed class UpgradeEngineTests
         );
     }
 
+    private const string LockPath = "App/packages.lock.json";
+    private const string OldLock = """{"version":1,"dependencies":{"net8.0":{}}}""";
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task TheFinalRestoreRefreshesOnlyAnExistingLockFile(bool locked, bool hasLock)
+    {
+        var source = Settled(TestApp.MinimalV8());
+        var project = source
+            .ReadText(AppPaths.Project)
+            .Replace("net11.0", "net8.0", StringComparison.Ordinal)
+            .Replace(
+                "</PropertyGroup>",
+                $"<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile><RestoreLockedMode>{locked}</RestoreLockedMode></PropertyGroup>",
+                StringComparison.Ordinal
+            );
+        source = source.WithFile(AppPaths.Project, project);
+        using var app = new AppFolder(hasLock ? source.WithFile(LockPath, OldLock) : source);
+
+        var plan = await Plan(app, UpgradeWithoutSdkCheck());
+
+        Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
+        if (hasLock)
+        {
+            Assert.Equal(OldLock, app.Text(LockPath));
+            var step = plan.Steps[^1];
+            Assert.Equal("project.lockFiles", step.Id);
+            Assert.Equal(LockPath, Assert.Single(step.ChangedFiles).Value);
+            Assert.Equal(FindingKind.Changed, Assert.Single(step.Findings).Kind);
+            var change = Assert.Single(plan.Changes, c => c.Path.Value == LockPath);
+            Assert.Equal(FileOperation.Replace, change.Operation);
+            Assert.Equal(step.Id, Assert.Single(change.ChangedBy));
+        }
+        else
+            Assert.DoesNotContain(plan.Changes, c => c.Path.Value == LockPath);
+
+        plan.Apply(token: TestContext.Current.CancellationToken);
+
+        if (hasLock)
+        {
+            Assert.Contains("net11.0", app.Text(LockPath));
+            Assert.DoesNotContain("net8.0", app.Text(LockPath));
+        }
+        else
+            Assert.False(File.Exists(app.PathOf(LockPath)));
+    }
+
     [Fact]
     public async Task AFailedRestoreOfThePlannedProjectLeavesTheEditsForThePerson()
     {
@@ -180,7 +229,7 @@ public sealed class UpgradeEngineTests
                 """,
                 StringComparison.Ordinal
             );
-        using var app = new AppFolder(source.WithFile(AppPaths.Project, original));
+        using var app = new AppFolder(source.WithFile(AppPaths.Project, original).WithFile(LockPath, OldLock));
         var progress = new List<UpgradeProgress>();
 
         var plan = await Plan(app, UpgradeWithoutSdkCheck(), progress.Add);
@@ -199,6 +248,8 @@ public sealed class UpgradeEngineTests
         plan.Apply(token: TestContext.Current.CancellationToken);
 
         Assert.Contains("net11.0", app.Text(AppPaths.Project), StringComparison.Ordinal);
+        Assert.Equal(OldLock, app.Text(LockPath));
+        Assert.DoesNotContain(plan.Changes, change => change.Path.Value == LockPath);
         Assert.False(Directory.Exists(app.PathOf("App/obj")));
     }
 

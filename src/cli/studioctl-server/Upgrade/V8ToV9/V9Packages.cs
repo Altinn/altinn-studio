@@ -120,6 +120,9 @@ internal sealed record V9Packages(
         }
     }
 
+    internal static Task<RestoreResult> RestorePlanned(AppFolder folder, AppPath project, CancellationToken token) =>
+        Dotnet.Restore(folder, project, ["-p:RestoreLockedMode=false"], token);
+
     private static async Task<V9Packages?> Read(ToolRun run, AppFolder folder)
     {
         var path = AppPath.Parse(AppPaths.Project);
@@ -152,7 +155,7 @@ internal sealed record V9Packages(
             return plan;
 
         folder.Replace(path, plan.ForRestore(document));
-        var restore = await Dotnet.Restore(folder, path, run.Token);
+        var restore = await RestorePlanned(folder, path, run.Token);
         // A restore that stops before NuGet writes the graph still leaves what the app library itself asks for.
         var minimums = new Dictionary<string, NuGetVersion>(plan.Minimums, StringComparer.OrdinalIgnoreCase);
         foreach (var (id, min) in restore.Minimums)

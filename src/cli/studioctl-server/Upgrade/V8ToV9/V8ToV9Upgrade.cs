@@ -407,33 +407,38 @@ internal sealed class V8ToV9Upgrade(
         }
     }
 
-    public async Task<Finding?> Verify(
-        AppDescription before,
-        AppSnapshot after,
-        VerificationRun run
-    )
+    public async Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run)
     {
         if (VerifyProject(before, after.Description) is { } problem)
-            return problem;
+            return new Verification(problem);
 
         var project = AppPath.Parse(AppPaths.Project);
         if (after.Find(project) is null)
-            return null;
+            return new Verification(null);
 
-        var restore = await run.Tools.Use(after, folder => Dotnet.Restore(folder, project, run.Token), run.Token);
-        if (restore.Error is { } error)
-            return Finding.Manual(
-                "project.restoreFailed",
-                $"Could not restore the upgraded {project}. Resolve the package errors and run dotnet restore again. {error}",
-                [new Evidence(project)]
-            );
+        return await run.Tools.Use(
+            after,
+            async folder =>
+            {
+                var restore = await V9Packages.RestorePlanned(folder, project, run.Token);
+                if (restore.Error is { } error)
+                    return new Verification(
+                        Finding.Manual(
+                            "project.restoreFailed",
+                            $"Could not restore the upgraded {project}. Resolve the package errors and run dotnet restore again. {error}",
+                            [new Evidence(project)]
+                        )
+                    );
 
-        if (run.Get(V8Code.Analysis)?.Packages is { } original && restore.Packages is { } result)
-        {
-            foreach (var warning in V9Packages.LostDependencies(original, result, project))
-                run.Report(warning);
-        }
-        return null;
+                if (run.Get(V8Code.Analysis)?.Packages is { } original && restore.Packages is { } result)
+                {
+                    foreach (var warning in V9Packages.LostDependencies(original, result, project))
+                        run.Report(warning);
+                }
+                return new Verification(null, [.. Dotnet.UpdatedLockFiles(folder, after)]);
+            },
+            run.Token
+        );
     }
 
     internal Finding? VerifyProject(AppDescription before, AppDescription after)
