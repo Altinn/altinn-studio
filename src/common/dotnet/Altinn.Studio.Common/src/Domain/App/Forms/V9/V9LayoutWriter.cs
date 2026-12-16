@@ -95,48 +95,34 @@ sealed class V9LayoutWriter
     }
 
     /// <summary>
-    /// Converts a legacy <c>Summary</c> component to <c>Summary2</c>: rewrites <c>type</c>, replaces
-    /// <c>componentRef</c> with <c>target</c>, replaces <c>excludedChildren</c> with <c>overrides</c> when present,
-    /// and removes Summary-only properties (<c>display</c>, <c>largeGroup</c>, <c>textResourceBindings</c>).
+    /// Sets the <c>target</c> of a <c>Summary2</c> component to the component <paramref name="componentId"/>, on the
+    /// task <paramref name="taskId"/> when given and else on the summary's own task.
     /// </summary>
-    public void ConvertSummaryToSummary2(
-        LayoutComponentEntry component,
-        string componentRef,
-        string? taskId,
-        ValueList<string>? excludedChildren
-    )
+    public void SetSummary2ComponentTarget(LayoutComponentEntry component, string componentId, string? taskId)
     {
-        _edit.CheckComponent(component);
-        SerializationCompat.ThrowIfNull(componentRef, nameof(componentRef));
-        SetType(component, V8Summary2.ComponentType);
-
-        string targetJson = taskId is null
-            ? "{ \"type\": \"component\", \"id\": " + NanoJsonEdit.Quote(componentRef) + " }"
+        SerializationCompat.ThrowIfNull(componentId, nameof(componentId));
+        string json = taskId is null
+            ? "{ \"type\": \"component\", \"id\": " + NanoJsonEdit.Quote(componentId) + " }"
             : "{ \"type\": \"component\", \"id\": "
-                + NanoJsonEdit.Quote(componentRef)
+                + NanoJsonEdit.Quote(componentId)
                 + ", \"taskId\": "
                 + NanoJsonEdit.Quote(taskId)
                 + " }";
-        Remove(component, V8LayoutParser.ComponentRefName);
-        _edit.Json.Add(component.Node, V8LayoutParser.TargetName, targetJson);
+        Set(component, V8LayoutParser.TargetName, json);
+    }
 
-        if (excludedChildren is { } excluded)
-        {
-            string overridesJson =
-                "["
-                + string.Join(
-                    ", ",
-                    excluded.Select(id => "{ \"componentId\": " + NanoJsonEdit.Quote(id) + ", \"hidden\": true }")
-                )
-                + "]";
-            Remove(component, V8LayoutParser.ExcludedChildrenName);
-            _edit.Json.Add(component.Node, V8LayoutParser.OverridesName, overridesJson);
-        }
-
-        foreach (string name in V8LayoutParser.SummaryOnlyPropertyNames)
-        {
-            Remove(component, name);
-        }
+    /// <summary>Hides the components <paramref name="componentIds"/> in a <c>Summary2</c>, an override each.</summary>
+    public void HideInSummary2(LayoutComponentEntry component, IEnumerable<string> componentIds)
+    {
+        SerializationCompat.ThrowIfNull(componentIds, nameof(componentIds));
+        string json =
+            "["
+            + string.Join(
+                ", ",
+                componentIds.Select(id => "{ \"componentId\": " + NanoJsonEdit.Quote(id) + ", \"hidden\": true }")
+            )
+            + "]";
+        Set(component, V8LayoutParser.OverridesName, json);
     }
 
     /// <summary>Gives a component its type, which says what the app frontend shows it as.</summary>

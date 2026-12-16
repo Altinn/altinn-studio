@@ -54,6 +54,7 @@ internal static class PdfLayoutRetargeter
 
         var parser = new V8LayoutParser(document);
         var writer = edit is null ? null : new V9LayoutWriter(edit);
+        var v8Writer = edit is null ? null : new V8LayoutWriter(edit);
 
         var pageComponentIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in document.Components)
@@ -126,12 +127,11 @@ internal static class PdfLayoutRetargeter
                     convertedExcludedChildren |= legacy.HasExcludedChildren;
                     wouldChange = true;
                     var summaryTaskId = pageComponentIds.Contains(legacy.ComponentRef) ? null : taskId;
-                    writer?.ConvertSummaryToSummary2(
-                        entry,
-                        legacy.ComponentRef,
-                        summaryTaskId,
-                        legacy.HasExcludedChildren ? legacy.ExcludedChildren : null
-                    );
+                    v8Writer?.RemoveSummary(entry);
+                    writer?.SetType(entry, V8Summary2.ComponentType);
+                    writer?.SetSummary2ComponentTarget(entry, legacy.ComponentRef, summaryTaskId);
+                    if (legacy.ExcludedChildren is { } excluded)
+                        writer?.HideInSummary2(entry, excluded);
                     convertedSummaries.Add(label);
                     break;
                 case { } staticType when _staticTypes.Contains(staticType):

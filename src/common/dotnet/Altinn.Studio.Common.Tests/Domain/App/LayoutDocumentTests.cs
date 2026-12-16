@@ -1435,7 +1435,10 @@ public sealed class LayoutDocumentTests
 
         writer.SetSummary2LayoutSetTarget(document.Components[0], "Task_1");
         writer.SetSummary2TargetTaskId(document.Components[1], "Task_1");
-        writer.ConvertSummaryToSummary2(document.Components[2], "group-1", "Task_1", ["child-1"]);
+        new V8LayoutWriter(edit).RemoveSummary(document.Components[2]);
+        writer.SetType(document.Components[2], "Summary2");
+        writer.SetSummary2ComponentTarget(document.Components[2], "group-1", "Task_1");
+        writer.HideInSummary2(document.Components[2], ["child-1"]);
 
         var updated = Document(edit.ToContent().Value);
         var parser = new V8LayoutParser(updated);

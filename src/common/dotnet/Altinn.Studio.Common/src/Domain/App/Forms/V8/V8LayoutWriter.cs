@@ -117,6 +117,23 @@ sealed partial class V8LayoutWriter
     public void RemoveTextResourceBindings(LayoutComponentEntry component) =>
         RemoveFrom(component, V8LayoutParser.TextResourceBindingsName);
 
+    /// <summary>
+    /// Removes what only a <c>Summary</c> reads: the component it summarizes (<c>componentRef</c>), the children it
+    /// leaves out (<c>excludedChildren</c>), and how it shows them (<c>display</c>, <c>largeGroup</c>,
+    /// <c>textResourceBindings</c>).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">One of them is written more than once.</exception>
+    public void RemoveSummary(LayoutComponentEntry component)
+    {
+        _edit.CheckComponent(component);
+        Remove(component.Node, V8LayoutParser.ComponentRefName);
+        Remove(component.Node, V8LayoutParser.ExcludedChildrenName);
+        foreach (string name in V8LayoutParser.SummaryOnlyPropertyNames)
+        {
+            Remove(component.Node, name);
+        }
+    }
+
     private void RemoveFrom(LayoutComponentEntry component, string name)
     {
         _edit.CheckComponent(component);
