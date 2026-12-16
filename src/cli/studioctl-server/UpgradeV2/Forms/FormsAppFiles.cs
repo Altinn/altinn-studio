@@ -193,6 +193,10 @@ internal static class FormsAppFiles
         AppPaths.Ui + "/*/" + AppPaths.TaskSettingsFileName,
         JsonSchemaDocument.TryParse
     );
+    public static readonly AppFileSet<FormsLayoutDocument> LayoutSetPages = new(
+        AppPaths.Ui + "/*/layouts/*.json",
+        FormsLayoutDocument.TryParse
+    );
     public static readonly AppFileSet<JsonSchemaDocument> PageSchemas = new(
         AppPaths.Ui + "/*/layouts/*.json",
         JsonSchemaDocument.TryParse

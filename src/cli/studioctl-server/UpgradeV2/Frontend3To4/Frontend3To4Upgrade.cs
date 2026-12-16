@@ -14,6 +14,17 @@ internal sealed class Frontend3To4Upgrade : IUpgrade
             new FormLayoutSet(),
             new CustomReceipt(),
             new MissingSettings(),
+            new Addresses(),
+            new TypingDelay(),
+            // A Likert scale is still a Group until its answer has been merged.
+            new LikertScales(),
+            new RepeatingGroups(),
+            new Groups(),
+            new ValidationTriggers(),
+            new GroupDescriptions(),
+            new AttachmentLists(),
+            // Remove leftover triggers only after validation has been configured.
+            new ComponentProperties(),
             new Footer(),
             new FrontendSchemas(),
             new TextDataSources(),
