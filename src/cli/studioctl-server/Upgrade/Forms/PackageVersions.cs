@@ -12,6 +12,20 @@ namespace Altinn.Studio.Cli.Upgrade.Forms;
 /// </summary>
 internal static partial class PackageVersions
 {
+    public static bool TryReadEditable(
+        ProjectReferenceItems.Item item,
+        [NotNullWhen(true)] out NuGetVersion? version,
+        out bool bracketed
+    )
+    {
+        version = null;
+        bracketed = false;
+        return item.Operation == ProjectReferenceItems.Operation.Include
+            && !item.Conditional
+            && item.VersionOverride is null
+            && TryParseExact(item.Version, out version, out bracketed);
+    }
+
     private enum FrameworkKind
     {
         Other,

@@ -54,7 +54,7 @@ internal sealed class PackagesForV9 : IMigration
                 if (!package.Versions.Any(DependsOnAppLibrary))
                     continue;
 
-                if (!TryReadEditableReference(items, out var item, out var currentVersion))
+                if (items is not [var item] || !PackageVersions.TryReadEditable(item, out var currentVersion, out _))
                 {
                     run.Report(
                         Finding.Manual(
@@ -123,30 +123,6 @@ internal sealed class PackagesForV9 : IMigration
                 );
             }
         });
-    }
-
-    private static bool TryReadEditableReference(
-        List<ProjectReferenceItems.Item> items,
-        out ProjectReferenceItems.Item reference,
-        out NuGetVersion version
-    )
-    {
-        if (
-            items is [var single]
-            && single.Operation == ProjectReferenceItems.Operation.Include
-            && !single.Conditional
-            && single.VersionOverride is null
-            && PackageVersions.TryParseExact(single.Version, out var parsed, out _)
-        )
-        {
-            reference = single;
-            version = parsed;
-            return true;
-        }
-
-        reference = items[0];
-        version = V9Packages.First;
-        return false;
     }
 
     private static bool DependsOnAppLibrary(PublishedVersion version) =>

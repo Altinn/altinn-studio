@@ -15,7 +15,11 @@ internal static class V9Packages
     public const string Id = "project.packages";
 
     /// <summary>The two packages of the app library, which an app moves together.</summary>
-    public static readonly ValueList<string> AppLibrary = ["Altinn.App.Api", "Altinn.App.Core"];
+    public static readonly ValueList<string> AppLibrary =
+    [
+        FormsAppLibrary.ApiPackageName,
+        FormsAppLibrary.CorePackageName,
+    ];
 
     /// <summary>The first version of v9 that an app can be moved to.</summary>
     public static readonly NuGetVersion First = NuGetVersion.Parse("9.0.0-preview.10");

@@ -441,18 +441,11 @@ internal sealed class V8ToV9Upgrade(
 
         var afterPackages = EditableAppLibraryPackages(afterProject);
         var afterHasProjects = HasAppLibraryProjectReferences(afterProject, afterProject.BuildPropsReferences);
-        var beforeAlreadyV9 = beforePackages.All(package =>
-            package.Version.Major == V9Packages.First.Major && package.Version >= V9Packages.First
-        );
         if (
-            !beforeAlreadyV9
-            && !afterHasProjects
-            && afterPackages is not null
-            && SamePackages(beforePackages, afterPackages)
+            afterHasProjects
+            || afterPackages is null
+            || !(beforePackages.SequenceEqual(afterPackages) || PreservesPackageTarget(beforePackages, afterPackages))
         )
-            return null;
-
-        if (afterHasProjects || afterPackages is null || !PreservesPackageTarget(beforePackages, afterPackages))
             return Finding.Failed(
                 "project.packageTargetMismatch",
                 $"The planned {beforeProject.Path} does not preserve the app package references at version {V9Packages.First} or later within v{V9Packages.First.Major}. Check Altinn.App.Api and Altinn.App.Core. No changes were applied.",
@@ -473,12 +466,7 @@ internal sealed class V8ToV9Upgrade(
         var editable = new List<(string Name, NuGetVersion Version)>(items.Count);
         foreach (var item in items)
         {
-            if (
-                item.Operation != ProjectReferenceItems.Operation.Include
-                || item.Conditional
-                || item.VersionOverride is not null
-                || !PackageVersions.TryParseExact(item.Version, out var version, out _)
-            )
+            if (!PackageVersions.TryReadEditable(item, out var version, out _))
                 return null;
 
             editable.Add((FormsAppLibrary.FindName(item.Name) ?? item.Name, version));
@@ -493,14 +481,6 @@ internal sealed class V8ToV9Upgrade(
         );
         return editable;
     }
-
-    private static bool SamePackages(
-        List<(string Name, NuGetVersion Version)> left,
-        List<(string Name, NuGetVersion Version)> right
-    ) =>
-        left.Count == right.Count
-        && left.Zip(right)
-            .All(pair => pair.First.Name == pair.Second.Name && pair.First.Version == pair.Second.Version);
 
     private static bool PreservesPackageTarget(
         List<(string Name, NuGetVersion Version)> before,
@@ -519,14 +499,5 @@ internal sealed class V8ToV9Upgrade(
     private static bool HasAppLibraryProjectReferences(
         ProjectDescription.WellFormed project,
         ProjectReferenceItems? buildProps
-    ) =>
-        project
-            .Declarations.Projects.Concat(buildProps?.Projects ?? [])
-            .Any(item =>
-                item.Operation == ProjectReferenceItems.Operation.Include
-                && (
-                    item.Name.Contains(FormsAppLibrary.ApiPackageName, StringComparison.OrdinalIgnoreCase)
-                    || item.Name.Contains(FormsAppLibrary.CorePackageName, StringComparison.OrdinalIgnoreCase)
-                )
-            );
+    ) => project.Declarations.Projects.Concat(buildProps?.Projects ?? []).Any(ProjectFramework.IsAppLibraryProject);
 }

@@ -418,10 +418,7 @@ internal sealed partial class ProjectFramework(
     }
 
     private static bool IsSupportedInheritedVersion(ProjectReferenceItems.Item item) =>
-        item.Operation == ProjectReferenceItems.Operation.Include
-        && !item.Conditional
-        && item.VersionOverride is null
-        && PackageVersions.TryParseExact(item.Version, out var version, out _)
+        PackageVersions.TryReadEditable(item, out var version, out _)
         && version.Major == V9Packages.First.Major
         && version >= V9Packages.First;
 
@@ -439,7 +436,7 @@ internal sealed partial class ProjectFramework(
         || Is(name, "ImportDirectoryBuildProps")
         || Is(name, "ImportDirectoryBuildTargets");
 
-    private static bool IsAppLibraryProject(ProjectReferenceItems.Item item) =>
+    internal static bool IsAppLibraryProject(ProjectReferenceItems.Item item) =>
         item.Operation == ProjectReferenceItems.Operation.Include
         && (
             item.Name.Contains(FormsAppLibrary.ApiPackageName, StringComparison.OrdinalIgnoreCase)

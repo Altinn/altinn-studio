@@ -24,13 +24,7 @@ internal static class PackageMinimums
             if (!floors.TryGetValue(id, out var floor))
                 continue;
 
-            if (
-                items is [var single]
-                && single.Operation == ProjectReferenceItems.Operation.Include
-                && !single.Conditional
-                && single.VersionOverride is null
-                && PackageVersions.TryParseExact(single.Version, out var current, out var bracketed)
-            )
+            if (items is [var single] && PackageVersions.TryReadEditable(single, out var current, out var bracketed))
             {
                 if (current >= floor)
                     continue;
