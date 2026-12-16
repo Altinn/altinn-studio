@@ -47,11 +47,7 @@ internal sealed class Checkout
         {
             token.ThrowIfCancellationRequested();
             var file = Resolve(write.Path);
-            if (
-                Directory.Exists(file)
-                || (write.Before is null ? File.Exists(file) : !File.Exists(file) || Hash(file) != write.Before.Hash)
-            )
-                throw new IOException($"File changed since the upgrade was planned: {write.Path}");
+            EnsureUnchanged(write, file);
             if (write.Before is not null)
                 Writable(file, write);
             targets.Add((write, file));
@@ -60,6 +56,7 @@ internal sealed class Checkout
         foreach (var (write, file) in targets.OrderBy(target => target.Write.After is null))
         {
             token.ThrowIfCancellationRequested();
+            EnsureUnchanged(write, file);
             if (write.After is null)
             {
                 File.Delete(file);
@@ -69,6 +66,15 @@ internal sealed class Checkout
                 Write(file, write.After.Bytes.Span, replaces: write.Before is not null);
             applied?.Invoke(write.Path);
         }
+    }
+
+    private static void EnsureUnchanged(FileWrite write, string file)
+    {
+        if (
+            Directory.Exists(file)
+            || (write.Before is null ? File.Exists(file) : !File.Exists(file) || Hash(file) != write.Before.Hash)
+        )
+            throw new IOException($"File changed since the upgrade was planned: {write.Path}");
     }
 
     private static void Writable(string file, FileWrite write)

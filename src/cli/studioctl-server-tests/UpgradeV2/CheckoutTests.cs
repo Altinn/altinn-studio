@@ -122,4 +122,60 @@ public sealed class CheckoutTests
         Assert.Equal(Names.None, app.Text("a.json"));
         Assert.Equal("ordinary file", app.Text("App/Properties"));
     }
+
+    [Fact]
+    public void AFileChangedDuringApplyingIsNotOverwritten()
+    {
+        using var app = new AppFolder(Names.App("a.json", "b.json"));
+        var checkout = new Checkout(app.Root);
+        var snapshot = checkout.Read(TestContext.Current.CancellationToken);
+        FileWrite[] writes = [Write(snapshot, "a.json", "new a"), Write(snapshot, "b.json", "new b")];
+
+        var error = Assert.Throws<IOException>(() =>
+            checkout.Apply(
+                writes,
+                applied =>
+                {
+                    if (applied.Value == "a.json")
+                        app.Write("b.json", "editor save");
+                },
+                TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.Contains("b.json", error.Message, StringComparison.Ordinal);
+        Assert.Equal("editor save", app.Text("b.json"));
+    }
+
+    [Fact]
+    public void AFileChangedDuringApplyingIsNotDeleted()
+    {
+        using var app = new AppFolder(Names.App("a.json", "b.json"));
+        var checkout = new Checkout(app.Root);
+        var snapshot = checkout.Read(TestContext.Current.CancellationToken);
+        FileWrite[] writes =
+        [
+            Write(snapshot, "a.json", "new a"),
+            new FileWrite(
+                AppPath.Parse("b.json"),
+                snapshot.Find(AppPath.Parse("b.json"))?.Content ?? throw new InvalidOperationException("No b.json."),
+                null
+            ),
+        ];
+
+        var error = Assert.Throws<IOException>(() =>
+            checkout.Apply(
+                writes,
+                applied =>
+                {
+                    if (applied.Value == "a.json")
+                        app.Write("b.json", "editor save");
+                },
+                TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.Contains("b.json", error.Message, StringComparison.Ordinal);
+        Assert.Equal("editor save", app.Text("b.json"));
+    }
 }
