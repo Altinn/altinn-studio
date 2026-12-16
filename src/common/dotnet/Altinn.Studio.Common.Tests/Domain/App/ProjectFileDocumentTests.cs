@@ -393,6 +393,72 @@ public sealed class ProjectFileDocumentTests
         );
     }
 
+    [Theory]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <NoWarn>$(NoWarn);1591;1998</NoWarn>\n  </PropertyGroup>\n</Project>",
+        true
+    )]
+    [InlineData(
+        "<Project>\n  <PropertyGroup Condition=\"true\">\n    <A>1</A>\n  </PropertyGroup>\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup Condition=\"true\">\n    <A>1</A>\n  </PropertyGroup>\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <NoWarn>$(NoWarn);1591;1998</NoWarn>\n  </PropertyGroup>\n</Project>",
+        true
+    )]
+    [InlineData(
+        "<Project>\n  <ItemGroup>\n    <None Include=\"a\" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);1591;1998</NoWarn>\n  </PropertyGroup>\n  <ItemGroup>\n    <None Include=\"a\" />\n  </ItemGroup>\n</Project>",
+        true
+    )]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);1591</NoWarn>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);1591;1998</NoWarn>\n  </PropertyGroup>\n</Project>",
+        true
+    )]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <nowarn>$(NoWarn);1998;8981</nowarn>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <nowarn>$(NoWarn);1998;8981;1591</nowarn>\n  </PropertyGroup>\n</Project>",
+        true
+    )]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>CS8981</NoWarn>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>CS8981;1591;1998</NoWarn>\n  </PropertyGroup>\n</Project>",
+        true
+    )]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <NoWarn />\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>1591;1998</NoWarn>\n  </PropertyGroup>\n</Project>",
+        true
+    )]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);1591;1998</NoWarn>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);1591;1998</NoWarn>\n  </PropertyGroup>\n</Project>",
+        false
+    )]
+    [InlineData(
+        "<Project>\n  <PropertyGroup Condition=\"'$(Configuration)' == 'Release'\">\n    <NoWarn>$(NoWarn);1591</NoWarn>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup Condition=\"'$(Configuration)' == 'Release'\">\n    <NoWarn>$(NoWarn);1591;1998</NoWarn>\n  </PropertyGroup>\n</Project>",
+        true
+    )]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);1591</NoWarn>\n  </PropertyGroup>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);IDE0290</NoWarn>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);1591</NoWarn>\n  </PropertyGroup>\n  <PropertyGroup>\n    <NoWarn>$(NoWarn);IDE0290</NoWarn>\n  </PropertyGroup>\n</Project>",
+        false
+    )]
+    public void IgnoredWarningsAreAddedOrAppendedWhenThereIsAtMostOneNoWarn(
+        string text,
+        string expected,
+        bool changed
+    ) => Assert.Equal(expected, Write(text, writer => Assert.Equal(changed, writer.IgnoreWarnings("1591", "1998"))));
+
+    [Fact]
+    public void IgnoringNoWarningsChangesNothing()
+    {
+        const string text =
+            "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>";
+
+        Assert.Equal(text, Write(text, writer => Assert.False(writer.IgnoreWarnings())));
+    }
+
     [Fact]
     public void WhatIsWrittenReadsBackAsWritten()
     {

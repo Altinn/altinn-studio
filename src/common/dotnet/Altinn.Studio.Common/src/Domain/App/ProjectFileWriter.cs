@@ -142,6 +142,74 @@ sealed class ProjectFileWriter
     }
 
     /// <summary>
+    /// Makes sure the file ignores compiler warning codes in <c>NoWarn</c>. Adds <c>NoWarn</c> starting with
+    /// <c>$(NoWarn)</c> to the first property group without a condition when the file has none, appends missing codes
+    /// when it has one, and leaves the file alone when it has more than one. Returns whether it changed anything.
+    /// </summary>
+    /// <param name="warningCodes">The warning codes to suppress, such as <c>1591</c> or <c>1998</c>.</param>
+    public bool IgnoreWarnings(params string[] warningCodes)
+    {
+        SerializationCompat.ThrowIfNull(warningCodes, nameof(warningCodes));
+        if (warningCodes.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (string code in warningCodes)
+        {
+            SerializationCompat.ThrowIfNull(code, nameof(warningCodes));
+        }
+
+        var noWarns = new List<ProjectPropertyEntry>();
+        foreach (ProjectPropertyEntry property in _document.Properties)
+        {
+            if (ProjectFileDocument.Is(property.Node, "NoWarn"))
+            {
+                noWarns.Add(property);
+            }
+        }
+
+        if (noWarns.Count == 0)
+        {
+            var added = Element("NoWarn", "$(NoWarn);" + string.Join(";", warningCodes));
+            if (FirstGroup(ProjectFileDocument.PropertyGroup) is { } group)
+            {
+                _edit.Xml.Append(group, added);
+            }
+            else
+            {
+                AddFirst(Element(ProjectFileDocument.PropertyGroup).With(added));
+            }
+
+            return true;
+        }
+
+        if (noWarns.Count > 1)
+        {
+            return false;
+        }
+
+        ProjectPropertyEntry existing = noWarns[0];
+        string value = existing.Node.Text.Trim();
+        string updated = value;
+        foreach (string code in warningCodes)
+        {
+            if (code.Length > 0 && updated.IndexOf(code, StringComparison.Ordinal) < 0)
+            {
+                updated = updated.Length == 0 ? code : updated + ";" + code;
+            }
+        }
+
+        if (existing.Node.Children.Count > 0 || !string.Equals(updated, value, StringComparison.Ordinal))
+        {
+            _edit.Xml.SetText(existing.Node, updated);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Adds a <c>Using</c> item for a namespace, which the SDK makes a <c>global using</c> directive of. It joins the
     /// first item group without a condition that has <c>Using</c> items. Otherwise it is in a new item group after the
     /// first property group without a condition, or at the start of the file.
