@@ -11,13 +11,16 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 /// <remarks>
 /// While an instance is in a service task, the app authorizes users against the id of that task: reading the instance
 /// needs <c>read</c>, and retrying a service task that failed needs <c>write</c>. A rule that covers task <c>T</c> does
-/// not cover <c>PdfTask_{T}</c>. A rule that gives users an action in every task covers it, and then nothing is added.
-/// Otherwise each rule that gives users an action in <c>T</c> gets a new rule for its subjects with that action in the
-/// service tasks after <c>T</c>. No other action is carried over, since the app runs any action a user is authorized for
-/// in the task the instance is in.
+/// not cover <c>PdfTask_{T}</c>. Each user subject of a rule that grants an action in <c>T</c> must end with that
+/// action in the service tasks after <c>T</c>, judged for that subject alone; an action already granted to every user
+/// subject of the rule on that service task (in every task or in that task) is not added. No other action is carried
+/// over, since the app runs any action a user is authorized for in the task the instance is in.
 /// </remarks>
 internal sealed class InsertedServiceTaskPolicy : IMigration
 {
+    // Altinn authorization compares this function as exact string equality.
+    private const string StringIsIn = "urn:oasis:names:tc:xacml:1.0:function:string-is-in";
+
     // What a user needs while an instance is in a service task: to see it, and to retry the task when it fails.
     private static readonly string[] _actions = ["read", "write"];
 
@@ -129,23 +132,48 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
             }
 
             var users = granting.Where(r => ForUsers(r.Rule)).ToList();
-            var uncovered = _actions
-                .Where(action => !users.Exists(r => InEveryTask(r.Rule) && r.Rule.Grants(action) == true))
-                .ToList();
+            var added =
+                new List<(ValueList<PolicyAllOf> Subjects, ValueList<PolicyAllOf> Resources, List<string> Actions)>();
             var writer = new FormsPolicyWriter(file.Edit);
             foreach (var (entry, rule) in users)
             {
-                var actions = uncovered.Where(action => rule.Grants(action) == true).ToList();
-                bool Granted(string task) =>
-                    actions.TrueForAll(action =>
-                        rules.Exists(other =>
-                            other.Rule.Subjects == rule.Subjects
-                            && other.Rule.Grants(action) == true
-                            && other.Rule.Resources.Any(resource => TaskOf(resource) == task)
-                        )
-                    );
+                var ruleActions = _actions.Where(action => rule.Grants(action) == true).ToList();
+                if (ruleActions.Count == 0)
+                    continue;
 
-                var targets = new List<(PolicyMatch Org, PolicyMatch App, (string Id, int Line) Task)>();
+                var userSubjects = rule.Subjects.Where(subject => !IsServiceOwner(subject)).ToList();
+                bool Covered(PolicyMatch org, PolicyMatch app, string task, string action)
+                {
+                    var resource = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        [PolicyAttributes.Org] = org.Value,
+                        [PolicyAttributes.App] = app.Value,
+                        [PolicyAttributes.Task] = task,
+                    };
+                    var matchingSubjects = rules
+                        .Where(other => other.Rule.Grants(action) == true && other.Rule.Covers(resource) == true)
+                        .Select(other => other.Rule.Subjects)
+                        .Concat(
+                            added
+                                .Where(other =>
+                                    other.Actions.Contains(action)
+                                    && other.Resources.Any(r => r.Holds(resource) == true)
+                                )
+                                .Select(other => other.Subjects)
+                        )
+                        .ToList();
+                    return rule.Subjects.Count == 0
+                        ? matchingSubjects.Exists(subjects => subjects.Count == 0)
+                        : userSubjects.TrueForAll(subject =>
+                            matchingSubjects.Exists(subjects => CoversSubject(subjects, subject))
+                        );
+                }
+
+                var byActions =
+                    new List<(
+                        List<string> Actions,
+                        List<(PolicyMatch Org, PolicyMatch App, (string Id, int Line) Task)> Targets
+                    )>();
                 foreach (var resource in rule.Resources)
                 {
                     if (
@@ -154,18 +182,28 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
                         && TaskOf(resource) is { } anchor
                         && following.TryGetValue(anchor, out var after)
                     )
-                        targets.AddRange(after.Where(task => !Granted(task.Id)).Select(task => (org, app, task)));
+                    {
+                        foreach (var task in after)
+                        {
+                            var missing = ruleActions.Where(action => !Covered(org, app, task.Id, action)).ToList();
+                            if (missing.Count == 0)
+                                continue;
+                            var group = byActions.Find(g => g.Actions.SequenceEqual(missing));
+                            if (group.Actions is null)
+                            {
+                                group = (missing, []);
+                                byActions.Add(group);
+                            }
+                            group.Targets.Add((org, app, task));
+                        }
+                    }
                 }
 
-                if (actions.Count == 0 || targets.Count == 0)
-                    continue;
-
-                var granted = string.Join(", ", actions);
-                var tasks = string.Join(", ", targets.Select(target => target.Task.Id));
-                var id = writer.AddRule(
-                    PolicyEffect.Permit,
-                    $"Rule added by the v8 to v9 upgrade: gives the subjects of rule {rule.Id} the right to {granted} in the service tasks the upgrade inserted after a task that rule covers.",
-                    rule.Subjects,
+                foreach (var (actions, targets) in byActions)
+                {
+                    var granted = string.Join(", ", actions);
+                    var tasks = string.Join(", ", targets.Select(target => target.Task.Id));
+                    ValueList<PolicyAllOf> targetResources =
                     [
                         .. targets.Select(target =>
                             PolicyAllOf.Of(
@@ -174,27 +212,34 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
                                 PolicyMatch.Equal(PolicyAttributes.Task, target.Task.Id)
                             )
                         ),
-                    ],
-                    [
-                        .. actions.Select(action =>
-                            PolicyAllOf.Of(PolicyMatch.EqualIgnoringCase(PolicyAttributes.ActionId, action))
-                        ),
-                    ]
-                );
-                run.Report(
-                    Finding.Changed(
-                        "policy.addedTaskGrants",
-                        $"Added rule {id} to {file.Path}, which gives the subjects of rule {rule.Id} {granted} in {tasks}: the service tasks after a task that rule covers. While an instance is in a service task, the app authorizes users against that task: reading the instance needs read, and retrying the task when it fails needs write. Check the new rule.",
+                    ];
+                    var id = writer.AddRule(
+                        PolicyEffect.Permit,
+                        $"Rule added by the v8 to v9 upgrade: gives the subjects of rule {rule.Id} the right to {granted} in the service tasks the upgrade inserted after a task that rule covers.",
+                        rule.Subjects,
+                        targetResources,
                         [
-                            new Evidence(file.Path, entry.Range.Start.Line, rule.Id),
-                            .. targets.Select(target => new Evidence(
-                                processFile.Path,
-                                target.Task.Line,
-                                target.Task.Id
-                            )),
+                            .. actions.Select(action =>
+                                PolicyAllOf.Of(PolicyMatch.EqualIgnoringCase(PolicyAttributes.ActionId, action))
+                            ),
                         ]
-                    )
-                );
+                    );
+                    added.Add((rule.Subjects, targetResources, actions));
+                    run.Report(
+                        Finding.Changed(
+                            "policy.addedTaskGrants",
+                            $"Added rule {id} to {file.Path}, which gives the subjects of rule {rule.Id} {granted} in {tasks}: the service tasks after a task that rule covers. While an instance is in a service task, the app authorizes users against that task: reading the instance needs read, and retrying the task when it fails needs write. Check the new rule.",
+                            [
+                                new Evidence(file.Path, entry.Range.Start.Line, rule.Id),
+                                .. targets.Select(target => new Evidence(
+                                    processFile.Path,
+                                    target.Task.Line,
+                                    target.Task.Id
+                                )),
+                            ]
+                        )
+                    );
+                }
             }
         });
     }
@@ -239,13 +284,39 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
         && resource.Find(PolicyAttributes.Task) is not null;
 
     // A service owner is a subject that only its org says who it is. Every other subject is a user.
-    private static bool ForUsers(PolicyRule rule) =>
-        rule.Subjects.Count == 0
-        || rule.Subjects.Any(subject => subject.Matches.Any(match => match.AttributeId != PolicyAttributes.Org));
+    private static bool IsServiceOwner(PolicyAllOf subject) =>
+        subject.Matches.All(match => match.AttributeId == PolicyAttributes.Org);
 
-    private static bool InEveryTask(PolicyRule rule) =>
-        rule.Resources.Count == 0
-        || rule.Resources.Any(resource =>
-            resource.Matches.All(match => match.AttributeId is PolicyAttributes.Org or PolicyAttributes.App)
+    private static bool ForUsers(PolicyRule rule) =>
+        rule.Subjects.Count == 0 || rule.Subjects.Any(subject => !IsServiceOwner(subject));
+
+    // Whether another rule's subjects apply to every requester matching a subject alternative.
+    private static bool CoversSubject(ValueList<PolicyAllOf> otherSubjects, PolicyAllOf subject) =>
+        otherSubjects.Count == 0
+        || otherSubjects.Any(other =>
+            other.Matches.All(general => subject.Matches.Any(specific => Implies(specific, general)))
         );
+
+    private static bool Implies(PolicyMatch specific, PolicyMatch general)
+    {
+        if (specific.AttributeId != general.AttributeId)
+            return false;
+        if (
+            specific.DataType == general.DataType
+            && specific.Function == general.Function
+            && specific.Value == general.Value
+        )
+            return true;
+        if (specific.DataType != PolicyAttributes.StringDataType || general.DataType != PolicyAttributes.StringDataType)
+            return false;
+        return general.Function switch
+        {
+            PolicyMatch.StringEqualIgnoreCase
+                when specific.Function is PolicyMatch.StringEqual or PolicyMatch.StringEqualIgnoreCase or StringIsIn =>
+                string.Equals(specific.Value, general.Value, StringComparison.OrdinalIgnoreCase),
+            PolicyMatch.StringEqual or StringIsIn when specific.Function is PolicyMatch.StringEqual or StringIsIn =>
+                string.Equals(specific.Value, general.Value, StringComparison.Ordinal),
+            _ => false,
+        };
+    }
 }

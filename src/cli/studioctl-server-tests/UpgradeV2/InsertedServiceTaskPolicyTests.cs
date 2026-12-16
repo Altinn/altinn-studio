@@ -395,4 +395,102 @@ public sealed class InsertedServiceTaskPolicyTests
             StringComparison.Ordinal
         );
     }
+
+    [Fact]
+    public async Task ARoleWithWholeAppAccessDoesNotHideGrantsNeededByATaskOnlyRole()
+    {
+        var dagl = AnyOf(AllOf(SubjectRole("dagl")));
+        var priv = AnyOf(AllOf(SubjectRole("priv")));
+        var policy = Policy(
+            Rule("1", dagl, AnyOf(AllOf(ResourceApp("myapp"))), Actions("read")),
+            Rule("2", priv, AnyOf(TaskResource("Task_1")), Actions("read", "write"))
+        );
+
+        var run = await Run(policy, ProcessWithServiceTasks(withEFormidling: false));
+
+        Assert.Equal(
+            Policy(
+                Rule("1", dagl, AnyOf(AllOf(ResourceApp("myapp"))), Actions("read")),
+                Rule("2", priv, AnyOf(TaskResource("Task_1")), Actions("read", "write")),
+                Added("3", "2", "read, write", priv, AnyOf(TaskResource("PdfTask_Task_1")), Actions("read", "write"))
+            ),
+            run.Text(AppPaths.Policy)
+        );
+    }
+
+    [Fact]
+    public async Task OverlappingGrantsAcrossSeveralRolesAreJudgedPerRole()
+    {
+        var dagl = AnyOf(AllOf(SubjectRole("dagl")));
+        var regna = AnyOf(AllOf(SubjectRole("regna")));
+        var priv = AnyOf(AllOf(SubjectRole("priv")));
+        var utinn = AnyOf(AllOf(SubjectRole("utinn")));
+        var policy = Policy(
+            // Whole app only: already covers the inserted service task.
+            Rule("1", dagl, AppResource(), Actions("read")),
+            // Whole app read plus task read/write: only write is missing on the inserted task.
+            Rule("2", regna, AppResource(), Actions("read")),
+            Rule("3", regna, AnyOf(TaskResource("Task_1")), Actions("read", "write")),
+            // Task only: needs both read and write on the inserted task.
+            Rule("4", priv, AnyOf(TaskResource("Task_1")), Actions("read", "write")),
+            // Task read only: needs only read on the inserted task.
+            Rule("5", utinn, AnyOf(TaskResource("Task_1")), Actions("read"))
+        );
+
+        var run = await Run(policy, ProcessWithServiceTasks(withEFormidling: false));
+
+        Assert.Equal(
+            Policy(
+                Rule("1", dagl, AppResource(), Actions("read")),
+                Rule("2", regna, AppResource(), Actions("read")),
+                Rule("3", regna, AnyOf(TaskResource("Task_1")), Actions("read", "write")),
+                Rule("4", priv, AnyOf(TaskResource("Task_1")), Actions("read", "write")),
+                Rule("5", utinn, AnyOf(TaskResource("Task_1")), Actions("read")),
+                Added("6", "3", "write", regna, AnyOf(TaskResource("PdfTask_Task_1")), Actions("write")),
+                Added("7", "4", "read, write", priv, AnyOf(TaskResource("PdfTask_Task_1")), Actions("read", "write")),
+                Added("8", "5", "read", utinn, AnyOf(TaskResource("PdfTask_Task_1")), Actions("read"))
+            ),
+            run.Text(AppPaths.Policy)
+        );
+    }
+
+    [Fact]
+    public async Task ARuleForSeveralRolesGetsEveryActionAnyOfThemLacks()
+    {
+        var dagl = AnyOf(AllOf(SubjectRole("dagl")));
+        var priv = AnyOf(AllOf(SubjectRole("priv")));
+        var partiallyCovered = Policy(
+            Rule("1", dagl, AppResource(), Actions("read")),
+            Rule("2", Users(), AnyOf(TaskResource("Task_1")), Actions("read", "write"))
+        );
+
+        var partialRun = await Run(partiallyCovered, ProcessWithServiceTasks(withEFormidling: false));
+
+        Assert.Equal(
+            Policy(
+                Rule("1", dagl, AppResource(), Actions("read")),
+                Rule("2", Users(), AnyOf(TaskResource("Task_1")), Actions("read", "write")),
+                Added("3", "2", "read, write", Users(), AnyOf(TaskResource("PdfTask_Task_1")), Actions("read", "write"))
+            ),
+            partialRun.Text(AppPaths.Policy)
+        );
+
+        var bothCovered = Policy(
+            Rule("1", dagl, AppResource(), Actions("read")),
+            Rule("2", priv, AppResource(), Actions("read")),
+            Rule("3", Users(), AnyOf(TaskResource("Task_1")), Actions("read", "write"))
+        );
+
+        var bothRun = await Run(bothCovered, ProcessWithServiceTasks(withEFormidling: false));
+
+        Assert.Equal(
+            Policy(
+                Rule("1", dagl, AppResource(), Actions("read")),
+                Rule("2", priv, AppResource(), Actions("read")),
+                Rule("3", Users(), AnyOf(TaskResource("Task_1")), Actions("read", "write")),
+                Added("4", "3", "write", Users(), AnyOf(TaskResource("PdfTask_Task_1")), Actions("write"))
+            ),
+            bothRun.Text(AppPaths.Policy)
+        );
+    }
 }
