@@ -86,6 +86,9 @@ internal sealed partial class ProjectFramework : IMigration
                         )
                     );
                 }
+
+                // Upgraded async methods may have nothing to await (CS1998), and templates suppress XML doc warnings (CS1591).
+                write.IgnoreWarnings("1591", "1998");
             }
 
             if (!string.Equals(currentFramework, desiredFramework, StringComparison.OrdinalIgnoreCase))

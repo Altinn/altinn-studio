@@ -56,6 +56,7 @@ public sealed class ProjectFrameworkTests
               <PropertyGroup>
                 <TargetFramework>net11.0</TargetFramework>
                 <Nullable>enable</Nullable>
+                <NoWarn>$(NoWarn);1591;1998</NoWarn>
               </PropertyGroup>
               <ItemGroup>
                 <!-- App packages -->
@@ -124,7 +125,10 @@ public sealed class ProjectFrameworkTests
     {
         const string project = $"""
             <Project Sdk="Microsoft.NET.Sdk.Web">
-              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <NoWarn>$(NoWarn);1591;1998</NoWarn>
+              </PropertyGroup>
               <ItemGroup>
                 <PackageReference Include="Altinn.App.Api" Version="{Target}" />
                 <PackageReference Include="Altinn.App.Core" Version="{Target}" />
@@ -138,6 +142,62 @@ public sealed class ProjectFrameworkTests
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
         Assert.Empty(run.Step(Id).ChangedFiles);
         Assert.Empty(run.Step(Id).Findings);
+    }
+
+    [Theory]
+    [InlineData("", "<NoWarn>$(NoWarn);1591;1998</NoWarn>")]
+    [InlineData("<NoWarn>$(NoWarn);1591</NoWarn>", "<NoWarn>$(NoWarn);1591;1998</NoWarn>")]
+    [InlineData("<NoWarn>$(NoWarn);1998;8981</NoWarn>", "<NoWarn>$(NoWarn);1998;8981;1591</NoWarn>")]
+    [InlineData(
+        "<NoWarn Condition=\"'$(Configuration)' == 'Release'\">$(NoWarn);1591</NoWarn>",
+        "<NoWarn Condition=\"'$(Configuration)' == 'Release'\">$(NoWarn);1591;1998</NoWarn>"
+    )]
+    public async Task SuppressesUpgradeCompilerWarningsWithoutReportingAFinding(string before, string expected)
+    {
+        var run = await Run(
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                {before}
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{Target}" />
+                <PackageReference Include="Altinn.App.Core" Version="{Target}" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        Assert.Contains(expected, run.Text(AppPaths.Project), StringComparison.Ordinal);
+        var step = run.Step(Id);
+        Assert.Equal(StepStatus.Completed, step.Status);
+        Assert.Equal([AppPath.Parse(AppPaths.Project)], step.ChangedFiles);
+        Assert.Empty(step.Findings);
+    }
+
+    [Fact]
+    public async Task LeavesMultipleNoWarnPropertiesAlone()
+    {
+        const string project = $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <NoWarn>$(NoWarn);1591</NoWarn>
+              </PropertyGroup>
+              <PropertyGroup>
+                <NoWarn>$(NoWarn);IDE0290</NoWarn>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{Target}" />
+              </ItemGroup>
+            </Project>
+            """;
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Empty(run.Step(Id).ChangedFiles);
     }
 
     [Fact]
@@ -167,6 +227,7 @@ public sealed class ProjectFrameworkTests
         var run = await Run(app, packages: null, useDefault: false);
 
         Assert.Contains("<TargetFramework>net11.0</TargetFramework>", run.Text(AppPaths.Project));
+        Assert.DoesNotContain("NoWarn", run.Text(AppPaths.Project), StringComparison.Ordinal);
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
         var finding = Assert.Single(run.Step(Id).Findings);
         Assert.Equal((FindingKind.Changed, "project.frameworkMoved"), (finding.Kind, finding.Code));
