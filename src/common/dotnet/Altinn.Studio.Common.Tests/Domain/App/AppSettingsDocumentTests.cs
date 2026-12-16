@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
@@ -194,5 +195,107 @@ public sealed class AppSettingsDocumentTests
 
         Assert.False(new AppSettingsWriter(document, edit).TrySet(V9Settings.RemoveHiddenData, false));
         Assert.Same(document.Content, edit.ToContent());
+    }
+
+    [Theory]
+    [InlineData("""{"MaskinportenSettings":{"clientId":"a"}}""", "maskinportensettings", "MaskinportenSettings")]
+    [InlineData(
+        """{"Integrations":{"Fiks":{"Maskinporten":{"clientId":"a"}}}}""",
+        "integrations:fiks:maskinporten",
+        "Integrations:Fiks:Maskinporten"
+    )]
+    [InlineData(
+        """{"Integrations:Fiks":{"Maskinporten":{"clientId":"a"}}}""",
+        "Integrations:Fiks:Maskinporten",
+        "Integrations:Fiks:Maskinporten"
+    )]
+    public void TryFindSectionResolvesNestedAndFlattenedPathsIgnoringCase(
+        string text,
+        string query,
+        string expectedPath
+    )
+    {
+        var parser = new AppSettingsParser(Document(text));
+
+        Assert.True(parser.TryFindSection(query, out var section));
+        Assert.Equal(expectedPath, section.Path);
+        Assert.True(section.HasKey("CLIENTID"));
+        Assert.False(section.HasKey("authority"));
+        Assert.Equal(["clientId"], section.Keys);
+    }
+
+    [Theory]
+    [InlineData("""{"Logging":{}}""", "MaskinportenSettings")]
+    [InlineData("""{"MaskinportenSettings":"not-an-object"}""", "MaskinportenSettings")]
+    [InlineData("""{"MaskinportenSettings":["a"]}""", "MaskinportenSettings")]
+    [InlineData("""{"MaskinportenSettings":null}""", "MaskinportenSettings")]
+    [InlineData("""{"MaskinportenSettings":{}}""", "")]
+    public void TryFindSectionReturnsFalseWhenAbsentOrNotAnObject(string text, string query)
+    {
+        Assert.False(new AppSettingsParser(Document(text)).TryFindSection(query, out var section));
+        Assert.Null(section);
+    }
+
+    [Fact]
+    public void SectionsWalksNestedObjectsInOrderAndSkipsArrays()
+    {
+        var document = Document(
+            """
+            {
+              "Logging": { "LogLevel": { "Default": "Info" } },
+              "Integrations:Fiks": { "Maskinporten": { "clientId": "a" } },
+              "List": [{ "NotASection": {} }],
+              "Scalar": "x"
+            }
+            """
+        );
+
+        var paths = new AppSettingsParser(document).Sections().Select(s => s.Path).ToArray();
+
+        Assert.Equal(["Logging", "Logging:LogLevel", "Integrations:Fiks", "Integrations:Fiks:Maskinporten"], paths);
+    }
+
+    [Fact]
+    public void TryParseStringsReadsSingleStringArrayOrNullAndRejectsInvalidValues()
+    {
+        var doc = Document(
+            """
+            {
+              "Single": { "scope": "ks:fiks my:scope" },
+              "List": { "Scope": ["ks:fiks", "my:scope"] },
+              "Empty": { "Scope": null },
+              "BadScalar": { "Scope": 123 },
+              "BadElement": { "Scope": ["ks:fiks", 42] }
+            }
+            """
+        );
+        var parser = new AppSettingsParser(doc);
+
+        Assert.True(parser.TryFindSection("Single", out var single));
+        Assert.True(parser.TryParseStrings(single, "Scope", out var singleValues, out _));
+        Assert.Equal(["ks:fiks my:scope"], singleValues);
+
+        Assert.True(parser.TryFindSection("List", out var list));
+        Assert.True(parser.TryParseStrings(list, "scope", out var listValues, out _));
+        Assert.Equal(["ks:fiks", "my:scope"], listValues);
+
+        Assert.True(parser.TryFindSection("Empty", out var empty));
+        Assert.True(parser.TryParseStrings(empty, "Scope", out var emptyValues, out _));
+        Assert.Null(emptyValues);
+        Assert.True(parser.TryParseStrings(empty, "Missing", out var missingValues, out _));
+        Assert.Null(missingValues);
+
+        Assert.True(parser.TryFindSection("BadScalar", out var badScalar));
+        Assert.False(parser.TryParseStrings(badScalar, "Scope", out _, out var scalarProblem));
+        Assert.Equal(AppFileProblemKind.WrongType, scalarProblem.Kind);
+
+        Assert.True(parser.TryFindSection("BadElement", out var badElement));
+        Assert.False(parser.TryParseStrings(badElement, "Scope", out _, out var elementProblem));
+        Assert.Equal(AppFileProblemKind.WrongType, elementProblem.Kind);
+
+        var otherDoc = Document("""{"Single":{"Scope":"x"}}""");
+        Assert.Throws<ArgumentException>(() =>
+            new AppSettingsParser(otherDoc).TryParseStrings(single, "Scope", out _, out _)
+        );
     }
 }

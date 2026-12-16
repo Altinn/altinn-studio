@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Altinn.Studio.Common.Serialization;
 
@@ -69,6 +70,179 @@ sealed class AppSettingsParser
         }
 
         problem = new AppFileProblem(AppFileProblemKind.WrongType, setting.Key, range);
+        return false;
+    }
+
+    /// <summary>
+    /// Finds the object section at a configuration <paramref name="path"/>, ignoring case and matching flattened
+    /// <c>:</c>-delimited keys as .NET configuration does. Gives <c>false</c> when the path is absent or not an
+    /// object.
+    /// </summary>
+    public bool TryFindSection(string path, [NotNullWhen(true)] out AppSettingsSection? section)
+    {
+        SerializationCompat.ThrowIfNull(path, nameof(path));
+        section = null;
+        if (path.Length == 0)
+        {
+            return false;
+        }
+
+        NanoJsonValue current = _document.Root;
+        string actualPath = string.Empty;
+        string[] segments = path.Split(':');
+        int consumed = 0;
+
+        while (consumed < segments.Length)
+        {
+            if (current.Type != NanoJsonType.Object)
+            {
+                return false;
+            }
+
+            bool found = false;
+            for (int take = segments.Length - consumed; take >= 1; take--)
+            {
+                string candidate = string.Join(":", segments, consumed, take);
+                if (TryGetDirectProperty(current, candidate, out NanoJsonProperty property))
+                {
+                    current = property.Value;
+                    actualPath = actualPath.Length == 0 ? property.Name : actualPath + ":" + property.Name;
+                    consumed += take;
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                return false;
+            }
+        }
+
+        if (current.Type != NanoJsonType.Object)
+        {
+            return false;
+        }
+
+        section = CreateSection(current, actualPath);
+        return true;
+    }
+
+    /// <summary>
+    /// Every object section written in the document, in pre-order, with its written <c>:</c>-delimited path. Objects
+    /// inside arrays are not sections.
+    /// </summary>
+    public ValueList<AppSettingsSection> Sections()
+    {
+        var sections = new List<AppSettingsSection>();
+        CollectSections(_document.Root, null, sections);
+        return [.. sections];
+    }
+
+    /// <summary>
+    /// Parses a direct property of <paramref name="section"/> whose value is written either as a single string or as a
+    /// JSON array of strings, ignoring case in <paramref name="key"/>. Gives <c>null</c> when absent or <c>null</c>.
+    /// </summary>
+    public bool TryParseStrings(
+        AppSettingsSection section,
+        string key,
+        out ValueList<string>? values,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        SerializationCompat.ThrowIfNull(section, nameof(section));
+        SerializationCompat.ThrowIfNull(key, nameof(key));
+        if (!ReferenceEquals(section.Document, _document))
+        {
+            throw new ArgumentException("The section is not from the document this parser reads.", nameof(section));
+        }
+
+        values = null;
+        problem = null;
+        string fullPath = section.Path + ":" + key;
+        int count = AppFileJson.Find(section.Node, key, out NanoJsonProperty property, exactCase: false);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, fullPath, _document.Range(property.Value));
+            return false;
+        }
+
+        if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.TryGetString(out string single))
+        {
+            values = [single];
+            return true;
+        }
+
+        if (property.Value.Type != NanoJsonType.Array)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, fullPath, _document.Range(property.Value));
+            return false;
+        }
+
+        var items = new string[property.Value.Count];
+        int index = 0;
+        foreach (NanoJsonValue item in property.Value.EnumerateArray())
+        {
+            if (!item.TryGetString(out string text))
+            {
+                problem = new AppFileProblem(
+                    AppFileProblemKind.WrongType,
+                    fullPath + ":" + index,
+                    _document.Range(item)
+                );
+                return false;
+            }
+
+            items[index++] = text;
+        }
+
+        values = new ValueList<string>(items);
+        return true;
+    }
+
+    private void CollectSections(NanoJsonValue container, string? parentPath, List<AppSettingsSection> sections)
+    {
+        foreach (NanoJsonProperty property in container.EnumerateObject())
+        {
+            if (property.Value.Type != NanoJsonType.Object)
+            {
+                continue;
+            }
+
+            string path = parentPath is null ? property.Name : parentPath + ":" + property.Name;
+            sections.Add(CreateSection(property.Value, path));
+            CollectSections(property.Value, path, sections);
+        }
+    }
+
+    private AppSettingsSection CreateSection(NanoJsonValue node, string path)
+    {
+        var keys = new List<string>();
+        foreach (NanoJsonProperty property in node.EnumerateObject())
+        {
+            keys.Add(property.Name);
+        }
+
+        return new AppSettingsSection(_document, node, path, _document.Range(node), [.. keys]);
+    }
+
+    private static bool TryGetDirectProperty(NanoJsonValue container, string name, out NanoJsonProperty found)
+    {
+        foreach (NanoJsonProperty property in container.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                found = property;
+                return true;
+            }
+        }
+
+        found = default;
         return false;
     }
 }

@@ -38,6 +38,13 @@ static class V8Settings
     public const string FiksArkivSection = "FiksArkivSettings";
 
     /// <summary>
+    /// The section v8 binds the built-in Maskinporten client's settings from when the app's code names none. An app
+    /// names another with <c>ConfigureMaskinportenClient</c> or <c>WithMaskinportenConfig</c>. v9 reads credentials
+    /// from the platform-provisioned file instead.
+    /// </summary>
+    public const string MaskinportenSection = "MaskinportenSettings";
+
+    /// <summary>
     /// Whether the Fiks Arkiv task confirms the instance as complete once the archive has confirmed the record. Off
     /// when not given. v9 confirms an instance only when its process ends, if application metadata says so.
     /// </summary>
