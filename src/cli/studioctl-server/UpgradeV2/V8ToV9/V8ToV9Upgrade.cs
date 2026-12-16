@@ -11,6 +11,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
 
     public IReadOnlyList<IMigration> Migrations(AppDescription source) =>
         [
+            new ProjectFramework(),
             new RemovedPackage(
                 "project.swashbuckle",
                 "Swashbuckle package",

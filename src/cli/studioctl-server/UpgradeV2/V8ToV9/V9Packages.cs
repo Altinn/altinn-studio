@@ -16,14 +16,18 @@ internal static class V9Packages
     /// <summary>The two packages of the app library, which an app moves together.</summary>
     public static readonly ValueList<string> AppLibrary = ["Altinn.App.Api", "Altinn.App.Core"];
 
-    // The first version of v9 that an app can be moved to.
-    private static readonly NuGetVersion _first = NuGetVersion.Parse("9.0.0-preview.10");
+    /// <summary>The first version of v9 that an app can be moved to.</summary>
+    public static readonly NuGetVersion First = NuGetVersion.Parse("9.0.0-preview.10");
 
     public static readonly Derived<PublishedPackages> Value = Derived.ByTools<PublishedPackages>(
         Id,
         "Package versions",
         Read
     );
+
+    /// <summary>Whether a package ID is one of the two packages of the app library.</summary>
+    public static bool IsAppLibrary(string id) =>
+        AppLibrary.Any(library => string.Equals(library, id, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The version of the app library to move to: the newest that both its packages have in v9, a release before a
@@ -41,7 +45,7 @@ internal static class V9Packages
         }
 
         return (shared ?? [])
-            .Where(version => version.Major == _first.Major && version >= _first)
+            .Where(version => version.Major == First.Major && version >= First)
             .OrderBy(version => version.IsPrerelease)
             .ThenByDescending(version => version)
             .FirstOrDefault();

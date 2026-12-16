@@ -1,0 +1,392 @@
+using Altinn.Studio.Cli.UpgradeV2;
+using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
+using NuGet.Versioning;
+
+namespace Studioctl.Tests.UpgradeV2;
+
+public sealed class ProjectFrameworkTests
+{
+    private const string Id = "project.framework";
+    private const string Target = "9.0.0-preview.12";
+
+    private static PublishedPackages Published(string[] api, string[] core) =>
+        new([Package("Altinn.App.Api", api), Package("Altinn.App.Core", core)]);
+
+    private static PublishedPackage Package(string id, string[] versions) =>
+        new(id, [.. versions.Select(version => new PublishedVersion(NuGetVersion.Parse(version), []))]);
+
+    private static PublishedPackages DefaultPackages => Published([Target], [Target]);
+
+    private static Task<UpgradeRun> Run(TestApp app, PublishedPackages? packages = null, bool useDefault = true) =>
+        UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V9Packages.Value, useDefault ? packages ?? DefaultPackages : packages),
+            new ProjectFramework()
+        );
+
+    private static Task<UpgradeRun> Run(string project, PublishedPackages? packages = null, bool useDefault = true) =>
+        Run(TestApp.Empty().WithFile(AppPaths.Project, project), packages, useDefault);
+
+    [Fact]
+    public async Task MovesFrameworkAndAppLibraryPackagesWhileLeavingTheRestAsWritten()
+    {
+        var run = await Run(
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+                <Nullable>enable</Nullable>
+              </PropertyGroup>
+              <ItemGroup>
+                <!-- App packages -->
+                <PackageReference Include="Altinn.App.Api" Version="8.11.3">
+                  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+                </PackageReference>
+                <PackageReference Include="altinn.app.core" version="[8.11.3]" />
+                <PackageReference Include="Other.Package" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        Assert.Equal(
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <Nullable>enable</Nullable>
+              </PropertyGroup>
+              <ItemGroup>
+                <!-- App packages -->
+                <PackageReference Include="Altinn.App.Api" Version="{Target}">
+                  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+                </PackageReference>
+                <PackageReference Include="altinn.app.core" version="{Target}" />
+                <PackageReference Include="Other.Package" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """,
+            run.Text(AppPaths.Project)
+        );
+        var step = run.Step(Id);
+        Assert.Equal(StepStatus.Completed, step.Status);
+        Assert.Equal([AppPath.Parse(AppPaths.Project)], step.ChangedFiles);
+        Assert.All(step.Findings, finding => Assert.Equal(FindingKind.Changed, finding.Kind));
+        Assert.Equal(
+            ["project.packageFloor", "project.packageFloor", "project.frameworkMoved"],
+            step.Findings.Select(finding => finding.Code)
+        );
+    }
+
+    [Theory]
+    [InlineData("net10.0-windows", "net11.0-windows")]
+    [InlineData("net10.0", "net11.0")]
+    public async Task PreservesPlatformSuffixWhenMovingFramework(string current, string expected)
+    {
+        var run = await Run(
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>{current}</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="8.11.3" /></ItemGroup>
+            </Project>
+            """
+        );
+
+        Assert.Contains($"<TargetFramework>{expected}</TargetFramework>", run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+    }
+
+    [Fact]
+    public async Task PreservesNewerVersionsAndExactPinsAtOrAboveTarget()
+    {
+        var run = await Run(
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="[9.0.0-preview.12]" />
+                <PackageReference Include="Altinn.App.Core" Version="9.0.0-preview.14" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        Assert.Contains("Include=\"Altinn.App.Api\" Version=\"[9.0.0-preview.12]\"", run.Text(AppPaths.Project));
+        Assert.Contains("Include=\"Altinn.App.Core\" Version=\"9.0.0-preview.14\"", run.Text(AppPaths.Project));
+        Assert.Contains("<TargetFramework>net11.0</TargetFramework>", run.Text(AppPaths.Project));
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Changed, "project.frameworkMoved"), (finding.Kind, finding.Code));
+    }
+
+    [Fact]
+    public async Task AlreadyUpgradedProjectIsLeftAlone()
+    {
+        const string project = $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{Target}" />
+                <PackageReference Include="Altinn.App.Core" Version="{Target}" />
+              </ItemGroup>
+            </Project>
+            """;
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+        Assert.Empty(run.Step(Id).ChangedFiles);
+        Assert.Empty(run.Step(Id).Findings);
+    }
+
+    [Fact]
+    public async Task ProjectReferencedAppMovesFrameworkWithoutNeedingPackageTarget()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Project,
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                </Project>
+                """
+            )
+            .WithFile(
+                AppPaths.App + "/" + AppPaths.BuildPropsName,
+                """
+                <Project>
+                  <ItemGroup>
+                    <ProjectReference Include="../src/Altinn.App.Api/Altinn.App.Api.csproj" />
+                  </ItemGroup>
+                </Project>
+                """
+            );
+
+        var run = await Run(app, packages: null, useDefault: false);
+
+        Assert.Contains("<TargetFramework>net11.0</TargetFramework>", run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Changed, "project.frameworkMoved"), (finding.Kind, finding.Code));
+    }
+
+    [Theory]
+    [InlineData("<Project />")]
+    [InlineData(
+        "<Project><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks></PropertyGroup></Project>"
+    )]
+    [InlineData(
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"
+    )]
+    [InlineData(
+        "<Project><PropertyGroup Condition=\"'$(Configuration)' == 'Debug'\"><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
+    )]
+    [InlineData(
+        "<Project><PropertyGroup><TargetFramework Condition=\"'$(Configuration)' == 'Debug'\">net10.0</TargetFramework></PropertyGroup></Project>"
+    )]
+    [InlineData("<Project><TargetFramework>net10.0</TargetFramework></Project>")]
+    [InlineData(
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><Import Project=\"custom.props\" /></Project>"
+    )]
+    [InlineData(
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><DirectoryBuildPropsPath>custom.props</DirectoryBuildPropsPath></PropertyGroup></Project>"
+    )]
+    public async Task RefusesUnsupportedFrameworkDeclarations(string project)
+    {
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        var step = run.Step(Id);
+        Assert.Equal(StepStatus.Manual, step.Status);
+        var finding = Assert.Single(step.Findings);
+        Assert.Equal((FindingKind.Manual, "project.frameworkDeclaration"), (finding.Kind, finding.Code));
+    }
+
+    [Theory]
+    [InlineData(
+        AppPaths.BuildPropsName,
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
+    )]
+    [InlineData(
+        AppPaths.BuildTargetsName,
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
+    )]
+    [InlineData(AppPaths.App + "/" + AppPaths.BuildPropsName, "<Project><Import Project=\"custom.props\" /></Project>")]
+    public async Task RefusesImportedFrameworkSetup(string importPath, string importXml)
+    {
+        const string project =
+            "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>";
+        var app = TestApp.Empty().WithFile(AppPaths.Project, project).WithFile(importPath, importXml);
+
+        var run = await Run(app);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
+        Assert.Equal("project.frameworkDeclaration", Assert.Single(run.Step(Id).Findings).Code);
+    }
+
+    [Fact]
+    public async Task NearestBuildPropsWithoutFrameworkSettingsAllowsUpgradeEvenWhenRootSetsOne()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Project,
+                "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>"
+            )
+            .WithFile(
+                AppPaths.App + "/" + AppPaths.BuildPropsName,
+                "<Project><PropertyGroup><Nullable>enable</Nullable></PropertyGroup></Project>"
+            )
+            .WithFile(
+                AppPaths.BuildPropsName,
+                "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"
+            );
+
+        var run = await Run(app);
+
+        Assert.Contains("<TargetFramework>net11.0</TargetFramework>", run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+    }
+
+    [Theory]
+    [InlineData("$(AppTargetFramework)", "project.nonliteralFramework")]
+    [InlineData("netstandard2.1", "project.nonliteralFramework")]
+    [InlineData("net12.0", "project.newerFramework")]
+    public async Task RefusesNonliteralOrNewerFramework(string framework, string expectedCode)
+    {
+        var project =
+            $"<Project><PropertyGroup><TargetFramework>{framework}</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>";
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
+        Assert.Equal(expectedCode, Assert.Single(run.Step(Id).Findings).Code);
+    }
+
+    [Theory]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /><ProjectReference Include=\"../src/Altinn.App.Core/Altinn.App.Core.csproj\" />",
+        "project.mixedReferences"
+    )]
+    [InlineData(
+        "<ProjectReference Include=\"../src/Altinn.App.Api/Altinn.App.Api.csproj\" Condition=\"'$(Local)' == 'true'\" />",
+        "project.conditionalReferences"
+    )]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Api\" Version=\"$(AppVersion)\" />",
+        "project.uneditableVersion"
+    )]
+    [InlineData("<PackageReference Include=\"Altinn.App.Api\" />", "project.uneditableVersion")]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" VersionOverride=\"8.11.3\" />",
+        "project.uneditableVersion"
+    )]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" Condition=\"'$(Configuration)' == 'Debug'\" />",
+        "project.uneditableVersion"
+    )]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /><PackageReference Include=\"Altinn.App.Api\" Version=\"8.12.0\" />",
+        "project.uneditableVersion"
+    )]
+    [InlineData("<PackageReference Include=\"Altinn.App.Api\" Version=\"9.*\" />", "project.ambiguousVersions")]
+    [InlineData("<PackageReference Include=\"Altinn.App.Api\" Version=\"8.*\" />", "project.ambiguousVersions")]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Api\" Version=\"[9.0.0-preview.7,9.0.0-preview.10)\" />",
+        "project.ambiguousVersions"
+    )]
+    public async Task RefusesUnsupportedReferenceShapes(string items, string expectedCode)
+    {
+        var project =
+            $"<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup>{items}</ItemGroup></Project>";
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Manual, expectedCode), (finding.Kind, finding.Code));
+    }
+
+    [Theory]
+    [InlineData("8.11.3", false)]
+    [InlineData("9.0.0-preview.7", false)]
+    [InlineData("9.*", false)]
+    [InlineData("$(CoreVersion)", false)]
+    [InlineData("9.0.0-preview.10", true)]
+    public async Task InheritedAppLibraryVersionsMustBeExactV9AtOrAboveMinimum(string inheritedVersion, bool allowed)
+    {
+        const string project =
+            "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>";
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Project, project)
+            .WithFile(
+                AppPaths.BuildPropsName,
+                $"<Project><ItemGroup><PackageReference Include=\"Altinn.App.Core\" Version=\"{inheritedVersion}\" /></ItemGroup></Project>"
+            );
+
+        var run = await Run(app);
+
+        if (allowed)
+        {
+            Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+            Assert.Contains($"Version=\"{Target}\"", run.Text(AppPaths.Project));
+        }
+        else
+        {
+            Assert.Equal(project, run.Text(AppPaths.Project));
+            Assert.Equal(StepStatus.Manual, run.Step(Id).Status);
+            Assert.Equal("project.inheritedVersions", Assert.Single(run.Step(Id).Findings).Code);
+        }
+    }
+
+    [Fact]
+    public async Task FailsWithoutChangingProjectWhenAppLibraryPackagesAreNotKnown()
+    {
+        const string project =
+            "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>";
+
+        var run = await Run(
+            project,
+            packages: new PublishedPackages([Package("Altinn.App.Api", [Target])]),
+            useDefault: false
+        );
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Failed, "project.packageSearchFailed"), (finding.Kind, finding.Code));
+    }
+
+    [Fact]
+    public async Task FailsWithoutChangingProjectWhenSourcesHaveNoCompatibleV9Target()
+    {
+        const string project =
+            "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>";
+
+        var run = await Run(
+            project,
+            packages: Published(["8.12.0", "9.0.0-preview.9"], ["8.12.0", "9.0.0-preview.9"]),
+            useDefault: false
+        );
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Failed, "project.noCompatibleTarget"), (finding.Kind, finding.Code));
+    }
+
+    [Fact]
+    public async Task AnAppWithoutAProjectFileIsLeftAlone()
+    {
+        var run = await Run(TestApp.Empty());
+
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+        Assert.Empty(run.Step(Id).Findings);
+    }
+}

@@ -8,6 +8,30 @@ internal static class FormsAppFiles
     /// <summary>The app's project: what MSBuild builds it with, and the packages it references.</summary>
     public static readonly AppFile<ProjectFileDocument> Project = new(AppPaths.Project, ProjectFileDocument.TryParse);
 
+    /// <summary>MSBuild properties imported before the app's project from its own folder.</summary>
+    public static readonly AppFile<ProjectFileDocument> AppBuildProps = new(
+        AppPaths.App + "/" + AppPaths.BuildPropsName,
+        ProjectFileDocument.TryParse
+    );
+
+    /// <summary>MSBuild properties imported before the app's project from the repository root.</summary>
+    public static readonly AppFile<ProjectFileDocument> RootBuildProps = new(
+        AppPaths.BuildPropsName,
+        ProjectFileDocument.TryParse
+    );
+
+    /// <summary>MSBuild targets imported after the app's project from its own folder.</summary>
+    public static readonly AppFile<ProjectFileDocument> AppBuildTargets = new(
+        AppPaths.App + "/" + AppPaths.BuildTargetsName,
+        ProjectFileDocument.TryParse
+    );
+
+    /// <summary>MSBuild targets imported after the app's project from the repository root.</summary>
+    public static readonly AppFile<ProjectFileDocument> RootBuildTargets = new(
+        AppPaths.BuildTargetsName,
+        ProjectFileDocument.TryParse
+    );
+
     public static readonly AppFile<FormsApplicationMetadataDocument> Metadata = new(
         AppPaths.Metadata,
         FormsApplicationMetadataDocument.TryParse

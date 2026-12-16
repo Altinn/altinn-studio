@@ -14,10 +14,11 @@ public sealed class UpgradeEngineTests
             TestContext.Current.CancellationToken
         );
 
-    // Launch settings and a v8 project the upgrade has nothing to change in, so that a test sees only the changes it
-    // is about.
+    // Launch settings and a project the upgrade has nothing to change in, so that a test sees only the changes it is
+    // about, with an empty NuGet configuration so package discovery stays offline.
     private static TestApp Settled(TestApp app) =>
-        app.WithFile(
+        app.WithFile("NuGet.Config", "<configuration><packageSources><clear /></packageSources></configuration>")
+            .WithFile(
                 AppPaths.App + "/" + AppPaths.LaunchSettingsInProject,
                 """{"profiles":{"App":{"commandName":"Project","dotnetRunMessages":true}}}"""
             )
@@ -25,9 +26,9 @@ public sealed class UpgradeEngineTests
                 AppPaths.Project,
                 """
                 <Project Sdk="Microsoft.NET.Sdk.Web">
-                  <PropertyGroup><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
                   <ItemGroup><Using Include="Altinn.App.Core.Features" /></ItemGroup>
-                  <ItemGroup><PackageReference Include="Altinn.App.Api" Version="8.8.0"/></ItemGroup>
+                  <ItemGroup><ProjectReference Include="../src/Altinn.App.Api/Altinn.App.Api.csproj" /></ItemGroup>
                 </Project>
                 """
             );
@@ -90,10 +91,11 @@ public sealed class UpgradeEngineTests
     public async Task ManualWorkIsAnOutcomeAndWhatCouldBeDoneCanBeApplied()
     {
         using var app = new AppFolder(
-            TaskBindingApps.Legacy.WithFile(
-                AppPaths.Metadata,
-                """{"dataTypes":[{"id":"a","taskId":"Task_1"},{"id":"b","taskId":"Task_1","taskIds":["Task_2"]}]}"""
-            )
+            Settled(TaskBindingApps.Legacy)
+                .WithFile(
+                    AppPaths.Metadata,
+                    """{"dataTypes":[{"id":"a","taskId":"Task_1"},{"id":"b","taskId":"Task_1","taskIds":["Task_2"]}]}"""
+                )
         );
 
         var plan = await Plan(app, new V8ToV9Upgrade());
