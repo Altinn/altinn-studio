@@ -10,12 +10,16 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 /// <summary>
 /// Converts v8 data processing rules (<c>ruleConnection</c>) into v9 calculation expressions in
 /// <c>App/models/{dataType}.calculation.json</c> (updating <c>{dataType}.schema.json</c> where a nullable calculation
-/// needs it) and removes each converted rule from <c>RuleConfiguration.json</c>.
+/// needs it), and converts the remaining rules into generated C# data processors under
+/// <c>App/logic/ConvertedLegacyRules/</c> registered in <c>App/Program.cs</c>. Each converted rule is removed from
+/// <c>RuleConfiguration.json</c>; rules that cannot be converted stay there with a Manual finding.
 /// </summary>
 internal sealed partial class DataProcessing : IMigration
 {
     private const int MaxExpressionDepth = 56;
     private const int MaxExpressionJsonLength = 65536;
+    private const string GeneratedFolderPrefix =
+        AppPaths.App + "/logic/" + DataProcessorGenerator.GeneratedFolder + "/";
 
     public string Id => "layouts.calculations";
     public string Name => "Data processing rules";
@@ -26,10 +30,10 @@ internal sealed partial class DataProcessing : IMigration
         var configurations = migration.Edits(FormsAppFiles.RuleConfigurations);
         var calculations = migration.Edits(FormsAppFiles.Calculations);
         var schemas = migration.Edits(FormsAppFiles.Schemas);
+        var code = migration.Edits(FormsAppFiles.Code);
         var pages = migration.Reads(FormsAppFiles.Layouts);
         var handlers = migration.Reads(FormsAppFiles.RuleHandlers);
         var optionFiles = migration.Reads(FormsAppFiles.Options);
-        var processors = migration.Reads(FormsAppFiles.ConvertedProcessors);
         var layoutSets = migration.ReadsSource(FormsAppFiles.LayoutSets);
         var metadata = migration.ReadsSource(FormsAppFiles.Metadata);
         var models = migration.ReadsSource(FormsAppFiles.DataModels);
@@ -39,7 +43,8 @@ internal sealed partial class DataProcessing : IMigration
             if (configFiles.All(file => file.Document.DataProcessing.Count == 0))
                 return;
 
-            var modelInfoBySet = ResolveModels(run.Read(layoutSets), run.Read(metadata));
+            var layoutSetDoc = run.Read(layoutSets);
+            var modelInfoBySet = ResolveModels(layoutSetDoc, run.Read(metadata));
             var modelTrees = run.Read(models).Select(file => file.Root).ToList();
             var allPages = run.Read(pages);
             var allHandlers = run.Read(handlers).ToDictionary(file => file.Path, file => file);
@@ -49,9 +54,11 @@ internal sealed partial class DataProcessing : IMigration
             var parsedOptions = new Dictionary<string, ValueList<FormsOption>?>(StringComparer.Ordinal);
             var openCalculations = run.Open(calculations).ToDictionary(file => file.Path);
             var openSchemas = run.Open(schemas).ToDictionary(file => file.Path);
-            var existingProcessors = run.Read(processors).ToDictionary(file => file.Path);
+            var openCode = run.Open(code);
+            var existingCodeByPath = openCode.ToDictionary(file => file.Path);
 
             var writersByConfig = new Dictionary<AppPath, V8RuleConfigurationWriter>();
+            var setContexts = new List<LayoutSetContext>();
             var candidates = new List<Candidate>();
 
             foreach (var configFile in configFiles)
@@ -67,6 +74,7 @@ internal sealed partial class DataProcessing : IMigration
                             : default
                     )
                     .Where(each => each.Rule is not null)
+                    .Select(each => (each.Entry, Rule: each.Rule ?? throw new InvalidOperationException()))
                     .ToList();
                 if (parsedRules.Count == 0)
                     continue;
@@ -75,20 +83,44 @@ internal sealed partial class DataProcessing : IMigration
                     configFile.Path.Parent
                     ?? throw new InvalidOperationException("A rule configuration is in a folder.");
                 var layoutSet = folder.FileName;
+                var handlerPath = folder.Combine("RuleHandler.js");
+                RuleHandler? handler = null;
+                string? handlerError = null;
+                if (!allHandlers.TryGetValue(handlerPath, out var rawHandler))
+                    handlerError = "RuleHandler.js was not found";
+                else if (!TextContent.TryDecode(rawHandler.Bytes.Span, out var script))
+                    handlerError = "RuleHandler.js is not UTF-8";
+                else
+                    handler = RuleHandler.Read(script.Value, out handlerError);
+
                 if (!modelInfoBySet.TryGetValue(layoutSet, out var modelInfo) || modelInfo.ClassRef is null)
                 {
                     foreach (var (entry, rule) in parsedRules)
                     {
-                        var validRule = rule ?? throw new InvalidOperationException();
-                        var at = new Evidence(configFile.Path, entry.Range.Start.Line, validRule.Id);
-                        run.Report(
-                            Finding.Manual(
-                                "layouts.processorModel",
-                                $"Layout set '{layoutSet}', rule '{validRule.Id}' ({validRule.Function}): the data model could "
-                                    + "not be resolved, so the data processing rule was kept for manual migration.",
-                                [at]
-                            )
-                        );
+                        var at = new Evidence(configFile.Path, entry.Range.Start.Line, rule.Id);
+                        if (handler is null)
+                        {
+                            run.Report(
+                                Finding.Manual(
+                                    "layouts.processorHandler",
+                                    $"Layout set '{layoutSet}', rule '{rule.Id}' ({rule.Function}): "
+                                        + $"{handlerError ?? "RuleHandler.js could not be read"}, so the data "
+                                        + "processing rule could not be converted.",
+                                    [at, new Evidence(handlerPath)]
+                                )
+                            );
+                        }
+                        else
+                        {
+                            run.Report(
+                                Finding.Manual(
+                                    "layouts.processorModel",
+                                    $"Layout set '{layoutSet}', rule '{rule.Id}' ({rule.Function}): the data model could "
+                                        + "not be resolved, so the data processing rule was kept for manual migration.",
+                                    [at]
+                                )
+                            );
+                        }
                     }
                     continue;
                 }
@@ -98,31 +130,37 @@ internal sealed partial class DataProcessing : IMigration
                 var layoutsDir = folder.Combine(AppPaths.LayoutsFolderName).Value;
                 var setPages = allPages.Where(page => page.Path.Directory == layoutsDir).ToList();
                 var neededFields = parsedRules
-                    .SelectMany(each => each.Rule?.Inputs ?? [])
+                    .SelectMany(each => each.Rule.Inputs)
                     .Where(input => !string.IsNullOrEmpty(input.Field))
                     .Select(input => RulePaths.WithoutRowIndices(input.Field))
                     .ToHashSet(StringComparer.Ordinal);
                 var inputOptions = CalculationInputOptions.Load(setPages, modelInfo.DataType, neededFields, OptionList);
-
-                var handlerPath = folder.Combine("RuleHandler.js");
-                RuleHandler? handler = null;
-                if (
-                    allHandlers.TryGetValue(handlerPath, out var rawHandler)
-                    && TextContent.TryDecode(rawHandler.Bytes.Span, out var script)
-                )
-                    handler = RuleHandler.Read(script.Value, out _);
-
                 var fields = DataModelFields.Of(modelTrees, modelInfo.ClassRef);
 
+                var setCandidates = new List<Candidate>();
                 foreach (var (entry, rule) in parsedRules)
                 {
-                    var validRule = rule ?? throw new InvalidOperationException();
-                    var candidate = new Candidate(layoutSet, configFile.Path, entry, validRule, modelInfo.DataType);
+                    var candidate = new Candidate(layoutSet, configFile.Path, entry, rule, modelInfo.DataType);
                     candidates.Add(candidate);
+                    setCandidates.Add(candidate);
                     TryConvertCandidate(candidate, fields, inputOptions, handler);
                 }
+
+                setContexts.Add(
+                    new LayoutSetContext(
+                        layoutSet,
+                        configFile.Path,
+                        handlerPath,
+                        handler,
+                        handlerError,
+                        modelInfo.ClassRef,
+                        fields,
+                        setCandidates
+                    )
+                );
             }
 
+            // Phase 1: Plan and write calculation expressions per data model.
             foreach (var group in candidates.GroupBy(c => c.Model, StringComparer.Ordinal))
             {
                 var rules = group.ToArray();
@@ -157,7 +195,6 @@ internal sealed partial class DataProcessing : IMigration
                         rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ConfigurationUnreadable);
                         rule.Manual = true;
                     }
-                    ReportNonConverted(run, rules);
                     continue;
                 }
 
@@ -178,7 +215,7 @@ internal sealed partial class DataProcessing : IMigration
                         continue;
 
                     var processorPath = ProcessorPath(rule.Layout);
-                    if (existingProcessors.TryGetValue(processorPath, out var existingProcessor))
+                    if (existingCodeByPath.TryGetValue(processorPath, out var existingProcessor))
                     {
                         if (!alreadyConverted.Contains(rule.Target))
                             rule.Problem = CalculationRejectedException.Describe(CalculationIssue.ExistingProcessor);
@@ -263,8 +300,217 @@ internal sealed partial class DataProcessing : IMigration
                         );
                     }
                 }
+            }
 
-                ReportNonConverted(run, rules);
+            // Report expression fallbacks (Info) and expression conflicts (Manual).
+            foreach (var candidate in candidates)
+            {
+                if (candidate.Problem is not { } problem)
+                    continue;
+                var at = new Evidence(candidate.ConfigPath, candidate.Entry.Range.Start.Line, candidate.Id);
+                ValueList<Evidence> evidence = candidate.SchemaPath is { } schemaPath
+                    ? [at, new Evidence(schemaPath)]
+                    : [at];
+                run.Report(
+                    Finding.Info(
+                        "layouts.expressionFallback",
+                        $"Layout set '{candidate.Layout}', calculation '{candidate.Rule.Function}' ({candidate.Id}): {problem}",
+                        evidence
+                    )
+                );
+                if (candidate.Manual)
+                {
+                    run.Report(
+                        Finding.Manual(
+                            "layouts.expressionConflicts",
+                            $"Layout set '{candidate.Layout}', rule '{candidate.Id}' ({candidate.Rule.Function}): "
+                                + $"{problem} Resolve the conflict before migrating this rule.",
+                            evidence
+                        )
+                    );
+                }
+            }
+
+            // Phase 2: Generate C# data processors for pending (non-expression, non-conflict) rules.
+            // A processor file already on disk still owns its class name, even if its original rules are gone.
+            var claimedLayoutSets = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var context in setContexts)
+            {
+                if (context.Pending.Count > 0 || existingCodeByPath.ContainsKey(ProcessorPath(context.LayoutSet)))
+                    claimedLayoutSets.Add(context.LayoutSet);
+            }
+            foreach (var configFile in configFiles)
+            {
+                if (configFile.Path.Parent is { } folder && existingCodeByPath.ContainsKey(ProcessorPath(folder.FileName)))
+                    claimedLayoutSets.Add(folder.FileName);
+            }
+            if (layoutSetDoc is not null)
+            {
+                var setParser = new V8LayoutSetsParser(layoutSetDoc.Document);
+                foreach (var entry in layoutSetDoc.Document.Sets)
+                {
+                    if (
+                        setParser.TryParse(entry, out var set, out _)
+                        && existingCodeByPath.ContainsKey(ProcessorPath(set.Id))
+                    )
+                        claimedLayoutSets.Add(set.Id);
+                }
+            }
+
+            var collisions = claimedLayoutSets
+                .GroupBy(ProcessorClassName, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() > 1)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Order(StringComparer.Ordinal).ToArray(),
+                    StringComparer.OrdinalIgnoreCase
+                );
+
+            existingCodeByPath.TryGetValue(AppPath.Parse(AppPaths.Program), out var programFile);
+            var allNames = CSharpNames.Of(openCode.Select(file => file.Root));
+            var appNames = CSharpNames.Of(
+                openCode
+                    .Where(file => !file.Path.Value.StartsWith(GeneratedFolderPrefix, StringComparison.Ordinal))
+                    .Select(file => file.Root)
+            );
+            var programUpdater = new ProgramRegistrationUpdater(programFile, allNames, appNames);
+
+            foreach (var context in setContexts)
+            {
+                var pending = context.Pending;
+                if (pending.Count == 0)
+                    continue;
+
+                if (context.Handler is null)
+                {
+                    foreach (var rule in pending)
+                    {
+                        var at = new Evidence(rule.ConfigPath, rule.Entry.Range.Start.Line, rule.Id);
+                        run.Report(
+                            Finding.Manual(
+                                "layouts.processorHandler",
+                                $"Layout set '{context.LayoutSet}', rule '{rule.Id}' ({rule.Rule.Function}): "
+                                    + $"{context.HandlerError ?? "RuleHandler.js could not be read"}, so the data "
+                                    + "processing rule could not be converted.",
+                                [at, new Evidence(context.HandlerPath)]
+                            )
+                        );
+                    }
+                    continue;
+                }
+
+                var className = ProcessorClassName(context.LayoutSet);
+                if (collisions.TryGetValue(className, out var collidingSets))
+                {
+                    var peers = collidingSets.Select(name => new Evidence(AppPath.Parse(AppPaths.Ui + "/" + name)));
+                    run.Report(
+                        Finding.Manual(
+                            "layouts.processorCollision",
+                            $"Layout set '{context.LayoutSet}': generated processor name '{className}' collides with "
+                                + "another layout set. Keep its data processing rules for manual conversion.",
+                            [.. peers]
+                        )
+                    );
+                    continue;
+                }
+
+                var generated = new DataProcessorGenerator(
+                    context.LayoutSet,
+                    context.ModelClassRef,
+                    [.. pending.Select(c => (c.Entry, c.Rule))],
+                    context.Handler,
+                    context.Fields
+                ).Generate();
+
+                foreach (var failed in generated.FailedRules)
+                {
+                    var at = new Evidence(context.ConfigPath, failed.Entry.Range.Start.Line, failed.Rule.Id);
+                    run.Report(
+                        Finding.Manual(
+                            "layouts.processorRules",
+                            $"Layout set '{context.LayoutSet}', rule '{failed.Rule.Id}' ({failed.Rule.Function}): "
+                                + $"{ProcessorComments.ManualConversion(failed.Problem)} Convert the rule manually "
+                                + "and remove it from RuleConfiguration.json.",
+                            [at]
+                        )
+                    );
+                }
+
+                if (generated.GeneratedCode is not { } generatedCode || generated.ConvertedRules.Count == 0)
+                    continue;
+
+                var processorPath = ProcessorPath(context.LayoutSet);
+                if (existingCodeByPath.TryGetValue(processorPath, out var existingProcessor))
+                {
+                    var existingText = TextContent.From(existingProcessor.Root.ToFullString());
+                    var same = existingText.Equals(
+                        TextContent.From(generatedCode),
+                        TextComparisonOptions.IgnoreBomAndLineEndings
+                    );
+                    if (!same)
+                    {
+                        run.Report(
+                            Finding.Manual(
+                                "layouts.processorConflict",
+                                $"Kept the existing processor '{processorPath}' and the rules for layout set "
+                                    + $"'{context.LayoutSet}'. Reconcile the rules with the existing implementation "
+                                    + "before removing them.",
+                                [new Evidence(processorPath), new Evidence(context.ConfigPath)]
+                            )
+                        );
+                        continue;
+                    }
+                    run.Report(
+                        Finding.Changed(
+                            "layouts.processorCreated",
+                            $"Removed {generated.ConvertedRules.Count} rule(s) from {context.ConfigPath} already "
+                                + $"present in {processorPath}.",
+                            [new Evidence(context.ConfigPath), new Evidence(processorPath, Symbol: generated.ClassName)]
+                        )
+                    );
+                }
+                else
+                {
+                    run.Create(code, processorPath, generatedCode);
+                    run.Report(
+                        Finding.Changed(
+                            "layouts.processorCreated",
+                            $"Generated data processor {processorPath} from {generated.ConvertedRules.Count} rule(s) "
+                                + $"in {context.ConfigPath}.",
+                            [new Evidence(processorPath, Symbol: generated.ClassName), new Evidence(context.ConfigPath)]
+                        )
+                    );
+                }
+
+                if (!programUpdater.TryRegister(generated.ClassName))
+                {
+                    run.Report(
+                        Finding.Manual(
+                            "layouts.processorRegistration",
+                            $"Layout set '{context.LayoutSet}': register {generated.ClassName} as both "
+                                + "IDataProcessor and IDataWriteProcessor before the app's existing data processors "
+                                + "in App/Program.cs.",
+                            [new Evidence(AppPath.Parse(AppPaths.Program)), new Evidence(processorPath)]
+                        )
+                    );
+                }
+
+                var writer = writersByConfig[context.ConfigPath];
+                foreach (var entry in generated.ConvertedRules)
+                    writer.RemoveRule(entry);
+            }
+
+            var registered = programUpdater.Apply();
+            if (registered.Count > 0)
+            {
+                var programPath = AppPath.Parse(AppPaths.Program);
+                run.Report(
+                    Finding.Changed(
+                        "layouts.processorsRegistered",
+                        $"Registered {string.Join(", ", registered)} in {programPath}.",
+                        [.. registered.Select(name => new Evidence(programPath, Symbol: name))]
+                    )
+                );
             }
 
             ValueList<FormsOption>? OptionList(string id)
@@ -439,38 +685,6 @@ internal sealed partial class DataProcessing : IMigration
         }
     }
 
-    private static void ReportNonConverted(MigrationRun run, Candidate[] rules)
-    {
-        foreach (var rule in rules)
-        {
-            if (rule.Problem is not { } problem)
-                continue;
-            var at = new Evidence(rule.ConfigPath, rule.Entry.Range.Start.Line, rule.Id);
-            ValueList<Evidence> evidence = rule.SchemaPath is { } schemaPath ? [at, new Evidence(schemaPath)] : [at];
-            if (rule.Manual)
-            {
-                run.Report(
-                    Finding.Manual(
-                        "layouts.expressionConflicts",
-                        $"Layout set '{rule.Layout}', rule '{rule.Id}' ({rule.Rule.Function}): {problem} Resolve the "
-                            + "conflict before migrating this rule.",
-                        evidence
-                    )
-                );
-            }
-            else
-            {
-                run.Report(
-                    Finding.Manual(
-                        "layouts.expressionFallback",
-                        $"Layout set '{rule.Layout}', rule '{rule.Id}' ({rule.Rule.Function}): {problem}",
-                        evidence
-                    )
-                );
-            }
-        }
-    }
-
     private static bool TryReadV9Calculations(FormsCalculationsDocument document, List<V9Calculation> result)
     {
         var parser = new V9CalculationsParser(document);
@@ -609,7 +823,7 @@ internal sealed partial class DataProcessing : IMigration
     }
 
     private static AppPath ProcessorPath(string layoutSetName) =>
-        AppPath.Parse(AppPaths.App + "/logic/ConvertedLegacyRules/" + ProcessorClassName(layoutSetName) + ".cs");
+        AppPath.Parse(GeneratedFolderPrefix + ProcessorClassName(layoutSetName) + ".cs");
 
     internal static string ProcessorClassName(string name)
     {
@@ -762,6 +976,28 @@ internal sealed partial class DataProcessing : IMigration
             };
         }
         return length;
+    }
+
+    private sealed class LayoutSetContext(
+        string layoutSet,
+        AppPath configPath,
+        AppPath handlerPath,
+        RuleHandler? handler,
+        string? handlerError,
+        string modelClassRef,
+        DataModelFields? fields,
+        List<Candidate> candidates
+    )
+    {
+        public string LayoutSet { get; } = layoutSet;
+        public AppPath ConfigPath { get; } = configPath;
+        public AppPath HandlerPath { get; } = handlerPath;
+        public RuleHandler? Handler { get; } = handler;
+        public string? HandlerError { get; } = handlerError;
+        public string ModelClassRef { get; } = modelClassRef;
+        public DataModelFields? Fields { get; } = fields;
+        public List<Candidate> Candidates { get; } = candidates;
+        public List<Candidate> Pending => [.. Candidates.Where(c => c.Problem is not null && !c.Manual)];
     }
 
     private sealed class Candidate(

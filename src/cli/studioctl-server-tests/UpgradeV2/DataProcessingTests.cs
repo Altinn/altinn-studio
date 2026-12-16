@@ -3,6 +3,8 @@ using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.UpgradeV2;
 
@@ -13,6 +15,7 @@ public sealed class DataProcessingTests
     private const string Page = "App/ui/form/layouts/Page.json";
     private const string CalcFile = "App/models/model.calculation.json";
     private const string SchemaFile = "App/models/model.schema.json";
+    private const string ProcessorFile = "App/logic/ConvertedLegacyRules/FormDataProcessor.cs";
 
     private const string DefaultModel = """
         namespace TestModels
@@ -37,14 +40,72 @@ public sealed class DataProcessingTests
         }
         """;
 
-    private static AppSnapshot Snapshot(TestApp app) => UpgradeRun.Snapshot(app).Given(V8Project.Value, null);
+    private const string DefaultProgram = """
+        using Altinn.App.Core.Features;
+        using Microsoft.Extensions.DependencyInjection;
+
+        public static class Program
+        {
+            public static void RegisterCustomAppServices(IServiceCollection services)
+            {
+                services.AddTransient<IDataProcessor, ExistingProcessor>();
+            }
+        }
+
+        public class ExistingProcessor : IDataProcessor
+        {
+            public System.Threading.Tasks.Task ProcessDataRead(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid? dataId, object data, string? language) => System.Threading.Tasks.Task.CompletedTask;
+            public System.Threading.Tasks.Task ProcessDataWrite(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid? dataId, object data, object? previousData, string? language) => System.Threading.Tasks.Task.CompletedTask;
+        }
+        """;
+
+    private const string AppCoreStub = """
+        using System;
+        using System.Collections.Generic;
+        using System.Threading.Tasks;
+
+        namespace Altinn.Platform.Storage.Interface.Models
+        {
+            public class Instance { }
+        }
+
+        namespace Altinn.App.Core.Models
+        {
+            public enum ChangeType { Updated, Created, Deleted }
+            public interface IInstanceDataMutator { }
+            public record FormDataChange(ChangeType Type, object CurrentFormData);
+            public record DataElementChanges(IEnumerable<FormDataChange> FormDataChanges);
+        }
+
+        namespace Altinn.App.Core.Features
+        {
+            public interface IDataProcessor
+            {
+                Task ProcessDataRead(Altinn.Platform.Storage.Interface.Models.Instance instance, Guid? dataId, object data, string? language);
+                Task ProcessDataWrite(Altinn.Platform.Storage.Interface.Models.Instance instance, Guid? dataId, object data, object? previousData, string? language);
+            }
+
+            public interface IDataWriteProcessor
+            {
+                Task ProcessDataWrite(Altinn.App.Core.Models.IInstanceDataMutator mutator, string taskId, Altinn.App.Core.Models.DataElementChanges changes, string? language);
+            }
+        }
+        """;
+
+    private static readonly Lazy<CSharpProject> _appProject = new(() =>
+        TestProject.Referencing(("Altinn.App.Core", AppCoreStub))
+    );
+
+    private static AppSnapshot Snapshot(TestApp app, bool compiled = false) =>
+        UpgradeRun.Snapshot(app).Given(V8Project.Value, compiled ? _appProject.Value : null);
 
     private static TestApp BaseApp(
         string ruleConnectionJson,
         string handlerJs,
         string? pageJson = null,
         string? schemaJson = null,
-        string? modelCode = null
+        string? modelCode = null,
+        string? programCode = DefaultProgram
     )
     {
         var app = TestApp
@@ -54,6 +115,8 @@ public sealed class DataProcessingTests
             .WithFile("App/models/Root.cs", modelCode ?? DefaultModel)
             .WithFile(Rules, "{\"data\":{\"ruleConnection\":" + ruleConnectionJson + "}}")
             .WithFile(Handler, handlerJs);
+        if (programCode is not null)
+            app = app.WithFile(AppPaths.Program, programCode);
         if (pageJson is not null)
             app = app.WithFile(Page, pageJson);
         if (schemaJson is not null)
@@ -73,6 +136,26 @@ public sealed class DataProcessingTests
             result.Add(calc);
         }
         return [.. result];
+    }
+
+    private static void CompilesInUpgradedApp(UpgradeRun run, params string[] paths)
+    {
+        var compilation = UpgradedApp.Compile(
+            _appProject.Value.WithoutCode,
+            paths.Select(path =>
+                CSharpSyntaxTree.ParseText(
+                    run.Text(path),
+                    CSharpDocument.WithoutProject,
+                    path,
+                    cancellationToken: TestContext.Current.CancellationToken
+                )
+            )
+        );
+        var errors = compilation
+            .GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
     }
 
     [Fact]
@@ -251,40 +334,277 @@ public sealed class DataProcessingTests
 
         var step = run.Step("layouts.calculations");
         Assert.Equal(StepStatus.Manual, step.Status);
-        var finding = Assert.Single(step.Findings);
-        Assert.Equal("layouts.expressionConflicts", finding.Code);
+        Assert.Contains(step.Findings, finding => finding.Code == "layouts.expressionConflicts");
+        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
         Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
         Assert.Single(rules.DataProcessing);
     }
 
-    [Fact]
-    public async Task ConnectedRulesFallBackTogetherAndStayInRuleConfiguration()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConnectedRulesBecomeACompilingGeneratedDataProcessorRegisteredBeforeAppProcessors(bool compiled)
     {
         var app = BaseApp(
             """
             {
               "first": {
-                "selectedFunction": "sum",
+                "selectedFunction": "step",
                 "inputParams": { "a": "a" },
                 "outParams": { "outParam0": "b" }
               },
               "second": {
-                "selectedFunction": "sum",
+                "selectedFunction": "roundSum",
                 "inputParams": { "a": "b" },
                 "outParams": { "outParam0": "total" }
               }
             }
             """,
-            "var ruleHandlerObject = { sum: function(obj) { return (obj.a ? +obj.a : 0) + 1; } };"
+            """
+            var ruleHandlerObject = {
+              step: function(obj) { return (obj.a ? +obj.a : 0) + 1; },
+              roundSum: function(obj) { return Math.round((obj.a ? +obj.a : 0) * 1.5); }
+            };
+            """
+        );
+
+        var run = await UpgradeRun.Of(Snapshot(app, compiled), new DataProcessing());
+
+        var step = run.Step("layouts.calculations");
+        Assert.Equal(StepStatus.Completed, step.Status);
+        Assert.Contains(step.Findings, f => f.Code == "layouts.processorCreated" && f.Kind == FindingKind.Changed);
+        Assert.Contains(step.Findings, f => f.Code == "layouts.processorsRegistered" && f.Kind == FindingKind.Changed);
+        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+
+        var processorCode = run.Text(ProcessorFile);
+        Assert.Contains("public class FormDataProcessor", processorCode, StringComparison.Ordinal);
+        Assert.Contains("Math.Round(", processorCode, StringComparison.Ordinal);
+
+        var programCode = run.Text(AppPaths.Program);
+        Assert.Contains("using Altinn.App.Logic.ConvertedLegacyRules;", programCode, StringComparison.Ordinal);
+        Assert.Contains(
+            "ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>()",
+            programCode,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>()",
+            programCode,
+            StringComparison.Ordinal
+        );
+
+        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.Empty(rules.DataProcessing);
+
+        CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
+    }
+
+    [Fact]
+    public async Task MixedRulesWriteExpressionsAndProcessorAndLeaveUnsupportedRuleForManualWork()
+    {
+        var app = BaseApp(
+            """
+            {
+              "expr": {
+                "selectedFunction": "sum",
+                "inputParams": { "a": "a", "b": "b" },
+                "outParams": { "outParam0": "total" }
+              },
+              "csharp": {
+                "selectedFunction": "rounded",
+                "inputParams": { "a": "a" },
+                "outParams": { "outParam0": "text" }
+              },
+              "manual": {
+                "selectedFunction": "unsupported",
+                "inputParams": { "a": "a" },
+                "outParams": { "outParam0": "selection" }
+              }
+            }
+            """,
+            """
+            var ruleHandlerObject = {
+              sum: function(obj) { return (obj.a ? +obj.a : 0) + (obj.b ? +obj.b : 0); },
+              rounded: function(obj) { return Math.round(obj.a ? +obj.a : 0).toString(); },
+              unsupported: function(obj) { const h = x => x; return h(obj.a).toString(); }
+            };
+            """
         );
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
         var step = run.Step("layouts.calculations");
         Assert.Equal(StepStatus.Manual, step.Status);
-        Assert.Equal(2, step.Findings.Count);
-        Assert.All(step.Findings, finding => Assert.Equal(FindingKind.Manual, finding.Kind));
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.Single(ReadCalculations(run));
+        Assert.NotNull(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.DoesNotContain("TODO: Manual conversion required", run.Text(ProcessorFile), StringComparison.Ordinal);
+
+        var manualFinding = Assert.Single(step.Findings, f => f.Kind == FindingKind.Manual);
+        Assert.Equal("layouts.processorRules", manualFinding.Code);
+        Assert.Contains("manual", manualFinding.Message, StringComparison.Ordinal);
+        Assert.Contains("unsupported", manualFinding.Message, StringComparison.Ordinal);
+
+        // Converted rules removed; only the unconvertible rule stays in RuleConfiguration.json.
+        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.Equal(["manual"], rules.DataProcessing.Select(r => r.Id));
+
+        CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
+    }
+
+    [Fact]
+    public async Task WhenAllPendingRulesFailCSharpConversionNoProcessorFileIsCreated()
+    {
+        var app = BaseApp(
+            """
+            {
+              "bad": {
+                "selectedFunction": "unsupported",
+                "inputParams": { "a": "a" },
+                "outParams": { "outParam0": "total" }
+              }
+            }
+            """,
+            "var ruleHandlerObject = { unsupported: function(obj) { return new Date().getFullYear(); } };"
+        );
+
+        var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
+        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.Equal(DefaultProgram, run.Text(AppPaths.Program));
+        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.Equal(["bad"], rules.DataProcessing.Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task ExistingDifferentProcessorFileCausesConflictAndKeepsRules()
+    {
+        var app = BaseApp(
+                """
+                {
+                  "rounded": {
+                    "selectedFunction": "rounded",
+                    "inputParams": { "a": "a" },
+                    "outParams": { "outParam0": "total" }
+                  }
+                }
+                """,
+                "var ruleHandlerObject = { rounded: function(obj) { return Math.round(obj.a ? +obj.a : 0); } };"
+            )
+            .WithFile(ProcessorFile, "// hand-edited processor\n");
+
+        var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
+        Assert.Contains(run.Step("layouts.calculations").Findings, f => f.Code == "layouts.processorConflict");
+        Assert.Equal("// hand-edited processor\n", run.Text(ProcessorFile));
+        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.Single(rules.DataProcessing);
+    }
+
+    [Fact]
+    public async Task ExistingProcessorFileStillOwnsItsNameAgainstACollidingLayoutSet()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.LayoutSets,
+                """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]},{"id":"Form","dataType":"model","tasks":["Task_2"]}]}"""
+            )
+            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","appLogic":{"classRef":"TestModels.Root"}}]}""")
+            .WithFile("App/models/Root.cs", DefaultModel)
+            .WithFile(AppPaths.Program, DefaultProgram)
+            .WithFile(ProcessorFile, "// owned by 'form'\n")
+            .WithFile(
+                "App/ui/Form/RuleConfiguration.json",
+                """{"data":{"ruleConnection":{"r":{"selectedFunction":"rounded","inputParams":{"a":"a"},"outParams":{"outParam0":"total"}}}}}"""
+            )
+            .WithFile(
+                "App/ui/Form/RuleHandler.js",
+                "var ruleHandlerObject = { rounded: function(obj) { return Math.round(obj.a ? +obj.a : 0); } };"
+            );
+
+        var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
+        Assert.Contains(run.Step("layouts.calculations").Findings, f => f.Code == "layouts.processorCollision");
+        Assert.Equal("// owned by 'form'\n", run.Text(ProcessorFile));
+    }
+
+    [Fact]
+    public async Task MissingRegistrationMethodLeavesRegistrationManualAndStillCreatesProcessor()
+    {
+        var app = BaseApp(
+            """
+            {
+              "rounded": {
+                "selectedFunction": "rounded",
+                "inputParams": { "a": "a" },
+                "outParams": { "outParam0": "total" }
+              }
+            }
+            """,
+            "var ruleHandlerObject = { rounded: function(obj) { return Math.round(obj.a ? +obj.a : 0); } };",
+            programCode: "Console.WriteLine();\n"
+        );
+
+        var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
+
+        var step = run.Step("layouts.calculations");
+        Assert.Equal(StepStatus.Manual, step.Status);
+        Assert.Contains(step.Findings, f => f.Code == "layouts.processorCreated");
+        Assert.Contains(step.Findings, f => f.Code == "layouts.processorRegistration" && f.Kind == FindingKind.Manual);
+        Assert.NotNull(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.True(FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)), out var rules, out _));
+        Assert.Empty(rules.DataProcessing);
+    }
+
+    [Fact]
+    public async Task ShadowedGeneratedClassNameIsQualifiedInProgramCs()
+    {
+        var app = BaseApp(
+            """
+            {
+              "rounded": {
+                "selectedFunction": "rounded",
+                "inputParams": { "a": "a" },
+                "outParams": { "outParam0": "total" }
+              }
+            }
+            """,
+            "var ruleHandlerObject = { rounded: function(obj) { return Math.round(obj.a ? +obj.a : 0); } };",
+            programCode: """
+            using Altinn.App.Core.Features;
+            using Microsoft.Extensions.DependencyInjection;
+
+            public static class Program
+            {
+                public static void RegisterCustomAppServices(IServiceCollection services)
+                {
+                    services.AddTransient<IDataProcessor, MyApp.FormDataProcessor>();
+                }
+            }
+
+            namespace MyApp
+            {
+                public class FormDataProcessor : IDataProcessor
+                {
+                    public System.Threading.Tasks.Task ProcessDataRead(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid? dataId, object data, string? language) => System.Threading.Tasks.Task.CompletedTask;
+                    public System.Threading.Tasks.Task ProcessDataWrite(Altinn.Platform.Storage.Interface.Models.Instance instance, System.Guid? dataId, object data, object? previousData, string? language) => System.Threading.Tasks.Task.CompletedTask;
+                }
+            }
+            """
+        );
+
+        var run = await UpgradeRun.Of(Snapshot(app, compiled: true), new DataProcessing());
+
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.calculations").Status);
+        Assert.Contains(
+            "global::Altinn.App.Logic.ConvertedLegacyRules.FormDataProcessor",
+            run.Text(AppPaths.Program),
+            StringComparison.Ordinal
+        );
+        CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
     }
 
     [Fact]

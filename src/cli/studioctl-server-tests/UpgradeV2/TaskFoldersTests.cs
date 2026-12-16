@@ -296,4 +296,41 @@ public sealed class TaskFoldersTests
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
         Assert.Equal(StepStatus.Completed, run.Step("app.dataTypeTaskIds").Status);
     }
+
+    [Fact]
+    public async Task UnfinishedDataProcessingRulesHoldBackTheMove()
+    {
+        var rules = """
+            {
+              "data": {
+                "ruleConnection": {
+                  "r1": {
+                    "selectedFunction": "unsupported",
+                    "inputParams": { "a": "FieldA" },
+                    "outParams": { "outParam0": "FieldB" }
+                  }
+                }
+              }
+            }
+            """;
+        var app = App("""{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/form/RuleConfiguration.json", rules)
+            .WithFile("App/ui/form/RuleHandler.js", "var ruleHandlerObject = {};")
+            .WithFile(
+                "App/models/Model.cs",
+                "namespace App.Models; public class Model { public int? FieldA { get; set; } public int? FieldB { get; set; } }"
+            )
+            .WithFile(
+                AppPaths.Metadata,
+                """{"id":"org/app","dataTypes":[{"id":"model","appLogic":{"classRef":"App.Models.Model"}}]}"""
+            );
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
+        Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
+        Assert.True(Has(run, AppPaths.LayoutSets));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+    }
 }

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -93,6 +95,65 @@ internal sealed class DataModelFields
             type = Declared(WithoutNullable(current), type);
         }
         return null;
+    }
+
+    /// <summary>
+    /// Resolves how generated C# reads and writes a JSON path on a variable named <c>model</c>. Collection items are
+    /// read with <c>ElementAtOrDefault</c>, and a path through a collection cannot be written.
+    /// </summary>
+    public ModelMember? MemberOf(string path)
+    {
+        var type = _root;
+        var read = new StringBuilder("model");
+        string? write = "model";
+        TypeSyntax? finalType = null;
+        var steps = path.Split('.');
+        for (var index = 0; index < steps.Length; index++)
+        {
+            var segment = steps[index];
+            var bracket = segment.IndexOf('[', StringComparison.Ordinal);
+            var jsonName = bracket >= 0 ? segment[..bracket] : segment;
+            if (type is null || Property(type, jsonName) is not { } property)
+                return null;
+
+            var propName = property.Identifier.ValueText;
+            var csharpName = SyntaxFacts.GetKeywordKind(propName) == SyntaxKind.None ? propName : "@" + propName;
+            var isLast = index == steps.Length - 1;
+            read.Append(index == 0 ? "." : "?.").Append(csharpName);
+            if (write is not null)
+                write = index == 0 ? $"model.{csharpName}" : $"({write} ??= new()).{csharpName}";
+
+            var current = property.Type;
+            if (bracket >= 0)
+            {
+                if (
+                    !TryElementType(current, out current)
+                    || !segment.EndsWith(']')
+                    || !int.TryParse(
+                        segment[(bracket + 1)..^1],
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out var itemIndex
+                    )
+                )
+                    return null;
+                read.Append("?.ElementAtOrDefault(").Append(itemIndex).Append(')');
+                write = null;
+            }
+            else if (isLast && TryElementType(current, out _))
+            {
+                return null;
+            }
+
+            if (isLast)
+                finalType = current;
+            else
+                type = Declared(WithoutNullable(current), type);
+        }
+
+        if (finalType is null || FriendlyType(finalType) is not { } friendly)
+            return null;
+        return new ModelMember(read.ToString(), write, friendly);
     }
 
     private static bool TryElementType(TypeSyntax type, out TypeSyntax element)
@@ -310,3 +371,8 @@ internal sealed class DataModelFields
             type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(space => space.Name.ToString())
         );
 }
+
+/// <param name="Read">A null-safe C# expression for the value, such as <c>model.A?.B</c>.</param>
+/// <param name="Write">An assignable C# target that creates missing parents, or <c>null</c>.</param>
+/// <param name="Type">The friendly C# type name, such as <c>decimal?</c>.</param>
+internal sealed record ModelMember(string Read, string? Write, string Type);
