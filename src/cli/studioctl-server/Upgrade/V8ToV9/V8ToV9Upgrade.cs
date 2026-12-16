@@ -259,7 +259,7 @@ internal sealed class V8ToV9Upgrade(
             useStudioProjects ? _studioProjects ?? new StudioProjects.RootRequired() : null,
             _parentBuildProps
         );
-        List<IMigration> after =
+        IMigration[] after =
         [
             Dockerfile(),
             new DependentProjects(),
@@ -279,17 +279,8 @@ internal sealed class V8ToV9Upgrade(
                 "The framework v9 runs on has the debug logger, and the package's own does not build beside it."
             ),
             new ImplicitUsings(),
-        ];
-
-        // In Studio project mode, packages are replaced by local project references and no NuGet versions are queried.
-        if (!useStudioProjects)
-        {
-            // After RemovedPackage so removed packages are not checked.
-            after.Add(new PackagesForV9());
-            after.Add(new PackageFloors());
-        }
-
-        after.AddRange([
+            // After RemovedPackage so removed packages are not checked. Studio projects use local references.
+            .. (useStudioProjects ? Array.Empty<IMigration>() : [new PackagesForV9(), new PackageFloors()]),
             new UnusedPdfFormatters(),
             new KnownScenarios(),
             new MovedNamespaces(
@@ -404,17 +395,11 @@ internal sealed class V8ToV9Upgrade(
             new GeneratedFileContentTypes(),
             // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
             new SchemaRefs(usePackageVersion: !useStudioProjects),
-        ]);
-        return [framework, .. AfterFramework(framework.Id, after)];
+        ];
+        return [framework, .. after.Select(migration => new Requiring(migration, framework.Id))];
     }
 
-    // Everything after the framework step that edits files requires it to have completed, so an app never ends up with
-    // v9 code or configuration on v8 packages. Migrations that declare no edits only report and are left unwrapped.
-    private static IEnumerable<IMigration> AfterFramework(string frameworkId, IReadOnlyList<IMigration> migrations) =>
-        migrations.Select(migration =>
-            MigrationBuilder.Define(migration).Edits.Count > 0 ? new Requiring(migration, frameworkId) : migration
-        );
-
+    // An app must never end up with v9 code or configuration on v8 packages. Checks can still report.
     private sealed class Requiring(IMigration inner, string requiredId) : IMigration
     {
         public string Id => inner.Id;
@@ -424,7 +409,8 @@ internal sealed class V8ToV9Upgrade(
         public void Define(MigrationBuilder migration)
         {
             inner.Define(migration);
-            migration.Requires(requiredId);
+            if (migration.HasEdits)
+                migration.Requires(requiredId);
         }
     }
 

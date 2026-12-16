@@ -46,6 +46,8 @@ internal sealed class MigrationBuilder
 
     private MigrationBuilder() { }
 
+    internal bool HasEdits => _edits.Count > 0;
+
     public FileInput<T> Reads<T>(AppFile<T> file)
         where T : class, IAppDocument => new(Declare(_reads, file), fromSource: false);
 
