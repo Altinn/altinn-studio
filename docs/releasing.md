@@ -27,6 +27,8 @@ on push:
   once the branch exists.
 - A studioctl release waits for a reviewer of the `code-signing` environment to approve its signing job. To check
   that signing works without releasing, run the workflow by hand on `main` with dry run.
+  Only the CLI, installer script, server executable and our own assemblies go to the signing service.
+  Bundled third-party libraries keep their original signatures or remain unsigned.
 
 ## Prereleases
 

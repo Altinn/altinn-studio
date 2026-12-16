@@ -57,12 +57,17 @@ func TestWindowsSigningPathsCoverWindowsPlatformsOnly(t *testing.T) {
 
 	got := windowsSigningPaths(platforms, "all")
 	want := []string{
-		"install.sh",
 		"install.ps1",
 		"studioctl-windows-amd64.exe",
-		"staged-resources-windows-amd64",
+		"staged-resources-windows-amd64/studioctl-server/studioctl-server.exe",
+		"staged-resources-windows-amd64/studioctl-server/studioctl-server.dll",
+		"staged-resources-windows-amd64/studioctl-server/Altinn.Studio.AppDist.dll",
+		"staged-resources-windows-amd64/studioctl-server/Altinn.Studio.Common.dll",
 		"studioctl-windows-arm64.exe",
-		"staged-resources-windows-arm64",
+		"staged-resources-windows-arm64/studioctl-server/studioctl-server.exe",
+		"staged-resources-windows-arm64/studioctl-server/studioctl-server.dll",
+		"staged-resources-windows-arm64/studioctl-server/Altinn.Studio.AppDist.dll",
+		"staged-resources-windows-arm64/studioctl-server/Altinn.Studio.Common.dll",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("windowsSigningPaths() = %v, want %v", got, want)

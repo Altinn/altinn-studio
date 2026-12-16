@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 )
 
@@ -17,43 +16,23 @@ const (
 	testSignatureContent = "signature"
 )
 
-func TestUnsignedWindowsFilesFindsFilesWithoutSignature(t *testing.T) {
+func TestCopyFilesForSigningExcludesDependencies(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	writeTestPE(t, filepath.Join(root, "studioctl-windows-amd64.exe"), false)
-	writeTestPE(t, filepath.Join(root, "resources", "server", "studioctl-server.dll"), false)
-	writeTestPE(t, filepath.Join(root, "resources", "server", "System.Runtime.dll"), true)
-	writeTestFile(t, filepath.Join(root, "resources", "server", "appsettings.json"), "{}")
-	writeTestFile(t, filepath.Join(root, "install.ps1"), "Write-Host hi\n")
-	writeTestFile(t, filepath.Join(root, "install.sh"), "echo hi\n")
-	writeTestPE(t, filepath.Join(root, "studioctl-linux-amd64.exe"), false)
-
-	files, err := UnsignedWindowsFiles(root, []string{
-		"studioctl-windows-amd64.exe",
-		"resources",
-		"install.ps1",
-		"install.sh",
-		"missing-dir",
-	})
-	if err != nil {
-		t.Fatalf("UnsignedWindowsFiles() error = %v", err)
+	root, dst := t.TempDir(), t.TempDir()
+	files := []string{"server/studioctl-server.dll"}
+	writeTestPE(t, filepath.Join(root, files[0]), false)
+	writeTestPE(t, filepath.Join(root, "server", "Acornima.dll"), false)
+	writeTestPE(t, filepath.Join(root, "server", "System.Runtime.dll"), true)
+	if err := CopyFilesForSigning(root, dst, files); err != nil {
+		t.Fatal(err)
 	}
-
-	want := []string{"install.ps1", "resources/server/studioctl-server.dll", "studioctl-windows-amd64.exe"}
-	if !slices.Equal(files, want) {
-		t.Fatalf("UnsignedWindowsFiles() = %v, want %v", files, want)
+	got, err := relativeRegularFiles(dst)
+	if err != nil || len(got) != 1 || got[0] != files[0] {
+		t.Fatalf("files to sign = %v, error = %v, want %v", got, err, files)
 	}
-}
-
-func TestUnsignedWindowsFilesRejectsInvalidExecutable(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, "broken.exe"), "not a PE file")
-
-	if _, err := UnsignedWindowsFiles(root, []string{"broken.exe"}); err == nil {
-		t.Fatal("UnsignedWindowsFiles() error = nil, want error for an invalid executable")
+	if err := CopyFilesForSigning(root, root, files); !errors.Is(err, errSigningDirNotEmpty) {
+		t.Fatalf("copy onto source: %v", err)
 	}
 }
 
@@ -69,10 +48,11 @@ func TestReplaceWithSignedFilesReplacesContentAndKeepsMode(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(root, "install.ps1"), "Write-Host hi\n")
 
-	files, err := UnsignedWindowsFiles(root, []string{"resources", "install.ps1"})
+	before, err := os.Stat(target)
 	if err != nil {
-		t.Fatalf("UnsignedWindowsFiles() error = %v", err)
+		t.Fatal(err)
 	}
+	files := []string{"resources/studioctl-server.exe", "install.ps1"}
 	if copyErr := CopyFilesForSigning(root, signedDir, files); copyErr != nil {
 		t.Fatalf("CopyFilesForSigning() error = %v", copyErr)
 	}
@@ -84,20 +64,16 @@ func TestReplaceWithSignedFilesReplacesContentAndKeepsMode(t *testing.T) {
 		t.Fatalf("ReplaceWithSignedFiles() error = %v", replaceErr)
 	}
 
-	remaining, err := UnsignedWindowsFiles(root, []string{"resources", "install.ps1"})
-	if err != nil {
-		t.Fatalf("UnsignedWindowsFiles() error = %v", err)
-	}
-	if len(remaining) != 0 {
-		t.Fatalf("unsigned files after replace = %v, want none", remaining)
+	if signed, signatureErr := hasAuthenticodeSignature(target); signatureErr != nil || !signed {
+		t.Fatalf("replaced executable signed = %v, error = %v", signed, signatureErr)
 	}
 	assertFileContent(t, filepath.Join(root, "install.ps1"), signedScript)
 	info, err := os.Stat(target)
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	if info.Mode().Perm() != 0o755 {
-		t.Fatalf("mode = %v, want 0755", info.Mode().Perm())
+	if info.Mode().Perm() != before.Mode().Perm() {
+		t.Fatalf("mode = %v, want %v", info.Mode().Perm(), before.Mode().Perm())
 	}
 }
 

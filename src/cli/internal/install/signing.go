@@ -16,62 +16,22 @@ import (
 const powerShellSignatureBegin = "# SIG # Begin signature block"
 
 var (
+	errSigningDirNotEmpty  = errors.New("signing destination must be empty")
 	errSignedFilesMismatch = errors.New("signed files do not match the files to sign")
 	errSignedFileUnsigned  = errors.New("signed file has no signature")
 	errNoDataDirectories   = errors.New("portable executable has no optional header")
 )
 
-// UnsignedWindowsFiles lists the files below the given paths, relative to root, that Windows checks for a publisher
-// signature and that have none. Organizations that allow software by publisher, with App Control or AppLocker,
-// block such files. The paths name files or directories relative to root, and paths that do not exist are skipped.
-func UnsignedWindowsFiles(root string, paths []string) ([]string, error) {
-	var files []string
-	for _, path := range paths {
-		found, err := unsignedWindowsFilesIn(root, filepath.Join(root, path))
-		if err != nil {
-			return nil, fmt.Errorf("find unsigned Windows files in %s: %w", path, err)
-		}
-		files = append(files, found...)
-	}
-	slices.Sort(files)
-	return slices.Compact(files), nil
-}
-
-func unsignedWindowsFilesIn(root, start string) ([]string, error) {
-	if _, err := os.Lstat(start); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-
-	var files []string
-	walkErr := filepath.WalkDir(start, func(filePath string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !entry.Type().IsRegular() {
-			return nil
-		}
-		signable, signed, stateErr := windowsSignatureState(filePath)
-		if stateErr != nil {
-			return stateErr
-		}
-		if !signable || signed {
-			return nil
-		}
-		rel, relErr := filepath.Rel(root, filePath)
-		if relErr != nil {
-			return fmt.Errorf("compute relative path: %w", relErr)
-		}
-		files = append(files, filepath.ToSlash(rel))
-		return nil
-	})
-	if walkErr != nil {
-		return nil, fmt.Errorf("walk %s: %w", start, walkErr)
-	}
-	return files, nil
-}
-
 // CopyFilesForSigning copies files, relative to root, to the same relative paths below dst.
 func CopyFilesForSigning(root, dst string, files []string) error {
+	// A stale file here would also be sent to the signing service.
+	entries, err := os.ReadDir(dst)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("check signing destination: %w", err)
+	}
+	if len(entries) != 0 {
+		return errSigningDirNotEmpty
+	}
 	for _, file := range files {
 		source := filepath.Join(root, filepath.FromSlash(file))
 		if err := copyFile(source, filepath.Join(dst, filepath.FromSlash(file))); err != nil {
@@ -101,7 +61,7 @@ func ReplaceWithSignedFiles(root, signedDir string, files []string) error {
 
 	for _, file := range expected {
 		signedPath := filepath.Join(signedDir, filepath.FromSlash(file))
-		if _, signed, stateErr := windowsSignatureState(signedPath); stateErr != nil {
+		if signed, stateErr := hasWindowsSignature(signedPath); stateErr != nil {
 			return stateErr
 		} else if !signed {
 			return fmt.Errorf("%w: %s", errSignedFileUnsigned, file)
@@ -119,16 +79,14 @@ func ReplaceWithSignedFiles(root, signedDir string, files []string) error {
 	return nil
 }
 
-func windowsSignatureState(path string) (signable, signed bool, err error) {
+func hasWindowsSignature(path string) (bool, error) {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".exe", ".dll":
-		signed, err = hasAuthenticodeSignature(path)
-		return true, signed, err
+		return hasAuthenticodeSignature(path)
 	case ".ps1":
-		signed, err = hasPowerShellSignature(path)
-		return true, signed, err
+		return hasPowerShellSignature(path)
 	default:
-		return false, false, nil
+		return false, nil
 	}
 }
 

@@ -267,10 +267,7 @@ func stageDistForSigning(opts distOptions, platforms []distPlatform) error {
 		return fmt.Errorf("write release install scripts: %w", err)
 	}
 
-	files, err := installpkg.UnsignedWindowsFiles(opts.OutputDir, windowsSigningPaths(platforms, opts.PlatformMode))
-	if err != nil {
-		return fmt.Errorf("find files to sign: %w", err)
-	}
+	files := windowsSigningPaths(platforms, opts.PlatformMode)
 	if err := installpkg.CopyFilesForSigning(opts.OutputDir, opts.ToSignDir, files); err != nil {
 		return fmt.Errorf("copy files to sign: %w", err)
 	}
@@ -281,10 +278,7 @@ func stageDistForSigning(opts distOptions, platforms []distPlatform) error {
 // packSignedDist replaces the files of a release staged with -to-sign with their signed copies, then packs the
 // resources archives and writes the checksums.
 func packSignedDist(opts distOptions, platforms []distPlatform) (distResult, error) {
-	files, err := installpkg.UnsignedWindowsFiles(opts.OutputDir, windowsSigningPaths(platforms, opts.PlatformMode))
-	if err != nil {
-		return distResult{}, fmt.Errorf("find files to sign: %w", err)
-	}
+	files := windowsSigningPaths(platforms, opts.PlatformMode)
 	if replaceErr := installpkg.ReplaceWithSignedFiles(opts.OutputDir, opts.SignedDir, files); replaceErr != nil {
 		return distResult{}, fmt.Errorf("use signed files: %w", replaceErr)
 	}
@@ -329,16 +323,20 @@ func packStagedPlatform(platform distPlatform, opts distOptions) ([]string, erro
 	return []string{binaryPath, archivePath}, nil
 }
 
-// windowsSigningPaths names the parts of a staged release, relative to the output directory, that run on Windows.
+// Only sign our own outputs. Bundled dependencies retain their original publisher or remain unsigned.
 func windowsSigningPaths(platforms []distPlatform, mode string) []string {
-	paths := installpkg.ReleaseInstallScriptNames()
+	paths := []string{"install.ps1"}
 	for _, platform := range platforms {
 		if platform.GOOS != osutil.OSWindows {
 			continue
 		}
+		server := stagedResourcesDir(platform, "") + "/" + config.StudioctlServerResourcesDirName + "/"
 		paths = append(paths,
 			distStudioctlName(platform, mode),
-			filepath.Base(stagedResourcesDir(platform, "")),
+			server+config.StudioctlServerBinaryName+".exe",
+			server+config.StudioctlServerBinaryName+".dll",
+			server+"Altinn.Studio.AppDist.dll",
+			server+"Altinn.Studio.Common.dll",
 		)
 	}
 	return paths
