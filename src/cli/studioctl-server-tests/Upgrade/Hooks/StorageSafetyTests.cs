@@ -243,4 +243,99 @@ public sealed class StorageSafetyTests
         );
         result.Compiles(Target.Value);
     }
+
+    [Theory]
+    [InlineData("form.Total = taskId;", "if (instance.Data.Count == 0) return null;")]
+    [InlineData("form.Count++;", "")]
+    [InlineData("--form.Count;", "")]
+    public async Task AChangedFormFromAHelperMayBeSavedOnAnEarlyReturn(string change, string guard)
+    {
+        var result = await Run(
+            $$"""
+            var form = await Read(instance);
+            if (form == null) return;
+            {{change}}
+            if (taskId == "skip") return;
+            await data.UpdateFormData(instance, form, instance.Data.First(d => d.DataType == "b"));
+            """,
+            $$"""
+            async Task<Form?> Read(Instance instance)
+            {
+                {{guard}}
+                var model = await data.GetFormData<Form>(instance, instance.Data.First(d => d.DataType == "a"));
+                return model;
+            }
+            """
+        );
+        Assert.Contains(result.Todos, t => t.Contains("This return skips the write of form"));
+        Assert.Contains(result.Todos, t => t.Contains("read from a, changed and written to b"));
+    }
+
+    [Fact]
+    public async Task ARefusedHelperWriteDoesNotHideTheMovedOne()
+    {
+        var result = await Run(
+            """
+            var form = await data.GetFormData<Form>(instance, instance.Data.First(d => d.DataType == "a"));
+            form.Total = taskId;
+            await Save(instance, form);
+            """,
+            """
+            async Task Save(Instance instance, Form form)
+            {
+                await data.UpdateFormData(instance, form, instance.Data.First(d => d.DataType == "b"));
+                await data.UpdateFormData(instance, form, instance.Data.First(d => d.DataType == "c"), StorageAuthenticationMethod.CurrentUser());
+            }
+            """
+        );
+        Assert.Contains(result.Todos, t => t.Contains("read from a, changed and written to b"));
+    }
+
+    [Fact]
+    public async Task ADirectValueReadCanSeeAnEarlierMutation()
+    {
+        var result = await Run(
+            """
+            var element = instance.Data.First();
+            var form = await data.GetFormData<Form>(instance, element);
+            form.Count++;
+            Console.WriteLine((await data.GetFormData<Form>(instance, element)).Count);
+            """
+        );
+        Assert.Contains(result.Todos, t => t.Contains("same object as the other read"));
+    }
+
+    [Fact]
+    public async Task ADeleteInALoopCanAffectFilteringAndLaterReads()
+    {
+        var result = await Run(
+            """
+            var id = new InstanceIdentifier(instance);
+            foreach (var element in instance.Data.ToList())
+            {
+                await data.DeleteData(id.InstanceOwnerPartyId, id.InstanceGuid, Guid.Parse(element.Id), false);
+            }
+            instance.Data.RemoveAll(e => e.DataType == "a");
+            Console.WriteLine(instance.Data.Count);
+            """
+        );
+        Assert.Contains(result.Todos, t => t.Contains("Check this RemoveAll predicate"));
+        Assert.Contains(result.Warnings, t => t.Contains("stays in instance.Data until the step is saved"));
+    }
+
+    [Fact]
+    public async Task ARepeatedLookupIsNotProofOfRemovingTheSameElement()
+    {
+        var result = await Run(
+            """
+            var id = new InstanceIdentifier(instance);
+            await data.DeleteData(id.InstanceOwnerPartyId, id.InstanceGuid, Guid.Parse(instance.Data.First().Id), false);
+            instance.Data.Remove(instance.Data.First());
+            instance.Data.Remove(instance.Data.Last());
+            """
+        );
+        Assert.Contains("instance.Data.Remove(instance.Data.First())", result.Text(HookPath));
+        Assert.DoesNotContain(result.Todos, t => t.Contains("Remove("));
+        Assert.Contains(result.Warnings, t => t.Contains("stays in instance.Data"));
+    }
 }

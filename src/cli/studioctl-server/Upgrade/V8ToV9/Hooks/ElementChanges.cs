@@ -322,40 +322,47 @@ internal sealed partial class Operations
             ? " Check the deleted element's task binding. The upgrade could not identify its data type, and Storage refuses the save if the current task does not allow the deletion."
             : "";
         plan.Move(call, $"{call.Member} now removes the element with {M}.RemoveDataElement.{check}");
-        if (call.Statement?.Parent is not BlockSyntax block)
+        if (call.Statement is not { } statement)
             return;
-        foreach (
-            var line in block
-                .Statements.OfType<ExpressionStatementSyntax>()
-                .Where(s => s.SpanStart > call.Node.SpanStart)
-        )
+        var loop = statement.FirstAncestorOrSelf<CommonForEachStatementSyntax>();
+        var element = Symbol(call.Element(plan.Body));
+        var removed = new HashSet<StatementSyntax>();
+        foreach (var edit in plan.Body.Operations.OfType<IInvocationOperation>())
         {
             if (
-                plan.File.Semantics?.GetOperation(line.Expression)
-                    is not IInvocationOperation
-                    {
-                        TargetMethod.Name: "Remove" or "RemoveAll",
-                        Instance: IPropertyReferenceOperation { Property.Name: "Data" } data,
-                        Arguments: [var argument]
-                    } remove
+                edit.TargetMethod.Name is not ("Remove" or "RemoveAll")
+                || edit.Instance is not IPropertyReferenceOperation { Property.Name: "Data" } data
                 || identity.Of(data.Instance) != Part.Instance
+                || edit.Syntax.Parent is not ExpressionStatementSyntax line
+                || line.SpanStart < statement.Span.End
+                || line.Parent != statement.Parent
+                    && (loop == null || line.Parent != loop.Parent && !loop.Span.Contains(line.Span))
             )
                 continue;
-            if (
-                remove.TargetMethod.Name == "Remove"
-                && call.Element(plan.Body) is { } element
-                && element.Syntax.IsEquivalentTo(argument.Value.Syntax)
-            )
+            if (edit.TargetMethod.Name == "RemoveAll")
+                plan.Manual(
+                    line,
+                    "Check this RemoveAll predicate. RemoveDataElement stages only the deleted element. Use a separate list for local filtering."
+                );
+            else if (element != null && Same(element, Symbol(Argument(edit, 0))))
             {
+                removed.Add(line);
                 plan.Lines(line);
                 plan.Warn(line, $"removed {line}: {M}.RemoveDataElement removes the element.");
             }
-            else
-                plan.Manual(
-                    line,
-                    $"Check {line} after {M}.RemoveDataElement. Remove only the hand edit of the deleted element."
-                );
         }
+        int after = loop?.Span.End ?? statement.Span.End;
+        if (
+            plan
+                .Body.Operations.OfType<IPropertyReferenceOperation>()
+                .Any(p =>
+                    p.Property.Name == "Data"
+                    && p.Syntax.SpanStart > after
+                    && identity.Of(p.Instance) == Part.Instance
+                    && !removed.Any(line => line.Span.Contains(p.Syntax.Span))
+                )
+        )
+            plan.Warn(call.Node, "the element stays in instance.Data until the step is saved.");
     }
 
     private bool NoChange(Storage call)

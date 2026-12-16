@@ -40,7 +40,7 @@ internal static class FormSaves
             if (!plans.TryGetValue(invocation.TargetMethod.OriginalDefinition, out var helper) || helper == plan)
                 continue;
             if (
-                helper.Calls.Where(c => c.FormWrite).ToList() is [var write]
+                helper.Moved.Where(c => c.FormWrite).ToList() is [var write]
                 && Symbol(write.Value("dataToSerialize")) is IParameterSymbol p
                 && Same(p.ContainingSymbol, helper.Method)
             )
@@ -64,11 +64,21 @@ internal static class FormSaves
             else
                 continue;
             var changes = plan
-                .Body.Operations.OfType<IAssignmentOperation>()
-                .Where(a =>
-                    a.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(l => Same(local, l.Local))
+                .Body.Operations.Select(op =>
+                    op switch
+                    {
+                        IAssignmentOperation assignment => assignment.Target,
+                        IIncrementOrDecrementOperation increment => increment.Target,
+                        _ => null,
+                    }
                 )
-                .Select(a => a.Syntax)
+                .OfType<IOperation>()
+                .Where(target =>
+                    target is not ILocalReferenceOperation
+                    && target.Descendants().OfType<ILocalReferenceOperation>().Any(l => Same(local, l.Local))
+                )
+                .Select(target => target.Parent?.Syntax)
+                .OfType<SyntaxNode>()
                 .ToList();
             foreach (var write in writes)
             {
@@ -103,20 +113,16 @@ internal static class FormSaves
     {
         if (helper.Moved.Where(c => c.Name == "GetFormData").ToList() is not [var call])
             return null;
-        var returns = helper
-            .Body.Operations.OfType<IReturnOperation>()
-            .Where(r =>
-                !r.Syntax.Ancestors().Any(n => n is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
-            )
-            .ToList();
-        if (returns is not [var result])
-            return null;
-        var value = Strip(result.ReturnedValue);
-        if (value is ICoalesceOperation coalesce)
-            value = Strip(coalesce.Value);
-        if (Symbol(value) is ILocalSymbol local && Elements.Values(helper.Body, local).ToList() is [var source])
-            value = Strip(source);
-        return value?.Syntax == call.Node ? call : null;
+        var model = Operations.ReadLocal(call);
+        foreach (var result in helper.Body.Operations.OfType<IReturnOperation>())
+        {
+            var value = Strip(result.ReturnedValue);
+            if (value is ICoalesceOperation coalesce)
+                value = Strip(coalesce.Value);
+            if (value == call.Operation || model != null && Same(Symbol(value), model))
+                return call;
+        }
+        return null;
     }
 
     private static SyntaxNode? Exit(SyntaxNode change, SyntaxNode write)

@@ -81,6 +81,26 @@ internal sealed partial class Operations
         plan.Expression(call.Task, $"{M}.GetFormData{generic}({id})");
         var reads = $"{call.Member} now reads the form with {M}.GetFormData";
         plan.Move(call, "");
+        if (ReadOnly(call))
+        {
+            if (
+                plan.Calls.Any(other =>
+                    other != call
+                    && other.Name == "GetFormData"
+                    && identity.Target(other).Kind == Part.Instance
+                    && SameId(call, other)
+                    && !ReadOnly(other)
+                )
+            )
+                plan.Manual(
+                    call.Node,
+                    reads
+                        + ", which returns the same object as the other read of this element in this method, so it sees the changes made through that one. v8 read the form as it was stored; read the values this code needs before the form is changed."
+                );
+            else
+                plan.Warn(call.Node, reads + ".");
+            return;
+        }
         var local = ReadLocal(call);
         if (local != null && SingleWrite(local))
         {
@@ -89,26 +109,6 @@ internal sealed partial class Operations
             var writes = plan
                 .Calls.Where(w => w.FormWrite && w.Node.SpanStart > call.Node.SpanStart && SameId(w, call))
                 .ToList();
-            if (uses.Count == 0)
-            {
-                if (
-                    plan.Calls.Any(other =>
-                        other != call
-                        && other.Name == "GetFormData"
-                        && SameId(call, other)
-                        && ReadLocal(other) is { } variable
-                        && Uses(Aliases(variable), other).Any()
-                    )
-                )
-                    plan.Manual(
-                        call.Node,
-                        reads
-                            + ", which returns the same object as the other read of this element in this method, so it sees the changes made through that one. v8 read the form as it was stored; read the values this code needs before the form is changed."
-                    );
-                else
-                    plan.Warn(call.Node, reads + ".");
-                return;
-            }
             if (
                 writes.FirstOrDefault() is { } write
                 && write.Statement is { } statement
@@ -152,6 +152,30 @@ internal sealed partial class Operations
         );
     }
 
+    private bool ReadOnly(Storage call)
+    {
+        if (ReadLocal(call) is { } local)
+            return SingleWrite(local) && !Uses(Aliases(local), call).Any();
+        if (call.Discarded)
+            return true;
+        var value = Consumer(call.Operation);
+        var top = value;
+        while (
+            top.Parent is IMemberReferenceOperation member && member.Instance == top
+            || top.Parent is IArrayElementReferenceOperation array && array.ArrayReference == top
+            || top.Parent is IConditionalAccessOperation conditional && conditional.Operation == top
+        )
+            top = top.Parent;
+        return top != value
+            && (top.Type?.IsValueType == true || top.Type?.SpecialType == SpecialType.System_String)
+            && top.Parent
+                is not (
+                    IIncrementOrDecrementOperation
+                    or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }
+                )
+            && !(top.Parent is IAssignmentOperation assignment && assignment.Target == top);
+    }
+
     private static IOperation Consumer(IOperation value)
     {
         while (value.Parent is IAwaitOperation or IConversionOperation or IParenthesizedOperation)
@@ -159,7 +183,7 @@ internal sealed partial class Operations
         return value;
     }
 
-    private static ILocalSymbol? ReadLocal(Storage call)
+    internal static ILocalSymbol? ReadLocal(Storage call)
     {
         var value = Consumer(call.Operation);
         return value.Parent switch
