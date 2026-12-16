@@ -1,17 +1,16 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class UnreadLayoutPropertiesTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
     private const string Id = "layouts.unreadProperties";
 
     private static Task<UpgradeRun> Upgrade(string data) =>
-        UpgradeRun.Of(TestApp.Empty().WithFile(Page, """{"data":""" + data + "}"), new UnreadLayoutProperties());
+        UpgradeRun.Of(WithPage("""{"data":""" + data + "}"), new UnreadLayoutProperties());
 
     [Fact]
     public async Task AutocompleteIsRemovedFromAComponentWithOptionsAndLeftOnOneThatIsTypedInto()
@@ -117,7 +116,7 @@ public sealed class UnreadLayoutPropertiesTests
             """{"hidden":true,"hidden":false,"layout":[{"id":"g","type":"Group","children":[],"dataModelBindings":{"group":"Items"}}]}""";
 
         var run = await UpgradeRun.Of(
-            TestApp.Empty().WithFile(Page, """{"data":""" + data + "}"),
+            WithPage("""{"data":""" + data + "}"),
             new LayoutComponents(),
             new UnreadLayoutProperties()
         );

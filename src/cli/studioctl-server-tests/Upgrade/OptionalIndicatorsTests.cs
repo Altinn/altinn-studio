@@ -2,19 +2,17 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class OptionalIndicatorsTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
     private const string Id = "layouts.optionalIndicators";
 
     private static Task<UpgradeRun> Upgrade(params string[] components) =>
         UpgradeRun.Of(
-            TestApp
-                .Empty()
-                .WithFile(Page, """{"data":{"layout":[""" + string.Join(",", components) + "]}}")
+            WithComponents(components)
                 .WithFile("App/ui/form/Settings.json", """{"labelSettings":{"optionalIndicator":true}}"""),
             new OptionalIndicators()
         );
@@ -62,17 +60,14 @@ public sealed class OptionalIndicatorsTests
     [Fact]
     public async Task CommentsArePreservedWhenRemovingTheOptionalIndicator()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {
-                  // Page one
-                  "data": { "layout": [{ "id": "a", "type": "Input", "labelSettings": { "optionalIndicator": true } }] }
-                }
-                """
-            );
+        var app = WithPage(
+            """
+            {
+              // Page one
+              "data": { "layout": [{ "id": "a", "type": "Input", "labelSettings": { "optionalIndicator": true } }] }
+            }
+            """
+        );
 
         var run = await UpgradeRun.Of(app, new OptionalIndicators());
 

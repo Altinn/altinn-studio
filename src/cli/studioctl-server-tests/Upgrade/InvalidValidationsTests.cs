@@ -1,36 +1,31 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class InvalidValidationsTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task EveryListThatShowsTheValidationsOfTheSchemaShowsInvalidInputAfterThem()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {
-                  "data": {
-                    "validationOnNavigation": { "page": "current", "show": ["Required", "Schema"] },
-                    "layout": [
-                      { "id": "input", "type": "Input", "showValidations": ["Schema", "Required"] },
-                      { "id": "group", "type": "RepeatingGroup", "showValidations": ["Schema"], "validateOnSaveRow": ["Schema"] },
-                      { "id": "buttons", "type": "NavigationButtons", "validateOnNext": { "page": "current", "show": ["Schema"] }, "validateOnPrevious": { "show": ["Schema"] } },
-                      { "id": "bar", "type": "NavigationBar", "validateOnForward": { "show": ["Schema"] }, "validateOnBackward": { "show": ["Schema"] } },
-                      { "id": "custom", "type": "CustomButton", "actions": [{ "id": "nextPage", "type": "ClientAction", "validation": { "show": ["Schema"] } }] }
-                    ]
-                  }
-                }
-                """
-            );
+        var app = WithPage(
+            """
+            {
+              "data": {
+                "validationOnNavigation": { "page": "current", "show": ["Required", "Schema"] },
+                "layout": [
+                  { "id": "input", "type": "Input", "showValidations": ["Schema", "Required"] },
+                  { "id": "group", "type": "RepeatingGroup", "showValidations": ["Schema"], "validateOnSaveRow": ["Schema"] },
+                  { "id": "buttons", "type": "NavigationButtons", "validateOnNext": { "page": "current", "show": ["Schema"] }, "validateOnPrevious": { "show": ["Schema"] } },
+                  { "id": "bar", "type": "NavigationBar", "validateOnForward": { "show": ["Schema"] }, "validateOnBackward": { "show": ["Schema"] } },
+                  { "id": "custom", "type": "CustomButton", "actions": [{ "id": "nextPage", "type": "ClientAction", "validation": { "show": ["Schema"] } }] }
+                ]
+              }
+            }
+            """
+        );
 
         var run = await UpgradeRun.Of(app, new InvalidValidations());
 
@@ -76,7 +71,7 @@ public sealed class InvalidValidationsTests
               {"id":"g","type":"Input","grid":{"showValidations":["Schema"]}}
             ]}}
             """;
-        var app = TestApp.Empty().WithFile(Page, page);
+        var app = WithPage(page);
 
         var run = await UpgradeRun.Of(app, new InvalidValidations());
 
@@ -87,12 +82,9 @@ public sealed class InvalidValidationsTests
     [Fact]
     public async Task AComponentThatCannotBeReadIsLeftAndTheOthersAreNot()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """{"data":{"layout":[{"id":"a","type":"Input","showValidations":"Schema"},{"id":"b","type":"Input","showValidations":["Schema"]}]}}"""
-            );
+        var app = WithPage(
+            """{"data":{"layout":[{"id":"a","type":"Input","showValidations":"Schema"},{"id":"b","type":"Input","showValidations":["Schema"]}]}}"""
+        );
 
         var run = await UpgradeRun.Of(app, new InvalidValidations());
 
@@ -105,12 +97,9 @@ public sealed class InvalidValidationsTests
     [Fact]
     public async Task CommentsAndTrailingCommasStay()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                "{\r\n\t// Validation\r\n\t\"data\": {\"layout\": [{\"id\": \"a\", \"type\": \"Input\", \"title\": \"Bøker\", \"showValidations\": [\"Schema\",],},],},\r\n}\r\n"
-            );
+        var app = WithPage(
+            "{\r\n\t// Validation\r\n\t\"data\": {\"layout\": [{\"id\": \"a\", \"type\": \"Input\", \"title\": \"Bøker\", \"showValidations\": [\"Schema\",],},],},\r\n}\r\n"
+        );
 
         var run = await UpgradeRun.Of(app, new InvalidValidations());
 

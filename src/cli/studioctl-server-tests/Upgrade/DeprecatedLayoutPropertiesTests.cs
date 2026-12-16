@@ -1,20 +1,16 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class DeprecatedLayoutPropertiesTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
     private const string Id = "layouts.deprecatedProperties";
 
     private static Task<UpgradeRun> Upgrade(params string[] components) =>
-        UpgradeRun.Of(
-            TestApp.Empty().WithFile(Page, """{"data":{"layout":[""" + string.Join(",", components) + "]}}"),
-            new DeprecatedLayoutProperties()
-        );
+        UpgradeRun.Of(WithComponents(components), new DeprecatedLayoutProperties());
 
     private static string Layout(params string[] components) =>
         """{"data":{"layout":[""" + string.Join(",", components) + "]}}";
@@ -212,10 +208,7 @@ public sealed class DeprecatedLayoutPropertiesTests
     public async Task PreservesCommentsSchemaUrlNorwegianCharactersAndLeavesSettingsJsonUntouched()
     {
         const string settings = """{"data":{"layout":[{"id":"c","type":"Dropdown","mapping":{"A":"a"}}]}}""";
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
+        var app = WithPage(
                 """
                 {
                   "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layout.schema.v1.json",

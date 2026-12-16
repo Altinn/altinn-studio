@@ -1,31 +1,26 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
-using Altinn.Studio.Common.AppTesting;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class AttachmentListsTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task IncludesThePdfOnceAndDefaultsOnlyEmptySelectionsToTheCurrentTask()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {"data":{"layout":[
-                  {"id":"a","type":"AttachmentList","includePDF":true,"dataTypeIds":["file"]},
-                  {"id":"b","type":"AttachmentList","includePDF":true},
-                  {"id":"c","type":"AttachmentList","includePDF":false,"dataTypeIds":[]},
-                  {"id":"d","type":"AttachmentList","includePDF":true,"dataTypeIds":["ref-data-as-pdf"]},
-                  {"id":"e","type":"AttachmentList","dataTypeIds":["file"]},
-                  {"id":"f","type":"AttachmentList"}
-                ]}}
-                """
-            );
+        var app = WithPage(
+            """
+            {"data":{"layout":[
+              {"id":"a","type":"AttachmentList","includePDF":true,"dataTypeIds":["file"]},
+              {"id":"b","type":"AttachmentList","includePDF":true},
+              {"id":"c","type":"AttachmentList","includePDF":false,"dataTypeIds":[]},
+              {"id":"d","type":"AttachmentList","includePDF":true,"dataTypeIds":["ref-data-as-pdf"]},
+              {"id":"e","type":"AttachmentList","dataTypeIds":["file"]},
+              {"id":"f","type":"AttachmentList"}
+            ]}}
+            """
+        );
         var run = await UpgradeRun.Of(app, new AttachmentLists());
         Assert.Equal(
             """

@@ -1,43 +1,38 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class OrganizationLookupsTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     // The old spellings are what real v8 pages have. A spelling pass once made them the new ones, and the migration
     // then changed nothing while every test passed.
     [Fact]
     public async Task AnOrganisationLookupGetsTheTypeAndTheBindingNamesThatV9Knows()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {
-                  "data": {
-                    "layout": [
-                      {
-                        "id": "org",
-                        "type": "OrganisationLookup",
-                        "dataModelBindings": {
-                          "organisation_lookup_orgnr": "Model.OrgNr",
-                          "organisation_lookup_name": "Model.OrgName"
-                        }
-                      },
-                      { "id": "early", "type": "OrganizationLookup", "dataModelBindings": { "organization_lookup_orgnr": "Model.Nr" } },
-                      { "id": "done", "type": "OrganizationLookup", "dataModelBindings": { "orgnr": "Model.Nr", "name": "Model.Name" } },
-                      { "id": "body", "type": "Paragraph", "dataModelBindings": { "organisation_lookup_orgnr": "x" } }
-                    ]
-                  }
-                }
-                """
-            );
+        var app = WithPage(
+            """
+            {
+              "data": {
+                "layout": [
+                  {
+                    "id": "org",
+                    "type": "OrganisationLookup",
+                    "dataModelBindings": {
+                      "organisation_lookup_orgnr": "Model.OrgNr",
+                      "organisation_lookup_name": "Model.OrgName"
+                    }
+                  },
+                  { "id": "early", "type": "OrganizationLookup", "dataModelBindings": { "organization_lookup_orgnr": "Model.Nr" } },
+                  { "id": "done", "type": "OrganizationLookup", "dataModelBindings": { "orgnr": "Model.Nr", "name": "Model.Name" } },
+                  { "id": "body", "type": "Paragraph", "dataModelBindings": { "organisation_lookup_orgnr": "x" } }
+                ]
+              }
+            }
+            """
+        );
 
         var run = await UpgradeRun.Of(app, new OrganizationLookups());
 
@@ -84,7 +79,7 @@ public sealed class OrganizationLookupsTests
             {"data":{"layout":[{"id":"org","type":"OrganisationLookup","dataModelBindings":{
               "organisation_lookup_orgnr":"A","orgnr":"B","organisation_lookup_name":"C"}}]}}
             """;
-        var app = TestApp.Empty().WithFile(Page, page);
+        var app = WithPage(page);
 
         var run = await UpgradeRun.Of(app, new OrganizationLookups());
 

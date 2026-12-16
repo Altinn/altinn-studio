@@ -1,21 +1,16 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class GridXlTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task AGridLosesItsWidthForTheWidestScreensAndKeepsTheOthers()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
+        var app = WithPage(
                 """
                 {
                   "data": {
@@ -79,7 +74,7 @@ public sealed class GridXlTests
     {
         const string page =
             """{"data":{"layout":[{"id":"a","type":"Input","grid":{"xl":4,"xl":6}},{"type":"Input","grid":{"xl":4}}]}}""";
-        var app = TestApp.Empty().WithFile(Page, page);
+        var app = WithPage(page);
 
         var run = await UpgradeRun.Of(app, new GridXl());
 

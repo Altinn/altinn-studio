@@ -3,6 +3,7 @@ using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -10,7 +11,6 @@ public sealed class ConditionalRenderingTests
 {
     private const string Rules = "App/ui/form/RuleConfiguration.json";
     private const string Handler = "App/ui/form/RuleHandler.js";
-    private const string Page = "App/ui/form/layouts/Start.json";
     private const string Other = "App/ui/form/layouts/Other.json";
 
     private const string Functions = """
@@ -780,9 +780,7 @@ public sealed class ConditionalRenderingTests
             V8App.ThroughTaskFolders([new Headings(), new BackButtons()], new RuleFiles())
         );
 
-        var bytes = (
-            run.Result.Find(AppPath.Parse(Page)) ?? throw new InvalidOperationException()
-        ).Content.Bytes.ToArray();
+        var bytes = run.Bytes(Page);
         Assert.True(bytes.AsSpan().StartsWith("\uFEFF"u8));
         var text = System.Text.Encoding.UTF8.GetString(bytes);
         Assert.DoesNotContain("\n", text.Replace("\r\n", "", StringComparison.Ordinal), StringComparison.Ordinal);

@@ -1,32 +1,27 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
-using Altinn.Studio.Common.AppTesting;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class ComponentPropertiesTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task RemovesOnlyObsoletePropertiesForEachComponentType()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {"data":{"layout":[
-                  {"id":"a","type":"Paragraph","componentType":"x","textResourceId":"x","customType":"x","description":"x","pageRef":"x","size":"S","required":false,"readOnly":true,"dataModelBindings":{}},
-                  {"id":"b","type":"Panel","size":"S","triggers":[]},
-                  {"id":"c","type":"NavigationBar","textResourceBindings":{}},
-                  {"id":"d","type":"RepeatingGroup","required":true,"dataModelBindings":{"group":"rows"}},
-                  {"id":"e","type":"FileUpload","dataModelBindings":{}},
-                  {"id":"f","type":"FileUploadWithTag","dataModelBindings":{"simpleBinding":"file"}},
-                  {"id":"g","type":"Grid","dataModelBindings":{},"required":true,"readOnly":false,"size":"S"}
-                ]}}
-                """
-            );
+        var app = WithPage(
+            """
+            {"data":{"layout":[
+              {"id":"a","type":"Paragraph","componentType":"x","textResourceId":"x","customType":"x","description":"x","pageRef":"x","size":"S","required":false,"readOnly":true,"dataModelBindings":{}},
+              {"id":"b","type":"Panel","size":"S","triggers":[]},
+              {"id":"c","type":"NavigationBar","textResourceBindings":{}},
+              {"id":"d","type":"RepeatingGroup","required":true,"dataModelBindings":{"group":"rows"}},
+              {"id":"e","type":"FileUpload","dataModelBindings":{}},
+              {"id":"f","type":"FileUploadWithTag","dataModelBindings":{"simpleBinding":"file"}},
+              {"id":"g","type":"Grid","dataModelBindings":{},"required":true,"readOnly":false,"size":"S"}
+            ]}}
+            """
+        );
         var run = await UpgradeRun.Of(app, new ComponentProperties());
         Assert.Equal(
             """

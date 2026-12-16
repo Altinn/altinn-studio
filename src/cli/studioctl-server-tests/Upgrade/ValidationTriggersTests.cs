@@ -1,13 +1,11 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
-using Altinn.Studio.Common.AppTesting;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class ValidationTriggersTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Theory]
     [InlineData("NavigationButtons", "validateOnNext", "validatePage", "current")]
     [InlineData("NavigationBar", "validateOnForward", "validateAllPages", "all")]
@@ -16,7 +14,7 @@ public sealed class ValidationTriggersTests
     {
         var text =
             $$$"""{"data":{"layout":[{"id":"n","type":"{{{type}}}","triggers":["validateCurrentAndPreviousPages","{{{trigger}}}"]}]}}""";
-        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(Page, text), new ValidationTriggers());
+        var run = await UpgradeRun.Of(WithPage(text), new ValidationTriggers());
         Assert.Equal(
             $$$"""{"data":{"layout":[{"id":"n","type":"{{{type}}}","{{{property}}}":{"page":"{{{scope}}}","show":["All"]}}]}}""",
             run.Text(Page)
@@ -27,20 +25,17 @@ public sealed class ValidationTriggersTests
     [Fact]
     public async Task ConvertsRowValidationAndLeavesUnrecognizedTriggersForCleanup()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {"data":{"layout":[
-                  {"id":"a","type":"Group","maxCount":3,"triggers":["validateRow"]},
-                  {"id":"b","type":"RepeatingGroup","triggers":["validation"]},
-                  {"id":"c","type":"Input","triggers":[],"showValidations":["AllExceptRequired",1]},
-                  {"id":"d","type":"Input","showValidations":["All"]},
-                  {"id":"e","type":"NavigationButtons","triggers":["other"]}
-                ]}}
-                """
-            );
+        var app = WithPage(
+            """
+            {"data":{"layout":[
+              {"id":"a","type":"Group","maxCount":3,"triggers":["validateRow"]},
+              {"id":"b","type":"RepeatingGroup","triggers":["validation"]},
+              {"id":"c","type":"Input","triggers":[],"showValidations":["AllExceptRequired",1]},
+              {"id":"d","type":"Input","showValidations":["All"]},
+              {"id":"e","type":"NavigationButtons","triggers":["other"]}
+            ]}}
+            """
+        );
         var run = await UpgradeRun.Of(app, new RepeatingGroups(), new ValidationTriggers(), new ComponentProperties());
         Assert.Equal(
             """

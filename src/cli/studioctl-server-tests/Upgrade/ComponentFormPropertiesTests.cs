@@ -1,20 +1,16 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class ComponentFormPropertiesTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
     private const string Id = "layouts.formProperties";
 
     private static Task<UpgradeRun> Upgrade(params string[] components) =>
-        UpgradeRun.Of(
-            TestApp.Empty().WithFile(Page, """{"data":{"layout":[""" + string.Join(",", components) + "]}}"),
-            new ComponentFormProperties()
-        );
+        UpgradeRun.Of(WithComponents(components), new ComponentFormProperties());
 
     [Theory]
     [InlineData("""{"id":"a","type":"Group","required":false}""", """{"id":"a","type":"Group"}""")]
@@ -149,11 +145,7 @@ public sealed class ComponentFormPropertiesTests
             ] } }
             """;
 
-        var run = await UpgradeRun.Of(
-            TestApp.Empty().WithFile(Page, page),
-            new LayoutComponents(),
-            new ComponentFormProperties()
-        );
+        var run = await UpgradeRun.Of(WithPage(page), new LayoutComponents(), new ComponentFormProperties());
 
         Assert.Equal(page, run.Text(Page));
         Assert.Single(run.Step("layouts.components").Findings);
@@ -164,17 +156,14 @@ public sealed class ComponentFormPropertiesTests
     [Fact]
     public async Task CommentsArePreservedWhileRemovingRequired()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                { "data": { "layout": [
-                  // Keep this explanation.
-                  { "id": "attachment", "type": "FileUpload", "required": false }
-                ] } }
-                """
-            );
+        var app = WithPage(
+            """
+            { "data": { "layout": [
+              // Keep this explanation.
+              { "id": "attachment", "type": "FileUpload", "required": false }
+            ] } }
+            """
+        );
 
         var run = await UpgradeRun.Of(app, new ComponentFormProperties());
 

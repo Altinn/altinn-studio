@@ -1,19 +1,14 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class OptionSourcesTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     private static Task<UpgradeRun> Upgrade(string component) =>
-        UpgradeRun.Of(
-            TestApp.Empty().WithFile(Page, """{"data":{"layout":[""" + component + "]}}"),
-            new OptionSources()
-        );
+        UpgradeRun.Of(WithComponents(component), new OptionSources());
 
     [Theory]
     [InlineData(

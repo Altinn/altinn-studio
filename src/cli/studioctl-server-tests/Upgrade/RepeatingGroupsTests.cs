@@ -1,13 +1,11 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
-using Altinn.Studio.Common.AppTesting;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class RepeatingGroupsTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Theory]
     [InlineData("""[{"key":"a","value":"1"}]""", """["notEquals", ["dataModel", "a"], "1"]""", "Converted")]
     [InlineData(
@@ -22,7 +20,7 @@ public sealed class RepeatingGroupsTests
     public async Task ARowIsHiddenIfAnyConditionFails(string filter, string? expression, string? warning)
     {
         var text = """{"data":{"layout":[{"id":"g","type":"Group","maxCount":2,"edit":{"filter":""" + filter + "}}]}}";
-        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(Page, text), new RepeatingGroups());
+        var run = await UpgradeRun.Of(WithPage(text), new RepeatingGroups());
         Assert.Equal(
             """{"data":{"layout":[{"id":"g","type":"RepeatingGroup","maxCount":2,"edit":{}"""
                 + (expression is null ? "" : ",\"hiddenRow\":" + expression)
@@ -39,12 +37,9 @@ public sealed class RepeatingGroupsTests
     [Fact]
     public async Task ExistingHiddenRowWinsAndNonRepeatingGroupsAreLeftAlone()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """{"data":{"layout":[{"id":"g","type":"Group","maxCount":1.5,"hiddenRow":false,"edit":{"filter":[]}},{"id":"s","type":"Group","maxCount":1}]}}"""
-            );
+        var app = WithPage(
+            """{"data":{"layout":[{"id":"g","type":"Group","maxCount":1.5,"hiddenRow":false,"edit":{"filter":[]}},{"id":"s","type":"Group","maxCount":1}]}}"""
+        );
         var run = await UpgradeRun.Of(app, new RepeatingGroups());
         Assert.Equal(
             """{"data":{"layout":[{"id":"g","type":"RepeatingGroup","maxCount":1.5,"hiddenRow":false,"edit":{}},{"id":"s","type":"Group","maxCount":1}]}}""",

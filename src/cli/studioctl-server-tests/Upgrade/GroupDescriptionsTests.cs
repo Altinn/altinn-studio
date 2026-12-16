@@ -1,28 +1,23 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
-using Altinn.Studio.Common.AppTesting;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class GroupDescriptionsTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task BodySuppliesTheDescriptionAndTitlesStayOnBothKindsOfGroup()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {"data":{"layout":[
-                  {"id":"a","type":"Group","textResourceBindings":{"body":"a","description":"old","title":"keep"}},
-                  {"id":"b","type":"Group","maxCount":2,"textResourceBindings":{"body":"b","title":"keep"}},
-                  {"id":"c","type":"Input","textResourceBindings":{"body":"c"}}
-                ]}}
-                """
-            );
+        var app = WithPage(
+            """
+            {"data":{"layout":[
+              {"id":"a","type":"Group","textResourceBindings":{"body":"a","description":"old","title":"keep"}},
+              {"id":"b","type":"Group","maxCount":2,"textResourceBindings":{"body":"b","title":"keep"}},
+              {"id":"c","type":"Input","textResourceBindings":{"body":"c"}}
+            ]}}
+            """
+        );
         var run = await UpgradeRun.Of(app, new RepeatingGroups(), new GroupDescriptions());
         Assert.Equal(
             """

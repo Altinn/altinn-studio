@@ -1,21 +1,17 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
-using Altinn.Studio.Common.AppTesting;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class AddressesTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task RenamesOnlyTheFirstComponentWithEachIdBeforeSavingAndValidation()
     {
         const string text =
             """{"data":{"layout":[{"type":"AddressComponent","id":"a","saveWhileTyping":true,"triggers":[],"required":true},{"id":"a","type":"AddressComponent"},{"id":"b","type":"Input"}]}}""";
-        var app = TestApp
-            .Empty()
-            .WithFile(Page, text)
+        var app = WithPage(text)
             .WithFile("App/ui/layouts/Flat.json", text)
             .WithFile("App/ui/a/b/layouts/Page.json", text);
         var run = await UpgradeRun.Of(
@@ -44,7 +40,7 @@ public sealed class AddressesTests
     [InlineData("""{"data":{"layout":[{"id":"a","type":"Input","type":"AddressComponent"}]}}""", "/data/layout/0/type")]
     public async Task WarnsOnceAndSkipsUnreadableParts(string text, string path)
     {
-        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(Page, text), new Addresses(), new Groups());
+        var run = await UpgradeRun.Of(WithPage(text), new Addresses(), new Groups());
         Assert.Equal(text, run.Text(Page));
         var warning = Assert.Single(run.Findings);
         Assert.Equal(FindingKind.Warning, warning.Kind);
@@ -54,7 +50,7 @@ public sealed class AddressesTests
     [Fact]
     public async Task AnUnreadablePageBlocksAllPages()
     {
-        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(Page, "{"), new Addresses(), new Groups());
+        var run = await UpgradeRun.Of(WithPage("{"), new Addresses(), new Groups());
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.addresses").Status);
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.groups").Status);
     }

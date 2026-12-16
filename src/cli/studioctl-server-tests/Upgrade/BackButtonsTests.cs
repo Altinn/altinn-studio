@@ -1,34 +1,29 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class BackButtonsTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task NavigationButtonsThatShowTheBackButtonNoLongerSaySo()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {
-                  "data": {
-                    "layout": [
-                      { "id": "shown", "type": "NavigationButtons", "showBackButton": true, "textResourceBindings": { "next": "next" } },
-                      { "id": "hidden", "type": "NavigationButtons", "showBackButton": false },
-                      { "id": "unsaid", "type": "NavigationButtons" },
-                      { "id": "other", "type": "Button", "showBackButton": true }
-                    ]
-                  }
-                }
-                """
-            );
+        var app = WithPage(
+            """
+            {
+              "data": {
+                "layout": [
+                  { "id": "shown", "type": "NavigationButtons", "showBackButton": true, "textResourceBindings": { "next": "next" } },
+                  { "id": "hidden", "type": "NavigationButtons", "showBackButton": false },
+                  { "id": "unsaid", "type": "NavigationButtons" },
+                  { "id": "other", "type": "Button", "showBackButton": true }
+                ]
+              }
+            }
+            """
+        );
 
         var run = await UpgradeRun.Of(app, new BackButtons());
 
@@ -59,7 +54,7 @@ public sealed class BackButtonsTests
     {
         const string page =
             """{"data":{"layout":[{"id":"a","type":"NavigationButtons","showBackButton":true,"showBackButton":true}]}}""";
-        var app = TestApp.Empty().WithFile(Page, page);
+        var app = WithPage(page);
 
         var run = await UpgradeRun.Of(app, new BackButtons());
 

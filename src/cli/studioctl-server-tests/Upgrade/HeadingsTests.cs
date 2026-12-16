@@ -1,21 +1,16 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class HeadingsTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task AHeaderBecomesAHeadingAndAHeadingWithoutASizeGetsTheSizeItWasShownAt()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
+        var app = WithPage(
                 """
                 {
                   "$schema": "https://altinncdn.no/schemas/json/layout/layout.schema.v1.json",
@@ -88,7 +83,7 @@ public sealed class HeadingsTests
     public async Task APageWithNothingToChangeIsLeftAndAComponentThatCannotBeReadIsLeftForTheCheck()
     {
         const string page = """{"data":{"layout":[{"id":"a","type":"Heading","size":"S"},{"type":"Header"}]}}""";
-        var app = TestApp.Empty().WithFile(Page, page).WithFile("App/ui/form/Settings.json", """{"type":"Header"}""");
+        var app = WithPage(page).WithFile("App/ui/form/Settings.json", """{"type":"Header"}""");
 
         var run = await UpgradeRun.Of(app, new LayoutComponents(), new Headings());
 
@@ -104,9 +99,7 @@ public sealed class HeadingsTests
     [Fact]
     public async Task AHeadingWithNullSizeGetsTheDefaultSize()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(Page, """{"data":{"layout":[{"id":"nulled","type":"Header","size":null}]}}""");
+        var app = WithPage("""{"data":{"layout":[{"id":"nulled","type":"Header","size":null}]}}""");
 
         var run = await UpgradeRun.Of(app, new Headings());
 
@@ -120,27 +113,24 @@ public sealed class HeadingsTests
     [Fact]
     public async Task Summary2OverridesNamingHeaderBecomeHeadingWithoutAddingASize()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {
-                  "data": {
-                    "layout": [
-                      {
-                        "id": "summary",
-                        "type": "Summary2",
-                        "overrides": [
-                          { "componentType": "Header", "hidden": true },
-                          { "componentType": "Heading", "hidden": false }
-                        ]
-                      }
+        var app = WithPage(
+            """
+            {
+              "data": {
+                "layout": [
+                  {
+                    "id": "summary",
+                    "type": "Summary2",
+                    "overrides": [
+                      { "componentType": "Header", "hidden": true },
+                      { "componentType": "Heading", "hidden": false }
                     ]
                   }
-                }
-                """
-            );
+                ]
+              }
+            }
+            """
+        );
 
         var run = await UpgradeRun.Of(app, new Headings());
 

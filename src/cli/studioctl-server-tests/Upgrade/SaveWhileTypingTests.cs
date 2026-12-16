@@ -1,35 +1,30 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
-using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class SaveWhileTypingTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task TrueIsRemovedAndFalseBecomesALongWaitThatAPersonIsToldOf()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {
-                  "data": {
-                    "layout": [
-                      { "id": "on", "type": "Input", "saveWhileTyping": true },
-                      { "id": "first", "type": "Input", "saveWhileTyping": false },
-                      { "id": "second", "type": "TextArea", "saveWhileTyping": false },
-                      { "id": "home", "type": "Address", "saveWhileTyping": 400 },
-                      { "id": "pick", "type": "Dropdown", "saveWhileTyping": false }
-                    ]
-                  }
-                }
-                """
-            );
+        var app = WithPage(
+            """
+            {
+              "data": {
+                "layout": [
+                  { "id": "on", "type": "Input", "saveWhileTyping": true },
+                  { "id": "first", "type": "Input", "saveWhileTyping": false },
+                  { "id": "second", "type": "TextArea", "saveWhileTyping": false },
+                  { "id": "home", "type": "Address", "saveWhileTyping": 400 },
+                  { "id": "pick", "type": "Dropdown", "saveWhileTyping": false }
+                ]
+              }
+            }
+            """
+        );
 
         var run = await UpgradeRun.Of(app, new SaveWhileTyping());
 
@@ -67,7 +62,7 @@ public sealed class SaveWhileTypingTests
     public async Task AComponentThatCannotBeReadIsLeft()
     {
         const string page = """{"data":{"layout":[{"id":"a","type":"Input","saveWhileTyping":"false"}]}}""";
-        var app = TestApp.Empty().WithFile(Page, page);
+        var app = WithPage(page);
 
         var run = await UpgradeRun.Of(app, new SaveWhileTyping());
 

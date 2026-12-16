@@ -1,29 +1,24 @@
 using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
-using Altinn.Studio.Common.AppTesting;
+using static Studioctl.Tests.Upgrade.TestPage;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class LikertScalesTests
 {
-    private const string Page = "App/ui/form/layouts/Start.json";
-
     [Fact]
     public async Task AnEarlierAnswerSuppliesTheScaleBeforeRepeatingGroupsAndValidation()
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(
-                Page,
-                """
-                {"data":{"layout":[
-                  {"id":"answer","type":"Likert","dataModelBindings":{"simpleBinding":"q.value"},"textResourceBindings":{"title":"label"},"optionsId":"scale","required":true,"triggers":["validation"]},
-                  {"id":"questions","type":"Group","maxCount":3,"edit":{"mode":"likert","filter":[1]},"children":["answer"],"dataModelBindings":{"group":"q"},"optionsId":"old"},
-                  {"id":"kept","type":"Likert","dataModelBindings":{"answer":"x"}}
-                ]}}
-                """
-            );
+        var app = WithPage(
+            """
+            {"data":{"layout":[
+              {"id":"answer","type":"Likert","dataModelBindings":{"simpleBinding":"q.value"},"textResourceBindings":{"title":"label"},"optionsId":"scale","required":true,"triggers":["validation"]},
+              {"id":"questions","type":"Group","maxCount":3,"edit":{"mode":"likert","filter":[1]},"children":["answer"],"dataModelBindings":{"group":"q"},"optionsId":"old"},
+              {"id":"kept","type":"Likert","dataModelBindings":{"answer":"x"}}
+            ]}}
+            """
+        );
         var merged = await UpgradeRun.Of(app, new LikertScales());
         Assert.Equal(2, merged.Findings.Count());
         Assert.Contains("\"triggers\"", merged.Text(Page));
@@ -62,7 +57,7 @@ public sealed class LikertScalesTests
             """{"data":{"layout":[{"id":"child","type":"Input"},{"id":"g","type":"Group","maxCount":2,"edit":{"mode":"likert"}"""
             + (properties == "{}" ? "}" : "," + properties[1..])
             + "]}}";
-        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(Page, text), new LikertScales());
+        var run = await UpgradeRun.Of(WithPage(text), new LikertScales());
         Assert.Equal(text, run.Text(Page));
         var warning = Assert.Single(run.Findings);
         Assert.Equal(FindingKind.Warning, warning.Kind);
