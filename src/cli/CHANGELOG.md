@@ -38,6 +38,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - summarizes steps with nothing to change in one line. Use `--json` to see every step
     - preserves formatting, comments and line endings in unchanged sections
     - `v9` lists referenced v8 packages without a v9 version for you to update
+- `studioctl app upgrade v9` reports TODO only for steps you must finish by hand: ([#22616](https://github.com/Altinn/altinn-studio/pull/22616))
+    - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
+    - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
 
 ### Fixed
 
