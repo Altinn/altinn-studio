@@ -74,18 +74,9 @@ internal sealed class CSharpNames
     /// <summary>Whether a using alias in scope at <paramref name="at"/> gives <paramref name="name"/> another meaning.</summary>
     public bool AliasesOther(SyntaxNode at, string name, string fullName)
     {
-        foreach (var scope in at.AncestorsAndSelf())
-        {
-            var usings = scope switch
-            {
-                CompilationUnitSyntax unit => unit.Usings,
-                BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
-                _ => default,
-            };
-            var found = usings.FirstOrDefault(directive => directive.Alias?.Name.Identifier.Text == name);
-            if (found is not null)
-                return !Targets(found, fullName);
-        }
+        var found = UsingsInScope(at).FirstOrDefault(directive => directive.Alias?.Name.Identifier.Text == name);
+        if (found is not null)
+            return !Targets(found, fullName);
         return _globalAliases.TryGetValue(name, out var target) && target != fullName;
     }
 
@@ -97,17 +88,8 @@ internal sealed class CSharpNames
     {
         if (_globalUsings.Contains(@namespace))
             return true;
-        foreach (var scope in at.AncestorsAndSelf())
-        {
-            var usings = scope switch
-            {
-                CompilationUnitSyntax unit => unit.Usings,
-                BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
-                _ => default,
-            };
-            if (usings.Any(directive => IsNamespaceImport(directive) && Dotted(directive.Name) == @namespace))
-                return true;
-        }
+        if (UsingsInScope(at).Any(directive => IsNamespaceImport(directive) && Dotted(directive.Name) == @namespace))
+            return true;
         return Enclosing(at).Any(declared => declared == @namespace);
     }
 
@@ -287,4 +269,28 @@ internal sealed class CSharpNames
         left is null || right is null || right.StartsWith("global::", StringComparison.Ordinal)
             ? null
             : left + "." + right;
+
+    public static IEnumerable<UsingDirectiveSyntax> UsingsInScope(SyntaxNode at) =>
+        at.AncestorsAndSelf()
+            .SelectMany(scope =>
+                scope switch
+                {
+                    CompilationUnitSyntax unit => unit.Usings,
+                    BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
+                    _ => default,
+                }
+            );
+
+    /// <summary>The types a name is declared with where it is used. A declaration without a type gives null.</summary>
+    public static List<TypeSyntax?> Declarations(ExpressionSyntax name) =>
+        name switch
+        {
+            IdentifierNameSyntax identifier => Declarations(identifier, identifier.Identifier.Text, inMember: true),
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: var member } => Declarations(
+                member,
+                member.Identifier.Text,
+                inMember: false
+            ),
+            _ => [],
+        };
 }

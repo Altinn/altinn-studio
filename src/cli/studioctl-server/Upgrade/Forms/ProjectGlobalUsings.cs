@@ -12,7 +12,7 @@ namespace Altinn.Studio.Cli.Upgrade.Forms;
 internal static class ProjectGlobalUsings
 {
     // Microsoft.NET.Sdk, in Microsoft.NET.Sdk.CSharp.props.
-    private static readonly string[] _sdk =
+    public static IReadOnlyList<string> Sdk { get; } =
     [
         "System",
         "System.Collections.Generic",
@@ -51,7 +51,7 @@ internal static class ProjectGlobalUsings
         var namespaces = new HashSet<string>(StringComparer.Ordinal);
         if (ImplicitUsings(project))
         {
-            namespaces.UnionWith(_sdk);
+            namespaces.UnionWith(Sdk);
             var sdk = project.Sdk ?? "";
             if (sdk.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase))
                 namespaces.UnionWith(_webSdk);
@@ -80,7 +80,10 @@ internal static class ProjectGlobalUsings
             )
             ?.Value
             is { } value
-        && (
+        && Enables(value);
+
+    public static bool Enables(string value) =>
+        (
             string.Equals(value, "enable", StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
         );

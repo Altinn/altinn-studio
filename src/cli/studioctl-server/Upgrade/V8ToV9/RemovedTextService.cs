@@ -145,17 +145,9 @@ internal sealed class RemovedTextService : IMigration
                 ? name
                 : null;
         }
-        var declared = receiver switch
-        {
-            IdentifierNameSyntax identifier => CSharpNames.Declarations(
-                identifier,
-                identifier.Identifier.Text,
-                inMember: true
-            ),
-            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: IdentifierNameSyntax member } =>
-                CSharpNames.Declarations(member, member.Identifier.Text, inMember: false),
-            _ => [],
-        };
+        var declared = receiver is MemberAccessExpressionSyntax { Name: GenericNameSyntax }
+            ? []
+            : CSharpNames.Declarations(receiver);
         return declared.Count > 0 && declared.All(type => type is not null && names.Refers(type, Text)) ? name : null;
     }
 

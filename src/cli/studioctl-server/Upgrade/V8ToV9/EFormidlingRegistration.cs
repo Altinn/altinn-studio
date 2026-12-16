@@ -178,17 +178,7 @@ internal sealed class EFormidlingRegistration : IMigration
     }
 
     private static bool ImportsStatically(SyntaxNode at, bool globalImport) =>
-        globalImport
-        || at.Ancestors()
-            .SelectMany(scope =>
-                scope switch
-                {
-                    CompilationUnitSyntax unit => unit.Usings,
-                    BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
-                    _ => [],
-                }
-            )
-            .Any(IsStaticExtensionsImport);
+        globalImport || CSharpNames.UsingsInScope(at).Any(IsStaticExtensionsImport);
 
     private static bool IsStaticExtensionsImport(UsingDirectiveSyntax directive) =>
         directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)

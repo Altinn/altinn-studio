@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade.Forms;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -151,7 +152,6 @@ internal sealed class PipelineHelperResolver
 
         return ByName(
             invocation.Expression,
-            caller.File,
             _byType,
             static method => method.Method.Identifier.ValueText,
             method => PipelineSyntax.Fits(method.Method.ParameterList, arguments)
@@ -182,7 +182,6 @@ internal sealed class PipelineHelperResolver
 
         return ByName(
             target,
-            file,
             _functionsByType,
             static function => function.Name,
             function => fits(function.Parameters)
@@ -328,7 +327,6 @@ internal sealed class PipelineHelperResolver
 
     private IReadOnlyList<T> ByName<T>(
         ExpressionSyntax target,
-        PipelineFile file,
         Dictionary<string, List<T>> byType,
         Func<T, string> nameOf,
         Func<T, bool> fits
@@ -348,11 +346,8 @@ internal sealed class PipelineHelperResolver
                 }
 
                 // The innermost namespace declaration's usings first, as C# looks.
-                return target
-                        .Ancestors()
-                        .OfType<BaseNamespaceDeclarationSyntax>()
-                        .SelectMany(static ns => ns.Usings)
-                        .Concat(file.Root.Usings)
+                return CSharpNames
+                        .UsingsInScope(target)
                         .Where(static u => u.StaticKeyword != default)
                         .Concat(_globalStaticUsings)
                         .SelectMany(u => TypesNamed(u.NamespaceOrType))

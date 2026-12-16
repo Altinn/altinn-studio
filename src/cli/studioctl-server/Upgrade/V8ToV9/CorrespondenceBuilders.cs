@@ -40,20 +40,6 @@ internal static class CorrespondenceBuilders
     /// <summary>Whether a chain of calls starts at a builder of the library, as far as the code of the app tells.</summary>
     public static bool Starts(ExpressionSyntax receiver, CSharpNames names) => Starts(receiver, names, depth: 0);
 
-    /// <summary>The types a name is declared with where it is used. A declaration without a type gives null.</summary>
-    public static List<TypeSyntax?> Declared(ExpressionSyntax name) =>
-        name switch
-        {
-            IdentifierNameSyntax identifier => CSharpNames.Declarations(
-                identifier,
-                identifier.Identifier.Text,
-                inMember: true
-            ),
-            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: var member } =>
-                CSharpNames.Declarations(member, member.Identifier.Text, inMember: false),
-            _ => [],
-        };
-
     /// <summary>What the locals of the name that are declared with var are given, in the member the name is used in.</summary>
     public static List<ExpressionSyntax> Initializers(ExpressionSyntax name) =>
         name is IdentifierNameSyntax identifier
@@ -90,7 +76,7 @@ internal static class CorrespondenceBuilders
             return true;
         if (depth >= Depth)
             return false;
-        var declared = Declared(start);
+        var declared = CSharpNames.Declarations(start);
         var given = Initializers(start);
         return declared.Count > 0
             && declared.All(type =>

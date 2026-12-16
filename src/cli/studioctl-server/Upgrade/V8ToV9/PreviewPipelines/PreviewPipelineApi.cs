@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -506,12 +507,10 @@ internal static class PipelineSyntax
         type is NullableTypeSyntax nullable ? nullable.ElementType : type;
 
     public static string MemberName(SyntaxNode function) =>
-        (function, function.Parent) switch
+        function switch
         {
-            (MethodDeclarationSyntax method, TypeDeclarationSyntax type) =>
-                $"{type.Identifier.Text}.{method.Identifier.Text}",
-            (MethodDeclarationSyntax method, _) => method.Identifier.Text,
-            (LocalFunctionStatementSyntax local, _) => local.Identifier.Text,
+            MethodDeclarationSyntax method => ApiUses.Member(method),
+            LocalFunctionStatementSyntax local => local.Identifier.Text,
             _ => function.ToString(),
         };
 

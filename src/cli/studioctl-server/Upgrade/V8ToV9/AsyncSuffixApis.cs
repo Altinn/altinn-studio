@@ -246,15 +246,8 @@ internal sealed class AsyncSuffixApis : IMigration
     private static bool IsVoid(TypeSyntax type) => type is PredefinedTypeSyntax { Keyword.Text: "void" };
 
     private static bool ImportsStatically(SyntaxNode at, string type) =>
-        at.Ancestors()
-            .SelectMany(scope =>
-                scope switch
-                {
-                    CompilationUnitSyntax unit => unit.Usings,
-                    BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
-                    _ => [],
-                }
-            )
+        CSharpNames
+            .UsingsInScope(at)
             .Any(directive =>
                 directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
                 && directive.Alias is null

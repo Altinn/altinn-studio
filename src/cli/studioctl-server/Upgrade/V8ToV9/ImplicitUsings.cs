@@ -12,7 +12,7 @@ internal sealed class ImplicitUsings : IMigration
 {
     private const string Property = "ImplicitUsings";
     private const string Enable = "enable";
-    private const string FeaturesNamespace = "Altinn.App.Core.Features";
+    internal const string FeaturesNamespace = "Altinn.App.Core.Features";
 
     public string Id => "project.implicitUsings";
     public string Name => "Implicit usings";
@@ -33,7 +33,7 @@ internal sealed class ImplicitUsings : IMigration
                     string.Equals(property.Name, Property, StringComparison.OrdinalIgnoreCase)
                 )
                 .ToList();
-            if (values.Count == 0 || !values.All(property => Enables(property.Value)))
+            if (values.Count == 0 || !values.All(property => ProjectGlobalUsings.Enables(property.Value)))
             {
                 write.SetProperty(Property, Enable);
                 run.Report(
@@ -45,7 +45,7 @@ internal sealed class ImplicitUsings : IMigration
                 );
             }
 
-            if (!Imports(said, FeaturesNamespace))
+            if (!ProjectGlobalUsings.Of(said).Contains(FeaturesNamespace))
             {
                 write.AddGlobalUsing(FeaturesNamespace);
                 run.Report(
@@ -57,29 +57,5 @@ internal sealed class ImplicitUsings : IMigration
                 );
             }
         });
-    }
-
-    // The SDK reads both.
-    private static bool Enables(string value) =>
-        string.Equals(value, Enable, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
-
-    // An aliased or static using does not bring the types of the namespace into scope by their names. A Remove item
-    // takes away what an earlier item included.
-    private static bool Imports(ProjectFile file, string @namespace)
-    {
-        var imports = false;
-        foreach (var global in file.Usings)
-        {
-            if (!string.Equals(global.Name, @namespace, StringComparison.Ordinal))
-                continue;
-
-            if (global.Operation == ProjectReferenceItems.Operation.Remove)
-                imports = false;
-            else if (global.Operation == ProjectReferenceItems.Operation.Include && !global.Aliased && !global.Static)
-                imports = true;
-        }
-
-        return imports;
     }
 }

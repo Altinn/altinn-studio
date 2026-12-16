@@ -571,7 +571,7 @@ internal sealed class CorrespondenceApis : IMigration
                 case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }:
                     return Returned(access);
                 case IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }:
-                    var declared = CorrespondenceBuilders.Declared(data);
+                    var declared = CSharpNames.Declarations(data);
                     var kinds = declared
                         .OfType<TypeSyntax>()
                         .Select(Of)
@@ -601,7 +601,7 @@ internal sealed class CorrespondenceApis : IMigration
         }
 
         private bool IsDataClient(ExpressionSyntax client) =>
-            CorrespondenceBuilders.Declared(client) is { Count: > 0 } declared
+            CSharpNames.Declarations(client) is { Count: > 0 } declared
             && declared.All(type =>
                 type is not null && names.Refers(type, "Altinn.App.Core.Internal.Data.IDataClient")
             );
