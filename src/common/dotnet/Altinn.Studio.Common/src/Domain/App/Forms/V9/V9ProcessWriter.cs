@@ -59,45 +59,16 @@ sealed class V9ProcessWriter
     {
         SerializationCompat.ThrowIfNull(uiFolder, nameof(uiFolder));
         Own(task);
-        if (!ProcessTaskParsing.TryFindSubformPdfConfig(task, out XmlSourceElement? config, out _))
+        if (
+            !ProcessTaskParsing.TryFindExtensionChild(
+                task,
+                ProcessTaskParsing.SubformPdfConfig,
+                out XmlSourceElement? config,
+                out _
+            )
+        )
         {
             throw new InvalidOperationException("subformPdfConfig is written more than once.");
-        }
-
-        if (config is not null)
-        {
-            XmlSourceElement? existing = null;
-            foreach (XmlSourceElement child in config.Children)
-            {
-                if (!child.Is(FormsProcess.AltinnNamespace, ProcessTaskParsing.SubformUiFolder))
-                {
-                    continue;
-                }
-
-                if (existing is not null)
-                {
-                    throw new InvalidOperationException("subformUiFolder is written more than once.");
-                }
-
-                existing = child;
-            }
-
-            if (existing is not null)
-            {
-                _edit.Xml.SetText(existing, uiFolder);
-                return;
-            }
-
-            _edit.Xml.Append(
-                config,
-                new XmlNewElement(
-                    FormsProcess.AltinnNamespace,
-                    ProcessTaskParsing.SubformUiFolder,
-                    AltinnPrefix,
-                    uiFolder
-                )
-            );
-            return;
         }
 
         var folder = new XmlNewElement(
@@ -106,38 +77,22 @@ sealed class V9ProcessWriter
             AltinnPrefix,
             uiFolder
         );
+        if (config is not null)
+        {
+            if (!ProcessTaskParsing.TryFindChild(config, ProcessTaskParsing.SubformUiFolder, out var existing, out _))
+                throw new InvalidOperationException("subformUiFolder is written more than once.");
+            if (existing is not null)
+                _edit.Xml.SetText(existing, uiFolder);
+            else
+                _edit.Xml.Append(config, folder);
+            return;
+        }
         var addedConfig = new XmlNewElement(
             FormsProcess.AltinnNamespace,
             ProcessTaskParsing.SubformPdfConfig,
             AltinnPrefix
         ).With(folder);
-        XmlSourceElement? extensions = task.Node.Child(
-            FormsProcess.BpmnNamespace,
-            ProcessTaskParsing.ExtensionElements
-        );
-        if (extensions?.Child(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension) is { } extension)
-        {
-            _edit.Xml.Append(extension, addedConfig);
-            return;
-        }
-
-        var addedExtension = new XmlNewElement(
-            FormsProcess.AltinnNamespace,
-            ProcessTaskParsing.TaskExtension,
-            AltinnPrefix
-        ).With(addedConfig);
-        if (extensions is not null)
-        {
-            _edit.Xml.Append(extensions, addedExtension);
-            return;
-        }
-
-        _edit.Xml.Append(
-            task.Node,
-            new XmlNewElement(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements, BpmnPrefix).With(
-                addedExtension
-            )
-        );
+        ProcessTaskWriting.Append(_edit.Xml, task, ProcessTaskParsing.TaskExtensionElement(task), [addedConfig]);
     }
 
     /// <summary>

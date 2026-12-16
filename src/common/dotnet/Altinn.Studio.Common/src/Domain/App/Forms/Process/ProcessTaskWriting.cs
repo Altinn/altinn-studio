@@ -15,7 +15,6 @@ internal static class ProcessTaskWriting
         string[] actions
     )
     {
-        var extensions = task.Node.Child(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements);
         var additions = new List<XmlNewElement>();
         if (taskType is not null)
         {
@@ -42,13 +41,24 @@ internal static class ProcessTaskWriting
                 additions.Add(list);
             }
         }
-        if (additions.Count == 0)
-            return missing;
+        if (additions.Count > 0)
+            Append(edit, task, extension, [.. additions]);
+        return missing;
+    }
+
+    internal static void Append(
+        XmlSourceEdit edit,
+        ProcessTaskEntry task,
+        XmlSourceElement? extension,
+        XmlNewElement[] additions
+    )
+    {
         if (extension is not null)
         {
-            edit.Append(extension, [.. additions]);
-            return missing;
+            edit.Append(extension, additions);
+            return;
         }
+        var extensions = task.Node.Child(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements);
         var added = Altinn(ProcessTaskParsing.TaskExtension);
         added.Children.AddRange(additions);
         if (extensions is not null)
@@ -58,7 +68,6 @@ internal static class ProcessTaskWriting
                 task.Node,
                 new XmlNewElement(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements, "bpmn").With(added)
             );
-        return missing;
     }
 
     private static XmlNewElement Altinn(string name, string? text = null) =>

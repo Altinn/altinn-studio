@@ -80,7 +80,14 @@ sealed class V8ProcessParser
         }
 
         value = null;
-        if (!ProcessTaskParsing.TryFindSubformPdfConfig(task, out XmlSourceElement? config, out problem))
+        if (
+            !ProcessTaskParsing.TryFindExtensionChild(
+                task,
+                ProcessTaskParsing.SubformPdfConfig,
+                out XmlSourceElement? config,
+                out problem
+            )
+        )
         {
             return false;
         }

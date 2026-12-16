@@ -92,7 +92,14 @@ sealed class V8ProcessWriter
     private bool RemoveSubformElement(ProcessTaskEntry task, string localName)
     {
         Own(task);
-        if (!ProcessTaskParsing.TryFindSubformPdfConfig(task, out XmlSourceElement? config, out _))
+        if (
+            !ProcessTaskParsing.TryFindExtensionChild(
+                task,
+                ProcessTaskParsing.SubformPdfConfig,
+                out XmlSourceElement? config,
+                out _
+            )
+        )
         {
             throw new InvalidOperationException("subformPdfConfig is written more than once.");
         }
@@ -102,22 +109,8 @@ sealed class V8ProcessWriter
             return false;
         }
 
-        XmlSourceElement? found = null;
-        foreach (XmlSourceElement child in config.Children)
-        {
-            if (!child.Is(FormsProcess.AltinnNamespace, localName))
-            {
-                continue;
-            }
-
-            if (found is not null)
-            {
-                throw new InvalidOperationException($"'{localName}' is written more than once.");
-            }
-
-            found = child;
-        }
-
+        if (!ProcessTaskParsing.TryFindChild(config, localName, out var found, out _))
+            throw new InvalidOperationException($"'{localName}' is written more than once.");
         if (found is null)
         {
             return false;

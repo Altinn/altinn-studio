@@ -289,7 +289,14 @@ sealed class V9ProcessParser
         }
 
         value = null;
-        if (!ProcessTaskParsing.TryFindSubformPdfConfig(task, out XmlSourceElement? config, out problem))
+        if (
+            !ProcessTaskParsing.TryFindExtensionChild(
+                task,
+                ProcessTaskParsing.SubformPdfConfig,
+                out XmlSourceElement? config,
+                out problem
+            )
+        )
         {
             return false;
         }
@@ -299,29 +306,24 @@ sealed class V9ProcessParser
             return true;
         }
 
-        XmlSourceElement? uiFolder = null;
         string folderPath =
             ProcessTaskParsing.Path(task)
             + "/"
             + ProcessTaskParsing.SubformPdfConfig
             + "/"
             + ProcessTaskParsing.SubformUiFolder;
-        foreach (XmlSourceElement child in config.Children)
+        if (
+            !ProcessTaskParsing.TryFindChild(
+                config,
+                ProcessTaskParsing.SubformUiFolder,
+                out var uiFolder,
+                out var repeated
+            )
+        )
         {
-            if (!child.Is(FormsProcess.AltinnNamespace, ProcessTaskParsing.SubformUiFolder))
-            {
-                continue;
-            }
-
-            if (uiFolder is not null)
-            {
-                problem = new AppFileProblem(AppFileProblemKind.Repeated, folderPath, task.Document.Range(child));
-                return false;
-            }
-
-            uiFolder = child;
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, folderPath, task.Document.Range(repeated));
+            return false;
         }
-
         if (uiFolder is null)
         {
             return true;

@@ -31,44 +31,8 @@ internal static class ProcessTaskParsing
             return false;
         }
 
-        // The app reads the first of each element, so a second task type is one it does not read.
-        XmlSourceElement? found = null;
-        foreach (XmlSourceElement extensions in task.Node.Children)
-        {
-            if (!extensions.Is(FormsProcess.BpmnNamespace, ExtensionElements))
-            {
-                continue;
-            }
-
-            foreach (XmlSourceElement extension in extensions.Children)
-            {
-                if (!extension.Is(FormsProcess.AltinnNamespace, TaskExtension))
-                {
-                    continue;
-                }
-
-                foreach (XmlSourceElement type in extension.Children)
-                {
-                    if (!type.Is(FormsProcess.AltinnNamespace, TaskType))
-                    {
-                        continue;
-                    }
-
-                    if (found is not null)
-                    {
-                        problem = new AppFileProblem(
-                            AppFileProblemKind.Repeated,
-                            Path(task) + "/" + TaskType,
-                            task.Document.Range(type)
-                        );
-                        return false;
-                    }
-
-                    found = type;
-                }
-            }
-        }
-
+        if (!TryFindExtensionChild(task, TaskType, out var found, out problem))
+            return false;
         // The app compares the type as it is written, so spaces around it are part of it.
         taskType = string.IsNullOrWhiteSpace(found?.Text) ? null : found?.Text;
         problem = null;
@@ -83,14 +47,14 @@ internal static class ProcessTaskParsing
             .Node.Child(FormsProcess.BpmnNamespace, ExtensionElements)
             ?.Child(FormsProcess.AltinnNamespace, TaskExtension);
 
-    // The single subformPdfConfig element of a task, or null when it has none. Fails when it is written more than once.
-    internal static bool TryFindSubformPdfConfig(
+    internal static bool TryFindExtensionChild(
         ProcessTaskEntry task,
-        out XmlSourceElement? config,
+        string name,
+        out XmlSourceElement? found,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
-        config = null;
+        found = null;
         problem = null;
         foreach (XmlSourceElement extensions in task.Node.Children)
         {
@@ -108,27 +72,50 @@ internal static class ProcessTaskParsing
 
                 foreach (XmlSourceElement child in extension.Children)
                 {
-                    if (!child.Is(FormsProcess.AltinnNamespace, SubformPdfConfig))
+                    if (!child.Is(FormsProcess.AltinnNamespace, name))
                     {
                         continue;
                     }
 
-                    if (config is not null)
+                    if (found is not null)
                     {
                         problem = new AppFileProblem(
                             AppFileProblemKind.Repeated,
-                            Path(task) + "/" + SubformPdfConfig,
+                            Path(task) + "/" + name,
                             task.Document.Range(child)
                         );
-                        config = null;
+                        found = null;
                         return false;
                     }
 
-                    config = child;
+                    found = child;
                 }
             }
         }
 
+        return true;
+    }
+
+    internal static bool TryFindChild(
+        XmlSourceElement config,
+        string name,
+        out XmlSourceElement? found,
+        [NotNullWhen(false)] out XmlSourceElement? repeated
+    )
+    {
+        found = null;
+        foreach (var child in config.Children)
+        {
+            if (!child.Is(FormsProcess.AltinnNamespace, name))
+                continue;
+            if (found is not null)
+            {
+                repeated = child;
+                return false;
+            }
+            found = child;
+        }
+        repeated = null;
         return true;
     }
 }
