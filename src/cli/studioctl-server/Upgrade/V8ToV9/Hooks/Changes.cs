@@ -87,7 +87,7 @@ internal sealed class Changes(IReadOnlyList<CSharpFile> files)
             if (removed.Count > 0)
                 root = UnusedPdfFormatters.WithoutLines(root, removed);
             if (_importProcess.Contains(file))
-                root = root.AddUsings(UsingDirectives.Create(Contract.Namespace, UsingDirectives.NewLine(root)));
+                root = UsingDirectives.Add(root, Contract.Namespace);
             file.Replace(root);
             run.Report(
                 Finding.Changed(

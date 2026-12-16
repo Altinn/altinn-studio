@@ -351,12 +351,27 @@ internal static class HookExamples
             : source[..index].Count(static c => c == '\n') + 1;
     }
 
-    public static string WithProcessImport(string source) =>
-        source.Replace(
-            "\n\nnamespace App",
-            "\nusing Altinn.App.Core.Features.Process;\n\nnamespace App",
-            StringComparison.Ordinal
+    // The fixtures' usings are in order with the System namespaces first, so the upgrade puts the one it adds among them.
+    public static string WithProcessImport(string source)
+    {
+        const string process = "Altinn.App.Core.Features.Process";
+        var lines = source.Split('\n').ToList();
+        var plain = lines
+            .Select((line, index) => (line, index))
+            .Where(l =>
+                l.line.StartsWith("using ", StringComparison.Ordinal)
+                && !l.line.StartsWith("using static ", StringComparison.Ordinal)
+                && !l.line.Contains('=')
+            )
+            .ToList();
+        var next = plain.FirstOrDefault(l =>
+            !l.line.StartsWith("using System", StringComparison.Ordinal)
+            && StringComparer.Ordinal.Compare(l.line[6..^1], process) > 0
         );
+        var at = next.line is not null ? next.index : plain[^1].index + 1;
+        lines.Insert(at, $"using {process};");
+        return string.Join('\n', lines);
+    }
 
     public static string InHandlerFile(string members) => HookExamples.WithProcessImport(InApp(members));
 
