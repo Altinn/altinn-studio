@@ -6,19 +6,19 @@ namespace Altinn.Studio.Cli.Upgrade.Forms;
 /// <summary>NuGet reports a downgrade when a direct reference is below a dependency's minimum version.</summary>
 internal static class PackageMinimums
 {
-    public static void Raise(
-        MigrationRun run,
-        OpenFile<ProjectFileDocument> file,
+    public static IReadOnlyList<Finding> Raise(
+        AppPath path,
         ProjectFile project,
+        ProjectFileWriter write,
         IReadOnlyDictionary<string, NuGetVersion> floors,
         int major,
         bool requireExact = false
     )
     {
         if (floors.Count == 0)
-            return;
+            return [];
 
-        var write = new ProjectFileWriter(file.Edit);
+        var findings = new List<Finding>();
         foreach (var (id, items) in PackageVersions.GroupOtherPackages(project.References.Packages))
         {
             if (!floors.TryGetValue(id, out var floor))
@@ -31,11 +31,11 @@ internal static class PackageMinimums
 
                 var replacement = bracketed ? $"[{floor}]" : floor.ToString();
                 write.SetPackageReferenceVersion(id, replacement);
-                run.Report(
+                findings.Add(
                     Finding.Changed(
                         "project.packageRaised",
-                        $"Raised {id} from {single.Version} to {replacement} in {file.Path} to satisfy the v{major} dependency floor.",
-                        [new Evidence(file.Path, Symbol: id)]
+                        $"Raised {id} from {single.Version} to {replacement} in {path} to satisfy the v{major} dependency floor.",
+                        [new Evidence(path, Symbol: id)]
                     )
                 );
                 continue;
@@ -44,14 +44,15 @@ internal static class PackageMinimums
             if (!requireExact && AlreadyAtOrAbove(items, floor))
                 continue;
 
-            run.Report(
+            findings.Add(
                 Finding.Manual(
                     "project.checkPackage",
-                    $"The v{major} project requires at least {floor} of {id}, and its version in {file.Path} cannot be checked or raised automatically. Ensure it resolves to at least {floor}.",
-                    [new Evidence(file.Path, Symbol: id)]
+                    $"The v{major} project requires at least {floor} of {id}, and its version in {path} cannot be checked or raised automatically. Ensure it resolves to at least {floor}.",
+                    [new Evidence(path, Symbol: id)]
                 )
             );
         }
+        return findings;
     }
 
     private static bool AlreadyAtOrAbove(List<ProjectReferenceItems.Item> items, NuGetVersion floor) =>

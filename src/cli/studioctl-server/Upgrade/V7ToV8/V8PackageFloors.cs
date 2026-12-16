@@ -24,14 +24,18 @@ internal sealed class V8PackageFloors : IMigration
         migration.Runs(run =>
         {
             if (run.Open(project) is { } file)
-                PackageMinimums.Raise(
-                    run,
-                    file,
+            {
+                var findings = PackageMinimums.Raise(
+                    file.Path,
                     ProjectFile.Read(file.Document),
+                    new ProjectFileWriter(file.Edit),
                     _minimums,
                     major: 8,
                     requireExact: true
                 );
+                foreach (var finding in findings)
+                    run.Report(finding);
+            }
         });
     }
 }

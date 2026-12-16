@@ -12,7 +12,7 @@ public sealed class RemovedPackageTests
     private static Task<UpgradeRun> Run(string project, string packageId = "Swashbuckle.AspNetCore") =>
         UpgradeRun.Of(
             TestApp.Empty().WithFile(AppPaths.Project, project),
-            new RemovedPackage(Id, "Test", packageId, "It is not needed.")
+            new RemovedPackage(new PackageRemoval(Id, "Test", packageId, "It is not needed."))
         );
 
     [Fact]
@@ -107,8 +107,8 @@ public sealed class RemovedPackageTests
     [Fact]
     public async Task AnAppWithoutAProjectFileIsLeftAlone()
     {
-        var run = await UpgradeRun.Of(TestApp.Empty(), new RemovedPackage(Id, "Test", "Swashbuckle.AspNetCore", ""));
+        var run = await UpgradeRun.Of(TestApp.Empty(), new RemovedPackage(V9Packages.Removals[0]));
 
-        Assert.Empty(run.Step(Id).Findings);
+        Assert.Empty(run.Findings);
     }
 }

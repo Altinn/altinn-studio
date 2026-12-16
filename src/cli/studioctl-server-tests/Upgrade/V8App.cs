@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
@@ -17,11 +18,18 @@ internal static class V8App
         new PublishedPackage("Altinn.App.Core", [new PublishedVersion(NuGetVersion.Parse("9.0.0"), [])]),
     ]);
 
+    public static V9Packages PackagePlan(this AppSnapshot app, PublishedPackages packages)
+    {
+        var path = AppPath.Parse(AppPaths.Project);
+        var file = app.Find(path);
+        var project = file?.Content.Open(FormsAppFiles.Project) is ProjectFileDocument document
+            ? ProjectFile.Read(document)
+            : null;
+        return V9Packages.Plan(file?.Path ?? path, project, packages);
+    }
+
     public static AppSnapshot WithPackages(this AppSnapshot app, PublishedPackages? packages) =>
-        app.Given(
-            V9Packages.Value,
-            packages is null ? null : new V9Packages(packages, new Dictionary<string, NuGetVersion>())
-        );
+        app.Given(V9Packages.Value, packages is null ? null : app.PackagePlan(packages));
 
     public static TestApp WithV8Project(this TestApp app) =>
         app.WithFile(

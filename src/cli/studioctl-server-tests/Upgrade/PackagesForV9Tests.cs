@@ -105,6 +105,42 @@ public sealed class PackagesForV9Tests
     }
 
     [Fact]
+    public async Task AnUnknownLibraryTargetDoesNotHideAnOlderDependency()
+    {
+        const string project =
+            """<Project><ItemGroup><PackageReference Include="Altinn.Codelists" Version="8.0.3" /></ItemGroup></Project>""";
+
+        var run = await Run(project, new PublishedPackages([Codelists]));
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        var warning = Assert.Single(run.Findings);
+        Assert.Equal("project.packageNotChecked", warning.Code);
+        Assert.Contains("the target version of Altinn.App is not known", warning.Message);
+    }
+
+    [Fact]
+    public async Task WithoutPackageDataEachOtherPackageIsReportedOnce()
+    {
+        const string project = """
+            <Project>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="8.0.0" />
+                <PackageReference Include="Extension" Version="1.0.0" />
+                <PackageReference Update="extension" Version="1.1.0" />
+                <PackageReference Include="Other" Version="$(OtherVersion)" />
+              </ItemGroup>
+            </Project>
+            """;
+        var app = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project));
+
+        var run = await UpgradeRun.Of(app.WithPackages(null), new PackagesForV9());
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal(["Extension", "Other"], run.Findings.Select(f => Assert.Single(f.Evidence).Symbol));
+        Assert.All(run.Findings, f => Assert.Equal("project.packageNotChecked", f.Code));
+    }
+
+    [Fact]
     public async Task LeavesPackageAlreadyBuiltForV9()
     {
         const string project = $"""

@@ -5,12 +5,43 @@ using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
-/// <summary>The published versions to move to and what NuGet resolves with those choices.</summary>
-internal sealed record V9Packages(PublishedPackages Published, IReadOnlyDictionary<string, NuGetVersion> Minimums)
+internal sealed record PackageRemoval(string Id, string Name, string PackageId, string Reason)
+{
+    public bool Write(ProjectFileWriter writer) => writer.RemovePackageReference(PackageId);
+}
+
+internal sealed record PackageMove(string Id, string From, string To)
+{
+    public void Write(ProjectFileWriter writer) => writer.SetPackageReferenceVersion(Id, To);
+}
+
+internal sealed record V9Packages(
+    V9Framework? Framework,
+    NuGetVersion? LibraryVersion,
+    ValueList<string> MissingLibraries,
+    ValueList<PackageMove> LibraryMoves,
+    ValueList<PackageChoice> OtherPackages,
+    IReadOnlyDictionary<string, NuGetVersion> Minimums
+)
 {
     public const string Id = "project.packages";
-    public const string Swashbuckle = "Swashbuckle.AspNetCore";
-    public const string LoggingDebug = "Microsoft.Extensions.Logging.Debug";
+
+    // These references go away even when the app uses local Studio projects and never asks NuGet for versions.
+    public static readonly ValueList<PackageRemoval> Removals =
+    [
+        new PackageRemoval(
+            "project.swashbuckle",
+            "Swashbuckle package",
+            "Swashbuckle.AspNetCore",
+            "Altinn.App.Api brings it in v9, at the version it needs."
+        ),
+        new PackageRemoval(
+            "project.loggingDebug",
+            "Logging.Debug package",
+            "Microsoft.Extensions.Logging.Debug",
+            "The framework v9 runs on has the debug logger, and the package's own does not build beside it."
+        ),
+    ];
 
     /// <summary>The two packages of the app library, which an app moves together.</summary>
     public static readonly ValueList<string> AppLibrary =
@@ -58,13 +89,11 @@ internal sealed record V9Packages(PublishedPackages Published, IReadOnlyDictiona
             folder.Read(path) is { } bytes && ProjectFileDocument.TryParse(bytes, out var project, out _)
                 ? project
                 : null;
-        var referenced = document is null
-            ? []
-            : ProjectFile
-                .Read(document)
-                .References.Packages.Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
-                .Select(item => item.Name)
-                .Where(name => !name.Contains('$', StringComparison.Ordinal));
+        var original = document is null ? null : ProjectFile.Read(document);
+        var referenced = (original?.References.Packages ?? [])
+            .Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
+            .Select(item => item.Name)
+            .Where(name => !name.Contains('$', StringComparison.Ordinal));
         var packages = new List<PublishedPackage>();
         foreach (var id in AppLibrary.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -79,67 +108,89 @@ internal sealed record V9Packages(PublishedPackages Published, IReadOnlyDictiona
                     )
                 );
         }
-        var published = new PublishedPackages(packages);
-        if (document is null || Target(published) is not { } target)
-            return new V9Packages(published, new Dictionary<string, NuGetVersion>());
+        var plan = Plan(folder.AppFile(folder.File(path)) ?? path, original, new PublishedPackages(packages));
+        if (document is null || plan.LibraryVersion is null)
+            return plan;
 
-        folder.Write(path, ForRestore(document, published, target));
+        folder.Replace(path, plan.ForRestore(document));
         var restore = await Dotnet.Restore(folder, path, run.Token);
-        return new V9Packages(published, restore.Minimums);
+        return plan with { Minimums = restore.Minimums };
     }
 
-    // A direct pin wins over a transitive dependency in NuGet. Move the pins we already know about first,
-    // so the graph includes the requirements of their new versions.
-    internal static TextContent ForRestore(
-        ProjectFileDocument document,
-        PublishedPackages published,
-        NuGetVersion target
-    )
+    internal static V9Packages Plan(AppPath path, ProjectFile? project, PublishedPackages published)
     {
-        var project = ProjectFile.Read(document);
-        var edit = document.Edit();
-        var write = new ProjectFileWriter(edit);
-        var framework = project.Properties.FirstOrDefault(property =>
-            property.Name.Equals("TargetFramework", StringComparison.OrdinalIgnoreCase)
-        );
-        if (framework is not null && ProjectFramework.ReadFramework(framework.Value) is { } current)
-            write.SetProperty("TargetFramework", ProjectFramework.TargetFramework + current.Platform);
-        write.RemovePackageReference(Swashbuckle);
-        write.RemovePackageReference(LoggingDebug);
-
-        foreach (var item in project.References.Packages.Where(item => IsAppLibrary(item.Name)))
+        var target = Target(published);
+        var references = project?.References.Packages ?? [];
+        var library = new List<PackageMove>();
+        foreach (var item in references.Where(item => IsAppLibrary(item.Name)))
         {
-            if (PackageVersions.TryReadEditable(item, out var version, out _) && version < target)
-                write.SetPackageReferenceVersion(item.Name, target.ToString());
+            if (
+                target is not null
+                && item.Version is { } from
+                && PackageVersions.TryReadEditable(item, out var version, out _)
+                && version < target
+            )
+                library.Add(new PackageMove(item.Name, from, target.ToString()));
         }
 
-        var direct = DirectFloors(published, target, project);
-        foreach (var (id, items) in PackageVersions.GroupOtherPackages(project.References.Packages))
+        var others = new List<PackageChoice>();
+        foreach (var (id, items) in PackageVersions.GroupOtherPackages(references))
         {
-            if (items is not [var item] || !PackageVersions.TryReadEditable(item, out var version, out var bracketed))
+            if (Removals.Any(removal => removal.PackageId.Equals(id, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
-            var original = version;
-            if (
-                published.Find(id) is { } package
-                && package.Find(version) is { } installed
-                && PackagesForV9.IsBuiltForOlderAppLibrary(installed)
-                && PackagesForV9.Replacement(package, version, target) is { } replacement
-            )
-            {
-                version = replacement.Version;
-                bracketed = false;
-            }
-
-            if (direct.TryGetValue(id, out var floor) && version < floor)
-                version = floor;
-            if (version > original)
-                write.SetPackageReferenceVersion(id, bracketed ? $"[{version}]" : version.ToString());
+            if (PackageChoice.For(path, id, items, published.Find(id), target) is { } choice)
+                others.Add(choice);
         }
-        return edit.ToContent();
+
+        return new V9Packages(
+            V9Framework.For(project),
+            target,
+            [.. AppLibrary.Where(id => published.Find(id) is null)],
+            [.. library],
+            [.. others],
+            target is not null && project is not null
+                ? LibraryMinimums(published, target, project)
+                : new Dictionary<string, NuGetVersion>()
+        );
     }
 
-    private static Dictionary<string, NuGetVersion> DirectFloors(
+    public void WriteLibrary(ProjectFileWriter write)
+    {
+        foreach (var move in LibraryMoves)
+            move.Write(write);
+        // Upgraded async methods may have nothing to await (CS1998), and templates suppress XML doc warnings (CS1591).
+        write.IgnoreWarnings("1591", "1998");
+    }
+
+    internal TextContent ForRestore(ProjectFileDocument document)
+    {
+        var edit = document.Edit();
+        var write = new ProjectFileWriter(edit);
+        WriteLibrary(write);
+        Framework?.Write(write);
+        foreach (var removal in Removals)
+            removal.Write(write);
+        foreach (var choice in OtherPackages)
+            choice.Move?.Write(write);
+        var proposed = edit.ToContent();
+        if (!ProjectFileDocument.TryParse(proposed.Encode(), out var updated, out _))
+            throw new InvalidOperationException("The proposed project could not be read.");
+
+        var pins = updated.Edit();
+        PackageMinimums.Raise(
+            AppPath.Parse(AppPaths.Project),
+            ProjectFile.Read(updated),
+            new ProjectFileWriter(pins),
+            Minimums,
+            First.Major
+        );
+        return pins.ToContent();
+    }
+
+    // A direct pin wins over a transitive dependency. Unless we first raise it to the library's minimum,
+    // NuGet shows the dependencies of the old version and can miss a second downgrade.
+    private static Dictionary<string, NuGetVersion> LibraryMinimums(
         PublishedPackages published,
         NuGetVersion target,
         ProjectFile project
@@ -157,7 +208,7 @@ internal sealed record V9Packages(PublishedPackages Published, IReadOnlyDictiona
                     : target;
             if (
                 published.Find(libraryId)?.Find(version) is not { } libraryVersion
-                || PackageVersions.SelectNeeds(libraryVersion, ProjectFramework.TargetFramework) is not { } needs
+                || PackageVersions.SelectNeeds(libraryVersion, V9Framework.Base) is not { } needs
             )
                 continue;
 

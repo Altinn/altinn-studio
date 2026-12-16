@@ -1,7 +1,6 @@
-using System.Text.RegularExpressions;
+using System.Diagnostics.CodeAnalysis;
 using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Common.Domain.App;
-using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
@@ -10,22 +9,17 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// <c>Altinn.App.Core</c> package references to the chosen v9 version (keeping newer versions) or replaces
 /// convertible package references with project references into a local Studio checkout.
 /// </summary>
-internal sealed partial class ProjectFramework(
+internal sealed class ProjectFramework(
     StudioProjects? studioProjects = null,
     ProjectReferenceItems? parentBuildProps = null
 ) : IMigration
 {
-    /// <summary>The base framework v9 of the app library runs on.</summary>
-    public const string TargetFramework = "net11.0";
-
-    private static readonly Version _targetFrameworkVersion = new(11, 0);
-
     public string Id => "project.framework";
     public string Name => "Project file";
     public string CleanMessage =>
         studioProjects is not null
-            ? $"Target framework is {TargetFramework} and Altinn.App references use local Studio projects"
-            : $"Target framework is {TargetFramework} and Altinn.App packages are on v{V9Packages.First.Major}";
+            ? $"Target framework is {V9Framework.Base} and Altinn.App references use local Studio projects"
+            : $"Target framework is {V9Framework.Base} and Altinn.App packages are on v{V9Packages.First.Major}";
 
     public void Define(MigrationBuilder migration)
     {
@@ -68,24 +62,15 @@ internal sealed partial class ProjectFramework(
                 .Where(IsAppLibraryProject)
                 .ToList();
 
-            if (
-                !TryPlanFramework(
-                    file.Path,
-                    said,
-                    buildProps,
-                    buildTargets,
-                    run,
-                    out var currentFramework,
-                    out var desiredFramework
-                )
-            )
+            var plan = packages is null ? null : run.Get(packages);
+            var framework = plan is null ? V9Framework.For(said) : plan.Framework;
+            if (!ValidateFramework(file.Path, said, buildProps, buildTargets, framework, run))
                 return;
 
             if (!ValidateReferences(file.Path, appPackages, inheritedAppPackages, appProjects, run))
                 return;
 
             var write = new ProjectFileWriter(file.Edit);
-            var edits = new ProjectEdits(run, file.Path, write);
             if (studioProjects is not null)
             {
                 if (!TryConvertToStudioProjects(file.Path, said, studioProjects, write, run))
@@ -93,48 +78,43 @@ internal sealed partial class ProjectFramework(
             }
             else if (appProjects.Count == 0)
             {
-                var published = packages is not null ? run.Get(packages)?.Published : null;
-                if (!TryResolveTarget(file.Path, published, run, out var target))
-                    return;
-
-                foreach (var item in appPackages)
+                if (plan?.LibraryVersion is null)
                 {
-                    if (!PackageVersions.TryParseExact(item.Version, out var current, out _) || current >= target)
-                        continue;
-
-                    edits.Package(
-                        item.Name,
-                        target.ToString(),
-                        $"Moved {item.Name} from {item.Version} to {target} in {file.Path}."
-                    );
+                    ReportMissingTarget(file.Path, plan?.MissingLibraries ?? V9Packages.AppLibrary, run);
+                    return;
                 }
 
-                // Upgraded async methods may have nothing to await (CS1998), and templates suppress XML doc warnings (CS1591).
-                write.IgnoreWarnings("1591", "1998");
+                plan.WriteLibrary(write);
+                foreach (var move in plan.LibraryMoves)
+                    run.Report(
+                        Finding.Changed(
+                            "project.packageFloor",
+                            $"Moved {move.Id} from {move.From} to {move.To} in {file.Path}.",
+                            [new Evidence(file.Path, Symbol: move.Id)]
+                        )
+                    );
             }
 
-            if (!string.Equals(currentFramework, desiredFramework, StringComparison.OrdinalIgnoreCase))
-            {
-                edits.Framework(
-                    desiredFramework,
-                    $"Target framework moved from {currentFramework} to {desiredFramework} in {file.Path}."
+            if (framework.Write(write))
+                run.Report(
+                    Finding.Changed(
+                        "project.frameworkMoved",
+                        $"Target framework moved from {framework.Current} to {framework.Target} in {file.Path}.",
+                        [new Evidence(file.Path, Symbol: "TargetFramework")]
+                    )
                 );
-            }
         });
     }
 
-    private static bool TryPlanFramework(
+    private static bool ValidateFramework(
         AppPath path,
         ProjectFile project,
         ProjectFile? buildProps,
         ProjectFile? buildTargets,
-        MigrationRun run,
-        out string current,
-        out string desired
+        [NotNullWhen(true)] V9Framework? framework,
+        MigrationRun run
     )
     {
-        current = "";
-        desired = "";
         var frameworks = project.Properties.Where(property => Is(property.Name, "TargetFramework")).ToList();
         if (
             frameworks.Count != 1
@@ -147,39 +127,38 @@ internal sealed partial class ProjectFramework(
             run.Report(
                 Finding.Manual(
                     "project.frameworkDeclaration",
-                    $"The app's target framework is inherited, conditional, or uses a custom import. Set one explicit, unconditional TargetFramework to {TargetFramework} in {path} and resolve imported framework settings manually.",
+                    $"The app's target framework is inherited, conditional, or uses a custom import. Set one explicit, unconditional TargetFramework to {V9Framework.Base} in {path} and resolve imported framework settings manually.",
                     [new Evidence(path, Symbol: "TargetFramework")]
                 )
             );
             return false;
         }
 
-        current = frameworks[0].Value;
-        if (ReadFramework(current) is not var (versionText, platform))
+        var current = frameworks[0].Value;
+        if (framework is null)
         {
             run.Report(
                 Finding.Manual(
                     "project.nonliteralFramework",
-                    $"The app targets '{current}'. Set a single literal TargetFramework to {TargetFramework} manually.",
+                    $"The app targets '{current}'. Set a single literal TargetFramework to {V9Framework.Base} manually.",
                     [new Evidence(path, Symbol: "TargetFramework")]
                 )
             );
             return false;
         }
 
-        if (Version.Parse(versionText) > _targetFrameworkVersion)
+        if (framework.IsNewer)
         {
             run.Report(
                 Finding.Manual(
                     "project.newerFramework",
-                    $"Kept newer target framework {current}. Check its Altinn.App compatibility manually; this upgrade targets {TargetFramework}.",
+                    $"Kept newer target framework {current}. Check its Altinn.App compatibility manually; this upgrade targets {V9Framework.Base}.",
                     [new Evidence(path, Symbol: "TargetFramework")]
                 )
             );
             return false;
         }
 
-        desired = TargetFramework + platform;
         return true;
     }
 
@@ -371,43 +350,21 @@ internal sealed partial class ProjectFramework(
         }
     }
 
-    private static bool TryResolveTarget(
-        AppPath path,
-        PublishedPackages? published,
-        MigrationRun run,
-        out NuGetVersion target
-    )
+    private static void ReportMissingTarget(AppPath path, IReadOnlyList<string> missing, MigrationRun run)
     {
-        target = V9Packages.First;
-        if (published is null || V9Packages.AppLibrary.Any(id => published.Find(id) is null))
-        {
-            var missing = published is null
-                ? string.Join(", ", V9Packages.AppLibrary)
-                : string.Join(", ", V9Packages.AppLibrary.Where(id => published.Find(id) is null));
-            run.Report(
-                Finding.Failed(
+        run.Report(
+            missing.Count > 0
+                ? Finding.Failed(
                     "project.packageSearchFailed",
-                    $"Could not read {missing} from the app's package sources. Check the NuGet configuration and network access.",
+                    $"Could not read {string.Join(", ", missing)} from the app's package sources. Check the NuGet configuration and network access.",
                     [new Evidence(path)]
                 )
-            );
-            return false;
-        }
-
-        if (V9Packages.Target(published) is not { } resolved)
-        {
-            run.Report(
-                Finding.Failed(
+                : Finding.Failed(
                     "project.noCompatibleTarget",
                     $"Could not find a common Altinn.App.Api/Altinn.App.Core version with major version {V9Packages.First.Major} at least {V9Packages.First} in the configured package sources.",
                     [new Evidence(path)]
                 )
-            );
-            return false;
-        }
-
-        target = resolved;
-        return true;
+        );
     }
 
     private static bool IsSupportedInheritedVersion(ProjectReferenceItems.Item item) =>
@@ -438,16 +395,4 @@ internal sealed partial class ProjectFramework(
 
     private static bool Is(string name, string expected) =>
         string.Equals(name, expected, StringComparison.OrdinalIgnoreCase);
-
-    internal static (string Version, string Platform)? ReadFramework(string value) =>
-        FrameworkPattern().Match(value) is { Success: true } match
-            ? (match.Groups["version"].Value, match.Groups["platform"].Value)
-            : null;
-
-    [GeneratedRegex(
-        @"^net(?<version>\d+\.\d+)(?<platform>-[a-z][a-z0-9.]*)?$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        matchTimeoutMilliseconds: 1000
-    )]
-    private static partial Regex FrameworkPattern();
 }

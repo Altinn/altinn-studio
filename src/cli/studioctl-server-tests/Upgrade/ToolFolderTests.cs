@@ -72,6 +72,29 @@ public sealed class ToolFolderTests
     }
 
     [Fact]
+    public async Task ATemporaryReplacementCannotPassForTheSnapshotEvenWithTheSameSizeAndTimestamp()
+    {
+        using var toolFolder = new ToolFolder();
+        var app = App((_a, "a"));
+        await toolFolder.Use(
+            app,
+            folder =>
+            {
+                var file = folder.File(_a);
+                var before = File.GetLastWriteTimeUtc(file);
+                folder.Replace(_a, TextContent.From("b"));
+                File.SetLastWriteTimeUtc(file, before);
+                Assert.Equal("b", File.ReadAllText(file));
+                Assert.Throws<InvalidOperationException>(() => folder.Replace(_b, TextContent.From("new")));
+                return Task.FromResult(true);
+            },
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(new() { ["App/a.txt"] = "a" }, await Files(toolFolder, app));
+    }
+
+    [Fact]
     public async Task AFolderKnowsWhichOfItsFilesAreTheApps()
     {
         using var toolFolder = new ToolFolder();

@@ -33,7 +33,7 @@ internal sealed class V8ToV9Upgrade(
 
     internal static DockerfileImages Dockerfile() =>
         new(
-            ProjectFramework.TargetFramework,
+            V9Framework.Base,
             path =>
                 path is null
                     ? null
@@ -266,18 +266,7 @@ internal sealed class V8ToV9Upgrade(
             // After DockerfileImages and DependentProjects so a blocked assembly rename does not keep them
             // from reporting what they find when project.framework needs manual work.
             new AssemblyName(),
-            new RemovedPackage(
-                "project.swashbuckle",
-                "Swashbuckle package",
-                V9Packages.Swashbuckle,
-                "Altinn.App.Api brings it in v9, at the version it needs."
-            ),
-            new RemovedPackage(
-                "project.loggingDebug",
-                "Logging.Debug package",
-                V9Packages.LoggingDebug,
-                "The framework v9 runs on has the debug logger, and the package's own does not build beside it."
-            ),
+            .. V9Packages.Removals.Select(removal => new RemovedPackage(removal)),
             new ImplicitUsings(),
             // After RemovedPackage so removed packages are not checked. Studio projects use local references.
             .. (useStudioProjects ? Array.Empty<IMigration>() : [new PackagesForV9(), new PackageFloors()]),

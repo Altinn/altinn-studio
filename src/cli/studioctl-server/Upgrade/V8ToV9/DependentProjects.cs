@@ -116,7 +116,7 @@ internal sealed class DependentProjects : IMigration
             return;
         }
 
-        if (ProjectFramework.ReadFramework(framework.Value) is not var (versionText, platform))
+        if (V9Framework.ReadFramework(framework.Value) is not var (versionText, platform))
         {
             run.Report(
                 Finding.Manual(
@@ -160,7 +160,7 @@ internal sealed class DependentProjects : IMigration
         if (frameworks.Count != 1 || frameworks[0].Conditional)
             return false;
 
-        if (ProjectFramework.ReadFramework(frameworks[0].Value) is not var (versionText, _))
+        if (V9Framework.ReadFramework(frameworks[0].Value) is not var (versionText, _))
             return false;
 
         baseFramework = "net" + versionText;

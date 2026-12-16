@@ -7,8 +7,9 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// The private folder that holds an app as files, for the tools that need one, such as a restore and a build. The
 /// folder a person has the app in is never given to a tool.
 /// <para>
-/// Tools use it one at a time, each with the snapshot it works on written out first. What a tool leaves beside the
-/// app's files, such as build output, stays for the next tool.
+/// Only derived values and the final check run tools here, one at a time. They may replace an app file for a tool
+/// through <see cref="AppFolder.Replace"/>. Before the next use the folder puts back the bytes of the requested
+/// snapshot. What a tool leaves beside the app's files, such as build output, stays for the next tool.
 /// </para>
 /// </summary>
 internal sealed class ToolFolder : IDisposable
@@ -24,7 +25,7 @@ internal sealed class ToolFolder : IDisposable
         try
         {
             _folder ??= Directory.CreateTempSubdirectory("studioctl-upgrade-");
-            var folder = new AppFolder(_folder.FullName, app);
+            var folder = new AppFolder(_folder.FullName, app, WriteFile);
             Write(app, folder, token);
             return await tool(folder);
         }
@@ -73,13 +74,16 @@ internal sealed class ToolFolder : IDisposable
             )
                 continue;
 
-            Directory.CreateDirectory(
-                file.DirectoryName ?? throw new InvalidOperationException($"No folder for {path}.")
-            );
-            File.WriteAllBytes(file.FullName, content.Bytes.Span);
-            file.Refresh();
-            _written[path] = new Written(content, file.Length, file.LastWriteTimeUtc);
+            WriteFile(path, file, content);
         }
+    }
+
+    private void WriteFile(AppPath path, FileInfo file, AppFileContent content)
+    {
+        Directory.CreateDirectory(file.DirectoryName ?? throw new InvalidOperationException($"No folder for {path}."));
+        File.WriteAllBytes(file.FullName, content.Bytes.Span);
+        file.Refresh();
+        _written[path] = new Written(content, file.Length, file.LastWriteTimeUtc);
     }
 
     private sealed record Written(AppFileContent Content, long Length, DateTime At);
@@ -89,21 +93,13 @@ internal sealed class ToolFolder : IDisposable
 /// An app as files in a folder, for a tool. It knows which of the files are the app's, since a tool leaves others
 /// beside them.
 /// </summary>
-internal sealed class AppFolder
+internal sealed class AppFolder(string root, AppSnapshot app, Action<AppPath, FileInfo, AppFileContent> write)
 {
-    private readonly AppSnapshot _app;
-
-    internal AppFolder(string path, AppSnapshot app)
-    {
-        Path = path;
-        _app = app;
-    }
-
     /// <summary>The folder, which has the app's files at their paths in the app.</summary>
-    public string Path { get; }
+    public string Path { get; } = root;
 
     /// <summary>The paths of the app's files.</summary>
-    public IEnumerable<AppPath> Files => _app.Paths;
+    public IEnumerable<AppPath> Files => app.Paths;
 
     /// <summary>Where a file of the app is in the folder.</summary>
     public string File(AppPath path) => System.IO.Path.Combine([Path, .. path.Value.Split('/')]);
@@ -112,12 +108,17 @@ internal sealed class AppFolder
     public byte[]? Read(AppPath path) =>
         System.IO.File.Exists(File(path)) ? System.IO.File.ReadAllBytes(File(path)) : null;
 
-    public void Write(AppPath path, TextContent content) => System.IO.File.WriteAllBytes(File(path), content.Encode());
+    /// <summary>Replaces the private copy for this use only, even if the size and timestamp stay the same.</summary>
+    public void Replace(AppPath path, TextContent content)
+    {
+        var file = app.Find(path) ?? throw new InvalidOperationException($"No {path}.");
+        write(file.Path, new FileInfo(File(file.Path)), new AppFileContent(content));
+    }
 
     /// <summary>The file of the app that is at a place in the folder, or <c>null</c> when what is there is not the app's.</summary>
     public AppPath? AppFile(string file)
     {
         var relative = System.IO.Path.GetRelativePath(Path, file).Replace(System.IO.Path.DirectorySeparatorChar, '/');
-        return AppPath.TryParse(relative, out var path) ? _app.Find(path)?.Path : null;
+        return AppPath.TryParse(relative, out var path) ? app.Find(path)?.Path : null;
     }
 }

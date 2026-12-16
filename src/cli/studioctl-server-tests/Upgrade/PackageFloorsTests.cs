@@ -36,25 +36,13 @@ public sealed class PackageFloorsTests
             """u8.ToArray()
         );
 
-        return Run(project, new V9Packages(V8App.V9Published, result.Minimums));
-    }
-
-    private static Task<UpgradeRun> Run(string project, V9Packages? packages) =>
-        UpgradeRun.Of(
-            UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project)).Given(V9Packages.Value, packages),
-            new PackageFloors()
-        );
-
-    private static string ForRestore(string project, PublishedPackages packages)
-    {
-        Assert.True(ProjectFileDocument.TryParse(System.Text.Encoding.UTF8.GetBytes(project), out var document, out _));
-        var target = V9Packages.Target(packages);
-        Assert.NotNull(target);
-        return V9Packages.ForRestore(document, packages, target).Value;
+        var app = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project));
+        var plan = app.PackagePlan(V8App.V9Published) with { Minimums = result.Minimums };
+        return UpgradeRun.Of(app.Given(V9Packages.Value, plan), new PackageFloors());
     }
 
     [Fact]
-    public void ThePrivateProjectUsesTheVersionsThatTheMigrationsWillWrite()
+    public async Task ThePrivateProjectMatchesTheMigrationsBeforeTheRestoreRaisesPins()
     {
         var target = NuGetVersion.Parse(Target);
         var packages = new PublishedPackages([
@@ -67,13 +55,19 @@ public sealed class PackageFloorsTests
                 "Extension",
                 [
                     new PublishedVersion(NuGetVersion.Parse("1.0.0"), [Group("net8.0", ("Altinn.App.Core", "8.0.0"))]),
-                    new PublishedVersion(NuGetVersion.Parse("3.0.0"), [Group("net11.0", ("Altinn.App.Core", Target))]),
+                    new PublishedVersion(
+                        NuGetVersion.Parse("3.0.0"),
+                        [
+                            Group("net8.0", ("Altinn.App.Core", "8.0.0")),
+                            Group("net11.0", ("Altinn.App.Core", Target)),
+                            Group("net12.0", ("Altinn.App.Core", "10.0.0")),
+                        ]
+                    ),
                 ]
             ),
         ]);
 
-        var text = ForRestore(
-            """
+        const string project = """
             <Project>
               <PropertyGroup><TargetFramework>net8.0-windows</TargetFramework></PropertyGroup>
               <ItemGroup>
@@ -81,21 +75,57 @@ public sealed class PackageFloorsTests
                 <PackageReference Include="Extension" Version="1.0.0" />
                 <PackageReference Include="Example" Version="[1.0.0]" />
                 <PackageReference Include="Swashbuckle.AspNetCore" Version="6.5.0" />
+                <PackageReference Include="microsoft.extensions.logging.debug" Version="8.0.0" />
               </ItemGroup>
             </Project>
-            """,
-            packages
-        );
+            """;
+        var app = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project));
+        var plan = app.PackagePlan(packages);
+        Assert.True(ProjectFileDocument.TryParse(System.Text.Encoding.UTF8.GetBytes(project), out var document, out _));
+        var proposed = plan.ForRestore(document);
+        var text = proposed.Value;
+        IMigration[] migrations =
+        [
+            new ProjectFramework(),
+            .. V9Packages.Removals.Select(removal => new RemovedPackage(removal)),
+            new PackagesForV9(),
+            new PackageFloors(),
+        ];
+        var run = await UpgradeRun.Of(app.Given(V9Packages.Value, plan), migrations);
 
+        Assert.Equal(proposed.Encode(), run.Bytes(AppPaths.Project));
         Assert.Contains("net11.0-windows", text);
         Assert.Contains($"Include=\"Altinn.App.Api\" Version=\"{Target}\"", text);
         Assert.Contains("""Include="Extension" Version="3.0.0" """.Trim(), text);
         Assert.Contains("""Include="Example" Version="[2.0.0]" """.Trim(), text);
         Assert.DoesNotContain("Swashbuckle", text);
+        Assert.DoesNotContain("logging.debug", text);
+        Assert.Single(run.Findings, finding => finding.Code == "project.packageNotChecked");
+
+        var restored = plan with
+        {
+            Minimums = RestoreResult
+                .Read(
+                    """
+                {"targets":{"net11.0-windows":{
+                    "Altinn.App.Api/9.0.0-preview.18":{"dependencies":{"Example":"2.0.0"}},
+                    "Example/2.0.0":{"dependencies":{"Extension":"4.0.0"}}
+                }}}
+                """u8.ToArray()
+                )
+                .Minimums,
+        };
+        var raised = await UpgradeRun.Of(app.Given(V9Packages.Value, restored), migrations);
+        Assert.Contains("""Include="Example" Version="[2.0.0]" """.Trim(), raised.Text(AppPaths.Project));
+        Assert.Contains("""Include="Extension" Version="4.0.0" """.Trim(), raised.Text(AppPaths.Project));
+        Assert.Equal(
+            ["Extension", "Example"],
+            raised.Step(Id).Findings.Select(finding => Assert.Single(finding.Evidence).Symbol)
+        );
     }
 
     [Fact]
-    public void UsesTheManifestOfTheNewerPrereleaseTheProjectKeeps()
+    public async Task TheRestoredPrereleaseSetsTheFloorEvenWhenAReleaseWasChosen()
     {
         var release = NuGetVersion.Parse("9.0.0");
         var preview = NuGetVersion.Parse("9.1.0-preview.1");
@@ -112,19 +142,38 @@ public sealed class PackageFloorsTests
                 [new PublishedVersion(release, []), new PublishedVersion(preview, [])]
             ),
         ]);
-        var text = ForRestore(
-            """
+        const string project = """
             <Project>
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
               <ItemGroup>
                 <PackageReference Include="Altinn.App.Api" Version="[9.1.0-preview.1]" />
                 <PackageReference Include="Azure.Identity" Version="1.17.1" />
               </ItemGroup>
             </Project>
-            """,
-            packages
-        );
+            """;
+        var app = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project));
+        var plan = app.PackagePlan(packages);
+        Assert.Equal(release, plan.LibraryVersion);
+        Assert.Empty(plan.LibraryMoves);
+        Assert.Equal(NuGetVersion.Parse("1.21.0"), plan.Minimums["Azure.Identity"]);
 
-        Assert.Contains("1.21.0", text);
+        var restored = plan with
+        {
+            Minimums = RestoreResult
+                .Read(
+                    """
+                {"targets":{"net11.0":{"Altinn.App.Api/9.1.0-preview.1":{"dependencies":{"Azure.Identity":"1.21.0"}}}}}
+                """u8.ToArray()
+                )
+                .Minimums,
+        };
+        var run = await UpgradeRun.Of(
+            app.Given(V9Packages.Value, restored),
+            new ProjectFramework(),
+            new PackageFloors()
+        );
+        Assert.Contains("[9.1.0-preview.1]", run.Text(AppPaths.Project));
+        Assert.Contains("1.21.0", run.Text(AppPaths.Project));
     }
 
     [Fact]
@@ -238,40 +287,6 @@ public sealed class PackageFloorsTests
     }
 
     [Fact]
-    public void UsesTheDependencyGroupForTheTargetFramework()
-    {
-        var packages = new PublishedPackages([
-            new PublishedPackage(
-                "Altinn.App.Api",
-                [
-                    new PublishedVersion(
-                        NuGetVersion.Parse(Target),
-                        [
-                            Group("net8.0", ("Azure.Identity", "[1.10.0, )")),
-                            Group("net11.0", ("Azure.Identity", "[1.21.0, )")),
-                            Group("net12.0", ("Azure.Identity", "[2.0.0, )")),
-                        ]
-                    ),
-                ]
-            ),
-            new PublishedPackage("Altinn.App.Core", [new PublishedVersion(NuGetVersion.Parse(Target), [])]),
-        ]);
-
-        var text = ForRestore(
-            """
-            <Project Sdk="Microsoft.NET.Sdk.Web">
-              <ItemGroup>
-                <PackageReference Include="Azure.Identity" Version="1.15.0" />
-              </ItemGroup>
-            </Project>
-            """,
-            packages
-        );
-
-        Assert.Contains("1.21.0", text);
-    }
-
-    [Fact]
     public async Task DoesNothingWhenThereIsNoTargetVersion()
     {
         const string project = """
@@ -282,7 +297,8 @@ public sealed class PackageFloorsTests
             </Project>
             """;
 
-        var run = await Run(project, packages: null);
+        var app = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, project));
+        var run = await UpgradeRun.Of(app.WithPackages(null), new PackageFloors());
 
         Assert.Equal(project, run.Text(AppPaths.Project));
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);

@@ -17,13 +17,17 @@ internal sealed class PackageFloors : IMigration
         migration.Runs(run =>
         {
             if (run.Open(project) is { } file && run.Get(packages) is { } resolved)
-                PackageMinimums.Raise(
-                    run,
-                    file,
+            {
+                var findings = PackageMinimums.Raise(
+                    file.Path,
                     ProjectFile.Read(file.Document),
+                    new ProjectFileWriter(file.Edit),
                     resolved.Minimums,
                     V9Packages.First.Major
                 );
+                foreach (var finding in findings)
+                    run.Report(finding);
+            }
         });
     }
 }
