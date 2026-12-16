@@ -81,4 +81,77 @@ public sealed class RequiredIndicatorTextsTests
         var graph = MigrationGraph.Build([new TextResourceKeys(), new RequiredIndicatorTexts()]);
         Assert.Equal([new Wait(0, Required: false, FormsAppFiles.TextResources.Pattern)], graph.WaitsFor(1));
     }
+
+    [Fact]
+    public async Task RemovesRequiredLabelOverrideWhenPropertyNamesUsePascalCase()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Nb,
+                """
+                {
+                  "Language": "nb",
+                  "Resources": [
+                    { "Id": "form_filler.required_label", "Value": "(må fylles ut)" },
+                    { "Id": "appName", "Value": "Test" }
+                  ]
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new RequiredIndicatorTexts());
+
+        Assert.Equal(
+            """
+            {
+              "Language": "nb",
+              "Resources": [
+                { "Id": "appName", "Value": "Test" }
+              ]
+            }
+            """,
+            run.Text(Nb)
+        );
+        Assert.Contains("'(må fylles ut)'", Assert.Single(run.Step(Id).Findings).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnAppWithoutTextFilesHasNothingToSay()
+    {
+        var run = await UpgradeRun.Of(TestApp.Empty(), new RequiredIndicatorTexts());
+
+        Assert.Empty(run.Step(Id).Findings);
+    }
+
+    [Fact]
+    public async Task AMalformedTextFileBlocksTheMigration()
+    {
+        const string malformed = """{"language":"nb","resources":[{"id":"form_filler.required_label","value":"*"}""";
+        var app = TestApp.Empty().WithFile(Nb, malformed);
+
+        var run = await UpgradeRun.Of(app, new RequiredIndicatorTexts());
+
+        Assert.Equal("file.unreadable", Assert.Single(run.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, run.Step(Id).Status);
+        Assert.Equal(malformed, run.Text(Nb));
+    }
+
+    [Theory]
+    [InlineData("""{"resources":[{"id":"form_filler.required_label","Id":"other","value":"*"}]}""", "id")]
+    [InlineData("""{"Resources":[{"Id":"form_filler.required_label","Value":"*","value":"Required"}]}""", "value")]
+    public async Task EntriesWithRepeatedPropertiesInDifferentCasingAreReportedByTheCheckAndSkipped(
+        string texts,
+        string property
+    )
+    {
+        var app = TestApp.Empty().WithFile(Nb, texts);
+
+        var run = await UpgradeRun.Of(app, new TextResources(), new RequiredIndicatorTexts());
+
+        Assert.Equal(texts, run.Text(Nb));
+        Assert.Empty(run.Step(Id).Findings);
+        var finding = Assert.Single(run.Step("app.textResources").Findings);
+        Assert.Contains(property, finding.Message, StringComparison.Ordinal);
+    }
 }

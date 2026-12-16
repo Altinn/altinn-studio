@@ -170,4 +170,12 @@ public sealed class FeedbackTasksBehindServiceTasksTests
 
         Assert.Empty(step.Findings);
     }
+
+    [Fact]
+    public async Task AnAppWithoutAProcessFileHasNothingToSay()
+    {
+        var run = await UpgradeRun.Of(TestApp.Empty(), new FeedbackTasksBehindServiceTasks());
+
+        Assert.Empty(run.Step("app.feedbackTasksBehindServiceTasks").Findings);
+    }
 }

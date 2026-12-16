@@ -66,11 +66,50 @@ public sealed class CustomTaskTypesTests
         Assert.Empty((await Run(Process(ServiceTask("Task_1", type)), new CustomTaskTypes())).Findings);
     }
 
-    [Fact]
-    public async Task ADeviatingSpellingIsCustom()
+    [Theory]
+    [InlineData("Data")]
+    [InlineData(" data ")]
+    public async Task ADeviatingSpellingIsCustom(string type)
     {
-        var step = await Run(Process(Task("Task_1", "Data")), new CustomTaskTypes());
+        var step = await Run(Process(Task("Task_1", type)), new CustomTaskTypes());
 
-        Assert.Contains("'Data' (Task_1)", Assert.Single(step.Findings).Message, StringComparison.Ordinal);
+        Assert.Contains($"'{type}' (Task_1)", Assert.Single(step.Findings).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnEmptyTaskTypeIsSkippedByCustomTaskTypes()
+    {
+        Assert.Empty(
+            (await Run(Process(Task("Task_1", ""), ServiceTask("Task_2", "")), new CustomTaskTypes())).Findings
+        );
+    }
+
+    [Fact]
+    public async Task AProcessWithoutTasksAndAnAppWithoutAProcessAreSilent()
+    {
+        var noTasks = await Run(
+            Process(
+                "<bpmn:startEvent id=\"Start\" />",
+                "<bpmn:exclusiveGateway id=\"Gateway_1\" />",
+                "<bpmn:endEvent id=\"End\" />"
+            ),
+            new CustomTaskTypes()
+        );
+        Assert.Empty(noTasks.Findings);
+
+        var noFile = await UpgradeRun.Of(TestApp.Empty(), new CustomTaskTypes());
+        Assert.Empty(noFile.Step("app.customTaskTypes").Findings);
+    }
+
+    [Fact]
+    public async Task AnUnreadableProcessBlocksTheCheck()
+    {
+        var run = await UpgradeRun.Of(
+            TestApp.Empty().WithFile(AppPaths.Process, "<bpmn:definitions"),
+            new CustomTaskTypes()
+        );
+
+        Assert.Equal("file.unreadable", Assert.Single(run.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, run.Step("app.customTaskTypes").Status);
     }
 }

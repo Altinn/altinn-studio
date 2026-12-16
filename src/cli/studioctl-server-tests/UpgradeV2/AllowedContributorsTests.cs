@@ -162,14 +162,15 @@ public sealed class AllowedContributorsTests
     }
 
     [Theory]
-    [InlineData("[\"second\"]")]
-    [InlineData("[]")]
-    public async Task LeavesTwoListsThatDifferToAPerson(string other)
+    [InlineData("allowedContributors", "[\"second\"]")]
+    [InlineData("AllowedContributors", "[\"second\"]")]
+    [InlineData("allowedContributors", "[]")]
+    public async Task LeavesTwoListsThatDifferToAPerson(string property, string other)
     {
         var metadata = $$"""
             {
               "dataTypes": [
-                { "id": "a", "allowedContributers": ["first"], "allowedContributors": {{other}} },
+                { "id": "a", "allowedContributers": ["first"], "{{property}}": {{other}} },
                 { "id": "b", "allowedContributers": ["app:owned"] }
               ]
             }

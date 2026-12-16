@@ -296,4 +296,20 @@ public sealed class ConfirmationAtProcessEndTests
         var finding = Assert.Single(run.Step(Id).Findings);
         Assert.Equal(("process.missingConfirmationMetadata", FindingKind.Manual), (finding.Code, finding.Kind));
     }
+
+    [Fact]
+    public async Task UnreadableMetadataBlocksTheMigration()
+    {
+        const string malformed = """{ "id": "ttd/app" """;
+        var app = TestApp
+            .Empty()
+            .WithFile(Metadata, malformed)
+            .WithFile(AppPaths.Process, Process(Task("Task_Send", "eFormidling")));
+
+        var run = await UpgradeRun.Of(app, new ConfirmationAtProcessEnd());
+
+        Assert.Equal("file.unreadable", Assert.Single(run.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, run.Step(Id).Status);
+        Assert.Equal(malformed, run.Text(Metadata));
+    }
 }

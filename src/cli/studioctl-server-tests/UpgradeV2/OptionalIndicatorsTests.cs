@@ -58,4 +58,49 @@ public sealed class OptionalIndicatorsTests
         Assert.Equal("""{"data":{"layout":[""" + component + "]}}", run.Text(Page));
         Assert.Equal("layouts.markerDefaults", Assert.Single(run.Step(Id).Findings).Code);
     }
+
+    [Fact]
+    public async Task CommentsArePreservedWhenRemovingTheOptionalIndicator()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Page,
+                """
+                {
+                  // Page one
+                  "data": { "layout": [{ "id": "a", "type": "Input", "labelSettings": { "optionalIndicator": true } }] }
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new OptionalIndicators());
+
+        Assert.Equal(
+            """
+            {
+              // Page one
+              "data": { "layout": [{ "id": "a", "type": "Input" }] }
+            }
+            """,
+            run.Text(Page)
+        );
+    }
+
+    [Fact]
+    public async Task AMalformedLayoutPageBlocksTheMigrationAndLeavesValidPagesUntouched()
+    {
+        const string broken =
+            """{ "data": { "layout": [{ "id": "a", "type": "Input", "labelSettings": { "optionalIndicator": true } }""";
+        const string valid =
+            """{ "data": { "layout": [{ "id": "b", "type": "Input", "labelSettings": { "optionalIndicator": true } }] } }""";
+        var app = TestApp.Empty().WithFile("App/ui/form/layouts/Broken.json", broken).WithFile(Page, valid);
+
+        var run = await UpgradeRun.Of(app, new OptionalIndicators());
+
+        Assert.Equal("file.unreadable", Assert.Single(run.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, run.Step(Id).Status);
+        Assert.Equal(broken, run.Text("App/ui/form/layouts/Broken.json"));
+        Assert.Equal(valid, run.Text(Page));
+    }
 }
