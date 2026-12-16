@@ -1,4 +1,5 @@
 using Altinn.Studio.Common.Domain.App;
+using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 
@@ -128,5 +129,113 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new GeneratedFileContentTypes(),
         ];
 
-    public Finding? Verify(AppDescription before, AppDescription after) => null;
+    public Finding? Verify(AppDescription before, AppDescription after)
+    {
+        if (before.AppProject is not ProjectDescription.WellFormed beforeProject)
+            return null;
+
+        if (
+            after.AppProject is not ProjectDescription.WellFormed afterProject
+            || afterProject.Path != beforeProject.Path
+        )
+            return Finding.Failed(
+                "project.unreadable",
+                $"The planned {beforeProject.Path} is missing or unreadable after the upgrade. No changes were applied.",
+                [new Evidence(beforeProject.Path)]
+            );
+
+        if (HasAppLibraryProjectReferences(beforeProject))
+            return null;
+
+        var beforePackages = EditableAppLibraryPackages(beforeProject);
+        if (beforePackages is null || beforePackages.Count == 0)
+            return null;
+
+        var afterPackages = EditableAppLibraryPackages(afterProject);
+        var afterHasProjects = HasAppLibraryProjectReferences(afterProject);
+        var beforeAlreadyV9 = beforePackages.All(package =>
+            package.Version.Major == V9Packages.First.Major && package.Version >= V9Packages.First
+        );
+        if (
+            !beforeAlreadyV9
+            && !afterHasProjects
+            && afterPackages is not null
+            && SamePackages(beforePackages, afterPackages)
+        )
+            return null;
+
+        if (afterHasProjects || afterPackages is null || !PreservesPackageTarget(beforePackages, afterPackages))
+            return Finding.Failed(
+                "project.packageTargetMismatch",
+                $"The planned {beforeProject.Path} does not preserve the app package references at version {V9Packages.First} or later within v{V9Packages.First.Major}. Check Altinn.App.Api and Altinn.App.Core. No changes were applied.",
+                [new Evidence(beforeProject.Path)]
+            );
+
+        return null;
+    }
+
+    private static List<(string Name, NuGetVersion Version)>? EditableAppLibraryPackages(
+        ProjectDescription.WellFormed project
+    )
+    {
+        var items = project.Declarations.Packages.Where(item => V9Packages.IsAppLibrary(item.Name)).ToList();
+        if (items.Count == 0)
+            return [];
+
+        var editable = new List<(string Name, NuGetVersion Version)>(items.Count);
+        foreach (var item in items)
+        {
+            if (
+                item.Operation != ProjectReferenceItems.Operation.Include
+                || item.Conditional
+                || item.VersionOverride is not null
+                || !PackageVersions.TryParseExact(item.Version, out var version, out _)
+            )
+                return null;
+
+            editable.Add((FormsAppLibrary.FindName(item.Name) ?? item.Name, version));
+        }
+
+        editable.Sort(
+            static (left, right) =>
+            {
+                var name = StringComparer.Ordinal.Compare(left.Name, right.Name);
+                return name != 0 ? name : left.Version.CompareTo(right.Version);
+            }
+        );
+        return editable;
+    }
+
+    private static bool SamePackages(
+        List<(string Name, NuGetVersion Version)> left,
+        List<(string Name, NuGetVersion Version)> right
+    ) =>
+        left.Count == right.Count
+        && left.Zip(right)
+            .All(pair => pair.First.Name == pair.Second.Name && pair.First.Version == pair.Second.Version);
+
+    private static bool PreservesPackageTarget(
+        List<(string Name, NuGetVersion Version)> before,
+        List<(string Name, NuGetVersion Version)> after
+    ) =>
+        before.Count == after.Count
+        && before
+            .Zip(after)
+            .All(pair =>
+                pair.First.Name == pair.Second.Name
+                && pair.Second.Version.Major == V9Packages.First.Major
+                && pair.Second.Version >= V9Packages.First
+                && pair.Second.Version >= pair.First.Version
+            );
+
+    private static bool HasAppLibraryProjectReferences(ProjectDescription.WellFormed project) =>
+        project
+            .Declarations.Projects.Concat(project.BuildPropsReferences?.Projects ?? [])
+            .Any(item =>
+                item.Operation == ProjectReferenceItems.Operation.Include
+                && (
+                    item.Name.Contains(FormsAppLibrary.ApiPackageName, StringComparison.OrdinalIgnoreCase)
+                    || item.Name.Contains(FormsAppLibrary.CorePackageName, StringComparison.OrdinalIgnoreCase)
+                )
+            );
 }
