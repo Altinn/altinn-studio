@@ -25,6 +25,8 @@ internal sealed class V8ToV9Upgrade : IUpgrade
                 "The framework v9 runs on has the debug logger, and the package's own does not build beside it."
             ),
             new ImplicitUsings(),
+            // After RemovedPackage so removed packages are not checked.
+            new PackagesForV9(),
             new UnusedPdfFormatters(),
             new MovedNamespaces(
                 "csharp.openApiNamespace",
