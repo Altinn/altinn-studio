@@ -83,6 +83,18 @@ internal sealed class EFormidlingServiceTasks : IMigration
                 return;
             }
 
+            if (config is not null && config.UnknownProperties.Count > 0)
+            {
+                run.Report(
+                    Finding.Warning(
+                        "eformidling.unknownMetadataFields",
+                        $"The eFormidling block contains unrecognized property{(config.UnknownProperties.Count == 1 ? "y" : "ies")} "
+                            + $"[{string.Join(", ", config.UnknownProperties)}] that will not be migrated.",
+                        [.. config.UnknownProperties.Select(name => MetadataEvidence(metadataFile.Path, name))]
+                    )
+                );
+            }
+
             if (config is null || config.IsEmpty)
             {
                 if (writeV8Metadata.RemoveEFormidling())
@@ -98,18 +110,6 @@ internal sealed class EFormidlingServiceTasks : IMigration
                 }
 
                 return;
-            }
-
-            if (config.UnknownProperties.Count > 0)
-            {
-                run.Report(
-                    Finding.Warning(
-                        "eformidling.unknownMetadataFields",
-                        $"The eFormidling block contains unrecognized property{(config.UnknownProperties.Count == 1 ? "y" : "ies")} "
-                            + $"[{string.Join(", ", config.UnknownProperties)}] that will not be migrated.",
-                        [.. config.UnknownProperties.Select(name => MetadataEvidence(metadataFile.Path, name))]
-                    )
-                );
             }
 
             if (string.IsNullOrWhiteSpace(config.SendAfterTaskId))

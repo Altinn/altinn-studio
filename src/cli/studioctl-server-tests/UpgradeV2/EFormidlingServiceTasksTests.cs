@@ -422,6 +422,35 @@ public sealed class EFormidlingServiceTasksTests
     }
 
     [Fact]
+    public async Task UnknownOnlyBlock_WarnsAboutUnknownFieldsAndRemovesBlock()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Metadata,
+                """
+                {
+                  "id": "ttd/myapp",
+                  "eFormidling": { "receivers": ["910075918"] },
+                  "dataTypes": []
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
+
+        Assert.DoesNotContain("eFormidling", run.Text(Metadata), StringComparison.Ordinal);
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+        Assert.Equal(
+            [
+                ("eformidling.unknownMetadataFields", FindingKind.Warning),
+                ("eformidling.emptyBlock", FindingKind.Warning),
+            ],
+            run.Step(Id).Findings.Select(f => (f.Code, f.Kind))
+        );
+    }
+
+    [Fact]
     public async Task NoSendAfterTaskId_LeavesBlock_RequiresManualAction()
     {
         var app = TestApp
