@@ -120,6 +120,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new DataProcessing(),
             new RuleFiles(),
             new TaskFolders(),
+            new SubformPdfConfig(),
             new DataTypeTaskIds(),
             new ServiceOwnerPolicy(),
             // After the migrations that put PDF and eFormidling service tasks into the process.
