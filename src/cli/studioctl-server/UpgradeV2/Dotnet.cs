@@ -37,12 +37,22 @@ internal static partial class Dotnet
     }
 
     /// <summary>
-    /// The package sources NuGet uses for the app: the ones its <c>NuGet.Config</c> names, and the ones of the person
-    /// and the machine. Each is an address or a folder.
+    /// The package sources NuGet uses for a project: the ones the <c>NuGet.Config</c> files from the project's folder
+    /// upward name, and the ones of the person and the machine. Each is an address or a folder.
     /// </summary>
-    public static async Task<ValueList<string>> PackageSources(AppFolder folder, CancellationToken token)
+    public static async Task<ValueList<string>> PackageSources(
+        AppFolder folder,
+        AppPath project,
+        CancellationToken token
+    )
     {
-        var (output, exitCode) = await Run(folder.Path, ["nuget", "list", "source", "--format", "short"], token);
+        var workingDirectory = Path.GetDirectoryName(folder.File(project)) ?? folder.Path;
+        while (!Directory.Exists(workingDirectory) && workingDirectory.Length > folder.Path.Length)
+            workingDirectory = Path.GetDirectoryName(workingDirectory) ?? folder.Path;
+        if (!Directory.Exists(workingDirectory))
+            workingDirectory = folder.Path;
+
+        var (output, exitCode) = await Run(workingDirectory, ["nuget", "list", "source", "--format", "short"], token);
         if (exitCode != 0)
             throw new InvalidOperationException($"dotnet nuget list source exited with {exitCode}: {output.Trim()}");
 

@@ -1,6 +1,8 @@
 using System.Net;
 using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Studioctl.Tests.UpgradeV2;
@@ -146,6 +148,80 @@ public sealed class PackageSourcesTests
         var packages = new PublishedPackages([Package("Altinn.App.Api", ["9.0.0"])]);
 
         Assert.Null(V9Packages.Target(packages));
+    }
+
+    [Fact]
+    public async Task PackageSourcesAreReadFromTheProjectsFolder()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
+            .WithFile(
+                "App/NuGet.Config",
+                """<configuration><packageSources><clear/><add key="app" value="local-feed"/></packageSources></configuration>"""
+            )
+            .WithFile(
+                AppPaths.Project,
+                """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""
+            );
+        var uses = new TestMigration(
+            "uses",
+            migration =>
+            {
+                migration.Needs(V9Packages.Value);
+                migration.Runs(_ => { });
+            }
+        );
+
+        var run = await UpgradeRun.Of(app, uses);
+
+        var step = run.Step(V9Packages.Id);
+        Assert.Contains(step.Findings, finding => finding.Message.Contains("local-feed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task DotnetListsPackageSourcesFromTheProjectsFolderAndFallsBackToRootWhenMissing()
+    {
+        const string projectUrl = "https://only.test/v3/index.json";
+        const string rootUrl = "https://root.test/v3/index.json";
+        var token = TestContext.Current.CancellationToken;
+        using var tools = new ToolFolder();
+
+        var withProjectConfig = UpgradeRun.Snapshot(
+            TestApp
+                .Empty()
+                .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
+                .WithFile(
+                    "App/NuGet.Config",
+                    $"""<configuration><packageSources><clear/><add key="app" value="{projectUrl}"/></packageSources></configuration>"""
+                )
+                .WithFile(
+                    AppPaths.Project,
+                    """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""
+                )
+        );
+        var sources = await tools.Use(
+            withProjectConfig,
+            folder => Dotnet.PackageSources(folder, AppPath.Parse(AppPaths.Project), token),
+            token
+        );
+        Assert.Equal([projectUrl], sources);
+
+        var withoutProjectFolder = UpgradeRun.Snapshot(
+            TestApp
+                .Empty()
+                .WithFile(
+                    "NuGet.Config",
+                    $"""<configuration><packageSources><clear/><add key="root" value="{rootUrl}"/></packageSources></configuration>"""
+                )
+        );
+        using var rootTools = new ToolFolder();
+        var fallbackSources = await rootTools.Use(
+            withoutProjectFolder,
+            folder => Dotnet.PackageSources(folder, AppPath.Parse(AppPaths.Project), token),
+            token
+        );
+        Assert.Equal([rootUrl], fallbackSources);
     }
 
     private static PublishedPackage Package(string id, string[] versions) =>

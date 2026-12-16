@@ -49,7 +49,9 @@ internal static class V9Packages
 
     private static async Task<PublishedPackages?> Read(DerivedRun run, AppFolder folder)
     {
-        var sources = new PackageSources(await Dotnet.PackageSources(folder, run.Token));
+        var sources = new PackageSources(
+            await Dotnet.PackageSources(folder, AppPath.Parse(AppPaths.Project), run.Token)
+        );
         var packages = new List<PublishedPackage>();
         foreach (var id in AppLibrary.Concat(Referenced(folder)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
