@@ -1,29 +1,39 @@
 import type { Browser } from '@playwright/test';
 
-import {
-  type AppMap,
-  dataModelSchema,
-  expressionValidationsOf,
-  layoutSetForTask,
-} from '../domain/app-map/app-map.ts';
-import type { LayoutSetMap } from '../domain/app-map/app-map.ts';
+import { type AppMap, layoutSetForTask } from '../domain/app-map/app-map.ts';
 import type { Finding } from '../domain/app-map/findings.ts';
-import { evaluateProperty } from '../domain/expressions/evaluate.ts';
-import type { Facts } from '../domain/expressions/facts.ts';
-import { type FieldValue, withField } from '../domain/form-data.ts';
-import { rulesOf } from '../domain/layout/components.ts';
-import { type LayoutComponent, repeatingBindingKey } from '../domain/layout/layout.ts';
-import { readField } from '../domain/layout/data-reference.ts';
-import type { RuleFunctionRunner } from '../domain/oracle/legacy-rules.ts';
-import { visibilityOf } from '../domain/oracle/visibility.ts';
-import { componentsBoundTo } from '../domain/oracle/explain.ts';
-import { type ComponentCheck, type PageCheck, planSmoke } from '../domain/smoke-plan.ts';
-import { generateValue, type ValueSource } from '../domain/test-data/generate.ts';
-import { type SchemaNode, schemaAt, typeOf } from '../domain/test-data/schema.ts';
-import { datesIn, withDeclaredLimits } from '../domain/test-data/declared-limits.ts';
-import { valueRules } from '../domain/test-data/expression-validations.ts';
-import { testFileFor } from '../domain/test-data/test-file.ts';
-import { appText } from '../domain/user-actions.ts';
+import type { FieldValue } from '../domain/form-data.ts';
+import {
+  chooseMove,
+  type ComponentRef,
+  type FillAction,
+  type FillContext,
+  type FillOutcome,
+  MAX_MOVE_RETRIES,
+  type MoveAction,
+  nextFields,
+  noWayOn,
+  type Options,
+  otherDataTypes,
+  outcomeOfFailedMove,
+  pageCheck,
+  planBrowserFill,
+  type Planned,
+  planExtras,
+  planRetry,
+  planRetryIn,
+  planRows,
+  planSubform,
+  refillsAfterMessage,
+  refOf,
+  shownChanges,
+  subformsOn,
+  validationMessages,
+  visibleOn,
+} from '../domain/fill-plan.ts';
+import type { LayoutComponent } from '../domain/layout/layout.ts';
+import type { Oracle } from '../domain/oracle/visibility.ts';
+import type { ValueSource } from '../domain/test-data/generate.ts';
 import { appMap } from './app-directory.ts';
 import { AppSession, type SessionOptions } from './app-session.ts';
 import { appFrontend } from './app-frontend.ts';
@@ -31,12 +41,7 @@ import { type Evidence, screenshotChecked } from './evidence.ts';
 import { runSteps } from './scenario-runner.ts';
 import { type ComponentResult, componentResults } from './smoke-runner.ts';
 
-/** A component as a report names it. */
-export interface ComponentRef {
-  id: string;
-  type: string;
-  label?: string;
-}
+export type { ComponentRef, FillOutcome };
 
 /** One field the test filled in, and what the app showed or hid because of it. */
 export interface FillEvent extends ComponentRef {
@@ -65,7 +70,7 @@ export interface FillEvent extends ComponentRef {
 
 /** How the test left a page: with Next, by submitting the task, or not at all. */
 export interface FillMove {
-  action: 'next' | 'submit' | 'none';
+  action: MoveAction;
   ok: boolean;
   /** How many times the test tried, with new values after the app's validation stopped it. */
   attempts: number;
@@ -88,8 +93,6 @@ export interface FillPage {
   screenshot?: string;
   move: FillMove;
 }
-
-export type FillOutcome = 'process-ended' | 'submitted' | 'blocked' | 'stuck' | 'error';
 
 export interface FillReport {
   kind: 'fill';
@@ -114,82 +117,16 @@ export interface FillReport {
 
 const MAX_PAGE_VISITS = 40;
 const MAX_FILL_ROUNDS = 4;
-const MAX_RETRIES = 2;
-
-interface Oracle {
-  set: LayoutSetMap;
-  facts: Facts;
-  runLegacyRule?: RuleFunctionRunner;
-}
-
-const refOf = (check: ComponentCheck): ComponentRef => ({
-  id: check.renderedId,
-  type: check.type,
-  ...(check.label ? { label: check.label } : {}),
-});
-
-function pageCheck({ set, facts, runLegacyRule }: Oracle, page: string): PageCheck | undefined {
-  return planSmoke(set, facts, runLegacyRule).find((check) => check.page === page);
-}
-
-function visibleOn(oracle: Oracle, page: string): Map<string, ComponentRef> {
-  const check = pageCheck(oracle, page);
-  return new Map(
-    (check?.components ?? [])
-      .filter((component) => component.visible === true)
-      .map((component) => [component.renderedId, refOf(component)]),
-  );
-}
-
-/** Words for the bindings of components such as Address, so a value can be made for what each one is. */
-const bindingWords: Record<string, string> = {
-  address: 'adresse',
-  zipCode: 'postnummer',
-  postPlace: 'poststed',
-  careOf: 'c/o',
-  houseNumber: 'bolignummer',
-};
-
-/** The file endings a FileUpload limits uploads to, which app-frontend checks only when `hasCustomFileEndings` is set. */
-function customFileEndings(component: LayoutComponent): string[] | undefined {
-  const endings = component.validFileEndings as string | string[] | undefined;
-  if (component.hasCustomFileEndings !== true || endings === undefined) {
-    return undefined;
-  }
-  return typeof endings === 'string' ? endings.split(',') : endings;
-}
-
-// The most rows of a repeating group the test fills in.
-const MAX_ROWS = 5;
-
-const isEmpty = (value: unknown) => value === null || value === undefined || value === '';
-
-/** The fields on the page a user would fill in now: shown, fillable, not read-only, outside repeating groups, empty. */
-function fillable(
-  { set, facts }: Oracle,
-  check: PageCheck,
-): { check: ComponentCheck; field: string }[] {
-  const data = facts.data?.models[set.dataType];
-  return check.components.flatMap((component) => {
-    const layoutComponent = set.layout.component(component.id);
-    const binding = layoutComponent && set.layout.binding(layoutComponent);
-    const readOnly =
-      evaluateProperty(layoutComponent?.readOnly, facts, 'boolean', false).value === true;
-    const fillableHere =
-      component.visible === true &&
-      component.renderedId === component.id &&
-      rulesOf(component.type).fill !== undefined &&
-      binding !== undefined &&
-      binding.dataType === set.dataType &&
-      !readOnly &&
-      isEmpty(readField(data, binding.field));
-    return fillableHere && binding ? [{ check: component, field: binding.field }] : [];
-  });
-}
+/** The most times a plan is made again with the options it asked for. */
+const MAX_OPTION_PASSES = 3;
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message.split('\nCall log:')[0].trim() : String(error);
 
+/**
+ * Carries out on a running app what src/domain/fill-plan.ts decides: it fetches what a plan needs, such as the options
+ * a component offers, does what the plan says in the browser or through the app's API, and reports what came of it.
+ */
 class FillRun {
   readonly report: FillReport;
   readonly #session: AppSession;
@@ -204,8 +141,44 @@ class FillRun {
   }
 
   /**
-   * Fills in a field with the value for the attempt, if it is still shown: an earlier answer on the page can have hidden
-   * it. Returns undefined when it was not shown any more.
+   * Makes a plan from the oracle as it is now, and again with the options it asked for, until it asks for none. A
+   * component whose options cannot be fetched offers none.
+   */
+  async #planned<T>(plan: (context: FillContext) => Planned<T>): Promise<T> {
+    const oracle = await this.#session.oracle();
+    const known = new Map<LayoutComponent, Options>();
+    const context: FillContext = {
+      map: this.#map,
+      oracle,
+      options: (component) => known.get(component),
+    };
+    for (let pass = 0; ; pass += 1) {
+      const { plan: result, needs } = plan(context);
+      const missing = needs.filter((component) => !known.has(component));
+      if (missing.length === 0 || pass >= MAX_OPTION_PASSES) {
+        return result;
+      }
+      for (const component of missing) {
+        known.set(component, await this.#session.optionsOf(component).catch(() => []));
+      }
+    }
+  }
+
+  /** Runs the action, and notes on the event what appeared and disappeared on the page because of it. */
+  async #observed(page: string, event: FillEvent, action: () => Promise<void>): Promise<FillEvent> {
+    const before = visibleOn(await this.#session.oracle(), page);
+    try {
+      await action();
+    } catch (error) {
+      return { ...event, error: messageOf(error) };
+    }
+    Object.assign(event, shownChanges(before, visibleOn(await this.#session.oracle(), page)));
+    return event;
+  }
+
+  /**
+   * Fills in a field in the browser with the value for the attempt, if it is still shown: an earlier answer on the page
+   * can have hidden it. Returns undefined when it was not shown any more.
    */
   async #fill(
     page: string,
@@ -213,38 +186,17 @@ class FillRun {
     field: string,
     attempt: number,
   ): Promise<FillEvent | undefined> {
-    const oracle = await this.#session.oracle();
-    const before = visibleOn(oracle, page);
-    const check = pageCheck(oracle, page)?.components.find(
-      (candidate) => candidate.renderedId === componentId,
-    );
-    if (!check || !before.has(componentId)) {
+    const planned = await this.#planned((context) => {
+      const fill = planBrowserFill(context, page, componentId, field, attempt);
+      return {
+        plan: fill,
+        needs: fill.kind === 'needs-options' ? [fill.component] : [],
+      };
+    });
+    if (planned.kind !== 'fill') {
       return undefined;
     }
-    const component = oracle.set.layout.component(check.id)!;
-    const schemaRoot = dataModelSchema(this.#map, oracle.set.dataType) as SchemaNode | undefined;
-    const kind = rulesOf(check.type).fill;
-    const options =
-      kind === 'radio' || kind === 'checkboxes' || kind === 'dropdown'
-        ? await this.#session.optionsOf(component).catch(() => [])
-        : undefined;
-    const generated = generateValue({
-      componentType: check.type,
-      component: withDeclaredLimits(component, oracle.facts),
-      field,
-      label: check.label,
-      schema: schemaRoot ? schemaAt(schemaRoot, field) : undefined,
-      options,
-      attempt,
-      businessRegister: this.#map.businessRegister,
-      datesInForm: [...new Set(datesIn(oracle.facts.data?.models[oracle.set.dataType]))],
-      rules: valueRules(
-        expressionValidationsOf(this.#map, oracle.set.dataType),
-        field,
-        oracle.facts,
-        oracle.set.dataType,
-      ),
-    });
+    const { check, generated, valueText } = planned;
     const event: FillEvent = {
       ...refOf(check),
       field,
@@ -259,38 +211,19 @@ class FillRun {
         error: 'No value could be made: the options or the type of the field are not known',
       };
     }
-    Object.assign(event, generated);
-    const chosen = (Array.isArray(generated.value) ? generated.value : [generated.value]).map(
-      String,
-    );
-    const texts = (options ?? [])
-      .filter((option) => chosen.includes(String(option.value)))
-      .map((option) => appText(String(option.label), oracle.facts) ?? String(option.label));
-    if (texts.length > 0) {
-      event.valueText = texts.join(', ');
-    }
-    try {
-      await this.#session.fill(field, generated.value);
-    } catch (error) {
-      return { ...event, error: messageOf(error) };
-    }
-    const after = visibleOn(await this.#session.oracle(), page);
-    event.appeared = [...after].filter(([id]) => !before.has(id)).map(([, ref]) => ref);
-    event.disappeared = [...before].filter(([id]) => !after.has(id)).map(([, ref]) => ref);
-    return event;
+    Object.assign(event, generated, valueText ? { valueText } : {});
+    return this.#observed(page, event, () => this.#session.fill(field, generated.value));
   }
 
   async #fillRounds(page: string, filled: FillEvent[], tried: Set<string>) {
     for (let round = 0; round < MAX_FILL_ROUNDS; round += 1) {
-      const oracle = await this.#session.oracle();
-      const check = pageCheck(oracle, page);
-      const next = check ? fillable(oracle, check).filter(({ field }) => !tried.has(field)) : [];
+      const next = nextFields(await this.#session.oracle(), page, tried);
       if (next.length === 0) {
         return;
       }
-      for (const { check: component, field } of next) {
+      for (const { check, field } of next) {
         tried.add(field);
-        const event = await this.#fill(page, component.renderedId, field, 0);
+        const event = await this.#fill(page, check.renderedId, field, 0);
         if (event) {
           filled.push(event);
         }
@@ -298,447 +231,110 @@ class FillRun {
     }
   }
 
+  /**
+   * A plan that adds the fields it plans for to `tried`, made from a copy each time, so a plan made again with the
+   * options it asked for starts from the same fields.
+   */
+  async #plannedWith(
+    tried: Set<string>,
+    plan: (context: FillContext, tried: Set<string>) => Planned<FillAction[]>,
+  ): Promise<FillAction[]> {
+    let latest = new Set(tried);
+    const actions = await this.#planned((context) => {
+      latest = new Set(tried);
+      return plan(context, latest);
+    });
+    for (const field of latest) {
+      tried.add(field);
+    }
+    return actions;
+  }
+
+  async #subformActions(page: string): Promise<FillAction[]> {
+    const oracle = await this.#session.oracle();
+    const actions: FillAction[] = [];
+    for (const shown of subformsOn({ map: this.#map, oracle }, page)) {
+      const existing =
+        shown.entries > 0
+          ? await this.#session.dataOf(shown.subform.dataType).catch(() => undefined)
+          : undefined;
+      const action = await this.#planned((context) => planSubform(context, shown, existing));
+      if (action) {
+        actions.push(action);
+      }
+    }
+    return actions;
+  }
+
   async #fillPage(page: string, filled: FillEvent[]) {
     const tried = new Set<string>();
     await this.#fillRounds(page, filled, tried);
-    for (const extra of [
-      ...(await this.#extras(page, tried)),
-      ...(await this.#rows(page, tried)),
-      ...(await this.#subforms(page)),
-    ]) {
-      filled.push(await extra());
+    // Planned from the page as the fields left it, and carried out in order, as the test did before.
+    const actions = [
+      ...(await this.#plannedWith(tried, (context, fields) => planExtras(context, page, fields))),
+      ...(await this.#plannedWith(tried, (context, fields) => planRows(context, page, fields))),
+      ...(await this.#subformActions(page)),
+    ];
+    for (const action of actions) {
+      filled.push(await this.#carryOut(page, action, 0));
     }
     await this.#fillRounds(page, filled, tried);
   }
 
-  /**
-   * What the test does on the page besides filling in fields as a user does: saves through the API the fields of shown
-   * components it cannot fill in, and the empty fields of required read-only ones, and uploads to each shown
-   * FileUpload as many files as it needs.
-   */
-  async #extras(page: string, tried: Set<string>): Promise<(() => Promise<FillEvent>)[]> {
-    const oracle = await this.#session.oracle();
-    const { set, facts } = oracle;
-    const data = facts.data?.models[set.dataType];
-    const schemaRoot = dataModelSchema(this.#map, set.dataType) as SchemaNode | undefined;
-    const shown = (pageCheck(oracle, page)?.components ?? []).filter(
-      (check) => check.visible === true && check.renderedId === check.id,
-    );
-    const extras: (() => Promise<FillEvent>)[] = [];
-    for (const check of shown) {
-      const component = set.layout.component(check.id)!;
-      const readOnly = evaluateProperty(component.readOnly, facts, 'boolean', false).value === true;
-      const required = evaluateProperty(component.required, facts, 'boolean', false).value === true;
-      const upload = check.type === 'FileUpload' || check.type === 'FileUploadWithTag';
-      // A required field the user cannot change is empty here because the app fills it in from a register or a
-      // prefill that is not there locally, so the test saves a value in its place.
-      if (readOnly && (!required || upload)) {
-        continue;
-      }
-      if (upload) {
-        const uploaded = facts.instance?.dataTypes.filter((type) => type === check.id).length ?? 0;
-        const { value: minimum } = evaluateProperty(
-          component.minNumberOfAttachments,
-          facts,
-          'number',
-          1,
-        );
-        // With tags to choose, one attachment for each tag, for apps that want one of each, within the most allowed.
-        const tags =
-          check.type === 'FileUploadWithTag'
-            ? (await this.#session.optionsOf(component).catch(() => [])).length
-            : 0;
-        const most = Number(component.maxNumberOfAttachments ?? Infinity);
-        const wanted = Math.min(
-          Math.max(1, typeof minimum === 'number' ? minimum : 1, tags),
-          Number.isFinite(most) && most > 0 ? most : Infinity,
-        );
-        const needed = wanted - uploaded;
-        if (needed > 0) {
-          extras.push(() => this.#upload(page, check, component, needed));
-        }
-        continue;
-      }
-      if (!readOnly && rulesOf(check.type).fill !== undefined) {
-        continue;
-      }
-      const bindings = Object.keys((component.dataModelBindings as Record<string, unknown>) ?? {})
-        .filter((key) => key !== 'list' && key !== 'group')
-        .map((key) => ({ key, reference: set.layout.binding(component, key) }))
-        .filter(
-          ({ reference }) =>
-            reference !== undefined &&
-            reference.dataType === set.dataType &&
-            isEmpty(readField(data, reference.field)) &&
-            !tried.has(reference.field),
-        );
-      if (bindings.length === 0) {
-        continue;
-      }
-      const options = /Select|Likert|Dropdown|RadioButtons|Checkboxes/.test(check.type)
-        ? await this.#session.optionsOf(component).catch(() => [])
-        : undefined;
-      const values: Record<string, unknown> = {};
-      for (const { key, reference } of bindings) {
-        tried.add(reference!.field);
-        const generated = generateValue({
-          componentType: options
-            ? 'Dropdown'
-            : check.type === 'Datepicker'
-              ? 'Datepicker'
-              : 'Input',
-          component: withDeclaredLimits(component, facts),
-          field: reference!.field,
-          label: `${check.label ?? ''} ${bindingWords[key] ?? key}`,
-          schema: schemaRoot ? schemaAt(schemaRoot, reference!.field) : undefined,
-          options,
-          attempt: 0,
-          businessRegister: this.#map.businessRegister,
-          datesInForm: [...new Set(datesIn(data))],
-          rules: valueRules(
-            expressionValidationsOf(this.#map, set.dataType),
-            reference!.field,
-            facts,
-            set.dataType,
-          ),
-        });
-        if (generated) {
-          values[reference!.field] = generated.value;
-        }
-      }
-      if (Object.keys(values).length > 0) {
-        extras.push(() => this.#saveThroughApi(page, check, values, bindings));
-      }
-    }
-    return extras;
-  }
-
-  /**
-   * Rows of the shown repeating groups, saved through the API since the test does not open rows as a user does: a
-   * first row, with every field it shows, when the group asks for at least one and has none, and the required fields
-   * left empty in the rows there are. Whether a field is required or hidden is decided in its row.
-   */
-  async #rows(page: string, tried: Set<string>): Promise<(() => Promise<FillEvent>)[]> {
-    const oracle = await this.#session.oracle();
-    const { set, facts } = oracle;
-    const data = facts.data?.models[set.dataType];
-    const schemaRoot = dataModelSchema(this.#map, set.dataType) as SchemaNode | undefined;
-    const rules = expressionValidationsOf(this.#map, set.dataType);
-    const groups = (pageCheck(oracle, page)?.components ?? []).filter(
-      (check) =>
-        check.visible === true &&
-        check.renderedId === check.id &&
-        repeatingBindingKey(set.layout.component(check.id)!) === 'group',
-    );
-    const extras: (() => Promise<FillEvent>)[] = [];
-    for (const check of groups) {
-      const component = set.layout.component(check.id)!;
-      const group = set.layout.binding(component, 'group');
-      if (!group || group.dataType !== set.dataType) {
-        continue;
-      }
-      const existing = readField(data, group.field);
-      const count = Array.isArray(existing) ? existing.length : 0;
-      const { value: minimum } = evaluateProperty(component.minCount, facts, 'number', 0);
-      const rows =
-        count > 0
-          ? [...Array(Math.min(count, MAX_ROWS)).keys()]
-          : typeof minimum === 'number' && minimum >= 1
-            ? [0]
-            : [];
-      const values: Record<string, unknown> = {};
-      for (const row of rows) {
-        const rowField = `${group.field}[${row}]`;
-        const rowFacts: Facts = { ...facts, location: { dataType: set.dataType, field: rowField } };
-        for (const childId of set.layout.childrenOf(component.id)) {
-          const child = set.layout.component(childId);
-          // Attachments in a row are uploaded, not saved as data, and a nested group has rows of its own.
-          if (!child || repeatingBindingKey(child) || /FileUpload|ImageUpload/.test(child.type)) {
-            continue;
-          }
-          const required =
-            evaluateProperty(child.required, rowFacts, 'boolean', false).value === true;
-          const hidden = visibilityOf({ ...oracle, facts: rowFacts }, childId).visible === false;
-          // A new row gets every field it shows, an existing row only the required ones left empty.
-          if (hidden || (count > 0 && !required)) {
-            continue;
-          }
-          for (const key of Object.keys(child.dataModelBindings ?? {})) {
-            const reference = set.layout.binding(child, key);
-            if (
-              !reference ||
-              reference.dataType !== set.dataType ||
-              !reference.field.startsWith(`${group.field}.`)
-            ) {
-              continue;
-            }
-            const field = `${rowField}${reference.field.slice(group.field.length)}`;
-            const schema = schemaRoot ? schemaAt(schemaRoot, field) : undefined;
-            const list = schema !== undefined && typeOf(schema) === 'array';
-            if (list || !isEmpty(readField(data, field)) || tried.has(field)) {
-              continue;
-            }
-            tried.add(field);
-            const options = /Dropdown|RadioButtons|Checkboxes|Select/.test(child.type)
-              ? await this.#session.optionsOf(child).catch(() => [])
-              : undefined;
-            const title = (child.textResourceBindings as { title?: string } | undefined)?.title;
-            const generated = generateValue({
-              componentType: options
-                ? child.type
-                : child.type === 'Datepicker'
-                  ? 'Datepicker'
-                  : 'Input',
-              component: withDeclaredLimits(child, rowFacts),
-              field,
-              label: appText(title, facts) ?? title,
-              schema: schemaRoot ? schemaAt(schemaRoot, field) : undefined,
-              options,
-              attempt: 0,
-              businessRegister: this.#map.businessRegister,
-              datesInForm: [...new Set(datesIn(data))],
-              rules: valueRules(rules, field, rowFacts, set.dataType),
-            });
-            if (generated) {
-              values[field] = generated.value;
-            }
-          }
-        }
-      }
-      if (count === 0 && rows.length > 0 && Object.keys(values).length === 0) {
-        values[`${group.field}[0]`] = {};
-      }
-      if (Object.keys(values).length > 0) {
-        const bindings = Object.keys(values).map((field) => ({ key: field, reference: { field } }));
-        extras.push(() => this.#saveThroughApi(page, check, values, bindings));
-      }
-    }
-    return extras;
-  }
-
-  /**
-   * Entries of the shown subforms whose data type asks for at least one (`minCount` in applicationmetadata.json) and
-   * has none. Each is added through the API as app-frontend adds one, with the fields its own layout set requires
-   * filled in, decided with the entry's own data as it is built.
-   */
-  async #subforms(page: string): Promise<(() => Promise<FillEvent>)[]> {
-    const oracle = await this.#session.oracle();
-    const { set, facts } = oracle;
-    const shown = (pageCheck(oracle, page)?.components ?? []).filter(
-      (check) =>
-        check.visible === true && check.renderedId === check.id && check.type === 'Subform',
-    );
-    const extras: (() => Promise<FillEvent>)[] = [];
-    for (const check of shown) {
-      const component = set.layout.component(check.id)!;
-      const subform = this.#map.layoutSets.find((other) => other.id === component.layoutSet);
-      if (!subform) {
-        continue;
-      }
-      const { dataType } = subform;
-      const minCount =
-        this.#map.metadata.dataTypes?.find((type) => type.id === dataType)?.minCount ?? 0;
-      const entries = facts.instance?.dataTypes.filter((type) => type === dataType).length ?? 0;
-      if (entries > 0) {
-        // An entry the app made, such as at instantiation: the required fields it left empty are filled in.
-        const existing = await this.#session.dataOf(dataType).catch(() => undefined);
-        if (!existing) {
-          continue;
-        }
-        const data = await this.#subformData(subform, facts, existing);
-        if (JSON.stringify(data) === JSON.stringify(existing)) {
-          continue;
-        }
-        extras.push(async () => {
-          const event: FillEvent = {
-            ...refOf(check),
-            field: dataType,
-            attempt: 0,
-            via: 'api',
-            values: data,
-            appeared: [],
-            disappeared: [],
-          };
-          try {
-            await this.#session.replaceData(dataType, data);
-          } catch (error) {
-            return { ...event, error: messageOf(error) };
-          }
-          return event;
-        });
-        continue;
-      }
-      if (minCount < 1) {
-        continue;
-      }
-      const data = await this.#subformData(subform, facts);
-      extras.push(async () => {
+  /** Does what the action says, through the app's API or by uploading, and reports it as a fill event. */
+  async #carryOut(page: string, action: FillAction, attempt: number): Promise<FillEvent> {
+    const base = { ...refOf(action.check), attempt, appeared: [], disappeared: [] };
+    switch (action.kind) {
+      case 'save': {
         const event: FillEvent = {
-          ...refOf(check),
-          field: dataType,
-          attempt: 0,
+          ...base,
+          field: Object.keys(action.values).join(', '),
           via: 'api',
-          values: data,
-          appeared: [],
-          disappeared: [],
+          values: action.byKey,
+        };
+        return this.#observed(page, event, () => this.#session.saveFields(action.values));
+      }
+      case 'upload': {
+        const event: FillEvent = { ...base, field: action.check.id, via: 'upload' };
+        const { files } = action;
+        if (!files) {
+          return {
+            ...event,
+            error: `No test file of a type the data type accepts: ${action.allowed.join(', ')}`,
+          };
+        }
+        event.value = files.map(({ name }) => name).join(', ');
+        return this.#observed(page, event, async () => {
+          for (const file of files) {
+            await this.#session.upload(action.check.renderedId, action.check.id, file);
+          }
+          // A FileUploadWithTag asks the user to choose a tag for each attachment after the upload.
+          if (action.check.type === 'FileUploadWithTag') {
+            const tags = await this.#session.tagAttachments(action.component, action.check.id);
+            if (tags.length > 0) {
+              event.valueText = `${event.value} (${[...new Set(tags)].join(', ')})`;
+            }
+          }
+        });
+      }
+      case 'add-entry':
+      case 'replace-data': {
+        const event: FillEvent = {
+          ...base,
+          field: action.dataType,
+          via: 'api',
+          values: action.data,
         };
         try {
-          await this.#session.addSubformEntry(dataType, data);
+          await (action.kind === 'add-entry'
+            ? this.#session.addSubformEntry(action.dataType, action.data)
+            : this.#session.replaceData(action.dataType, action.data));
         } catch (error) {
           return { ...event, error: messageOf(error) };
         }
         return event;
-      });
-    }
-    return extras;
-  }
-
-  /**
-   * The data for a subform entry: a value in each field its layout set shows and requires and the entry leaves empty,
-   * page by page, starting from the entry's data.
-   */
-  async #subformData(
-    subform: LayoutSetMap,
-    facts: Facts,
-    start: Record<string, unknown> = {},
-  ): Promise<Record<string, unknown>> {
-    const schemaRoot = dataModelSchema(this.#map, subform.dataType) as SchemaNode | undefined;
-    const rules = expressionValidationsOf(this.#map, subform.dataType);
-    let data: Record<string, unknown> = start;
-    const factsWith = (current: Record<string, unknown>): Facts => ({
-      ...facts,
-      layout: subform.layout,
-      data: {
-        defaultDataType: subform.dataType,
-        models: { ...facts.data?.models, [subform.dataType]: current },
-      },
-    });
-    for (const pageName of subform.pageOrder) {
-      for (const component of subform.layout.page(pageName)?.components ?? []) {
-        const entryFacts = factsWith(data);
-        const required =
-          evaluateProperty(component.required, entryFacts, 'boolean', false).value === true;
-        const hidden =
-          visibilityOf({ set: subform, facts: entryFacts }, component.id).visible === false;
-        if (!required || hidden || repeatingBindingKey(component)) {
-          continue;
-        }
-        for (const key of Object.keys(component.dataModelBindings ?? {})) {
-          const reference = subform.layout.binding(component, key);
-          if (
-            !reference ||
-            reference.dataType !== subform.dataType ||
-            !isEmpty(readField(data, reference.field))
-          ) {
-            continue;
-          }
-          const options = /Dropdown|RadioButtons|Checkboxes|Select/.test(component.type)
-            ? await this.#session.optionsOf(component).catch(() => [])
-            : undefined;
-          const title = (component.textResourceBindings as { title?: string } | undefined)?.title;
-          const generated = generateValue({
-            componentType: options
-              ? component.type
-              : component.type === 'Datepicker'
-                ? 'Datepicker'
-                : 'Input',
-            component: withDeclaredLimits(component, entryFacts),
-            field: reference.field,
-            label: appText(title, facts) ?? title,
-            schema: schemaRoot ? schemaAt(schemaRoot, reference.field) : undefined,
-            options,
-            attempt: 0,
-            businessRegister: this.#map.businessRegister,
-            datesInForm: [...new Set(datesIn(data))],
-            rules: valueRules(rules, reference.field, entryFacts, subform.dataType),
-          });
-          if (generated) {
-            data = withField(data, reference.field, generated.value);
-          }
-        }
       }
     }
-    return data;
-  }
-
-  async #saveThroughApi(
-    page: string,
-    check: ComponentCheck,
-    values: Record<string, unknown>,
-    bindings: { key: string; reference?: { field: string } }[],
-  ): Promise<FillEvent> {
-    const before = visibleOn(await this.#session.oracle(), page);
-    const byKey = Object.fromEntries(
-      bindings
-        .filter(({ reference }) => reference && reference.field in values)
-        .map(({ key, reference }) => [key, values[reference!.field]]),
-    );
-    const event: FillEvent = {
-      ...refOf(check),
-      field: Object.keys(values).join(', '),
-      attempt: 0,
-      via: 'api',
-      values: byKey,
-      appeared: [],
-      disappeared: [],
-    };
-    try {
-      await this.#session.saveFields(values);
-    } catch (error) {
-      return { ...event, error: messageOf(error) };
-    }
-    const after = visibleOn(await this.#session.oracle(), page);
-    event.appeared = [...after].filter(([id]) => !before.has(id)).map(([, ref]) => ref);
-    event.disappeared = [...before].filter(([id]) => !after.has(id)).map(([, ref]) => ref);
-    return event;
-  }
-
-  async #upload(
-    page: string,
-    check: ComponentCheck,
-    component: LayoutComponent,
-    count: number,
-  ): Promise<FillEvent> {
-    const allowed =
-      this.#map.metadata.dataTypes?.find((type) => type.id === check.id)?.allowedContentTypes ?? [];
-    const file = testFileFor(allowed, customFileEndings(component));
-    const event: FillEvent = {
-      ...refOf(check),
-      field: check.id,
-      attempt: 0,
-      via: 'upload',
-      appeared: [],
-      disappeared: [],
-    };
-    if (!file) {
-      return {
-        ...event,
-        error: `No test file of a type the data type accepts: ${allowed.join(', ')}`,
-      };
-    }
-    const files = Array.from({ length: count }, (_, index) =>
-      index === 0 ? file : { ...file, name: file.name.replace('.', `-${index + 1}.`) },
-    );
-    event.value = files.map(({ name }) => name).join(', ');
-    const before = visibleOn(await this.#session.oracle(), page);
-    try {
-      for (const each of files) {
-        await this.#session.upload(check.renderedId, check.id, each);
-      }
-      // A FileUploadWithTag asks the user to choose a tag for each attachment after the upload.
-      if (check.type === 'FileUploadWithTag') {
-        const tags = await this.#session.tagAttachments(component, check.id);
-        if (tags.length > 0) {
-          event.valueText = `${event.value} (${[...new Set(tags)].join(', ')})`;
-        }
-      }
-    } catch (error) {
-      return { ...event, error: messageOf(error) };
-    }
-    const after = visibleOn(await this.#session.oracle(), page);
-    event.appeared = [...after].filter(([id]) => !before.has(id)).map(([, ref]) => ref);
-    event.disappeared = [...before].filter(([id]) => !after.has(id)).map(([, ref]) => ref);
-    return event;
   }
 
   /** Whether app-frontend shows one of the validation messages inside the component, next to the field. */
@@ -746,7 +342,7 @@ class FillRun {
     const text = await this.#session.page
       .locator(appFrontend.component(componentId))
       .first()
-      .innerText({ timeout: 2_000 })
+      .innerText({ timeout: this.#session.renderTimeout })
       .catch(() => '');
     return messages.some((message) => text.includes(message));
   }
@@ -766,8 +362,7 @@ class FillRun {
     );
     const again: FillEvent[] = [];
     for (const event of latest.values()) {
-      const textLike = ['text', 'textArea', 'date'].includes(rulesOf(event.type).fill ?? '');
-      if (textLike && (await this.#hasMessage(event.id, messages))) {
+      if (refillsAfterMessage(event.type) && (await this.#hasMessage(event.id, messages))) {
         again.push(event);
       }
     }
@@ -780,181 +375,47 @@ class FillRun {
     return new Set(again.map(({ field }) => field));
   }
 
-  /**
-   * Fills in again, with the next value, the fields the app's backend reports an error on. The backend names each
-   * field by its path, so this reaches the rules the app has in its own code, fields in repeating rows and fields the
-   * test saved through the API: a field filled in on the page is filled in there again, any other is saved through the
-   * API with the value for the component bound to it.
-   */
+  /** Fills in again, with the next value, the fields the app's backend reports an error on. */
   async #retryInvalid(page: string, filled: FillEvent[], attempt: number, done: Set<string>) {
     const issues = await this.#session.invalidFields();
-    const oracle = await this.#session.oracle();
-    const { set, facts } = oracle;
-    const fields = issues
-      .filter(({ dataType }) => !dataType || dataType === set.dataType)
-      .map(({ field }) => field)
-      .filter((field) => !done.has(field));
-    await this.#retryInOtherElements(
-      page,
-      filled,
-      attempt,
-      issues.filter(({ dataType }) => dataType && dataType !== set.dataType),
-      facts,
+    const oracle: Oracle = await this.#session.oracle();
+    for (const dataType of otherDataTypes(oracle, issues)) {
+      const existing = await this.#session.dataOf(dataType).catch(() => undefined);
+      if (!existing) {
+        continue;
+      }
+      const action = await this.#planned((context) =>
+        planRetryIn(context, dataType, existing, issues, attempt),
+      );
+      if (action) {
+        filled.push(await this.#carryOut(page, action, attempt));
+      }
+    }
+    const filledInBrowser = new Map(
+      filled.filter((event) => event.via === 'browser').map((event) => [event.field, event.id]),
     );
-    const schemaRoot = dataModelSchema(this.#map, set.dataType) as SchemaNode | undefined;
-    const rules = expressionValidationsOf(this.#map, set.dataType);
-    const values: Record<string, unknown> = {};
-    let saved: LayoutComponent | undefined;
-    for (const field of fields) {
-      const earlier = filled.findLast((event) => event.field === field && event.via === 'browser');
-      if (earlier) {
-        const event = await this.#fill(page, earlier.id, field, attempt);
-        if (event) {
-          filled.push(event);
-        }
-        continue;
-      }
-      const component = componentsBoundTo(set, field.replace(/\[\d+\]/g, ''))[0];
-      if (!component || /FileUpload|ImageUpload/.test(component.type)) {
-        continue;
-      }
-      const row = /^(.*\[\d+\])\./.exec(field)?.[1];
-      const fieldFacts: Facts = row
-        ? { ...facts, location: { dataType: set.dataType, field: row } }
-        : facts;
-      const options = /Dropdown|RadioButtons|Checkboxes|Select/.test(component.type)
-        ? await this.#session.optionsOf(component).catch(() => [])
-        : undefined;
-      const title = (component.textResourceBindings as { title?: string } | undefined)?.title;
-      const generated = generateValue({
-        componentType: options
-          ? component.type
-          : component.type === 'Datepicker'
-            ? 'Datepicker'
-            : 'Input',
-        component: withDeclaredLimits(component, fieldFacts),
-        field,
-        label: appText(title, facts) ?? title,
-        schema: schemaRoot ? schemaAt(schemaRoot, field) : undefined,
-        options,
-        attempt,
-        businessRegister: this.#map.businessRegister,
-        datesInForm: [...new Set(datesIn(facts.data?.models[set.dataType]))],
-        rules: valueRules(rules, field, fieldFacts, set.dataType),
-      });
-      if (generated) {
-        values[field] = generated.value;
-        saved ??= component;
+    const retry = await this.#planned((context) =>
+      planRetry(context, issues, filledInBrowser, attempt, done),
+    );
+    for (const { id, field } of retry.refill) {
+      const event = await this.#fill(page, id, field, attempt);
+      if (event) {
+        filled.push(event);
       }
     }
-    if (saved) {
-      const check: ComponentCheck = {
-        id: saved.id,
-        renderedId: saved.id,
-        type: saved.type,
-        visible: true,
-        rules: [],
-      };
-      const bindings = Object.keys(values).map((field) => ({ key: field, reference: { field } }));
-      filled.push(await this.#saveThroughApi(page, check, values, bindings));
-    }
-  }
-
-  /**
-   * Fills in again, with the next value, fields the backend reports an error on in other data elements of the form,
-   * such as a subform's entry: in that element's data, with the component its own layout set binds to the field.
-   */
-  async #retryInOtherElements(
-    page: string,
-    filled: FillEvent[],
-    attempt: number,
-    issues: { field: string; dataType?: string }[],
-    facts: Facts,
-  ) {
-    const dataTypes = [...new Set(issues.map(({ dataType }) => dataType!))];
-    for (const dataType of dataTypes) {
-      const other = this.#map.layoutSets.find((candidate) => candidate.dataType === dataType);
-      const existing = other
-        ? await this.#session.dataOf(dataType).catch(() => undefined)
-        : undefined;
-      if (!other || !existing) {
-        continue;
-      }
-      const schemaRoot = dataModelSchema(this.#map, dataType) as SchemaNode | undefined;
-      const rules = expressionValidationsOf(this.#map, dataType);
-      let data = existing;
-      for (const { field } of issues.filter((issue) => issue.dataType === dataType)) {
-        const component = componentsBoundTo(other, field.replace(/\[\d+\]/g, ''))[0];
-        if (!component || /FileUpload|ImageUpload/.test(component.type)) {
-          continue;
-        }
-        const otherFacts: Facts = {
-          ...facts,
-          layout: other.layout,
-          data: { defaultDataType: dataType, models: { ...facts.data?.models, [dataType]: data } },
-        };
-        const options = /Dropdown|RadioButtons|Checkboxes|Select/.test(component.type)
-          ? await this.#session.optionsOf(component).catch(() => [])
-          : undefined;
-        const title = (component.textResourceBindings as { title?: string } | undefined)?.title;
-        const generated = generateValue({
-          componentType: options
-            ? component.type
-            : component.type === 'Datepicker'
-              ? 'Datepicker'
-              : 'Input',
-          component: withDeclaredLimits(component, otherFacts),
-          field,
-          label: appText(title, facts) ?? title,
-          schema: schemaRoot ? schemaAt(schemaRoot, field) : undefined,
-          options,
-          attempt,
-          businessRegister: this.#map.businessRegister,
-          datesInForm: [...new Set(datesIn(data))],
-          rules: valueRules(rules, field, otherFacts, dataType),
-        });
-        if (generated) {
-          data = withField(data, field, generated.value);
-        }
-      }
-      if (data === existing) {
-        continue;
-      }
-      const event: FillEvent = {
-        id: dataType,
-        type: 'Subform',
-        field: dataType,
-        attempt,
-        via: 'api',
-        values: data,
-        appeared: [],
-        disappeared: [],
-      };
-      try {
-        await this.#session.replaceData(dataType, data);
-      } catch (error) {
-        event.error = messageOf(error);
-      }
-      filled.push(event);
+    if (retry.save) {
+      filled.push(await this.#carryOut(page, retry.save, 0));
     }
   }
 
   async #move(
-    action: FillMove['action'],
+    action: MoveAction,
     page: string,
     filled: FillEvent[],
-    hiddenButtons: string[] = [],
+    hiddenButtons: string[],
   ): Promise<FillMove> {
     if (action === 'none') {
-      return {
-        action,
-        ok: false,
-        attempts: 0,
-        error:
-          hiddenButtons.length > 0
-            ? `The app hides the buttons that move on: ${hiddenButtons.join('; ')}`
-            : 'The page has neither a Next button nor a button that submits',
-      };
+      return { action, ok: false, attempts: 0, error: noWayOn(hiddenButtons) };
     }
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -962,15 +423,8 @@ class FillRun {
         return { action, ok: true, attempts: attempt + 1 };
       } catch (error) {
         const message = messageOf(error);
-        const blocked = /stopped with validation errors/.test(message);
-        if (!blocked || attempt >= MAX_RETRIES) {
-          const messages = blocked
-            ? message
-                .split('\n')
-                .slice(1)
-                .map((line) => line.trim())
-                .filter(Boolean)
-            : undefined;
+        const messages = validationMessages(message);
+        if (!messages || attempt >= MAX_MOVE_RETRIES) {
           return {
             action,
             ok: false,
@@ -978,11 +432,6 @@ class FillRun {
             ...(messages ? { messages } : { error: message }),
           };
         }
-        const messages = message
-          .split('\n')
-          .slice(1)
-          .map((line) => line.trim())
-          .filter(Boolean);
         const refilled = await this.#refill(page, filled, attempt + 1, messages);
         await this.#retryInvalid(page, filled, attempt + 1, refilled);
       }
@@ -1031,38 +480,10 @@ class FillRun {
       };
       this.report.pages.push(pageReport);
 
-      const shownPages = planSmoke(settled.set, settled.facts, settled.runLegacyRule)
-        .filter((candidate) => candidate.visible === true)
-        .map((candidate) => candidate.page);
-      const onPage = (type: string) =>
-        check?.components.some(
-          (component) => component.type === type && component.visible === true,
-        );
-      const isLast = shownPages.at(-1) === page;
-      const action: FillMove['action'] =
-        !isLast && onPage('NavigationButtons')
-          ? 'next'
-          : onPage('Button') || onPage('ActionButton')
-            ? 'submit'
-            : onPage('NavigationButtons')
-              ? 'next'
-              : 'none';
-      // A Next or submit button the app hides, often because a call the app makes at the start failed locally.
-      const hiddenButtons = (check?.components ?? [])
-        .filter(
-          (component) =>
-            ['NavigationButtons', 'Button', 'ActionButton'].includes(component.type) &&
-            component.visible !== true &&
-            component.because,
-        )
-        .map((component) => `${component.id} is hidden by ${component.because}`);
+      const { action, hiddenButtons } = chooseMove(settled, page);
       pageReport.move = await this.#move(action, page, filled, hiddenButtons);
       if (!pageReport.move.ok) {
-        this.report.outcome = pageReport.move.messages
-          ? 'blocked'
-          : action === 'none'
-            ? 'stuck'
-            : 'error';
+        this.report.outcome = outcomeOfFailedMove(action, pageReport.move.messages);
         return;
       }
       if (action === 'submit') {

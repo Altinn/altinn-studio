@@ -25,5 +25,6 @@ The core asks for the outside world only where it cannot do without it, and then
 - The core is tested with vitest and no browser: most of the tests are there.
 - ESLint enforces the rule with `no-restricted-imports` in `eslint.config.mjs`, and `import/no-cycle` keeps the
   dependencies one-way.
-- A decision made in an adapter is a defect in the design. `fill-runner.ts` still decides when to retry and which value
-  to try next; moving that into a `planFill` in the core is planned.
+- A decision made in an adapter is a defect in the design. `fill-plan.ts` decides what the fill test does on a page,
+  which value to try next and how to move on; `fill-runner.ts` fetches what a plan needs, such as a component's
+  options, carries it out and plans again from what came of it.
