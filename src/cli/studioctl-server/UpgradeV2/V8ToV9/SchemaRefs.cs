@@ -10,7 +10,7 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 /// the target <c>Altinn.App</c> package version, for every schema <c>app-dist</c> publishes. Others, such as prefill,
 /// stay on <c>altinncdn.no</c>.
 /// </summary>
-internal sealed partial class SchemaRefs : IMigration
+internal sealed partial class SchemaRefs(bool usePackageVersion = true) : IMigration
 {
     private static readonly HashSet<string> _publishedSchemas = new(StringComparer.Ordinal)
     {
@@ -40,11 +40,12 @@ internal sealed partial class SchemaRefs : IMigration
     public void Define(MigrationBuilder migration)
     {
         var jsonFiles = migration.Edits(FormsAppFiles.AppJsonFiles);
-        var packages = migration.Needs(V9Packages.Value);
+        var packages = usePackageVersion ? migration.Needs(V9Packages.Value) : null;
 
         migration.Runs(run =>
         {
-            var target = run.Get(packages) is { } published ? V9Packages.Target(published) : null;
+            var target =
+                packages is not null && run.Get(packages) is { } published ? V9Packages.Target(published) : null;
             if (target is null)
             {
                 run.Report(

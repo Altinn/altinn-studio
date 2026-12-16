@@ -5,10 +5,14 @@ using NuGet.Versioning;
 namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 
 /// <summary>
-/// Moves the app project's target framework to <c>net11.0</c> and its <c>Altinn.App.Api</c> and
-/// <c>Altinn.App.Core</c> package references to the chosen v9 version. Newer versions already in the project stay.
+/// Moves the app project's target framework to <c>net11.0</c> and either updates its <c>Altinn.App.Api</c> and
+/// <c>Altinn.App.Core</c> package references to the chosen v9 version (keeping newer versions) or replaces
+/// convertible package references with project references into a local Studio checkout.
 /// </summary>
-internal sealed partial class ProjectFramework : IMigration
+internal sealed partial class ProjectFramework(
+    StudioProjects? studioProjects = null,
+    ProjectReferenceItems? parentBuildProps = null
+) : IMigration
 {
     /// <summary>The base framework v9 of the app library runs on.</summary>
     public const string TargetFramework = "net11.0";
@@ -20,7 +24,9 @@ internal sealed partial class ProjectFramework : IMigration
     public string Id => "project.framework";
     public string Name => "Project file";
     public string CleanMessage =>
-        $"Target framework is {TargetFramework} and Altinn.App packages are on v{V9Packages.First.Major}";
+        studioProjects is not null
+            ? $"Target framework is {TargetFramework} and Altinn.App references use local Studio projects"
+            : $"Target framework is {TargetFramework} and Altinn.App packages are on v{V9Packages.First.Major}";
 
     public void Define(MigrationBuilder migration)
     {
@@ -31,7 +37,7 @@ internal sealed partial class ProjectFramework : IMigration
         var rootBuildTargets = migration.Reads(FormsAppFiles.RootBuildTargets);
         var appPackagesProps = migration.Reads(FormsAppFiles.AppPackagesProps);
         var rootPackagesProps = migration.Reads(FormsAppFiles.RootPackagesProps);
-        var packages = migration.Needs(V9Packages.Value);
+        var packages = studioProjects is null ? migration.Needs(V9Packages.Value) : null;
         migration.Runs(run =>
         {
             if (run.Open(project) is not { } file)
@@ -55,12 +61,13 @@ internal sealed partial class ProjectFramework : IMigration
                 : null;
             var packagesPropsFile = run.Read(appPackagesProps) ?? run.Read(rootPackagesProps);
 
+            var inheritedReferences = buildProps?.References ?? parentBuildProps;
             var appPackages = said.References.Packages.Where(item => V9Packages.IsAppLibrary(item.Name)).ToList();
-            var inheritedAppPackages = (buildProps?.References.Packages ?? [])
+            var inheritedAppPackages = (inheritedReferences?.Packages ?? [])
                 .Where(item => V9Packages.IsAppLibrary(item.Name))
                 .ToList();
             var appProjects = said
-                .References.Projects.Concat(buildProps?.References.Projects ?? [])
+                .References.Projects.Concat(inheritedReferences?.Projects ?? [])
                 .Where(IsAppLibraryProject)
                 .ToList();
 
@@ -84,9 +91,15 @@ internal sealed partial class ProjectFramework : IMigration
                 return;
 
             var write = new ProjectFileWriter(file.Edit);
-            if (appProjects.Count == 0)
+            if (studioProjects is not null)
             {
-                if (!TryResolveTarget(file.Path, run.Get(packages), run, out var target))
+                if (!TryConvertToStudioProjects(file.Path, said, studioProjects, write, run))
+                    return;
+            }
+            else if (appProjects.Count == 0)
+            {
+                var published = packages is not null ? run.Get(packages) : null;
+                if (!TryResolveTarget(file.Path, published, run, out var target))
                     return;
 
                 foreach (var item in appPackages)
@@ -281,7 +294,7 @@ internal sealed partial class ProjectFramework : IMigration
         return true;
     }
 
-    private static bool ValidateReferences(
+    private bool ValidateReferences(
         AppPath path,
         List<ProjectReferenceItems.Item> appPackages,
         List<ProjectReferenceItems.Item> inheritedAppPackages,
@@ -289,6 +302,23 @@ internal sealed partial class ProjectFramework : IMigration
         MigrationRun run
     )
     {
+        if (studioProjects is not null)
+        {
+            if (inheritedAppPackages.Count > 0)
+            {
+                run.Report(
+                    Finding.Failed(
+                        "project.inheritedReferences",
+                        "Altinn.App package references remain in imported properties. Convert those references manually before targeting the source libraries' framework.",
+                        [new Evidence(path)]
+                    )
+                );
+                return false;
+            }
+
+            return true;
+        }
+
         if (appProjects.Count > 0 && (appPackages.Count > 0 || inheritedAppPackages.Count > 0))
         {
             run.Report(
@@ -358,6 +388,92 @@ internal sealed partial class ProjectFramework : IMigration
         }
 
         return true;
+    }
+
+    private static bool TryConvertToStudioProjects(
+        AppPath path,
+        ProjectFile project,
+        StudioProjects studioProjects,
+        ProjectFileWriter write,
+        MigrationRun run
+    )
+    {
+        switch (studioProjects)
+        {
+            case StudioProjects.RootRequired:
+                run.Report(
+                    Finding.Failed(
+                        "project.studioRootRequired",
+                        "studioRoot is required when convertPackageReferences is enabled.",
+                        [new Evidence(path)]
+                    )
+                );
+                return false;
+
+            case StudioProjects.MissingAppFolder { StudioRoot: var root }:
+                run.Report(
+                    Finding.Failed(
+                        "project.studioRootMissingApp",
+                        $"studioRoot does not contain src/App: {root}",
+                        [new Evidence(path)]
+                    )
+                );
+                return false;
+
+            case StudioProjects.OutsideRoot:
+                run.Report(
+                    Finding.Failed(
+                        "project.outsideStudioRoot",
+                        "convertPackageReferences is only valid for apps inside the Altinn Studio repo root.",
+                        [new Evidence(path)]
+                    )
+                );
+                return false;
+
+            case StudioProjects.Ready ready:
+                var included = new HashSet<string>(
+                    project
+                        .References.Packages.Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
+                        .Select(item => item.Name),
+                    StringComparer.OrdinalIgnoreCase
+                );
+                var matched = ready.Targets.Where(target => included.Contains(target.PackageId)).ToList();
+                if (matched.Count == 0)
+                    return true;
+
+                var relativePaths = new List<string>(matched.Count);
+                foreach (var target in matched)
+                {
+                    if (target.RelativePath is not { } relativePath)
+                    {
+                        run.Report(
+                            Finding.Failed(
+                                "project.sourceProjectMissing",
+                                $"Project file not found: {target.ProjectPath}. Cannot convert {target.PackageId} safely.",
+                                [new Evidence(path, Symbol: target.PackageId)]
+                            )
+                        );
+                        return false;
+                    }
+
+                    relativePaths.Add(relativePath);
+                }
+
+                foreach (var target in matched)
+                    write.RemovePackageReference(target.PackageId);
+                write.AddProjectReferences([.. relativePaths]);
+                run.Report(
+                    Finding.Changed(
+                        "project.sourceReferences",
+                        $"Altinn.App package references replaced with project references into {ready.StudioRoot}.",
+                        [new Evidence(path)]
+                    )
+                );
+                return true;
+
+            default:
+                throw new InvalidOperationException($"Unexpected Studio projects state: {studioProjects}");
+        }
     }
 
     private static bool TryResolveTarget(

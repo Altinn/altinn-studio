@@ -4,12 +4,29 @@ using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 
+/// <summary>How the v8-to-v9 upgrade updates the app's library references.</summary>
+internal abstract record V9ProjectMode
+{
+    private V9ProjectMode() { }
+
+    /// <summary>Update package references to the target v9 version, or keep existing project references.</summary>
+    public sealed record Packages : V9ProjectMode;
+
+    /// <summary>Replace convertible package references with project references into a local Studio checkout.</summary>
+    public sealed record UseStudioProjects(string? Root) : V9ProjectMode;
+}
+
 /// <summary>The upgrade of a forms app from v8 to v9 of the app library.</summary>
-internal sealed class V8ToV9Upgrade(Func<string, NuGetVersion, CancellationToken, Task<DotnetSdk>>? probeSdk = null)
-    : IUpgrade
+internal sealed class V8ToV9Upgrade(
+    Func<string, NuGetVersion, CancellationToken, Task<DotnetSdk>>? probeSdk = null,
+    V9ProjectMode? projectMode = null
+) : IUpgrade
 {
     /// <summary>The lowest .NET SDK version that can build a v9 app.</summary>
     internal static readonly NuGetVersion MinimumSdk = NuGetVersion.Parse("11.0.100");
+
+    private StudioProjects? _studioProjects;
+    private ProjectReferenceItems? _parentBuildProps;
 
     public async Task<Finding?> Preflight(string appFolder, CancellationToken token)
     {
@@ -19,6 +36,18 @@ internal sealed class V8ToV9Upgrade(Func<string, NuGetVersion, CancellationToken
             if (SdkProblem(folder, await probe(folder, MinimumSdk, token)) is { } problem)
                 return problem;
         }
+
+        if (projectMode is V9ProjectMode.UseStudioProjects studio)
+        {
+            _studioProjects = StudioProjects.Inspect(studio.Root, appFolder);
+            _parentBuildProps = StudioProjects.FindParentBuildProps(appFolder, studio.Root);
+        }
+        else
+        {
+            _studioProjects = null;
+            _parentBuildProps = StudioProjects.FindParentBuildProps(appFolder);
+        }
+
         return null;
     }
 
@@ -128,154 +157,158 @@ internal sealed class V8ToV9Upgrade(Func<string, NuGetVersion, CancellationToken
 
     public IReadOnlyList<IMigration> Migrations(AppDescription source)
     {
-        var framework = new ProjectFramework();
-        return
+        var useStudioProjects = projectMode is V9ProjectMode.UseStudioProjects;
+        var framework = new ProjectFramework(
+            useStudioProjects ? _studioProjects ?? new StudioProjects.RootRequired() : null,
+            _parentBuildProps
+        );
+        List<IMigration> after =
         [
-            framework,
-            .. AfterFramework(
-                framework.Id,
-                [
-                    new DockerfileImages(),
-                    new DependentProjects(),
-                    // After DockerfileImages and DependentProjects so a blocked assembly rename does not keep them
-                    // from reporting what they find when project.framework needs manual work.
-                    new AssemblyName(),
-                    new RemovedPackage(
-                        "project.swashbuckle",
-                        "Swashbuckle package",
-                        "Swashbuckle.AspNetCore",
-                        "Altinn.App.Api brings it in v9, at the version it needs."
-                    ),
-                    new RemovedPackage(
-                        "project.loggingDebug",
-                        "Logging.Debug package",
-                        "Microsoft.Extensions.Logging.Debug",
-                        "The framework v9 runs on has the debug logger, and the package's own does not build beside it."
-                    ),
-                    new ImplicitUsings(),
-                    // After RemovedPackage so removed packages are not checked.
-                    new PackagesForV9(),
-                    new PackageFloors(),
-                    new UnusedPdfFormatters(),
-                    new KnownScenarios(),
-                    new MovedNamespaces(
-                        "csharp.openApiNamespace",
-                        "OpenAPI namespace",
-                        FormsAppFiles.Program,
-                        ("Microsoft.OpenApi.Models", "Microsoft.OpenApi")
-                    ),
-                    new MovedNamespaces(
-                        "csharp.serviceTaskNamespace",
-                        "IServiceTask namespace",
-                        FormsAppFiles.Code,
-                        (
-                            "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks",
-                            "Altinn.App.Core.Features.Process"
-                        )
-                    ),
-                    // Before the eFormidling namespaces move. Receiver is then in a namespace v8 does not have, and the
-                    // compiler no longer finds the methods that implement the receivers.
-                    new EFormidlingHookSignatures(),
-                    // The client for eFormidling is part of Altinn.App.Core in v9. Altinn.EFormidlingClient.Extensions has no
-                    // namespace to move to.
-                    new MovedNamespaces(
-                        "csharp.eFormidlingClientNamespaces",
-                        "eFormidling client namespaces",
-                        FormsAppFiles.Code,
-                        ("Altinn.Common.EFormidlingClient", "Altinn.App.Core.EFormidling.Interface"),
-                        ("Altinn.Common.EFormidlingClient.Configuration", "Altinn.App.Core.EFormidling.Configuration"),
-                        ("Altinn.Common.EFormidlingClient.Models", "Altinn.App.Core.EFormidling.Models"),
-                        ("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD")
-                    ),
-                    new EFormidlingRegistration(),
-                    new CancellationTokenParameters(),
-                    new CorrespondenceApis(),
-                    new PlatformHttpExceptionApis(),
-                    new NotificationClients(),
-                    new ExclusiveGatewaySignature(),
-                    new PreviewPipelines(),
-                    new ProcessTaskLifecycle(),
-                    new AsyncSuffixApis(),
-                    // After the Async suffix migration, which rewrites the calls of RemoveHiddenData that v8 made
-                    // synchronously. This one leaves those calls to it.
-                    new RemovedArguments(),
-                    new MisspelledApis(),
-                    new MovedNamespaces(
-                        "csharp.fileAnalysisNamespace",
-                        "FileAnalysis namespace",
-                        FormsAppFiles.Code,
-                        ("Altinn.App.Core.Features.FileAnalyzis", "Altinn.App.Core.Features.FileAnalysis")
-                    ),
-                    new RemovedTextService(),
-                    new AppMetadataProperties(),
-                    new AppResourcesParameterNames(),
-                    new RedundantUsings(),
-                    new RemovedApis(),
-                    new Application(),
-                    new DataTypes(),
-                    new TextResources(),
-                    new ProcessTasks(),
-                    new LayoutComponents(),
-                    new RuleConfigurations(),
-                    new PolicyRules(),
-                    new Calculations(),
-                    // Before every migration that reads the tasks of the process, so that they read them as v9 does.
-                    new LegacyTaskTypes(),
-                    new ServiceTaskElements(),
-                    new MaskinportenSettingsSection(),
-                    new ObsoletePathSettings(),
-                    new ObsoleteSettings(),
-                    new AppFileNameCase(),
-                    new LaunchSettings(),
-                    new TextResourceKeys(),
-                    // After the renaming of text keys, so that a description moves to the key its text has now.
-                    new ValidationTextKeys(),
-                    new RequiredIndicatorTexts(),
-                    new OrganizationLookups(),
-                    new BindingNames(),
-                    new Datepickers(),
-                    new Headings(),
-                    new FileUploadsWithTags(),
-                    new ComponentFormProperties(),
-                    new OptionSources(),
-                    new UnreadLayoutProperties(),
-                    new GridXl(),
-                    new SaveWhileTyping(),
-                    new BackButtons(),
-                    new InvalidValidations(),
-                    new DeprecatedLayoutProperties(),
-                    new ConditionalRendering(),
-                    new OptionalIndicators(),
-                    new CalculationLists(),
-                    // Before the rule files are deleted.
-                    new DataProcessing(),
-                    new RuleFiles(),
-                    new TaskFolders(),
-                    new SubformPdfConfig(),
-                    new InvalidValidationMasks(),
-                    new ServiceTaskPages(),
-                    new IndexCshtml(),
-                    // After TaskFolders so findings name the final task folder paths and read migrated App/ui/Settings.json.
-                    new NavigationValidation(),
-                    new DataTypeTaskIds(),
-                    new PdfServiceTasks(),
-                    new ServiceOwnerPolicy(),
-                    new EFormidlingServiceTasks(),
-                    // After the migrations that put PDF and eFormidling service tasks into the process.
-                    new InsertedServiceTaskPolicy(),
-                    new FeedbackTasksBehindServiceTasks(),
-                    new ConfirmationAtProcessEnd(),
-                    new CustomTaskTypes(),
-                    // After ConditionalRendering and TaskFolders so converted hidden expressions are seen and final paths are named.
-                    new RemoveHiddenDataSetting(),
-                    new FiksArkivSettings(),
-                    new AllowedContributors(),
-                    new GeneratedFileContentTypes(),
-                    // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
-                    new SchemaRefs(),
-                ]
+            new DockerfileImages(),
+            new DependentProjects(),
+            // After DockerfileImages and DependentProjects so a blocked assembly rename does not keep them
+            // from reporting what they find when project.framework needs manual work.
+            new AssemblyName(),
+            new RemovedPackage(
+                "project.swashbuckle",
+                "Swashbuckle package",
+                "Swashbuckle.AspNetCore",
+                "Altinn.App.Api brings it in v9, at the version it needs."
             ),
+            new RemovedPackage(
+                "project.loggingDebug",
+                "Logging.Debug package",
+                "Microsoft.Extensions.Logging.Debug",
+                "The framework v9 runs on has the debug logger, and the package's own does not build beside it."
+            ),
+            new ImplicitUsings(),
         ];
+
+        // In Studio project mode, packages are replaced by local project references and no NuGet versions are queried.
+        if (!useStudioProjects)
+        {
+            // After RemovedPackage so removed packages are not checked.
+            after.Add(new PackagesForV9());
+            after.Add(new PackageFloors());
+        }
+
+        after.AddRange([
+            new UnusedPdfFormatters(),
+            new KnownScenarios(),
+            new MovedNamespaces(
+                "csharp.openApiNamespace",
+                "OpenAPI namespace",
+                FormsAppFiles.Program,
+                ("Microsoft.OpenApi.Models", "Microsoft.OpenApi")
+            ),
+            new MovedNamespaces(
+                "csharp.serviceTaskNamespace",
+                "IServiceTask namespace",
+                FormsAppFiles.Code,
+                ("Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks", "Altinn.App.Core.Features.Process")
+            ),
+            // Before the eFormidling namespaces move. Receiver is then in a namespace v8 does not have, and the
+            // compiler no longer finds the methods that implement the receivers.
+            new EFormidlingHookSignatures(),
+            // The client for eFormidling is part of Altinn.App.Core in v9. Altinn.EFormidlingClient.Extensions has no
+            // namespace to move to.
+            new MovedNamespaces(
+                "csharp.eFormidlingClientNamespaces",
+                "eFormidling client namespaces",
+                FormsAppFiles.Code,
+                ("Altinn.Common.EFormidlingClient", "Altinn.App.Core.EFormidling.Interface"),
+                ("Altinn.Common.EFormidlingClient.Configuration", "Altinn.App.Core.EFormidling.Configuration"),
+                ("Altinn.Common.EFormidlingClient.Models", "Altinn.App.Core.EFormidling.Models"),
+                ("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD")
+            ),
+            new EFormidlingRegistration(),
+            new CancellationTokenParameters(),
+            new CorrespondenceApis(),
+            new PlatformHttpExceptionApis(),
+            new NotificationClients(),
+            new ExclusiveGatewaySignature(),
+            new PreviewPipelines(),
+            new ProcessTaskLifecycle(),
+            new AsyncSuffixApis(),
+            // After the Async suffix migration, which rewrites the calls of RemoveHiddenData that v8 made
+            // synchronously. This one leaves those calls to it.
+            new RemovedArguments(),
+            new MisspelledApis(),
+            new MovedNamespaces(
+                "csharp.fileAnalysisNamespace",
+                "FileAnalysis namespace",
+                FormsAppFiles.Code,
+                ("Altinn.App.Core.Features.FileAnalyzis", "Altinn.App.Core.Features.FileAnalysis")
+            ),
+            new RemovedTextService(),
+            new AppMetadataProperties(),
+            new AppResourcesParameterNames(),
+            new RedundantUsings(),
+            new RemovedApis(),
+            new Application(),
+            new DataTypes(),
+            new TextResources(),
+            new ProcessTasks(),
+            new LayoutComponents(),
+            new RuleConfigurations(),
+            new PolicyRules(),
+            new Calculations(),
+            // Before every migration that reads the tasks of the process, so that they read them as v9 does.
+            new LegacyTaskTypes(),
+            new ServiceTaskElements(),
+            new MaskinportenSettingsSection(),
+            new ObsoletePathSettings(),
+            new ObsoleteSettings(),
+            new AppFileNameCase(),
+            new LaunchSettings(),
+            new TextResourceKeys(),
+            // After the renaming of text keys, so that a description moves to the key its text has now.
+            new ValidationTextKeys(),
+            new RequiredIndicatorTexts(),
+            new OrganizationLookups(),
+            new BindingNames(),
+            new Datepickers(),
+            new Headings(),
+            new FileUploadsWithTags(),
+            new ComponentFormProperties(),
+            new OptionSources(),
+            new UnreadLayoutProperties(),
+            new GridXl(),
+            new SaveWhileTyping(),
+            new BackButtons(),
+            new InvalidValidations(),
+            new DeprecatedLayoutProperties(),
+            new ConditionalRendering(),
+            new OptionalIndicators(),
+            new CalculationLists(),
+            // Before the rule files are deleted.
+            new DataProcessing(),
+            new RuleFiles(),
+            new TaskFolders(),
+            new SubformPdfConfig(),
+            new InvalidValidationMasks(),
+            new ServiceTaskPages(),
+            new IndexCshtml(),
+            // After TaskFolders so findings name the final task folder paths and read migrated App/ui/Settings.json.
+            new NavigationValidation(),
+            new DataTypeTaskIds(),
+            new PdfServiceTasks(),
+            new ServiceOwnerPolicy(),
+            new EFormidlingServiceTasks(),
+            // After the migrations that put PDF and eFormidling service tasks into the process.
+            new InsertedServiceTaskPolicy(),
+            new FeedbackTasksBehindServiceTasks(),
+            new ConfirmationAtProcessEnd(),
+            new CustomTaskTypes(),
+            // After ConditionalRendering and TaskFolders so converted hidden expressions are seen and final paths are named.
+            new RemoveHiddenDataSetting(),
+            new FiksArkivSettings(),
+            new AllowedContributors(),
+            new GeneratedFileContentTypes(),
+            // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
+            new SchemaRefs(usePackageVersion: !useStudioProjects),
+        ]);
+        return [framework, .. AfterFramework(framework.Id, after)];
     }
 
     // Everything after the framework step that edits files requires it to have completed, so an app never ends up with
@@ -313,7 +346,7 @@ internal sealed class V8ToV9Upgrade(Func<string, NuGetVersion, CancellationToken
                 [new Evidence(beforeProject.Path)]
             );
 
-        if (HasAppLibraryProjectReferences(beforeProject))
+        if (projectMode is V9ProjectMode.UseStudioProjects || HasAppLibraryProjectReferences(beforeProject))
             return null;
 
         var beforePackages = EditableAppLibraryPackages(beforeProject);
