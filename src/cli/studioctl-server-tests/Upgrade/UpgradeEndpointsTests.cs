@@ -14,7 +14,7 @@ public sealed class UpgradeEndpointsTests
             new MigrationResult(edits: [WorkspaceEdit.Replace("file", [1], [2])])
         );
         Assert.False(edited.IsUnchanged);
-        Assert.Equal("OK", Assert.Single(Endpoints.ToStepResponse(edited).Messages).Status);
+        Assert.Equal("OK", Assert.Single(OldResponses.ToStepResponse(edited).Messages).Status);
 
         var clean = new UpgradeStep(
             "app.pdfServiceTasks",
@@ -25,7 +25,7 @@ public sealed class UpgradeEndpointsTests
         Assert.True(clean.IsUnchanged);
         Assert.Equal(
             new Endpoints.UpgradeMessageResponse("No flags remain", "SKIP"),
-            Assert.Single(Endpoints.ToStepResponse(clean).Messages)
+            Assert.Single(OldResponses.ToStepResponse(clean).Messages)
         );
     }
 }

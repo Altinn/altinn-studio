@@ -16,13 +16,13 @@ internal static class UpgradeResponseAssertions
         }
 
         internal IReadOnlyList<Endpoints.UpgradeStepResponse> RenderedSteps =>
-            [.. Endpoints.ProjectSteps(report.Steps)];
+            [.. OldResponses.ProjectSteps(report.Steps)];
     }
 
     extension(MigrationResult result)
     {
         internal IReadOnlyList<Endpoints.UpgradeMessageResponse> Messages =>
-            [.. result.Findings.Select(static f => Endpoints.ToMessageResponse(f))];
+            [.. result.Findings.Select(static f => OldResponses.ToMessageResponse(f))];
 
         internal IReadOnlyList<string> Todos =>
             [.. result.Findings.Where(static f => f.Kind == UpgradeFindingKind.Manual).Select(static f => f.Message)];

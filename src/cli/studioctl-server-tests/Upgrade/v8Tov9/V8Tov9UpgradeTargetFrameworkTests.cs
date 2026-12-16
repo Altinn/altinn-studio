@@ -308,7 +308,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal("net11.0", Framework());
         Assert.Contains("\"taskIds\"", _app.Read("config/applicationmetadata.json"), StringComparison.Ordinal);
         Assert.Equal(schema, _app.Read("schema.json"));
-        var restore = Endpoints.ToStepResponse(
+        var restore = OldResponses.ToStepResponse(
             Assert.Single(result.Steps, step => step.RuleId == "project.dependencies"),
             result.Paths
         );

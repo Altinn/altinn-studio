@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Http;
 using NuGet.Versioning;
 using Studioctl.Tests.UpgradeV2;
 using TestAppFolder = Studioctl.Tests.UpgradeV2.AppFolder;
-using V2Step = Altinn.Studio.Cli.UpgradeV2.UpgradeStep;
 
 namespace Studioctl.Tests.Studioctl;
 
@@ -123,7 +122,7 @@ public sealed class AppUpgradeEndpointsTests
     [Fact]
     public void FallbackMessagesMapEditedCleanAndBlockedSteps()
     {
-        var edited = new V2Step(
+        var edited = new UpgradeStep(
             "app.launchSettings",
             "Launch settings",
             StepStatus.Completed,
@@ -135,7 +134,7 @@ public sealed class AppUpgradeEndpointsTests
             Assert.Single(Endpoints.ToStepResponse(edited).Messages)
         );
 
-        var clean = new V2Step(
+        var clean = new UpgradeStep(
             "app.pdfServiceTasks",
             "PDF service tasks",
             StepStatus.Completed,
@@ -147,8 +146,8 @@ public sealed class AppUpgradeEndpointsTests
             Assert.Single(Endpoints.ToStepResponse(clean).Messages)
         );
 
-        var blockedEmpty = new V2Step("app.blocked", "Blocked migration", StepStatus.Blocked, []);
-        var blockedWithFinding = new V2Step(
+        var blockedEmpty = new UpgradeStep("app.blocked", "Blocked migration", StepStatus.Blocked, []);
+        var blockedWithFinding = new UpgradeStep(
             "app.blockedReport",
             "Blocked with finding",
             StepStatus.Blocked,
@@ -271,19 +270,9 @@ public sealed class AppUpgradeEndpointsTests
     }
 
     [Fact]
-    public async Task LegacyFrontendV4UpgradeRunsOnTheOldEngineAndStagesChanges()
+    public async Task FrontendV4ReportsMigrationsAndStagingAsSteps()
     {
-        using var app = new TestAppFolder(
-            TestApp
-                .Empty()
-                .WithFile(AppPaths.Index, """<script src="/altinn-app-frontend/3/altinn-app-frontend.js"></script>""")
-                .WithFile("App/config/texts/resource.nb.json", """{"resources":[]}""")
-                .WithFile(
-                    AppPaths.Metadata,
-                    """{"dataTypes":[{"id":"model","taskId":"Task_1","appLogic":{"classRef":"Example.Model"}}]}"""
-                )
-                .WithFile("App/ui/layouts/Page.json", """{"data":{"layout":[]}}""")
-        );
+        using var app = new TestAppFolder(Frontend3To4UpgradeTests.Source());
         CommitEverything(app);
 
         using var service = new AppUpgradeService(CompatibleSdk);
@@ -296,16 +285,21 @@ public sealed class AppUpgradeEndpointsTests
             JsonSerializerOptions.Web
         );
         Assert.Equal(0, json.GetProperty("exitCode").GetInt32());
-        Assert.Empty(json.GetProperty("steps").EnumerateArray());
-        Assert.Contains("Staging changes", json.GetProperty("output").GetString(), StringComparison.Ordinal);
-        Assert.Contains("Staged the", json.GetProperty("output").GetString(), StringComparison.Ordinal);
+        Assert.Equal("", json.GetProperty("output").GetString());
+        Assert.Equal("", json.GetProperty("error").GetString());
+        var steps = json.GetProperty("steps").EnumerateArray().ToArray();
+        Assert.True(steps.Length > 1);
+        Assert.Equal("Staging changes", steps[^1].GetProperty("name").GetString());
+        var staging = Assert.Single(steps[^1].GetProperty("messages").EnumerateArray());
+        Assert.Equal("OK", staging.GetProperty("status").GetString());
+        Assert.Contains("Staged the", staging.GetProperty("text").GetString(), StringComparison.Ordinal);
         Assert.True(File.Exists(app.PathOf("App/ui/form/layouts/Page.json")));
         using var repo = new Repository(app.Root);
         Assert.Equal(FileStatus.NewInIndex, repo.RetrieveStatus("App/ui/form/layouts/Page.json"));
     }
 
     [Fact]
-    public async Task LegacyBackendV8UpgradeRunsOnTheOldEngineAndPreservesUnsupportedExitCode()
+    public async Task BackendV8RejectsV9WithoutChangingTheCheckout()
     {
         const string project = """
             <Project Sdk="Microsoft.NET.Sdk.Web">
@@ -315,8 +309,9 @@ public sealed class AppUpgradeEndpointsTests
             """;
         using var app = new TestAppFolder(TestApp.Empty().WithFile(AppPaths.Project, project));
 
+        CommitEverything(app);
         using var service = new AppUpgradeService(CompatibleSdk);
-        var request = new AppUpgradeRequest(UpgradeKinds.BackendV8, app.Root, null, false, AllowDirty: true);
+        var request = new AppUpgradeRequest(UpgradeKinds.BackendV8, app.Root, null, false, AllowDirty: false);
         var response = await Endpoints.RunUpgrade(service, request, TestContext.Current.CancellationToken);
 
         Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode);
@@ -328,6 +323,8 @@ public sealed class AppUpgradeEndpointsTests
         Assert.Empty(json.GetProperty("steps").EnumerateArray());
         Assert.NotEmpty(json.GetProperty("error").GetString() ?? "");
         Assert.Equal(project, app.Text(AppPaths.Project));
+        using var repo = new Repository(app.Root);
+        Assert.False(repo.RetrieveStatus().IsDirty);
     }
 
     [Theory]

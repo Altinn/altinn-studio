@@ -59,7 +59,7 @@ public sealed class UpgradeReportTests
         var snapshot = Assert.Single(plan.Steps);
         Assert.Equal(["test.first", "migration.failed", "layouts.keptOnFailure"], plan.Findings.Select(f => f.Code));
         Assert.All(plan.Findings, f => Assert.Equal("layouts.documents", f.RuleId));
-        var messages = Endpoints.ToStepResponse(snapshot, plan.Paths).Messages;
+        var messages = OldResponses.ToStepResponse(snapshot, plan.Paths).Messages;
         Assert.Contains(
             messages,
             m => m.Text == $"{Path.Join(app.Root, "App/ui/task/layouts/Broken.json")} could not be read"

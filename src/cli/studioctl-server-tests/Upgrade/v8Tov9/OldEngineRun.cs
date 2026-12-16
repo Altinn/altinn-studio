@@ -19,7 +19,7 @@ internal sealed record OldEngineResult(
     CheckoutPaths? Paths
 )
 {
-    public IEnumerable<Endpoints.UpgradeStepResponse> ProjectedSteps => Endpoints.ProjectSteps(Steps, Paths);
+    public IEnumerable<Endpoints.UpgradeStepResponse> ProjectedSteps => OldResponses.ProjectSteps(Steps, Paths);
 
     public static async Task<OldEngineResult> RunV9Async(
         string projectFolder,

@@ -11,7 +11,7 @@ public sealed class Frontend3To4UpgradeTests
     private const string Page = "App/ui/layouts/Page.json";
     private const string Text = "App/config/texts/resource.nb.json";
 
-    private static TestApp Source() =>
+    internal static TestApp Source() =>
         TestApp
             .Empty()
             .WithFile(AppPaths.Index, """<script src="/altinn-app-frontend/3/altinn-app-frontend.js"></script>""")

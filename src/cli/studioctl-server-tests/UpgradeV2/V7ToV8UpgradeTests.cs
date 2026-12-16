@@ -148,15 +148,16 @@ public sealed class V7ToV8UpgradeTests
         Assert.Empty(plan.Changes);
     }
 
+    internal static TestApp Source() =>
+        Project(Reference("Altinn.App.Api", "7.2.0"))
+            .WithFile(AppPaths.Dockerfile, Docker)
+            .WithFile(AppPaths.Process, Bpmn)
+            .WithFile(Settings, """{"AppSettings":{"RemoveHiddenDataPreview":true}}""");
+
     [Fact]
     public async Task PlansAndAppliesTheUpgradeOnce()
     {
-        using var app = new AppFolder(
-            Project(Reference("Altinn.App.Api", "7.2.0"))
-                .WithFile(AppPaths.Dockerfile, Docker)
-                .WithFile(AppPaths.Process, Bpmn)
-                .WithFile(Settings, """{"AppSettings":{"RemoveHiddenDataPreview":true}}""")
-        );
+        using var app = new AppFolder(Source());
         var plan = await Plan(app);
         Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
         Assert.Equal(

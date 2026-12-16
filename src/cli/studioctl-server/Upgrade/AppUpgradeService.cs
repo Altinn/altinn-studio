@@ -1,25 +1,16 @@
-using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.UpgradeV2;
+using Altinn.Studio.Cli.UpgradeV2.Frontend3To4;
+using Altinn.Studio.Cli.UpgradeV2.V7ToV8;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using NuGet.Versioning;
-using LegacyEngine = Altinn.Studio.Cli.Upgrade.UpgradeEngine;
-using LegacyOutcome = Altinn.Studio.Cli.Upgrade.UpgradeOutcome;
-using LegacyPlan = Altinn.Studio.Cli.Upgrade.UpgradePlan;
-using LegacyProgressState = Altinn.Studio.Cli.Upgrade.UpgradeProgressState;
-using LegacyRequest = Altinn.Studio.Cli.Upgrade.UpgradeRequest;
-using V2Engine = Altinn.Studio.Cli.UpgradeV2.UpgradeEngine;
-using V2Outcome = Altinn.Studio.Cli.UpgradeV2.UpgradeOutcome;
-using V2ProgressState = Altinn.Studio.Cli.UpgradeV2.UpgradeProgressState;
-using V2Request = Altinn.Studio.Cli.UpgradeV2.UpgradeRequest;
-using V2Step = Altinn.Studio.Cli.UpgradeV2.UpgradeStep;
+using GitOperations = Altinn.Studio.Cli.Upgrade.GitOperations;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
 internal sealed class AppUpgradeService : IDisposable
 {
     private readonly SemaphoreSlim _upgradeLock = new(1, 1);
-    private readonly LegacyEngine _legacyEngine = new();
-    private readonly V2Engine _engine = new();
+    private readonly UpgradeEngine _engine = new();
     private readonly Func<AppUpgradeRequest, IUpgrade> _createV9Upgrade;
 
     public AppUpgradeService()
@@ -84,9 +75,10 @@ internal sealed class AppUpgradeService : IDisposable
         CancellationToken cancellationToken
     )
     {
-        LegacyPlan? legacyPlan = null;
-        PlannedUpgrade? planned = null;
-        V2Step? stagingStep = null;
+        UpgradePlan? plan = null;
+        AppFileChange[] changes = [];
+        var stopped = false;
+        UpgradeStep? stagingStep = null;
         var staged = new HashSet<string>(StringComparer.Ordinal);
         try
         {
@@ -111,78 +103,43 @@ internal sealed class AppUpgradeService : IDisposable
                 checkout.End(request.AllowDirty ? AppUpgradeProgressState.Skipped : AppUpgradeProgressState.Completed);
             }
 
-            if (request.Kind == UpgradeKinds.V9)
+            var upgrade = request.Kind switch
             {
-                var plan = await _engine.Plan(
-                    new V2Request(projectFolder, _createV9Upgrade(request)),
-                    ev => progress.Record(new AppUpgradeProgress(ev.Id, ev.Name, MapProgressState(ev.State), ev.Step)),
-                    cancellationToken
-                );
-                // A plan that changes nothing because steps were blocked has stopped before the app is touched: there
-                // is nothing to apply or stage, and the result says so.
-                var stopped = plan.Changes.Count == 0 && plan.Steps.Any(step => step.Status == StepStatus.Blocked);
-                planned = new PlannedUpgrade(
-                    MapOutcome(plan.Outcome),
-                    plan.Problem,
-                    plan.Steps,
-                    [.. plan.Changes.Select(c => new AppFileChange(c.Path.Value, c.Operation, c.ChangedBy))],
-                    plan.CanApply && !stopped,
-                    token => plan.Apply(token: token),
-                    MigrationBlocked: stopped
-                );
-            }
-            else
-            {
-                var legacyTarget = UpgradeKinds.LegacyTarget(request.Kind);
-                var legacyReport = new UpgradeReport(ev =>
-                    progress.Record(new AppUpgradeProgress(ev.Id, ev.Name, MapLegacyProgressState(ev.State)))
-                );
-                legacyPlan = await _legacyEngine.Plan(
-                    legacyReport,
-                    new LegacyRequest(projectFolder, legacyTarget),
-                    cancellationToken
-                );
-                planned = new PlannedUpgrade(
-                    legacyPlan.Outcome,
-                    legacyPlan.Problem is { } legacyProblem
-                        ? Finding.Failed(
-                            legacyProblem.Code,
-                            legacyPlan.Paths?.Local(legacyProblem.Message) ?? legacyProblem.Message
-                        )
-                        : null,
-                    [],
-                    [.. legacyPlan.Changes.Select(FromLegacyChange)],
-                    legacyPlan.CanApply,
-                    token => legacyPlan.Apply(cancellationToken: token),
-                    legacyPlan.Output,
-                    legacyPlan.Error,
-                    legacyPlan.MigrationBlocked
-                );
-            }
+                UpgradeKinds.FrontendV4 => new Frontend3To4Upgrade(),
+                UpgradeKinds.BackendV8 => new V7ToV8Upgrade(),
+                UpgradeKinds.V9 => _createV9Upgrade(request),
+                _ => throw new ArgumentOutOfRangeException(nameof(request)),
+            };
+            plan = await _engine.Plan(
+                new UpgradeRequest(projectFolder, upgrade),
+                ev => progress.Record(new AppUpgradeProgress(ev.Id, ev.Name, MapProgressState(ev.State), ev.Step)),
+                cancellationToken
+            );
+            changes = [.. plan.Changes.Select(c => new AppFileChange(c.Path.Value, c.Operation, c.ChangedBy))];
+            if (plan.Outcome == UpgradeOutcome.Refused)
+                return Finish(plan.Outcome);
 
-            if (planned is { Outcome: LegacyOutcome.Refused, Problem: { } refusal })
-                return Refuse(progress, refusal, planned);
-
-            if (!planned.CanApply)
+            stopped = changes.Length == 0 && plan.Steps.Any(step => step.Status == StepStatus.Blocked);
+            if (!plan.CanApply || stopped)
             {
                 progress.Omit("workspace.apply", "Applying changes", AppUpgradeProgressState.Skipped);
                 progress.Omit("git.staging", "Staging changes", AppUpgradeProgressState.Skipped);
-                return Finish(planned.Outcome);
+                return Finish(plan.Outcome);
             }
 
             if (
                 !request.AllowDirty
-                && GitOperations.CheckNewFiles(projectFolder, planned.Changes, cancellationToken) is { } blocked
+                && GitOperations.CheckNewFiles(projectFolder, changes, cancellationToken) is { } blocked
             )
             {
                 progress.Omit("workspace.apply", "Applying changes", AppUpgradeProgressState.Blocked);
                 progress.Omit("git.staging", "Staging changes", AppUpgradeProgressState.Skipped);
-                return Finish(LegacyOutcome.Failed, blocked);
+                return Finish(UpgradeOutcome.Failed, blocked);
             }
 
             using (var apply = progress.Start("workspace.apply", "Applying changes", cancellationToken))
             {
-                planned.Apply(cancellationToken);
+                plan.Apply(token: cancellationToken);
                 apply.End();
             }
 
@@ -190,38 +147,32 @@ internal sealed class AppUpgradeService : IDisposable
                 progress.Omit("git.staging", "Staging changes", AppUpgradeProgressState.Skipped);
             else
             {
-                stagingStep = Stage(projectFolder, planned.Changes, progress, staged, cancellationToken);
+                stagingStep = Stage(projectFolder, changes, progress, staged, cancellationToken);
                 if (stagingStep.Findings.Single() is { Kind: FindingKind.Failed } failure)
-                    return Finish(LegacyOutcome.Failed, failure);
+                    return Finish(UpgradeOutcome.Failed, failure);
             }
-            return Finish(planned.Outcome);
+            return Finish(plan.Outcome);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return Finish(LegacyOutcome.Failed, Finding.Failed("checkout.publicationFailed", ex.Message));
-        }
-        finally
-        {
-            legacyPlan?.Dispose();
+            return Finish(UpgradeOutcome.Failed, Finding.Failed("checkout.publicationFailed", ex.Message));
         }
 
-        AppUpgradeResult Finish(LegacyOutcome outcome, Finding? problem = null) =>
+        AppUpgradeResult Finish(UpgradeOutcome outcome, Finding? problem = null) =>
             AppUpgradeResult.From(
                 outcome,
                 progress.Events,
-                planned?.Steps,
-                planned?.Changes,
+                plan?.Steps,
+                changes,
                 stagingStep,
                 staged,
-                problem ?? planned?.Problem,
-                planned?.Output ?? "",
-                planned?.Error ?? "",
-                planned?.MigrationBlocked ?? false
+                problem ?? plan?.Problem,
+                stopped
             );
     }
 
     // Apply either published every proposed path or threw before reaching this point.
-    private static V2Step Stage(
+    private static UpgradeStep Stage(
         string projectFolder,
         IReadOnlyList<AppFileChange> changes,
         HostProgress progress,
@@ -240,62 +191,22 @@ internal sealed class AppUpgradeService : IDisposable
             FindingKind.Unchanged => (StepStatus.Completed, AppUpgradeProgressState.Skipped),
             _ => (StepStatus.Completed, AppUpgradeProgressState.Completed),
         };
-        var step = new V2Step(id, name, status, [finding]);
+        var step = new UpgradeStep(id, name, status, [finding]);
         activity.End(state, step);
         return step;
     }
 
-    private static AppUpgradeResult Refuse(HostProgress progress, Finding problem, PlannedUpgrade? planned = null) =>
-        AppUpgradeResult.From(
-            LegacyOutcome.Refused,
-            progress.Events,
-            planned?.Steps,
-            planned?.Changes,
-            problem: problem
-        );
+    private static AppUpgradeResult Refuse(HostProgress progress, Finding problem) =>
+        AppUpgradeResult.From(UpgradeOutcome.Refused, progress.Events, problem: problem);
 
-    private static AppFileChange FromLegacyChange(UpgradeChange change) =>
-        new(
-            change.Path,
-            (change.BeforeHash, change.AfterHash) switch
-            {
-                (null, _) => FileOperation.Create,
-                (_, null) => FileOperation.Delete,
-                _ => FileOperation.Replace,
-            },
-            change.Owners
-        );
-
-    private static LegacyOutcome MapOutcome(V2Outcome outcome) =>
-        outcome switch
-        {
-            V2Outcome.Completed => LegacyOutcome.Completed,
-            V2Outcome.Manual => LegacyOutcome.Manual,
-            V2Outcome.Refused => LegacyOutcome.Refused,
-            V2Outcome.Unsupported => LegacyOutcome.Unsupported,
-            _ => LegacyOutcome.Failed,
-        };
-
-    private static AppUpgradeProgressState MapProgressState(V2ProgressState state) =>
+    private static AppUpgradeProgressState MapProgressState(UpgradeProgressState state) =>
         state switch
         {
-            V2ProgressState.Started => AppUpgradeProgressState.Started,
-            V2ProgressState.Completed => AppUpgradeProgressState.Completed,
-            V2ProgressState.Manual => AppUpgradeProgressState.Manual,
-            V2ProgressState.Skipped => AppUpgradeProgressState.Skipped,
-            V2ProgressState.Blocked => AppUpgradeProgressState.Blocked,
-            _ => AppUpgradeProgressState.Failed,
-        };
-
-    private static AppUpgradeProgressState MapLegacyProgressState(LegacyProgressState state) =>
-        state switch
-        {
-            LegacyProgressState.Started => AppUpgradeProgressState.Started,
-            LegacyProgressState.Completed => AppUpgradeProgressState.Completed,
-            LegacyProgressState.Manual => AppUpgradeProgressState.Manual,
-            LegacyProgressState.Skipped => AppUpgradeProgressState.Skipped,
-            LegacyProgressState.Blocked => AppUpgradeProgressState.Blocked,
-            LegacyProgressState.Cancelled => AppUpgradeProgressState.Cancelled,
+            UpgradeProgressState.Started => AppUpgradeProgressState.Started,
+            UpgradeProgressState.Completed => AppUpgradeProgressState.Completed,
+            UpgradeProgressState.Manual => AppUpgradeProgressState.Manual,
+            UpgradeProgressState.Skipped => AppUpgradeProgressState.Skipped,
+            UpgradeProgressState.Blocked => AppUpgradeProgressState.Blocked,
             _ => AppUpgradeProgressState.Failed,
         };
 
@@ -303,18 +214,6 @@ internal sealed class AppUpgradeService : IDisposable
     {
         _upgradeLock.Dispose();
     }
-
-    private sealed record PlannedUpgrade(
-        LegacyOutcome Outcome,
-        Finding? Problem,
-        IReadOnlyList<V2Step> Steps,
-        IReadOnlyList<AppFileChange> Changes,
-        bool CanApply,
-        Action<CancellationToken> Apply,
-        string Output = "",
-        string Error = "",
-        bool MigrationBlocked = false
-    );
 
     private sealed class HostProgress(Action<AppUpgradeProgress>? observe)
     {
@@ -357,7 +256,7 @@ internal sealed class AppUpgradeService : IDisposable
         {
             private bool _finished;
 
-            public void End(AppUpgradeProgressState state = AppUpgradeProgressState.Completed, V2Step? step = null)
+            public void End(AppUpgradeProgressState state = AppUpgradeProgressState.Completed, UpgradeStep? step = null)
             {
                 if (_finished || state == AppUpgradeProgressState.Started)
                     throw new InvalidOperationException("A progress scope must have exactly one terminal state.");
@@ -385,14 +284,6 @@ internal static class UpgradeKinds
     public const string V9 = "v9";
 
     public static bool IsSupported(string kind) => kind is FrontendV4 or BackendV8 or V9;
-
-    public static UpgradeTarget LegacyTarget(string kind) =>
-        kind switch
-        {
-            FrontendV4 => UpgradeTarget.FrontendV4,
-            BackendV8 => UpgradeTarget.BackendV8,
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a legacy upgrade kind."),
-        };
 }
 
 internal sealed record AppUpgradeRequest(

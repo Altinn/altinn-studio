@@ -33,7 +33,7 @@ public sealed class V8Tov9UpgradeCustomTaskTypeTests : IDisposable
 
         var step = Assert.Single(report.Steps, step => step.Name == "Custom task types");
         var finding = Assert.Single(report.Findings, item => item.RuleId == step.RuleId);
-        var message = Endpoints.ToMessageResponse(finding);
+        var message = OldResponses.ToMessageResponse(finding);
         Assert.Equal("WARN", message.Status);
         Assert.StartsWith(
             "The process uses the custom task type(s) 'sftp' (Task_Sftp).",
