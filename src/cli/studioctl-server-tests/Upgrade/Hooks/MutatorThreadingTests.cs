@@ -5,6 +5,36 @@ namespace Studioctl.Tests.Upgrade.Hooks;
 
 public sealed class MutatorThreadingTests
 {
+    [Fact]
+    public async Task RemovingAClientKeepsTheNewLoggerCategoryInTheConstructor()
+    {
+        const string source = """
+            public class Hook : IProcessTaskEnd
+            {
+                private readonly IInstanceClient _client;
+                private readonly ILogger<IProcessTaskEnd> _logger;
+
+                public Hook(IInstanceClient client, ILogger<IProcessTaskEnd> logger)
+                {
+                    _client = client;
+                    _logger = logger;
+                }
+
+                public async Task End(string taskId, Instance instance)
+                {
+                    var id = new InstanceIdentifier(instance);
+                    await _client.UpdatePresentationTexts(id.InstanceOwnerPartyId, id.InstanceGuid,
+                        new PresentationTexts { Texts = new() { { "CaseNumber", "123" } } });
+                }
+            }
+            """;
+
+        var result = await ConvertHooks(TestApp.Empty().WithFile("App/" + HookPath, InApp(source)));
+
+        Assert.Contains($"public Hook(ILogger<{IOnTaskEndingHandler}> logger)", result.Text(HookPath));
+        result.Compiles(Target.Value);
+    }
+
     public static TheoryData<string, string, string> Rewrites =>
         new()
         {

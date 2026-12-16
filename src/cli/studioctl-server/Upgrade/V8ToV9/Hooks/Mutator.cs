@@ -392,8 +392,7 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                 {
                     if (group.Key is not ParameterListSyntax list)
                         continue;
-                    var kept = Separated(list.Parameters, (p, _) => remove.Contains(p) ? null : p);
-                    if (kept.Count == 0 && list.Parent == owner)
+                    if (list.Parent == owner && list.Parameters.All(remove.Contains))
                         changes.Replace(
                             file,
                             owner,
@@ -406,7 +405,20 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                             }
                         );
                     else
-                        changes.Replace(file, list, list.WithParameters(kept));
+                        changes.Replace(
+                            file,
+                            list,
+                            node =>
+                            {
+                                var current = (ParameterListSyntax)node;
+                                return current.WithParameters(
+                                    Separated(
+                                        current.Parameters,
+                                        (p, i) => remove.Contains(list.Parameters[i]) ? null : p
+                                    )
+                                );
+                            }
+                        );
                 }
             }
             bool Used(ISymbol symbol, SyntaxNode? ignore)
