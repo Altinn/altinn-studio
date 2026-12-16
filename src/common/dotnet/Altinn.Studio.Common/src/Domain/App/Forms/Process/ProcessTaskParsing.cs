@@ -77,12 +77,11 @@ internal static class ProcessTaskParsing
 
     internal static string Path(ProcessTaskEntry task) => "/definitions/process/task[" + (task.Index + 1) + "]";
 
-    // The element that gives the task its type, when it has one.
-    internal static XmlSourceElement? TaskTypeElement(ProcessTaskEntry task) =>
+    // The extension that holds a task's type and actions.
+    internal static XmlSourceElement? TaskExtensionElement(ProcessTaskEntry task) =>
         task
             .Node.Child(FormsProcess.BpmnNamespace, ExtensionElements)
-            ?.Child(FormsProcess.AltinnNamespace, TaskExtension)
-            ?.Child(FormsProcess.AltinnNamespace, TaskType);
+            ?.Child(FormsProcess.AltinnNamespace, TaskExtension);
 
     // The single subformPdfConfig element of a task, or null when it has none. Fails when it is written more than once.
     internal static bool TryFindSubformPdfConfig(

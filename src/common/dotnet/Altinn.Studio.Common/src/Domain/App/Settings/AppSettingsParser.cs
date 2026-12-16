@@ -37,6 +37,45 @@ sealed class AppSettingsParser
     }
 
     /// <summary>
+    /// Reads a flag written as a boolean under its named sections, with the exact spelling of each name.
+    /// Unlike configuration binding this distinguishes a boolean from a string such as "true".
+    /// </summary>
+    public bool TryParseBooleanLiteral(
+        AppSetting<bool> setting,
+        out bool? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        SerializationCompat.ThrowIfNull(setting, nameof(setting));
+        value = null;
+        problem = null;
+        NanoJsonValue node = _document.Root;
+        foreach (string name in setting.Key.Split(':'))
+        {
+            if (node.Type != NanoJsonType.Object)
+                return true;
+            int count = AppFileJson.Find(node, name, out var property, exactCase: true);
+            if (count == 0)
+                return true;
+            node = property.Value;
+            if (count > 1)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.Repeated, setting.Key, _document.Range(node));
+                return false;
+            }
+        }
+        if (node.Type is NanoJsonType.Null or NanoJsonType.Object or NanoJsonType.Array)
+            return true;
+        if (!node.TryGetBool(out bool flag))
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, setting.Key, _document.Range(node));
+            return false;
+        }
+        value = flag;
+        return true;
+    }
+
+    /// <summary>
     /// Parses one setting. The value is <c>null</c> when the file does not give the setting one, which includes giving
     /// it <c>null</c>. A value that cannot be read as the type of the setting is a problem.
     /// </summary>

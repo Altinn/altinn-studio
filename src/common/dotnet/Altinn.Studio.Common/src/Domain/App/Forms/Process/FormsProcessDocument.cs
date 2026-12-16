@@ -126,6 +126,8 @@ sealed class FormsProcessDocument : IAppDocument
     /// <summary>Whether the process file includes a BPMN diagram plane.</summary>
     public bool HasDiagram => DiagramPlane is not null;
 
+    internal XmlSourceElement Root => _xml.Root;
+
     internal XmlSourceElement? ProcessElement { get; }
 
     internal XmlSourceElement? DiagramPlane { get; }

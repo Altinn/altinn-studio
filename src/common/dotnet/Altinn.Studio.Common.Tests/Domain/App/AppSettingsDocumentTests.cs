@@ -298,4 +298,21 @@ public sealed class AppSettingsDocumentTests
             new AppSettingsParser(otherDoc).TryParseStrings(single, "Scope", out _, out _)
         );
     }
+
+    [Theory]
+    [InlineData("""{"AppSettings":{"RemoveHiddenDataPreview":true}}""", true, true)]
+    [InlineData("""{"AppSettings":{"RemoveHiddenDataPreview":false}}""", true, false)]
+    [InlineData("""{"AppSettings":{"RemoveHiddenDataPreview":"true"}}""", false, null)]
+    [InlineData("""{"AppSettings:RemoveHiddenDataPreview":true}""", true, null)]
+    [InlineData("""{"appsettings":{"RemoveHiddenDataPreview":true}}""", true, null)]
+    public void ABooleanLiteralMustBeWrittenUnderItsSection(string text, bool valid, bool? expected)
+    {
+        var parser = new AppSettingsParser(Document(text));
+        Assert.Equal(
+            valid,
+            parser.TryParseBooleanLiteral(V7Settings.RemoveHiddenDataPreview, out var value, out var problem)
+        );
+        Assert.Equal(expected, value);
+        Assert.Equal(valid, problem is null);
+    }
 }

@@ -858,4 +858,39 @@ public sealed class ProcessDocumentTests
         Assert.Contains("<altinn:dataType>attachment</altinn:dataType>", updated.Content.Value);
         Assert.Contains("<bpmn:incoming>Flow_EFormidlingTask_Task_1_to_End_1</bpmn:incoming>", updated.Content.Value);
     }
+
+    [Fact]
+    public void V7FollowsAnIncomingFlowAndV8WritesTheGatewayDefaultAndCondition()
+    {
+        var document = Process(
+            """<bpmn:task id="t"><bpmn:extensionElements><altinn:taskExtension/></bpmn:extensionElements></bpmn:task>""",
+            """<bpmn:sequenceFlow id="in" sourceRef="t" targetRef="g"/>""",
+            """<bpmn:exclusiveGateway id="g"><bpmn:incoming>in</bpmn:incoming></bpmn:exclusiveGateway>""",
+            """<bpmn:sequenceFlow xmlns:a="http://altinn.no" id="out" sourceRef="g" targetRef="end" a:flowtype="back"/>"""
+        );
+        var v7 = new V7ProcessParser(document);
+        var flow = document.SequenceFlows[1];
+        Assert.True(v7.TryParse(flow, out var parsed, out _));
+        Assert.Equal(("out", "g", "back"), (parsed.Id, parsed.Source, parsed.FlowType));
+        Assert.True(v7.TryFindSourceTask(flow, out var task, out var gateway));
+        Assert.Same(document.Tasks[0], task);
+        Assert.NotNull(gateway);
+        var edit = document.Edit();
+        new V7ProcessWriter(edit).RemoveFlowType(flow);
+        var writer = new V8ProcessWriter(edit);
+        Assert.True(writer.TrySetDefault(gateway, parsed.Id));
+        writer.SetTaskExtension(task, "confirmation", "confirm", "reject", "reject");
+        writer.SetCondition(flow, "a < b");
+        var text = edit.ToContent().Value;
+        Assert.DoesNotContain("flowtype", text);
+        Assert.Contains("default=\"out\"", text);
+        Assert.Contains("<bpmn:conditionExpression>a &lt; b</bpmn:conditionExpression>", text);
+        Assert.Contains(
+            "<altinn:actions><altinn:action>confirm</altinn:action><altinn:action>reject</altinn:action></altinn:actions>",
+            text
+        );
+        var after = Document(text);
+        Assert.True(new V8ProcessParser(after).TryParse(after.Tasks[0], out var result, out _));
+        Assert.Equal("confirmation", result.TaskType);
+    }
 }

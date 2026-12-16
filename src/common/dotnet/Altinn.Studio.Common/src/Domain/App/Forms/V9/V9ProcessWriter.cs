@@ -38,38 +38,7 @@ sealed class V9ProcessWriter
     {
         SerializationCompat.ThrowIfNull(taskType, nameof(taskType));
         Own(task);
-        if (ProcessTaskParsing.TaskTypeElement(task) is { } written)
-        {
-            _edit.Xml.SetText(written, taskType);
-            return;
-        }
-
-        var type = new XmlNewElement(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskType, AltinnPrefix, taskType);
-        XmlSourceElement? extensions = task.Node.Child(
-            FormsProcess.BpmnNamespace,
-            ProcessTaskParsing.ExtensionElements
-        );
-        if (extensions?.Child(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension) is { } extension)
-        {
-            _edit.Xml.Append(extension, type);
-            return;
-        }
-
-        var added = new XmlNewElement(
-            FormsProcess.AltinnNamespace,
-            ProcessTaskParsing.TaskExtension,
-            AltinnPrefix
-        ).With(type);
-        if (extensions is not null)
-        {
-            _edit.Xml.Append(extensions, added);
-            return;
-        }
-
-        _edit.Xml.Append(
-            task.Node,
-            new XmlNewElement(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements, BpmnPrefix).With(added)
-        );
+        ProcessTaskWriting.SetExtension(_edit.Xml, task, ProcessTaskParsing.TaskExtensionElement(task), taskType, []);
     }
 
     /// <summary>Writes a task as the element given. Its id, its attributes and what it holds stay as they are.</summary>

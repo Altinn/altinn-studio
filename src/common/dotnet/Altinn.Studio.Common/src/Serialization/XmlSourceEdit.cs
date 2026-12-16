@@ -116,18 +116,31 @@ internal sealed class XmlSourceEdit
         _splices.Add(new Splice(start, end, string.Empty));
     }
 
-    /// <summary>Adds an element as the last one in another.</summary>
-    public void Append(XmlSourceElement parent, XmlNewElement child)
+    /// <summary>Appends children together so a self-closing parent is opened only once.</summary>
+    public void Append(XmlSourceElement parent, params XmlNewElement[] children)
     {
-        SerializationCompat.ThrowIfNull(child, nameof(child));
+        SerializationCompat.ThrowIfNull(children, nameof(children));
+        if (children.Length == 0)
+            return;
         string? parentIndent = Indent(parent);
         string unit = IndentUnit(parent, parentIndent);
+        string Contents(string? indent)
+        {
+            var text = new StringBuilder();
+            foreach (var child in children)
+            {
+                SerializationCompat.ThrowIfNull(child, nameof(children));
+                Write(text, child, parent, [], indent, unit);
+            }
+            return text.ToString();
+        }
+
         if (parent.IsEmpty)
         {
             (int slash, string name) = EmptyTag(parent);
             string inside = parentIndent is null
-                ? Write(child, parent, null, unit)
-                : NewLine + Write(child, parent, parentIndent + unit, unit) + parentIndent;
+                ? Contents(null)
+                : NewLine + Contents(parentIndent + unit) + parentIndent;
             _splices.Add(new Splice(slash, parent.End, ">" + inside + "</" + name + ">"));
             return;
         }
@@ -136,11 +149,11 @@ internal sealed class XmlSourceEdit
         if (LineStart(parent.EndTagStart) is { } closeLine)
         {
             string closeIndent = Text.Substring(closeLine, parent.EndTagStart - closeLine);
-            _splices.Add(new Splice(closeLine, closeLine, Write(child, parent, closeIndent + unit, unit)));
+            _splices.Add(new Splice(closeLine, closeLine, Contents(closeIndent + unit)));
         }
         else
         {
-            _splices.Add(new Splice(parent.EndTagStart, parent.EndTagStart, Write(child, parent, null, unit)));
+            _splices.Add(new Splice(parent.EndTagStart, parent.EndTagStart, Contents(null)));
         }
     }
 

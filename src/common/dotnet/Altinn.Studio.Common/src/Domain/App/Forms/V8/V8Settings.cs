@@ -1,6 +1,6 @@
 namespace Altinn.Studio.Common.Domain.App;
 
-/// <summary>Settings that v8 of the app library reads and v9 does not.</summary>
+/// <summary>Settings that v8 of the app library reads.</summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
@@ -8,6 +8,12 @@ internal
 #endif
 static class V8Settings
 {
+    /// <summary>Whether the app removes hidden data when a task ends.</summary>
+    public static AppSetting<bool> RemoveHiddenData { get; } = AppSetting.Flag("AppSettings:RemoveHiddenData");
+
+    /// <summary>Whether the app validates required fields.</summary>
+    public static AppSetting<bool> RequiredValidation { get; } = AppSetting.Flag("AppSettings:RequiredValidation");
+
     /// <summary>The host name the app is reached at. In v9 the platform and studioctl set it.</summary>
     public static AppSetting<string> HostName { get; } = AppSetting.Text("GeneralSettings:HostName");
 
