@@ -1,4 +1,3 @@
-using System.Text;
 using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
@@ -40,10 +39,27 @@ internal sealed class AssemblyName : IMigration
             if (!new ProjectFileWriter(projectFile.Edit).ReplacePropertyValue("AssemblyName", OldName, NewName))
                 return;
 
-            RenameInDockerfile(run.Open(dockerfile), run);
-            RenameInDockerfile(run.Open(appDockerfile), run);
-            RenameInVsCodeLaunch(run.Open(vsCodeLaunch), run);
-            RenameInVsCodeLaunch(run.Open(appVsCodeLaunch), run);
+            void Report(AppPath path) =>
+                run.Report(
+                    Finding.Changed(
+                        "project.assemblyLaunchFile",
+                        $"{path} starts {NewDll}.",
+                        [new Evidence(path, Symbol: OldDll)]
+                    )
+                );
+            foreach (var input in new[] { dockerfile, appDockerfile })
+            {
+                if (run.Open(input) is { } file && new DockerfileWriter(file.Edit).ReplaceFileReference(OldDll, NewDll))
+                    Report(file.Path);
+            }
+            foreach (var input in new[] { vsCodeLaunch, appVsCodeLaunch })
+            {
+                if (
+                    run.Open(input) is { } file
+                    && new VsCodeLaunchWriter(file.Edit).ReplaceFileReference(OldDll, NewDll)
+                )
+                    Report(file.Path);
+            }
 
             foreach (var codeFile in run.Open(allCode))
             {
@@ -60,86 +76,6 @@ internal sealed class AssemblyName : IMigration
                 )
             );
         });
-    }
-
-    private static void RenameInDockerfile(OpenFile<DockerfileDocument>? file, MigrationRun run)
-    {
-        if (file is null)
-            return;
-
-        if (!new DockerfileWriter(file.Edit).ReplaceFileReference(OldDll, NewDll))
-            return;
-
-        run.Report(
-            Finding.Changed(
-                "project.assemblyLaunchFile",
-                $"{file.Path} starts {NewDll}.",
-                [new Evidence(file.Path, Symbol: OldDll)]
-            )
-        );
-    }
-
-    private static void RenameInVsCodeLaunch(OpenFile<VsCodeLaunchDocument>? file, MigrationRun run)
-    {
-        if (file is null)
-            return;
-
-        var write = new VsCodeLaunchWriter(file.Edit);
-        var changed = false;
-        foreach (var program in file.Document.Programs)
-        {
-            var updated = ReplaceDllName(program.Path);
-            if (string.Equals(updated, program.Path, StringComparison.Ordinal))
-                continue;
-
-            write.SetProgram(program, updated);
-            changed = true;
-        }
-
-        if (!changed)
-            return;
-
-        run.Report(
-            Finding.Changed(
-                "project.assemblyLaunchFile",
-                $"{file.Path} starts {NewDll}.",
-                [new Evidence(file.Path, Symbol: OldDll)]
-            )
-        );
-    }
-
-    private static string ReplaceDllName(string value)
-    {
-        var at = 0;
-        StringBuilder? builder = null;
-        while (at <= value.Length - OldDll.Length)
-        {
-            var index = value.IndexOf(OldDll, at, StringComparison.Ordinal);
-            if (index < 0)
-                break;
-
-            var end = index + OldDll.Length;
-            var leftBoundary =
-                index == 0 || value[index - 1] is '"' or '/' or '\\' || char.IsWhiteSpace(value[index - 1]);
-            var rightBoundary = end == value.Length || value[end] == '"' || char.IsWhiteSpace(value[end]);
-            if (leftBoundary && rightBoundary)
-            {
-                builder ??= new StringBuilder(value.Length + 16);
-                builder.Append(value, at, index - at).Append(NewDll);
-                at = end;
-            }
-            else
-            {
-                builder?.Append(value, at, end - at);
-                at = end;
-            }
-        }
-
-        if (builder is null)
-            return value;
-
-        builder.Append(value, at, value.Length - at);
-        return builder.ToString();
     }
 
     private static void RenameInCode(CSharpFile file, MigrationRun run)

@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -38,5 +39,40 @@ sealed class VsCodeLaunchWriter
         }
 
         _edit.Json.Replace(program.ValueNode, NanoJsonEdit.Quote(path));
+    }
+
+    /// <summary>Replaces bounded file names in launch program paths.</summary>
+    public bool ReplaceFileReference(string currentFileName, string newFileName)
+    {
+        SerializationCompat.ThrowIfNull(currentFileName, nameof(currentFileName));
+        SerializationCompat.ThrowIfNull(newFileName, nameof(newFileName));
+        if (currentFileName.Length == 0 || currentFileName == newFileName)
+            return false;
+        bool changed = false;
+        foreach (var program in _document.Programs)
+        {
+            var value = program.Path;
+            StringBuilder? builder = null;
+            int copied = 0;
+            foreach (var (at, index, end) in FileReferences.In(value, currentFileName))
+            {
+                // Launch paths keep the text from the search that found the first bounded name.
+                if (builder is null)
+                {
+                    builder = new StringBuilder();
+                    copied = at;
+                }
+                builder.Append(value, copied, index - copied).Append(newFileName);
+                copied = end;
+            }
+            if (builder is null)
+                continue;
+            var updated = builder.Append(value, copied, value.Length - copied).ToString();
+            if (updated == value)
+                continue;
+            SetProgram(program, updated);
+            changed = true;
+        }
+        return changed;
     }
 }

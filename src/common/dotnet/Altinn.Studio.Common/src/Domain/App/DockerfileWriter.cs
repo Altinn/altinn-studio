@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -65,28 +66,34 @@ sealed class DockerfileWriter
 
         string text = _document.Content.Value;
         bool replaced = false;
-        int at = 0;
-        while (at <= text.Length - currentFileName.Length)
+        foreach (var (_, index, end) in FileReferences.In(text, currentFileName))
         {
-            int index = text.IndexOf(currentFileName, at, StringComparison.Ordinal);
+            if (index == 0)
+                continue;
+            _edit.Text.Replace(index, end, newFileName);
+            replaced = true;
+        }
+        return replaced;
+    }
+}
+
+internal static class FileReferences
+{
+    // The start of the search can differ from the end of the last match when a longer name intervenes.
+    internal static IEnumerable<(int SearchStart, int Index, int End)> In(string text, string name)
+    {
+        int at = 0;
+        while (at <= text.Length - name.Length)
+        {
+            int index = text.IndexOf(name, at, StringComparison.Ordinal);
             if (index < 0)
-            {
-                break;
-            }
-
-            int end = index + currentFileName.Length;
-            bool leftBoundary =
-                index > 0 && (text[index - 1] is '"' or '/' or '\\' || char.IsWhiteSpace(text[index - 1]));
-            bool rightBoundary = end == text.Length || text[end] == '"' || char.IsWhiteSpace(text[end]);
-            if (leftBoundary && rightBoundary)
-            {
-                _edit.Text.Replace(index, end, newFileName);
-                replaced = true;
-            }
-
+                yield break;
+            int end = index + name.Length;
+            bool left = index == 0 || text[index - 1] is '"' or '/' or '\\' || char.IsWhiteSpace(text[index - 1]);
+            bool right = end == text.Length || text[end] == '"' || char.IsWhiteSpace(text[end]);
+            if (left && right)
+                yield return (at, index, end);
             at = end;
         }
-
-        return replaced;
     }
 }
