@@ -66,6 +66,8 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new PlatformHttpExceptionApis(),
             new NotificationClients(),
             new ExclusiveGatewaySignature(),
+            // Before ProcessTaskLifecycle so rewritten Define methods and updated port stubs count as the task's own.
+            new PreviewPipelines(),
             new ProcessTaskLifecycle(),
             new AsyncSuffixApis(),
             // After the Async suffix migration, which rewrites the calls of RemoveHiddenData that v8 made
