@@ -2,35 +2,12 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V7ToV8;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.V7App;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class V7ToV8UpgradeTests
 {
-    private const string Settings = "App/appsettings.json";
-    private const string Docker = "FROM mcr.microsoft.com/dotnet/sdk:6.0-alpine AS build";
-    private const string Bpmn = """
-        <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no">
-          <process><task id="form" altinn:tasktype="data" /></process>
-        </definitions>
-        """;
-
-    private static TestApp Project(string items) =>
-        TestApp
-            .Empty()
-            .WithFile(
-                AppPaths.Project,
-                $"""
-                <Project Sdk="Microsoft.NET.Sdk.Web">
-                  <PropertyGroup><TargetFramework>net6.0</TargetFramework><AppVersion>7.2.0</AppVersion></PropertyGroup>
-                  <ItemGroup>{items}</ItemGroup>
-                </Project>
-                """
-            );
-
-    private static string Reference(string package, string? version) =>
-        version is null ? "" : $"""<PackageReference Include="{package}" Version="{version}" />""";
-
     private static Task<UpgradePlan> Plan(AppFolder app) =>
         new UpgradeEngine().Plan(
             new UpgradeRequest(app.Root, new V7ToV8Upgrade()),
@@ -147,12 +124,6 @@ public sealed class V7ToV8UpgradeTests
         Assert.False(plan.CanApply);
         Assert.Empty(plan.Changes);
     }
-
-    internal static TestApp Source() =>
-        Project(Reference("Altinn.App.Api", "7.2.0"))
-            .WithFile(AppPaths.Dockerfile, Docker)
-            .WithFile(AppPaths.Process, Bpmn)
-            .WithFile(Settings, """{"AppSettings":{"RemoveHiddenDataPreview":true}}""");
 
     [Fact]
     public async Task PlansAndAppliesTheUpgradeOnce()

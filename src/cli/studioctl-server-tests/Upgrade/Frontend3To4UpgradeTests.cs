@@ -3,25 +3,12 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.Frontend3App;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class Frontend3To4UpgradeTests
 {
-    private const string Page = "App/ui/layouts/Page.json";
-    private const string Text = "App/config/texts/resource.nb.json";
-
-    internal static TestApp Source() =>
-        TestApp
-            .Empty()
-            .WithFile(AppPaths.Index, """<script src="/altinn-app-frontend/3/altinn-app-frontend.js"></script>""")
-            .WithFile(Text, """{"resources":[]}""")
-            .WithFile(
-                AppPaths.Metadata,
-                """{"dataTypes":[{"id":"model","taskId":"Task_1","appLogic":{"classRef":"Example.Model"}}]}"""
-            )
-            .WithFile(Page, """{"data":{"layout":[]}}""");
-
     private static Task<UpgradePlan> Plan(AppFolder app) =>
         new UpgradeEngine().Plan(
             new UpgradeRequest(app.Root, new Frontend3To4Upgrade()),

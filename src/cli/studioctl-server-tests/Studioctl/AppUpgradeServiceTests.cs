@@ -7,43 +7,13 @@ using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 using NuGet.Versioning;
 using Studioctl.Tests.Upgrade;
+using static Studioctl.Tests.Studioctl.UpgradeCheckout;
 using TestAppFolder = Studioctl.Tests.Upgrade.AppFolder;
 
 namespace Studioctl.Tests.Studioctl;
 
 public sealed class AppUpgradeServiceTests
 {
-    private static Task<DotnetSdk> CompatibleSdk(string _, NuGetVersion minimum, CancellationToken __) =>
-        Task.FromResult<DotnetSdk>(new DotnetSdk.Compatible(minimum));
-
-    private static TestApp OfflineSourceApp() =>
-        TestApp
-            .MinimalV8()
-            .WithFile(
-                AppPaths.Project,
-                """
-                <Project Sdk="Microsoft.NET.Sdk.Web">
-                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
-                  <ItemGroup><ProjectReference Include="../Library/Altinn.App.Api.csproj"/></ItemGroup>
-                </Project>
-                """
-            )
-            .WithFile(
-                "Library/Altinn.App.Api.csproj",
-                """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""
-            )
-            .WithFile("Library/Features.cs", "namespace Altinn.App.Core.Features { public sealed class Feature { } }")
-            .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>");
-
-    private static void CommitEverything(TestAppFolder app)
-    {
-        Repository.Init(app.Root);
-        using var repository = new Repository(app.Root);
-        Commands.Stage(repository, "*");
-        var author = new Signature("studioctl tests", "tests@example.com", DateTimeOffset.UnixEpoch);
-        repository.Commit("fixture", author, author);
-    }
-
     private static Dictionary<string, byte[]> SnapshotFiles(string root) =>
         Directory
             .EnumerateFiles(root, "*", SearchOption.AllDirectories)
@@ -53,7 +23,7 @@ public sealed class AppUpgradeServiceTests
     [Fact]
     public async Task FrontendV4StagesTheMoveAndRepeatsWithoutChangesOrWarnings()
     {
-        using var app = new TestAppFolder(Frontend3To4UpgradeTests.Source());
+        using var app = new TestAppFolder(Frontend3App.Source());
         CommitEverything(app);
         using var service = new AppUpgradeService();
         var request = new AppUpgradeRequest(UpgradeKinds.FrontendV4, app.Root, null, false, false);
@@ -91,7 +61,7 @@ public sealed class AppUpgradeServiceTests
     [Fact]
     public async Task BackendV8StagesProjectDockerfileProcessAndSettings()
     {
-        using var app = new TestAppFolder(V7ToV8UpgradeTests.Source());
+        using var app = new TestAppFolder(V7App.Source());
         CommitEverything(app);
         using var service = new AppUpgradeService();
         var request = new AppUpgradeRequest(UpgradeKinds.BackendV8, app.Root, null, false, false);
@@ -404,6 +374,7 @@ public sealed class AppUpgradeServiceTests
         Assert.Equal(1, result.ExitCode);
         Assert.Empty(result.Error);
         Assert.Empty(Endpoints.ProjectSteps(result));
+        Assert.Equal("sdk.versionFailed", result.Problem?.Code);
         Assert.Contains(Path.GetFullPath(app.PathOf("global.json")), result.Message, StringComparison.Ordinal);
         Assert.Contains("999.0.100", result.Message, StringComparison.Ordinal);
         AssertFilesUnchanged(app.Root, before);
@@ -646,88 +617,69 @@ public sealed class AppUpgradeServiceTests
         Assert.Empty(SnapshotFiles(app.Root));
     }
 
-    [Fact]
-    public async Task UnsupportedSourceAndUneditableVersionReturnExitCodeTwoWithoutTouchingFiles()
+    [Theory]
+    [InlineData(
+        """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="7.5.0" /></ItemGroup>
+            </Project>
+            """,
+        null,
+        "project.unsupportedSource",
+        nameof(FindingKind.Failed)
+    )]
+    [InlineData(
+        """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" /></ItemGroup>
+            </Project>
+            """,
+        """
+            <Project>
+              <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+              <ItemGroup><PackageVersion Include="Altinn.App.Api" Version="8.11.3" /></ItemGroup>
+            </Project>
+            """,
+        "project.uneditableVersion",
+        nameof(FindingKind.Manual)
+    )]
+    public async Task UnsupportedSourceAndUneditableVersionReturnExitCodeTwoWithoutTouchingFiles(
+        string project,
+        string? packages,
+        string code,
+        string kind
+    )
     {
-        using var unsupportedApp = new TestAppFolder(
-            TestApp
-                .Empty()
-                .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
-                .WithFile(
-                    AppPaths.Project,
-                    """
-                    <Project Sdk="Microsoft.NET.Sdk.Web">
-                      <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
-                      <ItemGroup><PackageReference Include="Altinn.App.Api" Version="7.5.0" /></ItemGroup>
-                    </Project>
-                    """
-                )
+        var source = TestApp
+            .Empty()
+            .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>");
+        if (packages is not null)
+            source = source.WithFile(AppPaths.PackagesPropsName, packages);
+        using var app = new TestAppFolder(
+            source
+                .WithFile(AppPaths.Project, project)
                 .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
         );
-        CommitEverything(unsupportedApp);
-        var unsupportedBefore = SnapshotFiles(unsupportedApp.Root);
+        CommitEverything(app);
+        var before = SnapshotFiles(app.Root);
         using var service = new AppUpgradeService(CompatibleSdk);
 
-        var unsupported = await service.RunAsync(
-            new AppUpgradeRequest(UpgradeKinds.V9, unsupportedApp.Root, null, false, AllowDirty: false),
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: false),
             TestContext.Current.CancellationToken
         );
-        Assert.True(unsupported.IsValid);
-        Assert.Equal(2, unsupported.ExitCode);
-        Assert.Equal("upgrade failed", unsupported.Message);
-        var unsupportedProblem = Assert.IsType<Finding>(unsupported.Problem);
-        Assert.Equal(
-            (FindingKind.Failed, "project.unsupportedSource"),
-            (unsupportedProblem.Kind, unsupportedProblem.Code)
-        );
-        Assert.Equal(unsupportedProblem.Message + Environment.NewLine, unsupported.Error);
-        Assert.Empty(unsupported.Steps);
-        Assert.Null(unsupported.StagingStep);
-        AssertFilesUnchanged(unsupportedApp.Root, unsupportedBefore);
-        using (var repo = new Repository(unsupportedApp.Root))
-            Assert.False(repo.RetrieveStatus().IsDirty);
-
-        using var centralApp = new TestAppFolder(
-            TestApp
-                .Empty()
-                .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
-                .WithFile(
-                    AppPaths.PackagesPropsName,
-                    """
-                    <Project>
-                      <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
-                      <ItemGroup><PackageVersion Include="Altinn.App.Api" Version="8.11.3" /></ItemGroup>
-                    </Project>
-                    """
-                )
-                .WithFile(
-                    AppPaths.Project,
-                    """
-                    <Project Sdk="Microsoft.NET.Sdk.Web">
-                      <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
-                      <ItemGroup><PackageReference Include="Altinn.App.Api" /></ItemGroup>
-                    </Project>
-                    """
-                )
-                .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
-        );
-        CommitEverything(centralApp);
-        var centralBefore = SnapshotFiles(centralApp.Root);
-
-        var central = await service.RunAsync(
-            new AppUpgradeRequest(UpgradeKinds.V9, centralApp.Root, null, false, AllowDirty: false),
-            TestContext.Current.CancellationToken
-        );
-        Assert.True(central.IsValid);
-        Assert.Equal(2, central.ExitCode);
-        Assert.Equal("upgrade failed", central.Message);
-        var centralProblem = Assert.IsType<Finding>(central.Problem);
-        Assert.Equal((FindingKind.Manual, "project.uneditableVersion"), (centralProblem.Kind, centralProblem.Code));
-        Assert.Equal(centralProblem.Message + Environment.NewLine, central.Error);
-        Assert.Empty(central.Steps);
-        Assert.Null(central.StagingStep);
-        AssertFilesUnchanged(centralApp.Root, centralBefore);
-        using (var repo = new Repository(centralApp.Root))
+        Assert.True(result.IsValid);
+        Assert.Equal(2, result.ExitCode);
+        Assert.Equal("upgrade failed", result.Message);
+        var problem = Assert.IsType<Finding>(result.Problem);
+        Assert.Equal((kind, code), (problem.Kind.ToString(), problem.Code));
+        Assert.Equal(problem.Message + Environment.NewLine, result.Error);
+        Assert.Empty(result.Steps);
+        Assert.Null(result.StagingStep);
+        AssertFilesUnchanged(app.Root, before);
+        using (var repo = new Repository(app.Root))
             Assert.False(repo.RetrieveStatus().IsDirty);
     }
 

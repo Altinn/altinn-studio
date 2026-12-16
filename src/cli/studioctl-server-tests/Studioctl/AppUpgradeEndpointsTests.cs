@@ -6,45 +6,14 @@ using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Http;
-using NuGet.Versioning;
 using Studioctl.Tests.Upgrade;
+using static Studioctl.Tests.Studioctl.UpgradeCheckout;
 using TestAppFolder = Studioctl.Tests.Upgrade.AppFolder;
 
 namespace Studioctl.Tests.Studioctl;
 
 public sealed class AppUpgradeEndpointsTests
 {
-    private static Task<DotnetSdk> CompatibleSdk(string _, NuGetVersion minimum, CancellationToken __) =>
-        Task.FromResult<DotnetSdk>(new DotnetSdk.Compatible(minimum));
-
-    private static TestApp OfflineSourceApp() =>
-        TestApp
-            .MinimalV8()
-            .WithFile(
-                AppPaths.Project,
-                """
-                <Project Sdk="Microsoft.NET.Sdk.Web">
-                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
-                  <ItemGroup><ProjectReference Include="../Library/Altinn.App.Api.csproj"/></ItemGroup>
-                </Project>
-                """
-            )
-            .WithFile(
-                "Library/Altinn.App.Api.csproj",
-                """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""
-            )
-            .WithFile("Library/Features.cs", "namespace Altinn.App.Core.Features { public sealed class Feature { } }")
-            .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>");
-
-    private static void CommitEverything(TestAppFolder app)
-    {
-        Repository.Init(app.Root);
-        using var repository = new Repository(app.Root);
-        Commands.Stage(repository, "*");
-        var author = new Signature("studioctl tests", "tests@example.com", DateTimeOffset.UnixEpoch);
-        repository.Commit("fixture", author, author);
-    }
-
     [Fact]
     public async Task BufferedResponseKeepsTheExistingShapeAndReportsEachDecisionOnce()
     {
@@ -274,7 +243,7 @@ public sealed class AppUpgradeEndpointsTests
     [Fact]
     public async Task FrontendV4ReportsMigrationsAndStagingAsSteps()
     {
-        using var app = new TestAppFolder(Frontend3To4UpgradeTests.Source());
+        using var app = new TestAppFolder(Frontend3App.Source());
         CommitEverything(app);
 
         using var service = new AppUpgradeService(CompatibleSdk);
