@@ -181,12 +181,16 @@ public sealed class InvalidValidationMasksTests
         var chain = new V8ToV9Upgrade()
             .Migrations(UpgradeRun.Snapshot(app).Description)
             .Where(migration =>
-                migration.Id.StartsWith("layouts.", StringComparison.Ordinal)
+                migration.Id == "project.framework"
+                || migration.Id.StartsWith("layouts.", StringComparison.Ordinal)
                 || migration.Id is "app.subformPdfConfig" or "app.invalidValidationMasks"
             )
             .ToArray();
 
-        var run = await UpgradeRun.Of(app, chain);
+        var run = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V9Packages.Value, new PublishedPackages([])),
+            chain
+        );
 
         Assert.Contains("\"Schema\", \"Invalid\"", run.Text("App/ui/Task_1/Settings.json"), StringComparison.Ordinal);
         Assert.Contains("\"Schema\", \"Invalid\"", run.Text(GlobalSettings), StringComparison.Ordinal);
