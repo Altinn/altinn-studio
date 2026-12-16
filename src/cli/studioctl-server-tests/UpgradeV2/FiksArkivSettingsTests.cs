@@ -402,4 +402,47 @@ public sealed class FiksArkivSettingsTests
         Assert.Empty(step.Findings);
         Assert.Equal(StepStatus.Completed, step.Status);
     }
+
+    [Fact]
+    public async Task AnAppWithoutSettingsOrWithoutRemovedSettingsIsLeftAlone()
+    {
+        var empty = await Run(TestApp.Empty(), compiled: false);
+        Assert.Empty(empty.Step(Id).Findings);
+
+        var clean = Section("FiksArkivSettings", "\"Action\": \"confirm\"", "\"Action\": \"reject\"");
+        var withClean = await Run(TestApp.Empty().WithFile(Settings, clean), compiled: false);
+        Assert.Equal(clean, withClean.Text(Settings));
+        Assert.Empty(withClean.Step(Id).Findings);
+    }
+
+    [Fact]
+    public async Task BracesInCommentsBeforeHandlerDoNotBreakRemovalAndBomWithCrLfStays()
+    {
+        const string before = """
+            {
+              "FiksArkivSettings": {
+                // stray { brace in line comment
+                /* stray } brace in
+                   block comment */
+                "SuccessHandling": {
+                  // "MoveToNextTask": false
+                  "MoveToNextTask": true
+                }
+              }
+            }
+            """;
+        var crlf = before.ReplaceLineEndings("\r\n") + "\r\n";
+        byte[] bom = System.Text.Encoding.UTF8.GetPreamble();
+        var app = TestApp.Empty().WithFile(Settings, [.. bom, .. System.Text.Encoding.UTF8.GetBytes(crlf)]);
+
+        var run = await Run(app, compiled: false);
+
+        var bytes = run.Result.Find(AppPath.Parse(Settings))?.Content.Bytes.ToArray() ?? [];
+        Assert.Equal(bom, bytes[..bom.Length]);
+        var after = System.Text.Encoding.UTF8.GetString(bytes[bom.Length..]);
+        Assert.DoesNotContain("\"MoveToNextTask\": true", after, StringComparison.Ordinal);
+        Assert.Contains("// \"MoveToNextTask\": false", after, StringComparison.Ordinal);
+        Assert.EndsWith("\r\n", after, StringComparison.Ordinal);
+        Assert.Equal("fiksArkiv.removedAutomaticTransition", Assert.Single(run.Step(Id).Findings).Code);
+    }
 }

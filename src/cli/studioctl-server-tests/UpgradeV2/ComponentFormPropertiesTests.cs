@@ -43,7 +43,12 @@ public sealed class ComponentFormPropertiesTests
         """{"id":"a","type":"List","required":true,"readOnly":false}""",
         """{"id":"a","type":"List","required":true}"""
     )]
+    [InlineData(
+        """{"id":"a","type":"SimpleTable","required":true,"readOnly":["equals",1,1]}""",
+        """{"id":"a","type":"SimpleTable"}"""
+    )]
     [InlineData("""{"id":"a","type":"Subform","readOnly":["equals",1,1]}""", """{"id":"a","type":"Subform"}""")]
+    [InlineData("""{"id":"a","type":"Subform","readOnly":null}""", """{"id":"a","type":"Subform"}""")]
     public async Task WhatV9DoesNotTakeIsRemoved(string before, string after)
     {
         var run = await Upgrade(before);
@@ -58,6 +63,7 @@ public sealed class ComponentFormPropertiesTests
     [InlineData("FileUpload", "minNumberOfAttachments", "false", "2")]
     [InlineData("FileUpload", "minNumberOfAttachments", "true", "0")]
     [InlineData("FileUploadWithTag", "minNumberOfAttachments", "false", "1")]
+    [InlineData("FileUploadWithTag", "minNumberOfAttachments", "true", "0")]
     [InlineData("RepeatingGroup", "minCount", "false", "2")]
     [InlineData("RepeatingGroup", "minCount", "true", "0")]
     [InlineData("FileUpload", "minNumberOfAttachments", "true", """["dataModel","minimum"]""")]
@@ -104,6 +110,8 @@ public sealed class ComponentFormPropertiesTests
 
     [Theory]
     [InlineData("""{"id":"a","type":"Input","required":true,"readOnly":true}""")]
+    [InlineData("""{"id":"a","type":"FileUpload","readOnly":true}""")]
+    [InlineData("""{"id":"a","type":"FileUploadWithTag","readOnly":true}""")]
     [InlineData("""{"id":"a","type":"ExtensionComponent","required":true,"readOnly":true}""")]
     [InlineData("""{"id":"a","type":"Paragraph","required":true,"required":false}""")]
     [InlineData("""{"id":"a","type":"FileUpload","minNumberOfAttachments":2}""")]
@@ -113,5 +121,71 @@ public sealed class ComponentFormPropertiesTests
 
         Assert.Equal("""{"data":{"layout":[""" + component + "]}}", run.Text(Page));
         Assert.Empty(run.Step(Id).Findings);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"upload","type":"FileUpload","required":true}""", "minNumberOfAttachments")]
+    [InlineData("""{"id":"group","type":"RepeatingGroup","children":[],"required":true}""", "minCount")]
+    public async Task RequiredTrueWithImplicitZeroMinimumIsKeptAsManual(string component, string minimum)
+    {
+        var run = await Upgrade(component);
+
+        Assert.Equal("""{"data":{"layout":[""" + component + "]}}", run.Text(Page));
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Manual, "layouts.minimum"), (finding.Kind, finding.Code));
+        Assert.Contains(minimum, finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task InvalidIdIsReportedByTheCheckWhileValidSiblingConflictStillReports(string id)
+    {
+        var page = $$"""
+            { "data": { "layout": [
+              { "id": {{id}}, "type": "FileUpload", "required": false, "minNumberOfAttachments": 2 },
+              { "id": "group", "type": "RepeatingGroup", "children": [], "required": false, "minCount": 1 }
+            ] } }
+            """;
+
+        var run = await UpgradeRun.Of(
+            TestApp.Empty().WithFile(Page, page),
+            new LayoutComponents(),
+            new ComponentFormProperties()
+        );
+
+        Assert.Equal(page, run.Text(Page));
+        Assert.Single(run.Step("layouts.components").Findings);
+        var conflict = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("layouts.minimum", "group"), (conflict.Code, conflict.Evidence[0].Symbol));
+    }
+
+    [Fact]
+    public async Task CommentsArePreservedWhileRemovingRequired()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Page,
+                """
+                { "data": { "layout": [
+                  // Keep this explanation.
+                  { "id": "attachment", "type": "FileUpload", "required": false }
+                ] } }
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new ComponentFormProperties());
+
+        Assert.Equal(
+            """
+            { "data": { "layout": [
+              // Keep this explanation.
+              { "id": "attachment", "type": "FileUpload" }
+            ] } }
+            """,
+            run.Text(Page)
+        );
     }
 }

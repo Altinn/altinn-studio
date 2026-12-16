@@ -187,4 +187,46 @@ public sealed class ImplicitUsingsTests
             run.Text(AppPaths.Project)
         );
     }
+
+    [Fact]
+    public async Task RedundantUsingsRemovesDirectivesMadeRedundantByImplicitUsings()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Project,
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                  </PropertyGroup>
+                </Project>
+                """
+            )
+            .WithFile(
+                "App/Program.cs",
+                """
+                using System;
+                using System.Threading.Tasks;
+                using Altinn.App.Api.Extensions;
+                using Altinn.App.Core.Features;
+                using Microsoft.Extensions.DependencyInjection;
+
+                var builder = WebApplication.CreateBuilder(args);
+
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new ImplicitUsings(), new RedundantUsings());
+
+        Assert.Equal(
+            """
+            using Altinn.App.Api.Extensions;
+
+            var builder = WebApplication.CreateBuilder(args);
+
+            """,
+            run.Text("App/Program.cs")
+        );
+    }
 }

@@ -411,4 +411,74 @@ public sealed class ServiceOwnerPolicyTests
         Assert.Equal("file.unreadablePart", Assert.Single(run.Step("app.read").Findings).Code);
         Assert.Equal(StepStatus.Blocked, run.Step(Id).Status);
     }
+
+    [Theory]
+    [InlineData("signing")]
+    [InlineData("payment")]
+    [InlineData("confirmation")]
+    [InlineData("pdfIfRequested")]
+    public async Task AnyTaskTypeNeedsNothingBeyondTheBaseline(string taskType)
+    {
+        var policy = Policy(
+            Rule("1", AnyOf(AllOf(SubjectOrg("ttd"))), AppResource(), Actions("read", "write", "complete"))
+        );
+
+        AssertUnchanged(await Run(policy, process: Process(Task("Task_1", "data"), Task("Task_2", taskType))), policy);
+    }
+
+    [Fact]
+    public async Task NonUtf8PolicyBlocksTheMigrationAndLeavesTheBytesUntouched()
+    {
+        var policy = Policy(Rule("1", AnyOf(AllOf(SubjectRole("dæglig"))), AppResource(), Actions("read")));
+        var bytes = Encoding.Latin1.GetBytes(policy);
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Policy, bytes)
+            .WithFile(AppPaths.Metadata, Metadata)
+            .WithFile(AppPaths.Process, Process(Task("Task_1", "data")));
+
+        var run = await UpgradeRun.Of(app, new ServiceOwnerPolicy());
+
+        Assert.Equal("file.unreadable", Assert.Single(run.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, run.Step(Id).Status);
+        Assert.Equal(bytes, run.Result.Find(AppPath.Parse(AppPaths.Policy))?.Content.Bytes.ToArray());
+    }
+
+    [Fact]
+    public async Task CommentedObligationsAreIgnoredWhenAddingTheOwnerRule()
+    {
+        var comment =
+            "  <!-- disabled while testing:\n  <xacml:ObligationExpressions>\n  </xacml:ObligationExpressions>\n  -->";
+        var policy = Policy(Rule("1", AnyOf(AllOf(SubjectRole("dagl"))), AppResource(), Actions("read")), comment);
+
+        var run = await Run(policy);
+
+        Assert.Equal(
+            Policy(
+                Rule("1", AnyOf(AllOf(SubjectRole("dagl"))), AppResource(), Actions("read")),
+                comment,
+                Added("2", "ttd", "myapp", "read", "write", "complete")
+            ),
+            run.Text(AppPaths.Policy)
+        );
+    }
+
+    [Fact]
+    public async Task AnUnreadableProcessBlocksTheMigration()
+    {
+        var policy = Policy(
+            Rule(
+                "1",
+                AnyOf(AllOf(SubjectOrg("ttd"))),
+                AnyOf(AllOf(ResourceOrg("ttd"), ResourceApp("myapp"), ResourceEndEvent("EndEvent_1"))),
+                Actions("complete")
+            )
+        );
+
+        var run = await Run(policy, process: "<invalid");
+
+        Assert.Equal("file.unreadable", Assert.Single(run.Step("app.read").Findings).Code);
+        Assert.Equal(StepStatus.Blocked, run.Step(Id).Status);
+        Assert.Equal(policy, run.Text(AppPaths.Policy));
+    }
 }

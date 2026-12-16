@@ -339,4 +339,60 @@ public sealed class InsertedServiceTaskPolicyTests
             StringComparison.Ordinal
         );
     }
+
+    [Fact]
+    public async Task ExtendsUserRulesToTheEFormidlingTaskInsertedByEFormidlingServiceTasks()
+    {
+        var policy = Policy(OrgRule("1"), Rule("2", Users(), AnyOf(TaskResource("Task_1")), Actions("read", "write")));
+        var process = """
+            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process">
+              <bpmn:process id="p">
+                <bpmn:startEvent id="StartEvent_1" />
+                <bpmn:task id="Task_1"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>data</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:task>
+                <bpmn:endEvent id="EndEvent_1" />
+                <bpmn:sequenceFlow id="Flow_start" sourceRef="StartEvent_1" targetRef="Task_1" />
+                <bpmn:sequenceFlow id="Flow_end" sourceRef="Task_1" targetRef="EndEvent_1" />
+              </bpmn:process>
+            </bpmn:definitions>
+            """;
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Metadata,
+                """
+                {
+                  "id": "ttd/myapp",
+                  "org": "ttd",
+                  "eFormidling": {
+                    "receiver": "910075918",
+                    "sendAfterTaskId": "Task_1",
+                    "process": "urn:no:difi:profile:arkivmelding:administrasjon:ver1.0",
+                    "standard": "urn:no:difi:arkivmelding:xsd::arkivmelding",
+                    "typeVersion": "2.0",
+                    "type": "arkivmelding",
+                    "securityLevel": 3,
+                    "dataTypes": []
+                  },
+                  "dataTypes": []
+                }
+                """
+            )
+            .WithFile(AppPaths.Process, process)
+            .WithFile(AppPaths.Policy, policy);
+
+        var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks(), new InsertedServiceTaskPolicy());
+
+        Assert.Contains(
+            Added(
+                "3",
+                "2",
+                "read, write",
+                Users(),
+                AnyOf(TaskResource("EFormidlingTask_Task_1")),
+                Actions("read", "write")
+            ),
+            run.Text(AppPaths.Policy),
+            StringComparison.Ordinal
+        );
+    }
 }
