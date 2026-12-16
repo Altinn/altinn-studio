@@ -33,19 +33,12 @@ export interface WorkflowStatusEvent extends WorkflowEventBase {
   data: WorkflowStatusData;
 }
 
-export interface AssistantMessageChunkData {
-  text: string;
-  turn?: number;
-}
-
 export interface AssistantMessageChunkEvent extends WorkflowEventBase {
   type: 'assistant_message_chunk';
-  data: AssistantMessageChunkData;
 }
 
 export interface DoneEvent extends WorkflowEventBase {
   type: 'done';
-  data: { message?: string };
 }
 
 export interface ErrorEvent extends WorkflowEventBase {
