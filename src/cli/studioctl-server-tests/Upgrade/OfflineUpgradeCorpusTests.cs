@@ -88,6 +88,12 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
             is
                 ("app.pdfServiceTasks", "pdf.reviewCreation")
                 or
+                (
+                    "csharp.notificationClients",
+                    "csharp.rewrite.notifications.checkMessage"
+                        or "csharp.rewrite.notifications.checkChannels"
+                )
+                or
                 ("app.fiksArkivSettings", "fiksArkiv.reviewSuccessTransition" or "fiksArkiv.reviewErrorTransition")
         && changes.Any(change => change.Owners.Contains(finding.RuleId, StringComparer.Ordinal));
 

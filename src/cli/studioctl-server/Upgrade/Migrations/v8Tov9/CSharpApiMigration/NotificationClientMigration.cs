@@ -158,14 +158,16 @@ internal sealed class NotificationClientMigration
             $"These catch blocks now catch {NewException}. They test the exception's message or filter on it, "
                 + "and the message has a different format (for example StatusCode=404 instead of NotFound). "
                 + "Check that the condition still matches:",
-            messageChecks
+            messageChecks,
+            manual: true
         );
         CSharpLocation.AddGroup(
             findings,
             "csharp.rewrite.notifications.checkChannels",
             $"These catch blocks now catch {NewException}, which email and SMS orders both throw. In v8 each "
                 + "caught only one channel's failures. Check that each should catch both:",
-            channelChecks
+            channelChecks,
+            manual: true
         );
         CSharpLocation.AddGroup(
             findings,
