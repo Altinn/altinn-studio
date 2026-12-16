@@ -22,21 +22,20 @@ on:
 
 permissions: {}
 
-# Keep pending promotions while an earlier release waits for signing approval.
-concurrency:
-  group: release-studioctl-${{ github.ref }}
-  queue: max
-
 env:
   BASE_BRANCH: ${{ github.ref_name }}
   DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
 
 jobs:
-  validate-branch:
-    name: Validate release branch
-    runs-on: ubuntu-latest
-    # Reject unsupported dispatches before any job checks out code with write permissions.
+  resolve-release-context:
+    name: Resolve release context
     if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      # Draft releases are only visible with write access
+      contents: write
+    outputs:
+      release: ${{ steps.resolve.outputs.release }}
     steps:
       - name: Check release branch
         run: |
@@ -45,16 +44,6 @@ jobs:
             exit 1
           fi
 
-  resolve-release-context:
-    name: Resolve release context
-    needs: validate-branch
-    runs-on: ubuntu-latest
-    permissions:
-      # Draft releases are only visible with write access
-      contents: write
-    outputs:
-      release: ${{ steps.resolve.outputs.release }}
-    steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
