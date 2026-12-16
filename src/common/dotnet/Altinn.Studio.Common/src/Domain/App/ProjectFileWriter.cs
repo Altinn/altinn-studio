@@ -18,6 +18,7 @@ sealed class ProjectFileWriter
     private readonly AppFileEdit _edit;
     private readonly ProjectFileDocument _document;
     private readonly HashSet<XmlSourceElement> _removed = [];
+    private readonly HashSet<string> _addedProjectReferences = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A writer into the changes of one document.</summary>
     public ProjectFileWriter(AppFileEdit edit)
@@ -237,6 +238,93 @@ sealed class ProjectFileWriter
             AddFirst(group);
         }
     }
+
+    /// <summary>
+    /// Adds <c>ProjectReference</c> items for project paths that the file does not already include. They join the
+    /// first item group without a condition that has <c>ProjectReference</c> items. Otherwise they are added together
+    /// in a new item group at the end of the file. Returns whether any item was added.
+    /// </summary>
+    /// <param name="projectPaths">The project paths to include.</param>
+    public bool AddProjectReferences(params string[] projectPaths)
+    {
+        SerializationCompat.ThrowIfNull(projectPaths, nameof(projectPaths));
+        if (projectPaths.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (string path in projectPaths)
+        {
+            SerializationCompat.ThrowIfNull(path, nameof(projectPaths));
+        }
+
+        var existing = new HashSet<string>(_addedProjectReferences, StringComparer.OrdinalIgnoreCase);
+        XmlSourceElement? targetGroup = null;
+        foreach (ProjectItemEntry reference in _document.ProjectReferences)
+        {
+            if (_removed.Contains(reference.Node))
+            {
+                continue;
+            }
+
+            if (Include(reference.Node) is { Length: > 0 } include)
+            {
+                existing.Add(NormalizeProjectPath(include));
+            }
+
+            if (
+                targetGroup is null
+                && !ProjectFileDocument.HasCondition(reference.Group)
+                && !_removed.Contains(reference.Group)
+            )
+            {
+                targetGroup = reference.Group;
+            }
+        }
+
+        var toAdd = new List<string>(projectPaths.Length);
+        foreach (string path in projectPaths)
+        {
+            string trimmed = path.Trim();
+            if (trimmed.Length == 0)
+            {
+                continue;
+            }
+
+            string normalized = NormalizeProjectPath(trimmed);
+            if (existing.Add(normalized))
+            {
+                _addedProjectReferences.Add(normalized);
+                toAdd.Add(trimmed);
+            }
+        }
+
+        if (toAdd.Count == 0)
+        {
+            return false;
+        }
+
+        if (targetGroup is not null)
+        {
+            foreach (string path in toAdd)
+            {
+                _edit.Xml.Append(targetGroup, Element("ProjectReference").With("Include", path));
+            }
+
+            return true;
+        }
+
+        var group = Element(ProjectFileDocument.ItemGroup);
+        foreach (string path in toAdd)
+        {
+            group.With(Element("ProjectReference").With("Include", path));
+        }
+
+        _edit.Xml.Append(_document.Root, group);
+        return true;
+    }
+
+    private static string NormalizeProjectPath(string path) => path.Trim().Replace('\\', '/');
 
     private XmlNewElement Element(string name, string? text = null) =>
         new(_document.Root.NamespaceUri, name, text: text);

@@ -459,6 +459,98 @@ public sealed class ProjectFileDocumentTests
         Assert.Equal(text, Write(text, writer => Assert.False(writer.IgnoreWarnings())));
     }
 
+    [Theory]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../src/Altinn.App.Core/Altinn.App.Core.csproj\" />\n    <ProjectReference Include=\"../src/Altinn.App.Api/Altinn.App.Api.csproj\" />\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project>\n  <ItemGroup Condition=\"true\">\n    <ProjectReference Include=\"../Other/Other.csproj\" />\n  </ItemGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <ItemGroup Condition=\"true\">\n    <ProjectReference Include=\"../Other/Other.csproj\" />\n  </ItemGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Lib/Lib.csproj\" />\n    <ProjectReference Include=\"../src/Altinn.App.Core/Altinn.App.Core.csproj\" />\n    <ProjectReference Include=\"../src/Altinn.App.Api/Altinn.App.Api.csproj\" />\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project>\n  <ItemGroup Condition=\"true\">\n    <ProjectReference Include=\"../Other/Other.csproj\" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <ItemGroup Condition=\"true\">\n    <ProjectReference Include=\"../Other/Other.csproj\" />\n  </ItemGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../src/Altinn.App.Core/Altinn.App.Core.csproj\" />\n    <ProjectReference Include=\"../src/Altinn.App.Api/Altinn.App.Api.csproj\" />\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\" />",
+        "<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n  <ItemGroup>\n    <ProjectReference Include=\"../src/Altinn.App.Core/Altinn.App.Core.csproj\" />\n    <ProjectReference Include=\"../src/Altinn.App.Api/Altinn.App.Api.csproj\" />\n  </ItemGroup>\n</Project>"
+    )]
+    public void ProjectReferencesJoinAnUnconditionalGroupOrAppendOneGroupAtTheEnd(string text, string expected) =>
+        Assert.Equal(
+            expected,
+            Write(
+                text,
+                writer =>
+                    Assert.True(
+                        writer.AddProjectReferences(
+                            "../src/Altinn.App.Core/Altinn.App.Core.csproj",
+                            "../src/Altinn.App.Api/Altinn.App.Api.csproj"
+                        )
+                    )
+            )
+        );
+
+    [Fact]
+    public void AddingProjectReferencesSkipsDuplicatesAndChangesNothingWhenAlreadyPresent()
+    {
+        const string text =
+            "<Project>\n  <ItemGroup>\n    <ProjectReference Include=\"..\\src\\Altinn.App.Api\\Altinn.App.Api.csproj\" />\n  </ItemGroup>\n</Project>";
+
+        Assert.Equal(
+            text,
+            Write(
+                text,
+                writer => Assert.False(writer.AddProjectReferences("../src/altinn.app.api/altinn.app.api.csproj"))
+            )
+        );
+        Assert.Equal(text, Write(text, writer => Assert.False(writer.AddProjectReferences())));
+
+        Assert.Equal(
+            "<Project>\n  <ItemGroup>\n    <ProjectReference Include=\"..\\src\\Altinn.App.Api\\Altinn.App.Api.csproj\" />\n    <ProjectReference Include=\"../src/Altinn.App.Core/Altinn.App.Core.csproj\" />\n  </ItemGroup>\n</Project>",
+            Write(
+                text,
+                writer =>
+                {
+                    Assert.True(
+                        writer.AddProjectReferences(
+                            "../src/Altinn.App.Api/Altinn.App.Api.csproj",
+                            "../src/Altinn.App.Core/Altinn.App.Core.csproj",
+                            "../src/Altinn.App.Core/Altinn.App.Core.csproj"
+                        )
+                    );
+                    Assert.False(writer.AddProjectReferences("../src/Altinn.App.Core/Altinn.App.Core.csproj"));
+                }
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(
+        "<Project>\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <PropertyGroup>\n    <TargetFramework>net11.0</TargetFramework>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../src/Altinn.App.Api/Altinn.App.Api.csproj\" />\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /></ItemGroup></Project>",
+        "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include=\"../src/Altinn.App.Api/Altinn.App.Api.csproj\" /></ItemGroup></Project>"
+    )]
+    public void ReplacingTheLastPackageReferenceWithAProjectReferenceLeavesOneCleanGroup(
+        string text,
+        string expected
+    ) =>
+        Assert.Equal(
+            expected,
+            Write(
+                text,
+                writer =>
+                {
+                    Assert.True(writer.RemovePackageReference("Altinn.App.Api"));
+                    Assert.True(writer.AddProjectReferences("../src/Altinn.App.Api/Altinn.App.Api.csproj"));
+                    writer.SetProperty("TargetFramework", "net11.0");
+                }
+            )
+        );
+
     [Fact]
     public void WhatIsWrittenReadsBackAsWritten()
     {
@@ -470,12 +562,14 @@ public sealed class ProjectFileDocumentTests
         writer.RemovePackageReference("A");
         writer.SetProperty("ImplicitUsings", "enable");
         writer.AddGlobalUsing("N");
+        writer.AddProjectReferences("../Lib/Lib.csproj");
 
         Assert.True(ProjectFileDocument.TryParse(edit.ToContent(), out var document, out _));
         var file = ProjectFile.Read(document);
         Assert.Equal(new ProjectFile.Property("ImplicitUsings", "enable", false), Assert.Single(file.Properties));
         Assert.Equal("N", Assert.Single(file.Usings).Name);
         Assert.Empty(file.References.Packages);
+        Assert.Equal("../Lib/Lib.csproj", Assert.Single(file.References.Projects).Name);
     }
 
     [Fact]
