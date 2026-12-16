@@ -203,4 +203,44 @@ public sealed class StorageSafetyTests
         Assert.Contains("(await Open()).CopyToAsync", result.Text(HookPath));
         result.Compiles(Target.Value);
     }
+
+    [Fact]
+    public async Task AStaticallyImportedCompletedTaskIsAwaited()
+    {
+        var source = InApp(
+            """
+            using static System.Threading.Tasks.Task;
+            public class Hook : IProcessTaskEnd
+            {
+                public Task End(string taskId, Instance instance) => CompletedTask;
+            }
+            """
+        );
+        var result = await ConvertHooks(TestApp.Empty().WithFile("App/" + HookPath, source));
+        Assert.Contains("await CompletedTask;", result.Text(HookPath));
+        result.Compiles(Target.Value);
+    }
+
+    [Fact]
+    public async Task StreamReadsUseTheMutatorAndListsNeedManualAssembly()
+    {
+        var result = await Run(
+            """
+            var id = new InstanceIdentifier(instance);
+            var element = instance.Data.First();
+            Stream stream = await data.GetBinaryDataStream(id.InstanceOwnerPartyId, id.InstanceGuid, Guid.Parse(element.Id));
+            var list = await data.GetBinaryDataList(id.InstanceOwnerPartyId, id.InstanceGuid);
+            """
+        );
+        Assert.Contains(
+            "new MemoryStream((await dataMutator.GetBinaryData(element)).ToArray())",
+            result.Text(HookPath)
+        );
+        Assert.Contains(
+            result.Todos,
+            t =>
+                t.Contains("Replace IDataClient.GetBinaryDataList by building the list from dataMutator.Instance.Data.")
+        );
+        result.Compiles(Target.Value);
+    }
 }

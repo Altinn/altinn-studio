@@ -178,8 +178,8 @@ internal sealed class TaskScope(SemanticModel model, IParameterSymbol parameter)
     }
 
     public static bool Completed(ExpressionSyntax expression, SemanticModel semantics) =>
-        semantics.GetSymbolInfo(expression is AwaitExpressionSyntax a ? a.Expression : expression).Symbol
-            is IPropertySymbol { Name: "CompletedTask" } p
+        (expression is AwaitExpressionSyntax a ? a.Expression : expression) is MemberAccessExpressionSyntax access
+        && semantics.GetSymbolInfo(access).Symbol is IPropertySymbol { Name: "CompletedTask" } p
         && p.ContainingType.ToDisplayString() == "System.Threading.Tasks.Task";
 
     // Analyze a condition and its effects together. Short circuiting also limits the effects of the right operand.

@@ -139,7 +139,10 @@ internal sealed partial class Operations(
                 case "GetFormData":
                     ReadForm(call);
                     break;
-                case "GetBinaryData" or "GetDataBytes":
+                case "GetBinaryDataList":
+                    plan.Manual(call.Node, $"Replace {call.Member} by building the list from {M}.Instance.Data.");
+                    break;
+                case "GetBinaryData" or "GetBinaryDataStream" or "GetDataBytes":
                     ReadBytes(call);
                     break;
                 case "InsertBinaryData" or "InsertFormData":

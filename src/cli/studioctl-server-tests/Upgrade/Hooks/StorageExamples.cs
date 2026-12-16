@@ -102,6 +102,7 @@ internal static class StorageExamples
                 public string? Description { get; set; }
             }
 
+            public class AttachmentList { }
             public class DataValues
             {
                 public Dictionary<string, string?> Values { get; set; } = new();
@@ -230,6 +231,8 @@ internal static class StorageExamples
                 Task<object> GetFormData(Guid instanceGuid, Type type, string org, string app, int instanceOwnerPartyId, Guid dataId, StorageAuthenticationMethod? authenticationMethod = null, CancellationToken cancellationToken = default);
                 Task<object> GetFormData(Instance instance, DataElement dataElement, StorageAuthenticationMethod? authenticationMethod = null, CancellationToken cancellationToken = default);
                 Task<Stream> GetBinaryData(string org, string app, int instanceOwnerPartyId, Guid instanceGuid, Guid dataId, StorageAuthenticationMethod? authenticationMethod = null, CancellationToken cancellationToken = default);
+                Task<Stream> GetBinaryDataStream(int instanceOwnerPartyId, Guid instanceGuid, Guid dataId, StorageAuthenticationMethod? authenticationMethod = null, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
+                Task<List<AttachmentList>> GetBinaryDataList(int instanceOwnerPartyId, Guid instanceGuid, StorageAuthenticationMethod? authenticationMethod = null, CancellationToken cancellationToken = default);
                 Task<Stream> GetBinaryData(int instanceOwnerPartyId, Guid instanceGuid, Guid dataId, StorageAuthenticationMethod? authenticationMethod = null, CancellationToken cancellationToken = default);
                 Task<byte[]> GetDataBytes(int instanceOwnerPartyId, Guid instanceGuid, Guid dataId, StorageAuthenticationMethod? authenticationMethod = null, CancellationToken cancellationToken = default);
                 Task<bool> DeleteData(string org, string app, int instanceOwnerPartyId, Guid instanceGuid, Guid dataGuid, bool delay, StorageAuthenticationMethod? authenticationMethod = null, CancellationToken cancellationToken = default);

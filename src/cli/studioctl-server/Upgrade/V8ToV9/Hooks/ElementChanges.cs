@@ -108,7 +108,7 @@ internal sealed partial class Operations
             return;
         }
         string bytes = $"(await {M}.GetBinaryData({id})).ToArray()";
-        if (call.Name == "GetBinaryData")
+        if (call.Name != "GetDataBytes")
             bytes = $"new {plan.Type("System.IO.MemoryStream", call.Node)}({bytes})";
         plan.Expression(call.Result, bytes);
         plan.Move(call, $"{call.Member} now reads the bytes with {M}.GetBinaryData.");
