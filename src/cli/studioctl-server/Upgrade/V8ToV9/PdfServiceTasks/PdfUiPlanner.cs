@@ -11,29 +11,28 @@ internal sealed record PdfCustomSource(
     string? Schema,
     V9UiPages Pages,
     OpenFile<FormsUiSettingsDocument> SettingsFile
-);
+) : SourceLayout;
 
-/// <summary>The planned UI folder for a PDF service task with a custom PDF layout.</summary>
-internal sealed record PdfPlannedTaskUi(PdfCustomSource Source, PdfPlannedUi Ui);
-
-/// <summary>How a custom PDF layout is placed into the PDF service task's own UI folder.</summary>
-internal abstract record PdfPlannedUi
+internal abstract record SourceLayout
 {
-    public virtual Dictionary<string, byte[]>? Files => null;
+    public sealed record Automatic : SourceLayout;
 
-    public sealed record OwnLayoutSet(Dictionary<string, byte[]> PlannedFiles, PdfLayoutRetargetingResult Retargeting)
-        : PdfPlannedUi
-    {
-        public override Dictionary<string, byte[]> Files => PlannedFiles;
-    }
+    public sealed record Unresolved(Finding Finding) : SourceLayout;
+}
 
-    public sealed record TaskFolderCopy(Dictionary<string, byte[]> PlannedFiles, ValueList<string> Blockers)
-        : PdfPlannedUi
-    {
-        public override Dictionary<string, byte[]> Files => PlannedFiles;
-    }
+internal abstract record PdfPlannedUi(PdfCustomSource Source, Dictionary<string, byte[]> Files)
+{
+    public sealed record OwnLayoutSet(
+        PdfCustomSource Source,
+        Dictionary<string, byte[]> Files,
+        PdfLayoutRetargetingResult Retargeting
+    ) : PdfPlannedUi(Source, Files);
 
-    public sealed record Unresolved(Finding Finding) : PdfPlannedUi;
+    public sealed record TaskFolderCopy(
+        PdfCustomSource Source,
+        Dictionary<string, byte[]> Files,
+        ValueList<string> Blockers
+    ) : PdfPlannedUi(Source, Files);
 }
 
 /// <summary>
@@ -45,22 +44,7 @@ internal static class PdfUiPlanner
     private const string SettingsSchema = "https://altinncdn.no/schemas/json/layout/layoutSettings.schema.v1.json";
     private const string PdfGuide = "https://docs.altinn.studio/nb/altinn-studio/v8/guides/development/pdf";
 
-    private abstract record SourceLayout
-    {
-        public sealed record Automatic : SourceLayout;
-
-        public sealed record Custom(PdfCustomSource Source) : SourceLayout
-        {
-            public string FolderName => Source.FolderName;
-            public string PdfTaskFolderName => Source.PdfTaskFolderName;
-            public string PdfLayoutName => Source.PdfLayoutName;
-            public OpenFile<FormsUiSettingsDocument> SettingsFile => Source.SettingsFile;
-        }
-
-        public sealed record Unresolved(Finding Finding) : SourceLayout;
-    }
-
-    public static Dictionary<string, PdfPlannedTaskUi> PlanTasks(
+    public static Dictionary<string, PdfPlannedUi> PlanTasks(
         MigrationRun run,
         V9ProcessGraph process,
         IReadOnlyList<(string TaskId, string DataTypeId)> tasks,
@@ -68,17 +52,21 @@ internal static class PdfUiPlanner
         HashSet<string> blockedTasks
     )
     {
-        var pdfTaskUis = new Dictionary<string, PdfPlannedTaskUi>(StringComparer.Ordinal);
+        var pdfTaskUis = new Dictionary<string, PdfPlannedUi>(StringComparer.Ordinal);
         foreach (var (taskId, dataTypeId) in tasks)
         {
             run.Token.ThrowIfCancellationRequested();
+            void Block(Finding finding)
+            {
+                run.Report(finding);
+                blockedTasks.Add(taskId);
+            }
             switch (ResolveSourcePdfLayout(taskId, uiIndex))
             {
                 case SourceLayout.Unresolved unresolved:
-                    run.Report(unresolved.Finding);
-                    blockedTasks.Add(taskId);
+                    Block(unresolved.Finding);
                     break;
-                case SourceLayout.Custom custom when PdfProcessPlanner.HasPdfServiceTaskFor(process, taskId):
+                case PdfCustomSource custom when PdfProcessPlanner.HasPdfServiceTaskFor(process, taskId):
                     if (!uiIndex.FolderExists(custom.PdfTaskFolderName))
                     {
                         var sourceFolder = $"{AppPaths.Ui}/{custom.FolderName}";
@@ -102,18 +90,11 @@ internal static class PdfUiPlanner
                     }
 
                     break;
-                case SourceLayout.Custom custom:
-                    var plannedUi = PlanPdfTaskUi(taskId, dataTypeId, custom, uiIndex);
-                    if (plannedUi is PdfPlannedUi.Unresolved unresolvedUi)
-                    {
-                        run.Report(unresolvedUi.Finding);
-                        blockedTasks.Add(taskId);
-                    }
-                    else
-                    {
-                        pdfTaskUis[taskId] = new PdfPlannedTaskUi(custom.Source, plannedUi);
-                    }
-
+                case PdfCustomSource custom:
+                    if (PlanPdfTaskUi(taskId, dataTypeId, custom, uiIndex, out var planned) is { } problem)
+                        Block(problem);
+                    else if (planned is not null)
+                        pdfTaskUis[taskId] = planned;
                     break;
             }
         }
@@ -121,38 +102,34 @@ internal static class PdfUiPlanner
         return pdfTaskUis;
     }
 
-    public static List<string> WritePlannedFolders(
+    public static void WritePlannedFolders(
         MigrationRun run,
         RawEdit uiFiles,
         ValueList<string> insertedTasks,
-        Dictionary<string, PdfPlannedTaskUi> pdfTaskUis,
+        Dictionary<string, PdfPlannedUi> pdfTaskUis,
         PdfUiIndex uiIndex
     )
     {
-        var writtenTasks = new List<string>();
         foreach (var taskId in insertedTasks)
         {
-            if (pdfTaskUis.TryGetValue(taskId, out var planned) && planned.Ui.Files is { } plannedFiles)
-            {
-                WritePlannedFolder(run, uiFiles, planned.Source.PdfTaskFolderName, plannedFiles, uiIndex);
-                writtenTasks.Add(taskId);
-            }
+            if (pdfTaskUis.TryGetValue(taskId, out var planned))
+                WritePlannedFolder(run, uiFiles, planned.Source.PdfTaskFolderName, planned.Files, uiIndex);
         }
-
-        return writtenTasks;
     }
 
     public static void FinalizeWrittenTasks(
         MigrationRun run,
-        List<string> writtenTasks,
-        Dictionary<string, PdfPlannedTaskUi> pdfTaskUis,
+        ValueList<string> insertedTasks,
+        Dictionary<string, PdfPlannedUi> pdfTaskUis,
         PdfUiIndex uiIndex,
         ValueList<CSharpSource> codeFiles
     )
     {
-        foreach (var taskId in writtenTasks)
+        foreach (var taskId in insertedTasks)
         {
-            var (source, ui) = pdfTaskUis[taskId];
+            if (!pdfTaskUis.TryGetValue(taskId, out var ui))
+                continue;
+            var source = ui.Source;
             var removal = PdfSourceLayoutRemover.Remove(run, source, uiIndex, codeFiles);
             var sourceFolder = $"{AppPaths.Ui}/{source.FolderName}";
             var destinationFolder = $"{AppPaths.Ui}/{source.PdfTaskFolderName}";
@@ -298,7 +275,7 @@ internal static class PdfUiPlanner
             return new SourceLayout.Automatic();
 
         var layout = ResolveFromFolder(set.Id, taskId, uiIndex);
-        if (layout is not SourceLayout.Custom custom)
+        if (layout is not PdfCustomSource custom)
             return layout;
 
         return new SourceLayout.Unresolved(
@@ -318,10 +295,8 @@ internal static class PdfUiPlanner
         if (!uiIndex.SettingsByFolder.TryGetValue(folderName, out var settingsFile))
             return new SourceLayout.Automatic();
 
-        var parser = new V9UiSettingsParser(settingsFile.Document);
-        if (!parser.TryParse(out var settings, out _))
-        {
-            return new SourceLayout.Unresolved(
+        SourceLayout AmbiguousSettings() =>
+            new SourceLayout.Unresolved(
                 Finding.Warning(
                     "pdf.ambiguousSettings",
                     $"{settingsFile.Path} must contain one settings object without duplicate or ambiguous "
@@ -329,6 +304,10 @@ internal static class PdfUiPlanner
                     [SettingsEvidence(settingsFile.Path)]
                 )
             );
+        var parser = new V9UiSettingsParser(settingsFile.Document);
+        if (!parser.TryParse(out var settings, out _))
+        {
+            return AmbiguousSettings();
         }
 
         if (!parser.TryParsePages(out var pages, out var pagesProblem))
@@ -346,65 +325,55 @@ internal static class PdfUiPlanner
                 );
             }
 
-            return new SourceLayout.Unresolved(
-                Finding.Warning(
-                    "pdf.ambiguousSettings",
-                    $"{settingsFile.Path} must contain one settings object without duplicate or ambiguous "
-                        + $"declarations. Skipped PDF service task insertion for '{taskId}' until the file is fixed.",
-                    [SettingsEvidence(settingsFile.Path)]
-                )
-            );
+            return AmbiguousSettings();
         }
 
         if (pages is null || pages.PdfLayoutName is not { Length: > 0 } pdfLayoutName)
             return new SourceLayout.Automatic();
 
-        return new SourceLayout.Custom(
-            new PdfCustomSource(
-                folderName,
-                PdfProcessPlanner.PdfTaskIdFor(taskId),
-                pdfLayoutName,
-                settings.Schema,
-                pages,
-                settingsFile
-            )
+        return new PdfCustomSource(
+            folderName,
+            PdfProcessPlanner.PdfTaskIdFor(taskId),
+            pdfLayoutName,
+            settings.Schema,
+            pages,
+            settingsFile
         );
     }
 
-    private static PdfPlannedUi PlanPdfTaskUi(
+    private static Finding? PlanPdfTaskUi(
         string taskId,
         string dataType,
-        SourceLayout.Custom custom,
-        PdfUiIndex uiIndex
+        PdfCustomSource source,
+        PdfUiIndex uiIndex,
+        out PdfPlannedUi? planned
     )
     {
-        var source = custom.Source;
         var layoutsFolder = $"{AppPaths.Ui}/{source.FolderName}/{AppPaths.LayoutsFolderName}";
         if (
             !PdfUiIndex.IsPlainFolderName(source.PdfLayoutName)
             || !uiIndex.TryGetLayout(source.FolderName, source.PdfLayoutName, out var layoutFile)
         )
         {
-            return new PdfPlannedUi.Unresolved(
-                Finding.Warning(
-                    "pdf.missingLayout",
-                    $"pages.pdfLayoutName in {source.SettingsFile.Path} names the layout '{source.PdfLayoutName}', "
-                        + $"which {layoutsFolder} does not have, so "
-                        + $"task '{taskId}' has no PDF layout to migrate. Skipped PDF service task insertion - set "
-                        + "pdfLayoutName to the name of the PDF layout (or remove it) and re-run the upgrade.",
-                    [SettingsEvidence(source.SettingsFile.Path)]
-                )
+            planned = null;
+            return Finding.Warning(
+                "pdf.missingLayout",
+                $"pages.pdfLayoutName in {source.SettingsFile.Path} names the layout '{source.PdfLayoutName}', "
+                    + $"which {layoutsFolder} does not have, so "
+                    + $"task '{taskId}' has no PDF layout to migrate. Skipped PDF service task insertion - set "
+                    + "pdfLayoutName to the name of the PDF layout (or remove it) and re-run the upgrade.",
+                [SettingsEvidence(source.SettingsFile.Path)]
             );
         }
 
         var retargetEdit = layoutFile.Document.Edit();
         var retargeting = PdfLayoutRetargeter.Retarget(layoutFile.Document, retargetEdit, source.PdfLayoutName, taskId);
         var blockers = retargeting.Blockers;
-        PdfPlannedUi planned;
+
         if (blockers.Count > 0)
         {
             var files = BuildTaskFolderCopy(source, uiIndex);
-            planned = new PdfPlannedUi.TaskFolderCopy(files, blockers);
+            planned = new PdfPlannedUi.TaskFolderCopy(source, files, blockers);
         }
         else
         {
@@ -414,25 +383,24 @@ internal static class PdfUiPlanner
                 [AppPaths.TaskSettingsFileName] = settingsContent.Encode(),
                 [$"{AppPaths.LayoutsFolderName}/{source.PdfLayoutName}.json"] = retargetEdit.ToContent().Encode(),
             };
-            planned = new PdfPlannedUi.OwnLayoutSet(files, retargeting);
+            planned = new PdfPlannedUi.OwnLayoutSet(source, files, retargeting);
         }
 
-        if (planned.Files is { } plannedFiles && !uiIndex.CanWriteFolder(source.PdfTaskFolderName, plannedFiles))
+        if (!uiIndex.CanWriteFolder(source.PdfTaskFolderName, planned.Files))
         {
             var destinationFolder = $"{AppPaths.Ui}/{source.PdfTaskFolderName}";
-            return new PdfPlannedUi.Unresolved(
-                Finding.Warning(
-                    "pdf.occupiedTaskFolder",
-                    $"Task '{taskId}' renders its PDF from the custom layout '{source.PdfLayoutName}' (pages.pdfLayoutName), "
-                        + "so its PDF service task needs a layout set of its own in "
-                        + $"{destinationFolder}, but that folder already exists with other "
-                        + "content. Skipped PDF service task insertion - move that folder aside and re-run the upgrade.",
-                    [SettingsEvidence(source.SettingsFile.Path)]
-                )
+            planned = null;
+            return Finding.Warning(
+                "pdf.occupiedTaskFolder",
+                $"Task '{taskId}' renders its PDF from the custom layout '{source.PdfLayoutName}' (pages.pdfLayoutName), "
+                    + "so its PDF service task needs a layout set of its own in "
+                    + $"{destinationFolder}, but that folder already exists with other "
+                    + "content. Skipped PDF service task insertion - move that folder aside and re-run the upgrade.",
+                [SettingsEvidence(source.SettingsFile.Path)]
             );
         }
 
-        return planned;
+        return null;
     }
 
     private static TextContent BuildPdfTaskSettings(PdfCustomSource source, string dataType)

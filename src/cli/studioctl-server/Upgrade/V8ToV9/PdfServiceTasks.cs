@@ -119,13 +119,7 @@ internal sealed class PdfServiceTasks : IMigration
                     pdfTaskUis.Keys.ToHashSet(StringComparer.Ordinal)
                 );
 
-                var writtenTasks = PdfUiPlanner.WritePlannedFolders(
-                    run,
-                    uiFiles,
-                    rewrite.InsertedTasks,
-                    pdfTaskUis,
-                    uiIndex
-                );
+                PdfUiPlanner.WritePlannedFolders(run, uiFiles, rewrite.InsertedTasks, pdfTaskUis, uiIndex);
 
                 foreach (var finding in rewrite.Findings)
                     run.Report(finding);
@@ -136,7 +130,7 @@ internal sealed class PdfServiceTasks : IMigration
                         run.Report(manual);
                 }
 
-                PdfUiPlanner.FinalizeWrittenTasks(run, writtenTasks, pdfTaskUis, uiIndex, codeFiles);
+                PdfUiPlanner.FinalizeWrittenTasks(run, rewrite.InsertedTasks, pdfTaskUis, uiIndex, codeFiles);
 
                 var skippedTasks = plan
                     .Tasks.Select(t => t.TaskId)
