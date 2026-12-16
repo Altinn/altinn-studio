@@ -1,22 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type {
   UserMessage,
-  Message,
   WorkflowEvent,
   WorkflowStatus,
   ConnectionStatus,
   AssistantMessageData,
   PermissionRequest,
 } from '@designer/assistant';
-import { MessageAuthor } from '@designer/assistant';
-import { useCancelAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useCancelAssistantWorkflowMutation';
 import { useRespondToAssistantPermissionMutation } from 'app-shared/hooks/mutations/useRespondToAssistantPermissionMutation';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { createWorkflowErrorMessage, WORKFLOW_ERROR_MESSAGE } from '../../utils/messageUtils';
 import {
   createCompletedStatus,
-  createStillRunningStatus,
   findThreadIdByPermissionRequestId,
   updateThreadStatus,
   withPermissionRequest,
@@ -27,6 +23,7 @@ import type { SetWorkflowStatus, WorkflowStatusByThread } from './workflowStatus
 import { RunTracker } from './RunTracker';
 import { useSwitchToPushedBranch } from './useSwitchToPushedBranch';
 import { useStartWorkflow } from './useStartWorkflow';
+import { useCancelWorkflow } from './useCancelWorkflow';
 
 const DEFAULT_WORKFLOW_WAIT_MESSAGE = 'Vent litt...';
 const MAX_HANDLED_ASSISTANT_EVENTS = 200;
@@ -43,29 +40,21 @@ export interface UseAssistantWorkflowResult {
 
 export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistantWorkflowResult => {
   const [workflowStatusByThread, setWorkflowStatusByThread] = useState<WorkflowStatusByThread>({});
-  const [cancelledMessageContent, setCancelledMessageContent] = useState<string | null>(null);
   const { connectionStatus, onAgentMessage } = useAssistantWebSocket();
-  const { mutateAsync: cancelWorkflow } = useCancelAssistantWorkflowMutation();
   const { mutateAsync: sendPermissionResponse } = useRespondToAssistantPermissionMutation();
   const switchToPushedBranch = useSwitchToPushedBranch();
   const [runTracker] = useState(() => new RunTracker());
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
 
-  const { selectedThreadId, deleteMessage, createMessage, refreshMessages, chatMessages } = threads;
+  const { createMessage, refreshMessages } = threads;
 
   const setWorkflowStatus = useCallback<SetWorkflowStatus>((threadId, status) => {
     setWorkflowStatusByThread((prev) => updateThreadStatus(prev, threadId, status));
   }, []);
 
   const { onSubmitMessage } = useStartWorkflow({ threads, runTracker, setWorkflowStatus });
-
-  const markThreadStillRunning = useCallback(
-    (threadId: string, previousStatus: WorkflowStatus | undefined) => {
-      runTracker.markStillRunning(threadId);
-      setWorkflowStatus(threadId, createStillRunningStatus(threadId, previousStatus));
-    },
-    [runTracker, setWorkflowStatus],
-  );
+  const { cancelCurrentWorkflow, cancelledMessageContent, clearCancelledMessageContent } =
+    useCancelWorkflow({ threads, runTracker, workflowStatusByThread, setWorkflowStatus });
 
   const markWorkflowCompleted = useCallback(
     (threadId: string, assistantMessage: AssistantMessageData) => {
@@ -249,77 +238,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       handleWorkflowEvent(event);
     });
   }, [onAgentMessage, handleWorkflowEvent]);
-
-  const restoreCancelledMessage = useCallback(
-    async (threadId: string, message: Message): Promise<void> => {
-      try {
-        await createMessage(threadId, message);
-        setCancelledMessageContent(null);
-      } catch (error) {
-        console.error('Failed to restore the message after a failed cancel:', error);
-      }
-    },
-    [createMessage],
-  );
-
-  const cancelCurrentWorkflow = useCallback(async (): Promise<void> => {
-    const threadId = selectedThreadId;
-    if (!selectedThreadId) return;
-
-    const statusBeforeCancel = workflowStatusByThread[threadId];
-    // The assistant service cannot cancel a run that has not started yet, and the start request
-    // answers when the run has started.
-    const pendingStart = runTracker.getPendingStart(threadId);
-    runTracker.markTerminated(threadId);
-    setWorkflowStatus(threadId, { isActive: false });
-
-    const latestPersistedMessage = chatMessages.at(-1);
-    const noAssistantResponseReceived = latestPersistedMessage?.role === MessageAuthor.User;
-    let deletedMessage: Message | undefined;
-    if (noAssistantResponseReceived) {
-      try {
-        // Delete before the cancel round-trip — the refetch it triggers in
-        // every tab must not resurrect this message.
-        await deleteMessage(threadId, latestPersistedMessage.id);
-        deletedMessage = latestPersistedMessage;
-        setCancelledMessageContent(latestPersistedMessage.content);
-      } catch (error) {
-        console.error('Failed to delete the cancelled message:', error);
-      }
-    }
-
-    if (pendingStart) {
-      const started = await pendingStart.then(
-        () => true,
-        () => false,
-      );
-      if (!started) return;
-    }
-
-    try {
-      await cancelWorkflow(threadId);
-    } catch (error) {
-      // The run is still going, so stop showing it as stopped.
-      markThreadStillRunning(threadId, statusBeforeCancel);
-      // The run continues, so the answer needs its prompt above it.
-      if (deletedMessage) await restoreCancelledMessage(threadId, deletedMessage);
-      console.error('Cancel workflow request failed:', error);
-    }
-  }, [
-    cancelWorkflow,
-    selectedThreadId,
-    deleteMessage,
-    chatMessages,
-    setWorkflowStatus,
-    markThreadStillRunning,
-    restoreCancelledMessage,
-    workflowStatusByThread,
-    runTracker,
-  ]);
-
-  const clearCancelledMessageContent = useCallback(() => {
-    setCancelledMessageContent(null);
-  }, []);
 
   return {
     connectionStatus,
