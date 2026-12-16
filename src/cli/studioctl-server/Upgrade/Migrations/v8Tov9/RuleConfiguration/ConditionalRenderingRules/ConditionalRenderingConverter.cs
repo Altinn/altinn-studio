@@ -127,11 +127,12 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             if (function is null && handler.LacksConditionalFunction(functionName))
             {
                 findings.Add(
-                    UpgradeFinding.Warning(
+                    set.DroppedRule(
                         "layouts.conditionalFunction",
-                        $"Layout set '{set.Name}': dropped conditional rendering rule '{ruleId}' because "
-                            + $"{LegacyRuleSet.HandlerName} does not define '{functionName}', so v8 never applied it.",
-                        [set.Configuration, set.HandlerFile]
+                        "conditional rendering",
+                        ruleId,
+                        $"{LegacyRuleSet.HandlerName} does not define '{functionName}'",
+                        set.HandlerFile
                     )
                 );
                 dropped++;
@@ -153,11 +154,11 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             if (rule.SelectedFields is not { Count: > 0 } fields)
             {
                 findings.Add(
-                    UpgradeFinding.Warning(
+                    set.DroppedRule(
                         "layouts.conditionalEmpty",
-                        $"Layout set '{set.Name}': dropped conditional rendering rule '{ruleId}' because it has no "
-                            + "target components, so v8 never applied it.",
-                        [set.Configuration]
+                        "conditional rendering",
+                        ruleId,
+                        "it has no target components"
                     )
                 );
                 dropped++;

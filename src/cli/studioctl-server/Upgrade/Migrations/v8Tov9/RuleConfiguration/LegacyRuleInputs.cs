@@ -150,6 +150,22 @@ internal sealed class LegacyRuleSet
         return rules;
     }
 
+    /// <summary>
+    /// The warning that names a rule the v8 frontend never applied, and why, so that dropping it is not silent.
+    /// </summary>
+    public UpgradeFinding DroppedRule(
+        string code,
+        string kind,
+        string ruleId,
+        string reason,
+        params UpgradeEvidence[] evidence
+    ) =>
+        UpgradeFinding.Warning(
+            code,
+            $"Layout set '{Name}': dropped {kind} rule '{ruleId}' because {reason}, so v8 never applied it.",
+            [Configuration, .. evidence]
+        );
+
     public IEnumerable<WorkspaceEdit> DeleteFiles()
     {
         if (Rules is null)

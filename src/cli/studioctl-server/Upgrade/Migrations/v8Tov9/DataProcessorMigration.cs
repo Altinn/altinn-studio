@@ -68,13 +68,7 @@ internal static class DataProcessorMigration
                 continue;
             var first = followUps.Count;
             foreach (var (id, reason) in plan.NeverApplied)
-                followUps.Add(
-                    UpgradeFinding.Warning(
-                        "layouts.processorDropped",
-                        $"Layout set '{set.Name}': dropped data processing rule '{id}' because {reason}, so v8 never applied it.",
-                        [set.Configuration]
-                    )
-                );
+                followUps.Add(set.DroppedRule("layouts.processorDropped", "data processing", id, reason));
             if (plan.Manual.Count > 0)
                 followUps.Add(
                     UpgradeFinding.Manual(
