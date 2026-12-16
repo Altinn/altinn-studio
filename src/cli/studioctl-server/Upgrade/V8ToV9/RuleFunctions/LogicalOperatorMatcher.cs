@@ -5,14 +5,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// <summary>
 /// Preserves JavaScript's operand-returning logical operators outside boolean contexts.
 /// </summary>
-internal class LogicalOperatorMatcher : IExpressionMatcher
+internal static class LogicalOperatorMatcher
 {
-    public bool CanMatch(Expression expression) => expression is LogicalExpression;
-
-    public object? Match(Expression expression, ConversionContext context)
+    internal static object? Match(LogicalExpression logical, ConversionContext context)
     {
-        if (expression is not LogicalExpression logical)
-            return null;
         var test = context.ConvertBoolean(logical.Left);
         var left = context.ConvertExpression(logical.Left);
         var right = context.ConvertExpression(logical.Right);

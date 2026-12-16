@@ -5,31 +5,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// <summary>
 /// Matches unary operators like + (numeric coercion) and ! (logical negation)
 /// </summary>
-internal class UnaryPlusMatcher : IExpressionMatcher
+internal static class UnaryPlusMatcher
 {
-    public bool CanMatch(Expression expression)
+    internal static object? Match(UnaryExpression unaryExpr, ConversionContext context)
     {
-        // Check if this is a UnaryExpression or any of its subclasses
-        if (expression is UnaryExpression unary)
-        {
-            var op = unary.Operator.ToString();
-            return op == "+"
-                || op == "UnaryPlus"
-                || op == "!"
-                || op == "LogicalNot"
-                || op == "-"
-                || op == "UnaryMinus"
-                || op == "UnaryNegation";
-        }
-
-        return false;
-    }
-
-    public object? Match(Expression expression, ConversionContext context)
-    {
-        if (expression is not UnaryExpression unaryExpr)
-            return null;
-
         var op = unaryExpr.Operator.ToString();
 
         // Handle logical negation (!)

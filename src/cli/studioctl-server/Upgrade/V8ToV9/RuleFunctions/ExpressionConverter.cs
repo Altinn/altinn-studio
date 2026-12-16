@@ -19,26 +19,6 @@ internal sealed class ExpressionConverter(RuleHandler handler)
     internal static object[] NumericEquals(object? left, object? right) =>
         ["and", new object?[] { "greaterThanEq", left, right }, new object?[] { "lessThanEq", left, right }];
 
-    // More specific matchers come first.
-    private static readonly IExpressionMatcher[] _matchers =
-    [
-        new ParenthesizedExpressionMatcher(),
-        new ConditionalExpressionMatcher(),
-        // Before the comparisons, which would take window.location.host for an input.
-        new WindowLocationMatcher(),
-        // Before the comparisons, which would compare typeof as a text.
-        new TypeofMatcher(),
-        new CallExpressionMatcher(),
-        // Before the property access, which would take length for an input.
-        new LengthCheckMatcher(),
-        new UnaryPlusMatcher(),
-        new LiteralMatcher(),
-        new PropertyAccessMatcher(),
-        new IdentifierMatcher(),
-        new BinaryComparisonMatcher(),
-        new LogicalOperatorMatcher(),
-    ];
-
     /// <param name="function">The function the rule calls.</param>
     /// <param name="inputs">The field of the data model each name of the function's object is, as the rule writes it.</param>
     /// <param name="shows">Whether the rule shows its components when the function returns true.</param>
@@ -66,7 +46,6 @@ internal sealed class ExpressionConverter(RuleHandler handler)
                 StringComparer.Ordinal
             ),
             ObjectParameterName = parsed.ObjectParameterName,
-            Matchers = [.. _matchers],
             GlobalConstants = handler.Constants,
             InputTypes = types,
             InputOptions = options,

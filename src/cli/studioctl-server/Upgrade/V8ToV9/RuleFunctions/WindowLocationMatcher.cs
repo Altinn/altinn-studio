@@ -11,7 +11,7 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// - window.location.host.endsWith("tt02.altinn.no") → ["equals", ["frontendSettings", "environment"], "staging"]
 /// - Combined checks with OR or AND operators
 /// </remarks>
-internal class WindowLocationMatcher : IExpressionMatcher
+internal static class WindowLocationMatcher
 {
     // Map of domain patterns to environment names
     private static readonly Dictionary<string, string> _domainToEnvironment = new()
@@ -21,44 +21,10 @@ internal class WindowLocationMatcher : IExpressionMatcher
         { "altinn.no", "production" },
     };
 
-    public bool CanMatch(Expression expression)
-    {
-        // Check for binary comparison with window.location.host
-        if (expression is BinaryExpression binaryExpr)
-        {
-            return IsWindowLocationHostAccess(binaryExpr.Left) || IsWindowLocationHostAccess(binaryExpr.Right);
-        }
-
-        // Check for .endsWith() call on window.location.host
-        if (expression is CallExpression callExpr)
-        {
-            return IsWindowLocationEndsWith(callExpr);
-        }
-
-        return false;
-    }
-
-    public object? Match(Expression expression, ConversionContext context)
-    {
-        // Handle binary comparison (e.g., window.location.host == "local.altinn.cloud")
-        if (expression is BinaryExpression binaryExpr)
-        {
-            return MatchBinaryComparison(binaryExpr);
-        }
-
-        // Handle .endsWith() call (e.g., window.location.host.endsWith("tt02.altinn.no"))
-        if (expression is CallExpression callExpr)
-        {
-            return MatchEndsWithCall(callExpr);
-        }
-
-        return null;
-    }
-
     /// <summary>
     /// Check if expression is accessing window.location.host
     /// </summary>
-    private static bool IsWindowLocationHostAccess(Expression expression)
+    internal static bool IsWindowLocationHostAccess(Expression expression)
     {
         if (expression is not MemberExpression memberExpr)
             return false;
@@ -91,7 +57,7 @@ internal class WindowLocationMatcher : IExpressionMatcher
     /// <summary>
     /// Check if expression is window.location.host.endsWith(...)
     /// </summary>
-    private static bool IsWindowLocationEndsWith(CallExpression callExpr)
+    internal static bool IsWindowLocationEndsWith(CallExpression callExpr)
     {
         // Check if callee is a member expression (for .endsWith())
         if (callExpr.Callee is not MemberExpression { Computed: false, Optional: false } memberExpr)
@@ -108,7 +74,7 @@ internal class WindowLocationMatcher : IExpressionMatcher
     /// <summary>
     /// Match binary comparison like window.location.host == "local.altinn.cloud"
     /// </summary>
-    private static object? MatchBinaryComparison(BinaryExpression binaryExpr)
+    internal static object? MatchBinaryComparison(BinaryExpression binaryExpr)
     {
         var op = binaryExpr.Operator.ToString();
 
@@ -152,7 +118,7 @@ internal class WindowLocationMatcher : IExpressionMatcher
     /// <summary>
     /// Match .endsWith() call like window.location.host.endsWith("tt02.altinn.no")
     /// </summary>
-    private static object? MatchEndsWithCall(CallExpression callExpr)
+    internal static object? MatchEndsWithCall(CallExpression callExpr)
     {
         if (!IsWindowLocationEndsWith(callExpr))
             return null;

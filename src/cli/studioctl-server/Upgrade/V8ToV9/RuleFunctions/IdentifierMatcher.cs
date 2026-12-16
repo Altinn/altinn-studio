@@ -5,18 +5,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// <summary>
 /// Resolves a reference to the input object or a global constant.
 /// </summary>
-internal class IdentifierMatcher : IExpressionMatcher
+internal static class IdentifierMatcher
 {
-    public bool CanMatch(Expression expression)
+    internal static object? Match(Identifier identifier, ConversionContext context)
     {
-        return expression is Identifier;
-    }
-
-    public object? Match(Expression expression, ConversionContext context)
-    {
-        if (expression is not Identifier identifier)
-            return null;
-
         var varName = identifier.Name;
         if (varName == context.ObjectParameterName)
             return true;

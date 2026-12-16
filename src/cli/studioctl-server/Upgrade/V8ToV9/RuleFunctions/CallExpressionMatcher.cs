@@ -5,13 +5,11 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// <summary>
 /// Converts string searches and pure calls to other conditional functions.
 /// </summary>
-internal class CallExpressionMatcher : IExpressionMatcher
+internal static class CallExpressionMatcher
 {
-    public bool CanMatch(Expression expression) => expression is CallExpression;
-
-    public object? Match(Expression expression, ConversionContext context)
+    internal static object? Match(CallExpression call, ConversionContext context)
     {
-        if (expression is not CallExpression call || call.Callee is not MemberExpression { Computed: false } member)
+        if (call.Callee is not MemberExpression { Computed: false } member)
             return null;
         if (IsConditionalCall(call))
             return InlineConditional(call, context, false);
@@ -91,7 +89,6 @@ internal class CallExpressionMatcher : IExpressionMatcher
                 ObjectParameterName = parsed.ObjectParameterName,
                 InputTypes = context.InputTypes,
                 InputOptions = context.InputOptions,
-                Matchers = context.Matchers,
                 GlobalConstants = context.GlobalConstants,
                 FunctionDefinitions = context.FunctionDefinitions,
                 ActiveFunctions = context.ActiveFunctions,

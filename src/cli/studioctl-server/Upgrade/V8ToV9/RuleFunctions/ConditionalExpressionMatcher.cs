@@ -6,18 +6,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// Matches conditional (ternary) expressions: condition ? consequent : alternate
 /// Converts them to ["if", condition, consequent, "else", alternate] format
 /// </summary>
-internal class ConditionalExpressionMatcher : IExpressionMatcher
+internal static class ConditionalExpressionMatcher
 {
-    public bool CanMatch(Expression expression)
+    internal static object? Match(ConditionalExpression conditionalExpr, ConversionContext context)
     {
-        return expression is ConditionalExpression;
-    }
-
-    public object? Match(Expression expression, ConversionContext context)
-    {
-        if (expression is not ConditionalExpression conditionalExpr)
-            return null;
-
         // Convert the test condition
         var test = context.ConvertBoolean(conditionalExpr.Test);
         if (test == null)

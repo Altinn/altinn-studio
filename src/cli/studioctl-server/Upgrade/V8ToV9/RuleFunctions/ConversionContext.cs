@@ -2,28 +2,6 @@ using Acornima.Ast;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 
-/// <summary>
-/// Interface for pattern matchers that convert JavaScript AST expressions to expression language
-/// </summary>
-internal interface IExpressionMatcher
-{
-    /// <summary>
-    /// Checks if this matcher can handle the given expression
-    /// </summary>
-    bool CanMatch(Expression expression);
-
-    /// <summary>
-    /// Converts the expression to expression language format
-    /// </summary>
-    /// <param name="expression">The JavaScript AST expression</param>
-    /// <param name="context">Context containing input parameter mappings</param>
-    /// <returns>Expression language array structure, or null if conversion fails</returns>
-    object? Match(Expression expression, ConversionContext context);
-}
-
-/// <summary>
-/// Context for expression conversion containing parameter mappings and metadata
-/// </summary>
 internal partial class ConversionContext
 {
     public ConditionalFailure? Failure { get; private set; }
@@ -46,11 +24,6 @@ internal partial class ConversionContext
     /// The name of the object parameter in the function (usually "obj")
     /// </summary>
     public string ObjectParameterName { get; set; } = "obj";
-
-    /// <summary>
-    /// Nested matcher chain for recursive expression conversion
-    /// </summary>
-    public List<IExpressionMatcher> Matchers { get; set; } = new();
 
     /// <summary>
     /// Global constants extracted from the JavaScript file (e.g., var ShouldNotParticipate = 0;)
@@ -288,21 +261,40 @@ internal partial class ConversionContext
         return Reject(ConditionalExpressionIssue.Truthiness);
     }
 
-    /// <summary>
-    /// Try to convert any expression using the matcher chain
-    /// </summary>
     public object? ConvertExpression(Expression expression)
     {
         if (--Budget.Remaining < 0)
             return Reject(ConditionalExpressionIssue.ExpansionLimit);
-        foreach (var matcher in Matchers)
+        return expression switch
         {
-            if (matcher.CanMatch(expression))
-            {
-                return matcher.Match(expression, this);
-            }
-        }
-
-        return Reject(ConditionalExpressionIssue.Expression, expression.GetType().Name);
+            ParenthesizedExpression p => ConvertExpression(p.Expression),
+            ConditionalExpression c => ConditionalExpressionMatcher.Match(c, this),
+            BinaryExpression b
+                when WindowLocationMatcher.IsWindowLocationHostAccess(b.Left)
+                    || WindowLocationMatcher.IsWindowLocationHostAccess(b.Right) =>
+                WindowLocationMatcher.MatchBinaryComparison(b),
+            CallExpression c when WindowLocationMatcher.IsWindowLocationEndsWith(c) =>
+                WindowLocationMatcher.MatchEndsWithCall(c),
+            BinaryExpression b when TypeofMatcher.IsTypeof(b.Left) || TypeofMatcher.IsTypeof(b.Right) =>
+                TypeofMatcher.Match(b, this),
+            CallExpression c => CallExpressionMatcher.Match(c, this),
+            UnaryExpression u
+                when u.Operator.ToString()
+                    is "+"
+                        or "UnaryPlus"
+                        or "!"
+                        or "LogicalNot"
+                        or "-"
+                        or "UnaryMinus"
+                        or "UnaryNegation" => UnaryPlusMatcher.Match(u, this),
+            // A wrapped null distinguishes a JavaScript null from a failed conversion.
+            Literal { Value: null } or Identifier { Name: "undefined" } => new object?[] { null },
+            Literal l => l.Value is string or bool or int or long or double or float ? l.Value : null,
+            MemberExpression m => PropertyAccessMatcher.Match(m, this),
+            Identifier id => IdentifierMatcher.Match(id, this),
+            LogicalExpression l => LogicalOperatorMatcher.Match(l, this),
+            BinaryExpression b => BinaryComparisonMatcher.Match(b, this),
+            _ => Reject(ConditionalExpressionIssue.Expression, expression.GetType().Name),
+        };
     }
 }

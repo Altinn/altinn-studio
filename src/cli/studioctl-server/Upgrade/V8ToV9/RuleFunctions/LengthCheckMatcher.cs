@@ -5,24 +5,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// <summary>
 /// Matches .length property access and converts to stringLength function
 /// </summary>
-internal class LengthCheckMatcher : IExpressionMatcher
+internal static class LengthCheckMatcher
 {
-    public bool CanMatch(Expression expression)
+    internal static object? Match(MemberExpression memberExpr, ConversionContext context)
     {
-        if (expression is not MemberExpression memberExpr)
-            return false;
-
-        // Check if accessing .length property
-        return !memberExpr.Computed && memberExpr.Property is Identifier { Name: "length" };
-    }
-
-    public object? Match(Expression expression, ConversionContext context)
-    {
-        if (expression is not MemberExpression memberExpr)
-            return null;
-
-        if (context.TryGetInputName(memberExpr, out _))
-            return new PropertyAccessMatcher().Match(expression, context);
         if (context.GetValueType(memberExpr.Object) != "string")
         {
             return context.Reject(ConditionalExpressionIssue.NonStringLength);

@@ -7,14 +7,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// <summary>
 /// Converts comparisons only when expression coercion preserves the JavaScript comparison.
 /// </summary>
-internal class BinaryComparisonMatcher : IExpressionMatcher
+internal static class BinaryComparisonMatcher
 {
-    public bool CanMatch(Expression expression) => expression is BinaryExpression and not LogicalExpression;
-
-    public object? Match(Expression expression, ConversionContext context)
+    internal static object? Match(BinaryExpression binary, ConversionContext context)
     {
-        if (expression is not BinaryExpression binary)
-            return null;
         var op = binary.Operator.ToString();
         if (op is "Addition" or "Subtraction" or "Multiplication" or "Division")
             return ConvertArithmetic(binary, context);

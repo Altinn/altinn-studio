@@ -5,18 +5,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// <summary>
 /// Matches property access expressions (e.g., obj.value, obj.field) and converts them to dataModel lookups
 /// </summary>
-internal class PropertyAccessMatcher : IExpressionMatcher
+internal static class PropertyAccessMatcher
 {
-    public bool CanMatch(Expression expression)
+    internal static object? Match(MemberExpression memberExpr, ConversionContext context)
     {
-        return expression is MemberExpression;
-    }
-
-    public object? Match(Expression expression, ConversionContext context)
-    {
-        if (expression is not MemberExpression memberExpr)
-            return null;
-
         if (context.TryGetInputName(memberExpr, out var propertyName))
         {
             if (context.InputParams.TryGetValue(propertyName, out var dataModelPath))
@@ -24,11 +16,13 @@ internal class PropertyAccessMatcher : IExpressionMatcher
             return new object?[] { null };
         }
 
+        if (memberExpr is { Computed: false, Property: Identifier { Name: "length" } })
+            return LengthCheckMatcher.Match(memberExpr, context);
         var propertyPath = ExtractPropertyPath(memberExpr);
         return context.Reject(ConditionalExpressionIssue.PropertyAccess, propertyPath);
     }
 
-    private string ExtractPropertyPath(MemberExpression memberExpr)
+    private static string ExtractPropertyPath(MemberExpression memberExpr)
     {
         var parts = new List<string>();
 

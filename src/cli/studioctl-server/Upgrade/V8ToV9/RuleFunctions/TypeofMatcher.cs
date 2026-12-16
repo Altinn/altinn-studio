@@ -5,15 +5,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// <summary>
 /// Converts type checks after the legacy binding has normalized configured inputs to scalar values or null.
 /// </summary>
-internal class TypeofMatcher : IExpressionMatcher
+internal static class TypeofMatcher
 {
-    public bool CanMatch(Expression expression) =>
-        expression is BinaryExpression binary && (IsTypeof(binary.Left) || IsTypeof(binary.Right));
-
-    public object? Match(Expression expression, ConversionContext context)
+    internal static object? Match(BinaryExpression binary, ConversionContext context)
     {
-        if (expression is not BinaryExpression binary)
-            return null;
         var op = binary.Operator.ToString();
         if (op is not ("Equality" or "StrictEquality" or "Inequality" or "StrictInequality"))
             return context.Reject(ConditionalExpressionIssue.TypeOfComparison);
@@ -44,6 +39,6 @@ internal class TypeofMatcher : IExpressionMatcher
         return op is "Inequality" or "StrictInequality" ? new object[] { "not", equal } : equal;
     }
 
-    private static bool IsTypeof(Expression expression) =>
+    internal static bool IsTypeof(Expression expression) =>
         expression is UnaryExpression unary && unary.Operator.ToString() is "TypeOf" or "typeof";
 }
