@@ -283,7 +283,6 @@ internal sealed class NotificationClients : IMigration
                 return;
             }
 
-            _file.Replace(Apply());
             foreach (var (call, _, channel) in _calls)
             {
                 run.Report(
@@ -322,7 +321,9 @@ internal sealed class NotificationClients : IMigration
                     )
                 );
             }
+            // Ask semantics and compare replacement spans against the opened tree before replacing it.
             ReportLeftovers(run);
+            _file.Replace(Apply());
         }
 
         // References to the old types and imports of their namespaces that the plan does not change.

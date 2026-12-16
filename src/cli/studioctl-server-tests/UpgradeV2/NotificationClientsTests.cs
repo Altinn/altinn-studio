@@ -1515,4 +1515,49 @@ public sealed class NotificationClientsTests
             "The SMS catch now also swallows email failures without a manual finding."
         );
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RewritesOrdersAndReportsLeftoverReferencesInTheSameFile(bool compiled)
+    {
+        var run = await Run(
+            App(
+                $$"""
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features;
+                using Altinn.App.Core.Models.Notifications.Email;
+
+                public class Mailer(IEmailNotificationClient client)
+                {
+                    public async Task Send(string to)
+                    {
+                        var order = {{Order("email", "new(to)")}};
+                        await client.Order(order, default);
+                    }
+
+                    private static void Log(EmailNotificationException error) { }
+                }
+                """
+            ),
+            compiled
+        );
+
+        var text = run.Text(Path);
+        Assert.Contains("public class Mailer(INotificationOrderClient client)", text, StringComparison.Ordinal);
+        Assert.Contains("new NotificationOrderRequest", text, StringComparison.Ordinal);
+        Assert.Contains("using Altinn.App.Core.Models.Notifications.Future;", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Notifications.Email", text, StringComparison.Ordinal);
+        Assert.Equal(FindingKind.Changed, Single(run, "csharp.rewrite.notifications.moveOrders").Kind);
+        var leftover = Single(run, "csharp.rewrite.notifications.removeReferences");
+        Assert.Equal(FindingKind.Manual, leftover.Kind);
+        Assert.Equal([new Evidence(AppPath.Parse(Path), 19, "EmailNotificationException")], leftover.Evidence);
+        var error = Assert.Single(ErrorsAgainstV9(run));
+        Assert.Equal("CS0246", error.Id);
+        Assert.Contains(
+            "EmailNotificationException",
+            error.GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+            StringComparison.Ordinal
+        );
+    }
 }
