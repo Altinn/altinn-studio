@@ -9,6 +9,30 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.RuleConfiguration;
 /// </summary>
 internal sealed class RuleHandlerParser
 {
+    // Through these a script can reach the global object, a prototype or code this parser never sees, so it can
+    // add a handler object or a member by a name that appears nowhere as a plain member.
+    private static readonly HashSet<string> _reachingNames = new(StringComparer.Ordinal)
+    {
+        "window",
+        "globalThis",
+        "self",
+        "top",
+        "parent",
+        "frames",
+        "document",
+        "eval",
+        "Function",
+        "Reflect",
+        "setTimeout",
+        "setInterval",
+        "constructor",
+        "prototype",
+        "__proto__",
+        "__defineGetter__",
+        "__defineSetter__",
+        "getPrototypeOf",
+    };
+
     private readonly string _ruleHandlerPath;
     private readonly Dictionary<string, JavaScriptFunction> _conditionalFunctions = new();
     private readonly Dictionary<string, JavaScriptFunction> _dataProcessingFunctions = new();
@@ -51,8 +75,11 @@ internal sealed class RuleHandlerParser
             var assigned = AssignedNames(program).ToHashSet(StringComparer.Ordinal);
             RemoveReassigned("conditionalRuleHandlerObject", _conditionalFunctions);
             RemoveReassigned("ruleHandlerObject", _dataProcessingFunctions);
-            _conditionalNames = DeclaredNames(program, "conditionalRuleHandlerObject", assigned);
-            _dataProcessingNames = DeclaredNames(program, "ruleHandlerObject", assigned);
+            if (!ReachesBeyondTheScript(program))
+            {
+                _conditionalNames = DeclaredNames(program, "conditionalRuleHandlerObject", assigned);
+                _dataProcessingNames = DeclaredNames(program, "ruleHandlerObject", assigned);
+            }
 
             void RemoveReassigned(string owner, Dictionary<string, JavaScriptFunction> functions)
             {
@@ -208,7 +235,7 @@ internal sealed class RuleHandlerParser
             .Body.OfType<VariableDeclaration>()
             .SelectMany(statement => statement.Declarations)
             .FirstOrDefault(declarator => declarator.Id is Identifier identifier && identifier.Name == owner);
-        if (declaration?.Init is not ObjectExpression literal || assigned.Contains(owner))
+        if (declaration?.Init is not ObjectExpression literal)
             return null;
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in literal.Properties)
@@ -220,7 +247,7 @@ internal sealed class RuleHandlerParser
                 case Identifier key:
                     names.Add(key.Name);
                     break;
-                case StringLiteral key:
+                case StringLiteral key when key.Value != "__proto__":
                     names.Add(key.Value);
                     break;
                 default:
@@ -248,6 +275,11 @@ internal sealed class RuleHandlerParser
             return identifier.Name != owner;
         return node.ChildNodes.All(child => UsesNamedMembersOnly(child, owner, declaration));
     }
+
+    private static bool ReachesBeyondTheScript(Node node) =>
+        node is ThisExpression or WithStatement or ImportExpression
+        || (node is Identifier identifier && _reachingNames.Contains(identifier.Name))
+        || node.ChildNodes.Any(ReachesBeyondTheScript);
 
     // Acornima's offsets belong to the exact revision we parsed. The file may have changed
     // on disk since the legacy inputs were captured.

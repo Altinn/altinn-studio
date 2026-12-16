@@ -124,6 +124,9 @@ public sealed class LegacyRuleInputsTests
     [InlineData("var ruleHandlerObject = createHandler();", false)]
     [InlineData("var conditionalRuleHandlerObject = {};", false)]
     [InlineData("var ruleHandlerObject = { present: function(obj) { return 1; } ", false)]
+    [InlineData("var ruleHandlerObject = { 'present': helper, \"__proto__\": extra };", false)]
+    [InlineData("var ruleHandlerObject = {}; Object.prototype.missing = helper;", false)]
+    [InlineData("var ruleHandlerObject = {}; ruleHandlerObject.__defineGetter__('missing', helper);", false)]
     public void HandlerLacksAFunctionOnlyWhenNothingCanAddIt(string script, bool lacks)
     {
         var parser = new RuleHandlerParser("RuleHandler.js");
