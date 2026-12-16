@@ -12,8 +12,6 @@ import type {
 import { MessageAuthor } from '@designer/assistant';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
-import { useResetRepositoryMutation } from 'app-shared/hooks/mutations/useResetRepositoryMutation';
-import { useCheckoutBranchMutation } from 'app-shared/hooks/mutations/useCheckoutBranchMutation';
 import { useStartAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useStartAssistantWorkflowMutation';
 import { useCancelAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useCancelAssistantWorkflowMutation';
 import { useRespondToAssistantPermissionMutation } from 'app-shared/hooks/mutations/useRespondToAssistantPermissionMutation';
@@ -32,6 +30,7 @@ import {
 } from './workflowStatus';
 import type { SetWorkflowStatus, WorkflowStatusByThread } from './workflowStatus';
 import { RunTracker } from './RunTracker';
+import { useSwitchToPushedBranch } from './useSwitchToPushedBranch';
 
 const DEFAULT_WORKFLOW_WAIT_MESSAGE = 'Vent litt...';
 const WORKFLOW_ERROR_MESSAGE =
@@ -57,8 +56,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const { mutateAsync: sendPermissionResponse } = useRespondToAssistantPermissionMutation();
   const { org, app } = useStudioEnvironmentParams();
   const { data: currentBranchInfo } = useCurrentBranchQuery(org, app);
-  const { mutateAsync: resetRepository } = useResetRepositoryMutation(org, app);
-  const { mutateAsync: checkoutBranch } = useCheckoutBranchMutation(org, app);
+  const switchToPushedBranch = useSwitchToPushedBranch();
   const currentBranch = currentBranchInfo?.branchName;
   const [runTracker] = useState(() => new RunTracker());
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
@@ -153,20 +151,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const ownsThread = useCallback(
     (threadId: string) => threads.chatThreads.some((thread) => thread.id === threadId),
     [threads.chatThreads],
-  );
-
-  // A callback on `mutate` does not run after this hook unmounts. The reset is slow,
-  // and the user can go to a different page before the checkout starts.
-  const switchToPushedBranch = useCallback(
-    async (branch: string) => {
-      try {
-        await resetRepository();
-        await checkoutBranch(branch);
-      } catch {
-        // The mutation cache shows the error to the user, except for a checkout conflict.
-      }
-    },
-    [resetRepository, checkoutBranch],
   );
 
   const handleAssistantMessage = useCallback(
