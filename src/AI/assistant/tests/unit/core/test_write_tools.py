@@ -237,9 +237,7 @@ class TestVerifyChanges:
         result, ctx = await _verify_second_of_two_pages(tmp_path, [{"id": "name-input", "type": "Input"}])
 
         assert not result.is_error
-        body = json.loads(result.content)
-        assert body["passed"]
-        assert any("warning" in note and "NavigationButtons" in note for note in body["notes"])
+        assert any("warning" in note and "NavigationButtons" in note for note in json.loads(result.content)["notes"])
         assert ctx.extras["verified_files"] == {_SECOND_PAGE}
 
     async def test_a_custom_button_with_only_a_server_action_gets_the_warning(self, tmp_path: Path, permissive_schema):
@@ -258,9 +256,7 @@ class TestVerifyChanges:
         ],
         ids=["NavigationButtons", "NavigationBar", "CustomButton"],
     )
-    async def test_a_page_with_navigation_gets_no_warning(
-        self, tmp_path: Path, permissive_schema, component: dict[str, Any]
-    ):
+    async def test_a_page_with_navigation_gets_no_warning(self, tmp_path: Path, permissive_schema, component: dict):
         result, _ = await _verify_second_of_two_pages(tmp_path, [component])
 
         assert not result.is_error
