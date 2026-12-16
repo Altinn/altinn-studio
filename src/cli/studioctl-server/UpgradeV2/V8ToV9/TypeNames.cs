@@ -45,10 +45,11 @@ internal static class TypeNames
             // The compiler finds one type by the name, and no member, local or parameter shadows it.
             [INamedTypeSymbol type] => type.ToDisplayString() == fullName,
             // It finds none in the app before the upgrade. The upgrade brings the namespace.
-            [] => atHand && !names.Declares(simple),
-            // Without the project, check the app's types and any member, local or parameter in scope.
+            [] => atHand && !names.Declares(simple) && !names.AliasesOther(at, simple, fullName),
+            // Without the project, check the app's types, using aliases and any member, local or parameter in scope.
             null => atHand
                 && !names.Declares(simple)
+                && !names.AliasesOther(at, simple, fullName)
                 && CSharpNames.Declarations(at, simple, inMember: true).Count == 0,
             _ => false,
         };

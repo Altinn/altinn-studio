@@ -662,4 +662,44 @@ public sealed class AsyncSuffixApisTests
         var manual = Assert.Single(run.Step(Id).Findings, finding => finding.Kind == FindingKind.Manual);
         Assert.Equal(("csharp.rewrite.replaceSyncRemoveHiddenData", 7), (manual.Code, manual.Evidence[0].Line));
     }
+
+    [Fact]
+    public async Task WithoutTheProjectLeavesCallsWhenAUsingAliasOrMemberShadowsTheStaticClass()
+    {
+        const string aliased = """
+            using Altinn.App.Core.Helpers;
+            using JsonSerializerPermissive = System.Text.Json.JsonSerializer;
+
+            public class Aliased
+            {
+                public async Task<int> Read(System.IO.Stream json) =>
+                    await JsonSerializerPermissive.DeserializeAsync<int>(json);
+            }
+            """;
+        const string shadowed = """
+            using Altinn.App.Core.Helpers;
+
+            public class Reader
+            {
+                public Task<string> DeserializeAsync(string text) => Task.FromResult(text);
+            }
+
+            public class Shadowed(Reader JsonSerializerPermissive)
+            {
+                public Task<string> Read(string json) => JsonSerializerPermissive.DeserializeAsync(json);
+            }
+            """;
+        var app = App(("App/logic/Aliased.cs", aliased), ("App/logic/Shadowed.cs", shadowed));
+
+        var run = await Run(app, compiled: false);
+
+        Assert.Equal(aliased, run.Text("App/logic/Aliased.cs"));
+        Assert.Equal(shadowed, run.Text("App/logic/Shadowed.cs"));
+        Assert.All(
+            run.Step(Id).Findings,
+            finding =>
+                Assert.Equal(("csharp.rewrite.checkAsyncSuffix", FindingKind.Warning), (finding.Code, finding.Kind))
+        );
+        CompilesAgainstV9(run, app);
+    }
 }

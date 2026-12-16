@@ -101,4 +101,28 @@ public sealed class TypeNamesTests
             TypeNames.Written("System.Guid", at, semantics, CSharpNames.Of([root])).ToString()
         );
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AUsingAliasToAnotherTypeIsWrittenInFull(bool compiled)
+    {
+        Assert.Equal(
+            "global::" + Token,
+            Written(
+                Token,
+                compiled,
+                "using CancellationToken = System.Threading.CancellationTokenSource; class A { void M() { } }"
+            )
+        );
+        Assert.Equal(
+            "global::" + Token,
+            Written(
+                Token,
+                compiled,
+                "class A { void M() { } }",
+                "global using CancellationToken = System.Threading.CancellationTokenSource;"
+            )
+        );
+    }
 }

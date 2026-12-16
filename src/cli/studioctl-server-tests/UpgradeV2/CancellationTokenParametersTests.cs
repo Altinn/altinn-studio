@@ -882,4 +882,40 @@ public sealed class CancellationTokenParametersTests
         Assert.Equal(migrated, withoutProject.Text(Path));
         Assert.Equal(migrated, againstV9.Text(Path));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QualifiesCancellationTokenWhenAUsingAliasShadowsIt(bool compiled)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Path,
+                """
+                #nullable enable
+                using CancellationToken = System.Threading.CancellationTokenSource;
+                using System;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features.Payment;
+                using Altinn.App.Core.Features.Payment.Models;
+                using Altinn.Platform.Storage.Interface.Models;
+
+                public class Calculator : IOrderDetailsCalculator
+                {
+                    public Task<OrderDetails> CalculateOrderDetails(Instance instance, string? language) =>
+                        throw new NotImplementedException();
+                }
+                """
+            );
+
+        var run = await Run(app, compiled);
+
+        Assert.Contains(
+            "global::System.Threading.CancellationToken cancellationToken = default",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+        AssertCompilesAgainstV9(run);
+    }
 }

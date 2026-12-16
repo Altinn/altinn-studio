@@ -17,11 +17,17 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 internal sealed class CSharpNames
 {
     private readonly HashSet<string> _globalUsings;
+    private readonly Dictionary<string, string?> _globalAliases;
     private readonly HashSet<string> _declared;
 
-    private CSharpNames(HashSet<string> globalUsings, HashSet<string> declared)
+    private CSharpNames(
+        HashSet<string> globalUsings,
+        Dictionary<string, string?> globalAliases,
+        HashSet<string> declared
+    )
     {
         _globalUsings = globalUsings;
+        _globalAliases = globalAliases;
         _declared = declared;
     }
 
@@ -29,13 +35,22 @@ internal sealed class CSharpNames
     public static CSharpNames Of(IEnumerable<CompilationUnitSyntax> files)
     {
         var globalUsings = new HashSet<string>(StringComparer.Ordinal);
+        var globalAliases = new Dictionary<string, string?>(StringComparer.Ordinal);
         var declared = new HashSet<string>(StringComparer.Ordinal);
         foreach (var root in files)
         {
             foreach (var directive in root.Usings)
             {
-                if (IsNamespaceImport(directive) && directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+                if (!directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+                    continue;
+                if (IsNamespaceImport(directive))
                     globalUsings.Add(Dotted(directive.Name));
+                else if (directive.Alias is { Name.Identifier.Text: var alias })
+                {
+                    var target = NormalizedAliasTarget(directive.NamespaceOrType);
+                    if (!globalAliases.TryAdd(alias, target) && globalAliases[alias] != target)
+                        globalAliases[alias] = null;
+                }
             }
             foreach (var node in root.DescendantNodes())
             {
@@ -50,11 +65,29 @@ internal sealed class CSharpNames
                     declared.Add(name);
             }
         }
-        return new CSharpNames(globalUsings, declared);
+        return new CSharpNames(globalUsings, globalAliases, declared);
     }
 
     /// <summary>Whether the app declares a type of this name.</summary>
     public bool Declares(string name) => _declared.Contains(name);
+
+    /// <summary>Whether a using alias in scope at <paramref name="at"/> gives <paramref name="name"/> another meaning.</summary>
+    public bool AliasesOther(SyntaxNode at, string name, string fullName)
+    {
+        foreach (var scope in at.AncestorsAndSelf())
+        {
+            var usings = scope switch
+            {
+                CompilationUnitSyntax unit => unit.Usings,
+                BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
+                _ => default,
+            };
+            var found = usings.FirstOrDefault(directive => directive.Alias?.Name.Identifier.Text == name);
+            if (found is not null)
+                return !Targets(found, fullName);
+        }
+        return _globalAliases.TryGetValue(name, out var target) && target != fullName;
+    }
 
     /// <summary>
     /// Whether the types and extension methods of a namespace can be named without it where the node is: the code
@@ -95,7 +128,10 @@ internal sealed class CSharpNames
             case NullableTypeSyntax nullable:
                 return Refers(nullable.ElementType, fullName);
             case IdentifierNameSyntax identifier:
-                return identifier.Identifier.Text == simple && Imports(name, @namespace);
+                return identifier.Identifier.Text == simple
+                    && !AliasesOther(identifier, simple, fullName)
+                    && !(IsExpressionReceiver(identifier) && Declarations(identifier, simple, inMember: true).Count > 0)
+                    && Imports(name, @namespace);
         }
 
         // A namespace written in front is looked up in the namespaces the code is in. A using directive imports the
@@ -104,7 +140,33 @@ internal sealed class CSharpNames
             return false;
         if (written.StartsWith("global::", StringComparison.Ordinal))
             return written["global::".Length..] == fullName;
+        string first = written[..written.IndexOf('.')];
+        if (
+            AliasesOther(name, first, first)
+            || (name is MemberAccessExpressionSyntax && Declarations(name, first, inMember: true).Count > 0)
+        )
+            return false;
         return written == fullName || Enclosing(name).Any(declared => declared + "." + written == fullName);
+    }
+
+    private static bool IsExpressionReceiver(IdentifierNameSyntax identifier) =>
+        (identifier.Parent is MemberAccessExpressionSyntax access && access.Expression == identifier)
+        || (identifier.Parent is ConditionalAccessExpressionSyntax conditional && conditional.Expression == identifier);
+
+    private static bool Targets(UsingDirectiveSyntax directive, string fullName)
+    {
+        if (Written(directive.NamespaceOrType) is not { } written)
+            return false;
+        if (written.StartsWith("global::", StringComparison.Ordinal))
+            return written["global::".Length..] == fullName;
+        return written == fullName || Enclosing(directive).Any(declared => declared + "." + written == fullName);
+    }
+
+    private static string? NormalizedAliasTarget(TypeSyntax target)
+    {
+        if (Written(target) is not { } written)
+            return null;
+        return written.StartsWith("global::", StringComparison.Ordinal) ? written["global::".Length..] : written;
     }
 
     /// <summary>
