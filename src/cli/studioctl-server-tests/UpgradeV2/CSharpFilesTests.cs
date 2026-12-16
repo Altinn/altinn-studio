@@ -151,4 +151,29 @@ public sealed class CSharpFilesTests
         Assert.Equal("class New { }\n", run.Text("App/logic/New.cs"));
         Assert.Equal(["App/logic/New.cs"], seen.Distinct());
     }
+
+    [Fact]
+    public async Task ParsesCSharp15UnionsWithoutAProject()
+    {
+        var errors = new List<Diagnostic>();
+        var reads = new TestMigration(
+            "reads",
+            migration =>
+            {
+                var code = migration.Reads(_code);
+                migration.Runs(run =>
+                {
+                    foreach (var file in run.Read(code))
+                        errors.AddRange(file.Root.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+                });
+            }
+        );
+
+        await UpgradeRun.Of(
+            TestApp.Empty().WithFile("App/Pet.cs", "public record Cat; public record Dog; public union Pet(Cat, Dog);"),
+            reads
+        );
+
+        Assert.Empty(errors);
+    }
 }

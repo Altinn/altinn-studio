@@ -742,4 +742,92 @@ public sealed class CorrespondenceApisTests
         );
         Assert.DoesNotMatch("[^\r]\n", run.Text(Path));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithDataUsesEachFilesOwnScopeWhenTheSameNameHasDifferentTypesAcrossFiles(bool compiled)
+    {
+        const string fileA = "App/logic/A.cs";
+        const string fileB = "App/logic/B.cs";
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                fileA,
+                Usings
+                    + """
+                    public class A
+                    {
+                        public void Send(byte[] payload) => CorrespondenceAttachmentBuilder.Create().WithData(payload);
+                    }
+                    """
+            )
+            .WithFile(
+                fileB,
+                Usings
+                    + """
+                    public class B
+                    {
+                        public void Send(Stream payload) => CorrespondenceAttachmentBuilder.Create().WithData(payload);
+                    }
+                    """
+            );
+
+        var run = await Run(app, compiled);
+
+        Assert.Contains("WithData(new MemoryStream(payload))", run.Text(fileA), StringComparison.Ordinal);
+        Assert.Contains("WithData(payload)", run.Text(fileB), StringComparison.Ordinal);
+        Assert.DoesNotContain("new MemoryStream(payload)", run.Text(fileB), StringComparison.Ordinal);
+        Assert.DoesNotContain(run.Step(Id).Findings, finding => finding.Kind == FindingKind.Manual);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithDataReportsAnAmbiguousOutOfScopeMemberInsteadOfGuessing(bool compiled)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile("App/models/A.cs", "public record VedleggA(byte[] Innhold);\n")
+            .WithFile("App/models/B.cs", "using System.IO;\npublic record VedleggB(Stream Innhold);\n")
+            .WithFile(
+                Path,
+                Usings
+                    + """
+                    public class Send
+                    {
+                        public void Attach(dynamic vedlegg) => CorrespondenceAttachmentBuilder.Create().WithData(vedlegg.Innhold);
+                    }
+                    """
+            );
+
+        var run = await Run(app, compiled);
+
+        Assert.Contains("WithData(vedlegg.Innhold)", run.Text(Path), StringComparison.Ordinal);
+        Assert.DoesNotContain("new MemoryStream(", run.Text(Path), StringComparison.Ordinal);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(FindingKind.Manual, finding.Kind);
+    }
+
+    [Fact]
+    public async Task WithTheProjectLeavesAStreamPassedThroughAVarVariableAloneSilently()
+    {
+        var code =
+            Usings
+            + """
+                public class Attach
+                {
+                    public void Send(ICorrespondenceAttachmentBuilder builder, Stream payload)
+                    {
+                        var data = payload;
+                        builder.WithData(data);
+                    }
+                }
+                """;
+
+        var run = await Run(code, compiled: true);
+
+        Assert.Equal(code, run.Text(Path));
+        Assert.Empty(run.Step(Id).Findings);
+    }
 }

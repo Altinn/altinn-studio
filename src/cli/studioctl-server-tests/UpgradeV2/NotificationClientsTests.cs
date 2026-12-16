@@ -1236,4 +1236,283 @@ public sealed class NotificationClientsTests
         Assert.Equal(code, run.Text(Path));
         Assert.Empty(run.Step(Id).Findings);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LeavesOrdersBuiltElsewhereAndReportsThem(bool compiled)
+    {
+        const string code = """
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class SigneeNotificationService(ISmsNotificationClient smsNotificationClient)
+            {
+                public async Task<string> Notify(List<string> phoneNumbers)
+                {
+                    var smsNotification = Create(phoneNumbers);
+                    var response = await smsNotificationClient.Order(smsNotification, CancellationToken.None);
+                    return response.OrderId;
+                }
+
+                private static SmsNotification Create(List<string> phoneNumbers) =>
+                    new()
+                    {
+                        SenderNumber = "Altinn",
+                        Body = "Til signering",
+                        SendersReference = "signing",
+                        Recipients = phoneNumbers.Select(p => new SmsRecipient(p)).ToList(),
+                    };
+            }
+            """;
+
+        var run = await Run(App(code), compiled);
+
+        Assert.Equal(code, run.Text(Path));
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.notifications.portOrders", FindingKind.Manual), (finding.Code, finding.Kind));
+        Assert.Contains("object initializer", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(13, finding.Evidence.Single().Line);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KeepsACancellationTokenArgumentLabel(bool compiled)
+    {
+        var run = await Run(
+            App(
+                $$"""
+                using System.Threading;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features;
+                using Altinn.App.Core.Models.Notifications.Email;
+
+                public class Mailer(IEmailNotificationClient client)
+                {
+                    public async Task Send(string to, CancellationToken token)
+                    {
+                        var order = {{Order("email", "new(to)")}};
+                        await client.Order(emailNotification: order, cancellationToken: token);
+                    }
+                }
+                """
+            ),
+            compiled
+        );
+
+        Assert.Contains(
+            "client.Order(request: order, cancellationToken: token)",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(run.Step(Id).Findings, finding => finding.Kind == FindingKind.Manual);
+        AssertCompilesAgainstV9(run);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChecksOnlyChannelsWhenCatchInAppUsingNewClientDoesNotReadMessage(bool compiled)
+    {
+        var run = await Run(
+            App(
+                $$"""
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features;
+                using Altinn.App.Core.Models.Notifications.Email;
+                using Altinn.App.Core.Models.Notifications.Future;
+
+                public class Notifier(IEmailNotificationClient email, INotificationOrderClient orders)
+                {
+                    public async Task Send(string address, NotificationOrderRequest text)
+                    {
+                        try
+                        {
+                            var mail = {{Order("email", "new(address)")}};
+                            await email.Order(mail, default);
+                            await orders.Order(text, default);
+                        }
+                        catch (EmailNotificationException error)
+                        {
+                        }
+                    }
+                }
+                """
+            ),
+            compiled
+        );
+
+        Assert.Equal(FindingKind.Manual, Single(run, "csharp.rewrite.notifications.checkChannels").Kind);
+        Assert.DoesNotContain(
+            run.Step(Id).Findings,
+            finding => finding.Code == "csharp.rewrite.notifications.checkMessage"
+        );
+        Assert.Contains("catch (NotificationOrderException error)", run.Text(Path), StringComparison.Ordinal);
+        AssertCompilesAgainstV9(run);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReportsACatchThatReadsTheMessageConditionally(bool compiled)
+    {
+        var run = await Run(
+            App(
+                $$"""
+                using System;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features;
+                using Altinn.App.Core.Models.Notifications.Email;
+
+                public class Mailer(IEmailNotificationClient client)
+                {
+                    public async Task Send(string to)
+                    {
+                        try
+                        {
+                            var order = {{Order("email", "new(to)")}};
+                            await client.Order(order, default);
+                        }
+                        catch (EmailNotificationException e)
+                        {
+                            if (e?.Message.Contains("StatusCode=NotFound") == true)
+                            {
+                                Console.WriteLine("Not found");
+                            }
+                        }
+                    }
+                }
+                """
+            ),
+            compiled
+        );
+
+        var check = Single(run, "csharp.rewrite.notifications.checkMessage");
+        Assert.Equal(FindingKind.Manual, check.Kind);
+        Assert.Equal(21, check.Evidence.Single().Line);
+        AssertCompilesAgainstV9(run);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReportsOrLeavesACatchThatWouldAlsoCatchTheOtherChannelDirectly(bool compiled)
+    {
+        var code = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Notifier(IEmailNotificationClient email, ISmsNotificationClient sms)
+            {
+                public async Task Send(string address, string number)
+                {
+                    try
+                    {
+                        var mail = {{Order("email", "new(address)")}};
+                        await email.Order(mail, default);
+                        var text = {{Order("sms", "new(number)")}};
+                        await sms.Order(text, default);
+                    }
+                    catch (EmailNotificationException e)
+                    {
+                        Console.WriteLine("Email failed: " + e);
+                    }
+                }
+            }
+            """;
+
+        var run = await Run(App(code), compiled);
+
+        Assert.True(
+            run.Text(Path) == code || run.Step(Id).Findings.Any(finding => finding.Kind == FindingKind.Manual),
+            "The email catch now also swallows SMS failures without a manual finding."
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RewritesAFieldInitializedFromThePrimaryConstructor(bool compiled)
+    {
+        var run = await Run(
+            App(
+                $$"""
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features;
+                using Altinn.App.Core.Models.Notifications.Email;
+
+                public class Mailer(IEmailNotificationClient emailNotificationClient)
+                {
+                    private readonly IEmailNotificationClient _emailNotificationClient = emailNotificationClient;
+
+                    public async Task Send(string to)
+                    {
+                        var order = {{Order("email", "new(to)")}};
+                        await _emailNotificationClient.Order(order, default);
+                    }
+                }
+                """
+            ),
+            compiled
+        );
+
+        Assert.DoesNotContain(run.Step(Id).Findings, finding => finding.Kind == FindingKind.Manual);
+        Assert.Contains(
+            "private readonly INotificationOrderClient _emailNotificationClient = emailNotificationClient;",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+        AssertCompilesAgainstV9(run);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReportsOrLeavesACatchForTheChannelTheTryDoesNotOrder(bool compiled)
+    {
+        var code = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models.Notifications.Email;
+            using Altinn.App.Core.Models.Notifications.Sms;
+
+            public class Mailer(IEmailNotificationClient email, ITexter texter)
+            {
+                public async Task Send(string address, string number)
+                {
+                    try
+                    {
+                        var mail = {{Order("email", "new(address)")}};
+                        await email.Order(mail, default);
+                        await texter.Send(number);
+                    }
+                    catch (SmsNotificationException e)
+                    {
+                        Console.WriteLine("SMS failed: " + e);
+                    }
+                }
+            }
+
+            public interface ITexter
+            {
+                Task Send(string number);
+            }
+            """;
+
+        var run = await Run(App(code), compiled);
+
+        Assert.True(
+            run.Text(Path) == code || run.Step(Id).Findings.Any(finding => finding.Kind == FindingKind.Manual),
+            "The SMS catch now also swallows email failures without a manual finding."
+        );
+    }
 }
