@@ -13,7 +13,8 @@ public sealed class MutatorThreadingTests
                 """
                     public static class Update
                     {
-                        public static async Task UpdateInstance(IInstanceClient client, Instance instance, string periode)
+                        public static async Task UpdateInstance(IInstanceClient client, Instance instance,
+                            string periode)
                         {
                             var id = new InstanceIdentifier(instance);
                             await client.UpdatePresentationTexts(id.InstanceOwnerPartyId, id.InstanceGuid, new PresentationTexts { Texts = new Dictionary<string, string?> { { "periode", periode } } });
@@ -31,7 +32,8 @@ public sealed class MutatorThreadingTests
                 $$"""
                     public static class Update
                     {
-                        public static async Task UpdateInstance({{IInstanceDataMutator}} dataMutator, string periode)
+                        public static async Task UpdateInstance({{IInstanceDataMutator}} dataMutator,
+                            string periode)
                         {
                             Instance instance = dataMutator.Instance;
                             var id = new InstanceIdentifier(instance);
@@ -60,10 +62,13 @@ public sealed class MutatorThreadingTests
                         public async Task End(string taskId, Instance instance)
                         {
                             var instanceIdentifier = new InstanceIdentifier(instance);
-                            await SetCaseNumber("123", instanceIdentifier);
+                            await SetCaseNumber(
+                                "123",
+                                instanceIdentifier);
                         }
 
-                        private async Task SetCaseNumber(string caseNumber, InstanceIdentifier instanceIdentifier)
+                        private async Task SetCaseNumber(string caseNumber,
+                            InstanceIdentifier instanceIdentifier)
                         {
                             await instanceClient.UpdatePresentationTexts(instanceIdentifier.InstanceOwnerPartyId, instanceIdentifier.InstanceGuid, new PresentationTexts { Texts = new() { { "CaseNumber", caseNumber } } });
                         }
@@ -79,11 +84,15 @@ public sealed class MutatorThreadingTests
                             {{IInstanceDataMutator}} dataMutator = context.InstanceDataMutator;
                             Instance instance = dataMutator.Instance;
                             var instanceIdentifier = new InstanceIdentifier(instance);
-                            await SetCaseNumber(dataMutator, "123", instanceIdentifier);
+                            await SetCaseNumber(
+                                dataMutator,
+                                "123",
+                                instanceIdentifier);
                             return {{HandlerResult}}.Success();
                         }
 
-                        private async Task SetCaseNumber({{IInstanceDataMutator}} dataMutator, string caseNumber, InstanceIdentifier instanceIdentifier)
+                        private async Task SetCaseNumber({{IInstanceDataMutator}} dataMutator, string caseNumber,
+                            InstanceIdentifier instanceIdentifier)
                         {
                             (dataMutator.Instance.PresentationTexts ??= new())["CaseNumber"] = caseNumber;
                         }

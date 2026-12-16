@@ -209,20 +209,17 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                     current =>
                     {
                         var list = (ArgumentListSyntax)current;
-                        var args = new List<ArgumentSyntax>();
-                        if (instance == null)
-                            args.Add(Argument(ParseExpression(caller.Mutator)));
-                        for (int i = 0; i < ordinals.Length; i++)
+                        ArgumentSyntax? Edit(ArgumentSyntax arg, int i)
                         {
-                            var arg = list.Arguments[i];
                             if (remove.Contains(ordinals[i]))
-                                continue;
-                            if (instance == ordinals[i])
-                                arg = arg.WithExpression(ParseExpression(caller.Mutator).WithTriviaFrom(arg.Expression))
-                                    .WithNameColon(arg.NameColon?.WithName(IdentifierName(parameter)));
-                            args.Add(arg);
+                                return null;
+                            if (instance != ordinals[i])
+                                return arg;
+                            return arg.WithExpression(ParseExpression(caller.Mutator).WithTriviaFrom(arg.Expression))
+                                .WithNameColon(arg.NameColon?.WithName(IdentifierName(parameter)));
                         }
-                        return list.WithArguments(Separated(list.Arguments, args));
+                        var first = instance == null ? Argument(ParseExpression(caller.Mutator)) : null;
+                        return list.WithArguments(Separated(list.Arguments, Edit, first));
                     }
                 );
             }
@@ -271,23 +268,49 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
     {
         var parameter = Parameter(Identifier(name))
             .WithType(TypeName.Written(FullName, list, file.Semantics, changes.Names, []).WithTrailingTrivia(Space));
-        var items = new List<ParameterSyntax>();
-        if (index == null)
-            items.Add(parameter);
-        for (int i = 0; i < list.Parameters.Count; i++)
-            if (!remove.Contains(i))
-                items.Add(index == i ? parameter.WithTriviaFrom(list.Parameters[i]) : list.Parameters[i]);
-        return list.WithParameters(Separated(list.Parameters, items));
+        ParameterSyntax? Edit(ParameterSyntax current, int i)
+        {
+            if (remove.Contains(i))
+                return null;
+            return index == i ? parameter.WithTriviaFrom(current) : current;
+        }
+        return list.WithParameters(Separated(list.Parameters, Edit, index == null ? parameter : null));
     }
 
-    private static SeparatedSyntaxList<T> Separated<T>(SeparatedSyntaxList<T> original, List<T> items)
+    // The line break belongs to the preceding comma, but the indentation belongs to the item.
+    private static SeparatedSyntaxList<T> Separated<T>(
+        SeparatedSyntaxList<T> original,
+        Func<T, int, T?> edit,
+        T? first = null
+    )
         where T : SyntaxNode
     {
+        var items = new List<SyntaxNodeOrToken>();
         var comma = Token(SyntaxKind.CommaToken).WithTrailingTrivia(Space);
-        return SeparatedList(
-            items,
-            original.GetSeparators().Concat(Enumerable.Repeat(comma, items.Count)).Take(Math.Max(0, items.Count - 1))
-        );
+        if (first != null)
+        {
+            if (original.Count > 0)
+            {
+                var open = original[0].GetFirstToken().GetPreviousToken();
+                if (open.TrailingTrivia is [.., { RawKind: (int)SyntaxKind.EndOfLineTrivia } line])
+                {
+                    first = first.WithLeadingTrivia(original[0].GetLeadingTrivia().TakeWhile(UsingDirectives.IsBlank));
+                    comma = comma.WithTrailingTrivia(line);
+                }
+            }
+            items.Add(first);
+        }
+        for (int i = 0; i < original.Count; i++)
+        {
+            if (edit(original[i], i) is not { } item)
+                continue;
+            if (items.Count > 0)
+                items.Add(i == 0 ? comma : original.GetSeparator(i - 1));
+            else if (i > 0 && item.GetLeadingTrivia().All(UsingDirectives.IsBlank))
+                item = item.WithLeadingTrivia(original[0].GetLeadingTrivia().TakeWhile(UsingDirectives.IsBlank));
+            items.Add(item);
+        }
+        return SeparatedList<T>(items);
     }
 
     private void RemoveClients()
@@ -369,7 +392,7 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                 {
                     if (group.Key is not ParameterListSyntax list)
                         continue;
-                    var kept = list.Parameters.Where(p => !remove.Contains(p)).ToList();
+                    var kept = Separated(list.Parameters, (p, _) => remove.Contains(p) ? null : p);
                     if (kept.Count == 0 && list.Parent == owner)
                         changes.Replace(
                             file,
@@ -383,7 +406,7 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                             }
                         );
                     else
-                        changes.Replace(file, list, list.WithParameters(Separated(list.Parameters, kept)));
+                        changes.Replace(file, list, list.WithParameters(kept));
                 }
             }
             bool Used(ISymbol symbol, SyntaxNode? ignore)
