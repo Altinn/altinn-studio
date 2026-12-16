@@ -118,7 +118,19 @@ internal sealed class CSharpNames
     public static List<TypeSyntax?> Declarations(SyntaxNode use, string name, bool inMember)
     {
         var member = use.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
-        if (inMember && member is not null and not BaseTypeDeclarationSyntax)
+        if (inMember && member is GlobalStatementSyntax && use.SyntaxTree.GetRoot() is CompilationUnitSyntax unit)
+        {
+            var topLevel = unit
+                .Members.OfType<GlobalStatementSyntax>()
+                .SelectMany(statement => statement.DescendantNodesAndSelf())
+                .Select(node => DeclaredBy(node, name))
+                .Where(declared => declared.Declares)
+                .Select(declared => declared.Type)
+                .ToList();
+            if (topLevel.Count > 0)
+                return topLevel;
+        }
+        else if (inMember && member is not null and not BaseTypeDeclarationSyntax)
         {
             var locals = member
                 .DescendantNodesAndSelf()
@@ -130,26 +142,31 @@ internal sealed class CSharpNames
                 return locals;
         }
 
-        var type = use.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
-        if (type is null)
-            return [];
-        var members = type.Members.SelectMany(declaration =>
-            declaration switch
-            {
-                BaseFieldDeclarationSyntax field => field
-                    .Declaration.Variables.Where(variable => variable.Identifier.Text == name)
-                    .Select(_ => (TypeSyntax?)field.Declaration.Type),
-                PropertyDeclarationSyntax property when property.Identifier.Text == name => [property.Type],
-                MethodDeclarationSyntax method when method.Identifier.Text == name => [null],
-                BaseTypeDeclarationSyntax nested when nested.Identifier.Text == name => [null],
-                _ => [],
-            }
-        );
-        var parameters =
-            type.ParameterList?.Parameters.Where(parameter => parameter.Identifier.Text == name)
-                .Select(parameter => parameter.Type)
-            ?? [];
-        return [.. members, .. parameters];
+        foreach (var type in use.AncestorsAndSelf().OfType<TypeDeclarationSyntax>())
+        {
+            var members = type.Members.SelectMany(declaration =>
+                declaration switch
+                {
+                    BaseFieldDeclarationSyntax field => field
+                        .Declaration.Variables.Where(variable => variable.Identifier.Text == name)
+                        .Select(_ => (TypeSyntax?)field.Declaration.Type),
+                    PropertyDeclarationSyntax property when property.Identifier.Text == name => [property.Type],
+                    EventDeclarationSyntax @event when @event.Identifier.Text == name => [@event.Type],
+                    MethodDeclarationSyntax method when method.Identifier.Text == name => [null],
+                    BaseTypeDeclarationSyntax nested when nested.Identifier.Text == name => [null],
+                    DelegateDeclarationSyntax nested when nested.Identifier.Text == name => [null],
+                    _ => [],
+                }
+            );
+            var parameters =
+                type.ParameterList?.Parameters.Where(parameter => parameter.Identifier.Text == name)
+                    .Select(parameter => parameter.Type)
+                ?? [];
+            List<TypeSyntax?> found = [.. members, .. parameters];
+            if (found.Count > 0)
+                return found;
+        }
+        return [];
     }
 
     private static (bool Declares, TypeSyntax? Type) DeclaredBy(SyntaxNode node, string name) =>

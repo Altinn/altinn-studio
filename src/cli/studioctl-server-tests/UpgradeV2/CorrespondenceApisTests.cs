@@ -830,4 +830,32 @@ public sealed class CorrespondenceApisTests
         Assert.Equal(code, run.Text(Path));
         Assert.Empty(run.Step(Id).Findings);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QualifiesCorrespondenceAuthenticationMethodWhenAMemberShadowsIt(bool compiled)
+    {
+        var run = await Run(
+            """
+            using Altinn.App.Core.Features.Correspondence.Models;
+
+            public class Client
+            {
+                public string CorrespondenceAuthenticationMethod => "custom";
+
+                public SendCorrespondencePayload Send(CorrespondenceRequest request) =>
+                    new SendCorrespondencePayload(request, CorrespondenceAuthorisation.Maskinporten);
+            }
+            """,
+            compiled
+        );
+
+        Assert.Contains(
+            "global::Altinn.App.Core.Features.CorrespondenceAuthenticationMethod.Default()",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+        CompilesAgainstV9(run);
+    }
 }

@@ -1560,4 +1560,39 @@ public sealed class NotificationClientsTests
             StringComparison.Ordinal
         );
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QualifiesGuidWhenAMemberShadowsIt(bool compiled)
+    {
+        var run = await Run(
+            App(
+                $$"""
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features;
+                using Altinn.App.Core.Models.Notifications.Email;
+
+                public class Mailer(IEmailNotificationClient client)
+                {
+                    private string Guid => "ref";
+
+                    public async Task Send(string to)
+                    {
+                        var order = {{Order("email", "new(to)")}};
+                        await client.Order(order, default);
+                    }
+                }
+                """
+            ),
+            compiled
+        );
+
+        Assert.Contains(
+            "IdempotencyId = global::System.Guid.NewGuid().ToString(),",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+        AssertCompilesAgainstV9(run);
+    }
 }

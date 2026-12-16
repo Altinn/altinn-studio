@@ -75,4 +75,30 @@ public sealed class TypeNamesTests
             Written(Token, compiled: true, "using CancellationToken = System.Int32; class A { void M() { } }")
         );
     }
+
+    [Theory]
+    [InlineData(true, "class A { string Guid => \"x\"; void M() { _ = 1; } }")]
+    [InlineData(false, "class A { string Guid => \"x\"; void M() { _ = 1; } }")]
+    [InlineData(true, "class A { private string Guid = \"x\"; void M() { _ = 1; } }")]
+    [InlineData(false, "class A { private string Guid = \"x\"; void M() { _ = 1; } }")]
+    [InlineData(true, "class A(string Guid) { void M() { _ = 1; } }")]
+    [InlineData(false, "class A(string Guid) { void M() { _ = 1; } }")]
+    [InlineData(true, "class A { void M(string Guid) { _ = 1; } }")]
+    [InlineData(false, "class A { void M(string Guid) { _ = 1; } }")]
+    [InlineData(true, "class A { void M() { var Guid = \"x\"; _ = 1; } }")]
+    [InlineData(false, "class A { void M() { var Guid = \"x\"; _ = 1; } }")]
+    public void ANameShadowedByAMemberLocalOrParameterInAnExpressionIsWrittenInFull(bool compiled, string code)
+    {
+        var tree = CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken);
+        var root = tree.GetCompilationUnitRoot(TestContext.Current.CancellationToken);
+        var at = root.DescendantNodes().OfType<ExpressionStatementSyntax>().First();
+        var semantics = compiled
+            ? TestProject.Referencing().WithoutCode.AddSyntaxTrees(tree).GetSemanticModel(tree)
+            : null;
+
+        Assert.Equal(
+            "global::System.Guid",
+            TypeNames.Written("System.Guid", at, semantics, CSharpNames.Of([root])).ToString()
+        );
+    }
 }

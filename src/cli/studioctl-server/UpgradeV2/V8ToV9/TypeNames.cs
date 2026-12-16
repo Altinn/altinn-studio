@@ -26,7 +26,8 @@ internal static class TypeNames
     /// The type by its name alone where that name means it, and otherwise by its full name from <c>global::</c>.
     /// <para>
     /// The name alone means the type where the code has its namespace at hand and nothing else there has that name:
-    /// no type the app declares, and with the project loaded, no type the compiler finds by it.
+    /// no type the app declares, no member, local or parameter in scope, and with the project loaded, nothing else the
+    /// compiler finds by it.
     /// </para>
     /// </summary>
     /// <param name="fullName">The full name of the type, which has no type parameters and means the same in v8 and v9.</param>
@@ -39,12 +40,16 @@ internal static class TypeNames
         string @namespace = fullName[..dot];
         string simple = fullName[(dot + 1)..];
         bool atHand = AtHandAfterTheUpgrade.Contains(@namespace) || names.Imports(at, @namespace);
-        bool alone = semantics?.LookupNamespacesAndTypes(at.SpanStart, name: simple) switch
+        bool alone = semantics?.LookupSymbols(at.SpanStart, name: simple) switch
         {
-            // The compiler finds one type by the name. It is the one, or the name is taken.
+            // The compiler finds one type by the name, and no member, local or parameter shadows it.
             [INamedTypeSymbol type] => type.ToDisplayString() == fullName,
-            // It finds none, in the app before the upgrade. The upgrade brings the namespace.
-            null or [] => atHand && !names.Declares(simple),
+            // It finds none in the app before the upgrade. The upgrade brings the namespace.
+            [] => atHand && !names.Declares(simple),
+            // Without the project, check the app's types and any member, local or parameter in scope.
+            null => atHand
+                && !names.Declares(simple)
+                && CSharpNames.Declarations(at, simple, inMember: true).Count == 0,
             _ => false,
         };
         return alone ? SyntaxFactory.IdentifierName(simple) : SyntaxFactory.ParseName("global::" + fullName);

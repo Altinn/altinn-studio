@@ -1985,4 +1985,37 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         Assert.Empty(secondV9.Step(Id).Findings);
         Assert.Equal(Prefilled, secondV9.Text(ProcessorPath));
     }
+
+    [Fact]
+    public async Task CultureInfoProperty_QualifiesCultureInfoInToString()
+    {
+        var source = """
+            using System.Collections.Generic;
+            using System.Globalization;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.Platform.Storage.Interface.Models;
+            using Microsoft.AspNetCore.Http;
+
+            public class Processor(IHttpContextAccessor accessor) : IInstantiationProcessor
+            {
+                public string CultureInfo => "nb";
+
+                public Task DataCreation(Instance instance, object data, Dictionary<string, string> prefill)
+                {
+                    prefill["id"] = accessor.HttpContext.User.FindFirst("urn:altinn:userid")?.Value;
+                    return Task.CompletedTask;
+                }
+            }
+            """;
+
+        var run = await Run(Sdk.V8, TestApp.Empty().WithFile(ProcessorPath, source));
+
+        Assert.Contains(
+            "?.ToString(global::System.Globalization.CultureInfo.InvariantCulture)",
+            run.Text(ProcessorPath),
+            StringComparison.Ordinal
+        );
+        AssertCompilesAgainst(run, Project(Sdk.V9), ProcessorPath);
+    }
 }
