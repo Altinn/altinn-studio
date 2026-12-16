@@ -196,4 +196,84 @@ public sealed class UiSettingsDocumentTests
         Assert.True(pdfPages.HasOrder);
         Assert.Empty(pdfPages.Order);
     }
+
+    [Fact]
+    public void V9ParsesAndWritesPagesAndGlobalShownValidations()
+    {
+        var taskDoc = Document(
+            """
+            {
+              // Validation
+              "pages": {
+                "validationOnNavigation": { "page": "current", "show": ["Schema", "Required"] }
+              }
+            }
+            """
+        );
+        Assert.True(new V9UiSettingsParser(taskDoc).TryParsePagesShownValidations(out var pagesShown, out _));
+        Assert.NotNull(pagesShown);
+        Assert.Equal("/pages/validationOnNavigation/show", pagesShown.Path);
+        Assert.Equal("current", pagesShown.Page);
+        Assert.Equal(["Schema", "Required"], pagesShown.Types);
+
+        var taskEdit = taskDoc.Edit();
+        new V9UiSettingsWriter(taskEdit).SetShownValidations(pagesShown, ["Schema", "Invalid", "Required"]);
+        Assert.Equal(
+            """
+            {
+              // Validation
+              "pages": {
+                "validationOnNavigation": { "page": "current", "show": ["Schema", "Invalid", "Required"] }
+              }
+            }
+            """,
+            taskEdit.ToContent().Value
+        );
+
+        var globalDoc = Document("""{"validationOnNavigation":{"show":["Schema"]}}""");
+        Assert.True(new V9UiSettingsParser(globalDoc).TryParseGlobalShownValidations(out var globalShown, out _));
+        Assert.NotNull(globalShown);
+        Assert.Equal("/validationOnNavigation/show", globalShown.Path);
+        Assert.Null(globalShown.Page);
+        Assert.Equal(["Schema"], globalShown.Types);
+
+        var globalEdit = globalDoc.Edit();
+        new V9UiSettingsWriter(globalEdit).SetShownValidations(globalShown, ["Schema", "Invalid"]);
+        Assert.Equal("""{"validationOnNavigation":{"show":["Schema", "Invalid"]}}""", globalEdit.ToContent().Value);
+
+        Assert.Throws<ArgumentException>(() =>
+            new V9UiSettingsWriter(taskDoc.Edit()).SetShownValidations(globalShown, ["Schema"])
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"pages":1}""", "WrongType /pages")]
+    [InlineData("""{"pages":{},"pages":{}}""", "Repeated /pages")]
+    [InlineData("""{"pages":{"validationOnNavigation":[]}}""", "WrongType /pages/validationOnNavigation")]
+    [InlineData(
+        """{"pages":{"validationOnNavigation":{"show":"Schema"}}}""",
+        "WrongType /pages/validationOnNavigation/show"
+    )]
+    [InlineData(
+        """{"pages":{"validationOnNavigation":{"show":[1]}}}""",
+        "WrongType /pages/validationOnNavigation/show/0"
+    )]
+    public void InvalidPagesShownValidationsAreAProblem(string text, string expected)
+    {
+        Assert.False(new V9UiSettingsParser(Document(text)).TryParsePagesShownValidations(out _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
+
+    [Theory]
+    [InlineData("""{"validationOnNavigation":1}""", "WrongType /validationOnNavigation")]
+    [InlineData(
+        """{"validationOnNavigation":{"page":1,"show":["Schema"]}}""",
+        "WrongType /validationOnNavigation/page"
+    )]
+    [InlineData("""{"validationOnNavigation":{"show":[true]}}""", "WrongType /validationOnNavigation/show/0")]
+    public void InvalidGlobalShownValidationsAreAProblem(string text, string expected)
+    {
+        Assert.False(new V9UiSettingsParser(Document(text)).TryParseGlobalShownValidations(out _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
 }

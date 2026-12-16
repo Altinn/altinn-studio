@@ -141,6 +141,19 @@ sealed class V9UiSettingsWriter
     /// <summary>Removes <c>pages.pdfLayoutName</c> from the settings, when written.</summary>
     public bool RemovePdfLayoutName() => RemoveFromPages(V9UiSettingsParser.PdfLayoutNameKey);
 
+    /// <summary>Says which types of validation a place of the settings shows, in the order given.</summary>
+    public void SetShownValidations(V8ShownValidations shown, IEnumerable<string> types)
+    {
+        SerializationCompat.ThrowIfNull(shown, nameof(shown));
+        SerializationCompat.ThrowIfNull(types, nameof(types));
+        if (!ReferenceEquals(shown.Document, _edit.Document))
+        {
+            throw new ArgumentException("The list is not from the document being changed.", nameof(shown));
+        }
+
+        _edit.Json.Replace(shown.List, "[" + string.Join(", ", types.Select(NanoJsonEdit.Quote)) + "]");
+    }
+
     private bool RemoveFromPages(string name)
     {
         switch (

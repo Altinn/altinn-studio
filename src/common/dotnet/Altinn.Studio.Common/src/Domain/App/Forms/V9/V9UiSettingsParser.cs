@@ -281,6 +281,65 @@ sealed class V9UiSettingsParser
             out problem
         );
 
+    /// <summary>
+    /// Parses the validation types shown by <c>pages.validationOnNavigation</c> in a folder's <c>Settings.json</c>,
+    /// preserving the list as written so it can be edited. Returns <c>null</c> when absent.
+    /// </summary>
+    public bool TryParsePagesShownValidations(
+        out V8ShownValidations? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        value = null;
+        problem = null;
+        int count = AppFileJson.Find(_document.Root, PagesName, out NanoJsonProperty pages, exactCase: true);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, "/" + PagesName, _document.Range(pages.Value));
+            return false;
+        }
+
+        if (count == 0 || pages.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (pages.Value.Type != NanoJsonType.Object)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, "/" + PagesName, _document.Range(pages.Value));
+            return false;
+        }
+
+        return V8ShownValidations.TryReadPageValidation(
+            _document,
+            _document.Range,
+            pages.Value,
+            V9NavigationValidation.ValidationOnNavigationName,
+            "/" + PagesName,
+            out value,
+            out problem
+        );
+    }
+
+    /// <summary>
+    /// Parses the validation types shown by top-level <c>validationOnNavigation</c> in global
+    /// <c>App/ui/Settings.json</c>, preserving the list as written so it can be edited. Returns <c>null</c> when
+    /// absent.
+    /// </summary>
+    public bool TryParseGlobalShownValidations(
+        out V8ShownValidations? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    ) =>
+        V8ShownValidations.TryReadPageValidation(
+            _document,
+            _document.Range,
+            _document.Root,
+            V9NavigationValidation.ValidationOnNavigationName,
+            string.Empty,
+            out value,
+            out problem
+        );
+
     private bool TryReadText(string name, out string? text, [NotNullWhen(false)] out AppFileProblem? problem)
     {
         if (
