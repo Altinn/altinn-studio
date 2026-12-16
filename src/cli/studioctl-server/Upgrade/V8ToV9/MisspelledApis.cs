@@ -171,7 +171,7 @@ internal sealed class MisspelledApis : IMigration
         Finding.Changed(
             "csharp.rewrite.correctSpelling",
             $"Renamed {v8} to {V9(v8)} in {path}, which is how v9 spells it.",
-            [.. tokens.Select(token => new Evidence(path, Line(token), v8))]
+            [.. tokens.Select(token => CSharpFile.At(path, token, v8))]
         );
 
     private static Finding NotKnown(AppPath path, string v8, IEnumerable<SyntaxToken> tokens) =>
@@ -180,8 +180,6 @@ internal sealed class MisspelledApis : IMigration
             $"{path} has {v8}, which v9 spells {V9(v8)} where the app library has it. Without the app's project the "
                 + "upgrade cannot tell whether it is the library's. Rename it where it is, and leave it where it is "
                 + "the app's own.",
-            [.. tokens.Select(token => new Evidence(path, Line(token), v8))]
+            [.. tokens.Select(token => CSharpFile.At(path, token, v8))]
         );
-
-    private static int Line(SyntaxToken token) => token.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }

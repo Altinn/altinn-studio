@@ -139,7 +139,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
         {
             var (file, method, name) = (phase.File, phase.Method, phase.Name);
             bool isExplicit = method.ExplicitInterfaceSpecifier is not null;
-            var member = Member(method);
+            var member = ApiUses.Member(method);
             if (DoesNothing(method))
             {
                 if (isExplicit || !MayBeCalled(method, name))
@@ -331,7 +331,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
                     + "Its comment says how: one stage per call to another service, instance data read and changed "
                     + "through context.InstanceDataMutator, and every stage safe to retry."
                     + (kept is not null ? $" The v8 code stays as the type's own private {kept} to port from." : ""),
-                [new Evidence(file.Path, Line(method), member)]
+                [CSharpFile.At(file.Path, method, member)]
             );
         }
 
@@ -360,12 +360,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
                     && definition.ReturnType is PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.VoidKeyword };
 
         private static Evidence Evidence(CSharpFile file, MethodDeclarationSyntax method) =>
-            new(file.Path, Line(method), Member(method));
-
-        private static string Member(MethodDeclarationSyntax method) =>
-            method.Parent is TypeDeclarationSyntax type
-                ? $"{type.Identifier.Text}.{method.Identifier.Text}"
-                : method.Identifier.Text;
+            CSharpFile.At(file.Path, method, ApiUses.Member(method));
     }
 
     /// <summary>What the compiler says, in the files the project compiles.</summary>
@@ -529,7 +524,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
                             $"{type.Identifier.Text} in {file.Path} may implement {InterfaceType} of the app library, "
                                 + "which cannot be told without the app's project. If it does, compose its Start, End "
                                 + "and Abandon work with DefineStart, DefineEnd and DefineAbandon.",
-                            [new Evidence(file.Path, Line(type), type.Identifier.Text)]
+                            [CSharpFile.At(file.Path, type, type.Identifier.Text)]
                         )
                     );
                     continue;
@@ -551,7 +546,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
                                 + "and Abandon, so a base class may have them, which cannot be told without the app's "
                                 + "project. If one does, give the task a DefineStart, DefineEnd or DefineAbandon that "
                                 + "runs that work as stages.",
-                            [new Evidence(file.Path, Line(type), type.Identifier.Text)]
+                            [CSharpFile.At(file.Path, type, type.Identifier.Text)]
                         )
                     );
                 }
@@ -827,6 +822,4 @@ internal sealed class ProcessTaskLifecycle : IMigration
         return SyntaxFactory.ParseMemberDeclaration(text)
             ?? throw new InvalidOperationException("The Define method does not parse.");
     }
-
-    private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }

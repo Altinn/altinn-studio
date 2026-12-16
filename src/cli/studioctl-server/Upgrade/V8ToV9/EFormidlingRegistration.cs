@@ -58,7 +58,7 @@ internal sealed class EFormidlingRegistration : IMigration
                     )
                         continue;
                     var (method, types) = registration;
-                    var evidence = new Evidence(file.Path, Line(call), method.Identifier.Text);
+                    var evidence = CSharpFile.At(file.Path, call, method.Identifier.Text);
                     if (
                         call.Expression is not MemberAccessExpressionSyntax access
                         || call.ArgumentList.Arguments.Count != 1
@@ -226,6 +226,4 @@ internal sealed class EFormidlingRegistration : IMigration
             ),
             SyntaxFactory.ArgumentList()
         );
-
-    private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }

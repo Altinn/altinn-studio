@@ -195,7 +195,7 @@ internal sealed class PlatformHttpExceptionApis : IMigration
         Finding.Changed(
             "csharp.rewrite.replaceHttpResponse",
             $"Replaced PlatformHttpException.CreateAsync with Create in {file.Path}, which is what v9 calls it.",
-            [new Evidence(file.Path, Line(factory), "PlatformHttpException.CreateAsync")]
+            [CSharpFile.At(file.Path, factory, "PlatformHttpException.CreateAsync")]
         );
 
     private static Finding Unwrapped(CSharpFile file, ArgumentSyntax argument) =>
@@ -204,7 +204,7 @@ internal sealed class PlatformHttpExceptionApis : IMigration
             $"Gave new PlatformHttpException(..) in {file.Path} the status code its response was built with, since "
                 + "v9 takes a status code. Where the body and headers of a response matter, use "
                 + "await PlatformHttpException.Create(response, message), which copies them.",
-            [new Evidence(file.Path, Line(argument), ExceptionType)]
+            [CSharpFile.At(file.Path, argument, ExceptionType)]
         );
 
     private static Finding GivenResponse(CSharpFile file, BaseObjectCreationExpressionSyntax creation) =>
@@ -213,8 +213,6 @@ internal sealed class PlatformHttpExceptionApis : IMigration
             $"{file.Path} gives new PlatformHttpException(..) a response, and v9 takes a status code. Use "
                 + "await PlatformHttpException.Create(response, message) to keep the body and headers of the response, "
                 + "or new PlatformHttpException(response.StatusCode, message).",
-            [new Evidence(file.Path, Line(creation), ExceptionType)]
+            [CSharpFile.At(file.Path, creation, ExceptionType)]
         );
-
-    private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }

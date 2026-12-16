@@ -14,6 +14,11 @@ internal sealed record ApiUse(SyntaxNode At, string Symbol);
 /// </summary>
 internal static class ApiUses
 {
+    public static string Member(MethodDeclarationSyntax method) =>
+        method.Parent is TypeDeclarationSyntax type
+            ? $"{type.Identifier.Text}.{method.Identifier.Text}"
+            : method.Identifier.Text;
+
     /// <summary>A set of names, as they are written.</summary>
     public static IReadOnlySet<string> Names(params string[] names) =>
         new HashSet<string>(names, StringComparer.Ordinal);

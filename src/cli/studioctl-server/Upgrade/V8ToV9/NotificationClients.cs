@@ -273,11 +273,11 @@ internal sealed class NotificationClients : IMigration
                     run.Report(
                         Finding.Manual(
                             "csharp.rewrite.notifications.portOrders",
-                            $"{_file.Path}:{Line(node)} {reason}, so {_file.Path} is left as it is. It orders "
+                            $"{_file.Path}:{CSharpFile.Line(node)} {reason}, so {_file.Path} is left as it is. It orders "
                                 + $"notifications through {_email.Client} or {_sms.Client}, which v9 does not have. Move "
                                 + $"every order in it to {NewClient}, with one NotificationOrderRequest per recipient: "
                                 + Docs,
-                            [new Evidence(_file.Path, Line(node), symbol)]
+                            [CSharpFile.At(_file.Path, node, symbol)]
                         )
                     );
                 }
@@ -289,12 +289,12 @@ internal sealed class NotificationClients : IMigration
                 run.Report(
                     Finding.Changed(
                         "csharp.rewrite.notifications.moveOrders",
-                        $"Moved the order at {_file.Path}:{Line(call)} from {channel.Client} to {NewClient}, which uses "
+                        $"Moved the order at {_file.Path}:{CSharpFile.Line(call)} from {channel.Client} to {NewClient}, which uses "
                             + "POST /future/orders. The order gets a new IdempotencyId, so every call sends, as before. "
                             + "When you move the code to a v9 hook, use the hook's context.StepId instead, so that a "
                             + "retried hook sends only once. The order asks to be sent a minute after the call, since "
                             + "Altinn Notifications refuses a send time that has passed.",
-                        [new Evidence(_file.Path, Line(call), channel.Client + ".Order")]
+                        [CSharpFile.At(_file.Path, call, channel.Client + ".Order")]
                     )
                 );
             }
@@ -303,10 +303,10 @@ internal sealed class NotificationClients : IMigration
                 run.Report(
                     Finding.Manual(
                         "csharp.rewrite.notifications.checkMessage",
-                        $"The catch at {_file.Path}:{Line(clause)} catches {NewException} now, in place of {exception}. "
+                        $"The catch at {_file.Path}:{CSharpFile.Line(clause)} catches {NewException} now, in place of {exception}. "
                             + "It reads or filters on the message, which is written differently (StatusCode=404 in "
                             + "place of NotFound). Check that the condition still holds.",
-                        [new Evidence(_file.Path, Line(clause), exception)]
+                        [CSharpFile.At(_file.Path, clause, exception)]
                     )
                 );
             }
@@ -315,10 +315,10 @@ internal sealed class NotificationClients : IMigration
                 run.Report(
                     Finding.Manual(
                         "csharp.rewrite.notifications.checkChannels",
-                        $"The catch at {_file.Path}:{Line(clause)} catches {NewException} now, in place of {exception}. "
+                        $"The catch at {_file.Path}:{CSharpFile.Line(clause)} catches {NewException} now, in place of {exception}. "
                             + "Email and SMS orders both throw it, where each threw its own in v8. Check that it should "
                             + "catch both.",
-                        [new Evidence(_file.Path, Line(clause), exception)]
+                        [CSharpFile.At(_file.Path, clause, exception)]
                     )
                 );
             }
@@ -357,9 +357,9 @@ internal sealed class NotificationClients : IMigration
         private Finding Leftover(SyntaxNode node, string what) =>
             Finding.Manual(
                 "csharp.rewrite.notifications.removeReferences",
-                $"{_file.Path}:{Line(node)} refers to {what}, of the old notification clients, which v9 does not have. "
+                $"{_file.Path}:{CSharpFile.Line(node)} refers to {what}, of the old notification clients, which v9 does not have. "
                     + $"Remove it. {NewClient} throws {NewException}.",
-                [new Evidence(_file.Path, Line(node), what)]
+                [CSharpFile.At(_file.Path, node, what)]
             );
 
         private void Block(SyntaxNode node, string reason, string symbol = "") => _blocked.Add((node, reason, symbol));
@@ -1019,8 +1019,6 @@ internal sealed class NotificationClients : IMigration
             string line = statement.SyntaxTree.GetText().Lines.GetLineFromPosition(statement.SpanStart).ToString();
             return line[..(line.Length - line.TrimStart().Length)];
         }
-
-        private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
     }
 
     /// <summary>A v9 order: its own values, its recipient's address and the settings of its channel.</summary>

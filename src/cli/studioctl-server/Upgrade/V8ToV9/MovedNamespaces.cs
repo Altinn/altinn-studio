@@ -37,13 +37,7 @@ internal sealed class MovedNamespaces(string id, string name, CSharpFiles files,
                         Finding.Changed(
                             "csharp.rewrite.moveNamespace",
                             $"Replaced using {v8} with using {v9} in {file.Path}.",
-                            [
-                                new Evidence(
-                                    file.Path,
-                                    before[0].GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                                    v8
-                                ),
-                            ]
+                            [CSharpFile.At(file.Path, before[0], v8)]
                         )
                     );
                 }

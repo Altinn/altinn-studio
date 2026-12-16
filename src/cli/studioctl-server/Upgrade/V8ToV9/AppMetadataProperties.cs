@@ -122,7 +122,7 @@ internal sealed class AppMetadataProperties : IMigration
             $"Replaced {read.WithoutTrivia()} with {call.Receiver.WithoutTrivia()}.{call.Replacement} in {path}, since v9 "
                 + "has the file in memory. A method that awaited nothing else still compiles. Remove its async when "
                 + "you next change it.",
-            [new Evidence(path, Line(read), call.Method)]
+            [CSharpFile.At(path, read, call.Method)]
         );
 
     private static Finding NotAwaited(AppPath path, MetadataCall call) =>
@@ -131,10 +131,8 @@ internal sealed class AppMetadataProperties : IMigration
             $"{path} calls {call.Receiver.WithoutTrivia()}.{call.Method}() without awaiting it where it is made, so it "
                 + $"was left. It still works in v9, and is obsolete. Read the property {call.Replacement} instead when "
                 + "you next change it.",
-            [new Evidence(path, Line(call.Invocation), call.Method)]
+            [CSharpFile.At(path, call.Invocation, call.Method)]
         );
-
-    private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
     private sealed record MetadataCall(
         InvocationExpressionSyntax Invocation,

@@ -109,7 +109,7 @@ internal sealed class CancellationTokenParameters : IMigration
             Report(
                 Finding.Changed(
                     "csharp.rewrite.cancellation.addParameter",
-                    $"Added the {Parameter} parameter to {Member(method)} in {file.Path}, which the v9 {@interface} "
+                    $"Added the {Parameter} parameter to {ApiUses.Member(method)} in {file.Path}, which the v9 {@interface} "
                         + "requires. Pass it on to the calls the method makes that can be cancelled, such as HTTP "
                         + "requests and lookups of data.",
                     [Evidence(file, method)]
@@ -201,7 +201,7 @@ internal sealed class CancellationTokenParameters : IMigration
             var declarations = family.Select(Declaration).ToList();
             var own = declarations[0];
             var name = own is var (_, method)
-                ? Member(method)
+                ? ApiUses.Member(method)
                 : $"{implementation.ContainingType.Name}.{implementation.Name}";
             var where = own is var (file, _) ? $"{name} in {file.Path}" : name;
             ValueList<Evidence> evidence = own is var (at, declared) ? [Evidence(at, declared)] : [];
@@ -264,7 +264,7 @@ internal sealed class CancellationTokenParameters : IMigration
                 _found.Manual(
                     "familyNameConflict",
                     $"{where} already uses the name {Parameter}"
-                        + (named == own?.Method ? "" : $" in {Member(named)}")
+                        + (named == own?.Method ? "" : $" in {ApiUses.Member(named)}")
                         + $". Add the {TokenType} parameter that the v9 {@interface} requires to every declaration of "
                         + "it with another name, or rename what has that name.",
                     evidence
@@ -288,7 +288,7 @@ internal sealed class CancellationTokenParameters : IMigration
                         && AsDelegate(name) is { } expression
                         && semantics.GetSymbolInfo(expression).Symbol is IMethodSymbol method
                     )
-                        uses.TryAdd(method.OriginalDefinition, new Place(file.Path, Number(expression)));
+                        uses.TryAdd(method.OriginalDefinition, new Place(file.Path, CSharpFile.Line(expression)));
                 }
             }
             return uses;
@@ -387,7 +387,7 @@ internal sealed class CancellationTokenParameters : IMigration
             HashSet<string> delegates
         )
         {
-            var where = $"{Member(method)} in {file.Path}";
+            var where = $"{ApiUses.Member(method)} in {file.Path}";
             ValueList<Evidence> evidence = [Evidence(file, method)];
             if (names.Declares(changed.Name) || !names.Refers(listed, changed.FullName))
             {
@@ -577,13 +577,6 @@ internal sealed class CancellationTokenParameters : IMigration
             .DescendantTokens()
             .Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == Parameter);
 
-    private static string Member(MethodDeclarationSyntax method) =>
-        method.Parent is TypeDeclarationSyntax type
-            ? $"{type.Identifier.Text}.{method.Identifier.Text}"
-            : method.Identifier.Text;
-
     private static Evidence Evidence(CSharpFile file, MethodDeclarationSyntax method) =>
-        new(file.Path, Number(method), Member(method));
-
-    private static int Number(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        CSharpFile.At(file.Path, method, ApiUses.Member(method));
 }

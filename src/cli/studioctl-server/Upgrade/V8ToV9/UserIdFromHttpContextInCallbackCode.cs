@@ -136,7 +136,7 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
             .ThenBy(static rewrite => rewrite.Read.Expression.SpanStart)
             .Select(static rewrite =>
             {
-                var line = rewrite.Read.Expression.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                var line = CSharpFile.Line(rewrite.Read.Expression);
                 return Finding.Warning(
                     "csharp.rewrite.readUserIdFromAuthenticationContext",
                     $"{rewrite.File.Path}:{line}: {rewrite.Text}",

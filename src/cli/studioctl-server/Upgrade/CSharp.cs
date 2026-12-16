@@ -215,6 +215,11 @@ internal sealed record CSharpSource(AppPath Path, CompilationUnitSyntax Root, Se
 /// </summary>
 internal sealed class CSharpFile : IOpenFile
 {
+    public static int Line(SyntaxNodeOrToken node) =>
+        (node.GetLocation() ?? throw new InvalidOperationException()).GetLineSpan().StartLinePosition.Line + 1;
+
+    public static Evidence At(AppPath path, SyntaxNodeOrToken node, string symbol) => new(path, Line(node), symbol);
+
     private readonly CSharpFiles _kind;
     private readonly CSharpDocument _document;
     private readonly CompilationUnitSyntax _opened;

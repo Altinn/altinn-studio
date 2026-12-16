@@ -218,7 +218,7 @@ internal sealed class UnusedPdfFormatters : IMigration
     {
         var name = removal.Type.Name;
         var registrations = removal
-            .Registrations.Select(line => new Evidence(line.File.Path, Number(line.Node), name))
+            .Registrations.Select(line => CSharpFile.At(line.File.Path, line.Node, name))
             .ToList();
         var message =
             registrations.Count == 0
@@ -231,6 +231,4 @@ internal sealed class UnusedPdfFormatters : IMigration
             [new Evidence(removal.File.Path, 0, name), .. registrations]
         );
     }
-
-    private static int Number(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }

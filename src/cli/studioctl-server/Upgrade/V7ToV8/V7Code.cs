@@ -11,8 +11,7 @@ internal static class V7Code
     public static readonly CSharpFiles Files = new(FormsProject.Pattern, V7Project.Value);
     public static readonly CSharpFiles Program = Files.Only(AppPaths.Program);
 
-    public static Evidence At(CSharpFile file, SyntaxNode node) =>
-        new(file.Path, node.GetLocation().GetLineSpan().StartLinePosition.Line + 1, node.ToString());
+    public static Evidence At(CSharpFile file, SyntaxNode node) => CSharpFile.At(file.Path, node, node.ToString());
 
     public static SyntaxTrivia NewLine(SyntaxNode node) =>
         node.DescendantTrivia().FirstOrDefault(t => t.IsKind(SyntaxKind.EndOfLineTrivia))

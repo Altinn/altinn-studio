@@ -131,7 +131,7 @@ internal sealed class RemovedArguments : IMigration
                     $"Removed the language argument {language.Expression} of {name} in {file.Path}. v9 validates, and "
                         + "translates the issues, in the language of the data accessor. Check that the accessor has the "
                         + "language that was passed.",
-                    [new Evidence(file.Path, Line(language), name)]
+                    [CSharpFile.At(file.Path, language, name)]
                 )
             );
         }
@@ -175,7 +175,7 @@ internal sealed class RemovedArguments : IMigration
                     Finding.Manual(
                         "csharp.rewrite.rowRemovalOptionRowsKept",
                         $"{GetCleanAccessor}() in {file.Path} kept hidden rows as null in v8. {RowsKept}",
-                        [new Evidence(file.Path, Line(call), GetCleanAccessor)]
+                        [CSharpFile.At(file.Path, call, GetCleanAccessor)]
                     )
                 );
                 return;
@@ -186,7 +186,7 @@ internal sealed class RemovedArguments : IMigration
                 if (!IsOption(Parameter(argument, method)?.Type))
                     continue;
                 _removed.Add(argument);
-                var evidence = new Evidence(file.Path, Line(argument), name);
+                var evidence = CSharpFile.At(file.Path, argument, name);
                 _findings.Add(
                     IsDeleteRow(argument.Expression)
                         ? Finding.Changed(
@@ -313,7 +313,7 @@ internal sealed class RemovedArguments : IMigration
                 "csharp.rewrite.checkValidationLanguage",
                 $"{file.Path} calls {name} with a language. If this is IValidationService of the app library, remove "
                     + "the language argument, which v9 removed. v9 validates in the language of the data accessor.",
-                [new Evidence(file.Path, Line(call), name)]
+                [CSharpFile.At(file.Path, call, name)]
             );
 
         // v8's synchronous LayoutEvaluator.RemoveHiddenData(state, option), which the migration of methods that lost
@@ -464,7 +464,7 @@ internal sealed class RemovedArguments : IMigration
             "csharp.rewrite.removedRowRemovalOptionType",
             $"{file.Path} uses RowRemovalOption, which v9 removed. v9 always deletes hidden repeating group rows. "
                 + "Remove the use.",
-            [new Evidence(file.Path, Line(statement), OptionType)]
+            [CSharpFile.At(file.Path, statement, OptionType)]
         );
 
     private static Finding Unverified(CSharpFile file, InvocationExpressionSyntax call, string name) =>
@@ -472,7 +472,7 @@ internal sealed class RemovedArguments : IMigration
             "csharp.rewrite.checkRowRemovalOption",
             $"{file.Path} calls {name} with what may be a RowRemovalOption. If the method is the app library's, remove "
                 + $"the argument, which v9 removed. If it was not RowRemovalOption.DeleteRow: {RowsKept}",
-            [new Evidence(file.Path, Line(call), name)]
+            [CSharpFile.At(file.Path, call, name)]
         );
 
     private static Finding Implementation(CSharpFile file, TypeDeclarationSyntax type, bool known) =>
@@ -482,13 +482,11 @@ internal sealed class RemovedArguments : IMigration
                 + $"{(known ? "" : ", which may be the app library's")}. v9 removed the language parameter of "
                 + "ValidateInstanceAtTask and ValidateIncrementalFormData. Remove it from the implementation. v9 "
                 + "validates in the language of the data accessor.",
-            [new Evidence(file.Path, Line(type), ValidationType)]
+            [CSharpFile.At(file.Path, type, ValidationType)]
         );
 
     private static SyntaxNode Statement(SyntaxNode node) =>
         node.FirstAncestorOrSelf<StatementSyntax>()
         ?? (SyntaxNode?)node.FirstAncestorOrSelf<MemberDeclarationSyntax>()
         ?? node;
-
-    private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }

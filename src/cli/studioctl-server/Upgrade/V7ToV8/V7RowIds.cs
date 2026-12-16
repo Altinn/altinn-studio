@@ -53,13 +53,7 @@ internal sealed class V7RowIds : IMigration
                                 Finding.Changed(
                                     "csharp.rowId",
                                     $"Added AltinnRowId to {original.Identifier} in {file.Path}.",
-                                    [
-                                        new Evidence(
-                                            file.Path,
-                                            original.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                                            original.Identifier.ValueText
-                                        ),
-                                    ]
+                                    [CSharpFile.At(file.Path, original, original.Identifier.ValueText)]
                                 )
                             );
                             return current.WithMembers(

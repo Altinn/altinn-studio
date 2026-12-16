@@ -59,11 +59,7 @@ internal sealed class FiksArkivSection
                 if (Named(call, file.Semantics, names, declared) is not var (method, section))
                     continue;
 
-                var where = new Evidence(
-                    file.Path,
-                    call.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                    method
-                );
+                var where = CSharpFile.At(file.Path, call, method);
                 // Configuration takes the section of the call that runs last, which the order of files does not tell.
                 if (
                     section is null

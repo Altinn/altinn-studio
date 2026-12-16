@@ -65,7 +65,7 @@ internal sealed class ValidationTextKeys : IMigration
                 var changes = new Dictionary<SyntaxNode, Func<SyntaxNode, SyntaxNode>>();
                 foreach (var (initializer, description) in Initializers(file))
                 {
-                    var line = Line(description);
+                    var line = CSharpFile.Line(description);
                     if (Assignment(initializer, CustomTextKey) is { } customTextKey)
                     {
                         if (SyntaxFactory.AreEquivalent(description.Right, customTextKey.Right))
@@ -90,7 +90,7 @@ internal sealed class ValidationTextKeys : IMigration
 
                 foreach (var (call, description, textKey) in DescriptionArguments(file))
                 {
-                    var line = Line(description);
+                    var line = CSharpFile.Line(description);
                     if (SyntaxFactory.AreEquivalent(description.Expression, textKey.Expression))
                     {
                         changes[call] = node => WithoutDescriptionArgument((InvocationExpressionSyntax)node);
@@ -315,8 +315,6 @@ internal sealed class ValidationTextKeys : IMigration
             );
         return remaining;
     }
-
-    private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
     private static Finding Moved(AppPath path, int line, string key, string? renamed, string note) =>
         Finding.Changed(

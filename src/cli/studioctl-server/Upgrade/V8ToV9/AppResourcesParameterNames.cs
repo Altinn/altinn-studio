@@ -76,6 +76,6 @@ internal sealed class AppResourcesParameterNames : IMigration
         Finding.Changed(
             "csharp.rewrite.renameDataTypeArguments",
             $"Renamed the argument {name.Name.Identifier.Text} of {method} to {V9Name} in {file.Path}, which is what v9 calls the parameter.",
-            [new Evidence(file.Path, name.GetLocation().GetLineSpan().StartLinePosition.Line + 1, method)]
+            [CSharpFile.At(file.Path, name, method)]
         );
 }

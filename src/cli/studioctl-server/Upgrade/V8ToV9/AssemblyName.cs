@@ -223,7 +223,7 @@ internal sealed class AssemblyName : IMigration
                 return visited;
 
             var originalLast = (InterpolatedStringTextSyntax)node.Contents[^1];
-            ChangedLines.Add(originalLast.TextToken.GetLocation().GetLineSpan().StartLinePosition.Line + 1);
+            ChangedLines.Add(CSharpFile.Line(originalLast.TextToken));
 
             var newText = token.Text[..^OldName.Length] + NewName;
             var newValue = token.ValueText[..^OldName.Length] + NewName;
@@ -245,7 +245,7 @@ internal sealed class AssemblyName : IMigration
             string value
         )
         {
-            ChangedLines.Add(token.GetLocation().GetLineSpan().StartLinePosition.Line + 1);
+            ChangedLines.Add(CSharpFile.Line(token));
             var newRaw = raw[..^(OldName.Length + 1)] + NewName + "\"";
             var newValue = value[..^OldName.Length] + NewName;
             var newToken = SyntaxFactory.Literal(token.LeadingTrivia, newRaw, newValue, token.TrailingTrivia);

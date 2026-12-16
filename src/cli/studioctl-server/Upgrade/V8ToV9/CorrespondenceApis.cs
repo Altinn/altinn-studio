@@ -459,8 +459,7 @@ internal sealed class CorrespondenceApis : IMigration
                 SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(arguments))
             );
 
-        private Evidence Evidence(SyntaxNode node, string symbol) =>
-            new(file.Path, node.GetLocation().GetLineSpan().StartLinePosition.Line + 1, symbol);
+        private Evidence Evidence(SyntaxNode node, string symbol) => CSharpFile.At(file.Path, node, symbol);
     }
 
     private enum Payload

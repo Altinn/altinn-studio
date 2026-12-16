@@ -303,7 +303,7 @@ internal sealed class AsyncSuffixApis : IMigration
                 Finding.Changed(
                     "csharp.rewrite.removeAsyncSuffix",
                     $"Renamed {group.Key} to {_renamed[group.Key].V9} in {path}, as v9 names the method.",
-                    [.. group.Select(token => new Evidence(path, Line(token), group.Key))]
+                    [.. group.Select(token => CSharpFile.At(path, token, group.Key))]
                 )
             );
         }
@@ -314,7 +314,7 @@ internal sealed class AsyncSuffixApis : IMigration
                     "csharp.rewrite.removeAsyncSuffix",
                     $"Passed evaluateRemoveWhenHidden: false to {RemoveHiddenData} in {path}, as the "
                         + $"{RemoveHiddenDataAsync} of v8 without it did.",
-                    [new Evidence(path, Line(call.GetFirstToken()), RemoveHiddenData)]
+                    [CSharpFile.At(path, call.GetFirstToken(), RemoveHiddenData)]
                 )
             );
         }
@@ -325,7 +325,7 @@ internal sealed class AsyncSuffixApis : IMigration
                     "csharp.rewrite.removeAsyncSuffix",
                     $"Awaited the synchronous {RemoveHiddenData} in {path} and passed evaluateRemoveWhenHidden: false, "
                         + "as it did. v9 has only the async method.",
-                    [new Evidence(path, Line(call.GetFirstToken()), RemoveHiddenData)]
+                    [CSharpFile.At(path, call.GetFirstToken(), RemoveHiddenData)]
                 )
             );
         }
@@ -339,7 +339,7 @@ internal sealed class AsyncSuffixApis : IMigration
                         + "false) instead. It deletes hidden rows of repeating groups, as RowRemovalOption.DeleteRow "
                         + "did. If the call passed another option, the rows after a hidden row get a lower index, so "
                         + "check code that uses the index of a row.",
-                    [new Evidence(path, Line(call.GetFirstToken()), RemoveHiddenData)]
+                    [CSharpFile.At(path, call.GetFirstToken(), RemoveHiddenData)]
                 )
             );
         }
@@ -353,13 +353,11 @@ internal sealed class AsyncSuffixApis : IMigration
                     $"{path} has {group.Key}, which v9 names {_renamed[group.Key].V9} where the app library has it. "
                         + "Without the app's project the upgrade cannot tell whether it is the library's. Rename it "
                         + $"where it is{also}, and leave it where it is the app's own or another library's.",
-                    [.. group.Select(token => new Evidence(path, Line(token), group.Key))]
+                    [.. group.Select(token => CSharpFile.At(path, token, group.Key))]
                 )
             );
         }
     }
-
-    private static int Line(SyntaxToken token) => token.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
     /// <param name="V9">The name in v9.</param>
     /// <param name="Interfaces">The interfaces of the library that declare the method, by full name.</param>

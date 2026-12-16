@@ -376,12 +376,10 @@ internal sealed class MaskinportenSettingsSection : IMigration
         string.Equals(scope, "altinn:serviceowner", StringComparison.OrdinalIgnoreCase)
         || scope.StartsWith("altinn:serviceowner/", StringComparison.OrdinalIgnoreCase);
 
-    private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-
     private static string CodeSource(AppPath path, ApiUse use, string prefix) =>
-        $"{prefix}{use.Symbol} at {path.Value}:{Line(use.At)}";
+        $"{prefix}{use.Symbol} at {path.Value}:{CSharpFile.Line(use.At)}";
 
-    private static Evidence CodeEvidence(AppPath path, ApiUse use) => new(path, Line(use.At), use.Symbol);
+    private static Evidence CodeEvidence(AppPath path, ApiUse use) => CSharpFile.At(path, use.At, use.Symbol);
 
     private static IEnumerable<string> FirstStringArguments(
         CompilationUnitSyntax root,

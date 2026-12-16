@@ -129,8 +129,7 @@ internal sealed class RemovedApis : IMigration
     // A detector that finds a use by what a name meant decides from the syntax when the compiler cannot say.
     private static ApiFile WithoutMeaning(ApiFile file) => file with { Semantics = null };
 
-    private static Evidence At(ApiFile file, ApiUse use) =>
-        new(file.Path, use.At.GetLocation().GetLineSpan().StartLinePosition.Line + 1, use.Symbol);
+    private static Evidence At(ApiFile file, ApiUse use) => CSharpFile.At(file.Path, use.At, use.Symbol);
 }
 
 /// <summary>

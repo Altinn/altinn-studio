@@ -90,7 +90,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
 
         public void AddAccessor(CSharpFile file, MethodDeclarationSyntax method, IEnumerable<Place> calls)
         {
-            var member = Member(method);
+            var member = ApiUses.Member(method);
             Of(file).Added[method] = TypeNames.Written(Accessor, method, file.Semantics, names);
             Report(
                 Finding.Changed(
@@ -116,7 +116,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
         // An explicit implementation cannot stay. An implicit one stays as the app's own method while the app calls it.
         public void Retire(CSharpFile file, MethodDeclarationSyntax method, IReadOnlyList<Place> calls)
         {
-            var member = Member(method);
+            var member = ApiUses.Member(method);
             if (method.ExplicitInterfaceSpecifier is null && calls.Count > 0)
             {
                 Report(
@@ -150,7 +150,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
         // Whether the parameter can be added to the method without changing other declarations by hand.
         public bool CanAddAccessor(CSharpFile file, MethodDeclarationSyntax method)
         {
-            var member = Member(method);
+            var member = ApiUses.Member(method);
             var (code, message) = method switch
             {
                 _ when Overridable(method) => (
@@ -281,7 +281,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                         continue;
                     if (!calls.TryGetValue(method.OriginalDefinition, out var at))
                         calls[method.OriginalDefinition] = at = [];
-                    at.Add(new Place(file.Path, Number(name)));
+                    at.Add(new Place(file.Path, CSharpFile.Line(name)));
                 }
             }
             return calls;
@@ -331,7 +331,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                             && ApiUses.Method(call)?.Identifier.Text is { } name
                             && _methods.Contains(name)
                         )
-                        .Select(call => new Place(file.Path, Number(call)))
+                        .Select(call => new Place(file.Path, CSharpFile.Line(call)))
                 ),
             ];
             foreach (var file in written)
@@ -373,7 +373,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
         private static Finding Ambiguous(CSharpFile file, MethodDeclarationSyntax method) =>
             Finding.Manual(
                 "csharp.rewrite.gateway.ambiguous",
-                $"{Member(method)} in {file.Path} may implement the {GatewayType} of the app library, which cannot be "
+                $"{ApiUses.Member(method)} in {file.Path} may implement the {GatewayType} of the app library, which cannot be "
                     + $"told without the app's project. If it does, add the {AccessorType} {Parameter} parameter that "
                     + "v9 requires.",
                 [Evidence(file, method)]
@@ -413,13 +413,6 @@ internal sealed class ExclusiveGatewaySignature : IMigration
         );
     }
 
-    private static string Member(MethodDeclarationSyntax method) =>
-        method.Parent is TypeDeclarationSyntax type
-            ? $"{type.Identifier.Text}.{method.Identifier.Text}"
-            : method.Identifier.Text;
-
     private static Evidence Evidence(CSharpFile file, MethodDeclarationSyntax method) =>
-        new(file.Path, Number(method), Member(method));
-
-    private static int Number(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+        CSharpFile.At(file.Path, method, ApiUses.Member(method));
 }

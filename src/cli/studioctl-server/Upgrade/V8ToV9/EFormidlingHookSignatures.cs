@@ -334,7 +334,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
             return null;
         return Finding.Manual(
             code,
-            $"{Member(method)} in {file.Path} {why}, so it was not changed. v9's {contract} gives it "
+            $"{ApiUses.Member(method)} in {file.Path} {why}, so it was not changed. v9's {contract} gives it "
                 + $"{Accessor} {AccessorName} instead of the instance. Change the parameter, and read the instance from "
                 + $"{AccessorName}.Instance.",
             [Evidence(file, method)]
@@ -516,18 +516,13 @@ internal sealed class EFormidlingHookSignatures : IMigration
             _ => ApiUses.Simple(type),
         };
 
-    private static string Member(MethodDeclarationSyntax method) =>
-        method.Parent is TypeDeclarationSyntax type
-            ? $"{type.Identifier.Text}.{method.Identifier.Text}"
-            : method.Identifier.Text;
-
     private static Evidence Evidence(CSharpFile file, SyntaxNode node) =>
-        new(
+        CSharpFile.At(
             file.Path,
-            node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+            node,
             node switch
             {
-                MethodDeclarationSyntax method => Member(method),
+                MethodDeclarationSyntax method => ApiUses.Member(method),
                 _ => node.ToString(),
             }
         );
@@ -542,7 +537,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
             : "";
         return Finding.Changed(
             hook.AddsReceiver ? "csharp.rewrite.hook.addReceiver" : "csharp.rewrite.hook.useAccessor",
-            $"Gave {Member(hook.Method)} in {hook.File.Path} the parameters ({parameters}) of v9's {hook.Interface}. "
+            $"Gave {ApiUses.Member(hook.Method)} in {hook.File.Path} the parameters ({parameters}) of v9's {hook.Interface}. "
                 + $"It reads the instance from {AccessorName}.Instance.{receiver}",
             [Evidence(hook.File, hook.Method)]
         );
@@ -551,7 +546,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
     private static Finding NoLongerCalled(CSharpFile file, MethodDeclarationSyntax method) =>
         Finding.Warning(
             "csharp.rewrite.hook.unusedOverload",
-            $"{Member(method)} in {file.Path} is no longer called. v9's {ReceiversInterface} has only the method with "
+            $"{ApiUses.Member(method)} in {file.Path} is no longer called. v9's {ReceiversInterface} has only the method with "
                 + $"{ReceiverName}, which the app implements too. Remove this one unless the app calls it itself.",
             [Evidence(file, method)]
         );
@@ -559,7 +554,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
     private static Finding NotKnown(CSharpFile file, MethodDeclarationSyntax method, string contract) =>
         Finding.Manual(
             "csharp.rewrite.hook.ambiguous",
-            $"{Member(method)} in {file.Path} may implement {contract} of the app library. Without the app's project "
+            $"{ApiUses.Member(method)} in {file.Path} may implement {contract} of the app library. Without the app's project "
                 + $"the upgrade cannot tell. If it does, change its first parameter to {Accessor} {AccessorName} and read "
                 + $"the instance from {AccessorName}.Instance.",
             [Evidence(file, method)]
@@ -577,6 +572,6 @@ internal sealed class EFormidlingHookSignatures : IMigration
             "csharp.rewrite.hook.call",
             $"{file.Path} calls {method}, which takes {Accessor} instead of the instance in v9's {contract}. Change "
                 + "the call.",
-            [new Evidence(file.Path, call.GetLocation().GetLineSpan().StartLinePosition.Line + 1, method)]
+            [CSharpFile.At(file.Path, call, method)]
         );
 }

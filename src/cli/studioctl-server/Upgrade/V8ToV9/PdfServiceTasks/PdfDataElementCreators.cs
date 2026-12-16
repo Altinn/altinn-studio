@@ -175,7 +175,7 @@ internal sealed class PdfDataElementCreators
                 }
                 else
                 {
-                    var line = name.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                    var line = CSharpFile.Line(name);
                     unknown.Add(new UnknownDataElementCreation(file.Path, line, name.Identifier.Text));
                 }
             }

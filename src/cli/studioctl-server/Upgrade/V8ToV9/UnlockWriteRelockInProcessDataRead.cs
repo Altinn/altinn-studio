@@ -71,7 +71,7 @@ internal sealed class UnlockWriteRelockInProcessDataRead : IKnownScenario
             .ThenBy(static run => run.Statements[0].SpanStart)
             .Select(static run =>
             {
-                var line = run.Statements[0].GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                var line = CSharpFile.Line(run.Statements[0]);
                 var message =
                     $"{run.File.Path}:{line}: removed the unlock, write and lock of the data element being read in ProcessDataRead. "
                     + "v9 refuses them while the workflow engine processes the instance, as when it renders the payment receipt. "

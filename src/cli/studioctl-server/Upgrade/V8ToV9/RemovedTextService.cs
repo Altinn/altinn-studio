@@ -54,7 +54,7 @@ internal sealed class RemovedTextService : IMigration
                             "csharp.rewrite.portTextService",
                             $"{file.Path} implements IText or names TextClient, which v9 removes. Inject IAppResources "
                                 + "instead and call GetTexts(org, app, language), then run the upgrade again.",
-                            [.. manual.Select(node => new Evidence(file.Path, Line(node), node.ToString()))]
+                            [.. manual.Select(node => CSharpFile.At(file.Path, node, node.ToString()))]
                         )
                     );
                     continue;
@@ -93,9 +93,9 @@ internal sealed class RemovedTextService : IMigration
                         "csharp.rewrite.replaceTextService",
                         message,
                         [
-                            new Evidence(
+                            CSharpFile.At(
                                 file.Path,
-                                Line(types.Count > 0 ? types[0] : calls[0]),
+                                types.Count > 0 ? types[0] : calls[0],
                                 types.Count > 0 ? TextType : "GetText"
                             ),
                         ]
@@ -176,6 +176,4 @@ internal sealed class RemovedTextService : IMigration
         var withoutHeader = root.ReplaceToken(first, first.WithLeadingTrivia(endOfLine));
         return withoutHeader.WithUsings([directive.WithLeadingTrivia(first.LeadingTrivia)]);
     }
-
-    private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }
