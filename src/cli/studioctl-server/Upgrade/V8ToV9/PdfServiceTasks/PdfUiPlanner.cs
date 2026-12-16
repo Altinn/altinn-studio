@@ -8,11 +8,9 @@ internal sealed record PdfCustomSource(
     string FolderName,
     string PdfTaskFolderName,
     string PdfLayoutName,
-    string? DefaultDataType,
     string? Schema,
     V9UiPages Pages,
-    OpenFile<FormsUiSettingsDocument> SettingsFile,
-    bool RetainForLayoutMigration = false
+    OpenFile<FormsUiSettingsDocument> SettingsFile
 );
 
 /// <summary>The planned UI folder for a PDF service task with a custom PDF layout.</summary>
@@ -65,7 +63,7 @@ internal static class PdfUiPlanner
     public static Dictionary<string, PdfPlannedTaskUi> PlanTasks(
         MigrationRun run,
         V9ProcessGraph process,
-        IReadOnlyList<(string TaskId, string? DataTypeId)> tasks,
+        IReadOnlyList<(string TaskId, string DataTypeId)> tasks,
         PdfUiIndex uiIndex,
         HashSet<string> blockedTasks
     )
@@ -366,7 +364,6 @@ internal static class PdfUiPlanner
                 folderName,
                 PdfProcessPlanner.PdfTaskIdFor(taskId),
                 pdfLayoutName,
-                string.IsNullOrWhiteSpace(settings.DefaultDataType) ? null : settings.DefaultDataType,
                 settings.Schema,
                 pages,
                 settingsFile
@@ -376,7 +373,7 @@ internal static class PdfUiPlanner
 
     private static PdfPlannedUi PlanPdfTaskUi(
         string taskId,
-        string? taskDataType,
+        string dataType,
         SourceLayout.Custom custom,
         PdfUiIndex uiIndex
     )
@@ -402,13 +399,9 @@ internal static class PdfUiPlanner
 
         var retargetEdit = layoutFile.Document.Edit();
         var retargeting = PdfLayoutRetargeter.Retarget(layoutFile.Document, retargetEdit, source.PdfLayoutName, taskId);
-        var dataType = string.IsNullOrWhiteSpace(source.DefaultDataType) ? taskDataType : source.DefaultDataType;
         var blockers = retargeting.Blockers;
-        if (dataType is null)
-            blockers = [.. blockers, "no data model is known for the task (its settings have no defaultDataType)"];
-
         PdfPlannedUi planned;
-        if (blockers.Count > 0 || dataType is null)
+        if (blockers.Count > 0)
         {
             var files = BuildTaskFolderCopy(source, uiIndex);
             planned = new PdfPlannedUi.TaskFolderCopy(files, blockers);

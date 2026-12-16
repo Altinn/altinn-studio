@@ -72,7 +72,7 @@ internal static class PdfProcessPlanner
     public static PdfProcessRewriteResult InsertPdfServiceTasks(
         OpenFile<FormsProcessDocument> processFile,
         V9ProcessGraph graph,
-        IReadOnlyList<(string TaskId, string? DataTypeId)> tasks,
+        IReadOnlyList<(string TaskId, string DataTypeId)> tasks,
         IReadOnlySet<string> tasksWithOwnUiFolder
     )
     {
@@ -262,24 +262,15 @@ internal static class PdfProcessPlanner
             )
             {
                 findings.Add(
-                    pin.Pinned
-                        ? Finding.Warning(
-                            "pdf.pinnedGatewayModel",
-                            $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
-                                + $"from task '{taskId}', which the inserted PDF service task now precedes. Set "
-                                + $"<altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> on the "
-                                + "gateway to preserve that behavior - adjust it if the gateway expressions target "
-                                + "a different data model.",
-                            [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
-                        )
-                        : Finding.Warning(
-                            "pdf.unknownGatewayModel",
-                            $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
-                                + $"from task '{taskId}', which the inserted PDF service task now precedes. The "
-                                + "data type could not be determined from applicationmetadata.json - please set "
-                                + "<altinn:connectedDataTypeId> on the gateway manually.",
-                            [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
-                        )
+                    Finding.Warning(
+                        "pdf.pinnedGatewayModel",
+                        $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
+                            + $"from task '{taskId}', which the inserted PDF service task now precedes. Set "
+                            + $"<altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> on the "
+                            + "gateway to preserve that behavior - adjust it if the gateway expressions target "
+                            + "a different data model.",
+                        [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
+                    )
                 );
             }
 

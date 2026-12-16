@@ -8,7 +8,6 @@ internal enum PdfSourceDisposition
 {
     Removed,
     ListedPage,
-    RetainedLayoutSet,
     Referenced,
 }
 
@@ -17,7 +16,7 @@ internal readonly record struct PdfSourceChange(PdfSourceDisposition Disposition
 
 /// <summary>
 /// Removes a source task's <c>pages.pdfLayoutName</c> and layout file once its PDF service task owns the custom PDF
-/// layout, unless the page is also listed in page order, retained for layout migration, or referenced elsewhere.
+/// layout, unless the page is also listed in page order or referenced elsewhere.
 /// </summary>
 internal static class PdfSourceLayoutRemover
 {
@@ -28,9 +27,6 @@ internal static class PdfSourceLayoutRemover
         ValueList<CSharpSource> codeFiles
     )
     {
-        if (source.RetainForLayoutMigration)
-            return new PdfSourceChange(PdfSourceDisposition.RetainedLayoutSet);
-
         var name = source.PdfLayoutName;
         if (IsInPageOrder(source.Pages, name))
             return new PdfSourceChange(PdfSourceDisposition.ListedPage);
@@ -53,8 +49,6 @@ internal static class PdfSourceLayoutRemover
 
         var reason = change.Disposition switch
         {
-            PdfSourceDisposition.RetainedLayoutSet =>
-                "the task folder must still match its original layout set while the remaining bindings are resolved",
             PdfSourceDisposition.ListedPage => $"'{name}' is one of the task's pages too",
             PdfSourceDisposition.Referenced => $"{change.Reference} refers to '{name}'",
             _ => throw new ArgumentOutOfRangeException(nameof(change)),

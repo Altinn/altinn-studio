@@ -156,11 +156,6 @@ internal sealed class PdfUiIndex
         var sourceLayoutPath = $"{AppPaths.Ui}/{sourceFolder}/{AppPaths.LayoutsFolderName}/{pdfLayoutName}.json";
         var pdfFolderPrefix = $"{AppPaths.Ui}/{pdfTaskFolder}/";
 
-        if (LayoutSetsFile is { } mapping && mapping.Document.Content.Value.Contains(literal, StringComparison.Ordinal))
-        {
-            return mapping.Path;
-        }
-
         foreach (var list in _rawByFolder.Values)
         {
             foreach (var (_, file) in list)

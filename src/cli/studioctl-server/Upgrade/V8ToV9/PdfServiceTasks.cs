@@ -107,14 +107,9 @@ internal sealed class PdfServiceTasks : IMigration
                     codeFiles
                 );
 
-                var (tasks, uncertain, blockedTasks) = PlanPdfTasks(
-                    run,
-                    metadataFile.Path,
-                    plan.Tasks,
-                    creators,
-                    uiIndex
-                );
+                var (tasks, uncertain) = PlanPdfTasks(run, metadataFile.Path, plan.Tasks, creators, uiIndex);
 
+                var blockedTasks = new HashSet<string>(StringComparer.Ordinal);
                 var pdfTaskUis = PdfUiPlanner.PlanTasks(run, graph, tasks, uiIndex, blockedTasks);
 
                 var rewrite = PdfProcessPlanner.InsertPdfServiceTasks(
@@ -257,11 +252,7 @@ internal sealed class PdfServiceTasks : IMigration
             _ = writer.RemoveEnablePdfCreation(entry);
     }
 
-    private static (
-        List<(string TaskId, string? DataTypeId)> Tasks,
-        Dictionary<string, Finding> Uncertain,
-        HashSet<string> BlockedTasks
-    ) PlanPdfTasks(
+    private static (List<(string TaskId, string DataTypeId)> Tasks, Dictionary<string, Finding> Uncertain) PlanPdfTasks(
         MigrationRun run,
         AppPath metadataPath,
         ValueList<TaskRequiringPdf> tasksRequiringPdf,
@@ -269,9 +260,8 @@ internal sealed class PdfServiceTasks : IMigration
         PdfUiIndex uiIndex
     )
     {
-        var tasks = new List<(string TaskId, string? DataTypeId)>();
+        var tasks = new List<(string TaskId, string DataTypeId)>();
         var uncertain = new Dictionary<string, Finding>(StringComparer.Ordinal);
-        var blocked = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var task in tasksRequiringPdf)
         {
@@ -317,7 +307,7 @@ internal sealed class PdfServiceTasks : IMigration
             tasks.Add((task.TaskId, gatewayDataType));
         }
 
-        return (tasks, uncertain, blocked);
+        return (tasks, uncertain);
     }
 
     private static string ElementsOf(IEnumerable<string> dataTypes) =>
