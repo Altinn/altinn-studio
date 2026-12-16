@@ -184,4 +184,9 @@ internal static class FormsAppFiles
 
     /// <summary>Every file inside the app's folder, by its path as the file system spells it.</summary>
     public static readonly RawFiles AppFiles = new(AppPaths.App + "/**");
+    /// <summary>
+    /// Every JSON file under <c>App/</c>, read as raw files so option lists and unrelated broken JSON files do not
+    /// block the upgrade when rewriting <c>$schema</c> references.
+    /// </summary>
+    public static readonly RawFiles AppJsonFiles = new(AppPaths.App + "/**/*.json");
 }

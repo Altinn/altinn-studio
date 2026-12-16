@@ -140,6 +140,8 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new FiksArkivSettings(),
             new AllowedContributors(),
             new GeneratedFileContentTypes(),
+            // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
+            new SchemaRefs(),
         ];
 
     public Finding? Verify(AppDescription before, AppDescription after)
