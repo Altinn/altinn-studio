@@ -18,6 +18,7 @@ sealed class AppFileEdit
     private readonly TextContent _content;
     private readonly NanoJsonEdit? _json;
     private readonly XmlSourceEdit? _xml;
+    private readonly TextSourceEdit? _text;
     private readonly bool _ignoresDocumentType;
 
     // The changes to a JSON file.
@@ -37,6 +38,14 @@ sealed class AppFileEdit
         _ignoresDocumentType = xml.IgnoresDocumentType;
     }
 
+    // The changes to a plain text file.
+    internal AppFileEdit(object document, TextContent content, TextSourceEdit text)
+    {
+        Document = document;
+        _content = content;
+        _text = text;
+    }
+
     // The document the changes are made to, so that a writer can refuse a place in another document.
     internal object Document { get; }
 
@@ -44,9 +53,16 @@ sealed class AppFileEdit
 
     internal XmlSourceEdit Xml => _xml ?? throw new InvalidOperationException("The file is not XML.");
 
+    internal TextSourceEdit Text => _text ?? throw new InvalidOperationException("The file is not plain text.");
+
     /// <summary>The file's text with the changes made. The text it had, when no writer changed anything.</summary>
     public TextContent ToContent()
     {
+        if (_text is not null)
+        {
+            return _text.IsEmpty ? _content : _content.WithText(_text.Apply());
+        }
+
         if (_xml is not null)
         {
             if (_xml.IsEmpty)
