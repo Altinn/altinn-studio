@@ -86,27 +86,32 @@ internal sealed class RedundantUsings : IMigration
     }
 
     // A directive goes with its line. A comment or a preprocessor directive on the lines above it stays, and so does a
-    // comment after it on its line, without the spaces before it.
+    // comment after it on its line, without the spaces before it. They go one at a time, so that what one leaves goes
+    // before the next, with the blank lines between them.
     private static CompilationUnitSyntax Remove(CompilationUnitSyntax root, List<UsingDirectiveSyntax> directives)
     {
-        var marked = root.ReplaceNodes(
-            directives,
-            (directive, _) =>
-                directive
-                    .WithLeadingTrivia(
-                        directive.GetLeadingTrivia().All(IsBlank) ? default : directive.GetLeadingTrivia()
-                    )
-                    .WithTrailingTrivia(
-                        directive.GetTrailingTrivia().Any(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia))
-                            ? directive.GetTrailingTrivia().Where(trivia => !trivia.IsKind(SyntaxKind.WhitespaceTrivia))
-                            : default
-                    )
-                    .WithAdditionalAnnotations(_redundant)
-        );
-        var removed =
-            marked.RemoveNodes(marked.GetAnnotatedNodes(_redundant), SyntaxRemoveOptions.KeepExteriorTrivia)
-            ?? throw new InvalidOperationException("A compilation unit stays when its using directives go.");
-        return WithoutBlankLinesAtTheTop(removed);
+        var tracked = root.TrackNodes(directives);
+        foreach (var directive in directives)
+        {
+            var current = tracked.GetCurrentNode(directive) ?? throw new InvalidOperationException("Not tracked.");
+            var leading = current.GetLeadingTrivia();
+            var trailing = current.GetTrailingTrivia();
+            var kept = current
+                .WithLeadingTrivia(leading.All(IsBlank) ? default : leading)
+                .WithTrailingTrivia(
+                    trailing.Any(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia))
+                        ? trailing.Where(trivia => !trivia.IsKind(SyntaxKind.WhitespaceTrivia))
+                        : default
+                )
+                .WithAdditionalAnnotations(_redundant);
+            tracked = tracked.ReplaceNode(current, kept);
+            tracked =
+                tracked.RemoveNode(
+                    tracked.GetAnnotatedNodes(_redundant).Single(),
+                    SyntaxRemoveOptions.KeepExteriorTrivia
+                ) ?? throw new InvalidOperationException("A compilation unit stays when its using directives go.");
+        }
+        return WithoutBlankLinesAtTheTop(tracked);
     }
 
     // The blank line after the directives that were first would otherwise be the first line of the file.

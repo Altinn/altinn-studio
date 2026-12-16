@@ -174,6 +174,37 @@ public sealed class RedundantUsingsTests
         );
     }
 
+    [Fact]
+    public async Task TheBlankLineBetweenTheCommentsOfDirectivesThatGoStays()
+    {
+        var app = App()
+            .WithFile(
+                Path,
+                """
+                using Newtonsoft.Json;
+                using System.Linq; // for Where
+
+                using Altinn.App.Core.Features; // since version 7
+                using Altinn.App.Core.Models;
+
+                """
+            );
+
+        var run = await Run(app, compiled: false);
+
+        Assert.Equal(
+            """
+            using Newtonsoft.Json;
+            // for Where
+
+            // since version 7
+            using Altinn.App.Core.Models;
+
+            """,
+            run.Text(Path)
+        );
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
