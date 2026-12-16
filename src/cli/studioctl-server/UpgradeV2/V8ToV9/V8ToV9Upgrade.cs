@@ -124,6 +124,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new SubformPdfConfig(),
             new ServiceTaskPages(),
             new IndexCshtml(),
+            // After TaskFolders so findings name the final task folder paths and read migrated App/ui/Settings.json.
             new NavigationValidation(),
             new DataTypeTaskIds(),
             new PdfServiceTasks(),
@@ -133,6 +134,8 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new FeedbackTasksBehindServiceTasks(),
             new ConfirmationAtProcessEnd(),
             new CustomTaskTypes(),
+            // After ConditionalRendering and TaskFolders so converted hidden expressions are seen and final paths are named.
+            new RemoveHiddenDataSetting(),
             new FiksArkivSettings(),
             new AllowedContributors(),
             new GeneratedFileContentTypes(),
