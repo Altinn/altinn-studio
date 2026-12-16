@@ -167,6 +167,21 @@ internal static class FormsAppFiles
     /// <summary>The authorization policy: who may do what with the instances of the app, and when.</summary>
     public static readonly AppFile<FormsPolicyDocument> Policy = new(AppPaths.Policy, FormsPolicyDocument.TryParse);
 
+    /// <summary>The legacy Razor index page that loads the frontend in v8 apps.</summary>
+    public static readonly RawFiles Index = new(AppPaths.Index);
+
+    /// <summary>The external stylesheets and scripts v9 loads into the generated index page.</summary>
+    public static readonly AppFile<FormsBrowserAssetsDocument> Assets = new(
+        AppPaths.Assets,
+        FormsBrowserAssetsDocument.TryParse
+    );
+
+    /// <summary>Custom CSS files v9 automatically includes in the generated index page.</summary>
+    public static readonly RawFiles CustomCss = new(AppPaths.WebRoot + "/custom-css/*.css");
+
+    /// <summary>Custom JS files v9 automatically includes in the generated index page.</summary>
+    public static readonly RawFiles CustomJs = new(AppPaths.WebRoot + "/custom-js/*.js");
+
     /// <summary>Every file inside the app's folder, by its path as the file system spells it.</summary>
     public static readonly RawFiles AppFiles = new(AppPaths.App + "/**");
 }

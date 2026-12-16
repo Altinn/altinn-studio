@@ -123,6 +123,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new TaskFolders(),
             new SubformPdfConfig(),
             new ServiceTaskPages(),
+            new IndexCshtml(),
             new DataTypeTaskIds(),
             new PdfServiceTasks(),
             new ServiceOwnerPolicy(),
