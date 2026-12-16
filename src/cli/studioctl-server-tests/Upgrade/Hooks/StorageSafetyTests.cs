@@ -41,6 +41,33 @@ public sealed class StorageSafetyTests
         result.Compiles(Target.Value);
     }
 
+    [Fact]
+    public async Task ADeleteUsingATryParseResultKeepsTheHandEdit()
+    {
+        var result = await Run(
+            """
+            var key = new InstanceIdentifier(instance);
+            foreach (var item in instance.Data.ToList())
+            {
+                if (!Guid.TryParse(item.Id, out var id)) continue;
+                await data.DeleteData(key.InstanceOwnerPartyId, key.InstanceGuid, id, false);
+                instance.Data.Remove(item);
+            }
+            """
+        );
+        Assert.Contains("RemoveDataElement(", result.Text(HookPath));
+        Assert.Contains("instance.Data.Remove(item);", result.Text(HookPath));
+        Assert.Contains(
+            result.Warnings,
+            w =>
+                w.EndsWith(
+                    "this changes instance.Data by hand; the mutator's Instance is the engine's view, and the change is not saved.",
+                    StringComparison.Ordinal
+                )
+        );
+        result.Compiles(Target.Value);
+    }
+
     private static Task<HookResult> Run(string body, string members = "", string metadata = "")
     {
         var source = InApp(

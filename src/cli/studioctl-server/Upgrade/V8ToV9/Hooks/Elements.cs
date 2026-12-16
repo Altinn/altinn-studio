@@ -42,18 +42,20 @@ internal static class Elements
         var id = Strip(call.Value("dataId", "dataGuid", "dataElementId"));
         if (id is ILocalReferenceOperation local && Values(body, local.Local).ToList() is [var value])
             return Parsed(Strip(value)) ?? id;
-        if (
-            id is ILocalReferenceOperation parsed
-            && body
-                .Operations.OfType<IInvocationOperation>()
-                .FirstOrDefault(i =>
-                    i.TargetMethod.Name == "TryParse"
-                    && i.Arguments.Any(a => a.Parameter?.RefKind == RefKind.Out && Same(Symbol(a.Value), parsed.Local))
-                )
-                is { } parse
-        )
-            return Parsed(parse) ?? id;
         return Parsed(id) ?? id;
+    }
+
+    // TryParse identifies the data type for task binding, but its out argument is a separate
+    // local. It does not prove that a later list edit removes the element staged for deletion.
+    public static IOperation? ParsedOwner(Body body, ILocalSymbol id)
+    {
+        var parse = body
+            .Operations.OfType<IInvocationOperation>()
+            .FirstOrDefault(i =>
+                i.TargetMethod.Name == "TryParse"
+                && i.Arguments.Any(a => a.Parameter?.RefKind == RefKind.Out && Same(Symbol(a.Value), id))
+            );
+        return Parsed(parse);
     }
 
     public static string? Id(this Storage call, MethodPlan plan)
@@ -145,6 +147,11 @@ internal sealed class Bindings(Configuration config, Transition graph)
         {
             if (Elements.Values(body, local.Local).ToList() is [var init])
                 return Elements.Lookups(init);
+            if (
+                local.Local.Type.ToDisplayString() == "System.Guid"
+                && Elements.ParsedOwner(body, local.Local) is { } owner
+            )
+                return LookupValues(body, owner, depth + 1);
             if (
                 body
                     .Operations.OfType<IForEachLoopOperation>()
