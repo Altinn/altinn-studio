@@ -26,6 +26,7 @@ internal sealed class TaskFolders : IMigration
         "layouts.bindingNames",
         "layouts.deprecatedProperties",
         "layouts.conditionalRendering",
+        "layouts.calculations",
     ];
 
     private const string SubformType = "subform";

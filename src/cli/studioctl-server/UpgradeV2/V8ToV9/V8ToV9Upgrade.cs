@@ -104,7 +104,8 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new ConditionalRendering(),
             new OptionalIndicators(),
             new CalculationLists(),
-            // The conversion of data processing rules goes here, before the rule files are deleted.
+            // Before the rule files are deleted.
+            new DataProcessing(),
             new RuleFiles(),
             new TaskFolders(),
             new DataTypeTaskIds(),

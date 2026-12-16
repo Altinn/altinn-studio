@@ -31,7 +31,7 @@ public sealed class TaskFoldersTests
     // The move, with the migrations it waits for.
     private static Task<UpgradeRun> Upgrade(TestApp app) =>
         UpgradeRun.Of(
-            app,
+            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),
@@ -39,6 +39,7 @@ public sealed class TaskFoldersTests
             new ComponentFormProperties(),
             new DeprecatedLayoutProperties(),
             new ConditionalRendering(),
+            new DataProcessing(),
             new TaskFolders()
         );
 
@@ -280,13 +281,14 @@ public sealed class TaskFoldersTests
             );
 
         var run = await UpgradeRun.Of(
-            app,
+            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
             new LayoutComponents(),
             new RuleConfigurations(),
             new OrganizationLookups(),
             new BindingNames(),
             new DeprecatedLayoutProperties(),
             new ConditionalRendering(),
+            new DataProcessing(),
             new TaskFolders(),
             new DataTypeTaskIds()
         );

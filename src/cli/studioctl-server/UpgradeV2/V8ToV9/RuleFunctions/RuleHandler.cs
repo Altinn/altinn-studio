@@ -6,26 +6,35 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9.RuleFunctions;
 /// <summary>A function of the conditional rules of <c>RuleHandler.js</c>, as it is written there.</summary>
 internal sealed record ConditionalFunction(string Name, string Implementation);
 
+/// <summary>A function of the data processing rules (<c>ruleHandlerObject</c>) of <c>RuleHandler.js</c>.</summary>
+internal sealed record DataProcessingFunction(string Name, string Implementation, string ParameterName, IFunction Ast);
+
 /// <summary>
-/// What the conditional rules of a layout set can call in its <c>RuleHandler.js</c>: the functions of
-/// <c>conditionalRuleHandlerObject</c>, and the constants of the script. The app frontend of a v8 app runs the script,
-/// and calls a function by the name a rule gives.
+/// What the rules of a layout set can call in its <c>RuleHandler.js</c>: the functions of
+/// <c>conditionalRuleHandlerObject</c> and <c>ruleHandlerObject</c>, and the constants of the script. The app frontend
+/// of a v8 app runs the script, and calls a function by the name a rule gives.
 /// </summary>
 internal sealed class RuleHandler
 {
     private const string ConditionalObject = "conditionalRuleHandlerObject";
+    private const string DataProcessingObject = "ruleHandlerObject";
 
     private RuleHandler(
         IReadOnlyDictionary<string, ConditionalFunction> functions,
+        IReadOnlyDictionary<string, DataProcessingFunction> dataProcessing,
         IReadOnlyDictionary<string, object?> constants
     )
     {
         Functions = functions;
+        DataProcessing = dataProcessing;
         Constants = constants;
     }
 
     /// <summary>The conditional functions by name.</summary>
     public IReadOnlyDictionary<string, ConditionalFunction> Functions { get; }
+
+    /// <summary>The data processing functions by name.</summary>
+    public IReadOnlyDictionary<string, DataProcessingFunction> DataProcessing { get; }
 
     /// <summary>
     /// The variables of the script that are given a number, a text, true or false, or null, and never another value.
@@ -49,6 +58,7 @@ internal sealed class RuleHandler
         error = null;
         var assigned = AssignedNames(program).ToHashSet(StringComparer.Ordinal);
         var functions = new Dictionary<string, ConditionalFunction>(StringComparer.Ordinal);
+        var dataProcessing = new Dictionary<string, DataProcessingFunction>(StringComparer.Ordinal);
         var constants = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var declarator in program.Body.OfType<VariableDeclaration>().SelectMany(each => each.Declarations))
         {
@@ -58,36 +68,55 @@ internal sealed class RuleHandler
                 constants[identifier.Name] = literal.Value;
         }
 
-        // The script assigns the object a value, or replaces one of its functions, where it is not shadowed. What the
-        // function is when a rule calls it is then not what is written here.
+        foreach (var (name, source, _) in ObjectFunctions(program, script, ConditionalObject, assigned))
+            functions[name] = new ConditionalFunction(name, source);
+
+        foreach (var (name, source, ast) in ObjectFunctions(program, script, DataProcessingObject, assigned))
+        {
+            var parameter = ast.Params.Count > 0 && ast.Params[0] is Identifier id ? id.Name : string.Empty;
+            dataProcessing[name] = new DataProcessingFunction(name, source, parameter, ast);
+        }
+
+        return new RuleHandler(functions, dataProcessing, constants);
+    }
+
+    // The functions declared on a top-level handler object, skipping any that the script reassigns.
+    private static IEnumerable<(string Name, string Source, IFunction Ast)> ObjectFunctions(
+        Script program,
+        string script,
+        string objectName,
+        HashSet<string> assigned
+    )
+    {
         var declared = program
             .Body.OfType<VariableDeclaration>()
             .SelectMany(each => each.Declarations)
-            .FirstOrDefault(each => each.Id is Identifier { Name: ConditionalObject });
-        if (declared?.Init is ObjectExpression handler && !assigned.Contains(ConditionalObject))
-        {
-            foreach (var property in handler.Properties.OfType<Property>())
-            {
-                var name = property.Key switch
-                {
-                    Identifier key => key.Name,
-                    Literal { Value: string key } => key,
-                    _ => null,
-                };
-                if (name is null || assigned.Contains(ConditionalObject + "." + name))
-                    continue;
-                var source = property.Value switch
-                {
-                    FunctionExpression function => "(" + script[function.Range.Start..function.Range.End] + ")",
-                    ArrowFunctionExpression arrow => script[arrow.Range.Start..arrow.Range.End],
-                    _ => null,
-                };
-                if (source is not null)
-                    functions[name] = new ConditionalFunction(name, source);
-            }
-        }
+            .FirstOrDefault(each => each.Id is Identifier id && id.Name == objectName);
+        if (declared?.Init is not ObjectExpression handler || assigned.Contains(objectName))
+            yield break;
 
-        return new RuleHandler(functions, constants);
+        foreach (var property in handler.Properties.OfType<Property>())
+        {
+            var name = property.Key switch
+            {
+                Identifier key => key.Name,
+                Literal { Value: string key } => key,
+                _ => null,
+            };
+            if (name is null || assigned.Contains(objectName + "." + name))
+                continue;
+            IFunction? ast = property.Value switch
+            {
+                FunctionExpression function => function,
+                ArrowFunctionExpression arrow => arrow,
+                _ => null,
+            };
+            if (ast is null)
+                continue;
+            var body = script[ast.Range.Start..ast.Range.End];
+            var source = ast is FunctionExpression ? "(" + body + ")" : body;
+            yield return (name, source, ast);
+        }
     }
 
     // The names the script assigns to outside the functions that shadow them: a variable, or a property of one as

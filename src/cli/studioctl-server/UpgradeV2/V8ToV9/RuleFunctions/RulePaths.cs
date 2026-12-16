@@ -19,6 +19,9 @@ internal static partial class RulePaths
     /// <summary>The field of the data model without any row, as its class and the components that bind it name it.</summary>
     public static string Field(string path) => WithoutRowPlaceholders(Row().Replace(path, ""));
 
+    /// <summary>Strips bracketed row indices such as <c>[0]</c> and <c>[{0}]</c>.</summary>
+    public static string WithoutRowIndices(string path) => Row().Replace(path, "");
+
     [GeneratedRegex(@"\[(?:\d+|\{[01]\})\]", RegexOptions.CultureInvariant)]
     private static partial Regex Row();
 }

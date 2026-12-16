@@ -68,7 +68,7 @@ internal sealed class ConditionalRendering : IMigration
         var writer = new V8RuleConfigurationWriter(file.Edit);
         var rules = file
             .Document.ConditionalRendering.Select(entry =>
-                parser.TryParse(entry, out var rule, out _) ? (Entry: entry, Rule: rule) : default
+                parser.TryParse(entry, out V8ConditionalRendering? rule, out _) ? (Entry: entry, Rule: rule) : default
             )
             .Where(each => each.Rule is not null)
             .ToList();

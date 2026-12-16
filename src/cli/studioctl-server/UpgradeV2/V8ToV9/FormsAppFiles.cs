@@ -25,6 +25,12 @@ internal static class FormsAppFiles
         FormsCalculationsDocument.TryParse
     );
 
+    /// <summary>The JSON schemas of the data models, one file for each data type.</summary>
+    public static readonly AppFileSet<FormsDataModelSchemaDocument> Schemas = new(
+        AppPaths.Models + "/" + AppPaths.SchemaFilePattern,
+        FormsDataModelSchemaDocument.TryParse
+    );
+
     /// <summary>The process: the tasks an instance goes through, and the order it goes through them in.</summary>
     public static readonly AppFile<FormsProcessDocument> Process = new(AppPaths.Process, FormsProcessDocument.TryParse);
 
@@ -92,6 +98,11 @@ internal static class FormsAppFiles
 
     /// <summary>The classes of the data models.</summary>
     public static readonly CSharpFiles DataModels = Code.Only(AppPaths.Models + "/**/*.cs");
+
+    /// <summary>Data processors generated from legacy data processing rules.</summary>
+    public static readonly CSharpFiles ConvertedProcessors = Code.Only(
+        AppPaths.App + "/logic/ConvertedLegacyRules/*.cs"
+    );
 
     /// <summary>The file the app starts in, and registers its services in.</summary>
     public static readonly CSharpFiles Program = Code.Only(AppPaths.Program);

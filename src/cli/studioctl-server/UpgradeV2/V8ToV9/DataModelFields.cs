@@ -68,6 +68,125 @@ internal sealed class DataModelFields
         return null;
     }
 
+    /// <summary>
+    /// The friendly C# type name for the field at a JSON path (such as <c>decimal?</c>, <c>int</c>, <c>string?</c>),
+    /// or <c>null</c> when the path cannot be resolved. Fixed row indices like <c>items[0].amount</c> traverse the
+    /// collection element type; a whole collection at the final segment is not unwrapped.
+    /// </summary>
+    public string? TypeOf(string path)
+    {
+        var type = _root;
+        var steps = path.Split('.');
+        for (var index = 0; index < steps.Length; index++)
+        {
+            var segment = steps[index];
+            var bracket = segment.IndexOf('[', StringComparison.Ordinal);
+            var name = bracket >= 0 ? segment[..bracket] : segment;
+            if (type is null || Property(type, name) is not { } property)
+                return null;
+            var current = property.Type;
+            var isLast = index == steps.Length - 1;
+            if ((!isLast || bracket >= 0) && TryElementType(current, out var element))
+                current = element;
+            if (isLast)
+                return FriendlyType(current);
+            type = Declared(WithoutNullable(current), type);
+        }
+        return null;
+    }
+
+    private static bool TryElementType(TypeSyntax type, out TypeSyntax element)
+    {
+        var unwrapped = WithoutNullable(type);
+        if (
+            unwrapped is GenericNameSyntax { TypeArgumentList.Arguments: [var item] } list
+            && _collections.Contains(list.Identifier.ValueText)
+        )
+        {
+            element = item;
+            return true;
+        }
+        if (
+            unwrapped
+                is QualifiedNameSyntax { Right: GenericNameSyntax { TypeArgumentList.Arguments: [var qItem] } qList }
+            && _collections.Contains(qList.Identifier.ValueText)
+        )
+        {
+            element = qItem;
+            return true;
+        }
+        if (unwrapped is ArrayTypeSyntax array)
+        {
+            element = array.ElementType;
+            return true;
+        }
+        element = type;
+        return false;
+    }
+
+    private string? FriendlyType(TypeSyntax written)
+    {
+        if (NullableInner(written) is { } nullableInner)
+        {
+            var inner = FriendlyType(nullableInner);
+            if (inner is null)
+                return null;
+            return inner.EndsWith('?') ? inner : inner + "?";
+        }
+
+        if (written is PredefinedTypeSyntax predefined)
+        {
+            return predefined.Keyword.Kind() switch
+            {
+                SyntaxKind.StringKeyword => "string?",
+                SyntaxKind.IntKeyword => "int",
+                SyntaxKind.LongKeyword => "long",
+                SyntaxKind.DecimalKeyword => "decimal",
+                SyntaxKind.DoubleKeyword => "double",
+                SyntaxKind.FloatKeyword => "float",
+                SyntaxKind.BoolKeyword => "bool",
+                SyntaxKind.ShortKeyword => "short",
+                SyntaxKind.ByteKeyword => "byte",
+                SyntaxKind.SByteKeyword => "sbyte",
+                SyntaxKind.UShortKeyword => "ushort",
+                SyntaxKind.UIntKeyword => "uint",
+                SyntaxKind.ULongKeyword => "ulong",
+                _ => null,
+            };
+        }
+
+        if (LastName(written) is not { } name)
+            return null;
+
+        return name switch
+        {
+            "String" => "string?",
+            "Int32" => "int",
+            "Int64" => "long",
+            "Decimal" => "decimal",
+            "Double" => "double",
+            "Single" => "float",
+            "Boolean" => "bool",
+            "Int16" => "short",
+            "Byte" => "byte",
+            "SByte" => "sbyte",
+            "UInt16" => "ushort",
+            "UInt32" => "uint",
+            "UInt64" => "ulong",
+            "DateTime" => "DateTime",
+            "Guid" => "Guid",
+            _ => IsValueType(written) ? name : name + "?",
+        };
+    }
+
+    private bool IsValueType(TypeSyntax written)
+    {
+        if (LastName(written) is not { } name)
+            return false;
+        var candidates = _byName[name].ToList();
+        return candidates.Count == 1 && candidates[0] is StructDeclarationSyntax;
+    }
+
     // The first property the JSON names so, by an attribute or by its own name.
     private static PropertyDeclarationSyntax? Property(TypeDeclarationSyntax type, string name) =>
         type
@@ -148,8 +267,19 @@ internal sealed class DataModelFields
             _ => null,
         };
 
-    private static TypeSyntax WithoutNullable(TypeSyntax type) =>
-        type is NullableTypeSyntax nullable ? nullable.ElementType : type;
+    private static TypeSyntax? NullableInner(TypeSyntax type) =>
+        type switch
+        {
+            NullableTypeSyntax nullable => nullable.ElementType,
+            GenericNameSyntax { Identifier.ValueText: "Nullable", TypeArgumentList.Arguments: [var arg] } => arg,
+            QualifiedNameSyntax
+            {
+                Right: GenericNameSyntax { Identifier.ValueText: "Nullable", TypeArgumentList.Arguments: [var arg] }
+            } => arg,
+            _ => null,
+        };
+
+    private static TypeSyntax WithoutNullable(TypeSyntax type) => NullableInner(type) ?? type;
 
     private static string? LastName(TypeSyntax type) =>
         type switch
