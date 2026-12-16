@@ -47,6 +47,5 @@ internal sealed class InvalidValidationMasks : IMigration
         V9UiSettingsWriter writer,
         V8ShownValidations? shown,
         string where
-    ) =>
-        InvalidValidations.TryAddInvalid(run, path, shown, writer.SetShownValidations, "validationOnNavigation", where);
+    ) => InvalidValidations.AddInvalid(run, path, shown, writer.SetShownValidations, "validationOnNavigation", where);
 }

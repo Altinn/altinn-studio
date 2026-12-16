@@ -51,6 +51,9 @@ internal sealed class NavigationValidation : IMigration
                         ? listed?.InOrder
                         : null;
                 var pageName = PageNameOf(pageFile.Path);
+                var inherited = InheritedSetting(pageFile.Path, page, taskSettingsFile, appInherited);
+                if (inherited is null)
+                    continue;
 
                 foreach (var entry in pageFile.Document.Components)
                 {
@@ -63,10 +66,6 @@ internal sealed class NavigationValidation : IMigration
                     foreach (var (propertyName, display, shown, trigger) in ComponentValidations(component))
                     {
                         if (shown is null || !CanNavigate(component, pageName, order, trigger))
-                            continue;
-
-                        var inherited = InheritedSetting(pageFile.Path, page, taskSettingsFile, appInherited);
-                        if (inherited is null)
                             continue;
 
                         if (
@@ -114,9 +113,9 @@ internal sealed class NavigationValidation : IMigration
             if (
                 !new V9UiSettingsParser(globalFile.Document).TryParseGlobalValidationOnNavigation(out var appVal, out _)
             )
-                return new Inherited(null, globalFile.Path, "app", Valid: false);
+                return new Inherited(null, globalFile.Path, "app");
             if (appVal is not null)
-                return new Inherited(appVal, globalFile.Path, "app", Valid: true);
+                return new Inherited(appVal, globalFile.Path, "app");
         }
 
         // TaskFolders can stay manual and leave layout-sets.json in place; its uiSettings still need review.
@@ -127,9 +126,9 @@ internal sealed class NavigationValidation : IMigration
         )
         {
             if (!uiSettings.TryParseValidationOnNavigation(out var legacyVal, out _))
-                return new Inherited(null, setsFile.Path, "app", Valid: false);
+                return new Inherited(null, setsFile.Path, "app");
             if (legacyVal is not null)
-                return new Inherited(legacyVal, setsFile.Path, "app", Valid: true);
+                return new Inherited(legacyVal, setsFile.Path, "app");
         }
 
         return null;
@@ -145,8 +144,8 @@ internal sealed class NavigationValidation : IMigration
         if (page.ValidationOnNavigation is { } pageShown)
         {
             return V9NavigationValidation.TryParse(pageShown, out var pageVal)
-                ? new Inherited(pageVal, layoutPath, "page", Valid: true)
-                : new Inherited(null, layoutPath, "page", Valid: false);
+                ? new Inherited(pageVal, layoutPath, "page")
+                : new Inherited(null, layoutPath, "page");
         }
 
         if (taskSettingsFile is not null)
@@ -157,15 +156,15 @@ internal sealed class NavigationValidation : IMigration
                     out _
                 )
             )
-                return new Inherited(null, taskSettingsFile.Path, "task", Valid: false);
+                return new Inherited(null, taskSettingsFile.Path, "task");
             if (taskVal is not null)
-                return new Inherited(taskVal, taskSettingsFile.Path, "task", Valid: true);
+                return new Inherited(taskVal, taskSettingsFile.Path, "task");
         }
 
         return appInherited;
     }
 
-    private static IEnumerable<(
+    internal static IEnumerable<(
         string Name,
         string Display,
         V8ShownValidations? Shown,
@@ -255,11 +254,7 @@ internal sealed class NavigationValidation : IMigration
             new Evidence(inherited.Path, Symbol: "validationOnNavigation"),
         ];
 
-        if (
-            !inherited.Valid
-            || inherited.Value is not { } before
-            || !V9NavigationValidation.TryParse(shown, out var after)
-        )
+        if (inherited.Value is not { } before || !V9NavigationValidation.TryParse(shown, out var after))
             return Finding.Manual(
                 "layouts.navigationInvalid",
                 $"{setting}: could not compare with {inherited.Level}-level validation in {inherited.Path}. Expected a valid page scope and validation type list. Settings unchanged.",
@@ -374,9 +369,9 @@ internal sealed class NavigationValidation : IMigration
         return string.Join(", ", names);
     }
 
-    private sealed record Inherited(V9NavigationValidation? Value, AppPath Path, string Level, bool Valid);
+    private sealed record Inherited(V9NavigationValidation? Value, AppPath Path, string Level);
 
-    private enum NavigationTrigger
+    internal enum NavigationTrigger
     {
         Forward,
         Backward,

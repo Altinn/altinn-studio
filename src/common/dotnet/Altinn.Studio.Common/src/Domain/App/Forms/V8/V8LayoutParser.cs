@@ -2416,17 +2416,10 @@ sealed record V8CustomButton : V8LayoutComponent
         : base(component)
     {
         Actions = actions;
-        ActionValidations = [.. actions.Select(action => action.Validation).OfType<V8ShownValidations>()];
     }
 
     /// <summary>The actions configured on the button, in the order they are written.</summary>
     public ValueList<V8CustomButtonAction> Actions { get; }
-
-    /// <summary>
-    /// The validations its actions show before they run, for each action that lists them, in the order the actions
-    /// are written.
-    /// </summary>
-    public ValueList<V8ShownValidations> ActionValidations { get; }
 }
 
 /// <summary>

@@ -1,3 +1,4 @@
+using System.Linq;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
@@ -123,7 +124,7 @@ public sealed class NavigationValidationDomainTests
         var actionValidation = button.Actions[1].Validation;
         Assert.NotNull(actionValidation);
         Assert.Equal("currentAndPrevious", actionValidation.Page);
-        Assert.Single(button.ActionValidations);
+        Assert.Single(button.Actions.Select(action => action.Validation).OfType<V8ShownValidations>());
     }
 
     [Fact]

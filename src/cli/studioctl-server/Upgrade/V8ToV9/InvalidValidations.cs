@@ -43,24 +43,10 @@ internal sealed class InvalidValidations : IMigration
     private static IEnumerable<(V8ShownValidations? Shown, string Where)> Lists(V8LayoutComponent component)
     {
         yield return (component.ShowValidations, "showValidations");
-        switch (component)
-        {
-            case V8RepeatingGroup group:
-                yield return (group.ValidateOnSaveRow, "validateOnSaveRow");
-                break;
-            case V8NavigationButtons buttons:
-                yield return (buttons.ValidateOnNext, "validateOnNext");
-                yield return (buttons.ValidateOnPrevious, "validateOnPrevious");
-                break;
-            case V8NavigationBar bar:
-                yield return (bar.ValidateOnForward, "validateOnForward");
-                yield return (bar.ValidateOnBackward, "validateOnBackward");
-                break;
-            case V8CustomButton button:
-                foreach (var action in button.ActionValidations)
-                    yield return (action, "the validation of an action");
-                break;
-        }
+        if (component is V8RepeatingGroup group)
+            yield return (group.ValidateOnSaveRow, "validateOnSaveRow");
+        foreach (var (name, _, shown, _) in NavigationValidation.ComponentValidations(component))
+            yield return (shown, component is V8CustomButton ? "the validation of an action" : name);
     }
 
     private static void AddInvalid(
@@ -70,11 +56,11 @@ internal sealed class InvalidValidations : IMigration
         V8ShownValidations? shown,
         string symbol,
         string where
-    ) => TryAddInvalid(run, page.Path, shown, v9.SetShownValidations, symbol, where);
+    ) => AddInvalid(run, page.Path, shown, v9.SetShownValidations, symbol, where);
 
     // Inserts Invalid right after Schema when Schema is listed without Invalid, matching v8's visibility of unparsable
     // input. Shared by layout pages and UI settings.
-    internal static bool TryAddInvalid(
+    internal static void AddInvalid(
         MigrationRun run,
         AppPath path,
         V8ShownValidations? shown,
@@ -84,12 +70,12 @@ internal sealed class InvalidValidations : IMigration
     )
     {
         if (shown is null || shown.Types.Contains(V8ShownValidations.Invalid))
-            return false;
+            return;
 
         var types = shown.Types.ToList();
         int schema = types.IndexOf(V8ShownValidations.Schema);
         if (schema < 0)
-            return false;
+            return;
 
         types.Insert(schema + 1, V8ShownValidations.Invalid);
         write(shown, types);
@@ -100,6 +86,5 @@ internal sealed class InvalidValidations : IMigration
                 [new Evidence(path, shown.Range.Start.Line, symbol)]
             )
         );
-        return true;
     }
 }

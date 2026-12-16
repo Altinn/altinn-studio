@@ -601,7 +601,10 @@ public sealed class LayoutDocumentTests
         Assert.Equal(0, bar.ValidateOnForward?.Types.Count);
         Assert.Null(bar.ValidateOnBackward);
         var custom = Assert.IsType<V8CustomButton>(read[4]);
-        Assert.Equal(["Component"], Assert.Single(custom.ActionValidations).Types);
+        Assert.Equal(
+            ["Component"],
+            Assert.Single(custom.Actions.Select(action => action.Validation).OfType<V8ShownValidations>()).Types
+        );
         Assert.Null(read[5].ShowValidations);
     }
 
