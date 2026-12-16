@@ -13,6 +13,7 @@ internal sealed class RuleHandlerParser
     private readonly Dictionary<string, JavaScriptFunction> _conditionalFunctions = new();
     private readonly Dictionary<string, JavaScriptFunction> _dataProcessingFunctions = new();
     private readonly Dictionary<string, object?> _globalConstants = new();
+    private HashSet<string>? _conditionalNames;
     private HashSet<string>? _dataProcessingNames;
 
     private readonly Action<string>? _warn;
@@ -33,6 +34,7 @@ internal sealed class RuleHandlerParser
         _conditionalFunctions.Clear();
         _dataProcessingFunctions.Clear();
         _globalConstants.Clear();
+        _conditionalNames = null;
         _dataProcessingNames = null;
         if (jsContent is null)
             return;
@@ -49,6 +51,7 @@ internal sealed class RuleHandlerParser
             var assigned = AssignedNames(program).ToHashSet(StringComparer.Ordinal);
             RemoveReassigned("conditionalRuleHandlerObject", _conditionalFunctions);
             RemoveReassigned("ruleHandlerObject", _dataProcessingFunctions);
+            _conditionalNames = DeclaredNames(program, "conditionalRuleHandlerObject", assigned);
             _dataProcessingNames = DeclaredNames(program, "ruleHandlerObject", assigned);
 
             void RemoveReassigned(string owner, Dictionary<string, JavaScriptFunction> functions)
@@ -87,6 +90,11 @@ internal sealed class RuleHandlerParser
     /// </summary>
     public bool LacksDataProcessingFunction(string functionName) =>
         _dataProcessingNames?.Contains(functionName) == false;
+
+    /// <summary>
+    /// <see cref="LacksDataProcessingFunction"/> for the conditional rendering handler object.
+    /// </summary>
+    public bool LacksConditionalFunction(string functionName) => _conditionalNames?.Contains(functionName) == false;
 
     /// <summary>
     /// Get all global constants extracted from the file

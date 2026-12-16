@@ -118,6 +118,19 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
         {
             var functionName = rule.SelectedFunction ?? "";
             var function = handler.GetConditionalFunction(functionName);
+            if (function is null && handler.LacksConditionalFunction(functionName))
+            {
+                findings.Add(
+                    UpgradeFinding.Warning(
+                        "layouts.conditionalFunction",
+                        $"Layout set '{set.Name}': dropped conditional rendering rule '{ruleId}' because "
+                            + $"{LegacyRuleSet.HandlerName} does not define '{functionName}', so v8 never applied it.",
+                        [set.Configuration, set.HandlerFile]
+                    )
+                );
+                dropped++;
+                continue;
+            }
             var parameters = rule.InputParams ?? [];
             var result = function is null
                 ? ConversionResult.Failed(

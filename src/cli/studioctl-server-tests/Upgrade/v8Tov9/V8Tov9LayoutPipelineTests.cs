@@ -149,11 +149,17 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
     {
         const string config = "ui/Task_1/RuleConfiguration.json";
         _app.Write(LayoutPath, """{"data":{"layout":[{"id":"a"}]}}""");
-        _app.Write(config, """{"data":{"conditionalRendering":{"before":{"selectedFields":{"first":"a"}}}}}""");
-        _app.Write("ui/Task_1/RuleHandler.js", "var conditionalRuleHandlerObject = {};");
+        _app.Write(
+            config,
+            """{"data":{"conditionalRendering":{"before":{"selectedFunction":"f","selectedFields":{"first":"a"}}}}}"""
+        );
+        _app.Write("ui/Task_1/RuleHandler.js", "var conditionalRuleHandlerObject = { f: obj => new Date() };");
         var first = await CheckLayouts();
         UpgradeWorkspace.ApplyDirect(first.Edits);
-        _app.Write(config, """{"data":{"conditionalRendering":{"after":{"selectedFields":{"first":"a"}}}}}""");
+        _app.Write(
+            config,
+            """{"data":{"conditionalRendering":{"after":{"selectedFunction":"f","selectedFields":{"first":"a"}}}}}"""
+        );
 
         var repeat = await CheckLayouts();
 
@@ -786,6 +792,12 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         true,
         false
     )]
+    [InlineData(
+        "layouts.conditionalFunction",
+        """{"selectedFunction":"absent","selectedFields":{"x":"a"}}""",
+        true,
+        true
+    )]
     public async Task RuleV8NeverAppliedIsDroppedAndTheFoldersMove(string code, string rule, bool handler, bool pages)
     {
         WriteV9Project();
@@ -810,6 +822,29 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_app.Root, "App/ui/first/RuleHandler.js")));
         Assert.False(File.Exists(Path.Combine(_app.Root, "App/ui/layout-sets.json")));
         Assert.True(File.Exists(Path.Combine(_app.Root, "App/ui/Task_2/layouts/Page.json")));
+        if (pages)
+            Assert.DoesNotContain("MANUAL", _app.Read("ui/Task_1/layouts/Page.json"), StringComparison.Ordinal);
+    }
+
+    // Without certainty that the handler lacks the function, the rule may have run in v8.
+    [Theory]
+    [InlineData("var conditionalRuleHandlerObject = {}; Object.assign(conditionalRuleHandlerObject, extra);")]
+    [InlineData("var conditionalRuleHandlerObject = { other: obj => true ")]
+    public async Task RuleWhoseFunctionTheHandlerMayDefineKeepsTheMarker(string handler)
+    {
+        _app.Write(LayoutPath, """{"data":{"layout":[{"id":"a","type":"Input"}]}}""");
+        _app.Write(
+            "ui/Task_1/RuleConfiguration.json",
+            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"absent","selectedFields":{"x":"a"}}}}}"""
+        );
+        _app.Write("ui/Task_1/RuleHandler.js", handler);
+
+        var result = await CheckLayouts();
+
+        Assert.DoesNotContain(result.Findings, f => f.Code == "layouts.conditionalFunction");
+        Assert.True(Assert.Single(result.Findings, f => f.Code == "layouts.conditionalTargets").RequiresManualWork);
+        UpgradeWorkspace.ApplyDirect(result.Edits);
+        Assert.Contains("MANUAL_CONVERSION_REQUIRED", _app.Read(LayoutPath), StringComparison.Ordinal);
     }
 
     [Fact]
