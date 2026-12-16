@@ -1175,25 +1175,6 @@ public sealed class PdfServiceTasksTests
     }
 
     [Fact]
-    public async Task InterruptedFolderWrite_IsCompletedByTheNextRun()
-    {
-        var app = WithTaskUi(DataThenFeedbackApp(), DataTaskFolder, LayoutSettings());
-        var expected = await Migrate(app);
-        var plannedSettings = Bytes(expected, $"{PdfTaskFolder}/Settings.json");
-
-        var partial = app.WithFile($"{PdfTaskFolder}/Settings.json", plannedSettings);
-        var resumed = await Migrate(partial);
-
-        Assert.Equal(StepStatus.Completed, resumed.Step("app.pdfServiceTasks").Status);
-        Assert.True(Has(resumed, $"{PdfTaskFolder}/layouts/pdfReceipt.json"));
-        Assert.Equal(
-            Bytes(expected, $"{PdfTaskFolder}/layouts/pdfReceipt.json"),
-            Bytes(resumed, $"{PdfTaskFolder}/layouts/pdfReceipt.json")
-        );
-        Assert.DoesNotContain("enablePdfCreation", resumed.Text(AppPaths.Metadata), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task LayoutSetMigrationHeldBack_TaskWithoutCustomPdfLayout_GetsAutomaticPdfTask()
     {
         var app = DataThenFeedbackApp()

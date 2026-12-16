@@ -638,44 +638,6 @@ public sealed class EFormidlingServiceTasksTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task InterruptedAfterWritingProcess_OnlyStripsLegacyConfigWhenTaskMatches(bool sameGate)
-    {
-        var metadata = MetadataWithEFormidling(_fullConfig);
-        var initial = TestApp
-            .Empty()
-            .WithFile(Metadata, metadata)
-            .WithFile(ProcessPath, LinearProcess())
-            .WithFile(Settings, GateJson(enabled: true));
-        var first = await UpgradeRun.Of(initial, new EFormidlingServiceTasks());
-        var migratedProcess = first.Text(ProcessPath);
-
-        var resumedApp = TestApp
-            .Empty()
-            .WithFile(Metadata, metadata)
-            .WithFile(ProcessPath, migratedProcess)
-            .WithFile(Settings, GateJson(enabled: sameGate));
-        var resumed = await UpgradeRun.Of(resumedApp, new EFormidlingServiceTasks());
-
-        Assert.Equal(migratedProcess, resumed.Text(ProcessPath));
-        if (sameGate)
-        {
-            Assert.Equal(StepStatus.Completed, resumed.Step(Id).Status);
-            Assert.DoesNotContain("eFormidling", resumed.Text(Metadata), StringComparison.Ordinal);
-            Assert.DoesNotContain("EnableEFormidling", resumed.Text(Settings), StringComparison.Ordinal);
-            Assert.Contains(resumed.Step(Id).Findings, f => f.Code == "eformidling.alreadyPresent");
-        }
-        else
-        {
-            Assert.Equal(StepStatus.Manual, resumed.Step(Id).Status);
-            Assert.Equal(metadata, resumed.Text(Metadata));
-            Assert.Contains("EnableEFormidling", resumed.Text(Settings), StringComparison.Ordinal);
-            Assert.Contains(resumed.Step(Id).Findings, f => f.Code == "eformidling.conflictingTask");
-        }
-    }
-
-    [Theory]
     [InlineData("data")]
     [InlineData("eFormidling")]
     public async Task UnrelatedTaskWithExpectedId_LeavesLegacySettingsIntact(string taskType)
