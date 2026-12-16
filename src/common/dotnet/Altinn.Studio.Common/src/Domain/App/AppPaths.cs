@@ -100,6 +100,9 @@ static class AppPaths
     /// <summary>The directory of layout sets or task folders.</summary>
     public const string Ui = App + "/ui";
 
+    /// <summary>The footer below the app's pages.</summary>
+    public const string Footer = Ui + "/footer.json";
+
     /// <summary>The name of the layout set declarations in older apps.</summary>
     public const string LayoutSetsFileName = "layout-sets.json";
 

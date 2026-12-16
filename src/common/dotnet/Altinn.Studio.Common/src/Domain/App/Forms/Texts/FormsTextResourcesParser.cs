@@ -62,6 +62,41 @@ sealed class FormsTextResourcesParser
         return _byId.TryGetValue(id, out List<TextResourceEntry>? resources) ? [.. resources] : [];
     }
 
+    /// <summary>Reads variable data sources independently of the resource id and translated value.</summary>
+    public bool TryParseDataSources(out ValueList<string> sources, [NotNullWhen(false)] out AppFileProblem? problem)
+    {
+        var list = _document.Root.GetProperty(FormsTextResourcesDocument.ResourcesName);
+        if (list.Type != NanoJsonType.Array)
+        {
+            sources = [];
+            bool missing = list.Type == NanoJsonType.Undefined;
+            problem = new AppFileProblem(
+                missing ? AppFileProblemKind.Missing : AppFileProblemKind.WrongType,
+                "/resources",
+                _document.Range(missing ? _document.Root : list)
+            );
+            return false;
+        }
+        var found = new List<string>();
+        foreach (var resource in _document.Resources)
+        {
+            if (resource.Node.Type != NanoJsonType.Object)
+                continue;
+            var variables = resource.Node.GetProperty("variables");
+            if (variables.Type != NanoJsonType.Array)
+                continue;
+            foreach (var variable in variables.EnumerateArray())
+                if (
+                    variable.Type == NanoJsonType.Object
+                    && variable.GetProperty("dataSource").TryGetString(out var source)
+                )
+                    found.Add(source);
+        }
+        sources = [.. found];
+        problem = null;
+        return true;
+    }
+
     /// <summary>Parses one text resource, or says what is wrong with it and where.</summary>
     public bool TryParse(
         TextResourceEntry resource,

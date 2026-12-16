@@ -36,68 +36,10 @@ sealed class V9UiSettingsWriter
     public void SetType(string type) => Set(V9UiSettingsParser.TypeName, type);
 
     /// <summary>Sets the page names in <c>pages.order</c>, adding <c>pages</c> when it is absent.</summary>
-    public void SetPageOrder(IEnumerable<string> pages)
-    {
-        SerializationCompat.ThrowIfNull(pages, nameof(pages));
-        string json = "[" + string.Join(", ", pages.Select(NanoJsonEdit.Quote)) + "]";
-        switch (
-            AppFileJson.Find(Document.Root, V9UiSettingsParser.PagesName, out NanoJsonProperty section, exactCase: true)
-        )
-        {
-            case 0:
-                _edit.Json.Add(
-                    Document.Root,
-                    V9UiSettingsParser.PagesName,
-                    "{ \"" + V9UiSettingsParser.OrderName + "\": " + json + " }"
-                );
-                return;
-            case 1 when section.Value.Type == NanoJsonType.Object:
-                break;
-            case 1:
-                throw new InvalidOperationException($"'{V9UiSettingsParser.PagesName}' is not a JSON object.");
-            default:
-                throw new InvalidOperationException($"'{V9UiSettingsParser.PagesName}' is written more than once.");
-        }
-
-        switch (
-            AppFileJson.Find(section.Value, V9UiSettingsParser.OrderName, out NanoJsonProperty order, exactCase: true)
-        )
-        {
-            case 0:
-                _edit.Json.Add(section.Value, V9UiSettingsParser.OrderName, json);
-                break;
-            case 1:
-                _edit.Json.Replace(order.Value, json);
-                break;
-            default:
-                throw new InvalidOperationException($"'{V9UiSettingsParser.OrderName}' is written more than once.");
-        }
-    }
+    public void SetPageOrder(IEnumerable<string> pages) => new FormsPageSettingsWriter(_edit).SetPageOrder(pages);
 
     /// <summary>Sets the <c>$schema</c> URI of the settings file.</summary>
-    public void SetSchema(string schema)
-    {
-        SerializationCompat.ThrowIfNull(schema, nameof(schema));
-        string json = NanoJsonEdit.Quote(schema);
-        switch (
-            AppFileJson.Find(
-                Document.Root,
-                V9UiSettingsParser.SchemaName,
-                out NanoJsonProperty written,
-                exactCase: true
-            )
-        )
-        {
-            case 0:
-                _edit.Json.Add(Document.Root, V9UiSettingsParser.SchemaName, json);
-                break;
-            case 1:
-                _edit.Json.Replace(written.Value, json);
-                break;
-            default:
-                throw new InvalidOperationException($"'{V9UiSettingsParser.SchemaName}' is written more than once.");
-        }
-    }
+    public void SetSchema(string schema) => new FormsPageSettingsWriter(_edit).SetSchema(schema);
 
     /// <summary>Sets <c>pages.pdfLayoutName</c> (and optional <c>pages.hideAppNameInPdf</c>) along with <c>pages.order</c>.</summary>
     public void SetPdfPages(string pdfLayoutName, IEnumerable<string> order, FormsExpression? hideAppNameInPdf = null)

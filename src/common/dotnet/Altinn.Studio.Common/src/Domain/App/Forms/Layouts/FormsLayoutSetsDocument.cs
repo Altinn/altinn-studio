@@ -31,6 +31,7 @@ sealed class FormsLayoutSetsDocument : IAppDocument
         var entries = new List<LayoutSetEntry>();
         if (count == 1 && sets.Value.Type == NanoJsonType.Array)
         {
+            HasSets = true;
             foreach (var (item, range) in file.Items(sets.Value))
             {
                 entries.Add(new LayoutSetEntry(this, item, entries.Count, range));
@@ -48,6 +49,15 @@ sealed class FormsLayoutSetsDocument : IAppDocument
         Sets = [.. entries];
         Problems = [.. problems];
     }
+
+    /// <summary>An empty v8 layout mapping.</summary>
+    public static TextContent Empty { get; } =
+        TextContent.From(
+            "{\n  \"$schema\": \"https://altinncdn.no/schemas/json/layout/layout-sets.schema.v1.json\",\n  \"sets\": []\n}\n"
+        );
+
+    /// <summary>Whether the file declares a sets array, even an empty one.</summary>
+    public bool HasSets { get; }
 
     /// <summary>The text of the file.</summary>
     public TextContent Content => _file.Content;

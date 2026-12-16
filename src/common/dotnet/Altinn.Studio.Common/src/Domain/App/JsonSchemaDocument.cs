@@ -24,6 +24,7 @@ sealed class JsonSchemaDocument : IAppDocument
     private JsonSchemaDocument(JsonObjectFile file)
     {
         _file = file;
+        bool found = false;
         foreach (NanoJsonProperty property in file.Root.EnumerateObject())
         {
             if (!property.IsPropertyName(SchemaName.AsSpan()))
@@ -31,13 +32,17 @@ sealed class JsonSchemaDocument : IAppDocument
                 continue;
             }
 
+            if (found)
+            {
+                Problems = [new AppFileProblem(AppFileProblemKind.Repeated, "/$schema", file.Range(property.Value))];
+                break;
+            }
+            found = true;
             if (property.Value.TryGetString(out string url))
             {
                 SchemaValue = property.Value;
                 Schema = url;
             }
-
-            break;
         }
     }
 
@@ -47,8 +52,10 @@ sealed class JsonSchemaDocument : IAppDocument
     /// <summary>The root <c>$schema</c> URI, or <c>null</c> when the root object has no string <c>$schema</c>.</summary>
     public string? Schema { get; }
 
-    /// <summary>Always empty: reading <c>$schema</c> does not validate the rest of the file.</summary>
-    public ValueList<AppFileProblem> Problems => [];
+    /// <summary>Whether the root schema is written more than once.</summary>
+    public ValueList<AppFileProblem> Problems { get; }
+
+    internal NanoJsonValue Root => _file.Root;
 
     internal NanoJsonValue? SchemaValue { get; }
 
@@ -103,6 +110,33 @@ sealed class JsonSchemaWriter
     {
         SerializationCompat.ThrowIfNull(edit, nameof(edit));
         _edit = edit;
+    }
+
+    /// <summary>Writes the schema as the first property, returning whether the file changed.</summary>
+    public bool SetSchemaFirst(string schema)
+    {
+        SerializationCompat.ThrowIfNull(schema, nameof(schema));
+        if (_edit.Document is not JsonSchemaDocument document)
+            throw new InvalidOperationException("Expected a JSON schema document.");
+        bool first = true;
+        foreach (var property in document.Root.EnumerateObject())
+        {
+            if (property.IsPropertyName("$schema".AsSpan()))
+            {
+                if (first)
+                {
+                    if (document.Schema == schema)
+                        return false;
+                    _edit.Json.Replace(property.Value, NanoJsonEdit.Quote(schema));
+                    return true;
+                }
+                _edit.Json.Remove(document.Root, property);
+                break;
+            }
+            first = false;
+        }
+        _edit.Json.AddFirst(document.Root, "$schema", NanoJsonEdit.Quote(schema));
+        return true;
     }
 
     /// <summary>

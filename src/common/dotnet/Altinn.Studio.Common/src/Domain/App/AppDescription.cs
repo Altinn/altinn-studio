@@ -117,6 +117,9 @@ abstract record AppDescription
         /// </summary>
         public abstract AppFrontendVersion? FrontendVersion { get; }
 
+        /// <summary>Layout sets without a corresponding UI folder identified by its Settings.json.</summary>
+        public ValueList<string> LayoutSetsWithoutSettings { get; internal init; }
+
         /// <summary>What the app has at <c>deployment/app.yaml</c>.</summary>
         public AppSpecFile SpecFile { get; }
 

@@ -36,6 +36,8 @@ sealed class FormsTextResourcesDocument : IAppDocument
         Problems = [.. problems];
     }
 
+    internal NanoJsonValue Root => _file.Root;
+
     /// <summary>The text of the file.</summary>
     public TextContent Content => _file.Content;
 
