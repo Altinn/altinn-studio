@@ -189,8 +189,8 @@ public sealed class DataProcessorOrderingTests
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.calculations").Status);
         var otherFile = "App/logic/ConvertedLegacyRules/OtherDataProcessor.cs";
-        Assert.NotNull(run.Result.Find(AppPath.Parse(ProcessorFile)));
-        Assert.NotNull(run.Result.Find(AppPath.Parse(otherFile)));
+        Assert.True(run.Has(ProcessorFile));
+        Assert.True(run.Has(otherFile));
 
         var updated = run.Text(AppPaths.Program);
         var (tryBody, finallyBody) = SplitTryFinally(updated);

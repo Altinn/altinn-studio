@@ -220,7 +220,7 @@ public sealed class RemoveHiddenDataSettingTests
         var step = run.Step(Id);
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Equal("hiddenData.review", Assert.Single(step.Findings).Code);
-        Assert.Null(run.Result.Find(AppPath.Parse(SettingsPath)));
+        Assert.False(run.Has(SettingsPath));
     }
 
     [Fact]

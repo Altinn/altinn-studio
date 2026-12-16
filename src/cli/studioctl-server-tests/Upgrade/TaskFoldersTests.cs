@@ -32,11 +32,6 @@ public sealed class TaskFoldersTests
     private static Task<UpgradeRun> Upgrade(TestApp app) =>
         UpgradeRun.Of(V8App.WithoutProject(app), V8App.ThroughTaskFolders([new ComponentFormProperties()]));
 
-    private static byte[] Bytes(UpgradeRun run, string path) =>
-        (run.Result.Find(AppPath.Parse(path)) ?? throw new InvalidOperationException(path)).Content.Bytes.ToArray();
-
-    private static bool Has(UpgradeRun run, string path) => run.Result.Find(AppPath.Parse(path)) is not null;
-
     private static IEnumerable<string> Found(UpgradeRun run) =>
         run.Step("layouts.tasks").Findings.Select(finding => finding.Code);
 
@@ -53,7 +48,7 @@ public sealed class TaskFoldersTests
         var first = await UpgradeRun.Of(snapshot, [.. upgrade.Migrations()]);
 
         Assert.Equal(["layouts.movedFolders"], Found(first));
-        Assert.False(Has(first, AppPaths.LayoutSets));
+        Assert.False(first.Has(AppPaths.LayoutSets));
         Assert.Equal(settings, first.Text("App/ui/Task_1/Settings.json"));
 
         var second = await UpgradeRun.Of(first.Result, [.. upgrade.Migrations()]);
@@ -97,11 +92,11 @@ public sealed class TaskFoldersTests
         var run = await Upgrade(app);
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
-        Assert.False(Has(run, AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/form/layouts/Page.json"));
-        Assert.False(Has(run, "App/ui/form/Settings.json"));
+        Assert.False(run.Has(AppPaths.LayoutSets));
+        Assert.False(run.Has("App/ui/form/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/form/Settings.json"));
         Assert.Equal(Page, run.Text("App/ui/Task_1/layouts/Page.json"));
-        Assert.Equal(image, Bytes(run, "App/ui/Task_1/assets/image.png"));
+        Assert.Equal(image, run.Bytes("App/ui/Task_1/assets/image.png"));
         Assert.Equal(
             "{\n  // the order\n  \"pages\": { \"order\": [\"Page\"] },\n  \"defaultDataType\": \"model\"\n}\n",
             run.Text("App/ui/Task_1/Settings.json")
@@ -133,8 +128,8 @@ public sealed class TaskFoldersTests
                 StringComparison.Ordinal
             );
         }
-        Assert.False(Has(run, "App/ui/form/layouts/Page.json"));
-        Assert.False(Has(run, AppPaths.UiSettings));
+        Assert.False(run.Has("App/ui/form/layouts/Page.json"));
+        Assert.False(run.Has(AppPaths.UiSettings));
     }
 
     [Theory]
@@ -160,7 +155,7 @@ public sealed class TaskFoldersTests
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
         Assert.Equal(Page, run.Text("App/ui/items/layouts/Item.json"));
-        Assert.False(Has(run, "App/ui/Task_2/layouts/Item.json"));
+        Assert.False(run.Has("App/ui/Task_2/layouts/Item.json"));
         Assert.True(
             FormsUiSettingsDocument.TryParse(
                 TextContent.From(run.Text("App/ui/items/Settings.json")),
@@ -181,7 +176,7 @@ public sealed class TaskFoldersTests
         var run = await Upgrade(app);
 
         Assert.Equal(Page, run.Text("App/ui/Task_3/layouts/Page.json"));
-        Assert.False(Has(run, "App/ui/Task_3/Settings.json"));
+        Assert.False(run.Has("App/ui/Task_3/Settings.json"));
     }
 
     [Theory]
@@ -223,7 +218,7 @@ public sealed class TaskFoldersTests
         Assert.Contains(code, Found(run));
         Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
         Assert.Equal(Page, run.Text("App/ui/form/layouts/Page.json"));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
     }
 
     [Fact]
@@ -255,8 +250,8 @@ public sealed class TaskFoldersTests
 
         Assert.Equal(StepStatus.Manual, run.Step("layouts.conditionalRendering").Status);
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
-        Assert.True(Has(run, AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.True(run.Has(AppPaths.LayoutSets));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
 
         var minimum = App("""{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
             .WithFile(
@@ -268,7 +263,7 @@ public sealed class TaskFoldersTests
 
         Assert.Equal(StepStatus.Manual, moved.Step("layouts.formProperties").Status);
         Assert.Equal(StepStatus.Completed, moved.Step("layouts.tasks").Status);
-        Assert.True(Has(moved, "App/ui/Task_1/layouts/Page.json"));
+        Assert.True(moved.Has("App/ui/Task_1/layouts/Page.json"));
     }
 
     [Fact]
@@ -353,8 +348,8 @@ public sealed class TaskFoldersTests
 
         Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
-        Assert.True(Has(run, AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.True(run.Has(AppPaths.LayoutSets));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
     }
 
     [Fact]
@@ -378,7 +373,7 @@ public sealed class TaskFoldersTests
         Assert.Contains("Task_2", run.Step("layouts.tasks").Findings[0].Message, StringComparison.Ordinal);
         Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
         Assert.Equal("Keep this file", run.Text("App/ui/Task_2"));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
     }
 
     [Theory]
@@ -399,8 +394,8 @@ public sealed class TaskFoldersTests
         Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
         Assert.Contains(code, Found(run));
         Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
-        Assert.False(Has(run, AppPaths.UiSettings));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has(AppPaths.UiSettings));
     }
 
     [Theory]
@@ -423,11 +418,11 @@ public sealed class TaskFoldersTests
         var run = await Upgrade(app);
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
-        Assert.False(Has(run, AppPaths.LayoutSets));
+        Assert.False(run.Has(AppPaths.LayoutSets));
         const string expected =
             "// { leading comment\r\n{\r\n  \"pages\" : { \"order\" : [\"A B\"] },\r\n  \"defaultDataType\" : \"model\", // comment\r\n}\r\n";
         byte[] expectedBytes = [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(expected)];
-        Assert.Equal(expectedBytes, Bytes(run, "App/ui/Task_1/Settings.json"));
+        Assert.Equal(expectedBytes, run.Bytes("App/ui/Task_1/Settings.json"));
     }
 
     [Theory]
@@ -479,7 +474,7 @@ public sealed class TaskFoldersTests
 
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
         Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
     }
 
     [Fact]
@@ -495,8 +490,8 @@ public sealed class TaskFoldersTests
         var run = await Upgrade(app);
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
-        Assert.False(Has(run, AppPaths.LayoutSets));
-        Assert.Equal(existing, Bytes(run, AppPaths.UiSettings));
+        Assert.False(run.Has(AppPaths.LayoutSets));
+        Assert.Equal(existing, run.Bytes(AppPaths.UiSettings));
     }
 
     [Fact]
@@ -530,7 +525,7 @@ public sealed class TaskFoldersTests
 
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
         Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
     }
 
     [Theory]
@@ -598,8 +593,8 @@ public sealed class TaskFoldersTests
         var run = await Upgrade(app);
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
-        Assert.False(Has(run, AppPaths.LayoutSets));
-        Assert.True(Has(run, $"App/ui/{taskId}/Settings.json"));
+        Assert.False(run.Has(AppPaths.LayoutSets));
+        Assert.True(run.Has($"App/ui/{taskId}/Settings.json"));
     }
 
     [Theory]
@@ -631,7 +626,7 @@ public sealed class TaskFoldersTests
         Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
         Assert.Contains(code, Found(run));
         Assert.Equal(mapping, run.Text(AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
     }
 
     [Theory]
@@ -654,9 +649,9 @@ public sealed class TaskFoldersTests
         var run = await Upgrade(app);
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
-        Assert.False(Has(run, AppPaths.LayoutSets));
+        Assert.False(run.Has(AppPaths.LayoutSets));
         Assert.Equal(Page, run.Text("App/ui/Task_1/layouts/Page.json"));
-        Assert.False(Has(run, "App/ui/Task_1/Settings.json"));
+        Assert.False(run.Has("App/ui/Task_1/Settings.json"));
     }
 
     [Theory]
@@ -676,7 +671,7 @@ public sealed class TaskFoldersTests
 
         Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
         Assert.Equal(["layouts.unknownTaskType"], Found(run));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
     }
 
     [Fact]
@@ -720,8 +715,8 @@ public sealed class TaskFoldersTests
         Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
         Assert.Equal([code], Found(run));
         Assert.Equal(mapping, run.Text(AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
-        Assert.False(Has(run, "App/ui/Task_2/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_2/layouts/Page.json"));
     }
 
     [Theory]
@@ -749,7 +744,7 @@ public sealed class TaskFoldersTests
             return;
         }
 
-        Assert.False(Has(run, AppPaths.LayoutSets));
+        Assert.False(run.Has(AppPaths.LayoutSets));
         foreach (var task in new[] { "Task_1", "Task_2" })
         {
             Assert.Equal(Page, run.Text($"App/ui/{task}/layouts/Page.json"));
@@ -779,8 +774,8 @@ public sealed class TaskFoldersTests
         var moved = await Upgrade(sharedTask);
 
         Assert.Equal(StepStatus.Completed, moved.Step("layouts.tasks").Status);
-        Assert.True(Has(moved, "App/ui/Task_1/layouts/Page.json"));
-        Assert.True(Has(moved, "App/ui/items/layouts/Item.json"));
+        Assert.True(moved.Has("App/ui/Task_1/layouts/Page.json"));
+        Assert.True(moved.Has("App/ui/items/layouts/Item.json"));
 
         var ownTask = App(
                 """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]},{"id":"items","dataType":"item","tasks":["Task_2"]}]}"""
@@ -819,9 +814,9 @@ public sealed class TaskFoldersTests
         Assert.Equal(StepStatus.Completed, first.Step("layouts.tasks").Status);
         Assert.Empty(second.Step("layouts.tasks").Findings);
         foreach (var task in tasks)
-            Assert.True(Has(first, $"App/ui/{task}/layouts/Page.json"));
+            Assert.True(first.Has($"App/ui/{task}/layouts/Page.json"));
         if (!tasks.Contains("form", StringComparer.Ordinal))
-            Assert.False(Has(first, "App/ui/form/layouts/Page.json"));
+            Assert.False(first.Has("App/ui/form/layouts/Page.json"));
 
         var expectedPaths = tasks.Select(task => AppPath.Parse($"App/ui/{task}/layouts/Page.json")).Order().ToArray();
         var repeated = second
@@ -848,6 +843,6 @@ public sealed class TaskFoldersTests
 
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
         Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
-        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
     }
 }

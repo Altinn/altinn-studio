@@ -132,7 +132,7 @@ public sealed class DataProcessingTests
         var run = await UpgradeRun.Of(Snapshot(app, compiled), new DataProcessing());
 
         Assert.Equal("Decision", Assert.Single(ReadCalculations(run)).Field);
-        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(ProcessorFile));
     }
 
     [Theory]
@@ -145,8 +145,8 @@ public sealed class DataProcessingTests
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
         Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
-        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(ProcessorFile));
+        Assert.False(run.Has(CalcFile));
         Assert.True(
             FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
         );
@@ -336,7 +336,7 @@ public sealed class DataProcessingTests
         var step = run.Step("layouts.calculations");
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Contains(step.Findings, finding => finding.Code == "layouts.expressionConflicts");
-        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(ProcessorFile));
         Assert.True(
             FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
         );
@@ -377,7 +377,7 @@ public sealed class DataProcessingTests
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Contains(step.Findings, f => f.Code == "layouts.processorCreated" && f.Kind == FindingKind.Changed);
         Assert.Contains(step.Findings, f => f.Code == "layouts.processorsRegistered" && f.Kind == FindingKind.Changed);
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
 
         var processorCode = run.Text(ProcessorFile);
         Assert.Contains("public class FormDataProcessor", processorCode, StringComparison.Ordinal);
@@ -441,7 +441,7 @@ public sealed class DataProcessingTests
         var step = run.Step("layouts.calculations");
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Single(ReadCalculations(run));
-        Assert.NotNull(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.True(run.Has(ProcessorFile));
         Assert.DoesNotContain("TODO: Manual conversion required", run.Text(ProcessorFile), StringComparison.Ordinal);
 
         var manualFinding = Assert.Single(step.Findings, f => f.Kind == FindingKind.Manual);
@@ -477,7 +477,7 @@ public sealed class DataProcessingTests
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
         Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
-        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(ProcessorFile));
         Assert.Equal(DefaultProgram, run.Text(AppPaths.Program));
         Assert.True(
             FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
@@ -565,7 +565,7 @@ public sealed class DataProcessingTests
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Contains(step.Findings, f => f.Code == "layouts.processorCreated");
         Assert.Contains(step.Findings, f => f.Code == "layouts.processorRegistration" && f.Kind == FindingKind.Manual);
-        Assert.NotNull(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.True(run.Has(ProcessorFile));
         Assert.True(
             FormsRuleConfigurationDocument.TryParse(TextContent.From(run.Text(Rules)).Encode(), out var rules, out _)
         );

@@ -190,7 +190,7 @@ public sealed class DataProcessingSchemaTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
         Assert.Equal(schema, run.Text(SchemaFile));
     }
 
@@ -207,7 +207,7 @@ public sealed class DataProcessingSchemaTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
         Assert.Equal(schema, run.Text(SchemaFile));
         Assert.Contains(
             run.Step("layouts.calculations").Findings,

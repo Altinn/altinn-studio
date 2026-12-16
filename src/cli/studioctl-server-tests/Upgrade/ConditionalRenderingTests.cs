@@ -798,7 +798,7 @@ public sealed class ConditionalRenderingTests
         Assert.Equal(rules, run.Text(Rules));
         Assert.Equal(Functions, run.Text(Handler));
         Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
-        Assert.Null(run.Result.Find(AppPath.Parse("App/ui/Task_2/layouts/Start.json")));
+        Assert.False(run.Has("App/ui/Task_2/layouts/Start.json"));
         Assert.Equal(StepStatus.Manual, run.Step("layouts.conditionalRendering").Status);
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
     }

@@ -28,7 +28,7 @@ public sealed class CustomReceiptTests
         var run = await UpgradeRun.Of(app, new CustomReceipt());
         Assert.Equal("""{"pages":{"order":["Done"]}}""", run.Text(Settings));
         Assert.Equal("{}", run.Text(second));
-        Assert.Null(run.Result.Find(AppPath.Parse(Page)));
+        Assert.False(run.Has(Page));
         Assert.Equal("page", run.Text("App/ui/receipt/layouts/Done.json"));
         Assert.Equal("other", run.Text("App/ui/b/layouts/Other.json"));
         Assert.Contains(

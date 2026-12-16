@@ -79,8 +79,8 @@ public sealed class IndexCshtmlTests
         var step = run.Step("app.indexCshtml");
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Equal([AppPath.Parse(Index)], step.ChangedFiles);
-        Assert.Null(run.Result.Find(AppPath.Parse(Index)));
-        Assert.Null(run.Result.Find(AppPath.Parse(Config)));
+        Assert.False(run.Has(Index));
+        Assert.False(run.Has(Config));
         Assert.Equal("assets.removedIndex", Assert.Single(step.Findings).Code);
     }
 
@@ -194,7 +194,7 @@ public sealed class IndexCshtmlTests
             run.Text("App/wwwroot/custom-js/script-1.js")
         );
         Assert.Equal("not valid JS {", run.Text("App/wwwroot/custom-js/script-2.js"));
-        Assert.Null(run.Result.Find(AppPath.Parse(Index)));
+        Assert.False(run.Has(Index));
     }
 
     [Theory]
@@ -230,7 +230,7 @@ public sealed class IndexCshtmlTests
         Assert.Contains(finding.Evidence, e => e.Path.Value == Config);
         Assert.Equal(existing, run.Text(Config));
         Assert.Equal(Markup, run.Text(Index));
-        Assert.Null(run.Result.Find(AppPath.Parse(Styles)));
+        Assert.False(run.Has(Styles));
     }
 
     [Fact]
@@ -274,7 +274,7 @@ public sealed class IndexCshtmlTests
         Assert.Equal("assets.matchingConfig", step.Findings[0].Code);
         Assert.Equal(existing, run.Result.Find(AppPath.Parse(Config))?.Content.Bytes.ToArray());
         Assert.Contains(".custom", run.Text(Styles), StringComparison.Ordinal);
-        Assert.Null(run.Result.Find(AppPath.Parse(Index)));
+        Assert.False(run.Has(Index));
     }
 
     [Fact]

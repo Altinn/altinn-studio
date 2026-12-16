@@ -73,7 +73,7 @@ public sealed class FileOperationsTests
 
         var run = await UpgradeRun.Of(Names.App("lists/a.json", "lists/b.json"), deletes, reads);
 
-        Assert.Null(run.Result.Find(AppPath.Parse("lists/a.json")));
+        Assert.False(run.Has("lists/a.json"));
         Assert.Equal(["lists/b.json"], seen.Distinct());
         Assert.Equal(["lists/a.json"], run.Step("deletes").ChangedFiles.Select(path => path.Value));
     }
@@ -94,7 +94,7 @@ public sealed class FileOperationsTests
 
         var run = await UpgradeRun.Of(Names.App("lists/old.json", "lists/other.json"), moves);
 
-        Assert.Null(run.Result.Find(AppPath.Parse("lists/old.json")));
+        Assert.False(run.Has("lists/old.json"));
         Assert.Equal(["edited"], Names.In(run, "lists/new.json"));
         Assert.Equal(["lists/old.json", "lists/new.json"], run.Step("moves").ChangedFiles.Select(path => path.Value));
     }

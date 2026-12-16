@@ -147,7 +147,7 @@ public sealed class CSharpFilesTests
 
         var run = await UpgradeRun.Of(TestApp.Empty().WithFile("App/Old.cs", "class Old { }\n"), replaces, reads);
 
-        Assert.Null(run.Result.Find(AppPath.Parse("App/Old.cs")));
+        Assert.False(run.Has("App/Old.cs"));
         Assert.Equal("class New { }\n", run.Text("App/logic/New.cs"));
         Assert.Equal(["App/logic/New.cs"], seen.Distinct());
     }

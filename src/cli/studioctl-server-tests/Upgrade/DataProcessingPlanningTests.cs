@@ -87,7 +87,7 @@ public sealed class DataProcessingPlanningTests
     {
         var run = await UpgradeRun.Of(Snapshot(SelectionApp(body)), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
         Assert.Single(run.Step("layouts.calculations").Findings, f => f.Code == "layouts.expressionFallback");
     }
 
@@ -99,7 +99,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
         var fallback = Assert.Single(
             run.Step("layouts.calculations").Findings,
             f => f.Code == "layouts.expressionFallback"
@@ -146,7 +146,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
         Assert.Single(run.Step("layouts.calculations").Findings, f => f.Code == "layouts.expressionFallback");
     }
 
@@ -186,7 +186,7 @@ public sealed class DataProcessingPlanningTests
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.calculations").Status);
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
         var processor = run.Text(ProcessorFile);
         Assert.Contains("model.other = ", processor, StringComparison.Ordinal);
         Assert.Contains("model.result = ", processor, StringComparison.Ordinal);
@@ -208,7 +208,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
     }
 
     [Fact]
@@ -237,8 +237,8 @@ public sealed class DataProcessingPlanningTests
                     StringComparison.Ordinal
                 )
         );
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
-        Assert.NotNull(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(CalcFile));
+        Assert.True(run.Has(ProcessorFile));
     }
 
     [Theory]
@@ -256,7 +256,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Equal(supported, run.Result.Find(AppPath.Parse(CalcFile)) is not null);
+        Assert.Equal(supported, run.Has(CalcFile));
         if (supported)
         {
             var calc = Assert.Single(ReadCalculations(run));
@@ -375,7 +375,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
     }
 
     [Theory]
@@ -413,8 +413,8 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
-        Assert.NotNull(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(CalcFile));
+        Assert.True(run.Has(ProcessorFile));
     }
 
     [Fact]
@@ -524,9 +524,9 @@ public sealed class DataProcessingPlanningTests
             );
             Assert.Contains(collisions, f => f.Message.Contains("Layout set 'form'", StringComparison.Ordinal));
             Assert.Contains(collisions, f => f.Message.Contains("Layout set 'fo-rm'", StringComparison.Ordinal));
-            Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
-            Assert.NotNull(run.Result.Find(AppPath.Parse(Handler)));
-            Assert.NotNull(run.Result.Find(AppPath.Parse("App/ui/fo-rm/RuleHandler.js")));
+            Assert.False(run.Has(ProcessorFile));
+            Assert.True(run.Has(Handler));
+            Assert.True(run.Has("App/ui/fo-rm/RuleHandler.js"));
         }
         else
         {
@@ -535,8 +535,8 @@ public sealed class DataProcessingPlanningTests
             var calc = Assert.Single(ReadCalculations(run));
             Assert.Equal("other", calc.Field);
             Assert.Equal(5d, Evaluate(calc.Expression, new() { ["a"] = 2, ["b"] = 3 }));
-            Assert.Null(run.Result.Find(AppPath.Parse(Handler)));
-            Assert.Null(run.Result.Find(AppPath.Parse("App/ui/fo-rm/RuleHandler.js")));
+            Assert.False(run.Has(Handler));
+            Assert.False(run.Has("App/ui/fo-rm/RuleHandler.js"));
         }
     }
 
@@ -635,7 +635,7 @@ public sealed class DataProcessingPlanningTests
             f => f.Code == "layouts.processorCollision" && f.Message.Contains("collides", StringComparison.Ordinal)
         );
         Assert.Equal(original, run.Text(ProcessorFile));
-        Assert.NotNull(run.Result.Find(AppPath.Parse(Handler)));
+        Assert.True(run.Has(Handler));
     }
 
     [Theory]
@@ -679,7 +679,7 @@ public sealed class DataProcessingPlanningTests
             Assert.Equal("other", calc.Field);
         }
         else
-            Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+            Assert.False(run.Has(CalcFile));
     }
 
     [Fact]
@@ -759,7 +759,7 @@ public sealed class DataProcessingPlanningTests
         Assert.Equal(["other", "result"], items.Select(item => item.Field));
         Assert.Equal(7d, Evaluate(items[0].Expression, new()));
         Assert.Equal(5d, Evaluate(items[1].Expression, new() { ["a"] = 2, ["b"] = 3 }));
-        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(ProcessorFile));
     }
 
     [Theory]
@@ -809,7 +809,7 @@ public sealed class DataProcessingPlanningTests
         Assert.Equal(StepStatus.Manual, run.Step("layouts.calculations").Status);
         Assert.Equal(2, run.Step("layouts.calculations").Findings.Count(f => f.Code == "layouts.expressionConflicts"));
         Assert.Equal(calcText, run.Text(CalcFile));
-        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(ProcessorFile));
         Assert.Equal(["sum", "rounded"], ReadRuleIds(run));
     }
 
@@ -837,7 +837,7 @@ public sealed class DataProcessingPlanningTests
         );
         Assert.True(new V9UiSettingsParser(settings).TryParse(out var parsed, out _));
         Assert.Equal("model", parsed.DefaultDataType);
-        Assert.Null(run.Result.Find(AppPath.Parse(AppPaths.LayoutSets)));
+        Assert.False(run.Has(AppPaths.LayoutSets));
     }
 
     [Fact]
@@ -866,8 +866,8 @@ public sealed class DataProcessingPlanningTests
         );
         Assert.Equal(originalHandler, run.Text(Handler));
         Assert.Equal(originalConfig, run.Text(Rules));
-        Assert.NotNull(run.Result.Find(AppPath.Parse(AppPaths.LayoutSets)));
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.True(run.Has(AppPaths.LayoutSets));
+        Assert.False(run.Has(CalcFile));
     }
 
     [Fact]
@@ -887,8 +887,8 @@ public sealed class DataProcessingPlanningTests
         Assert.Contains("model.other = ", processor, StringComparison.Ordinal);
         Assert.DoesNotContain("model.result = ", processor, StringComparison.Ordinal);
         Assert.Contains("ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>", run.Text(AppPaths.Program));
-        Assert.Null(run.Result.Find(AppPath.Parse(Handler)));
-        Assert.Null(run.Result.Find(AppPath.Parse(Rules)));
+        Assert.False(run.Has(Handler));
+        Assert.False(run.Has(Rules));
     }
 
     [Fact]
@@ -898,7 +898,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
         Assert.Contains(
             run.Step("layouts.calculations").Findings,
             f =>
@@ -952,10 +952,10 @@ public sealed class DataProcessingPlanningTests
 
         var calc = Assert.Single(ReadCalculations(run));
         Assert.Equal(5d, Evaluate(calc.Expression, new() { ["a"] = 2, ["b"] = 3 }));
-        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(ProcessorFile));
         Assert.DoesNotContain("FormDataProcessor", run.Text(AppPaths.Program), StringComparison.Ordinal);
-        Assert.Null(run.Result.Find(AppPath.Parse(Rules)));
-        Assert.Null(run.Result.Find(AppPath.Parse(Handler)));
+        Assert.False(run.Has(Rules));
+        Assert.False(run.Has(Handler));
     }
 
     [Fact]
@@ -999,7 +999,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new ConditionalRendering(), new DataProcessing(), new RuleFiles());
 
-        Assert.NotNull(run.Result.Find(AppPath.Parse(Rules)));
+        Assert.True(run.Has(Rules));
         Assert.Empty(ReadRuleIds(run));
         var calc = Assert.Single(ReadCalculations(run));
         Assert.Equal("result", calc.Field);
@@ -1049,8 +1049,8 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
-        Assert.Null(run.Result.Find(AppPath.Parse(ProcessorFile)));
+        Assert.False(run.Has(CalcFile));
+        Assert.False(run.Has(ProcessorFile));
         Assert.Equal(["constant"], ReadRuleIds(run));
     }
 
@@ -1068,7 +1068,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
     }
 
     [Fact]
@@ -1128,7 +1128,7 @@ public sealed class DataProcessingPlanningTests
 
         var run = await UpgradeRun.Of(Snapshot(app), new DataProcessing());
 
-        Assert.Null(run.Result.Find(AppPath.Parse(CalcFile)));
+        Assert.False(run.Has(CalcFile));
         Assert.Equal(existing, run.Text("App/logic/ConvertedLegacyRules/Layout1formDataProcessor.cs"));
         Assert.Contains(run.Step("layouts.calculations").Findings, f => f.Code == "layouts.processorConflict");
     }

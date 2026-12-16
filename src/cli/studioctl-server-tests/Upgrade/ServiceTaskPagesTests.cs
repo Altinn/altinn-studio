@@ -52,11 +52,6 @@ public sealed class ServiceTaskPagesTests
             );
     }
 
-    private static bool Has(UpgradeRun run, string path) => run.Result.Find(AppPath.Parse(path)) is not null;
-
-    private static byte[] Bytes(UpgradeRun run, string path) =>
-        (run.Result.Find(AppPath.Parse(path)) ?? throw new InvalidOperationException(path)).Content.Bytes.ToArray();
-
     private static Task<UpgradeRun> Migrate(TestApp app) => UpgradeRun.Of(app, new ServiceTaskPages());
 
     [Theory]
@@ -77,7 +72,7 @@ public sealed class ServiceTaskPagesTests
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Empty(step.Findings);
         Assert.Equal(Settings(), run.Text("App/ui/Task_1/Settings.json"));
-        Assert.True(Has(run, "App/ui/Task_1/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/Task_1/layouts/ServiceTask.json"));
     }
 
     [Fact]
@@ -101,8 +96,8 @@ public sealed class ServiceTaskPagesTests
             Assert.Single(decision.Evidence)
         );
         Assert.Equal(Settings(order: ""), run.Text("App/ui/PdfTask/Settings.json"));
-        Assert.False(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
-        Assert.True(Has(run, "App/ui/PdfTask/layouts/PdfLayout.json"));
+        Assert.False(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/PdfTask/layouts/PdfLayout.json"));
         Assert.Contains(
             "Removed the page 'ServiceTask' Altinn Studio generated in ui/PdfTask",
             decision.Message,
@@ -146,9 +141,9 @@ public sealed class ServiceTaskPagesTests
         var expected = settings.Replace("[ \"ServiceTask\" ]", "[]", StringComparison.Ordinal).Replace("\n", "\r\n");
         Assert.Equal(
             [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(expected)],
-            Bytes(run, "App/ui/PdfTask/Settings.json")
+            run.Bytes("App/ui/PdfTask/Settings.json")
         );
-        Assert.False(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.False(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
     }
 
     [Fact]
@@ -166,7 +161,7 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Equal(Settings(order: ""), run.Text("App/ui/PdfTask/Settings.json"));
-        Assert.True(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
         var finding = Assert.Single(step.Findings);
         Assert.Equal(("process.unlistedFailurePages", FindingKind.Changed), (finding.Code, finding.Kind));
         Assert.Contains("[ServiceTask]", finding.Message, StringComparison.Ordinal);
@@ -193,7 +188,7 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Equal(Settings(order: ""), run.Text("App/ui/PdfTask/Settings.json"));
-        Assert.True(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
         var finding = Assert.Single(step.Findings);
         Assert.Contains(
             "Took the page(s) [ServiceTask] out of pages.order in ui/PdfTask and kept their layout files",
@@ -222,8 +217,8 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Equal(Settings(order: ""), run.Text("App/ui/PdfTask/Settings.json"));
-        Assert.False(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
-        Assert.True(Has(run, "App/ui/PdfTask/layouts/Intro.json"));
+        Assert.False(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/PdfTask/layouts/Intro.json"));
         Assert.Collection(
             step.Findings,
             f => Assert.Contains("Removed the page 'ServiceTask'", f.Message, StringComparison.Ordinal),
@@ -278,8 +273,8 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Equal("""{ "pages": { "order": [] } }""", run.Text("App/ui/SubformPdf/Settings.json"));
-        Assert.False(Has(run, "App/ui/SubformPdf/layouts/ServiceTask.json"));
-        Assert.True(Has(run, "App/ui/SubformPdf/layouts/Failed.json"));
+        Assert.False(run.Has("App/ui/SubformPdf/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/SubformPdf/layouts/Failed.json"));
         Assert.Collection(
             step.Findings,
             f => Assert.Contains("Removed the page 'ServiceTask'", f.Message, StringComparison.Ordinal),
@@ -308,7 +303,7 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Equal(settings, run.Text("App/ui/PdfTask/Settings.json"));
-        Assert.True(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
         Assert.Contains("[ServiceTask]", Assert.Single(step.Findings).Message, StringComparison.Ordinal);
     }
 
@@ -362,7 +357,7 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Equal(settings, run.Text("App/ui/Service/Settings.json"));
-        Assert.Equal(pageBefore, Bytes(run, "App/ui/Service/layouts/ServiceTask.json"));
+        Assert.Equal(pageBefore, run.Bytes("App/ui/Service/layouts/ServiceTask.json"));
         var finding = Assert.Single(step.Findings);
         Assert.Equal(FindingKind.Manual, finding.Kind);
         Assert.Contains("[ServiceTask]", finding.Message, StringComparison.Ordinal);
@@ -388,7 +383,7 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Equal("""{ "pages": { "order": ["Waiting"] } }""", run.Text("App/ui/Service/Settings.json"));
-        Assert.False(Has(run, "App/ui/Service/layouts/ServiceTask.json"));
+        Assert.False(run.Has("App/ui/Service/layouts/ServiceTask.json"));
         var removed = Assert.Single(step.Findings, f => f.Kind == FindingKind.Changed);
         Assert.Contains(
             $"so Service task 'Service' ({taskType}) would have shown it",
@@ -452,10 +447,10 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Empty(step.Findings);
-        Assert.True(Has(run, "App/ui/Task_1/layouts/ServiceTask.json"));
-        Assert.True(Has(run, "App/ui/Signing/layouts/ServiceTask.json"));
-        Assert.True(Has(run, "App/ui/EFormidling/layouts/ServiceTask.json"));
-        Assert.True(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/Task_1/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/Signing/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/EFormidling/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
     }
 
     [Theory]
@@ -476,8 +471,8 @@ public sealed class ServiceTaskPagesTests
         var step = run.Step("app.serviceTaskPages");
 
         Assert.Equal(StepStatus.Completed, step.Status);
-        Assert.False(Has(run, "App/ui/Service/Settings.json"));
-        Assert.False(Has(run, "App/ui/Service/layouts/ServiceTask.json"));
+        Assert.False(run.Has("App/ui/Service/Settings.json"));
+        Assert.False(run.Has("App/ui/Service/layouts/ServiceTask.json"));
         Assert.Equal(
             ["process.removedGeneratedPage", "process.removedServiceFolder"],
             step.Findings.Select(f => f.Code)
@@ -502,8 +497,8 @@ public sealed class ServiceTaskPagesTests
         var step = run.Step("app.serviceTaskPages");
 
         Assert.Equal(StepStatus.Completed, step.Status);
-        Assert.False(Has(run, "App/ui/SubformPdf/Settings.json"));
-        Assert.False(Has(run, "App/ui/SubformPdf/layouts/ServiceTask.json"));
+        Assert.False(run.Has("App/ui/SubformPdf/Settings.json"));
+        Assert.False(run.Has("App/ui/SubformPdf/layouts/ServiceTask.json"));
         Assert.Equal(["process.removedEmptyPage", "process.removedServiceFolder"], step.Findings.Select(f => f.Code));
         Assert.StartsWith(
             "Removed the empty page 'ServiceTask' in ui/SubformPdf",
@@ -529,7 +524,7 @@ public sealed class ServiceTaskPagesTests
 
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Empty(step.Findings);
-        Assert.True(Has(run, "App/ui/Service/Settings.json"));
+        Assert.True(run.Has("App/ui/Service/Settings.json"));
     }
 
     [Theory]
@@ -577,7 +572,7 @@ public sealed class ServiceTaskPagesTests
         Assert.Equal(("process.pendingServiceLayouts", FindingKind.Manual), (finding.Code, finding.Kind));
         Assert.Contains("[PdfTask, EFormidling]", finding.Message, StringComparison.Ordinal);
         Assert.Contains("layout-sets.json", finding.Message, StringComparison.Ordinal);
-        Assert.True(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
     }
 
     [Theory]
@@ -599,7 +594,7 @@ public sealed class ServiceTaskPagesTests
         var finding = Assert.Single(step.Findings);
         Assert.Equal(("process.unreadableServiceSettings", FindingKind.Manual), (finding.Code, finding.Kind));
         Assert.Contains("Could not read ui/Service/Settings.json", finding.Message, StringComparison.Ordinal);
-        Assert.True(Has(run, "App/ui/Service/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/Service/layouts/ServiceTask.json"));
     }
 
     [Fact]
@@ -656,11 +651,11 @@ public sealed class ServiceTaskPagesTests
             step.Findings,
             f => f.Message.StartsWith("Removed the page 'ServiceTask'", StringComparison.Ordinal)
         );
-        Assert.False(Has(run, AppPaths.LayoutSets));
+        Assert.False(run.Has(AppPaths.LayoutSets));
         var pages = JsonNode.Parse(run.Text("App/ui/PdfTask/Settings.json"))?["pages"];
         Assert.Equal("""{"pdfLayoutName":"PdfLayout","order":[]}""", pages?.ToJsonString());
-        Assert.False(Has(run, "App/ui/PdfTask/layouts/ServiceTask.json"));
-        Assert.True(Has(run, "App/ui/PdfTask/layouts/PdfLayout.json"));
+        Assert.False(run.Has("App/ui/PdfTask/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/PdfTask/layouts/PdfLayout.json"));
     }
 
     [Fact]
@@ -682,17 +677,17 @@ public sealed class ServiceTaskPagesTests
         var process = run.Text(AppPaths.Process);
         Assert.Contains("<altinn:subformUiFolder>subform</altinn:subformUiFolder>", process, StringComparison.Ordinal);
         Assert.DoesNotContain("subformComponentId", process, StringComparison.Ordinal);
-        Assert.False(Has(run, AppPaths.LayoutSets));
+        Assert.False(run.Has(AppPaths.LayoutSets));
         var pagesStep = run.Step("app.serviceTaskPages");
         Assert.Equal(StepStatus.Completed, pagesStep.Status);
         Assert.Contains(
             pagesStep.Findings,
             f => f.Message.StartsWith("Removed ui/SubformPdf", StringComparison.Ordinal)
         );
-        Assert.False(Has(run, "App/ui/SubformPdf/Settings.json"));
-        Assert.False(Has(run, "App/ui/SubformPdf/layouts/ServiceTask.json"));
-        Assert.False(Has(run, "App/ui/subform-pdf/Settings.json"));
-        Assert.True(Has(run, "App/ui/subform/Settings.json"));
+        Assert.False(run.Has("App/ui/SubformPdf/Settings.json"));
+        Assert.False(run.Has("App/ui/SubformPdf/layouts/ServiceTask.json"));
+        Assert.False(run.Has("App/ui/subform-pdf/Settings.json"));
+        Assert.True(run.Has("App/ui/subform/Settings.json"));
     }
 
     [Fact]
@@ -711,7 +706,7 @@ public sealed class ServiceTaskPagesTests
         var finding = Assert.Single(pagesStep.Findings);
         Assert.Equal(("process.unlistedFailurePages", FindingKind.Changed), (finding.Code, finding.Kind));
         Assert.Contains("Took the page(s) [ServiceTask] out of pages.order", finding.Message, StringComparison.Ordinal);
-        Assert.True(Has(run, "App/ui/SubformPdf/layouts/ServiceTask.json"));
+        Assert.True(run.Has("App/ui/SubformPdf/layouts/ServiceTask.json"));
     }
 
     private static Task<UpgradeRun> RunSubformUpgrade(string taskPageComponents)

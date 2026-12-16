@@ -111,7 +111,7 @@ public sealed class UnusedPdfFormattersTests
 
         var run = await Run(app);
 
-        Assert.Null(run.Result.Find(AppPath.Parse(FormatterPath)));
+        Assert.False(run.Has(FormatterPath));
         Assert.Equal(RegistrationRemoved, run.Text(ServicesPath));
         var step = run.Step(Id);
         var finding = Assert.Single(step.Findings);
@@ -132,7 +132,7 @@ public sealed class UnusedPdfFormattersTests
     {
         var run = await Run(TestApp.Empty().WithFile(FormatterPath, Formatter(WithLogic)));
 
-        Assert.Null(run.Result.Find(AppPath.Parse(FormatterPath)));
+        Assert.False(run.Has(FormatterPath));
         Assert.Contains("never registered", Assert.Single(run.Step(Id).Findings).Message, StringComparison.Ordinal);
     }
 

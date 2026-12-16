@@ -33,9 +33,6 @@ public sealed class SubformPdfConfigTests
             ).Select(component => component?["id"]?.GetValue<string>()),
         ];
 
-    private static byte[] Bytes(UpgradeRun run, string path) =>
-        (run.Result.Find(AppPath.Parse(path)) ?? throw new InvalidOperationException(path)).Content.Bytes.ToArray();
-
     private static Task<UpgradeRun> Migrate(TestApp app) => UpgradeRun.Of(app, new SubformPdfConfig());
 
     [Fact]
@@ -73,7 +70,7 @@ public sealed class SubformPdfConfigTests
             run.Text(AppPaths.Process)
         );
         Assert.Equal(["service-task-waiting-title", "service-task-waiting-body"], ComponentIds(run, "SubformPdf"));
-        Assert.NotNull(run.Result.Find(AppPath.Parse("App/ui/SubformFolder/Settings.json")));
+        Assert.True(run.Has("App/ui/SubformFolder/Settings.json"));
     }
 
     [Fact]
@@ -132,7 +129,7 @@ public sealed class SubformPdfConfigTests
         Assert.Equal(StepStatus.Completed, run.Step("app.subformPdfConfig").Status);
         Assert.Equal(Process(SubformPdfTask("SubformPdf", uiFolder: "SubformFolder")), run.Text(AppPaths.Process));
         Assert.Equal(["custom-text"], ComponentIds(run, "SubformPdf"));
-        Assert.NotNull(run.Result.Find(AppPath.Parse("App/ui/SubformPdf/RuleHandler.js")));
+        Assert.True(run.Has("App/ui/SubformPdf/RuleHandler.js"));
     }
 
     [Fact]
@@ -167,7 +164,7 @@ public sealed class SubformPdfConfigTests
 
         Assert.Equal(StepStatus.Manual, step.Status);
         Assert.Equal(process, run.Text(AppPaths.Process));
-        Assert.NotNull(run.Result.Find(AppPath.Parse("App/ui/SubformPdf/Settings.json")));
+        Assert.True(run.Has("App/ui/SubformPdf/Settings.json"));
         var finding = Assert.Single(step.Findings);
         Assert.Equal(("pdf.unresolvedSubformComponent", FindingKind.Manual), (finding.Code, finding.Kind));
         Assert.Contains("'SubformPdf'", finding.Message, StringComparison.Ordinal);
@@ -303,7 +300,7 @@ public sealed class SubformPdfConfigTests
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Empty(step.Findings);
         Assert.Equal(process, run.Text(AppPaths.Process));
-        Assert.NotNull(run.Result.Find(AppPath.Parse("App/ui/Task_Pdf/Settings.json")));
+        Assert.True(run.Has("App/ui/Task_Pdf/Settings.json"));
     }
 
     [Fact]
@@ -465,7 +462,7 @@ public sealed class SubformPdfConfigTests
         var expected = settings.Replace("\n}", ",\n  \"type\": \"subform\"\n}", StringComparison.Ordinal);
         Assert.Equal(
             [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(expected.Replace("\n", "\r\n"))],
-            Bytes(run, "App/ui/SubformFolder/Settings.json")
+            run.Bytes("App/ui/SubformFolder/Settings.json")
         );
         Assert.Contains(
             step.Findings,
@@ -545,7 +542,7 @@ public sealed class SubformPdfConfigTests
         var run = await Migrate(app);
 
         var expected = Process(SubformPdfTask("SubformPdf", uiFolder: "SubformFolder")).Replace("\n", "\r\n");
-        Assert.Equal([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(expected)], Bytes(run, AppPaths.Process));
+        Assert.Equal([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(expected)], run.Bytes(AppPaths.Process));
     }
 
     [Fact]
@@ -582,6 +579,6 @@ public sealed class SubformPdfConfigTests
         Assert.Contains("<altinn:subformUiFolder>subform</altinn:subformUiFolder>", run.Text(AppPaths.Process));
         Assert.DoesNotContain("subformComponentId", run.Text(AppPaths.Process));
         Assert.Equal(["service-task-waiting-title", "service-task-waiting-body"], ComponentIds(run, "SubformPdf"));
-        Assert.Null(run.Result.Find(AppPath.Parse(AppPaths.LayoutSets)));
+        Assert.False(run.Has(AppPaths.LayoutSets));
     }
 }

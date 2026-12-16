@@ -65,6 +65,13 @@ internal sealed class UpgradeRun
 
     public UpgradeStep Step(string id) => Steps.Single(step => step.Id == id);
 
+    public bool Has(string path) => Result.Find(AppPath.Parse(path)) is not null;
+
+    public byte[] Bytes(string path) =>
+        (
+            Result.Find(AppPath.Parse(path)) ?? throw new InvalidOperationException($"No {path}.")
+        ).Content.Bytes.ToArray();
+
     public string Text(string path)
     {
         var file = Result.Find(AppPath.Parse(path)) ?? throw new InvalidOperationException($"No {path}.");

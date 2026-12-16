@@ -161,13 +161,6 @@ public sealed class PdfServiceTasksTests
 
     private static Task<UpgradeRun> Migrate(TestApp app) => UpgradeRun.Of(app, new PdfServiceTasks());
 
-    private static bool Has(UpgradeRun run, string path) => run.Result.Find(AppPath.Parse(path)) is not null;
-
-    private static byte[] Bytes(UpgradeRun run, string path) =>
-        (
-            run.Result.Find(AppPath.Parse(path)) ?? throw new InvalidOperationException($"No {path}.")
-        ).Content.Bytes.ToArray();
-
     private static JsonNode ParseJson(string text) =>
         JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })
         ?? throw new InvalidOperationException("File holds no JSON");
@@ -285,7 +278,7 @@ public sealed class PdfServiceTasksTests
 
         Assert.Equal(StepStatus.Completed, run.Step("app.pdfServiceTasks").Status);
         Assert.NotNull(ElementById(ProcessOf(run), "PdfTask_Task_1"));
-        var updated = Bytes(run, AppPaths.Metadata);
+        var updated = run.Bytes(AppPaths.Metadata);
         Assert.Equal(bom, updated is [0xEF, 0xBB, 0xBF, ..]);
         Assert.Equal(
             source.Replace("\"EnableP\\u0064fCreation\":true, ", "", StringComparison.Ordinal),
@@ -579,7 +572,7 @@ public sealed class PdfServiceTasksTests
             .WithFile(AppPaths.Process, bom ? [0xEF, 0xBB, 0xBF, .. bytes] : bytes);
 
         var run = await Migrate(app);
-        Assert.Equal(bom, Bytes(run, AppPaths.Process) is [0xEF, 0xBB, 0xBF, ..]);
+        Assert.Equal(bom, run.Bytes(AppPaths.Process) is [0xEF, 0xBB, 0xBF, ..]);
     }
 
     [Theory]
@@ -812,9 +805,9 @@ public sealed class PdfServiceTasksTests
         Assert.False(HasAutoPdfTaskIds(pdfTask));
 
         // Own layout set has only Settings.json and layouts/pdfReceipt.json
-        Assert.True(Has(run, $"{PdfTaskFolder}/Settings.json"));
-        Assert.True(Has(run, $"{PdfTaskFolder}/layouts/pdfReceipt.json"));
-        Assert.False(Has(run, $"{PdfTaskFolder}/layouts/01_Intro.json"));
+        Assert.True(run.Has($"{PdfTaskFolder}/Settings.json"));
+        Assert.True(run.Has($"{PdfTaskFolder}/layouts/pdfReceipt.json"));
+        Assert.False(run.Has($"{PdfTaskFolder}/layouts/01_Intro.json"));
 
         // Settings preserve hideAppNameInPdf and set empty pages.order + defaultDataType
         var pdfSettings = ParseJson(run.Text($"{PdfTaskFolder}/Settings.json"));
@@ -824,7 +817,7 @@ public sealed class PdfServiceTasksTests
         Assert.Equal("datamodel", pdfSettings["defaultDataType"]?.GetValue<string>());
 
         // Layout keeps BOM, retargets Summary2, converts Summary, leaves self-targets alone
-        Assert.True(Bytes(run, $"{PdfTaskFolder}/layouts/pdfReceipt.json") is [0xEF, 0xBB, 0xBF, ..]);
+        Assert.True(run.Bytes($"{PdfTaskFolder}/layouts/pdfReceipt.json") is [0xEF, 0xBB, 0xBF, ..]);
         var comps = Components(run, $"{PdfTaskFolder}/layouts/pdfReceipt.json");
         Assert.Equal("Task_1", ComponentById(comps, "03PdfReceiptPage")["target"]?["taskId"]?.GetValue<string>());
         Assert.Equal("layoutSet", ComponentById(comps, "all-pages")["target"]?["type"]?.GetValue<string>());
@@ -844,7 +837,7 @@ public sealed class PdfServiceTasksTests
         Assert.Null(droppedComp["largeGroup"]);
 
         // Source PDF layout removed and pdfLayoutName stripped from Task_1/Settings.json
-        Assert.False(Has(run, $"{DataTaskFolder}/layouts/pdfReceipt.json"));
+        Assert.False(run.Has($"{DataTaskFolder}/layouts/pdfReceipt.json"));
         Assert.Null(ParseJson(run.Text($"{DataTaskFolder}/Settings.json"))["pages"]?["pdfLayoutName"]);
 
         Assert.Contains(
@@ -875,12 +868,12 @@ public sealed class PdfServiceTasksTests
         var manual = Assert.Single(step.Findings, f => f.Kind == FindingKind.Manual);
         Assert.Equal("pdf.reviewCopiedFolder", manual.Code);
         Assert.Contains("NavigationBar", manual.Message, StringComparison.Ordinal);
-        Assert.True(Has(run, $"{PdfTaskFolder}/layouts/01_Intro.json"));
+        Assert.True(run.Has($"{PdfTaskFolder}/layouts/01_Intro.json"));
         Assert.Empty(
             ParseJson(run.Text($"{PdfTaskFolder}/Settings.json"))["pages"]?["order"]?.AsArray()
                 ?? throw new InvalidOperationException("No order")
         );
-        Assert.False(Has(run, $"{DataTaskFolder}/layouts/pdfReceipt.json"));
+        Assert.False(run.Has($"{DataTaskFolder}/layouts/pdfReceipt.json"));
         Assert.DoesNotContain("enablePdfCreation", run.Text(AppPaths.Metadata), StringComparison.Ordinal);
 
         // Second run on the copied folder still reminds the developer.
@@ -947,7 +940,7 @@ public sealed class PdfServiceTasksTests
             .Replace("\"99_Summary\"", "\"99_Summary\", \"pdfReceipt\"", StringComparison.Ordinal);
         var listedApp = WithTaskUi(DataThenFeedbackApp(), DataTaskFolder, listedSettings);
         var listedRun = await Migrate(listedApp);
-        Assert.True(Has(listedRun, $"{DataTaskFolder}/layouts/pdfReceipt.json"));
+        Assert.True(listedRun.Has($"{DataTaskFolder}/layouts/pdfReceipt.json"));
         Assert.Equal(
             "pdfReceipt",
             ParseJson(listedRun.Text($"{DataTaskFolder}/Settings.json"))["pages"]?["pdfLayoutName"]?.GetValue<string>()
@@ -963,7 +956,7 @@ public sealed class PdfServiceTasksTests
         var referencedApp = WithTaskUi(DataThenFeedbackApp(), DataTaskFolder, LayoutSettings())
             .WithFile("App/logic/PdfRef.cs", "class PdfRef { const string Name = \"pdfReceipt\"; }");
         var referencedRun = await Migrate(referencedApp);
-        Assert.True(Has(referencedRun, $"{DataTaskFolder}/layouts/pdfReceipt.json"));
+        Assert.True(referencedRun.Has($"{DataTaskFolder}/layouts/pdfReceipt.json"));
         Assert.Contains(
             referencedRun.Findings,
             f =>
@@ -1091,7 +1084,7 @@ public sealed class PdfServiceTasksTests
         var pdfTask =
             ElementById(ProcessOf(run), "PdfTask_Task_1") ?? throw new InvalidOperationException("No pdf task");
         Assert.True(HasAutoPdfTaskIds(pdfTask));
-        Assert.False(Has(run, $"{PdfTaskFolder}/Settings.json"));
+        Assert.False(run.Has($"{PdfTaskFolder}/Settings.json"));
     }
 
     [Fact]
@@ -1185,8 +1178,8 @@ public sealed class PdfServiceTasksTests
         var pdf2 = ElementById(process, "PdfTask_Task_2") ?? throw new InvalidOperationException("No pdf 2");
         Assert.False(HasAutoPdfTaskIds(pdf1));
         Assert.True(HasAutoPdfTaskIds(pdf2));
-        Assert.True(Has(run, $"{PdfTaskFolder}/layouts/pdfReceipt.json"));
-        Assert.False(Has(run, "App/ui/PdfTask_Task_2/Settings.json"));
+        Assert.True(run.Has($"{PdfTaskFolder}/layouts/pdfReceipt.json"));
+        Assert.False(run.Has("App/ui/PdfTask_Task_2/Settings.json"));
     }
 
     [Fact]

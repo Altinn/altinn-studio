@@ -1,7 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -10,8 +9,6 @@ public sealed class RuleFilesTests
     private const string Rules = "App/ui/form/RuleConfiguration.json";
     private const string Handler = "App/ui/form/RuleHandler.js";
     private const string Functions = "var conditionalRuleHandlerObject = { isYes: (obj) => obj.value === 'yes' };";
-
-    private static bool Has(UpgradeRun run, string path) => run.Result.Find(AppPath.Parse(path)) is not null;
 
     private static IEnumerable<string> Found(UpgradeRun run) =>
         run.Step("layouts.ruleFiles").Findings.Select(finding => $"{finding.Code} {finding.Evidence[0].Path}");
@@ -26,8 +23,8 @@ public sealed class RuleFilesTests
 
         var run = await UpgradeRun.Of(app, new RuleFiles());
 
-        Assert.False(Has(run, Rules));
-        Assert.False(Has(run, Handler));
+        Assert.False(run.Has(Rules));
+        Assert.False(run.Has(Handler));
         Assert.Equal(StepStatus.Completed, run.Step("layouts.ruleFiles").Status);
         Assert.Equal([$"layouts.retiredRules {Rules}", $"layouts.retiredRules {Handler}"], Found(run));
     }
@@ -47,7 +44,7 @@ public sealed class RuleFilesTests
 
         Assert.Equal(rules, run.Text(Rules));
         Assert.Equal(Functions, run.Text(Handler));
-        Assert.False(Has(run, "App/ui/other/RuleHandler.js"));
+        Assert.False(run.Has("App/ui/other/RuleHandler.js"));
         Assert.Equal(StepStatus.Manual, run.Step("layouts.ruleFiles").Status);
         Assert.Equal([$"layouts.keptRules {Rules}", "layouts.retiredRules App/ui/other/RuleHandler.js"], Found(run));
     }
@@ -69,8 +66,8 @@ public sealed class RuleFilesTests
 
         var run = await UpgradeRun.Of(app, new ConditionalRendering(), new RuleFiles());
 
-        Assert.False(Has(run, Rules));
-        Assert.False(Has(run, Handler));
+        Assert.False(run.Has(Rules));
+        Assert.False(run.Has(Handler));
         Assert.Contains("hidden", run.Text("App/ui/form/layouts/Start.json"), StringComparison.Ordinal);
     }
 
@@ -82,8 +79,8 @@ public sealed class RuleFilesTests
 
         var run = await UpgradeRun.Of(app, new RuleFiles());
 
-        Assert.True(Has(run, "App/ui/RuleConfiguration.json"));
-        Assert.True(Has(run, "App/ui/RuleHandler.js"));
+        Assert.True(run.Has("App/ui/RuleConfiguration.json"));
+        Assert.True(run.Has("App/ui/RuleHandler.js"));
         Assert.Empty(run.Findings);
     }
 
@@ -102,8 +99,8 @@ public sealed class RuleFilesTests
         var run = await UpgradeRun.Of(app, new RuleFiles());
 
         Assert.Equal(rules, run.Text(Rules));
-        Assert.True(Has(run, Handler));
-        Assert.True(Has(run, "App/ui/other/RuleHandler.js"));
+        Assert.True(run.Has(Handler));
+        Assert.True(run.Has("App/ui/other/RuleHandler.js"));
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.ruleFiles").Status);
     }
 
@@ -121,9 +118,9 @@ public sealed class RuleFilesTests
 
         var run = await UpgradeRun.Of(app, new RuleFiles());
 
-        Assert.True(Has(run, "App/ui/pages/RuleConfiguration.json"));
-        Assert.True(Has(run, "App/ui/calc/RuleConfiguration.json"));
-        Assert.False(Has(run, "App/ui/unused/RuleConfiguration.json"));
+        Assert.True(run.Has("App/ui/pages/RuleConfiguration.json"));
+        Assert.True(run.Has("App/ui/calc/RuleConfiguration.json"));
+        Assert.False(run.Has("App/ui/unused/RuleConfiguration.json"));
         Assert.Equal(StepStatus.Manual, run.Step("layouts.ruleFiles").Status);
         Assert.Equal(
             [

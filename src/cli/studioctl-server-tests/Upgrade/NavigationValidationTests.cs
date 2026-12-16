@@ -1,7 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -534,7 +533,7 @@ public sealed class NavigationValidationTests
         // Run TaskFolders (plus its required checks) followed by NavigationValidation.
         var run = await UpgradeRun.Of(app, [.. V8App.ThroughTaskFolders([]), new NavigationValidation()]);
 
-        Assert.Null(run.Result.Find(AppPath.Parse("App/ui/layout-sets.json")));
+        Assert.False(run.Has("App/ui/layout-sets.json"));
         var step = run.Step(Id);
         if (requiresReview)
         {
