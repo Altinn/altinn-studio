@@ -733,6 +733,10 @@ public sealed class EFormidlingServiceTasksTests
         """{ "sets": [{ "id": "form", "dataType": "first", "tasks": ["Task_1"] }] }"""
     )]
     [InlineData("{}", """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }""")]
+    [InlineData(
+        """{ "defaultDataType": " " }""",
+        """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }"""
+    )]
     public async Task Gateway_IsPinnedToTheDataModelOfTheTasksUiSettings(string? taskFolderSettings, string? layoutSets)
     {
         var app = AppWithGatewayAfterTask1("first", "second");

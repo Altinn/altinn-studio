@@ -251,7 +251,7 @@ internal static class PdfUiPlanner
             {
                 blockers = ["the PDF settings contain ambiguous declarations"];
             }
-            else if (settings.DefaultDataType is null)
+            else if (string.IsNullOrWhiteSpace(settings.DefaultDataType))
             {
                 blockers = ["the PDF settings have no defaultDataType"];
             }
@@ -366,7 +366,7 @@ internal static class PdfUiPlanner
                 folderName,
                 PdfProcessPlanner.PdfTaskIdFor(taskId),
                 pdfLayoutName,
-                settings.DefaultDataType,
+                string.IsNullOrWhiteSpace(settings.DefaultDataType) ? null : settings.DefaultDataType,
                 settings.Schema,
                 pages,
                 settingsFile
@@ -402,7 +402,7 @@ internal static class PdfUiPlanner
 
         var retargetEdit = layoutFile.Document.Edit();
         var retargeting = PdfLayoutRetargeter.Retarget(layoutFile.Document, retargetEdit, source.PdfLayoutName, taskId);
-        var dataType = source.DefaultDataType ?? taskDataType;
+        var dataType = string.IsNullOrWhiteSpace(source.DefaultDataType) ? taskDataType : source.DefaultDataType;
         var blockers = retargeting.Blockers;
         if (dataType is null)
             blockers = [.. blockers, "no data model is known for the task (its settings have no defaultDataType)"];

@@ -203,8 +203,8 @@ internal sealed class PdfUiIndex
         if (IsPlainFolderName(name) && SettingsByFolder.TryGetValue(name, out var settingsFile))
         {
             var parser = new V9UiSettingsParser(settingsFile.Document);
-            if (parser.TryParse(out var settings, out _) && settings.DefaultDataType is { Length: > 0 } dataType)
-                return dataType;
+            if (parser.TryParse(out var settings, out _) && !string.IsNullOrWhiteSpace(settings.DefaultDataType))
+                return settings.DefaultDataType;
         }
 
         if (LayoutSetsFile is null)

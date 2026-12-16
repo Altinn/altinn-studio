@@ -632,6 +632,50 @@ public sealed class PdfServiceTasksTests
     }
 
     [Theory]
+    [InlineData(" ")]
+    [InlineData("")]
+    public async Task WhitespaceOrEmptyDefaultDataType_FallsBackToMetadataDataTypeForGatewayAndPdfFolder(
+        string blankDataType
+    )
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Metadata, Metadata(FormDataType("form", "Task_1", enablePdfCreation: true)))
+            .WithFile("App/ui/Task_1/Settings.json", LayoutSettings(defaultDataType: blankDataType))
+            .WithFile("App/ui/Task_1/layouts/pdfReceipt.json", Layout(_pdfReceiptComponents))
+            .WithFile(
+                AppPaths.Process,
+                Process(
+                    Task("Task_1", "data"),
+                    Gateway("Gateway_1"),
+                    Flow("Flow_to_gw", "Task_1", "Gateway_1"),
+                    ConditionalFlow(
+                        "Flow_yes",
+                        "Gateway_1",
+                        "EndEvent_1",
+                        "[\"equals\", [\"dataModel\", \"done\"], true]"
+                    ),
+                    ConditionalFlow(
+                        "Flow_no",
+                        "Gateway_1",
+                        "EndEvent_2",
+                        "[\"equals\", [\"dataModel\", \"done\"], false]"
+                    ),
+                    EndEvent("EndEvent_1"),
+                    EndEvent("EndEvent_2")
+                )
+            );
+
+        var run = await Migrate(app);
+
+        var gateway = ElementById(ProcessOf(run), "Gateway_1");
+        Assert.Equal("form", gateway?.Descendants().Single(e => e.Name.LocalName == "connectedDataTypeId").Value);
+        var pdfSettings = JsonNode.Parse(run.Text($"{PdfTaskFolder}/Settings.json"))?.AsObject();
+        Assert.NotNull(pdfSettings);
+        Assert.Equal("form", pdfSettings["defaultDataType"]?.GetValue<string>());
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ProcessFileBom_IsPreserved(bool bom)
