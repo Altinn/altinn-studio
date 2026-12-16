@@ -95,6 +95,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new ServiceTaskElements(),
             new ObsoletePathSettings(),
             new ObsoleteSettings(),
+            new AppFileNameCase(),
             new LaunchSettings(),
             new TextResourceKeys(),
             // After the renaming of text keys, so that a description moves to the key its text has now.

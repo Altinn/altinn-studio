@@ -166,4 +166,7 @@ internal static class FormsAppFiles
 
     /// <summary>The authorization policy: who may do what with the instances of the app, and when.</summary>
     public static readonly AppFile<FormsPolicyDocument> Policy = new(AppPaths.Policy, FormsPolicyDocument.TryParse);
+
+    /// <summary>Every file inside the app's folder, by its path as the file system spells it.</summary>
+    public static readonly RawFiles AppFiles = new(AppPaths.App + "/**");
 }
