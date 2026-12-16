@@ -242,6 +242,50 @@ sealed class V9LayoutWriter
         }
     }
 
+    /// <summary>
+    /// Gives each override of a summary that names <paramref name="oldType"/> the component type
+    /// <paramref name="newType"/> that v9 knows it by.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><c>componentType</c> is written more than once in an override.</exception>
+    public void ReplaceOverrideComponentType(LayoutComponentEntry component, string oldType, string newType)
+    {
+        CheckDocument(component);
+        SerializationCompat.ThrowIfNull(oldType, nameof(oldType));
+        SerializationCompat.ThrowIfNull(newType, nameof(newType));
+        if (
+            AppFileJson.Find(
+                component.Node,
+                V8LayoutParser.OverridesName,
+                out NanoJsonProperty overrides,
+                exactCase: true
+            ) != 1
+        )
+        {
+            return;
+        }
+
+        string quoted = NanoJsonEdit.Quote(newType);
+        foreach (NanoJsonValue each in overrides.Value.EnumerateArray())
+        {
+            switch (
+                AppFileJson.Find(each, V8LayoutParser.ComponentTypeName, out NanoJsonProperty written, exactCase: true)
+            )
+            {
+                case 0:
+                    break;
+                case 1:
+                    if (written.Value.Type == NanoJsonType.String && written.Value.GetString() == oldType)
+                    {
+                        _edit.Json.Replace(written.Value, quoted);
+                    }
+
+                    break;
+                default:
+                    throw new InvalidOperationException("componentType is written more than once in an override.");
+            }
+        }
+    }
+
     /// <summary>Removes a text resource binding of a component.</summary>
     /// <exception cref="InvalidOperationException">The bindings or the binding are written more than once.</exception>
     public void RemoveTextResourceBinding(LayoutComponentEntry component, string name)

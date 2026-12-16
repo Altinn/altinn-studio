@@ -1465,4 +1465,43 @@ public sealed class LayoutDocumentTests
         Assert.True(opts.HasCheckedBinding);
         Assert.True(opts.KeepsDataWhenHidden);
     }
+
+    [Fact]
+    public void Summary2OverridesReadAndRewriteComponentType()
+    {
+        var document = Page(
+            """{"id":"s","type":"Summary2","overrides":[{"componentType":"Header","hidden":true},{"componentType":"Input"}]}"""
+        );
+        var parser = new V8LayoutParser(document);
+
+        Assert.True(parser.TryParse(document.Components[0], out var read, out _));
+        var summary = Assert.IsType<V8Summary2>(read);
+        Assert.Equal(["Header", "Input"], summary.OverrideComponentTypes);
+
+        var edit = document.Edit();
+        new V9LayoutWriter(edit).ReplaceOverrideComponentType(document.Components[0], "Header", "Heading");
+
+        Assert.Equal(
+            """{"data":{"layout":[{"id":"s","type":"Summary2","overrides":[{"componentType":"Heading","hidden":true},{"componentType":"Input"}]}]}}""",
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void LayoutEditPreservesUtf8BomLineEndingsAndTrailingNewline()
+    {
+        var raw = "{\r\n  \"data\": { \"layout\": [{ \"id\": \"a\", \"type\": \"FileUploadWithTag\" }] }\r\n}\r\n";
+        var content = TextContent.From(raw, hasBom: true);
+        Assert.True(FormsLayoutDocument.TryParse(content, out var document, out _));
+
+        var edit = document.Edit();
+        new V9LayoutWriter(edit).SetType(document.Components[0], "FileUpload");
+        var updated = edit.ToContent();
+
+        Assert.True(updated.HasBom);
+        Assert.Equal(
+            "{\r\n  \"data\": { \"layout\": [{ \"id\": \"a\", \"type\": \"FileUpload\" }] }\r\n}\r\n",
+            updated.Value
+        );
+    }
 }

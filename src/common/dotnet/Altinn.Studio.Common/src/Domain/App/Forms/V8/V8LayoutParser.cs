@@ -57,6 +57,7 @@ sealed class V8LayoutParser
     internal const string MaxCountName = "maxCount";
     internal const string OverridesName = "overrides";
     internal const string IsCompactName = "isCompact";
+    internal const string ComponentTypeName = "componentType";
     internal const string LabelSettingsName = "labelSettings";
     internal const string OptionalIndicatorName = "optionalIndicator";
     internal const string RequiredName = "required";
@@ -403,12 +404,19 @@ sealed class V8LayoutParser
                 );
                 break;
             case V8Summary2.ComponentType:
-                if (!TryReadOverridesSayCompact(component, out bool compact, out problem))
+                if (
+                    !TryReadSummary2Overrides(
+                        component,
+                        out bool compact,
+                        out ValueList<string> overrideComponentTypes,
+                        out problem
+                    )
+                )
                 {
                     return false;
                 }
 
-                value = new V8Summary2(common, compact);
+                value = new V8Summary2(common, compact, overrideComponentTypes);
                 break;
             case V8CustomButton.ComponentType:
                 if (!TryReadCustomButtonActions(component, out var buttonActions, out problem))
@@ -1488,20 +1496,24 @@ sealed class V8LayoutParser
         return true;
     }
 
-    // Whether an override of what a summary shows says whether it is compact, which is read only on the summary.
-    private bool TryReadOverridesSayCompact(
+    // Whether an override of what a summary shows says whether it is compact (read only on the summary), and which
+    // component types its overrides name.
+    private bool TryReadSummary2Overrides(
         LayoutComponentEntry component,
         out bool compact,
+        out ValueList<string> componentTypes,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
         compact = false;
+        componentTypes = [];
         string path = component.Path + "/" + OverridesName;
         if (!TryReadMember(component.Node, OverridesName, path, NanoJsonType.Array, out var overrides, out problem))
         {
             return false;
         }
 
+        List<string>? types = null;
         int index = 0;
         foreach (NanoJsonValue item in overrides.EnumerateArray())
         {
@@ -1518,6 +1530,32 @@ sealed class V8LayoutParser
             }
 
             compact |= each.Type != NanoJsonType.Undefined;
+
+            if (
+                !AppFileJson.TryReadString(
+                    item,
+                    ComponentTypeName,
+                    out string? componentType,
+                    out AppFileProblemKind wrong,
+                    out NanoJsonValue atNode,
+                    exactCase: true
+                )
+            )
+            {
+                problem = new AppFileProblem(wrong, at + "/" + ComponentTypeName, _document.Range(atNode));
+                return false;
+            }
+
+            if (componentType is not null)
+            {
+                types ??= new List<string>();
+                types.Add(componentType);
+            }
+        }
+
+        if (types is not null)
+        {
+            componentTypes = new ValueList<string>(types.ToArray());
         }
 
         return true;
@@ -2516,10 +2554,11 @@ sealed record V8Summary2 : V8LayoutComponent
     /// <summary>The type of a summary.</summary>
     public const string ComponentType = "Summary2";
 
-    internal V8Summary2(V8LayoutComponent component, bool overridesSayCompact)
+    internal V8Summary2(V8LayoutComponent component, bool overridesSayCompact, ValueList<string> overrideComponentTypes)
         : base(component)
     {
         OverridesSayCompact = overridesSayCompact;
+        OverrideComponentTypes = overrideComponentTypes;
     }
 
     /// <summary>
@@ -2527,6 +2566,9 @@ sealed record V8Summary2 : V8LayoutComponent
     /// on the summary itself.
     /// </summary>
     public bool OverridesSayCompact { get; }
+
+    /// <summary>The component types named in the summary's overrides (<c>componentType</c>), in the order written.</summary>
+    public ValueList<string> OverrideComponentTypes { get; }
 }
 
 /// <summary>One action of a <see cref="V8CustomButton"/>.</summary>
