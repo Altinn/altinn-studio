@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json.Nodes;
@@ -14,7 +15,7 @@ namespace Designer.Tests.Controllers.LayoutController;
 /// The PDF page is named by pdfLayoutName in Settings.json and is usually in neither the page order nor
 /// a page group. These tests pin that deleting it removes its layout file and that name, and leaves the
 /// other pages as they were, whether the layout set uses a page order or page groups. An app can also
-/// list the PDF page in the order, and then it leaves the order too.
+/// list the PDF page in the order or a group, and then it leaves that too.
 /// </summary>
 public class DeletePageTests(WebApplicationFactory<Program> factory)
     : DesignerEndpointsTestsBase<DeletePageTests>(factory),
@@ -75,6 +76,40 @@ public class DeletePageTests(WebApplicationFactory<Program> factory)
         JsonObject pagesAfter = ReadPages(targetRepository, LayoutSetName);
         Assert.False(pagesAfter.ContainsKey("pdfLayoutName"));
         Assert.Empty(pagesAfter["order"].AsArray());
+    }
+
+    [Theory]
+    [InlineData("info1", 4)]
+    [InlineData("important", 3)]
+    public async Task DeletePage_WhenThePdfPageIsAlsoInAGroup_RemovesItFromBothAndDropsAnEmptyGroup(
+        string pageId,
+        int expectedGroupCount
+    )
+    {
+        // Arrange
+        const string LayoutSetName = "form";
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest(Org, "app-with-groups-and-task-navigation", Developer, targetRepository);
+        string settingsPath = SettingsFilePath(targetRepository, LayoutSetName);
+        JsonObject settings = JsonNode.Parse(File.ReadAllText(settingsPath)).AsObject();
+        settings["pages"]["pdfLayoutName"] = pageId;
+        File.WriteAllText(settingsPath, settings.ToJsonString());
+
+        // Act
+        using HttpResponseMessage response = await HttpClient.DeleteAsync(
+            $"/designer/api/{Org}/{targetRepository}/layouts/layoutSet/{LayoutSetName}/pages/{pageId}"
+        );
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        JsonObject pagesAfter = ReadPages(targetRepository, LayoutSetName);
+        Assert.False(pagesAfter.ContainsKey("pdfLayoutName"));
+        JsonArray groupsAfter = pagesAfter["groups"].AsArray();
+        Assert.Equal(expectedGroupCount, groupsAfter.Count);
+        Assert.DoesNotContain(
+            groupsAfter,
+            group => group["order"].AsArray().Any(page => page.GetValue<string>() == pageId)
+        );
     }
 
     [Fact]

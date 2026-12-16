@@ -101,7 +101,7 @@ public class LayoutService(
         bool isPdfPage = false;
         if (layoutSettings.Pages is { } pages && pages.PdfLayoutName == pageId)
         {
-            // The PDF page is usually in neither the order nor a group, but an app can list it in the order too.
+            // The PDF page is usually in neither the order nor a group, but an app can list it in either too.
             pages.PdfLayoutName = null;
             isPdfPage = true;
         }
@@ -117,6 +117,11 @@ public class LayoutService(
         else if (!isPdfPage)
         {
             throw new InvalidOperationException("Cannot delete order page from layout using groups.");
+        }
+        else if (layoutSettings.Pages is PagesWithGroups { Groups: { } groups })
+        {
+            groups.ForEach(group => group.Order.Remove(pageId));
+            groups.RemoveAll(group => group.Order.Count == 0);
         }
         await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
 
