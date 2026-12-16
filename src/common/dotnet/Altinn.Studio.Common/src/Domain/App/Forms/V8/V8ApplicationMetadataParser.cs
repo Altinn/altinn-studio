@@ -35,6 +35,81 @@ sealed class V8ApplicationMetadataParser
         _document = document;
     }
 
+    /// <summary>Data values derived from form fields, which the mutator cannot set independently.</summary>
+    public bool TryParseDataFields(
+        out ValueList<V8FormField> fields,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    ) => TryParseFields("dataFields", out fields, out problem);
+
+    /// <summary>Presentation texts derived from form fields.</summary>
+    public bool TryParsePresentationFields(
+        out ValueList<V8FormField> fields,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    ) => TryParseFields("presentationFields", out fields, out problem);
+
+    private bool TryParseFields(
+        string name,
+        out ValueList<V8FormField> fields,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        fields = [];
+        if (
+            !JsonObjectFile.TryReadMember(
+                _document.Range,
+                _document.Root,
+                name,
+                "/" + name,
+                NanoJsonType.Array,
+                false,
+                out var list,
+                out problem
+            )
+        )
+            return false;
+        if (list.Type == NanoJsonType.Undefined)
+            return true;
+        var parsed = new System.Collections.Generic.List<V8FormField>();
+        foreach (var item in list.EnumerateArray())
+        {
+            string prefix = "/" + name + "/" + parsed.Count;
+            if (item.Type != NanoJsonType.Object)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, prefix, _document.Range(item));
+                return false;
+            }
+            if (
+                !Read(item, prefix, "id", out var id, out problem)
+                || !Read(item, prefix, "dataTypeId", out var type, out problem)
+                || !Read(item, prefix, "path", out var path, out problem)
+            )
+                return false;
+            parsed.Add(new V8FormField(id, type, path));
+        }
+        fields = [.. parsed];
+        return true;
+
+        bool Read(
+            NanoJsonValue item,
+            string prefix,
+            string key,
+            [NotNullWhen(true)] out string? value,
+            [NotNullWhen(false)] out AppFileProblem? error
+        )
+        {
+            if (!AppFileJson.TryReadString(item, key, out value, out var kind, out var at))
+                error = new AppFileProblem(kind, prefix + "/" + key, _document.Range(at));
+            else if (value is null || string.IsNullOrWhiteSpace(value))
+                error = new AppFileProblem(AppFileProblemKind.Missing, prefix + "/" + key, _document.Range(item));
+            else
+            {
+                error = null;
+                return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>
     /// Parses the root-level <c>enablePdfCreation</c> flag as a v8 app reads it. Gives <c>null</c> when absent.
     /// </summary>
@@ -731,4 +806,24 @@ sealed record V8EFormidling
         && Type is null
         && SecurityLevel is null
         && DataTypes.Count == 0;
+}
+
+/// <summary>A named value the app derives from a path in a form.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8FormField
+{
+    internal V8FormField(string id, string dataTypeId, string path) => (Id, DataTypeId, Path) = (id, dataTypeId, path);
+
+    /// <summary>The key of the derived value.</summary>
+    public string Id { get; }
+
+    /// <summary>The form's data type.</summary>
+    public string DataTypeId { get; }
+
+    /// <summary>The field within the model.</summary>
+    public string Path { get; }
 }

@@ -13,6 +13,47 @@ using Assert = Xunit.Assert;
 public sealed class ApplicationMetadataDocumentTests
 {
     [Fact]
+    public void ReadsValuesDerivedFromForms()
+    {
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(
+                """
+        {"dataFields":[{"id":"number","dataTypeId":"model","path":"Info.Number"}],
+        "PresentationFields":[{"id":"title","dataTypeId":"second","path":"Name"}]}
+        """u8,
+                out var document,
+                out _
+            )
+        );
+        var parser = new V8ApplicationMetadataParser(document);
+        Assert.True(parser.TryParseDataFields(out var data, out _));
+        Assert.True(parser.TryParsePresentationFields(out var texts, out _));
+        var number = Assert.Single(data);
+        Assert.Equal(("number", "model", "Info.Number"), (number.Id, number.DataTypeId, number.Path));
+        var title = Assert.Single(texts);
+        Assert.Equal(("title", "second", "Name"), (title.Id, title.DataTypeId, title.Path));
+    }
+
+    [Theory]
+    [InlineData("null", "/dataFields/0")]
+    [InlineData("""{"id":"a","ID":"b"}""", "/dataFields/0/id")]
+    [InlineData("""{"id":"a"}""", "/dataFields/0/dataTypeId")]
+    [InlineData("""{"id":"a","dataTypeId":"form","path":1}""", "/dataFields/0/path")]
+    public void MalformedFieldReportsItsPlace(string field, string path)
+    {
+        Assert.True(
+            FormsApplicationMetadataDocument.TryParse(
+                Encoding.UTF8.GetBytes("{\"dataFields\":[" + field + "]}"),
+                out var document,
+                out _
+            )
+        );
+        Assert.False(new V8ApplicationMetadataParser(document).TryParseDataFields(out var fields, out var problem));
+        Assert.Empty(fields);
+        Assert.Equal(path, problem.Path);
+    }
+
+    [Fact]
     public void AFileThatCannotBeParsedSaysWhy()
     {
         byte[] latin1 = Encoding.Latin1.GetBytes("""{"title":"søknad"}""");
