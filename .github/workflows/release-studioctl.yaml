@@ -106,7 +106,7 @@ jobs:
           name: studioctl-staged
           path: ${{ runner.temp }}/staged.tar
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
       - name: Upload files to sign
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -114,7 +114,7 @@ jobs:
           name: studioctl-to-sign
           path: ${{ runner.temp }}/to-sign/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   sign-windows:
     name: Sign Windows files
@@ -154,7 +154,7 @@ jobs:
           name: studioctl-signed
           path: ${{ runner.temp }}\to-sign\
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   publish:
     name: Publish release

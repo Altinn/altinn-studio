@@ -506,13 +506,12 @@ func (w *Workflow) handleChangelog(_ context.Context) error {
 func (w *Workflow) stageArtifacts(ctx context.Context) error {
 	w.log.Step("Staging release artifacts for signing")
 
-	if err := w.withSigningBuilder(func(builder SigningBuilder) error {
-		if stageErr := builder.Stage(ctx, w.tag.Version, w.config.OutputDir, w.config.ToSignDir); stageErr != nil {
-			return fmt.Errorf("stage: %w", stageErr)
-		}
-		return nil
-	}); err != nil {
+	builder, err := w.signingBuilder()
+	if err != nil {
 		return err
+	}
+	if err := builder.Stage(ctx, w.tag.Version, w.config.OutputDir, w.config.ToSignDir); err != nil {
+		return fmt.Errorf("stage: %w", err)
 	}
 
 	w.log.Success("Staged release artifacts")
@@ -523,16 +522,13 @@ func (w *Workflow) stageArtifacts(ctx context.Context) error {
 func (w *Workflow) finishArtifacts(ctx context.Context) error {
 	w.log.Step("Finishing release artifacts with signed files")
 
-	var artifacts []string
-	if err := w.withSigningBuilder(func(builder SigningBuilder) error {
-		var finishErr error
-		artifacts, finishErr = builder.Finish(ctx, w.tag.Version, w.config.OutputDir, w.config.SignedDir)
-		if finishErr != nil {
-			return fmt.Errorf("finish: %w", finishErr)
-		}
-		return nil
-	}); err != nil {
+	builder, err := w.signingBuilder()
+	if err != nil {
 		return err
+	}
+	artifacts, err := builder.Finish(ctx, w.tag.Version, w.config.OutputDir, w.config.SignedDir)
+	if err != nil {
+		return fmt.Errorf("finish: %w", err)
 	}
 
 	w.log.Success(fmt.Sprintf("Finished %d artifacts successfully", len(artifacts)))
@@ -540,16 +536,17 @@ func (w *Workflow) finishArtifacts(ctx context.Context) error {
 	return nil
 }
 
-func (w *Workflow) withSigningBuilder(use func(SigningBuilder) error) error {
+//nolint:ireturn // The component supplies the builder. This helper checks its optional signing interface.
+func (w *Workflow) signingBuilder() (SigningBuilder, error) {
 	builder := w.builder
 	if builder == nil {
 		builder = w.component.Builder
 	}
 	signing, ok := builder.(SigningBuilder)
 	if !ok {
-		return fmt.Errorf("%w: %s", errBuilderCannotSign, w.component.Name)
+		return nil, fmt.Errorf("%w: %s", errBuilderCannotSign, w.component.Name)
 	}
-	return use(signing)
+	return signing, nil
 }
 
 func (w *Workflow) buildArtifacts(ctx context.Context) error {

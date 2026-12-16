@@ -172,16 +172,28 @@ func buildDist(opts distOptions) (distResult, error) {
 	}
 
 	var result distResult
-	switch {
-	case opts.ToSignDir != "":
-		return distResult{}, stageDistForSigning(opts, platforms)
-	case opts.SignedDir != "":
+	if opts.SignedDir != "" {
 		result, err = packSignedDist(opts, platforms)
-	default:
-		result, err = buildPackedDist(opts, platforms)
+	} else {
+		result, err = buildDistPlatforms(opts, platforms)
 	}
 	if err != nil {
 		return distResult{}, err
+	}
+	if opts.ToSignDir != "" {
+		files := windowsSigningPaths(platforms, opts.PlatformMode)
+		if copyErr := installpkg.CopyFilesForSigning(opts.OutputDir, opts.ToSignDir, files); copyErr != nil {
+			return distResult{}, fmt.Errorf("copy files to sign: %w", copyErr)
+		}
+		fmt.Printf("Copied %d files to sign to %s\n", len(files), opts.ToSignDir)
+		return result, nil
+	}
+	if opts.Release {
+		checksums, checksumErr := installpkg.WriteReleaseChecksums(opts.OutputDir)
+		if checksumErr != nil {
+			return distResult{}, fmt.Errorf("write release checksums: %w", checksumErr)
+		}
+		result.Artifacts = append(result.Artifacts, checksums)
 	}
 
 	if opts.ManifestPath != "" {
@@ -192,7 +204,7 @@ func buildDist(opts distOptions) (distResult, error) {
 	return result, nil
 }
 
-func buildPackedDist(opts distOptions, platforms []distPlatform) (distResult, error) {
+func buildDistPlatforms(opts distOptions, platforms []distPlatform) (distResult, error) {
 	var result distResult
 	for _, platform := range platforms {
 		binaryName := distStudioctlName(platform, opts.PlatformMode)
@@ -201,6 +213,12 @@ func buildPackedDist(opts distOptions, platforms []distPlatform) (distResult, er
 			return distResult{}, err
 		}
 
+		if opts.ToSignDir != "" {
+			if stageErr := stagePlatformResources(platform, opts.OutputDir, opts.Version); stageErr != nil {
+				return distResult{}, stageErr
+			}
+			continue
+		}
 		resourcesArchivePath, err := buildPlatformResources(
 			platform.GOOS,
 			platform.GOARCH,
@@ -227,12 +245,7 @@ func buildPackedDist(opts distOptions, platforms []distPlatform) (distResult, er
 	if err != nil {
 		return distResult{}, fmt.Errorf("write release install scripts: %w", err)
 	}
-	checksums, err := installpkg.WriteReleaseChecksums(opts.OutputDir)
-	if err != nil {
-		return distResult{}, fmt.Errorf("write release checksums: %w", err)
-	}
 	result.Artifacts = append(result.Artifacts, scripts...)
-	result.Artifacts = append(result.Artifacts, checksums)
 	return result, nil
 }
 
@@ -249,34 +262,7 @@ func validateSigningOptions(opts distOptions) error {
 	return nil
 }
 
-// stageDistForSigning builds a release without packing it, and copies the Windows files that need a signature to
-// opts.ToSignDir.
-func stageDistForSigning(opts distOptions, platforms []distPlatform) error {
-	for _, platform := range platforms {
-		binaryName := distStudioctlName(platform, opts.PlatformMode)
-		if _, err := buildStudioctlFor(
-			platform.GOOS, platform.GOARCH, opts.OutputDir, binaryName, opts.Version,
-		); err != nil {
-			return err
-		}
-		if err := stagePlatformResources(platform, opts.OutputDir, opts.Version); err != nil {
-			return err
-		}
-	}
-	if _, err := installpkg.WriteReleaseInstallScripts(opts.OutputDir, opts.Version); err != nil {
-		return fmt.Errorf("write release install scripts: %w", err)
-	}
-
-	files := windowsSigningPaths(platforms, opts.PlatformMode)
-	if err := installpkg.CopyFilesForSigning(opts.OutputDir, opts.ToSignDir, files); err != nil {
-		return fmt.Errorf("copy files to sign: %w", err)
-	}
-	fmt.Printf("Copied %d files to sign to %s\n", len(files), opts.ToSignDir)
-	return nil
-}
-
-// packSignedDist replaces the files of a release staged with -to-sign with their signed copies, then packs the
-// resources archives and writes the checksums.
+// packSignedDist packs the staged release without rebuilding binaries or rewriting the signed installer.
 func packSignedDist(opts distOptions, platforms []distPlatform) (distResult, error) {
 	files := windowsSigningPaths(platforms, opts.PlatformMode)
 	if replaceErr := installpkg.ReplaceWithSignedFiles(opts.OutputDir, opts.SignedDir, files); replaceErr != nil {
@@ -296,11 +282,6 @@ func packSignedDist(opts distOptions, platforms []distPlatform) (distResult, err
 	for _, script := range installpkg.ReleaseInstallScriptNames() {
 		result.Artifacts = append(result.Artifacts, filepath.Join(opts.OutputDir, script))
 	}
-	checksums, err := installpkg.WriteReleaseChecksums(opts.OutputDir)
-	if err != nil {
-		return distResult{}, fmt.Errorf("write release checksums: %w", err)
-	}
-	result.Artifacts = append(result.Artifacts, checksums)
 	return result, nil
 }
 
