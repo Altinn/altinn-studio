@@ -3,6 +3,7 @@ using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using Microsoft.CodeAnalysis.CSharp;
 using NuGet.Versioning;
 
 namespace Studioctl.Tests.Upgrade;
@@ -63,9 +64,10 @@ public sealed class RestoreResultTests
             """u8.ToArray()
         );
 
+        var graph = Assert.IsType<ResolvedPackages>(before.Packages);
         var warnings = V9Packages
             .LostDependencies(
-                Assert.IsType<ResolvedPackages>(before.Packages),
+                new PackageUsage(graph, graph.Dependencies.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase)),
                 Assert.IsType<ResolvedPackages>(after.Packages),
                 AppPath.Parse(AppPaths.Project)
             )
@@ -76,6 +78,71 @@ public sealed class RestoreResultTests
         Assert.Contains("Feature through Client.", warnings[0].Message);
         Assert.Contains("Leaf through Client -> StillHere.", warnings[1].Message);
         Assert.Contains("add a package reference", warnings[1].Message);
+    }
+
+    [Theory]
+    [InlineData("public class App : LibraryType { }", false, true)]
+    [InlineData("public class App : LibraryType { }", true, false)]
+    [InlineData("public class App { }", false, false)]
+    [InlineData("public class App : ClientType { }", false, false)]
+    [InlineData("public class App : Missing { }", false, false)]
+    public void OnlyWarnWhenTheCodeUsesAnAssemblyTheUpgradeLoses(string code, bool providedByFramework, bool warn)
+    {
+        var before = RestoreResult.Read(
+            """
+            {
+              "project":{"frameworks":{"net8.0":{"dependencies":{"Client":{}}}}},
+              "packageFolders":{"packages/":{}},
+              "libraries":{"Feature/1.0.0":{"path":"feature/1.0.0"}},
+              "targets":{"net8.0":{
+                "Client/1.0.0":{"type":"package","dependencies":{"Feature":"1.0.0"}},
+                "Feature/1.0.0":{"type":"package","compile":{"ref/net8.0/Library.dll":{}}}
+              }}
+            }
+            """u8.ToArray()
+        );
+        var after = RestoreResult.Read(
+            providedByFramework
+                ? """
+                {
+                  "project":{"frameworks":{"net11.0":{"packagesToPrune":{"feature":"(,11.0.32767]"}}}},
+                  "targets":{"net11.0":{"Client/2.0.0":{"type":"package"}}}
+                }
+                """u8.ToArray()
+                : """{"targets":{"net11.0":{"Client/2.0.0":{"type":"package"}}}}"""u8.ToArray()
+        );
+        var token = TestContext.Current.CancellationToken;
+        var library = TestProject.Library(
+            "Library",
+            "public class LibraryType { }",
+            TestProject.Runtime,
+            Path.Join("packages", "feature", "1.0.0", "ref", "net8.0", "Library.dll")
+        );
+        var client = TestProject.Library(
+            "Client",
+            "public class ClientType { public LibraryType Create() => new LibraryType(); }",
+            TestProject.Runtime.Append(library)
+        );
+        var compilation = TestProject
+            .Referencing()
+            .WithoutCode.AddReferences(library, client)
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, CSharpDocument.WithoutProject, cancellationToken: token));
+        var original = PackageUsage.From(before.Packages, compilation, compilation.SyntaxTrees, token);
+
+        var warnings = original is null
+            ? []
+            : V9Packages
+                .LostDependencies(
+                    original,
+                    Assert.IsType<ResolvedPackages>(after.Packages),
+                    AppPath.Parse(AppPaths.Project)
+                )
+                .ToList();
+
+        if (warn)
+            Assert.Contains("Feature through Client.", Assert.Single(warnings).Message);
+        else
+            Assert.Empty(warnings);
     }
 
     [Fact]

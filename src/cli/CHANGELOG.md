@@ -35,9 +35,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` no longer tells you to register only one `IOnProcessEndedHandler` when it reports `IProcessEnd` or `IAppEvents`, since version 9 now runs every one an app registers. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
 - `studioctl app upgrade` for `frontend-v4`, `backend-v8` and `v9` ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
     - reports what each step found and changed
-    - summarizes steps with nothing to change in one line. Use `--json` to see every step
+    - summarizes unchanged steps unless you use `--json`
     - preserves formatting, comments and line endings in unchanged sections
     - `v9` lists referenced v8 packages without a v9 version for you to update
+    - `v9` warns when your code loses a transitive dependency
 - `studioctl app upgrade v9` reports TODO only for steps you must finish by hand: ([#22616](https://github.com/Altinn/altinn-studio/pull/22616))
     - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
     - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO

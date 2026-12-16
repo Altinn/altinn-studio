@@ -40,15 +40,22 @@ internal sealed record RestoreResult(
         }
 
         var direct = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var provided = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (root.TryGetProperty("project", out var project) && project.TryGetProperty("frameworks", out var frameworks))
         {
             foreach (var framework in frameworks.EnumerateObject())
             {
                 if (framework.Value.TryGetProperty("dependencies", out var references))
                     direct.UnionWith(references.EnumerateObject().Select(reference => reference.Name));
+                if (framework.Value.TryGetProperty("packagesToPrune", out var pruned))
+                    provided.UnionWith(pruned.EnumerateObject().Select(package => package.Name));
             }
         }
 
+        var folders = root.TryGetProperty("packageFolders", out var packageFolders)
+            ? packageFolders.EnumerateObject().Select(folder => folder.Name).ToArray()
+            : [];
+        var compileAssets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var graph = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var packages = root.GetProperty("targets")
             .EnumerateObject()
@@ -63,6 +70,11 @@ internal sealed record RestoreResult(
                 {
                     children = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     graph.Add(name, children);
+                }
+                if (package.Value.TryGetProperty("compile", out var compile))
+                {
+                    foreach (var path in CompilePaths(root, folders, package.Name, compile))
+                        compileAssets[path] = name;
                 }
             }
             if (!package.Value.TryGetProperty("dependencies", out var dependencies))
@@ -91,14 +103,39 @@ internal sealed record RestoreResult(
         return new RestoreResult(
             minimums,
             errors.Count == 0 ? null : string.Join(Environment.NewLine, errors),
-            new ResolvedPackages(direct, graph)
+            new ResolvedPackages(direct, graph, provided, compileAssets)
         );
+    }
+
+    // A reference from a targeting pack can have the same file name as one from a package.
+    private static IEnumerable<string> CompilePaths(
+        JsonElement root,
+        string[] folders,
+        string package,
+        JsonElement compile
+    )
+    {
+        if (
+            !root.TryGetProperty("libraries", out var libraries)
+            || !libraries.TryGetProperty(package, out var library)
+            || !library.TryGetProperty("path", out var path)
+            || path.GetString() is not { } directory
+        )
+            yield break;
+
+        foreach (var asset in compile.EnumerateObject())
+        {
+            foreach (var folder in folders)
+                yield return Path.Join(folder, directory, asset.Name).Replace('/', Path.DirectorySeparatorChar);
+        }
     }
 }
 
 internal sealed record ResolvedPackages(
     IReadOnlySet<string> Direct,
-    IReadOnlyDictionary<string, HashSet<string>> Dependencies
+    IReadOnlyDictionary<string, HashSet<string>> Dependencies,
+    IReadOnlySet<string> ProvidedByFramework,
+    IReadOnlyDictionary<string, string> CompileAssets
 )
 {
     public HashSet<string> ReachableFrom(IEnumerable<string> roots)

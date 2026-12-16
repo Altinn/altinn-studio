@@ -3,12 +3,56 @@ using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Platform;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.MSBuild;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
-// The restore can succeed even when the code does not compile. Only the latter costs us semantics.
-internal sealed record ProjectAnalysis(CSharpProject? Project, ResolvedPackages? Packages);
+// A project on a newer app library can compile even when its semantics cannot guide the migrations.
+internal sealed record ProjectAnalysis(CSharpProject? Project, PackageUsage? Packages);
+
+internal sealed record PackageUsage(ResolvedPackages Graph, IReadOnlySet<string> Used)
+{
+    internal static PackageUsage? From(
+        ResolvedPackages? packages,
+        CSharpCompilation compilation,
+        IEnumerable<SyntaxTree> appCode,
+        CancellationToken token
+    )
+    {
+        // Roslyn can return every reference when the compilation has errors.
+        if (packages is null || compilation.GetDiagnostics(token).Any(d => d.Severity == DiagnosticSeverity.Error))
+            return null;
+
+        var assemblies = new Dictionary<IAssemblySymbol, string>(SymbolEqualityComparer.Default);
+        foreach (var reference in compilation.GetUsedAssemblyReferences(token).OfType<PortableExecutableReference>())
+        {
+            if (
+                reference.FilePath is { } path
+                && packages.CompileAssets.TryGetValue(path, out var id)
+                && compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly
+            )
+                assemblies[assembly] = id;
+        }
+
+        // Roslyn includes dependencies of referenced libraries. A library can use a package without
+        // a single name in the app binding to it.
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tree in appCode)
+        {
+            var model = compilation.GetSemanticModel(tree);
+            foreach (var name in tree.GetRoot(token).DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                if (
+                    model.GetSymbolInfo(name, token).Symbol?.ContainingAssembly is { } assembly
+                    && assemblies.TryGetValue(assembly, out var id)
+                )
+                    used.Add(id);
+            }
+        }
+        return new PackageUsage(packages, used);
+    }
+}
 
 /// <summary>
 /// A project as MSBuild loaded it: its compilation with the code that was in the folder, the same as a
@@ -62,7 +106,7 @@ internal static class CSharpProjectLoader
         lock (loadFailures)
             failures.InsertRange(0, loadFailures);
         if (compilation is null)
-            return new LoadedCSharpProject(null, new ProjectAnalysis(null, restore.Packages), [.. failures]);
+            return new LoadedCSharpProject(null, new ProjectAnalysis(null, null), [.. failures]);
 
         var appCode = compilation
             .SyntaxTrees.Select(tree => (Tree: tree, Path: folder.AppFile(tree.FilePath)))
@@ -80,7 +124,7 @@ internal static class CSharpProjectLoader
                     compilation.RemoveSyntaxTrees(appCode.Select(file => file.Tree)),
                     notCompiled
                 ),
-                restore.Packages
+                PackageUsage.From(restore.Packages, compilation, appCode.Select(file => file.Tree), token)
             ),
             [.. failures]
         );

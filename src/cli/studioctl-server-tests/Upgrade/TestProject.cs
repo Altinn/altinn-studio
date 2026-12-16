@@ -50,7 +50,12 @@ internal static class TestProject
         );
     }
 
-    private static MetadataReference Library(string assembly, string code, IEnumerable<MetadataReference> references)
+    internal static MetadataReference Library(
+        string assembly,
+        string code,
+        IEnumerable<MetadataReference> references,
+        string? filePath = null
+    )
     {
         var compilation = CSharpCompilation.Create(
             assembly,
@@ -61,6 +66,6 @@ internal static class TestProject
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
-        return MetadataReference.CreateFromImage(image.ToArray());
+        return MetadataReference.CreateFromImage(image.ToArray(), filePath: filePath);
     }
 }

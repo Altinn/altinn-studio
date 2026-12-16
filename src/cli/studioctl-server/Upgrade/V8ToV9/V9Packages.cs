@@ -84,11 +84,12 @@ internal sealed record V9Packages(
     // Keep one shortest path from the app's other references. Ignore the old library's dependency tree
     // unless another direct reference itself asked for the missing package.
     internal static IEnumerable<Finding> LostDependencies(
-        ResolvedPackages before,
+        PackageUsage original,
         ResolvedPackages after,
         AppPath project
     )
     {
+        var before = original.Graph;
         var seen = Removals
             .Select(removal => removal.PackageId)
             .Concat(AppLibrary)
@@ -110,7 +111,12 @@ internal sealed record V9Packages(
                 if (!seen.Add(id) || !before.Dependencies.ContainsKey(id))
                     continue;
                 queue.Enqueue((id, $"{parent.Path} -> {id}"));
-                if (!after.Dependencies.ContainsKey(id) && (!retired.Contains(id) || before.Direct.Contains(parent.Id)))
+                if (
+                    original.Used.Contains(id)
+                    && !after.Dependencies.ContainsKey(id)
+                    && !after.ProvidedByFramework.Contains(id)
+                    && (!retired.Contains(id) || before.Direct.Contains(parent.Id))
+                )
                     yield return Finding.Warning(
                         "project.lostDependency",
                         $"{project} no longer gets {id} through {parent.Path}. If the app uses {id} directly, add a package reference to it.",
