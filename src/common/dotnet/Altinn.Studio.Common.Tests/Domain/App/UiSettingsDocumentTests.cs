@@ -19,6 +19,7 @@ public sealed class UiSettingsDocumentTests
     [InlineData("""{"pages":{"order":["a"]}}""", null, null)]
     [InlineData("""{"defaultDataType":"model","type":"subform"}""", "model", "subform")]
     [InlineData("""{"DefaultDataType":"model","Type":null}""", "model", null)]
+    [InlineData("""{"default\u0044ataType":"mo\u0064el"}""", "model", null)]
     public void V9ParsesWhatTheFolderIsForAndIgnoresCaseInTheNames(string text, string? dataType, string? type)
     {
         Assert.True(new V9UiSettingsParser(Document(text)).TryParse(out var settings, out _));
@@ -27,12 +28,55 @@ public sealed class UiSettingsDocumentTests
 
     [Theory]
     [InlineData("""{"defaultDataType":1}""", "WrongType /defaultDataType")]
+    [InlineData("""{"defaultDataType":"a","defaultDataType":"a"}""", "Repeated /defaultDataType")]
     [InlineData("""{"defaultDataType":"a","DefaultDataType":"a"}""", "Repeated /defaultDataType")]
     [InlineData("""{"type":[]}""", "WrongType /type")]
     public void SettingsThatCannotBeReadAreAProblem(string text, string expected)
     {
         Assert.False(new V9UiSettingsParser(Document(text)).TryParse(out _, out var problem));
         Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("""{"custom":1} {}""")]
+    [InlineData("""{"custom":/*""")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    public void EmptyOrMalformedSettingsCannotBeParsed(string text)
+    {
+        Assert.False(FormsUiSettingsDocument.TryParse(TextContent.From(text), out _, out _));
+    }
+
+    [Fact]
+    public void AWriterPreservesBomCrlfLeadingCommentsNestedPropertiesAndEscapesValues()
+    {
+        const string original =
+            "// før {\r\n{\r\n  \"Type\": \"subform\",\r\n  \"custom\": { \"defaultDataType\": \"other\", \"x\": 1.0e0 }, // comment\r\n}\r\n";
+        Assert.True(
+            FormsUiSettingsDocument.TryParse(TextContent.From(original, hasBom: true), out var document, out _)
+        );
+        var edit = document.Edit();
+
+        new V9UiSettingsWriter(edit).SetDefaultDataType("model");
+
+        var content = edit.ToContent();
+        Assert.True(content.HasBom);
+        Assert.Equal(
+            "// før {\r\n{\r\n  \"Type\": \"subform\",\r\n  \"custom\": { \"defaultDataType\": \"other\", \"x\": 1.0e0 },\r\n  \"defaultDataType\": \"model\", // comment\r\n}\r\n",
+            content.Value
+        );
+        Assert.True(FormsUiSettingsDocument.TryParse(content, out var parsed, out _));
+        Assert.True(new V9UiSettingsParser(parsed).TryParse(out var settings, out _));
+        Assert.Equal(("model", "subform"), (settings.DefaultDataType, settings.Type));
+
+        const string escaped = "ø\"\\\n\t\u0001";
+        Assert.True(FormsUiSettingsDocument.TryParse(FormsUiSettingsDocument.Empty, out var empty, out _));
+        var escapedEdit = empty.Edit();
+        new V9UiSettingsWriter(escapedEdit).SetType(escaped);
+        Assert.True(FormsUiSettingsDocument.TryParse(escapedEdit.ToContent(), out var escapedDoc, out _));
+        Assert.True(new V9UiSettingsParser(escapedDoc).TryParse(out var escapedSettings, out _));
+        Assert.Equal(escaped, escapedSettings.Type);
     }
 
     [Fact]
