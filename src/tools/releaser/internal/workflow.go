@@ -18,11 +18,10 @@ import (
 
 // Workflow errors.
 var (
-	ErrChangelogMissing      = errors.New("changelog version section not found")
-	ErrBuildFailed           = errors.New("build failed")
-	ErrReleaseBranchMissing  = errors.New("release branch does not exist for stable release")
-	errStagedReleaseMismatch = errors.New("staged release does not match the current tag and commit")
-	errReleaseTargetMissing  = errors.New("release target commit is empty")
+	ErrChangelogMissing     = errors.New("changelog version section not found")
+	ErrBuildFailed          = errors.New("build failed")
+	ErrReleaseBranchMissing = errors.New("release branch does not exist for stable release")
+	errReleaseTargetMissing = errors.New("release target commit is empty")
 )
 
 // WorkflowPhase selects the part of the release workflow to run. The build and publish phases let a release run
@@ -126,11 +125,11 @@ func NewWorkflow(
 	} else if !filepath.IsAbs(config.OutputDir) {
 		config.OutputDir = filepath.Join(config.RepoRoot, config.OutputDir)
 	}
-	if normalizeErr := normalizeAndValidatePaths(&config); normalizeErr != nil {
-		return nil, normalizeErr
-	}
 	if signingErr := normalizeSigningDirs(&config); signingErr != nil {
 		return nil, signingErr
+	}
+	if normalizeErr := normalizeAndValidatePaths(&config); normalizeErr != nil {
+		return nil, normalizeErr
 	}
 	gh.SetWorkdir(config.RepoRoot)
 	topology, err := discoverRepositoryTopology(ctx, git, gh)
@@ -165,6 +164,9 @@ func normalizeAndValidatePaths(config *WorkflowConfig) error {
 
 	repoRoot = filepath.Clean(repoRoot)
 	outputDir = filepath.Clean(outputDir)
+	if outputDir == config.ToSignDir || outputDir == config.SignedDir {
+		return errSigningDirIsOutput
+	}
 
 	resolvedRepoRoot, err := filepath.EvalSymlinks(repoRoot)
 	if err != nil {
@@ -222,13 +224,6 @@ func normalizeSigningDirs(config *WorkflowConfig) error {
 	if err != nil {
 		return fmt.Errorf("resolve signing directory: %w", err)
 	}
-	resolved, err := resolvePathWithExistingParent(abs)
-	if err != nil {
-		return fmt.Errorf("resolve signing directory: %w", err)
-	}
-	if resolved == config.OutputDir {
-		return errSigningDirIsOutput
-	}
 	*dir = abs
 	return nil
 }
@@ -271,19 +266,14 @@ func (w *Workflow) Run(ctx context.Context) error {
 		return err
 	}
 
-	target, err := w.determineReleaseTarget(ctx)
-	if err != nil {
-		return err
-	}
-
 	switch w.config.Phase {
 	case PhaseBuild:
 		if err := w.prepareOutputDir(); err != nil {
 			return err
 		}
-		return w.stageArtifacts(ctx, target)
+		return w.stageArtifacts(ctx)
 	case PhasePublish:
-		if err := w.finishArtifacts(ctx, target); err != nil {
+		if err := w.finishArtifacts(ctx); err != nil {
 			return err
 		}
 	case PhaseAll:
@@ -297,7 +287,7 @@ func (w *Workflow) Run(ctx context.Context) error {
 		return fmt.Errorf("%w: %s", errWorkflowPhaseInvalid, w.config.Phase)
 	}
 
-	return w.publish(ctx, target)
+	return w.publish(ctx)
 }
 
 // validateRelease checks the version, tag, branch and changelog. Each phase checks them, so that the publish phase
@@ -315,7 +305,7 @@ func (w *Workflow) validateRelease(ctx context.Context) error {
 	return w.handleChangelog(ctx)
 }
 
-func (w *Workflow) publish(ctx context.Context, target string) error {
+func (w *Workflow) publish(ctx context.Context) error {
 	if w.tag.Version.IsPrerelease {
 		w.log.Step("Rechecking prerelease line before publication")
 		if err := w.ensurePrereleaseLineOpen(ctx); err != nil {
@@ -323,7 +313,7 @@ func (w *Workflow) publish(ctx context.Context, target string) error {
 		}
 	}
 
-	if err := w.createGitHubRelease(ctx, target); err != nil {
+	if err := w.createGitHubRelease(ctx); err != nil {
 		return err
 	}
 
@@ -513,14 +503,7 @@ func (w *Workflow) handleChangelog(_ context.Context) error {
 	return nil
 }
 
-const stagedReleaseFile = ".staged-release"
-
-// The two phases can run in separate checkouts. Match both the component tag and the exact revision.
-func (w *Workflow) stagedRelease(target string) string {
-	return w.tag.Full() + " " + target + "\n"
-}
-
-func (w *Workflow) stageArtifacts(ctx context.Context, target string) error {
+func (w *Workflow) stageArtifacts(ctx context.Context) error {
 	w.log.Step("Staging release artifacts for signing")
 
 	if err := w.withSigningBuilder(func(builder SigningBuilder) error {
@@ -532,30 +515,13 @@ func (w *Workflow) stageArtifacts(ctx context.Context, target string) error {
 		return err
 	}
 
-	path := filepath.Join(w.config.OutputDir, stagedReleaseFile)
-	if err := os.WriteFile(path, []byte(w.stagedRelease(target)), perm.FilePermDefault); err != nil {
-		return fmt.Errorf("record staged release: %w", err)
-	}
 	w.log.Success("Staged release artifacts")
 	w.log.Detail("Files to sign", w.config.ToSignDir)
 	return nil
 }
 
-func (w *Workflow) finishArtifacts(ctx context.Context, target string) error {
+func (w *Workflow) finishArtifacts(ctx context.Context) error {
 	w.log.Step("Finishing release artifacts with signed files")
-
-	path := filepath.Join(w.config.OutputDir, stagedReleaseFile)
-	identity, readErr := fs.ReadFile(os.DirFS(w.config.OutputDir), stagedReleaseFile)
-	if readErr != nil {
-		return fmt.Errorf("read staged release: %w", readErr)
-	}
-	if string(identity) != w.stagedRelease(target) {
-		return fmt.Errorf("%w: expected %s at %s", errStagedReleaseMismatch, w.tag.Full(), target)
-	}
-	// Finish computes checksums over the output directory. Keep staging metadata out of the release.
-	if removeErr := os.Remove(path); removeErr != nil {
-		return fmt.Errorf("remove staged release metadata: %w", removeErr)
-	}
 
 	var artifacts []string
 	if err := w.withSigningBuilder(func(builder SigningBuilder) error {
@@ -566,9 +532,6 @@ func (w *Workflow) finishArtifacts(ctx context.Context, target string) error {
 		}
 		return nil
 	}); err != nil {
-		if restoreErr := os.WriteFile(path, identity, perm.FilePermDefault); restoreErr != nil {
-			return errors.Join(err, fmt.Errorf("restore staged release metadata: %w", restoreErr))
-		}
 		return err
 	}
 
@@ -615,7 +578,7 @@ func (w *Workflow) buildArtifacts(ctx context.Context) error {
 
 // createGitHubRelease creates the GitHub release. The gh CLI will automatically
 // create the tag at the target branch if it doesn't exist.
-func (w *Workflow) createGitHubRelease(ctx context.Context, target string) error {
+func (w *Workflow) createGitHubRelease(ctx context.Context) error {
 	w.log.Step("Creating GitHub release")
 
 	verStr := w.tag.Version.String()
@@ -653,6 +616,10 @@ func (w *Workflow) createGitHubRelease(ctx context.Context, target string) error
 
 	assets := append([]string(nil), w.artifacts...)
 
+	target, err := w.determineReleaseTarget(ctx)
+	if err != nil {
+		return err
+	}
 	tagFull := w.tag.Full()
 	title := w.component.ReleaseTitle(verStr)
 

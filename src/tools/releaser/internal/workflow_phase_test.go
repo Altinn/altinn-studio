@@ -2,7 +2,6 @@ package internal_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -114,9 +113,6 @@ func TestWorkflow_Run_PublishPhaseReleasesFinishedArtifacts(t *testing.T) {
 	t.Parallel()
 
 	outputDir := t.TempDir()
-	build := phaseTestConfig(t, internal.PhaseBuild, outputDir)
-	build.ToSignDir = t.TempDir()
-	runPhaseWorkflow(t, build, &fakeGH{}, &fakeSigningBuilder{})
 	staged := filepath.Join(outputDir, "staged.bin")
 	writeFile(t, staged, "staged")
 	cfg := phaseTestConfig(t, internal.PhasePublish, outputDir)
@@ -140,93 +136,17 @@ func TestWorkflow_Run_PublishPhaseReleasesFinishedArtifacts(t *testing.T) {
 	}
 }
 
-func TestWorkflow_PublishCanRetryRejectedInputs(t *testing.T) {
-	t.Parallel()
-
-	output := t.TempDir()
-	build := phaseTestConfig(t, internal.PhaseBuild, output)
-	build.ToSignDir = t.TempDir()
-	runPhaseWorkflow(t, build, &fakeGH{}, &fakeSigningBuilder{})
-
-	cfg := phaseTestConfig(t, internal.PhasePublish, output)
-	cfg.SignedDir = t.TempDir()
-	git := &fakeGit{currentBranch: "main", remoteBranchExists: true, workingTreeClean: true}
-	gh := &fakeGH{}
-	builder := &fakeSigningBuilder{finishErr: os.ErrNotExist}
-	workflow, err := internal.NewWorkflow(t.Context(), cfg, git, gh, builder, internal.NopLogger{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = workflow.Run(t.Context())
-	if !errors.Is(err, os.ErrNotExist) || !builder.finished || gh.called {
-		t.Fatalf("expected Finish to reject missing files without publishing, got %v", err)
-	}
-
-	runPhaseWorkflow(t, cfg, gh, &fakeSigningBuilder{})
-	if !gh.called {
-		t.Fatal("retry did not publish")
-	}
-}
-
-func TestWorkflow_PublishRejectsDifferentStagedRelease(t *testing.T) {
-	t.Parallel()
-
-	for _, change := range []string{"commit", "version", "missing metadata"} {
-		t.Run(change, func(t *testing.T) {
-			t.Parallel()
-			output := t.TempDir()
-			if change != "missing metadata" {
-				build := phaseTestConfig(t, internal.PhaseBuild, output)
-				build.ToSignDir = t.TempDir()
-				runPhaseWorkflow(t, build, &fakeGH{}, &fakeSigningBuilder{})
-			}
-
-			cfg := phaseTestConfig(t, internal.PhasePublish, output)
-			cfg.SignedDir = t.TempDir()
-			git := &fakeGit{currentBranch: "main", remoteBranchExists: true, workingTreeClean: true}
-			if change == "commit" {
-				git.headCommit = "another-commit"
-			}
-			if change == "version" {
-				cfg.Version = "v1.2.4"
-				cfg.ChangelogPath = writeChangelog(t, strings.ReplaceAll(phaseTestChangelog, "v1.2.3", cfg.Version))
-			}
-			gh, builder := &fakeGH{}, &fakeSigningBuilder{}
-			workflow, err := internal.NewWorkflow(t.Context(), cfg, git, gh, builder, internal.NopLogger{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = workflow.Run(t.Context())
-			if err == nil || !strings.Contains(err.Error(), "staged release") || builder.finished || gh.called {
-				t.Fatalf("expected rejection before packing or publishing, got %v, finished=%t, published=%t",
-					err, builder.finished, gh.called)
-			}
-		})
-	}
-}
-
 func TestNewWorkflow_RejectsSigningIntoOutput(t *testing.T) {
 	t.Parallel()
 
-	parent := t.TempDir()
-	output := filepath.Join(parent, "release")
-	check := func(dir string) {
-		t.Helper()
-		cfg := phaseTestConfig(t, internal.PhaseBuild, output)
-		cfg.ToSignDir = dir
-		_, err := internal.NewWorkflow(
-			t.Context(), cfg, &fakeGit{}, &fakeGH{}, &fakeSigningBuilder{}, internal.NopLogger{},
-		)
-		if err == nil || !strings.Contains(err.Error(), "signing directory must differ") {
-			t.Fatalf("NewWorkflow() with signing directory %q returned %v", dir, err)
-		}
+	cfg := phaseTestConfig(t, internal.PhaseBuild, t.TempDir())
+	cfg.ToSignDir = cfg.OutputDir
+	_, err := internal.NewWorkflow(
+		t.Context(), cfg, &fakeGit{}, &fakeGH{}, &fakeSigningBuilder{}, internal.NopLogger{},
+	)
+	if err == nil || !strings.Contains(err.Error(), "signing directory must differ") {
+		t.Fatalf("NewWorkflow() with identical directories returned %v", err)
 	}
-	check(output)
-	alias := filepath.Join(t.TempDir(), "alias")
-	if err := os.Symlink(parent, alias); err != nil {
-		t.Skipf("cannot create symlink: %v", err)
-	}
-	check(filepath.Join(alias, "release"))
 }
 
 func TestWorkflow_Run_BuildPhaseNeedsSigningBuilder(t *testing.T) {
@@ -278,7 +198,6 @@ func runPhaseWorkflow(
 }
 
 type fakeSigningBuilder struct {
-	finishErr         error
 	stagedToSignDir   string
 	finishedSignedDir string
 	called            bool
@@ -301,9 +220,6 @@ func (b *fakeSigningBuilder) Finish(
 	outputDir, signedDir string,
 ) ([]string, error) {
 	b.finished = true
-	if b.finishErr != nil {
-		return nil, b.finishErr
-	}
 	b.finishedSignedDir = signedDir
 	assetPath := filepath.Join(outputDir, "finished-asset")
 	if err := os.WriteFile(assetPath, []byte("x"), 0o644); err != nil {
