@@ -90,7 +90,6 @@ internal sealed class ServiceTaskPages : IMigration
         ServiceTask Task,
         OpenFile<FormsUiSettingsDocument> SettingsFile,
         Evidence Site,
-        bool UnreadableSettings,
         string? UnreadableReason,
         List<RemovablePage> Removable,
         List<string> FailurePages,
@@ -172,7 +171,6 @@ internal sealed class ServiceTaskPages : IMigration
                 task,
                 settingsFile,
                 site,
-                UnreadableSettings: true,
                 UnreadableReason: $"{problem.Path} ({problem.Kind})",
                 Removable: [],
                 FailurePages: [],
@@ -228,7 +226,6 @@ internal sealed class ServiceTaskPages : IMigration
             task,
             settingsFile,
             site,
-            UnreadableSettings: false,
             UnreadableReason: null,
             removable,
             failurePages,
@@ -244,7 +241,7 @@ internal sealed class ServiceTaskPages : IMigration
         var taskType = plan.Task.TaskType;
         var displaySettings = $"{AppPaths.ProjectRelative(AppPaths.Ui)}/{taskId}/{AppPaths.TaskSettingsFileName}";
 
-        if (plan.UnreadableSettings)
+        if (plan.UnreadableReason is not null)
         {
             run.Report(
                 Finding.Manual(

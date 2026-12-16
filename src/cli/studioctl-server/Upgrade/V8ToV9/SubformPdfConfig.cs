@@ -1,6 +1,5 @@
 using System.Globalization;
 using Altinn.Studio.Cli.Upgrade.Forms;
-using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
@@ -45,7 +44,7 @@ internal sealed class SubformPdfConfig : IMigration
                 run.Report(
                     Finding.Manual(
                         "pdf.pendingSubformLayouts",
-                        $"Left the subform PDF task(s) [{string.Join(", ", tasks.Select(t => t.Task.Id))}] unchanged, "
+                        $"Left the subform PDF task(s) [{string.Join(", ", tasks.Select(t => t.Id))}] unchanged, "
                             + "because layout-sets.json is still there. Resolve what kept it, then run the upgrade again.",
                         [new Evidence(setsFile.Path, 0, "sets"), .. tasks.Select(t => Site(processFile.Path, t))]
                     )
@@ -93,7 +92,7 @@ internal sealed class SubformPdfConfig : IMigration
                 run.Report(
                     Finding.Warning(
                         "pdf.subformMetadataKey",
-                        $"The PDFs that subform PDF task(s) [{string.Join(", ", applied.Select(t => t.Task.Id))}] create "
+                        $"The PDFs that subform PDF task(s) [{string.Join(", ", applied.Select(t => t.Id))}] create "
                             + $"carry the metadata key {UiFolderName}, with the subform's UI folder, instead of "
                             + $"{ComponentIdName}. Update any system that receives these PDFs and reads {ComponentIdName}.",
                         [.. applied.Select(t => Site(processFile.Path, t))]
@@ -103,14 +102,7 @@ internal sealed class SubformPdfConfig : IMigration
         });
     }
 
-    private sealed record SubformTask(
-        ProcessTaskEntry Entry,
-        V8ProcessTask Task,
-        V8SubformPdfConfig? V8Config,
-        AppFileProblem? V8Problem,
-        string? V9Config,
-        AppFileProblem? V9Problem
-    );
+    private sealed record SubformTask(ProcessTaskEntry Entry, string Id, V8SubformPdfConfig? V8Config);
 
     private sealed record SubformCopy(
         OpenFile<FormsLayoutDocument> Page,
@@ -121,9 +113,8 @@ internal sealed class SubformPdfConfig : IMigration
     private sealed class FolderState(OpenFile<FormsUiSettingsDocument> file, V9UiSettings parsed)
     {
         public OpenFile<FormsUiSettingsDocument> File { get; } = file;
-        public V9UiSettings Parsed { get; } = parsed;
-        public bool MarkedSubform { get; set; }
-        public string? AssignedDataType { get; set; }
+        public string? Type { get; set; } = parsed.Type;
+        public string? DefaultDataType { get; set; } = parsed.DefaultDataType;
     }
 
     private static List<SubformTask> CollectTasks(FormsProcessDocument document)
@@ -136,14 +127,12 @@ internal sealed class SubformPdfConfig : IMigration
             if (!v8.TryParse(entry, out var task, out _) || task.TaskType != SubformPdfTaskType)
                 continue;
 
-            var v8Ok = v8.TryParseSubformPdfConfig(entry, out var v8Config, out var v8Problem);
-            var v9Ok = v9.TryParseSubformPdfConfig(entry, out var v9Config, out var v9Problem);
+            var v8Ok = v8.TryParseSubformPdfConfig(entry, out var v8Config, out _);
+            var v9Ok = v9.TryParseSubformPdfConfig(entry, out var v9Config, out _);
             if (v8Ok && v8Config is null)
                 continue;
 
-            tasks.Add(
-                new SubformTask(entry, task, v8Config, v8Ok ? null : v8Problem, v9Config, v9Ok ? null : v9Problem)
-            );
+            tasks.Add(new SubformTask(entry, task.Id, v8Ok && v9Ok && v9Config is null ? v8Config : null));
         }
         return tasks;
     }
@@ -160,14 +149,9 @@ internal sealed class SubformPdfConfig : IMigration
         V9ProcessWriter writeV9
     )
     {
-        var taskId = item.Task.Id;
+        var taskId = item.Id;
         var site = Site(processPath, item);
-        if (
-            item.V8Config is null
-            || item.V8Problem is not null
-            || item.V9Config is not null
-            || item.V9Problem is not null
-        )
+        if (item.V8Config is null)
         {
             run.Report(
                 Finding.Manual(
@@ -281,34 +265,26 @@ internal sealed class SubformPdfConfig : IMigration
         writeV9.SetSubformUiFolder(item.Entry, uiFolder);
         new V9LayoutWriter(copy.Page.Edit).RemoveComponent(copy.Component);
 
-        var addedType = false;
-        string? addedDefaultDataType = null;
+        var added = new List<string>(2);
         var dataTypeId = item.V8Config.DataTypeId;
         if (folderState is not null)
         {
             var settingsWriter = new V9UiSettingsWriter(folderState.File.Edit);
-            if (!folderState.MarkedSubform && folderState.Parsed.Type is null)
+            if (folderState.Type is null)
             {
                 settingsWriter.SetType(SubformType);
-                folderState.MarkedSubform = true;
-                addedType = true;
+                folderState.Type = SubformType;
+                added.Add("\"type\": \"subform\"");
             }
 
-            var hasDefaultDataType =
-                folderState.Parsed.DefaultDataType is not null || folderState.AssignedDataType is not null;
-            var currentDefaultDataType =
-                folderState.AssignedDataType
-                ?? (
-                    string.IsNullOrWhiteSpace(folderState.Parsed.DefaultDataType)
-                        ? null
-                        : folderState.Parsed.DefaultDataType
-                );
-
-            if (!hasDefaultDataType && dataTypeId is not null)
+            var currentDefaultDataType = string.IsNullOrWhiteSpace(folderState.DefaultDataType)
+                ? null
+                : folderState.DefaultDataType;
+            if (folderState.DefaultDataType is null && dataTypeId is not null)
             {
                 settingsWriter.SetDefaultDataType(dataTypeId);
-                folderState.AssignedDataType = dataTypeId;
-                addedDefaultDataType = dataTypeId;
+                folderState.DefaultDataType = dataTypeId;
+                added.Add($"\"defaultDataType\": \"{dataTypeId}\"");
             }
             else if (currentDefaultDataType is null || (dataTypeId is not null && currentDefaultDataType != dataTypeId))
             {
@@ -319,12 +295,6 @@ internal sealed class SubformPdfConfig : IMigration
         {
             run.Report(DataTypeConflict(processPath, taskId, dataTypeId, uiFolder, null));
         }
-
-        var added = new List<string>(2);
-        if (addedType)
-            added.Add("\"type\": \"subform\"");
-        if (addedDefaultDataType is { } model)
-            added.Add($"\"defaultDataType\": \"{model}\"");
 
         var message =
             $"Subform PDF task '{taskId}' now names the subform's UI folder '{uiFolder}' in {UiFolderName}, instead "
@@ -366,7 +336,7 @@ internal sealed class SubformPdfConfig : IMigration
         );
 
     private static Evidence Site(AppPath processPath, SubformTask task) =>
-        new(processPath, task.Entry.Range.Start.Line, task.Task.Id);
+        new(processPath, task.Entry.Range.Start.Line, task.Id);
 
     private static Evidence TaskSettingsEvidence(string folder, string symbol) =>
         new(
