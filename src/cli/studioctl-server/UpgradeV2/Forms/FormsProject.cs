@@ -57,7 +57,12 @@ internal sealed class FormsProject(string version, string libraryType)
     {
         if (loaded.Compilation is not { } compilation)
             return "the project gave no compilation";
-        if (compilation.GetTypeByMetadataName(libraryType) is null)
+        // PlatformServices v6 also declares the type used to recognise v7.
+        if (
+            !compilation
+                .GetTypesByMetadataName(libraryType)
+                .Any(type => type.ContainingAssembly.Name == FormsAppLibrary.CorePackageName)
+        )
         {
             var cause = loaded.Failures is [var first, ..]
                 ? first

@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.UpgradeV2;
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
@@ -144,6 +145,22 @@ public sealed class CSharpProjectLoaderTests
             failure => failure.StartsWith("dotnet restore exited with", StringComparison.Ordinal)
         );
         Assert.NotNull(V8Project.Problem(loaded, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("v7", "Interface", "IProcessEngine")]
+    [InlineData("v8", "Features", "IProcessTaskEnd")]
+    public void OnlyTheTypeInCoreIdentifiesTheAppLibrary(string version, string area, string name)
+    {
+        var project = new FormsProject(version, $"Altinn.App.Core.{area}.{name}");
+        var code = $"namespace Altinn.App.Core.{area}; public interface {name} {{ }}";
+        var other = ("Altinn.App.PlatformServices", code);
+
+        Assert.Null(Problem(TestProject.Referencing(("Altinn.App.Core", code), other)));
+        Assert.NotNull(Problem(TestProject.Referencing(other)));
+
+        string? Problem(CSharpProject app) =>
+            project.Problem(new LoadedCSharpProject(app.WithoutCode, null, []), TestContext.Current.CancellationToken);
     }
 
     [Fact]
