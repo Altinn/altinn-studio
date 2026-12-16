@@ -44,6 +44,17 @@ public sealed class ApplicationMetadataDocumentTests
     }
 
     [Fact]
+    public void RepeatedIdsKeepTheirCaseAndPositionsAcrossAnInvalidDeclaration()
+    {
+        var document = Items("""{"id":"z"},{"id":"a"},{"ID":"Z"},{"id":"a"},null,{"id":"z"},{"id":"a"}""");
+        var parser = new V9ApplicationMetadataParser(document);
+        Assert.Equal(
+            ["z", "a", "Z", "a", null, "z", "a"],
+            document.DataTypes.Select(entry => parser.TryParse(entry, out var parsed, out _) ? parsed.Id : null)
+        );
+    }
+
+    [Fact]
     public void AnEntryKnowsWhereItIsWritten()
     {
         var document = Parse("{\n  \"dataTypes\": [\n    {\"id\": \"a\"},\n    5\n  ]\n}");

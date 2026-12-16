@@ -13,6 +13,27 @@ public sealed class LayoutSetsDocumentTests
         JsonDocumentTest.Read<FormsLayoutSetsDocument>(text, FormsLayoutSetsDocument.TryParse);
 
     [Fact]
+    public void RepeatedSetIdsKeepTheirOrderAndDistinctAssignments()
+    {
+        var document = Document(
+            """{"sets":[{"id":"first","dataType":"Model","tasks":["Task"]},{"id":"first","type":"subform","tasks":null},{"id":"a/b","dataType":"model","tasks":["Task","task"]}]}"""
+        );
+        var parser = new V8LayoutSetsParser(document);
+        Assert.Equal(
+            [
+                new V8LayoutSet("first", "Model", null, ["Task"]),
+                new V8LayoutSet("first", null, "subform", []),
+                new V8LayoutSet("a/b", "model", null, ["Task", "task"]),
+            ],
+            document.Sets.Select(entry =>
+            {
+                Assert.True(parser.TryParse(entry, out var set, out _));
+                return set;
+            })
+        );
+    }
+
+    [Fact]
     public void V8ParsesEachLayoutSetAndOneThatCannotBeReadDoesNotKeepTheOthersFromBeingParsed()
     {
         var document = Document(
