@@ -229,35 +229,24 @@ sealed class V8ApplicationMetadataParser
         const string name = "dataTypes";
         values = [];
         problem = null;
-        int count = AppFileJson.Find(block, name, out NanoJsonProperty property);
-        if (count > 1)
-        {
-            problem = new AppFileProblem(
-                AppFileProblemKind.Repeated,
+        if (
+            !JsonObjectFile.TryReadMember(
+                _document.Range,
+                block,
+                name,
                 "/" + EFormidlingName + "/" + name,
-                _document.Range(property.Value)
-            );
+                NanoJsonType.Array,
+                exactCase: false,
+                out var list,
+                out problem
+            )
+        )
             return false;
-        }
-
-        if (count == 0 || property.Value.Type == NanoJsonType.Null)
-        {
+        if (list.Type == NanoJsonType.Undefined)
             return true;
-        }
-
-        if (property.Value.Type != NanoJsonType.Array)
-        {
-            problem = new AppFileProblem(
-                AppFileProblemKind.WrongType,
-                "/" + EFormidlingName + "/" + name,
-                _document.Range(property.Value)
-            );
-            return false;
-        }
-
-        var items = new System.Collections.Generic.List<string>(property.Value.Count);
+        var items = new System.Collections.Generic.List<string>(list.Count);
         int index = 0;
-        foreach (NanoJsonValue item in property.Value.EnumerateArray())
+        foreach (NanoJsonValue item in list.EnumerateArray())
         {
             if (!item.TryGetString(out string text) || text.Trim().Length == 0)
             {

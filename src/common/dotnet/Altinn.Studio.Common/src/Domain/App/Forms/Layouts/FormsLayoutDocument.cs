@@ -30,8 +30,8 @@ sealed class FormsLayoutDocument : IAppDocument
     {
         _file = file;
         var problems = new List<AppFileProblem>();
-        Data = Member(file.Root, DataName, NanoJsonType.Object, "/" + DataName, problems);
-        Layout = Member(Data, LayoutName, NanoJsonType.Array, Path, problems);
+        Data = _file.Member(file.Root, DataName, NanoJsonType.Object, "/" + DataName, problems, exactCase: true);
+        Layout = _file.Member(Data, LayoutName, NanoJsonType.Array, Path, problems, exactCase: true);
         ValueList<(NanoJsonValue Item, TextRange Range)> items =
             Layout.Type == NanoJsonType.Array ? file.Items(Layout) : [];
         var components = new LayoutComponentEntry[items.Count];
@@ -148,34 +148,6 @@ sealed class FormsLayoutDocument : IAppDocument
 
     // Where a value is written. A parser asks when it has a problem to report.
     internal TextRange Range(NanoJsonValue value) => _file.Range(value);
-
-    // What an object has under a name, when it is written once and as the type it is read as. Otherwise nothing, and
-    // a problem unless it is not written at all.
-    private NanoJsonValue Member(
-        NanoJsonValue container,
-        string name,
-        NanoJsonType type,
-        string path,
-        List<AppFileProblem> problems
-    )
-    {
-        int count = AppFileJson.Find(container, name, out NanoJsonProperty member, exactCase: true);
-        if (count == 1 && member.Value.Type == type)
-        {
-            return member.Value;
-        }
-
-        if (count > 1)
-        {
-            problems.Add(new AppFileProblem(AppFileProblemKind.Repeated, path, _file.Range(member.Value)));
-        }
-        else if (count == 1 && member.Value.Type != NanoJsonType.Null)
-        {
-            problems.Add(new AppFileProblem(AppFileProblemKind.WrongType, path, _file.Range(member.Value)));
-        }
-
-        return default;
-    }
 }
 
 /// <summary>

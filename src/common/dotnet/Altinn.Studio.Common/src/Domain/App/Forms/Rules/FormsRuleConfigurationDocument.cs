@@ -33,7 +33,14 @@ sealed class FormsRuleConfigurationDocument : IAppDocument
     {
         _file = file;
         var problems = new List<AppFileProblem>();
-        NanoJsonValue data = Member(file.Root, DataName, "/" + DataName, problems);
+        NanoJsonValue data = _file.Member(
+            file.Root,
+            DataName,
+            NanoJsonType.Object,
+            "/" + DataName,
+            problems,
+            exactCase: true
+        );
         ConditionalRendering = Rules(data, ConditionalRenderingName, problems);
         DataProcessing = Rules(data, RuleConnectionName, problems);
         Problems = [.. problems];
@@ -83,7 +90,7 @@ sealed class FormsRuleConfigurationDocument : IAppDocument
     private ValueList<RuleEntry> Rules(NanoJsonValue data, string name, List<AppFileProblem> problems)
     {
         string path = "/" + DataName + "/" + name;
-        NanoJsonValue rules = Member(data, name, path, problems);
+        NanoJsonValue rules = _file.Member(data, name, NanoJsonType.Object, path, problems, exactCase: true);
         if (rules.Type != NanoJsonType.Object)
         {
             return [];
@@ -96,28 +103,6 @@ sealed class FormsRuleConfigurationDocument : IAppDocument
         }
 
         return [.. entries];
-    }
-
-    // What an object has under a name, when it is written once as an object. Otherwise nothing, and a problem unless
-    // it is not written at all, or written as null.
-    private NanoJsonValue Member(NanoJsonValue container, string name, string path, List<AppFileProblem> problems)
-    {
-        int count = AppFileJson.Find(container, name, out NanoJsonProperty member, exactCase: true);
-        if (count == 1 && member.Value.Type == NanoJsonType.Object)
-        {
-            return member.Value;
-        }
-
-        if (count > 1)
-        {
-            problems.Add(new AppFileProblem(AppFileProblemKind.Repeated, path, _file.Range(member.Value)));
-        }
-        else if (count == 1 && member.Value.Type != NanoJsonType.Null)
-        {
-            problems.Add(new AppFileProblem(AppFileProblemKind.WrongType, path, _file.Range(member.Value)));
-        }
-
-        return default;
     }
 }
 

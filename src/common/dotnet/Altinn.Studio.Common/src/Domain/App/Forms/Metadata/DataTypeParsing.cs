@@ -51,39 +51,25 @@ internal static class DataTypeParsing
     )
     {
         list = null;
-        problem = null;
-        int count = AppFileJson.Find(dataType.Node, name, out NanoJsonProperty property);
-        if (count > 1)
-        {
-            problem = Problem(dataType, AppFileProblemKind.Repeated, name, property.Value);
+        string path = Path(dataType) + "/" + name;
+        if (
+            !JsonObjectFile.TryReadMember(
+                dataType.Document.Range,
+                dataType.Node,
+                name,
+                path,
+                NanoJsonType.Array,
+                exactCase: false,
+                out var array,
+                out problem
+            )
+        )
             return false;
-        }
-
-        if (count == 0 || property.Value.Type == NanoJsonType.Null)
-        {
+        if (array.Type == NanoJsonType.Undefined)
             return true;
-        }
-
-        if (property.Value.Type != NanoJsonType.Array)
-        {
-            problem = Problem(dataType, AppFileProblemKind.WrongType, name, property.Value);
+        if (!JsonObjectFile.TryReadStrings(array, path, dataType.Document.Range, out var items, out problem))
             return false;
-        }
-
-        var items = new string[property.Value.Count];
-        int index = 0;
-        foreach (NanoJsonValue item in property.Value.EnumerateArray())
-        {
-            if (!item.TryGetString(out string text))
-            {
-                problem = Problem(dataType, AppFileProblemKind.WrongType, name + "/" + index, item);
-                return false;
-            }
-
-            items[index++] = text;
-        }
-
-        list = new ValueList<string>(items);
+        list = items;
         return true;
     }
 

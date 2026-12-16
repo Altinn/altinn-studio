@@ -65,33 +65,10 @@ sealed class V9UiSettingsParser
     {
         value = null;
         problem = null;
-        int count = AppFileJson.Find(_document.Root, PagesName, out NanoJsonProperty pagesProperty, exactCase: true);
-        if (count > 1)
-        {
-            problem = new AppFileProblem(
-                AppFileProblemKind.Repeated,
-                "/" + PagesName,
-                _document.Range(pagesProperty.Value)
-            );
+        if (!TryReadPages(out var pages, out problem))
             return false;
-        }
-
-        if (count == 0 || pagesProperty.Value.Type == NanoJsonType.Null)
-        {
+        if (pages.Type == NanoJsonType.Undefined)
             return true;
-        }
-
-        if (pagesProperty.Value.Type != NanoJsonType.Object)
-        {
-            problem = new AppFileProblem(
-                AppFileProblemKind.WrongType,
-                "/" + PagesName,
-                _document.Range(pagesProperty.Value)
-            );
-            return false;
-        }
-
-        NanoJsonValue pages = pagesProperty.Value;
         if (
             !TryReadStringList(
                 pages,
@@ -136,6 +113,18 @@ sealed class V9UiSettingsParser
         return true;
     }
 
+    private bool TryReadPages(out NanoJsonValue pages, [NotNullWhen(false)] out AppFileProblem? problem) =>
+        JsonObjectFile.TryReadMember(
+            _document.Range,
+            _document.Root,
+            PagesName,
+            "/" + PagesName,
+            NanoJsonType.Object,
+            exactCase: true,
+            out pages,
+            out problem
+        );
+
     private bool TryReadGroups(
         NanoJsonValue pages,
         out ValueList<ValueList<string>>? groups,
@@ -145,27 +134,24 @@ sealed class V9UiSettingsParser
         groups = null;
         problem = null;
         string path = "/" + PagesName + "/" + GroupsName;
-        int count = AppFileJson.Find(pages, GroupsName, out NanoJsonProperty property, exactCase: true);
-        if (count > 1)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.Repeated, path, _document.Range(property.Value));
+        if (
+            !JsonObjectFile.TryReadMember(
+                _document.Range,
+                pages,
+                GroupsName,
+                path,
+                NanoJsonType.Array,
+                exactCase: true,
+                out var array,
+                out problem
+            )
+        )
             return false;
-        }
-
-        if (count == 0 || property.Value.Type == NanoJsonType.Null)
-        {
+        if (array.Type == NanoJsonType.Undefined)
             return true;
-        }
-
-        if (property.Value.Type != NanoJsonType.Array)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(property.Value));
-            return false;
-        }
-
-        var read = new ValueList<string>[property.Value.Count];
+        var read = new ValueList<string>[array.Count];
         int index = 0;
-        foreach (NanoJsonValue item in property.Value.EnumerateArray())
+        foreach (NanoJsonValue item in array.EnumerateArray())
         {
             string itemPath = path + "/" + index;
             if (item.Type != NanoJsonType.Object)
@@ -203,39 +189,25 @@ sealed class V9UiSettingsParser
     )
     {
         list = null;
-        problem = null;
-        int count = AppFileJson.Find(container, name, out NanoJsonProperty property, exactCase: true);
-        if (count > 1)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.Repeated, path, _document.Range(property.Value));
-            return false;
-        }
 
-        if (count == 0 || property.Value.Type == NanoJsonType.Null)
-        {
+        if (
+            !JsonObjectFile.TryReadMember(
+                _document.Range,
+                container,
+                name,
+                path,
+                NanoJsonType.Array,
+                exactCase: true,
+                out var array,
+                out problem
+            )
+        )
+            return false;
+        if (array.Type == NanoJsonType.Undefined)
             return true;
-        }
-
-        if (property.Value.Type != NanoJsonType.Array)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(property.Value));
+        if (!JsonObjectFile.TryReadStrings(array, path, _document.Range, out var items, out problem))
             return false;
-        }
-
-        var items = new string[property.Value.Count];
-        int index = 0;
-        foreach (NanoJsonValue item in property.Value.EnumerateArray())
-        {
-            if (!item.TryGetString(out string text))
-            {
-                problem = new AppFileProblem(AppFileProblemKind.WrongType, path + "/" + index, _document.Range(item));
-                return false;
-            }
-
-            items[index++] = text;
-        }
-
-        list = new ValueList<string>(items);
+        list = items;
         return true;
     }
 
@@ -291,29 +263,14 @@ sealed class V9UiSettingsParser
     )
     {
         value = null;
-        problem = null;
-        int count = AppFileJson.Find(_document.Root, PagesName, out NanoJsonProperty pages, exactCase: true);
-        if (count > 1)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.Repeated, "/" + PagesName, _document.Range(pages.Value));
+        if (!TryReadPages(out var pages, out problem))
             return false;
-        }
-
-        if (count == 0 || pages.Value.Type == NanoJsonType.Null)
-        {
+        if (pages.Type == NanoJsonType.Undefined)
             return true;
-        }
-
-        if (pages.Value.Type != NanoJsonType.Object)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.WrongType, "/" + PagesName, _document.Range(pages.Value));
-            return false;
-        }
-
         return V8ShownValidations.TryReadPageValidation(
             _document,
             _document.Range,
-            pages.Value,
+            pages,
             V9NavigationValidation.ValidationOnNavigationName,
             "/" + PagesName,
             out value,

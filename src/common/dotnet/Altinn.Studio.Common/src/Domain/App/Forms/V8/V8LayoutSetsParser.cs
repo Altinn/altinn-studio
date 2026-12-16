@@ -145,39 +145,21 @@ sealed class V8LayoutSetsParser
         tasks = [];
         problem = null;
         string path = set.Path + "/" + TasksName;
-        int count = AppFileJson.Find(set.Node, TasksName, out NanoJsonProperty written, exactCase: true);
-        if (count > 1)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.Repeated, path, _document.Range(written.Value));
+        if (
+            !JsonObjectFile.TryReadMember(
+                _document.Range,
+                set.Node,
+                TasksName,
+                path,
+                NanoJsonType.Array,
+                exactCase: true,
+                out var list,
+                out problem
+            )
+        )
             return false;
-        }
-
-        if (count == 0 || written.Value.Type == NanoJsonType.Null)
-        {
-            return true;
-        }
-
-        if (written.Value.Type != NanoJsonType.Array)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(written.Value));
-            return false;
-        }
-
-        var read = new string[written.Value.Count];
-        int index = 0;
-        foreach (NanoJsonValue task in written.Value.EnumerateArray())
-        {
-            if (!task.TryGetString(out string taskId))
-            {
-                problem = new AppFileProblem(AppFileProblemKind.WrongType, path + "/" + index, _document.Range(task));
-                return false;
-            }
-
-            read[index++] = taskId;
-        }
-
-        tasks = new ValueList<string>(read);
-        return true;
+        return list.Type == NanoJsonType.Undefined
+            || JsonObjectFile.TryReadStrings(list, path, _document.Range, out tasks, out problem);
     }
 }
 

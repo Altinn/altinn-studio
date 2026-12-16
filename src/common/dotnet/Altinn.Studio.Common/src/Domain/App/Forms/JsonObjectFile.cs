@@ -96,25 +96,82 @@ internal sealed class JsonObjectFile
         List<AppFileProblem> problems
     )
     {
-        using var lines = new TextLines(Content.Value);
-        int count = AppFileJson.Find(Root, name, out NanoJsonProperty list);
-        if (count == 1 && list.Value.Type == NanoJsonType.Array)
-        {
-            return (list.Value, Items(list.Value));
-        }
+        var list = Member(Root, name, NanoJsonType.Array, "/" + name, problems, exactCase: false);
+        return list.Type == NanoJsonType.Array ? (list, Items(list)) : default;
+    }
 
+    internal NanoJsonValue Member(
+        NanoJsonValue container,
+        string name,
+        NanoJsonType type,
+        string path,
+        List<AppFileProblem> problems,
+        bool exactCase
+    )
+    {
+        if (!TryReadMember(Range, container, name, path, type, exactCase, out var value, out var problem))
+            problems.Add(problem);
+        return value;
+    }
+
+    // Missing and null members are both absent. Repeated members point to the last value.
+    internal static bool TryReadMember(
+        Func<NanoJsonValue, TextRange> rangeOf,
+        NanoJsonValue container,
+        string name,
+        string path,
+        NanoJsonType? type,
+        bool exactCase,
+        out NanoJsonValue value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        value = default;
+        problem = null;
+        int count = AppFileJson.Find(container, name, out NanoJsonProperty written, exactCase);
         if (count > 1)
         {
-            problems.Add(Problem(AppFileProblemKind.Repeated));
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, path, rangeOf(written.Value));
+            return false;
         }
-        else if (count == 1 && list.Value.Type != NanoJsonType.Null)
+
+        if (count == 0 || written.Value.Type == NanoJsonType.Null)
         {
-            problems.Add(Problem(AppFileProblemKind.WrongType));
+            return true;
         }
 
-        return default;
+        if (type is not null && written.Value.Type != type)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, rangeOf(written.Value));
+            return false;
+        }
 
-        AppFileProblem Problem(AppFileProblemKind kind) =>
-            new(kind, "/" + name, lines.Range(list.Value.Start, list.Value.End));
+        value = written.Value;
+        return true;
+    }
+
+    internal static bool TryReadStrings(
+        NanoJsonValue list,
+        string path,
+        Func<NanoJsonValue, TextRange> rangeOf,
+        out ValueList<string> values,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        var items = new string[list.Count];
+        int index = 0;
+        foreach (var item in list.EnumerateArray())
+        {
+            if (!item.TryGetString(out var text))
+            {
+                values = [];
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, path + "/" + index, rangeOf(item));
+                return false;
+            }
+            items[index++] = text;
+        }
+        values = new ValueList<string>(items);
+        problem = null;
+        return true;
     }
 }
