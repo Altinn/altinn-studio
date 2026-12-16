@@ -114,7 +114,14 @@ internal sealed record V9Packages(
 
         folder.Replace(path, plan.ForRestore(document));
         var restore = await Dotnet.Restore(folder, path, run.Token);
-        return plan with { Minimums = restore.Minimums };
+        // A restore that stops before NuGet writes the graph still leaves what the app library itself asks for.
+        var minimums = new Dictionary<string, NuGetVersion>(plan.Minimums, StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, min) in restore.Minimums)
+        {
+            if (!minimums.TryGetValue(id, out var known) || min > known)
+                minimums[id] = min;
+        }
+        return plan with { Minimums = minimums };
     }
 
     internal static V9Packages Plan(AppPath path, ProjectFile? project, PublishedPackages published)
