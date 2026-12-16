@@ -1,28 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 import { act, waitFor } from '@testing-library/react';
-import type { UseQueryResult } from '@tanstack/react-query';
 import type { WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
 import { app, org } from '@designer/testing/testids';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
-import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
-import type { CurrentBranchInfo } from 'app-shared/types/api/BranchTypes';
-import {
-  createMockCurrentBranchInfo,
-  createThreadState,
-  renderUseAssistantWorkflow,
-} from './testUtils';
+import { createThreadState, renderUseAssistantWorkflow } from './testUtils';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
-vi.mock('app-shared/hooks/queries/useCurrentBranchQuery');
 
 const mockUseAssistantWebSocket = useAssistantWebSocket as MockedFunction<
   typeof useAssistantWebSocket
->;
-const mockUseCurrentBranchQuery = useCurrentBranchQuery as MockedFunction<
-  typeof useCurrentBranchQuery
 >;
 
 describe('useCancelWorkflow', () => {
@@ -46,9 +35,6 @@ describe('useCancelWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: vi.fn().mockRejectedValue(new Error('Hub disconnected')),
@@ -82,9 +68,6 @@ describe('useCancelWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: cancelWorkflow,
@@ -119,9 +102,6 @@ describe('useCancelWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: cancelWorkflow,
@@ -158,9 +138,6 @@ describe('useCancelWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: vi.fn().mockRejectedValue(new Error('agents unreachable')),
@@ -195,9 +172,6 @@ describe('useCancelWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: vi.fn().mockRejectedValue(new Error('agents unreachable')),
@@ -242,9 +216,6 @@ describe('useCancelWorkflow', () => {
       connectionStatus: 'connected',
       onAgentMessage: vi.fn(),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: cancelWorkflow,
@@ -269,9 +240,6 @@ describe('useCancelWorkflow', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads, {
       cancelAssistantWorkflow: vi.fn().mockRejectedValue(new Error('Hub disconnected')),
@@ -381,9 +349,6 @@ const renderWithPendingStart = async (threadOverrides: Partial<AssistantThreadSt
     connectionStatus: 'connected',
     onAgentMessage: vi.fn(),
   });
-  mockUseCurrentBranchQuery.mockReturnValue({
-    data: createMockCurrentBranchInfo(),
-  } as UseQueryResult<CurrentBranchInfo>);
   const { result } = renderUseAssistantWorkflow(threads, {
     startAssistantWorkflow: startWorkflow,
     cancelAssistantWorkflow: cancelWorkflow,

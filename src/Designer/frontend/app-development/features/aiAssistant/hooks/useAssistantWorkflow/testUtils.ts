@@ -1,10 +1,12 @@
 import { vi } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
+import { app, org } from '@designer/testing/testids';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
 import { useAssistantWorkflow } from './useAssistantWorkflow';
 import { renderHookWithProviders } from '../../../../test/mocks';
 import type { CurrentBranchInfo } from 'app-shared/types/api/BranchTypes';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
+import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
+import { QueryKey } from 'app-shared/types/QueryKey';
 
 export const createThreadState = (
   overrides: Partial<AssistantThreadState> = {},
@@ -29,21 +31,19 @@ export const createThreadState = (
   return base;
 };
 
-export const renderUseAssistantWorkflow = (
-  threads: AssistantThreadState,
-  queries: Partial<ServicesContextProps> = {},
-) => {
-  const queryClient = new QueryClient();
-  return renderHookWithProviders(queries, queryClient)(() => useAssistantWorkflow(threads))
-    .renderHookResult;
-};
-
-export const createMockCurrentBranchInfo = (
-  overrides?: Partial<CurrentBranchInfo>,
-): CurrentBranchInfo => ({
+const currentBranchInfo: CurrentBranchInfo = {
   branchName: 'feature-branch',
   commitSha: 'abc123def456',
   isTracking: true,
   remoteName: 'origin',
-  ...overrides,
-});
+};
+
+export const renderUseAssistantWorkflow = (
+  threads: AssistantThreadState,
+  queries: Partial<ServicesContextProps> = {},
+) => {
+  const queryClient = createQueryClientMock();
+  queryClient.setQueryData([QueryKey.CurrentBranch, org, app], currentBranchInfo);
+  return renderHookWithProviders(queries, queryClient)(() => useAssistantWorkflow(threads))
+    .renderHookResult;
+};

@@ -1,26 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 import { act } from '@testing-library/react';
-import type { UseQueryResult } from '@tanstack/react-query';
 import type { UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
-import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
-import type { CurrentBranchInfo } from 'app-shared/types/api/BranchTypes';
-import {
-  createMockCurrentBranchInfo,
-  createThreadState,
-  renderUseAssistantWorkflow,
-} from './testUtils';
+import { createThreadState, renderUseAssistantWorkflow } from './testUtils';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
-vi.mock('app-shared/hooks/queries/useCurrentBranchQuery');
 
 const mockUseAssistantWebSocket = useAssistantWebSocket as MockedFunction<
   typeof useAssistantWebSocket
->;
-const mockUseCurrentBranchQuery = useCurrentBranchQuery as MockedFunction<
-  typeof useCurrentBranchQuery
 >;
 
 describe('useWorkflowEvents', () => {
@@ -34,9 +23,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -76,9 +62,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -105,9 +88,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     // Controlled clock: the second run must start after the post-terminal
     // adoption grace window, like a real follow-up request does.
@@ -156,9 +136,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -200,9 +177,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -235,9 +209,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -267,9 +238,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result, rerender } = renderUseAssistantWorkflow(threads);
 
@@ -313,9 +281,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -363,9 +328,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -400,9 +362,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -427,9 +386,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     renderUseAssistantWorkflow(threads);
 
@@ -463,9 +419,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     renderUseAssistantWorkflow(threads);
 
@@ -497,9 +450,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     renderUseAssistantWorkflow(threads);
 
@@ -531,9 +481,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     renderUseAssistantWorkflow(threads, { resetRepoChanges });
 
@@ -563,9 +510,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
@@ -595,9 +539,6 @@ describe('useWorkflowEvents', () => {
         capturedOnAgentMessage = callback;
       }),
     });
-    mockUseCurrentBranchQuery.mockReturnValue({
-      data: createMockCurrentBranchInfo(),
-    } as UseQueryResult<CurrentBranchInfo>);
 
     const { result } = renderUseAssistantWorkflow(threads);
 
