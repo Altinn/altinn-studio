@@ -82,11 +82,41 @@ internal sealed class MethodPlan
     public void Lines(StatementSyntax statement, params string[] lines) =>
         _lines[statement] = lines.Select(line => ParseStatement(line)).ToArray();
 
-    public bool Removed(SyntaxNode node) =>
-        node.AncestorsAndSelf()
-            .Any(n =>
-                n is not ArgumentListSyntax && _edits.ContainsKey(n) || n is StatementSyntax s && _lines.ContainsKey(s)
-            );
+    private readonly HashSet<SyntaxNode> _retained = [];
+
+    public string Keep(SyntaxNode expression)
+    {
+        _retained.Add(expression);
+        return expression.ToString();
+    }
+
+    public bool Removed(SyntaxNode node)
+    {
+        foreach (var ancestor in node.AncestorsAndSelf())
+        {
+            if (
+                ancestor is not ArgumentListSyntax && _edits.ContainsKey(ancestor)
+                || ancestor is StatementSyntax line && _lines.ContainsKey(line)
+            )
+                return true;
+            if (_retained.Contains(ancestor))
+                return false;
+        }
+        return false;
+    }
+
+    public string Receiver(ExpressionSyntax expression)
+    {
+        var source = Keep(expression);
+        return
+            expression
+                is AwaitExpressionSyntax
+                    or CastExpressionSyntax
+                    or BinaryExpressionSyntax
+                    or ConditionalExpressionSyntax
+            ? $"({source})"
+            : source;
+    }
 
     public bool Uses(ISymbol symbol) =>
         Body

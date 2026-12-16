@@ -34,12 +34,15 @@ internal sealed partial class Operations
             }
             pairs.Add((key, value));
         }
-        else if (Strip(call.Value("dataValues", "presentationTexts")) is { } argument)
+        else if (
+            call.Value("dataValues", "presentationTexts") is { } argument
+            && call.Arg("dataValues", "presentationTexts") is { } expression
+        )
         {
             bool wrapped = argument.Type?.Name is "DataValues" or "PresentationTexts";
             if (IsValues(argument))
             {
-                if (!InstanceEdits(call, pending))
+                if (!InstanceEdits(call, pending, Entry))
                     return;
             }
             else if (Literal(argument, wrapped) is var (entries, local) && entries != null)
@@ -52,7 +55,7 @@ internal sealed partial class Operations
             {
                 string key = plan.Fresh("key"),
                     value = plan.Fresh("value");
-                string source = argument.Syntax.ToString();
+                string source = wrapped ? plan.Receiver(expression) : plan.Keep(expression);
                 if (wrapped)
                     source += texts ? ".Texts" : ".Values";
                 lines.Add($"foreach (var ({key}, {value}) in {source}) {{ ({target} ??= new())[{key}] = {value}; }}");
@@ -71,12 +74,19 @@ internal sealed partial class Operations
         string Capture(IOperation item, string name, string type)
         {
             if (pairs.Count <= 1 || item.ConstantValue.HasValue)
-                return item.Syntax.ToString();
+                return plan.Keep(item.Syntax);
             var local = plan.Fresh(name);
-            before.Add($"{type} {local} = {item.Syntax};");
+            before.Add($"{type} {local} = {plan.Keep(item.Syntax)};");
             return local;
         }
         foreach (var (key, value) in pairs)
+        {
+            if (Entry(key, value) is not { } entry)
+                return;
+            lines.AddRange(entry);
+        }
+
+        string[]? Entry(IOperation key, IOperation value)
         {
             if (key.ConstantValue.Value is string id && derived.TryGetValue(id, out var derivedField))
             {
@@ -87,16 +97,17 @@ internal sealed partial class Operations
                         call,
                         $"it sets {(texts ? "presentation text" : "data value")} {id}, which {dictionary} derives from {path}; v9 does not allow both. Remove one"
                     );
-                    return;
+                    return null;
                 }
                 plan.Warn(
                     call.Node,
                     $"dropped {id}: {dictionary} in applicationmetadata.json derives it from {path} already."
                 );
-                continue;
+                return [];
             }
-            lines.Add($"({target} ??= new())[{Capture(key, "key", "string")}] = {Capture(value, "value", "string?")};");
+            return [$"({target} ??= new())[{Capture(key, "key", "string")}] = {Capture(value, "value", "string?")};"];
         }
+
         bool drop =
             call.Result.Parent is AssignmentExpressionSyntax assignment
             && identity.Of(plan.File.Semantics?.GetOperation(assignment.Left)) == Part.Instance;
@@ -105,11 +116,13 @@ internal sealed partial class Operations
         foreach (var (statement, updates) in pending)
             plan.Lines(statement, updates);
         var kind = texts ? "text" : "value";
-        bool moved = lines.Count > 0 || pending.Values.Any(items => items.Length > 0) || call.Target != null;
+        bool moved = lines.Count > 0 || pending.Values.Any(items => items.Length > 0);
         plan.Move(
             call,
             moved ? $"{call.Member} now sets each {kind} on {target}, and the step saves the keys that changed." : "",
             moved
+                || call.Target != null
+                || plan.Async && call.Result.Parent is ReturnStatementSyntax or ArrowExpressionClauseSyntax
         );
     }
 
@@ -187,49 +200,82 @@ internal sealed partial class Operations
     private bool IsValues(IOperation? op) =>
         op is IPropertyReferenceOperation { Property.Name: "DataValues" } p && identity.Of(p.Instance) == Part.Instance;
 
-    private bool InstanceEdits(Storage call, Dictionary<StatementSyntax, string[]> edits)
+    private bool InstanceEdits(
+        Storage call,
+        Dictionary<StatementSyntax, string[]> edits,
+        Func<IOperation, IOperation, string[]?> entry
+    )
     {
-        var target = M + ".Instance.DataValues";
-        foreach (var line in plan.Body.Operations.OfType<IExpressionStatementOperation>())
+        bool Unknown()
         {
-            if (line.Syntax is not StatementSyntax statement)
-                continue;
-            string[] replacement;
-            switch (line.Operation)
+            Leave(call, "it sends instance.DataValues, whose changes the upgrade could not follow");
+            return false;
+        }
+
+        bool changed = false;
+        foreach (var reference in plan.Body.Operations.OfType<IPropertyReferenceOperation>().Where(IsValues))
+        {
+            if (reference.Syntax.SpanStart >= call.Node.SpanStart)
             {
-                case ICoalesceAssignmentOperation init when IsValues(init.Target):
-                    replacement = [];
-                    break;
-                case ISimpleAssignmentOperation
+                var target = reference.Parent is IPropertyReferenceOperation { Property.IsIndexer: true } indexer
+                    ? indexer
+                    : reference;
+                if (
+                    target.Parent is IAssignmentOperation write && write.Target == target
+                    || target.Parent is IIncrementOrDecrementOperation
+                    || target.Parent
+                        is IInvocationOperation
+                        {
+                            TargetMethod.Name: "Add"
+                                or "AddRange"
+                                or "Clear"
+                                or "Remove"
+                                or "RemoveAll"
+                                or "Insert"
+                                or "RemoveAt"
+                        } method
+                        && method.Instance == target
+                )
+                    plan.Manual(
+                        reference.Syntax,
+                        "v9 also saves this later change to instance.DataValues. Keep local changes in a separate dictionary."
+                    );
+                continue;
+            }
+            var statement = reference.Syntax.FirstAncestorOrSelf<StatementSyntax>() as ExpressionStatementSyntax;
+            string[]? replacement;
+            switch (reference.Parent)
+            {
+                case IPropertyReferenceOperation
                 {
-                    Target: IPropertyReferenceOperation { Arguments: [var key] } index
-                } assignment when IsValues(index.Instance):
-                    if (key.Value.ConstantValue.Value is string id && config.Values.ContainsKey(id))
-                    {
-                        Leave(call, $"it changes a value derived by dataFields ({id})");
-                        return false;
-                    }
-                    replacement = [$"({target} ??= new())[{key.Value.Syntax}] = {assignment.Value.Syntax};"];
+                    Property.IsIndexer: true,
+                    Arguments: [var key],
+                    Parent: ISimpleAssignmentOperation assignment
+                } index when assignment.Target == index && statement != null:
+                    replacement = entry(key.Value, assignment.Value);
                     break;
                 case IInvocationOperation { TargetMethod.Name: "Add", Arguments: [var key, var value] } add
-                    when IsValues(add.Instance):
-                    replacement = [$"({target} ??= new())[{key.Value.Syntax}] = {value.Value.Syntax};"];
+                    when add.Instance == reference && statement != null:
+                    replacement = entry(key.Value, value.Value);
                     break;
                 case IInvocationOperation { TargetMethod.Name: "Remove", Arguments: [var key] } remove
-                    when IsValues(remove.Instance):
-                    replacement = [$"{target}?.Remove({key.Value.Syntax});"];
+                    when remove.Instance == reference && statement != null:
+                    replacement = [$"{M}.Instance.DataValues?.Remove({plan.Keep(key.Value.Syntax)});"];
                     break;
-                default:
+                case IAssignmentOperation init when init.Target == reference && statement != null:
+                    edits[statement] = [];
                     continue;
+                case IPropertyReferenceOperation { Property.IsIndexer: true }:
+                case IInvocationOperation { TargetMethod.Name: "ContainsKey" or "TryGetValue" or "GetValueOrDefault" }:
+                    continue;
+                default:
+                    return Unknown();
             }
-            if (statement.SpanStart > call.Node.SpanStart)
-                plan.Manual(
-                    statement,
-                    "v9 also saves this later change to instance.DataValues when the step succeeds."
-                );
-            else
-                edits[statement] = replacement;
+            if (replacement == null)
+                return false;
+            changed = true;
+            edits[statement] = replacement;
         }
-        return true;
+        return changed || Unknown();
     }
 }

@@ -54,7 +54,7 @@ internal sealed partial class Operations
             return;
         }
         string extension = plan.Type("Altinn.App.Core.Features.IInstanceDataMutatorExtensions", call.Node);
-        var replace = $"{extension}.ReplaceFormData({M}, {id}, {data})";
+        var replace = $"{extension}.ReplaceFormData({M}, {id}, {plan.Keep(data)})";
         plan.Lines(statement, plan.Async ? $"await {replace};" : $"{replace}.GetAwaiter().GetResult();");
         plan.Move(
             call,

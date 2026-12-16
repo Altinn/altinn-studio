@@ -59,12 +59,13 @@ internal static class Elements
     public static string? Id(this Storage call, MethodPlan plan)
     {
         if (call.Arg("dataElement") is { } element)
-            return element.ToString();
+            return plan.Keep(element);
         var id = call.Value("dataId", "dataGuid", "dataElementId");
         if (id == null)
             return null;
-        return Parsed(Strip(id))?.Syntax.ToString()
-            ?? $"new {plan.Type("Altinn.App.Core.Models.DataElementIdentifier", call.Node)}({id.Syntax})";
+        return Parsed(Strip(id)) is { } owner
+            ? plan.Keep(owner.Syntax)
+            : $"new {plan.Type("Altinn.App.Core.Models.DataElementIdentifier", call.Node)}({plan.Keep(id.Syntax)})";
     }
 
     public static bool SameElement(Body body, Storage a, Storage b) =>

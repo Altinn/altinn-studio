@@ -103,4 +103,104 @@ public sealed class StorageSafetyTests
         Assert.Contains("data.UpdateFormData", result.Text(HookPath));
         Assert.Contains(result.Todos, t => t.Contains("ReplaceFormData cannot target"));
     }
+
+    private const string Derived = """
+        { "id": "org/app", "dataTypes": [{"id":"model"}],
+          "dataFields": [{"id":"sum","dataTypeId":"model","path":"Total"}] }
+        """;
+
+    [Theory]
+    [InlineData("instance.DataValues.Add(\"sum\", \"42\");", "derives from Total")]
+    [InlineData("Populate(instance.DataValues);", "could not follow")]
+    [InlineData("", "could not follow")]
+    [InlineData("instance.DataValues.Add(\"key\", \"42\"); Populate(instance.DataValues);", "could not follow")]
+    public async Task AnUnprovenDictionaryUpdateStaysIntact(string change, string reason)
+    {
+        var result = await Run(
+            $$"""
+            instance.DataValues ??= new();
+            {{change}}
+            await client.UpdateDataValues(instance, instance.DataValues);
+            """,
+            "static void Populate(Dictionary<string, string?> values) { }",
+            Derived
+        );
+        var code = result.Text(HookPath);
+        Assert.Contains("instance.DataValues ??= new();", code);
+        Assert.Contains(change, code);
+        Assert.Contains("client.UpdateDataValues", code);
+        Assert.Contains(result.Todos, t => t.Contains(reason));
+    }
+
+    [Theory]
+    [InlineData("instance.DataValues.Add(\"sum\", form.Total);")]
+    [InlineData("instance.DataValues[\"sum\"] = form.Total;")]
+    public async Task DerivedEntriesAreDroppedForBothFormsOfAssignment(string change)
+    {
+        var result = await Run(
+            $$"""
+            var form = new Form();
+            instance.DataValues ??= new();
+            {{change}}
+            await client.UpdateDataValues(instance, instance.DataValues);
+            """,
+            metadata: Derived
+        );
+        Assert.DoesNotContain("DataValues", result.Text(HookPath));
+        Assert.Contains(result.Warnings, t => t.Contains("dropped sum"));
+    }
+
+    [Fact]
+    public async Task ReturningADerivedUpdateStillNeedsTheMutator()
+    {
+        var result = await Run(
+            "var updated = await Save(instance, new Form());",
+            "async Task<Instance> Save(Instance instance, Form form) => await client.UpdateDataValue(instance, \"sum\", form.Total);",
+            Derived
+        );
+        Assert.Contains("return dataMutator.Instance;", result.Text(HookPath));
+        result.Compiles(Target.Value);
+    }
+
+    [Fact]
+    public async Task AClientPassedToARetainedCallStaysInjected()
+    {
+        var result = await Run(
+            """
+            await client.UpdateDataValue(instance, "k", await Read(data, instance));
+            """,
+            """
+            public static Task<string> Read(IDataClient source, Instance instance) => Task.FromResult(instance.Id);
+            public Task<string> Outside(IDataClient other, Instance instance) => Read(other, instance);
+            """
+        );
+        Assert.Contains("Hook(IDataClient data)", result.Text(HookPath));
+        result.Compiles(Target.Value);
+    }
+
+    [Theory]
+    [InlineData("await GetValues()")]
+    [InlineData("GetValues().Result")]
+    public async Task ALoopUsesTheWrittenDictionaryArgument(string source)
+    {
+        var result = await Run(
+            $"await client.UpdateDataValues(instance, {source});",
+            "static Task<Dictionary<string,string?>> GetValues() => throw new Exception();"
+        );
+        Assert.Contains($" in {source})", result.Text(HookPath));
+        result.Compiles(Target.Value);
+    }
+
+    [Fact]
+    public async Task StreamCopyAwaitsTheStreamFirst()
+    {
+        var result = await Run(
+            """
+            await data.InsertBinaryData(instance.Id, "file", "text/plain", "file.txt", await Open());
+            """,
+            "static Task<Stream> Open() => throw new Exception();"
+        );
+        Assert.Contains("(await Open()).CopyToAsync", result.Text(HookPath));
+        result.Compiles(Target.Value);
+    }
 }

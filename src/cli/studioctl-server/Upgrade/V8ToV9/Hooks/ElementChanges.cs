@@ -203,7 +203,8 @@ internal sealed partial class Operations
         if (binary)
         {
             if (
-                Strip(call.Value("stream")) is not { } stream
+                call.Value("stream") is not { } stream
+                || call.Arg("stream") is not { } expression
                 || call.Arg("contentType") is not { } content
                 || call.Arg("filename") is not { } file
             )
@@ -213,10 +214,12 @@ internal sealed partial class Operations
             }
             var lines = new List<string>();
             string bytes;
+            while (stream is IConversionOperation conversion)
+                stream = conversion.Operand;
             if (stream.Type?.ToDisplayString() == "System.IO.MemoryStream")
                 bytes = stream is IObjectCreationOperation { Arguments: [{ Value.Type: IArrayTypeSymbol } arg] }
-                    ? arg.Value.Syntax.ToString()
-                    : $"{stream.Syntax}.ToArray()";
+                    ? plan.Keep(arg.Value.Syntax)
+                    : $"{plan.Receiver(expression)}.ToArray()";
             else
             {
                 if (!plan.Async)
@@ -228,11 +231,13 @@ internal sealed partial class Operations
                     (stream.Syntax is IdentifierNameSyntax name ? name.Identifier.ValueText : "stream") + "Buffer"
                 );
                 lines.Add($"using var {buffer} = new {plan.Type("System.IO.MemoryStream", call.Node)}();");
-                lines.Add($"await {stream.Syntax}.CopyToAsync({buffer});");
+                lines.Add($"await {plan.Receiver(expression)}.CopyToAsync({buffer});");
                 bytes = buffer + ".ToArray()";
             }
-            var generated = call.Arg("generatedFromTask") is { } task ? ", " + task : "";
-            lines.Add($"{M}.AddBinaryDataElement({type}, {content}, {file}, {bytes}{generated});");
+            var generated = call.Arg("generatedFromTask") is { } task ? ", " + plan.Keep(task) : "";
+            lines.Add(
+                $"{M}.AddBinaryDataElement({plan.Keep(type)}, {plan.Keep(content)}, {plan.Keep(file)}, {bytes}{generated});"
+            );
             plan.Lines(statement, [.. lines]);
             plan.Move(call, $"{call.Member} now adds the element with {M}.AddBinaryDataElement.");
         }
@@ -269,7 +274,7 @@ internal sealed partial class Operations
                 );
                 return;
             }
-            plan.Lines(statement, $"{M}.AddFormDataElement({type}, {data.Syntax});");
+            plan.Lines(statement, $"{M}.AddFormDataElement({plan.Keep(type)}, {plan.Keep(data.Syntax)});");
             plan.Move(
                 call,
                 $"{call.Member} now adds the form with {M}.AddFormDataElement; the transition saves {data.Syntax} as it is when the step ends."
