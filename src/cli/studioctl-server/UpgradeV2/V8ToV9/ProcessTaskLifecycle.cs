@@ -220,7 +220,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
                 return;
             }
 
-            var builder = BuilderWritten(method, file.Semantics);
+            var builder = BuilderWritten(method, file.Semantics, Names);
             var exception = TypeNames.Written("System.NotImplementedException", method, file.Semantics, Names);
             Change(
                 file,
@@ -255,19 +255,6 @@ internal sealed class ProcessTaskLifecycle : IMigration
             || method.Modifiers.Any(SyntaxKind.OverrideKeyword)
             || _called.Contains(phase);
 
-        // The builder by its name alone where the code imports its namespace and nothing else has the name there. The
-        // project, which has v8 references, has no PipelineBuilder, so a type of that name it finds is another.
-        private TypeSyntax BuilderWritten(SyntaxNode at, SemanticModel? semantics)
-        {
-            bool alone =
-                Names.Imports(at, BuilderNamespace)
-                && !Names.Declares(BuilderType)
-                && (semantics is null || semantics.LookupNamespacesAndTypes(at.SpanStart, name: BuilderType).IsEmpty);
-            return SyntaxFactory.ParseTypeName(
-                (alone ? "" : "global::" + BuilderNamespace + ".") + BuilderType + "." + Lifecycle
-            );
-        }
-
         private static string? Private(MethodDeclarationSyntax method) =>
             method.Modifiers.Any(SyntaxKind.PrivateKeyword) ? method.Identifier.Text : null;
 
@@ -299,9 +286,6 @@ internal sealed class ProcessTaskLifecycle : IMigration
                     && Instruction(phase, name) == message.Token.ValueText
                 );
         }
-
-        private static string Instruction(string phase, string method) =>
-            $"Port {method} to stages in Define{phase}, then delete the line that throws this exception.";
 
         // Whether the method has no effect: it returns or awaits Task.CompletedTask, or is an empty async method.
         private static bool DoesNothing(MethodDeclarationSyntax method)
@@ -362,71 +346,6 @@ internal sealed class ProcessTaskLifecycle : IMigration
                     )
                 )
                 .WithIdentifier(SyntaxFactory.Identifier(name).WithTriviaFrom(method.Identifier));
-
-        // The Define method for a v8 method that does work, after it, indented as it is. The #error stops the build, and
-        // the throw keeps the app from starting if only the #error is removed: v9 composes every task's lifecycle when the
-        // app starts.
-        private static MemberDeclarationSyntax Stub(
-            MethodDeclarationSyntax method,
-            string phase,
-            string kept,
-            TypeSyntax builder,
-            TypeSyntax exception
-        )
-        {
-            string indent = method
-                .GetLeadingTrivia()
-                .LastOrDefault(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia))
-                .ToString();
-            string newLine = method
-                .DescendantTrivia(descendIntoTrivia: false)
-                .Concat(method.GetTrailingTrivia())
-                .FirstOrDefault(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))
-                .ToString()
-                is { Length: > 0 } found
-                ? found
-                : "\n";
-            string when = phase switch
-            {
-                "Start" => "when the task starts",
-                "End" => "when the task ends",
-                _ => "when the task is abandoned",
-            };
-            string[] lines =
-            [
-                "",
-                $"public void Define{phase}({builder} pipeline)",
-                "{",
-                $"    #error Port {kept} to stages in Define{phase} as the comment below says, then remove this line.",
-                $"    // v9 no longer calls {kept}(string taskId, Instance instance). It runs the stages this method",
-                $"    // composes {when}, inside the process transition and before it commits, and saves and",
-                $"    // retries each stage on its own. Port the work in {kept} to stages here, then delete {kept}.",
-                "    // - Give each call to another service its own stage, so that a retry repeats only the stage that failed.",
-                "    // - Read and change instance data through context.InstanceDataMutator, not through IDataClient or",
-                "    //   IInstanceClient. The mutator's changes are saved when the stage completes, and later stages see them.",
-                "    // - Make each stage safe to run more than once. context.StepId is the same on every retry of a stage and",
-                "    //   works as an idempotency key for calls to other services.",
-                "    // - Report a failure with StageResult.FailedRetryable or StageResult.FailedPermanent instead of logging",
-                "    //   it and carrying on.",
-                "    // - The task id is context.InstanceDataMutator.Instance.Process.CurrentTask.ElementId.",
-                "    // - Pass each stage as a named method. Its name becomes the step's name in the admin panel.",
-                "    //",
-                "    // pipeline.Stage(FirstStage).Stage(SecondStage);",
-                "    //",
-                "    // private async Task<StageResult> FirstStage(StageContext context)",
-                "    // {",
-                "    //     ...",
-                "    //     return StageResult.Completed();",
-                "    // }",
-                "",
-                $"    throw new {exception}(\"{Instruction(phase, kept)}\");",
-                "}",
-                "",
-            ];
-            string text = string.Join(newLine, lines.Select(line => line.Length == 0 ? line : indent + line));
-            return SyntaxFactory.ParseMemberDeclaration(text)
-                ?? throw new InvalidOperationException("The Define method does not parse.");
-        }
 
         // Whether v9 calls the Define method: a public void instance method, or an explicit implementation.
         private static bool Composes(MethodDeclarationSyntax definition) =>
@@ -768,6 +687,104 @@ internal sealed class ProcessTaskLifecycle : IMigration
             PredefinedTypeSyntax predefined => predefined.Keyword.Text,
             _ => null,
         };
+
+    /// <summary>
+    /// The <c>Define</c> port stub for a v8 lifecycle method, indented as <paramref name="method"/> is. Shared with
+    /// the preview pipeline migration when it updates an earlier studioctl preview's port stub.
+    /// </summary>
+    internal static MemberDeclarationSyntax Stub(
+        MethodDeclarationSyntax method,
+        string phase,
+        string kept,
+        SemanticModel? semantics,
+        CSharpNames names
+    ) =>
+        Stub(
+            method,
+            phase,
+            kept,
+            BuilderWritten(method, semantics, names),
+            TypeNames.Written("System.NotImplementedException", method, semantics, names)
+        );
+
+    private static TypeSyntax BuilderWritten(SyntaxNode at, SemanticModel? semantics, CSharpNames names)
+    {
+        bool alone =
+            names.Imports(at, BuilderNamespace)
+            && !names.Declares(BuilderType)
+            && (semantics is null || semantics.LookupNamespacesAndTypes(at.SpanStart, name: BuilderType).IsEmpty);
+        return SyntaxFactory.ParseTypeName(
+            (alone ? "" : "global::" + BuilderNamespace + ".") + BuilderType + "." + Lifecycle
+        );
+    }
+
+    private static string Instruction(string phase, string method) =>
+        $"Port {method} to stages in Define{phase}, then delete the line that throws this exception.";
+
+    // The Define method for a v8 method that does work, after it, indented as it is. The #error stops the build, and
+    // the throw keeps the app from starting if only the #error is removed: v9 composes every task's lifecycle when the
+    // app starts.
+    private static MemberDeclarationSyntax Stub(
+        MethodDeclarationSyntax method,
+        string phase,
+        string kept,
+        TypeSyntax builder,
+        TypeSyntax exception
+    )
+    {
+        string indent = method
+            .GetLeadingTrivia()
+            .LastOrDefault(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia))
+            .ToString();
+        string newLine = method
+            .DescendantTrivia(descendIntoTrivia: false)
+            .Concat(method.GetTrailingTrivia())
+            .FirstOrDefault(trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))
+            .ToString()
+            is { Length: > 0 } found
+            ? found
+            : "\n";
+        string when = phase switch
+        {
+            "Start" => "when the task starts",
+            "End" => "when the task ends",
+            _ => "when the task is abandoned",
+        };
+        string[] lines =
+        [
+            "",
+            $"public void Define{phase}({builder} pipeline)",
+            "{",
+            $"    #error Port {kept} to stages in Define{phase} as the comment below says, then remove this line.",
+            $"    // v9 no longer calls {kept}(string taskId, Instance instance). It runs the stages this method",
+            $"    // composes {when}, inside the process transition and before it commits, and saves and",
+            $"    // retries each stage on its own. Port the work in {kept} to stages here, then delete {kept}.",
+            "    // - Give each call to another service its own stage, so that a retry repeats only the stage that failed.",
+            "    // - Read and change instance data through context.InstanceDataMutator, not through IDataClient or",
+            "    //   IInstanceClient. The mutator's changes are saved when the stage completes, and later stages see them.",
+            "    // - Make each stage safe to run more than once. context.StepId is the same on every retry of a stage and",
+            "    //   works as an idempotency key for calls to other services.",
+            "    // - Report a failure with StageResult.FailedRetryable or StageResult.FailedPermanent instead of logging",
+            "    //   it and carrying on.",
+            "    // - The task id is context.InstanceDataMutator.Instance.Process.CurrentTask.ElementId.",
+            "    // - Pass each stage as a named method. Its name becomes the step's name in the admin panel.",
+            "    //",
+            "    // pipeline.Stage(FirstStage).Stage(SecondStage);",
+            "    //",
+            "    // private async Task<StageResult> FirstStage(StageContext context)",
+            "    // {",
+            "    //     ...",
+            "    //     return StageResult.Completed();",
+            "    // }",
+            "",
+            $"    throw new {exception}(\"{Instruction(phase, kept)}\");",
+            "}",
+            "",
+        ];
+        string text = string.Join(newLine, lines.Select(line => line.Length == 0 ? line : indent + line));
+        return SyntaxFactory.ParseMemberDeclaration(text)
+            ?? throw new InvalidOperationException("The Define method does not parse.");
+    }
 
     private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }
