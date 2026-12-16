@@ -50,6 +50,9 @@ sealed class V8LayoutParser
     internal const string SecureName = "secure";
     internal const string AutocompleteName = "autocomplete";
     internal const string HiddenName = "hidden";
+    internal const string HiddenRowName = "hiddenRow";
+    internal const string RemoveWhenHiddenName = "removeWhenHidden";
+    internal const string CheckedName = "checked";
     internal const string ChildrenName = "children";
     internal const string MaxCountName = "maxCount";
     internal const string OverridesName = "overrides";
@@ -281,7 +284,22 @@ sealed class V8LayoutParser
             || !TryReadGrid(component, out V8Grid? grid, out problem)
             || !TryReadShown(component.Node, ShowValidationsName, component.Path, out var showValidations, out problem)
             || !TryReadHidden(component, out FormsExpression? hidden, out problem)
-            || !TryReadSimpleBinding(component, out V8SimpleBinding? simpleBinding, out problem)
+            || !TryReadCanBeHidden(
+                component.Node,
+                component.Path,
+                HiddenRowName,
+                out bool canHideRows,
+                out _,
+                out problem
+            )
+            || !TryReadKeepsDataWhenHidden(component, out bool keepsDataWhenHidden, out problem)
+            || !TryReadDataModelBindings(
+                component,
+                out V8SimpleBinding? simpleBinding,
+                out bool bindsDataModel,
+                out bool hasCheckedBinding,
+                out problem
+            )
             || !TryReadChildren(component, type ?? string.Empty, out ValueList<string> children, out problem)
             || !TryReadOptionalIndicator(component, type ?? string.Empty, out bool? optionalIndicator, out problem)
             || !TryReadFormProperties(component, type ?? string.Empty, out var formProperties, out problem)
@@ -298,7 +316,11 @@ sealed class V8LayoutParser
             grid,
             showValidations,
             hidden,
+            canHideRows,
+            keepsDataWhenHidden,
             simpleBinding,
+            bindsDataModel,
+            hasCheckedBinding,
             children,
             optionalIndicator,
             formProperties,
@@ -848,14 +870,38 @@ sealed class V8LayoutParser
         return false;
     }
 
-    // The field a component binds its value to, as a path, or as an object that names the field and its data type.
-    private bool TryReadSimpleBinding(
+    // Whether a component keeps its data when hidden (removeWhenHidden: false).
+    private bool TryReadKeepsDataWhenHidden(
+        LayoutComponentEntry component,
+        out bool keepsData,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        bool read = TryReadMember(
+            component.Node,
+            RemoveWhenHiddenName,
+            component.Path + "/" + RemoveWhenHiddenName,
+            null,
+            out NanoJsonValue written,
+            out problem
+        );
+        keepsData = written.Type == NanoJsonType.Boolean && !written.GetBool();
+        return read;
+    }
+
+    // The data model bindings of a component, including its simpleBinding, whether it binds any field, and whether it
+    // has a checked binding (which v9 treats as hidden rows when unchecked).
+    private bool TryReadDataModelBindings(
         LayoutComponentEntry component,
         out V8SimpleBinding? binding,
+        out bool hasBindings,
+        out bool hasChecked,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
         binding = null;
+        hasBindings = false;
+        hasChecked = false;
         string path = component.Path + "/" + DataModelBindingsName;
         if (
             !TryReadMember(
@@ -869,6 +915,12 @@ sealed class V8LayoutParser
         )
         {
             return false;
+        }
+
+        if (bindings.Type == NanoJsonType.Object)
+        {
+            hasBindings = bindings.Count > 0;
+            hasChecked = AppFileJson.Find(bindings, CheckedName, out _, exactCase: true) > 0;
         }
 
         path += "/" + SimpleBindingName;
@@ -1248,17 +1300,18 @@ sealed class V8LayoutParser
         return true;
     }
 
-    // Whether a component or a page says when it is hidden. Anything but false says it can be, an expression most
-    // often.
+    // Whether a component or a page says when it or its rows are hidden. Anything but false says it can be, an
+    // expression most often.
     private bool TryReadCanBeHidden(
         NanoJsonValue container,
         string path,
+        string name,
         out bool canBeHidden,
         out bool isHidden,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
-        bool read = TryReadMember(container, HiddenName, path + "/" + HiddenName, null, out var hidden, out problem);
+        bool read = TryReadMember(container, name, path + "/" + name, null, out var hidden, out problem);
         isHidden = hidden.Type == NanoJsonType.Boolean && hidden.GetBool();
         canBeHidden = hidden.Type is not (NanoJsonType.Undefined or NanoJsonType.Boolean) || isHidden;
         return read;
@@ -1497,6 +1550,7 @@ sealed class V8LayoutParser
             !TryReadCanBeHidden(
                 _document.Data,
                 "/" + FormsLayoutDocument.DataName,
+                HiddenName,
                 out bool canBeHidden,
                 out bool isHidden,
                 out problem
@@ -1893,7 +1947,11 @@ record V8LayoutComponent
         V8Grid? grid,
         V8ShownValidations? showValidations,
         FormsExpression? hidden,
+        bool canHideRows,
+        bool keepsDataWhenHidden,
         V8SimpleBinding? simpleBinding,
+        bool bindsDataModel,
+        bool hasCheckedBinding,
         ValueList<string> children,
         bool? optionalIndicator,
         V8FormProperties? formProperties,
@@ -1908,7 +1966,11 @@ record V8LayoutComponent
         Grid = grid;
         ShowValidations = showValidations;
         Hidden = hidden;
+        CanHideRows = canHideRows;
+        KeepsDataWhenHidden = keepsDataWhenHidden;
         SimpleBinding = simpleBinding;
+        BindsDataModel = bindsDataModel;
+        HasCheckedBinding = hasCheckedBinding;
         Children = children;
     }
 
@@ -1923,10 +1985,25 @@ record V8LayoutComponent
     /// </summary>
     public FormsExpression? Hidden { get; }
 
+    /// <summary>Whether a repeating group says when rows are hidden (<c>hiddenRow</c> is true or an expression).</summary>
+    public bool CanHideRows { get; }
+
+    /// <summary>Whether the component explicitly keeps its data when hidden (<c>removeWhenHidden: false</c>).</summary>
+    public bool KeepsDataWhenHidden { get; }
+
     /// <summary>
     /// The field of the data model the component binds its value to, or <c>null</c> when it binds none that way.
     /// </summary>
     public V8SimpleBinding? SimpleBinding { get; }
+
+    /// <summary>Whether the component binds at least one field under <c>dataModelBindings</c>.</summary>
+    public bool BindsDataModel { get; }
+
+    /// <summary>
+    /// Whether the component binds a <c>checked</c> field (soft-deleted options whose unchecked rows v9 counts as
+    /// hidden).
+    /// </summary>
+    public bool HasCheckedBinding { get; }
 
     /// <summary>
     /// The ids of the components it holds, for a component that holds others, such as a group, a component with tabs

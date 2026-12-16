@@ -68,6 +68,8 @@ sealed class AppSettingsDocument : IAppDocument
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content);
 
+    internal NanoJsonValue Root => _file.Root;
+
     // Where the value of a key is written, when the file gives it one.
     internal bool TryFind(string key, out Place place) => _places.TryGetValue(key, out place);
 

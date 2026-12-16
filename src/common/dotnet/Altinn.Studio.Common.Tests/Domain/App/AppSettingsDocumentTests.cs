@@ -141,4 +141,58 @@ public sealed class AppSettingsDocumentTests
         Assert.True(new AppSettingsWriter(document, edit).Remove(setting.In("Other")));
         Assert.Equal("""{"Other":{"SuccessHandling":{}}}""", edit.ToContent().Value);
     }
+
+    [Theory]
+    [InlineData("""{"AppSettings":{"RemoveHiddenData":true}}""", true)]
+    [InlineData("""{"appSettings":{"removeHiddenData":null}}""", true)]
+    [InlineData("""{"AppSettings:RemoveHiddenData":false}""", true)]
+    [InlineData("""{"AppSettings":{"Other":true}}""", false)]
+    public void IsConfiguredDetectsNestedAndFlattenedSettingsRegardlessOfCaseOrValue(string text, bool configured)
+    {
+        Assert.Equal(configured, new AppSettingsParser(Document(text)).IsConfigured(V9Settings.RemoveHiddenData));
+    }
+
+    [Fact]
+    public void TrySetAddsFlagToExistingOrMissingSectionAndPreservesFormatting()
+    {
+        var existing = Document(
+            "{\r\n\t// Local overrides\r\n\t\"appSettings\": { // case-insensitive\r\n\t\t\"AppOidcProvider\": \"altinn\",\r\n\t},\r\n}\r\n"
+        );
+        var existingEdit = existing.Edit();
+        Assert.True(new AppSettingsWriter(existing, existingEdit).TrySet(V9Settings.RemoveHiddenData, false));
+        var updated = Document(existingEdit.ToContent().Value);
+        Assert.True(new AppSettingsParser(updated).TryParse(V9Settings.RemoveHiddenData, out var parsed, out _));
+        Assert.False(parsed?.Value);
+        Assert.Contains("// Local overrides", existingEdit.ToContent().Value, StringComparison.Ordinal);
+        Assert.Contains("\r\n", existingEdit.ToContent().Value, StringComparison.Ordinal);
+
+        var missingSection = Document("{\n  \"Logging\": {}\n}\n");
+        var missingEdit = missingSection.Edit();
+        Assert.True(new AppSettingsWriter(missingSection, missingEdit).TrySet(V9Settings.RemoveHiddenData, false));
+        var created = Document(missingEdit.ToContent().Value);
+        Assert.True(new AppSettingsParser(created).TryParse(V9Settings.RemoveHiddenData, out var createdVal, out _));
+        Assert.False(createdVal?.Value);
+
+        var emptySection = Document("{\n  \"AppSettings\": {\n  }\n}\n");
+        var emptyEdit = emptySection.Edit();
+        Assert.True(new AppSettingsWriter(emptySection, emptyEdit).TrySet(V9Settings.RemoveHiddenData, false));
+        Assert.True(
+            new AppSettingsParser(Document(emptyEdit.ToContent().Value)).TryParse(
+                V9Settings.RemoveHiddenData,
+                out var emptyVal,
+                out _
+            )
+        );
+        Assert.False(emptyVal?.Value);
+    }
+
+    [Fact]
+    public void TrySetReturnsFalseWhenSectionIsNotAnObject()
+    {
+        var document = Document("""{ "AppSettings": "not an object" }""");
+        var edit = document.Edit();
+
+        Assert.False(new AppSettingsWriter(document, edit).TrySet(V9Settings.RemoveHiddenData, false));
+        Assert.Same(document.Content, edit.ToContent());
+    }
 }

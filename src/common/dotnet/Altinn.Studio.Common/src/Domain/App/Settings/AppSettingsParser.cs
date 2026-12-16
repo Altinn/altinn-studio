@@ -26,6 +26,16 @@ sealed class AppSettingsParser
     }
 
     /// <summary>
+    /// Whether the file writes the setting, nested or flattened and ignoring case, whatever value it gives it
+    /// (including <c>null</c>).
+    /// </summary>
+    public bool IsConfigured<T>(AppSetting<T> setting)
+    {
+        SerializationCompat.ThrowIfNull(setting, nameof(setting));
+        return _document.TryFind(setting.Key, out _);
+    }
+
+    /// <summary>
     /// Parses one setting. The value is <c>null</c> when the file does not give the setting one, which includes giving
     /// it <c>null</c>. A value that cannot be read as the type of the setting is a problem.
     /// </summary>
