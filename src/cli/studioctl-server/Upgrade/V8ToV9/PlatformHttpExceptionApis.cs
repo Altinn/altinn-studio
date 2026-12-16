@@ -106,7 +106,14 @@ internal sealed class PlatformHttpExceptionApis : IMigration
         {
             if (semantics is not null)
                 return IsException(semantics.GetTypeInfo(creation).Type);
-            return Target(creation) is { } type && names.Refers(type, Exception);
+            var type = ApiUses.CreationTarget(creation) switch
+            {
+                AccessorDeclarationSyntax { Keyword.Text: "get", Parent.Parent: PropertyDeclarationSyntax property } =>
+                    property.Type,
+                TypeSyntax written => written,
+                _ => null,
+            };
+            return type is not null && names.Refers(type, Exception);
         }
 
         // A response built from a status code alone can be replaced with the status code. Any other response may
@@ -148,42 +155,6 @@ internal sealed class PlatformHttpExceptionApis : IMigration
                     && !names.Declares(ResponseType),
                 _ => names.Refers(type, Response),
             };
-
-        // The type new(..) takes from where it is written: a declaration, or the member it is returned from.
-        private static TypeSyntax? Target(BaseObjectCreationExpressionSyntax creation)
-        {
-            if (creation is ObjectCreationExpressionSyntax { Type: var type })
-                return type;
-            return creation.Parent switch
-            {
-                EqualsValueClauseSyntax
-                {
-                    Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration },
-                } => declaration.Type,
-                EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property } => property.Type,
-                ReturnStatementSyntax or ArrowExpressionClauseSyntax => creation
-                    .Ancestors()
-                    .FirstOrDefault(node =>
-                        node
-                            is AnonymousFunctionExpressionSyntax
-                                or LocalFunctionStatementSyntax
-                                or AccessorDeclarationSyntax
-                                or MemberDeclarationSyntax
-                    ) switch
-                {
-                    MethodDeclarationSyntax method => method.ReturnType,
-                    LocalFunctionStatementSyntax function => function.ReturnType,
-                    PropertyDeclarationSyntax property => property.Type,
-                    AccessorDeclarationSyntax
-                    {
-                        Keyword.Text: "get",
-                        Parent.Parent: PropertyDeclarationSyntax property
-                    } => property.Type,
-                    _ => null,
-                },
-                _ => null,
-            };
-        }
 
         // A response built with one argument, its status code, and nothing set on it.
         private static bool FromStatusCode(BaseObjectCreationExpressionSyntax built) =>

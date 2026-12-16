@@ -97,7 +97,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
                 .. files
                     .SelectMany(file => file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                     .Where(call => call.ArgumentList.Arguments.Count == 2)
-                    .Select(call => Invoked(call.Expression))
+                    .Select(call => ApiUses.Method(call)?.Identifier.Text)
                     .OfType<string>(),
             ];
         }
@@ -306,7 +306,7 @@ internal sealed class ProcessTaskLifecycle : IMigration
 
         private static bool IsCompletedTask(ExpressionSyntax expression) =>
             expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "CompletedTask" } access
-            && Invoked(access.Expression) == "Task";
+            && ApiUses.Method(access.Expression)?.Identifier.Text == "Task";
 
         private static Finding PortToStages(
             CSharpFile file,
@@ -358,15 +358,6 @@ internal sealed class ProcessTaskLifecycle : IMigration
                 : definition.Modifiers.Any(SyntaxKind.PublicKeyword)
                     && !definition.Modifiers.Any(SyntaxKind.StaticKeyword)
                     && definition.ReturnType is PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.VoidKeyword };
-
-        private static string? Invoked(ExpressionSyntax expression) =>
-            expression switch
-            {
-                SimpleNameSyntax name => name.Identifier.Text,
-                MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
-                MemberBindingExpressionSyntax binding => binding.Name.Identifier.Text,
-                _ => null,
-            };
 
         private static Evidence Evidence(CSharpFile file, MethodDeclarationSyntax method) =>
             new(file.Path, Line(method), Member(method));
@@ -734,12 +725,9 @@ internal sealed class ProcessTaskLifecycle : IMigration
     private static string? Simple(TypeSyntax? type) =>
         type switch
         {
-            SimpleNameSyntax name => name.Identifier.Text,
-            QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-            AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
-            NullableTypeSyntax nullable => Simple(nullable.ElementType),
             PredefinedTypeSyntax predefined => predefined.Keyword.Text,
-            _ => null,
+            NullableTypeSyntax nullable => Simple(nullable.ElementType),
+            _ => ApiUses.Simple(type),
         };
 
     /// <summary>

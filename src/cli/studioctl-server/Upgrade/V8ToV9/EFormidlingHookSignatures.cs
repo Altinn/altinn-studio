@@ -314,13 +314,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
         {
             foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                var name = call.Expression switch
-                {
-                    MemberAccessExpressionSyntax access => access.Name,
-                    MemberBindingExpressionSyntax binding => binding.Name,
-                    SimpleNameSyntax simple => simple,
-                    _ => null,
-                };
+                var name = ApiUses.Method(call);
                 if (
                     name is not null
                     && migrated.Contains((name.Identifier.ValueText, call.ArgumentList.Arguments.Count))
@@ -517,13 +511,9 @@ internal sealed class EFormidlingHookSignatures : IMigration
     private static string? Simple(TypeSyntax? type) =>
         type switch
         {
-            IdentifierNameSyntax identifier => identifier.Identifier.Text,
-            GenericNameSyntax generic => generic.Identifier.Text,
-            QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-            AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
             PredefinedTypeSyntax predefined => predefined.Keyword.Text,
             NullableTypeSyntax nullable => Simple(nullable.ElementType),
-            _ => null,
+            _ => ApiUses.Simple(type),
         };
 
     private static string Member(MethodDeclarationSyntax method) =>

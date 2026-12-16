@@ -48,11 +48,17 @@ internal static class ApiUses
         Implementing(root, names).Concat(TypeReferences(root, names));
 
     /// <summary>The calls of methods of the names, at the name of the method.</summary>
-    public static IEnumerable<ApiUse> Calls(CompilationUnitSyntax root, IReadOnlySet<string> names) =>
+    public static IEnumerable<(InvocationExpressionSyntax Call, SimpleNameSyntax Method)> NamedCalls(
+        CompilationUnitSyntax root,
+        IReadOnlySet<string> names
+    ) =>
         from call in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
         let method = Method(call)
         where method is not null && names.Contains(method.Identifier.Text)
-        select new ApiUse(method, method.Identifier.Text);
+        select (call, method);
+
+    public static IEnumerable<ApiUse> Calls(CompilationUnitSyntax root, IReadOnlySet<string> names) =>
+        NamedCalls(root, names).Select(pair => new ApiUse(pair.Method, pair.Method.Identifier.Text));
 
     /// <summary>The calls of a method of the name that pass so many arguments.</summary>
     public static IEnumerable<ApiUse> Calls(CompilationUnitSyntax root, string name, int arguments) =>
@@ -242,8 +248,10 @@ internal static class ApiUses
         select new ApiUse(name, name.Identifier.Text);
 
     /// <summary>The name of the method a call calls, where the call is reported.</summary>
-    public static SimpleNameSyntax? Method(InvocationExpressionSyntax call) =>
-        call.Expression switch
+    public static SimpleNameSyntax? Method(InvocationExpressionSyntax call) => Method(call.Expression);
+
+    public static SimpleNameSyntax? Method(ExpressionSyntax expression) =>
+        expression switch
         {
             MemberAccessExpressionSyntax access => access.Name,
             MemberBindingExpressionSyntax binding => binding.Name,
@@ -261,16 +269,48 @@ internal static class ApiUses
             _ => null,
         };
 
-    /// <summary>The name of a type without its namespace and type arguments.</summary>
-    public static string? Simple(TypeSyntax? type) =>
-        type switch
+    public static string? TrailingName(SyntaxNode? node) =>
+        node switch
         {
-            IdentifierNameSyntax identifier => identifier.Identifier.Text,
-            GenericNameSyntax generic => generic.Identifier.Text,
             QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-            AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
-            NullableTypeSyntax nullable => Simple(nullable.ElementType),
+            ExpressionSyntax expression => Trailing(expression),
             _ => null,
+        };
+
+    public static string? Simple(SyntaxNode? node) =>
+        node is NullableTypeSyntax nullable ? Simple(nullable.ElementType) : TrailingName(node);
+
+    // The type new(..) takes from where it is written: its own, that of the variable or property it is given to, or
+    // that of the member that returns it.
+    public static SyntaxNode? CreationTarget(BaseObjectCreationExpressionSyntax creation) =>
+        creation switch
+        {
+            ObjectCreationExpressionSyntax { Type: var type } => type,
+            _ => creation.Parent switch
+            {
+                EqualsValueClauseSyntax
+                {
+                    Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration },
+                } => declaration.Type,
+                EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property } => property.Type,
+                ReturnStatementSyntax or ArrowExpressionClauseSyntax => creation
+                    .Ancestors()
+                    .FirstOrDefault(node =>
+                        node
+                            is AnonymousFunctionExpressionSyntax
+                                or LocalFunctionStatementSyntax
+                                or AccessorDeclarationSyntax
+                                or MemberDeclarationSyntax
+                    ) switch
+                {
+                    MethodDeclarationSyntax method => method.ReturnType,
+                    LocalFunctionStatementSyntax function => function.ReturnType,
+                    PropertyDeclarationSyntax property => property.Type,
+                    AccessorDeclarationSyntax accessor => accessor,
+                    _ => null,
+                },
+                _ => null,
+            },
         };
 
     // The name of the type a creation creates. A new() without a type takes the type of the variable, property or

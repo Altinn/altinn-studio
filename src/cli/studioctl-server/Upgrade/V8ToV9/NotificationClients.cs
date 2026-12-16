@@ -496,8 +496,8 @@ internal sealed class NotificationClients : IMigration
                 return "the order is not built with an object initializer in the same method";
             string? created = creation switch
             {
-                ObjectCreationExpressionSyntax written => Simple(written.Type),
-                _ when local is { Type.IsVar: false } => Simple(local.Type),
+                ObjectCreationExpressionSyntax written => ApiUses.Simple(written.Type),
+                _ when local is { Type.IsVar: false } => ApiUses.Simple(local.Type),
                 _ => channel.Order,
             };
             if (created != channel.Order)
@@ -559,7 +559,7 @@ internal sealed class NotificationClients : IMigration
                 }
                 if (
                     result.Parent is VariableDeclarationSyntax { Type: { IsVar: false } type }
-                    && Simple(type) == channel.Response
+                    && ApiUses.Simple(type) == channel.Response
                 )
                     planned[type] = Replaced(type, NewResponse);
             }
@@ -618,7 +618,9 @@ internal sealed class NotificationClients : IMigration
                         ArgumentList.Arguments: [{ NameColon: null } address],
                         Initializer: null,
                     } recipient
-                || (recipient is ObjectCreationExpressionSyntax typed && Simple(typed.Type) != channel.Recipient)
+                || (
+                    recipient is ObjectCreationExpressionSyntax typed && ApiUses.Simple(typed.Type) != channel.Recipient
+                )
             )
                 return $"the recipient is not written as new {channel.Recipient}({(channel == _email ? "address" : "mobileNumber")})";
             if (properties.TryGetValue("RequestedSendTime", out var sendTime) && !IsNow(sendTime))
@@ -719,7 +721,7 @@ internal sealed class NotificationClients : IMigration
             {
                 if (
                     clause.Declaration?.Type is not { } type
-                    || Simple(type) is not { } exception
+                    || ApiUses.Simple(type) is not { } exception
                     || (exception != NewException && !_channels.Any(channel => channel.Exception == exception))
                 )
                     continue;
@@ -915,7 +917,7 @@ internal sealed class NotificationClients : IMigration
         {
             var written = type is NullableTypeSyntax nullable ? nullable.ElementType : type;
             return _channels.FirstOrDefault(channel =>
-                Simple(written) == channel.Client && IsLibraryType(written, Features + "." + channel.Client)
+                ApiUses.Simple(written) == channel.Client && IsLibraryType(written, Features + "." + channel.Client)
             );
         }
 
@@ -1007,16 +1009,6 @@ internal sealed class NotificationClients : IMigration
                 IdentifierNameSyntax name => name,
                 MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: IdentifierNameSyntax name } =>
                     name,
-                _ => null,
-            };
-
-        private static string? Simple(TypeSyntax type) =>
-            type switch
-            {
-                SimpleNameSyntax name => name.Identifier.Text,
-                QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-                AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
-                NullableTypeSyntax nullable => Simple(nullable.ElementType),
                 _ => null,
             };
 

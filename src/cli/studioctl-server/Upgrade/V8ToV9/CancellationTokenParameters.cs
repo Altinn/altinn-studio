@@ -488,10 +488,7 @@ internal sealed class CancellationTokenParameters : IMigration
             {
                 PredefinedTypeSyntax predefined => predefined.Keyword.Text,
                 NullableTypeSyntax nullable => Simple(nullable.ElementType),
-                SimpleNameSyntax name => Keyword(name.Identifier.Text),
-                QualifiedNameSyntax qualified => Keyword(qualified.Right.Identifier.Text),
-                AliasQualifiedNameSyntax alias => Keyword(alias.Name.Identifier.Text),
-                _ => null,
+                _ => ApiUses.Simple(type) is { } name ? Keyword(name) : null,
             };
 
         private static string Keyword(string name) =>

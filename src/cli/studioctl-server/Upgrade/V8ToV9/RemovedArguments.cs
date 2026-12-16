@@ -96,7 +96,7 @@ internal sealed class RemovedArguments : IMigration
             }
             foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (Invoked(call) is not { } name)
+                if (ApiUses.Method(call)?.Identifier.Text is not { } name)
                     continue;
                 if (_validationMethods.ContainsKey(name))
                     RemoveLanguage(call, name);
@@ -277,12 +277,12 @@ internal sealed class RemovedArguments : IMigration
             var reported = new HashSet<SyntaxNode>();
             foreach (var type in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                if (type.BaseList?.Types.Any(listed => Simple(listed.Type) == ValidationType) == true)
+                if (type.BaseList?.Types.Any(listed => ApiUses.TrailingName(listed.Type) == ValidationType) == true)
                     findings.Add(Implementation(file, type, known: false));
             }
             foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (Invoked(call) is not { } name)
+                if (ApiUses.Method(call)?.Identifier.Text is not { } name)
                     continue;
                 if (_validationMethods.TryGetValue(name, out int v8Arguments))
                 {
@@ -323,7 +323,7 @@ internal sealed class RemovedArguments : IMigration
             && call.Expression switch
             {
                 MemberAccessExpressionSyntax { Name.Identifier.Text: RemoveHiddenData, Expression: var receiver } =>
-                    Simple(receiver) == "LayoutEvaluator",
+                    ApiUses.TrailingName(receiver) == "LayoutEvaluator",
                 IdentifierNameSyntax { Identifier.Text: RemoveHiddenData } => ImportsLayoutEvaluator(call)
                     && !DeclaresMethod(call),
                 _ => false,
@@ -337,7 +337,7 @@ internal sealed class RemovedArguments : IMigration
                 .Any(directive =>
                     directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
                     && directive.Name is { } name
-                    && Simple(name) == "LayoutEvaluator"
+                    && ApiUses.TrailingName(name) == "LayoutEvaluator"
                 );
 
         // A method of the type the call is in is called before a method imported with using static.
@@ -347,19 +347,12 @@ internal sealed class RemovedArguments : IMigration
     }
 
     // The name of the method a call makes, however the call is written.
-    private static string? Invoked(InvocationExpressionSyntax call) =>
-        call.Expression switch
-        {
-            MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
-            MemberBindingExpressionSyntax binding => binding.Name.Identifier.Text,
-            SimpleNameSyntax name => name.Identifier.Text,
-            _ => null,
-        };
 
     // An argument named as v8 names the option, or a member of a type named as the option is.
     private static bool LooksLikeOption(ArgumentSyntax argument) =>
         argument.NameColon?.Name.Identifier.Text == "rowRemovalOption"
-        || argument.Expression is MemberAccessExpressionSyntax { Expression: var type } && Simple(type) == OptionType;
+        || argument.Expression is MemberAccessExpressionSyntax { Expression: var type }
+            && ApiUses.TrailingName(type) == OptionType;
 
     // The statements and members that name RowRemovalOption, other than in an argument that is removed or a call that
     // is reported.
@@ -496,16 +489,6 @@ internal sealed class RemovedArguments : IMigration
         node.FirstAncestorOrSelf<StatementSyntax>()
         ?? (SyntaxNode?)node.FirstAncestorOrSelf<MemberDeclarationSyntax>()
         ?? node;
-
-    private static string? Simple(SyntaxNode node) =>
-        node switch
-        {
-            SimpleNameSyntax name => name.Identifier.Text,
-            QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-            AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
-            MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
-            _ => null,
-        };
 
     private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 }

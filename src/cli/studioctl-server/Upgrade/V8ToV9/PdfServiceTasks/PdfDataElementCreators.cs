@@ -159,7 +159,7 @@ internal sealed class PdfDataElementCreators
         {
             foreach (var invocation in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                var name = InvokedName(invocation);
+                var name = ApiUses.Method(invocation);
                 if (name is null || !_creatingMethods.Contains(name.Identifier.Text))
                     continue;
 
@@ -183,15 +183,6 @@ internal sealed class PdfDataElementCreators
 
         return [.. unknown];
     }
-
-    private static SimpleNameSyntax? InvokedName(InvocationExpressionSyntax invocation) =>
-        invocation.Expression switch
-        {
-            MemberAccessExpressionSyntax access => access.Name,
-            MemberBindingExpressionSyntax binding => binding.Name,
-            SimpleNameSyntax simple => simple,
-            _ => null,
-        };
 
     private static (bool Creates, string? DataType) SemanticDataType(
         SemanticModel semantics,

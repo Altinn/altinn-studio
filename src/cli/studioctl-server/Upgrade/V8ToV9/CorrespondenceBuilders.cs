@@ -84,7 +84,7 @@ internal static class CorrespondenceBuilders
             else
                 break;
         }
-        if (Simple(start) is not { } name)
+        if (ApiUses.Simple(start) is not { } name)
             return false;
         if (name.EndsWith("Builder", StringComparison.Ordinal) && names.Refers(start, $"{Namespace}.{name}"))
             return true;
@@ -96,20 +96,8 @@ internal static class CorrespondenceBuilders
             && declared.All(type =>
                 type is null
                     ? given.Count > 0
-                    : Simple(type) is { } typeName && names.Refers(type, $"{Namespace}.{typeName}")
+                    : ApiUses.Simple(type) is { } typeName && names.Refers(type, $"{Namespace}.{typeName}")
             )
             && given.All(value => Starts(value, names, depth + 1));
     }
-
-    private static string? Simple(SyntaxNode node) =>
-        node switch
-        {
-            IdentifierNameSyntax identifier => identifier.Identifier.Text,
-            GenericNameSyntax generic => generic.Identifier.Text,
-            QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-            AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
-            MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
-            NullableTypeSyntax nullable => Simple(nullable.ElementType),
-            _ => null,
-        };
 }

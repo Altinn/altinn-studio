@@ -388,18 +388,13 @@ internal sealed class MaskinportenSettingsSection : IMigration
         IReadOnlySet<string> methodNames
     )
     {
-        foreach (var call in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
-        {
-            var method = ApiUses.Method(call);
+        foreach (var (call, _) in ApiUses.NamedCalls(root, methodNames))
             if (
-                method is not null
-                && methodNames.Contains(method.Identifier.Text)
-                && call.ArgumentList.Arguments.FirstOrDefault()?.Expression
+                call.ArgumentList.Arguments.FirstOrDefault()?.Expression
                     is LiteralExpressionSyntax { Token.Value: string value }
                 && !string.IsNullOrWhiteSpace(value)
             )
                 yield return value;
-        }
     }
 
     private static IEnumerable<(ApiUse Use, string Value)> StringArgumentsOf(
@@ -407,17 +402,11 @@ internal sealed class MaskinportenSettingsSection : IMigration
         IReadOnlySet<string> methodNames
     )
     {
-        foreach (var call in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        foreach (var (call, method) in ApiUses.NamedCalls(root, methodNames))
         {
-            var method = ApiUses.Method(call);
-            if (method is null || !methodNames.Contains(method.Identifier.Text))
-                continue;
-
             foreach (var argument in call.ArgumentList.Arguments)
-            {
                 if (argument.Expression is LiteralExpressionSyntax { Token.Value: string value })
                     yield return (new ApiUse(method, method.Identifier.Text), value);
-            }
         }
     }
 
@@ -427,24 +416,16 @@ internal sealed class MaskinportenSettingsSection : IMigration
         string memberName
     )
     {
-        foreach (var creation in root.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
+        foreach (
+            var use in ApiUses.InitializerMembers(
+                root,
+                typeNames,
+                new HashSet<string>(StringComparer.Ordinal) { memberName }
+            )
+        )
         {
-            var typeName = ConstructedTypeName(creation);
-            if (typeName is null || !typeNames.Contains(typeName) || creation.Initializer is null)
-                continue;
-
-            foreach (var expression in creation.Initializer.Expressions)
-            {
-                if (
-                    expression is not AssignmentExpressionSyntax assignment
-                    || assignment.Left is not IdentifierNameSyntax member
-                    || member.Identifier.Text != memberName
-                )
-                    continue;
-
-                foreach (var value in DirectStringElements(assignment.Right))
-                    yield return (new ApiUse(assignment, $"{typeName}.{memberName}"), value);
-            }
+            foreach (var value in DirectStringElements(((AssignmentExpressionSyntax)use.At).Right))
+                yield return (use, value);
         }
     }
 
@@ -467,32 +448,5 @@ internal sealed class MaskinportenSettingsSection : IMigration
         return elements is null
             ? []
             : elements.OfType<LiteralExpressionSyntax>().Select(static literal => literal.Token.Value).OfType<string>();
-    }
-
-    private static string? ConstructedTypeName(BaseObjectCreationExpressionSyntax creation)
-    {
-        if (creation is ObjectCreationExpressionSyntax explicitCreation)
-            return ApiUses.Simple(explicitCreation.Type);
-
-        foreach (var node in creation.Ancestors())
-        {
-            switch (node)
-            {
-                case VariableDeclarationSyntax variable:
-                    return ApiUses.Simple(variable.Type);
-                case PropertyDeclarationSyntax property:
-                    return ApiUses.Simple(property.Type);
-                case ParameterSyntax parameter:
-                    return ApiUses.Simple(parameter.Type);
-                case AssignmentExpressionSyntax
-                or ArgumentSyntax
-                or ReturnStatementSyntax
-                or ArrowExpressionClauseSyntax
-                or InitializerExpressionSyntax:
-                    return null;
-            }
-        }
-
-        return null;
     }
 }

@@ -328,7 +328,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                         .OfType<InvocationExpressionSyntax>()
                         .Where(call =>
                             call.ArgumentList.Arguments.Count == _v8Parameters.Length
-                            && Invoked(call) is { } name
+                            && ApiUses.Method(call)?.Identifier.Text is { } name
                             && _methods.Contains(name)
                         )
                         .Select(call => new Place(file.Path, Number(call)))
@@ -363,31 +363,12 @@ internal sealed class ExclusiveGatewaySignature : IMigration
             }
         }
 
-        private static bool NamesGateway(TypeSyntax type) => Simple(type) == GatewayType;
+        private static bool NamesGateway(TypeSyntax type) => ApiUses.Simple(type) == GatewayType;
 
         // Whether the parameters are written with these types, by their names without namespace, in this order.
         private static bool Parameters(MethodDeclarationSyntax method, string[] types) =>
             method.ParameterList.Parameters.Count == types.Length
-            && method.ParameterList.Parameters.Zip(types).All(pair => Simple(pair.First.Type) == pair.Second);
-
-        private static string? Invoked(InvocationExpressionSyntax call) =>
-            call.Expression switch
-            {
-                MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
-                MemberBindingExpressionSyntax binding => binding.Name.Identifier.Text,
-                SimpleNameSyntax name => name.Identifier.Text,
-                _ => null,
-            };
-
-        private static string? Simple(TypeSyntax? type) =>
-            type switch
-            {
-                SimpleNameSyntax name => name.Identifier.Text,
-                QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-                AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
-                NullableTypeSyntax nullable => Simple(nullable.ElementType),
-                _ => null,
-            };
+            && method.ParameterList.Parameters.Zip(types).All(pair => ApiUses.Simple(pair.First.Type) == pair.Second);
 
         private static Finding Ambiguous(CSharpFile file, MethodDeclarationSyntax method) =>
             Finding.Manual(

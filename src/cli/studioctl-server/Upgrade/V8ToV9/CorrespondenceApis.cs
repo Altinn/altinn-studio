@@ -494,8 +494,8 @@ internal sealed class CorrespondenceApis : IMigration
             if (semantics?.GetTypeInfo(creation).Type is INamedTypeSymbol { TypeKind: not TypeKind.Error } type)
                 return AppLibrary.Declares(type) && InNamespace(type, Models) ? type.Name : null;
             return
-                Target(creation) is { } written
-                && Simple(written) is { } name
+                ApiUses.CreationTarget(creation) is TypeSyntax written
+                && ApiUses.Simple(written) is { } name
                 && (_payloads.Contains(name) || _ignoredProperties.ContainsKey(name))
                 && names.Refers(written, $"{Models}.{name}")
                 ? name
@@ -621,7 +621,7 @@ internal sealed class CorrespondenceApis : IMigration
                     Identifier.Text: "ReadOnlyMemory" or "Memory",
                     TypeArgumentList.Arguments: [PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.ByteKeyword }],
                 } => Payload.Memory,
-                _ when Simple(type)?.EndsWith("Stream", StringComparison.Ordinal) == true => Payload.Stream,
+                _ when ApiUses.Simple(type)?.EndsWith("Stream", StringComparison.Ordinal) == true => Payload.Stream,
                 _ => Payload.Unknown,
             };
 
@@ -630,49 +630,5 @@ internal sealed class CorrespondenceApis : IMigration
 
         private static bool InNamespace(ISymbol symbol, string @namespace) =>
             symbol.ContainingNamespace?.ToDisplayString() == @namespace;
-
-        // The type new(..) takes from where it is written: its own, that of the variable or property it is given to, or
-        // that of the member that returns it.
-        private static TypeSyntax? Target(BaseObjectCreationExpressionSyntax creation) =>
-            creation switch
-            {
-                ObjectCreationExpressionSyntax { Type: var type } => type,
-                _ => creation.Parent switch
-                {
-                    EqualsValueClauseSyntax
-                    {
-                        Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration },
-                    } => declaration.Type,
-                    EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property } => property.Type,
-                    ReturnStatementSyntax or ArrowExpressionClauseSyntax => creation
-                        .Ancestors()
-                        .FirstOrDefault(node =>
-                            node
-                                is AnonymousFunctionExpressionSyntax
-                                    or LocalFunctionStatementSyntax
-                                    or AccessorDeclarationSyntax
-                                    or MemberDeclarationSyntax
-                        ) switch
-                    {
-                        MethodDeclarationSyntax method => method.ReturnType,
-                        LocalFunctionStatementSyntax function => function.ReturnType,
-                        PropertyDeclarationSyntax property => property.Type,
-                        _ => null,
-                    },
-                    _ => null,
-                },
-            };
-
-        private static string? Simple(SyntaxNode node) =>
-            node switch
-            {
-                IdentifierNameSyntax identifier => identifier.Identifier.Text,
-                GenericNameSyntax generic => generic.Identifier.Text,
-                QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-                AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
-                MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
-                NullableTypeSyntax nullable => Simple(nullable.ElementType),
-                _ => null,
-            };
     }
 }
