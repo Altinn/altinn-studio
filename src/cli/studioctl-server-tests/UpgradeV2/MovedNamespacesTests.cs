@@ -119,4 +119,83 @@ public sealed class MovedNamespacesTests
         Assert.Equal("using Microsoft.OpenApi.Models;\n", run.Text("App/Other.cs"));
         Assert.Equal("using Microsoft.OpenApi.Models;\n", run.Text("Tests/Program.cs"));
     }
+
+    private static Task<UpgradeRun> RunRegistered(TestApp app, string id)
+    {
+        var snapshot = UpgradeRun.Snapshot(app).Given(V8Project.Value, null);
+        var migration = new V8ToV9Upgrade().Migrations(snapshot.Description).Single(m => m.Id == id);
+        return UpgradeRun.Of(snapshot, new TestMigration("project.framework", m => m.Runs(_ => { })), migration);
+    }
+
+    [Fact]
+    public async Task ServiceTaskNamespace_RewritesUsingAcrossAllSourceFiles()
+    {
+        const string oldNamespace = "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks";
+        const string newNamespace = "Altinn.App.Core.Features.Process";
+        var app = TestApp
+            .Empty()
+            .WithFile("App/logic/A.cs", $"using {oldNamespace};\npublic class A {{}}\n")
+            .WithFile("App/services/B.cs", $"using {oldNamespace};\npublic class B {{}}\n");
+
+        var run = await RunRegistered(app, "csharp.serviceTaskNamespace");
+
+        Assert.Equal($"using {newNamespace};\npublic class A {{}}\n", run.Text("App/logic/A.cs"));
+        Assert.Equal($"using {newNamespace};\npublic class B {{}}\n", run.Text("App/services/B.cs"));
+    }
+
+    [Theory]
+    [InlineData("Altinn.Common.EFormidlingClient", "Altinn.App.Core.EFormidling.Interface")]
+    [InlineData("Altinn.Common.EFormidlingClient.Configuration", "Altinn.App.Core.EFormidling.Configuration")]
+    [InlineData("Altinn.Common.EFormidlingClient.Models", "Altinn.App.Core.EFormidling.Models")]
+    [InlineData("Altinn.Common.EFormidlingClient.Models.SBD", "Altinn.App.Core.EFormidling.Models.SBD")]
+    public async Task EFormidlingNamespaces_RewritesEachMovedNamespace(string oldNamespace, string newNamespace)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile("App/logic/EFormidlingReceivers.cs", $"using {oldNamespace};\npublic class R {{}}\n");
+
+        var run = await RunRegistered(app, "csharp.eFormidlingClientNamespaces");
+
+        var migrated = run.Text("App/logic/EFormidlingReceivers.cs");
+        Assert.Contains($"using {newNamespace};", migrated, StringComparison.Ordinal);
+        Assert.DoesNotContain($"using {oldNamespace};", migrated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EFormidlingNamespaces_RewritesTheModelNamespacesIndependently()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                "App/logic/EFormidlingMetadata.cs",
+                """
+                using Altinn.Common.EFormidlingClient.Models;
+                using Altinn.Common.EFormidlingClient.Models.SBD;
+                public class M {}
+                """
+            );
+
+        var run = await RunRegistered(app, "csharp.eFormidlingClientNamespaces");
+
+        var migrated = run.Text("App/logic/EFormidlingMetadata.cs");
+        Assert.Contains("using Altinn.App.Core.EFormidling.Models;", migrated, StringComparison.Ordinal);
+        Assert.Contains("using Altinn.App.Core.EFormidling.Models.SBD;", migrated, StringComparison.Ordinal);
+        Assert.DoesNotContain("Altinn.Common", migrated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EFormidlingNamespaces_LeavesTheRemovedExtensionsNamespaceAlone()
+    {
+        const string code = """
+            using Altinn.EFormidlingClient.Extensions;
+            using Altinn.EFormidlingClient.Models;
+            public class C {}
+            """;
+        var app = TestApp.Empty().WithFile("App/logic/Client.cs", code);
+
+        var run = await RunRegistered(app, "csharp.eFormidlingClientNamespaces");
+
+        Assert.Equal(code, run.Text("App/logic/Client.cs"));
+        Assert.Empty(run.Step("csharp.eFormidlingClientNamespaces").Findings);
+    }
 }

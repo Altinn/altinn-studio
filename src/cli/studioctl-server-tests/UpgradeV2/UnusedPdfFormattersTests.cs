@@ -224,4 +224,26 @@ public sealed class UnusedPdfFormattersTests
         Assert.Equal(Formatter(PassThrough), run.Text(FormatterPath));
         Assert.Equal(Registration, run.Text(ServicesPath));
     }
+
+    [Fact]
+    public async Task KeepsTheFormatterWhenReferencedFromAUtf16File()
+    {
+        var utf16 = System
+            .Text.Encoding.Unicode.GetPreamble()
+            .Concat(
+                System.Text.Encoding.Unicode.GetBytes(
+                    "namespace Altinn.App.AppLogic.Print { public class Wrapper { private readonly PdfHandler _inner = new(); } }"
+                )
+            )
+            .ToArray();
+        var app = TestApp
+            .Empty()
+            .WithFile(FormatterPath, Formatter(PassThrough))
+            .WithFile("App/logic/Wrapper.cs", utf16);
+
+        var run = await Run(app);
+
+        Assert.Empty(run.Step(Id).Findings);
+        Assert.Equal(Formatter(PassThrough), run.Text(FormatterPath));
+    }
 }
