@@ -10,7 +10,6 @@ import (
 
 	"altinn.studio/devenv/pkg/processutil"
 	"altinn.studio/studioctl/internal/config"
-	"altinn.studio/studioctl/internal/install"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/winmeta"
 )
@@ -30,10 +29,10 @@ func publishStudioctlServerToDir(goos, goarch, publishDir, buildVersion string) 
 		return "", err
 	}
 
-	if err := os.RemoveAll(publishDir); err != nil {
+	if err = os.RemoveAll(publishDir); err != nil {
 		return "", fmt.Errorf("clean %s publish dir: %w", config.StudioctlServerName, err)
 	}
-	if err := os.MkdirAll(publishDir, dirPermDefault); err != nil {
+	if err = os.MkdirAll(publishDir, dirPermDefault); err != nil {
 		return "", fmt.Errorf("create %s publish dir: %w", config.StudioctlServerName, err)
 	}
 
@@ -49,16 +48,17 @@ func publishStudioctlServerToDir(goos, goarch, publishDir, buildVersion string) 
 		"-p:InformationalVersion=" + buildVersion,
 	}
 
+	var info winmeta.VersionInfo
 	if goos == osutil.OSWindows {
-		fileVersion, versionErr := install.WindowsFileVersion(buildVersion)
-		if versionErr != nil {
-			return "", fmt.Errorf("server file version: %w", versionErr)
+		info, err = windowsVersionInfo(config.StudioctlServerName, "Altinn Studio CLI Server", buildVersion)
+		if err != nil {
+			return "", err
 		}
 		args = append(
 			args,
-			"-p:Company="+winmeta.Company,
-			"-p:Product="+winmeta.Product,
-			"-p:FileVersion="+fileVersion.String(),
+			"-p:Company="+info.CompanyName,
+			"-p:Product="+info.ProductName,
+			"-p:FileVersion="+info.FileVersionString(),
 		)
 	}
 
@@ -74,13 +74,8 @@ func publishStudioctlServerToDir(goos, goarch, publishDir, buildVersion string) 
 	if goos == osutil.OSWindows {
 		// The .NET apphost inherits the DLL's original filename. Give the executable its own identity.
 		path := filepath.Join(publishDir, config.StudioctlServerName+".exe")
-		if err := winmeta.Stamp(
-			path,
-			config.StudioctlServerName,
-			"Altinn Studio CLI Server",
-			buildVersion,
-		); err != nil {
-			return "", fmt.Errorf("embed Windows metadata: %w", err)
+		if err := stampWindowsExecutable(path, info); err != nil {
+			return "", err
 		}
 	}
 	return publishDir, nil

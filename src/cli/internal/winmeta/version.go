@@ -1,31 +1,42 @@
-// Package winmeta stamps the unsigned Windows executables built by studioctl's distribution tool.
+// Package winmeta writes Windows executable version resources.
 package winmeta
 
 import (
 	"encoding/binary"
-	"strings"
+	"fmt"
 	"unicode/utf16"
-
-	"altinn.studio/studioctl/internal/install"
 )
 
-// Company and Product identify both executables and the server assemblies.
-const (
-	Company = "Digitaliseringsdirektoratet"
-	Product = "Altinn Studio"
-)
+// VersionInfo describes the file properties of a Windows executable.
+// FileVersion supplies both numeric versions in VS_FIXEDFILEINFO.
+type VersionInfo struct {
+	CompanyName      string
+	ProductName      string
+	ProductVersion   string
+	FileDescription  string
+	OriginalFilename string
+	InternalName     string
+	FileVersion      [4]uint16
+	Prerelease       bool
+}
+
+// FileVersionString returns the dotted four-part file version.
+func (info VersionInfo) FileVersionString() string {
+	v := info.FileVersion
+	return fmt.Sprintf("%d.%d.%d.%d", v[0], v[1], v[2], v[3])
+}
 
 // https://learn.microsoft.com/windows/win32/menurc/vs-versioninfo
-func versionInfo(name, description, release string, v install.FileVersion) []byte {
+func (info VersionInfo) encode() []byte {
 	const (
 		wordBits    = 16
 		prerelease  = 0x2
 		textValue   = 1
 		binaryValue = 0
 	)
-	productVersion := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(release), "studioctl/"), "v")
+	v := info.FileVersion
 	var flags uint32
-	if strings.Contains(productVersion, "-preview.") {
+	if info.Prerelease {
 		flags = prerelease
 	}
 	high := uint32(v[0])<<wordBits | uint32(v[1])
@@ -45,13 +56,13 @@ func versionInfo(name, description, release string, v install.FileVersion) []byt
 	}
 	// US English, Unicode (code page 1200). Translation must match the table key.
 	table := block("040904B0", textValue, nil,
-		field("CompanyName", Company),
-		field("FileDescription", description),
-		field("FileVersion", v.String()),
-		field("InternalName", name),
-		field("OriginalFilename", name+".exe"),
-		field("ProductName", Product),
-		field("ProductVersion", productVersion),
+		field("CompanyName", info.CompanyName),
+		field("FileDescription", info.FileDescription),
+		field("FileVersion", info.FileVersionString()),
+		field("InternalName", info.InternalName),
+		field("OriginalFilename", info.OriginalFilename),
+		field("ProductName", info.ProductName),
+		field("ProductVersion", info.ProductVersion),
 	)
 	translation := block("Translation", binaryValue, []byte{0x09, 0x04, 0xb0, 0x04})
 	return block("VS_VERSION_INFO", binaryValue, fixed,
@@ -70,7 +81,7 @@ func wide(s string) []byte {
 // Values and children start on DWORD boundaries. Only text lengths count UTF-16
 // code units. The block length excludes padding before the next sibling.
 //
-//nolint:gosec // G115: the fixed set of studioctl fields fits in a WORD.
+//nolint:gosec // G115: Stamp rejects resources that exceed the WORD size limit.
 func block(key string, kind uint16, value []byte, children ...[]byte) []byte {
 	size := len(value)
 	if kind == 1 {

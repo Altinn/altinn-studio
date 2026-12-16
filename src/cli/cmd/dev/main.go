@@ -16,7 +16,6 @@ import (
 	"altinn.studio/studioctl/internal/config"
 	installpkg "altinn.studio/studioctl/internal/install"
 	"altinn.studio/studioctl/internal/osutil"
-	"altinn.studio/studioctl/internal/winmeta"
 )
 
 const (
@@ -303,8 +302,12 @@ func buildStudioctlFor(goos, goarch, outputDir, binaryName, buildVersion string)
 	}
 
 	if goos == osutil.OSWindows {
-		if err := winmeta.Stamp(binaryPath, "studioctl", "Altinn Studio CLI", buildVersion); err != nil {
-			return "", fmt.Errorf("embed Windows metadata: %w", err)
+		info, err := windowsVersionInfo("studioctl", "Altinn Studio CLI", buildVersion)
+		if err != nil {
+			return "", err
+		}
+		if err := stampWindowsExecutable(binaryPath, info); err != nil {
+			return "", err
 		}
 	}
 	return binaryPath, nil

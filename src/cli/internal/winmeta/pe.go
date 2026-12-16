@@ -7,38 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
-
-	"altinn.studio/studioctl/internal/install"
-	"altinn.studio/studioctl/internal/osutil"
 )
 
-var errLayout = errors.New("unexpected Windows executable layout")
+var (
+	errLayout      = errors.New("unexpected Windows executable layout")
+	errVersionSize = errors.New("version resource exceeds 65535 bytes")
+)
 
-// Stamp operates only on our freshly built, unsigned Go and .NET executables.
-func Stamp(path, name, description, release string) error {
-	v, err := install.WindowsFileVersion(release)
-	if err != nil {
-		return fmt.Errorf("encode Windows file version: %w", err)
-	}
-	//nolint:gosec // G304: path comes from the distribution build.
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-	data, err = stamp(data, versionInfo(name, description, release, v))
-	if err != nil {
-		return fmt.Errorf("stamp %s: %w", path, err)
-	}
-	//nolint:gosec // G703: overwrite only the build output read above.
-	if err := os.WriteFile(path, data, osutil.FilePermOwnerOnly); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return nil
-}
-
+// Stamp writes a version resource into an unsigned PE32+ image. It may reuse
+// and modify data, so callers must use the returned slice.
+//
 // https://learn.microsoft.com/windows/win32/debug/pe-format
-func stamp(data, info []byte) ([]byte, error) {
+func Stamp(data []byte, version VersionInfo) ([]byte, error) {
+	info := version.encode()
+	if len(info) > math.MaxUint16 {
+		return nil, errVersionSize
+	}
 	file, err := pe.NewFile(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("read PE: %w", err)

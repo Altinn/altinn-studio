@@ -6,16 +6,37 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
-
-	"altinn.studio/studioctl/internal/install"
 )
+
+func sampleVersion() VersionInfo {
+	return VersionInfo{
+		CompanyName:      "Example AS",
+		ProductName:      "Sample",
+		ProductVersion:   "1.2.3-beta",
+		FileDescription:  "Command line program",
+		OriginalFilename: "example.exe",
+		InternalName:     "utility",
+		FileVersion:      [4]uint16{1, 2, 3, 37},
+		Prerelease:       true,
+	}
+}
+
+func TestOversizedResource(t *testing.T) {
+	t.Parallel()
+	version := sampleVersion()
+	version.CompanyName = strings.Repeat("x", 1<<15)
+	if _, err := Stamp(emptyImage(t, pe.IMAGE_FILE_MACHINE_AMD64), version); !errors.Is(err, errVersionSize) {
+		t.Fatalf("expected version size error, got %v", err)
+	}
+}
 
 func TestStamp(t *testing.T) {
 	t.Parallel()
 	for _, machine := range []uint16{pe.IMAGE_FILE_MACHINE_AMD64, pe.IMAGE_FILE_MACHINE_ARM64} {
-		info := versionInfo("studioctl", "Altinn Studio CLI", "v0.1.0-preview.37", install.FileVersion{0, 1, 0, 37})
-		data, err := stamp(emptyImage(t, machine), info)
+		version := sampleVersion()
+		data, err := Stamp(emptyImage(t, machine), version)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -30,7 +51,8 @@ func TestStamp(t *testing.T) {
 			t.Fatal("invalid PE resource section")
 		}
 		resources := data[s.Offset:][:s.VirtualSize]
-		if !bytes.Equal(resources[88:], info) || binary.LittleEndian.Uint32(resources[72:]) != s.VirtualAddress+88 {
+		if !bytes.Equal(resources[88:], version.encode()) ||
+			binary.LittleEndian.Uint32(resources[72:]) != s.VirtualAddress+88 {
 			t.Fatal("incorrect resource data entry")
 		}
 	}
@@ -83,12 +105,7 @@ func emptyImage(t *testing.T, machine uint16) []byte {
 
 func TestVersionInfo(t *testing.T) {
 	t.Parallel()
-	info := versionInfo(
-		"studioctl-server",
-		"Altinn Studio CLI Server",
-		"studioctl/v1.2.3-preview.37",
-		install.FileVersion{1, 2, 3, 37},
-	)
+	info := sampleVersion().encode()
 	if int(binary.LittleEndian.Uint16(info)) != len(info) {
 		t.Fatal("incorrect version block size")
 	}
@@ -101,8 +118,8 @@ func TestVersionInfo(t *testing.T) {
 		t.Fatalf("unexpected VS_FIXEDFILEINFO: %x", fixed)
 	}
 	for _, value := range []string{
-		"Altinn Studio", "Digitaliseringsdirektoratet", "studioctl-server.exe",
-		"studioctl-server", "Altinn Studio CLI Server", "1.2.3.37", "1.2.3-preview.37",
+		"Sample", "Example AS", "example.exe",
+		"utility", "Command line program", "1.2.3.37", "1.2.3-beta",
 	} {
 		if pos := bytes.Index(info, wide(value)); pos < 0 || pos%4 != 0 {
 			t.Errorf("missing or misaligned %q", value)

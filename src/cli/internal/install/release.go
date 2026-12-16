@@ -30,23 +30,16 @@ func studioctlReleaseTag(buildVersion string) (string, error) {
 	return releaseTag, nil
 }
 
-// FileVersion holds the four Windows version components in display order.
-type FileVersion [4]uint16
-
-func (v FileVersion) String() string {
-	return fmt.Sprintf("%d.%d.%d.%d", v[0], v[1], v[2], v[3])
-}
-
 // WindowsFileVersion maps a studioctl release to four unsigned 16-bit numbers.
 // The highest revision sorts the stable release after all previews of the same version.
-func WindowsFileVersion(buildVersion string) (FileVersion, error) {
+func WindowsFileVersion(buildVersion string) ([4]uint16, error) {
 	tag, err := normalizeReleaseVersion(buildVersion)
 	if err != nil {
-		return FileVersion{}, err
+		return [4]uint16{}, err
 	}
 	v, ok := parseStudioctlTagVersion(tag)
 	if !ok || max(v.major, v.minor, v.patch) > math.MaxUint16 || v.preview >= math.MaxUint16 {
-		return FileVersion{}, fmt.Errorf(
+		return [4]uint16{}, fmt.Errorf(
 			"%w: cannot encode %q as a Windows file version",
 			errInvalidReleaseVersion,
 			buildVersion,
@@ -57,7 +50,7 @@ func WindowsFileVersion(buildVersion string) (FileVersion, error) {
 		revision = v.preview
 	}
 	//nolint:gosec // G115: all components are nonnegative and bounded above.
-	return FileVersion{uint16(v.major), uint16(v.minor), uint16(v.patch), uint16(revision)}, nil
+	return [4]uint16{uint16(v.major), uint16(v.minor), uint16(v.patch), uint16(revision)}, nil
 }
 
 func copyInstallScript(src, outputDir, releaseTag string) (string, error) {
