@@ -64,7 +64,8 @@ To add a page:
 1. Write `layouts/<page>.json` with `$schema` and `data.layout`. Copy `$schema` from a page in the same app if its
    URL is the right one. Studio allows letters, digits, `-` and `_` in a new page name.
 2. Add the name to `pages.order`, or to the `order` of a group when the folder uses `pages.groups`.
-3. In a task with more than one page, give the page `NavigationButtons` unless the user asks for other navigation.
+3. In a task with more than one page, give the page a `NavigationButtons` component, as Studio does, unless the user
+   asks for other navigation or none.
 4. Give the last page of a data task a `Button`. It submits the task and moves the process on. Give it a `title`,
    or it shows no text. A confirmation task with a UI folder submits with a `Button` too. Without a folder it shows the
    frontend's built-in confirmation page.

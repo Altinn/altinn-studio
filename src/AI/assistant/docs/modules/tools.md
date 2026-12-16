@@ -53,7 +53,7 @@ flowchart LR
   F --> O["Other files: no check"]
 ```
 
-_How `verify_changes` picks a validator. It also checks text keys, and gives a warning for a page without navigation._
+_How `verify_changes` picks a validator. It also checks text keys, and gives a warning for a new page without navigation._
 
 `verify_changes` stops a commit only for the errors that the session caused, so the old errors in an app do not stop a correct change. The text resource check and the text key check return each error as a finding: a rule, a location and a message. `verify_changes` does the same checks on the files at the [start commit](git-and-repo.md), not at `HEAD`. The reason: after a commit, `HEAD` has the errors of the session. A finding that the start commit also has is old. It goes into `old_errors`, and the system prompt tells the model to offer a correction. The other checks stop the commit for each error in a changed file.
 

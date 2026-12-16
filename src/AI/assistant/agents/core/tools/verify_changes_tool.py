@@ -243,26 +243,28 @@ def _is_text_resource(file_path: str) -> bool:
 
 
 def _check_page_navigation(ctx: LoopContext, changed: list[str]) -> _Result:
-    """Give a warning for each changed page of a multi-page task that has no navigation. The warning does not stop the commit."""
+    """Give a warning for each page of a multi-page task that the session added and that has no navigation."""
     repo = Path(ctx.repo_path)
-    candidates = (_describe_missing_navigation(repo, f) for f in changed if _is_layout_file(f))
+    start = CommitFiles(repo, ctx.start_commit) if ctx.start_commit else None
+    candidates = (_describe_missing_navigation(repo, start, f) for f in changed if _is_layout_file(f))
     return _Result(True, [note for note in candidates if note])
 
 
-def _describe_missing_navigation(repo: Path, file_path: str) -> str | None:
+def _describe_missing_navigation(repo: Path, start: AppFiles | None, file_path: str) -> str | None:
     layouts_dir = Path(file_path).parent
     order = _read_page_order(repo / layouts_dir.parent / "Settings.json")
     if order is None or len(order) < 2:
         return None  # single-page set (or unreadable settings) — nothing to navigate
     if Path(file_path).stem not in order:
         return None  # not part of the ordered page flow
-    if _has_navigation_component(repo, file_path):
+    if _page_navigates(repo, file_path):
+        return None
+    if start is not None and start.read_text(file_path) is not None:
         return None
     return (
-        f"{file_path}: warning, does not stop the commit: the page is one of {len(order)} pages in "
-        "`pages.order` but has no `NavigationButtons`, `NavigationBar` or `CustomButton` that goes to "
-        "another page.  If the user did not ask for other navigation, add a `NavigationButtons` "
-        "component (check `altinn_layout_props(component_type='NavigationButtons')` for its schema)."
+        f"{file_path}: warning: the page is one of {len(order)} pages in `pages.order` but has no component that "
+        "goes to another page.  Unless the user asked for other navigation or for none, name the page in your "
+        "answer and offer to add `NavigationButtons`."
     )
 
 
@@ -361,8 +363,8 @@ def _read_page_order(settings_path: Path) -> list[str] | None:
     return None
 
 
-def _has_navigation_component(repo: Path, file_path: str) -> bool:
-    """Does the layout have a component that goes to another page?"""
+def _page_navigates(repo: Path, file_path: str) -> bool:
+    """Does the page have a component that goes to another page?"""
     components = layout_components(_parse_json(WorkingTreeFiles(repo).read_text(file_path)))
     if components is None:
         return True  # unreadable/invalid JSON is the schema validator's problem
