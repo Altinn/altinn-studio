@@ -4,7 +4,6 @@ import type {
   Message,
   WorkflowEvent,
   WorkflowStatus,
-  TrailStep,
   ConnectionStatus,
   AssistantMessageData,
   UserAttachment,
@@ -20,10 +19,19 @@ import { useCancelAssistantWorkflowMutation } from 'app-shared/hooks/mutations/u
 import { useRespondToAssistantPermissionMutation } from 'app-shared/hooks/mutations/useRespondToAssistantPermissionMutation';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
-import { getAssistantMessageTimestamp } from '../../utils/messageUtils';
 import { createWorkflowFormData } from '../../utils/workflowFormData';
+import {
+  createCompletedStatus,
+  createStartedStatus,
+  createStillRunningStatus,
+  findThreadIdByPermissionRequestId,
+  updateThreadStatus,
+  withPermissionRequest,
+  withoutPermissionRequest,
+  withStatusMessage,
+} from './workflowStatus';
+import type { SetWorkflowStatus, WorkflowStatusByThread } from './workflowStatus';
 
-const INITIAL_WORKFLOW_MESSAGE = 'Tenker på oppgaven';
 const DEFAULT_WORKFLOW_WAIT_MESSAGE = 'Vent litt...';
 const WORKFLOW_ERROR_MESSAGE =
   'Beklager, noe gikk galt under behandlingen av forespørselen din. Prøv igjen, eller ta kontakt med oss.';
@@ -42,9 +50,7 @@ export interface UseAssistantWorkflowResult {
 }
 
 export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistantWorkflowResult => {
-  const [workflowStatusByThread, setWorkflowStatusByThread] = useState<
-    Record<string, WorkflowStatus>
-  >({});
+  const [workflowStatusByThread, setWorkflowStatusByThread] = useState<WorkflowStatusByThread>({});
   const [cancelledMessageContent, setCancelledMessageContent] = useState<string | null>(null);
   const { connectionStatus, onAgentMessage } = useAssistantWebSocket();
   const { mutateAsync: startWorkflow } = useStartAssistantWorkflowMutation();
@@ -74,8 +80,8 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     chatMessages,
   } = threads;
 
-  const setWorkflowStatus = useCallback((threadId: string, status: WorkflowStatus) => {
-    setWorkflowStatusByThread((prev) => ({ ...prev, [threadId]: status }));
+  const setWorkflowStatus = useCallback<SetWorkflowStatus>((threadId, status) => {
+    setWorkflowStatusByThread((prev) => updateThreadStatus(prev, threadId, status));
   }, []);
 
   const markThreadTerminated = useCallback((threadId: string) => {
@@ -88,11 +94,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const markThreadStillRunning = useCallback(
     (threadId: string, previousStatus: WorkflowStatus | undefined) => {
       delete terminatedAtMsByThreadRef.current[threadId];
-      setWorkflowStatus(threadId, {
-        ...previousStatus,
-        isActive: true,
-        sessionId: previousStatus?.sessionId ?? threadId,
-      });
+      setWorkflowStatus(threadId, createStillRunningStatus(threadId, previousStatus));
     },
     [setWorkflowStatus],
   );
@@ -108,14 +110,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const markWorkflowCompleted = useCallback(
     (threadId: string, assistantMessage: AssistantMessageData) => {
       markThreadTerminated(threadId);
-      setWorkflowStatus(threadId, {
-        isActive: false,
-        sessionId: threadId,
-        currentStep: 'Completed',
-        message: 'AI agent workflow completed successfully',
-        lastCompletedAt: getAssistantMessageTimestamp(assistantMessage),
-        filesChanged: assistantMessage.filesChanged || [],
-      });
+      setWorkflowStatus(threadId, createCompletedStatus(threadId, assistantMessage));
     },
     [setWorkflowStatus, markThreadTerminated],
   );
@@ -140,74 +135,36 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       } else {
         workflowStartedAtMsByThreadRef.current[threadId] ??= performance.now();
       }
-      setWorkflowStatusByThread((prev) => {
-        const existing = prev[threadId];
+      setWorkflowStatus(threadId, (status) => {
         // No active workflow here means another tab started the run — adopt
         // it, unless the status is a straggler from a run that just ended.
-        if (!existing?.isActive && isRecentlyTerminated(threadId)) return prev;
-        const prevStatus: WorkflowStatus = existing?.isActive
-          ? existing
+        if (!status?.isActive && isRecentlyTerminated(threadId)) return status;
+        const activeStatus: WorkflowStatus = status?.isActive
+          ? status
           : { isActive: true, sessionId: threadId };
-        const steps = prevStatus.steps ?? [];
-        const lastStep = steps.at(-1);
-
-        const matchIndex = toolUseId ? findStepIndexByToolUseId(steps, toolUseId) : -1;
-        if (matchIndex >= 0) {
-          const updated: TrailStep = { ...steps[matchIndex], message: statusMessage };
-          return {
-            ...prev,
-            [threadId]: {
-              ...prevStatus,
-              message: statusMessage,
-              steps: [...steps.slice(0, matchIndex), updated, ...steps.slice(matchIndex + 1)],
-            },
-          };
-        }
-
-        // Dedupe identical text bursts; refresh legacy `message` only.
-        if (lastStep?.message === statusMessage) {
-          return { ...prev, [threadId]: { ...prevStatus, message: statusMessage } };
-        }
-
-        const startedAtMs = workflowStartedAtMsByThreadRef.current[threadId] ?? performance.now();
-        const newStep: TrailStep = {
-          id: `${steps.length}-${Math.round(performance.now())}`,
-          message: statusMessage,
-          offsetMs: performance.now() - startedAtMs,
+        const receivedAtMs = performance.now();
+        return withStatusMessage(activeStatus, {
+          text: statusMessage,
           toolUseId,
-        };
-        return {
-          ...prev,
-          [threadId]: {
-            ...prevStatus,
-            message: statusMessage,
-            steps: [...steps, newStep],
-          },
-        };
+          runStartedAtMs: workflowStartedAtMsByThreadRef.current[threadId] ?? receivedAtMs,
+          receivedAtMs,
+        });
       });
     },
-    [isRecentlyTerminated],
+    [isRecentlyTerminated, setWorkflowStatus],
   );
 
   const applyPermissionRequest = useCallback(
     (threadId: string, permissionRequest: PermissionRequest) => {
-      setWorkflowStatusByThread((prev) => {
-        const prevStatus = prev[threadId];
-        if (!prevStatus?.isActive) return prev;
-        return { ...prev, [threadId]: { ...prevStatus, permissionRequest } };
-      });
+      setWorkflowStatus(threadId, (status) => withPermissionRequest(status, permissionRequest));
     },
-    [],
+    [setWorkflowStatus],
   );
 
-  const clearPermissionRequest = useCallback((threadId: string) => {
-    setWorkflowStatusByThread((prev) => {
-      const prevStatus = prev[threadId];
-      if (!prevStatus?.permissionRequest) return prev;
-      const { permissionRequest: _cleared, ...rest } = prevStatus;
-      return { ...prev, [threadId]: rest };
-    });
-  }, []);
+  const clearPermissionRequest = useCallback(
+    (threadId: string) => setWorkflowStatus(threadId, withoutPermissionRequest),
+    [setWorkflowStatus],
+  );
 
   const respondToPermission = useCallback(
     async (requestId: string, granted: boolean): Promise<void> => {
@@ -374,18 +331,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       // No adoption refetch needed — this tab wrote the user message itself.
       runMessagesRefreshedThreadsRef.current.add(threadId);
       workflowStartedAtMsByThreadRef.current[threadId] = performance.now();
-      const initialStep: TrailStep = {
-        id: 'initial',
-        message: INITIAL_WORKFLOW_MESSAGE,
-        offsetMs: 0,
-      };
-      setWorkflowStatus(threadId, {
-        isActive: true,
-        sessionId: threadId,
-        currentStep: 'Initializing',
-        message: INITIAL_WORKFLOW_MESSAGE,
-        steps: [initialStep],
-      });
+      setWorkflowStatus(threadId, createStartedStatus(threadId));
       const start = startWorkflow({
         threadId,
         payload: createWorkflowFormData({
@@ -536,22 +482,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     clearCancelledMessageContent,
   };
 };
-
-function findThreadIdByPermissionRequestId(
-  workflowStatusByThread: Record<string, WorkflowStatus>,
-  requestId: string,
-): string | undefined {
-  return Object.keys(workflowStatusByThread).find(
-    (threadId) => workflowStatusByThread[threadId].permissionRequest?.requestId === requestId,
-  );
-}
-
-function findStepIndexByToolUseId(steps: TrailStep[], toolUseId: string): number {
-  for (let index = steps.length - 1; index >= 0; index--) {
-    if (steps[index].toolUseId === toolUseId) return index;
-  }
-  return -1;
-}
 
 function createThreadTitle(messageContent: string): string {
   const titleMaxLength = 50;
