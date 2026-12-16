@@ -1310,4 +1310,26 @@ public sealed class LayoutDocumentTests
             edit.ToContent().Value
         );
     }
+
+    [Fact]
+    public void ADocumentReportsWhetherItHasOnlyLayoutAndComparesLayoutsIgnoringPropertyOrder()
+    {
+        var plain = Document(
+            """
+            {
+              "$schema": "https://example.com/schema.json",
+              "data": { "layout": [{ "type": "Heading", "id": "a", "size": "L" }] }
+            }
+            """
+        );
+        var reordered = Document("""{"data":{"layout":[{"id":"a","size":"L","type":"Heading"}]}}""");
+        var withExtraData = Document("""{"data":{"hidden":true,"layout":[]}}""");
+        var withExtraRoot = Document("""{"extra":1,"data":{"layout":[]}}""");
+
+        Assert.True(plain.HasOnlyLayout);
+        Assert.True(reordered.HasOnlyLayout);
+        Assert.True(plain.LayoutEquals(reordered));
+        Assert.False(withExtraData.HasOnlyLayout);
+        Assert.False(withExtraRoot.HasOnlyLayout);
+    }
 }

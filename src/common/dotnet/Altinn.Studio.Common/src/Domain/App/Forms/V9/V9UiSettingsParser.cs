@@ -18,6 +18,10 @@ sealed class V9UiSettingsParser
 {
     internal const string DefaultDataTypeName = "defaultDataType";
     internal const string TypeName = "type";
+    internal const string PagesName = "pages";
+    internal const string OrderName = "order";
+    internal const string GroupsName = "groups";
+    internal const string PdfLayoutNameKey = "pdfLayoutName";
 
     private readonly FormsUiSettingsDocument _document;
 
@@ -41,6 +45,177 @@ sealed class V9UiSettingsParser
         }
 
         value = new V9UiSettings(dataType, type);
+        return true;
+    }
+
+    /// <summary>
+    /// Parses the <c>pages</c> section of a folder's <c>Settings.json</c> (page order, page groups and
+    /// <c>pdfLayoutName</c>), or says what is wrong with it and where. Gives <c>null</c> when <c>pages</c> is absent
+    /// or <c>null</c>.
+    /// </summary>
+    public bool TryParsePages(out V9UiPages? value, [NotNullWhen(false)] out AppFileProblem? problem)
+    {
+        value = null;
+        problem = null;
+        int count = AppFileJson.Find(_document.Root, PagesName, out NanoJsonProperty pagesProperty, exactCase: true);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.Repeated,
+                "/" + PagesName,
+                _document.Range(pagesProperty.Value)
+            );
+            return false;
+        }
+
+        if (count == 0 || pagesProperty.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (pagesProperty.Value.Type != NanoJsonType.Object)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.WrongType,
+                "/" + PagesName,
+                _document.Range(pagesProperty.Value)
+            );
+            return false;
+        }
+
+        NanoJsonValue pages = pagesProperty.Value;
+        if (
+            !TryReadStringList(
+                pages,
+                OrderName,
+                "/" + PagesName + "/" + OrderName,
+                out ValueList<string>? order,
+                out problem
+            ) || !TryReadGroups(pages, out ValueList<ValueList<string>>? groups, out problem)
+        )
+        {
+            return false;
+        }
+
+        if (
+            !AppFileJson.TryReadString(
+                pages,
+                PdfLayoutNameKey,
+                out string? pdfLayoutName,
+                out AppFileProblemKind wrong,
+                out NanoJsonValue at,
+                exactCase: true
+            )
+        )
+        {
+            problem = new AppFileProblem(wrong, "/" + PagesName + "/" + PdfLayoutNameKey, _document.Range(at));
+            return false;
+        }
+
+        value = new V9UiPages(order ?? [], order is not null, groups, pdfLayoutName);
+        return true;
+    }
+
+    private bool TryReadGroups(
+        NanoJsonValue pages,
+        out ValueList<ValueList<string>>? groups,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        groups = null;
+        problem = null;
+        string path = "/" + PagesName + "/" + GroupsName;
+        int count = AppFileJson.Find(pages, GroupsName, out NanoJsonProperty property, exactCase: true);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, path, _document.Range(property.Value));
+            return false;
+        }
+
+        if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.Type != NanoJsonType.Array)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(property.Value));
+            return false;
+        }
+
+        var read = new ValueList<string>[property.Value.Count];
+        int index = 0;
+        foreach (NanoJsonValue item in property.Value.EnumerateArray())
+        {
+            string itemPath = path + "/" + index;
+            if (item.Type != NanoJsonType.Object)
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, itemPath, _document.Range(item));
+                return false;
+            }
+
+            if (
+                !TryReadStringList(
+                    item,
+                    OrderName,
+                    itemPath + "/" + OrderName,
+                    out ValueList<string>? groupOrder,
+                    out problem
+                )
+            )
+            {
+                return false;
+            }
+
+            read[index++] = groupOrder ?? [];
+        }
+
+        groups = new ValueList<ValueList<string>>(read);
+        return true;
+    }
+
+    private bool TryReadStringList(
+        NanoJsonValue container,
+        string name,
+        string path,
+        out ValueList<string>? list,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        list = null;
+        problem = null;
+        int count = AppFileJson.Find(container, name, out NanoJsonProperty property, exactCase: true);
+        if (count > 1)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, path, _document.Range(property.Value));
+            return false;
+        }
+
+        if (count == 0 || property.Value.Type == NanoJsonType.Null)
+        {
+            return true;
+        }
+
+        if (property.Value.Type != NanoJsonType.Array)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, path, _document.Range(property.Value));
+            return false;
+        }
+
+        var items = new string[property.Value.Count];
+        int index = 0;
+        foreach (NanoJsonValue item in property.Value.EnumerateArray())
+        {
+            if (!item.TryGetString(out string text))
+            {
+                problem = new AppFileProblem(AppFileProblemKind.WrongType, path + "/" + index, _document.Range(item));
+                return false;
+            }
+
+            items[index++] = text;
+        }
+
+        list = new ValueList<string>(items);
         return true;
     }
 
@@ -91,4 +266,44 @@ sealed record V9UiSettings
     /// the task the folder is named for.
     /// </summary>
     public string? Type { get; }
+}
+
+/// <summary>
+/// The <c>pages</c> section of a folder's <c>Settings.json</c>, as <see cref="V9UiSettingsParser.TryParsePages"/> gave
+/// it.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9UiPages
+{
+    internal V9UiPages(
+        ValueList<string> order,
+        bool hasOrder,
+        ValueList<ValueList<string>>? groups,
+        string? pdfLayoutName
+    )
+    {
+        Order = order;
+        HasOrder = hasOrder;
+        Groups = groups;
+        PdfLayoutName = pdfLayoutName;
+    }
+
+    /// <summary>The page names listed in <c>pages.order</c>, or empty when none is written.</summary>
+    public ValueList<string> Order { get; }
+
+    /// <summary>Whether <c>pages.order</c> is written as an array.</summary>
+    public bool HasOrder { get; }
+
+    /// <summary>
+    /// The page order of each group in <c>pages.groups</c>, or <c>null</c> when <c>pages.groups</c> is absent or
+    /// <c>null</c>.
+    /// </summary>
+    public ValueList<ValueList<string>>? Groups { get; }
+
+    /// <summary>The custom PDF layout named by <c>pages.pdfLayoutName</c>, or <c>null</c> when absent or <c>null</c>.</summary>
+    public string? PdfLayoutName { get; }
 }

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -32,6 +34,45 @@ sealed class V9UiSettingsWriter
 
     /// <summary>Sets what kind of pages the folder has, such as <c>subform</c>.</summary>
     public void SetType(string type) => Set(V9UiSettingsParser.TypeName, type);
+
+    /// <summary>Sets the page names in <c>pages.order</c>, adding <c>pages</c> when it is absent.</summary>
+    public void SetPageOrder(IEnumerable<string> pages)
+    {
+        SerializationCompat.ThrowIfNull(pages, nameof(pages));
+        string json = "[" + string.Join(", ", pages.Select(NanoJsonEdit.Quote)) + "]";
+        switch (
+            AppFileJson.Find(Document.Root, V9UiSettingsParser.PagesName, out NanoJsonProperty section, exactCase: true)
+        )
+        {
+            case 0:
+                _edit.Json.Add(
+                    Document.Root,
+                    V9UiSettingsParser.PagesName,
+                    "{ \"" + V9UiSettingsParser.OrderName + "\": " + json + " }"
+                );
+                return;
+            case 1 when section.Value.Type == NanoJsonType.Object:
+                break;
+            case 1:
+                throw new InvalidOperationException($"'{V9UiSettingsParser.PagesName}' is not a JSON object.");
+            default:
+                throw new InvalidOperationException($"'{V9UiSettingsParser.PagesName}' is written more than once.");
+        }
+
+        switch (
+            AppFileJson.Find(section.Value, V9UiSettingsParser.OrderName, out NanoJsonProperty order, exactCase: true)
+        )
+        {
+            case 0:
+                _edit.Json.Add(section.Value, V9UiSettingsParser.OrderName, json);
+                break;
+            case 1:
+                _edit.Json.Replace(order.Value, json);
+                break;
+            default:
+                throw new InvalidOperationException($"'{V9UiSettingsParser.OrderName}' is written more than once.");
+        }
+    }
 
     private void Set(string name, string value)
     {

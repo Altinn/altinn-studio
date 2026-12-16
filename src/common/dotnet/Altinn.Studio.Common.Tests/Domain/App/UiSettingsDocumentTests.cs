@@ -71,4 +71,70 @@ public sealed class UiSettingsDocumentTests
         Assert.True(new V9UiSettingsParser(changed).TryParse(out var settings, out _));
         Assert.Equal("model", settings.DefaultDataType);
     }
+
+    [Fact]
+    public void V9ParsesPagesOrderGroupsAndPdfLayoutName()
+    {
+        var document = Document(
+            """
+            {
+              "pages": {
+                "order": ["Page1", "Page2"],
+                "groups": [{ "order": ["GroupA"] }, { "order": ["GroupB", "GroupC"] }],
+                "pdfLayoutName": "PdfLayout"
+              }
+            }
+            """
+        );
+
+        Assert.True(new V9UiSettingsParser(document).TryParsePages(out var pages, out _));
+        Assert.NotNull(pages);
+        Assert.True(pages.HasOrder);
+        Assert.Equal(["Page1", "Page2"], pages.Order);
+        Assert.Equal(2, pages.Groups?.Count);
+        Assert.Equal(["GroupA"], pages.Groups?[0]);
+        Assert.Equal(["GroupB", "GroupC"], pages.Groups?[1]);
+        Assert.Equal("PdfLayout", pages.PdfLayoutName);
+    }
+
+    [Theory]
+    [InlineData("""{"pages":1}""", "WrongType /pages")]
+    [InlineData("""{"pages":{"order":"a"}}""", "WrongType /pages/order")]
+    [InlineData("""{"pages":{"order":[1]}}""", "WrongType /pages/order/0")]
+    [InlineData("""{"pages":{"order":["a"],"order":["b"]}}""", "Repeated /pages/order")]
+    [InlineData("""{"pages":{"groups":{}}}""", "WrongType /pages/groups")]
+    [InlineData("""{"pages":{"pdfLayoutName":1}}""", "WrongType /pages/pdfLayoutName")]
+    public void InvalidPagesSectionIsAProblem(string text, string expected)
+    {
+        Assert.False(new V9UiSettingsParser(Document(text)).TryParsePages(out _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+    }
+
+    [Fact]
+    public void AWriterReplacesPageOrderAndKeepsFormattingAndComments()
+    {
+        var document = Document(
+            """
+            {
+              // Written by Altinn Studio
+              "pages": { "order": [ "ServiceTask" ], "pdfLayoutName": "PdfLayout" },
+              "defaultDataType": "Model"
+            }
+            """
+        );
+        var edit = document.Edit();
+
+        new V9UiSettingsWriter(edit).SetPageOrder([]);
+
+        Assert.Equal(
+            """
+            {
+              // Written by Altinn Studio
+              "pages": { "order": [], "pdfLayoutName": "PdfLayout" },
+              "defaultDataType": "Model"
+            }
+            """,
+            edit.ToContent().Value
+        );
+    }
 }

@@ -94,6 +94,55 @@ sealed class FormsLayoutDocument : IAppDocument
     // The list of components under data.layout. Undefined when Problems says why it cannot be read.
     internal NanoJsonValue Layout { get; }
 
+    /// <summary>
+    /// Whether the page has nothing beside <c>$schema</c> and <c>data.layout</c>: no extra root properties and no
+    /// page-level properties under <c>data</c>.
+    /// </summary>
+    public bool HasOnlyLayout
+    {
+        get
+        {
+            if (Problems.Count > 0 || Data.Type != NanoJsonType.Object || Layout.Type != NanoJsonType.Array)
+            {
+                return false;
+            }
+
+            if (Data.Count != 1)
+            {
+                return false;
+            }
+
+            int schemaCount = 0;
+            foreach (NanoJsonProperty property in _file.Root.EnumerateObject())
+            {
+                if (property.IsPropertyName("$schema".AsSpan()))
+                {
+                    schemaCount++;
+                }
+                else if (!property.IsPropertyName(DataName.AsSpan()))
+                {
+                    return false;
+                }
+            }
+
+            return schemaCount <= 1;
+        }
+    }
+
+    /// <summary>
+    /// Whether this page's <c>data.layout</c> components equal those of <paramref name="other"/>, ignoring property
+    /// order, formatting and comments. Returns <c>false</c> when either page has duplicate property names.
+    /// </summary>
+    public bool LayoutEquals(FormsLayoutDocument other)
+    {
+        SerializationCompat.ThrowIfNull(other, nameof(other));
+        return Problems.Count == 0
+            && other.Problems.Count == 0
+            && Layout.Type == NanoJsonType.Array
+            && other.Layout.Type == NanoJsonType.Array
+            && AppFileJson.SameValue(Layout, other.Layout);
+    }
+
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content);
 
