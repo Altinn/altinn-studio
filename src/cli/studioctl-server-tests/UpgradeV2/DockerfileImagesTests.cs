@@ -1,5 +1,6 @@
 using System.Text;
 using Altinn.Studio.Cli.UpgradeV2;
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
@@ -10,7 +11,8 @@ public sealed class DockerfileImagesTests
 {
     private const string Id = "project.dockerfile";
 
-    private static Task<UpgradeRun> Run(TestApp app) => UpgradeRun.Of(app, new DockerfileImages());
+    private static Task<UpgradeRun> Run(TestApp app) =>
+        UpgradeRun.Of(app, new DockerfileImages(ProjectFramework.TargetFramework));
 
     private static Task<UpgradeRun> Run(string dockerfile) =>
         Run(TestApp.Empty().WithFile(AppPaths.Dockerfile, dockerfile));

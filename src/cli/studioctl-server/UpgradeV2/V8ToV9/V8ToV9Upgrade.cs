@@ -248,7 +248,7 @@ internal sealed class V8ToV9Upgrade(
         );
         List<IMigration> after =
         [
-            new DockerfileImages(),
+            new DockerfileImages(ProjectFramework.TargetFramework),
             new DependentProjects(),
             // After DockerfileImages and DependentProjects so a blocked assembly rename does not keep them
             // from reporting what they find when project.framework needs manual work.

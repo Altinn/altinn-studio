@@ -1,18 +1,17 @@
-using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+namespace Altinn.Studio.Cli.UpgradeV2.Forms;
 
 /// <summary>
 /// Updates the .NET SDK and ASP.NET runtime base image tags in the root <c>Dockerfile</c> to match the target
-/// framework of v9.
+/// framework.
 /// </summary>
-internal sealed class DockerfileImages : IMigration
+internal sealed class DockerfileImages(string targetFramework) : IMigration
 {
     private const string SdkRepository = "mcr.microsoft.com/dotnet/sdk";
     private const string AspNetRepository = "mcr.microsoft.com/dotnet/aspnet";
 
-    private static readonly string _imageTag = ImageTagFor(ProjectFramework.TargetFramework);
+    private readonly string _imageTag = ImageTagFor(targetFramework);
 
     public string Id => "project.dockerfile";
     public string Name => "Dockerfile";
