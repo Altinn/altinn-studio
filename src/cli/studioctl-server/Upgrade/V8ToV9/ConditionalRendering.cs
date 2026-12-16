@@ -17,7 +17,9 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// have, which the types of the data model and the options of the components that fill in the fields tell. A rule
 /// whose function is not converted stays in <c>RuleConfiguration.json</c>, and its components as they are, for a
 /// person. When it is, every component of the rule that a page has gets the expression, and the rule keeps only the
-/// components no page has, for a person. What is left in the file after the upgrade is what a person has to do.
+/// components a page has that cannot be read, for a person. A component no page has is removed from the rule with a
+/// warning: the rule did nothing to it in v8 either, and so is a rule that hides or shows no component at all. What is
+/// left in the file after the upgrade is what a person has to do.
 /// </remarks>
 internal sealed class ConditionalRendering : IMigration
 {
@@ -84,6 +86,13 @@ internal sealed class ConditionalRendering : IMigration
         foreach (var (entry, rule) in rules)
         {
             var at = new Evidence(file.Path, entry.Range.Start.Line, rule.Id);
+            if (rule.Components.All(set.IsAbsent))
+            {
+                writer.RemoveRule(entry);
+                run.Report(Finding.Warning("layouts.conditionalNothing", Removed(rule, file.Path), [at]));
+                continue;
+            }
+
             if (Left(rule, set, file.Path) is { } left)
             {
                 run.Report(Finding.Manual(left.Code, left.Message, [at]));
@@ -98,11 +107,12 @@ internal sealed class ConditionalRendering : IMigration
                 if (target?.Hide(hidden) is { } changed)
                     evidence.Add(changed);
             }
-            var all = found.Count == rule.Components.Count;
+            var absent = rule.Components.Where(set.IsAbsent).ToList();
+            var all = found.Count + absent.Count == rule.Components.Count;
             if (all)
                 writer.RemoveRule(entry);
             else
-                found.ForEach(id => writer.RemoveComponent(entry, id));
+                found.Concat(absent).ToList().ForEach(id => writer.RemoveComponent(entry, id));
             run.Report(
                 Finding.Changed(
                     "layouts.conditionalConverted",
@@ -111,6 +121,8 @@ internal sealed class ConditionalRendering : IMigration
                     [.. evidence]
                 )
             );
+            if (absent.Count > 0)
+                run.Report(Finding.Warning("layouts.conditionalAbsent", Absent(rule, absent, file.Path), [at]));
             if (!all)
                 run.Report(Finding.Manual("layouts.conditionalTargets", Missing(rule, set, file.Path), [at]));
         }
@@ -122,8 +134,6 @@ internal sealed class ConditionalRendering : IMigration
     {
         const string Todo = "Write when the components are hidden as `hidden` on them, and remove the rule.";
         var named = $"The rule '{rule.Id}' in {path}";
-        if (rule.Components.Count == 0)
-            return ("layouts.conditionalEmpty", $"{named} hides or shows no component. Remove it.");
         if (set.Handler is not { } handler)
             return (
                 "layouts.conditionalHandler",
@@ -150,9 +160,19 @@ internal sealed class ConditionalRendering : IMigration
 
     private static string Missing(V8ConditionalRendering rule, LayoutSetRules set, AppPath path) =>
         $"The rule '{rule.Id}' in {path} hides or shows "
-        + Names(rule.Components.Where(id => set.Component(id) is null))
-        + ", which no page of the layout set has that can be read. Write when the components are hidden as `hidden` "
-        + "on them, and remove the rule.";
+        + Names(rule.Components.Where(id => set.Component(id) is null && !set.IsAbsent(id)))
+        + ", which are not among the components of the layout set that can be read. Write when the components are "
+        + "hidden as `hidden` on them, and remove the rule.";
+
+    private static string Absent(V8ConditionalRendering rule, IEnumerable<string> ids, AppPath path) =>
+        $"The rule '{rule.Id}' in {path} also hides or shows {Names(ids)}, which no page of the layout set has. "
+        + "The rule did nothing to them, and the upgrade removed them from it.";
+
+    private static string Removed(V8ConditionalRendering rule, AppPath path) =>
+        rule.Components.Count == 0
+            ? $"The rule '{rule.Id}' in {path} hides or shows no component, so it did nothing. The upgrade removed it."
+            : $"The rule '{rule.Id}' in {path} hides or shows only {Names(rule.Components)}, which no page of the "
+                + "layout set has, so it did nothing. The upgrade removed it.";
 
     private static string Names(IEnumerable<string> ids) => string.Join(", ", ids.Select(id => $"'{id}'"));
 
@@ -188,6 +208,8 @@ internal sealed class ConditionalRendering : IMigration
     private sealed class LayoutSetRules
     {
         private readonly Dictionary<string, Target> _components = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _written = new(StringComparer.Ordinal);
+        private readonly bool _everyIdKnown = true;
         private readonly Dictionary<string, IReadOnlyList<string>> _options;
         private readonly DataModelFields? _fields;
         private readonly Dictionary<string, Conversion> _conversions = new(StringComparer.Ordinal);
@@ -211,6 +233,10 @@ internal sealed class ConditionalRendering : IMigration
                 var writer = new V9LayoutWriter(page.Edit);
                 foreach (var entry in page.Document.Components)
                 {
+                    if (parser.TryReadComponentIdentity(entry, out var id, out _) && id is not null)
+                        _written.Add(id);
+                    else
+                        _everyIdKnown = false;
                     // The layout components check says which components cannot be read.
                     if (parser.TryParse(entry, out var component, out _) && !_components.ContainsKey(component.Id))
                         _components.Add(component.Id, new Target(page.Path, entry, component, writer));
@@ -223,6 +249,10 @@ internal sealed class ConditionalRendering : IMigration
         public HandlerScript? Handler { get; }
 
         public Target? Component(string id) => _components.GetValueOrDefault(id);
+
+        // Whether no page of the layout set has a component with the id. When a page has a component whose id cannot
+        // be read, that component could be it.
+        public bool IsAbsent(string id) => _everyIdKnown && !_written.Contains(id);
 
         public void Write()
         {

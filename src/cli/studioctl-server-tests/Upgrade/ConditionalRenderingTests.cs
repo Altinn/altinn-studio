@@ -337,18 +337,13 @@ public sealed class ConditionalRenderingTests
             run.Text(Page)
         );
         Assert.Equal(
-            rules
-                .Replace(""""a":"details","b":"gone"""", """"b":"gone"""", StringComparison.Ordinal)
-                .Replace(
-                    """
-                      "empty":{"selectedFunction":"isYes","selectedFields":{}},
-                      "works":{"selectedFunction":"isYes","inputParams":{"value":"model.answer"},"selectedFields":{"a":"other"}}
-                    """,
-                    """
-                      "empty":{"selectedFunction":"isYes","selectedFields":{}}
-                    """,
-                    StringComparison.Ordinal
-                ),
+            """
+            {"data":{"conditionalRendering":{
+              "date":{"selectedFunction":"today","selectedFields":{"a":"details"}},
+              "unknown":{"selectedFunction":"absent","selectedFields":{"a":"details"}},
+              "free":{"selectedFunction":"isOne","inputParams":{"value":"model.text"},"selectedFields":{"a":"details"}}
+            }}}
+            """,
             run.Text(Rules)
         );
         var step = run.Step("layouts.conditionalRendering");
@@ -356,28 +351,82 @@ public sealed class ConditionalRenderingTests
         Assert.Equal(
             [
                 "layouts.conditionalConverted missing",
-                "layouts.conditionalTargets missing",
+                "layouts.conditionalAbsent missing",
                 "layouts.conditionalFailed date",
                 "layouts.conditionalFailed unknown",
                 "layouts.conditionalFailed free",
-                "layouts.conditionalEmpty empty",
+                "layouts.conditionalNothing empty",
                 "layouts.conditionalConverted works",
             ],
             Found(run)
         );
         Assert.Equal(
             "Wrote the rule 'missing' in App/ui/form/RuleConfiguration.json as `hidden` on 'details', and removed "
-                + "them from the rule.",
+                + "the rule.",
             step.Findings[0].Message
         );
         Assert.Equal(
-            "The rule 'missing' in App/ui/form/RuleConfiguration.json hides or shows 'gone', which no page of the "
-                + "layout set has that can be read. Write when the components are hidden as `hidden` on them, and "
-                + "remove the rule.",
+            "The rule 'missing' in App/ui/form/RuleConfiguration.json also hides or shows 'gone', which no page of "
+                + "the layout set has. The rule did nothing to them, and the upgrade removed them from it.",
             step.Findings[1].Message
+        );
+        Assert.Equal(
+            "The rule 'empty' in App/ui/form/RuleConfiguration.json hides or shows no component, so it did nothing. "
+                + "The upgrade removed it.",
+            step.Findings[5].Message
         );
         Assert.Contains("'absent' not found in RuleHandler.js", step.Findings[3].Message, StringComparison.Ordinal);
         Assert.Contains("bounded string values", step.Findings[4].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARuleThatHidesOnlyComponentsNoPageHasDidNothingAndIsRemoved()
+    {
+        var page = Choice("""{"id":"details","type":"Paragraph"}""");
+        var app = App(
+            """{"data":{"conditionalRendering":{"stale":{"selectedFunction":"isYes","inputParams":{"value":"model.answer"},"selectedFields":{"a":"gone","b":"also-gone"}}}}}""",
+            page
+        );
+
+        var run = await UpgradeRun.Of(app, new ConditionalRendering());
+
+        Assert.Equal(page, run.Text(Page));
+        Assert.Equal("""{"data":{"conditionalRendering":{}}}""", run.Text(Rules));
+        var step = run.Step("layouts.conditionalRendering");
+        Assert.Equal(StepStatus.Completed, step.Status);
+        var finding = Assert.Single(step.Findings);
+        Assert.Equal((FindingKind.Warning, "layouts.conditionalNothing"), (finding.Kind, finding.Code));
+        Assert.Equal(
+            "The rule 'stale' in App/ui/form/RuleConfiguration.json hides or shows only 'gone', 'also-gone', which no "
+                + "page of the layout set has, so it did nothing. The upgrade removed it.",
+            finding.Message
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"id":"gone","type":5}""")]
+    [InlineData("""{"id":5,"type":"Paragraph"}""")]
+    public async Task AComponentAPageHasButTheUpgradeCannotReadIsLeftInTheRuleForAPerson(string unreadable)
+    {
+        const string rules =
+            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isYes","inputParams":{"value":"model.answer"},"selectedFields":{"a":"details","b":"gone"}}}}}""";
+        var app = App(rules, Choice("""{"id":"details","type":"Paragraph"}""", unreadable));
+
+        var run = await UpgradeRun.Of(app, new ConditionalRendering());
+
+        Assert.Equal(
+            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isYes","inputParams":{"value":"model.answer"},"selectedFields":{"b":"gone"}}}}}""",
+            run.Text(Rules)
+        );
+        var step = run.Step("layouts.conditionalRendering");
+        Assert.Equal(StepStatus.Manual, step.Status);
+        Assert.Equal(["layouts.conditionalConverted hide", "layouts.conditionalTargets hide"], Found(run));
+        Assert.Equal(
+            "The rule 'hide' in App/ui/form/RuleConfiguration.json hides or shows 'gone', which are not among the "
+                + "components of the layout set that can be read. Write when the components are hidden as `hidden` on "
+                + "them, and remove the rule.",
+            step.Findings[1].Message
+        );
     }
 
     [Theory]
