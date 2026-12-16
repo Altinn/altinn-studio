@@ -314,10 +314,12 @@ internal sealed class ProcessTaskLifecycle : IMigration
             string? kept,
             string? task,
             bool pending
-        ) =>
-            Finding.Manual(
+        )
+        {
+            var member = method.Parent is TypeDeclarationSyntax type ? $"{type.Identifier.Text}.{phase}" : phase;
+            return Finding.Manual(
                 "csharp.rewrite.lifecycle.portToStages",
-                $"{Member(method)}(string taskId, Instance instance) in {file.Path} is not part of v9 {InterfaceType}, and "
+                $"{member}(string taskId, Instance instance) in {file.Path} is not part of v9 {InterfaceType}, and "
                     + "v9 does not call it."
                     + (task is not null ? $" {task} implements {InterfaceType} through it." : "")
                     + (
@@ -328,8 +330,9 @@ internal sealed class ProcessTaskLifecycle : IMigration
                     + "Its comment says how: one stage per call to another service, instance data read and changed "
                     + "through context.InstanceDataMutator, and every stage safe to retry."
                     + (kept is not null ? $" The v8 code stays as the type's own private {kept} to port from." : ""),
-                [Evidence(file, method)]
+                [new Evidence(file.Path, Line(method), member)]
             );
+        }
 
         // The explicit implementation as the type's own private method. Its leading trivia, a doc comment too, moves to the
         // modifier.
@@ -507,13 +510,14 @@ internal sealed class ProcessTaskLifecycle : IMigration
     {
         public void Find()
         {
-            var types = files
+            var all = files
                 .Where(file => file.Semantics is null)
                 .SelectMany(
                     file => file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>(),
                     (file, type) => (file, type)
                 )
-                .GroupBy(declared => FullName(declared.type), StringComparer.Ordinal);
+                .ToList();
+            var types = all.GroupBy(declared => FullName(declared.type), StringComparer.Ordinal);
             foreach (var declarations in types)
             {
                 var listed = declarations
@@ -538,7 +542,15 @@ internal sealed class ProcessTaskLifecycle : IMigration
                     );
                     continue;
                 }
-                if (!Find(declarations.ToList()) && MayInherit(declarations.Select(declared => declared.type)))
+                var declaredList = declarations.ToList();
+                bool inheritedPending =
+                    MayInherit(declaredList.Select(declared => declared.type))
+                    && ReportInheritedPending(declaredList, all);
+                if (
+                    !Find(declaredList)
+                    && !inheritedPending
+                    && MayInherit(declaredList.Select(declared => declared.type))
+                )
                 {
                     found.Report(
                         Finding.Manual(
@@ -552,6 +564,40 @@ internal sealed class ProcessTaskLifecycle : IMigration
                     );
                 }
             }
+        }
+
+        // A compiled first run can leave a port stub beside an inherited method on a base class, and its #error then
+        // keeps a resumed upgrade from compiling. Report a pending stub on a unique direct base class.
+        private bool ReportInheritedPending(
+            List<(CSharpFile File, TypeDeclarationSyntax Type)> taskDeclarations,
+            List<(CSharpFile File, TypeDeclarationSyntax Type)> all
+        )
+        {
+            var taskName = taskDeclarations[0].Type.Identifier.Text;
+            var baseName = taskDeclarations
+                .Select(declared => Simple(declared.Type.BaseList?.Types.FirstOrDefault()?.Type))
+                .FirstOrDefault(name =>
+                    name is not null && !(name.Length > 1 && name[0] == 'I' && char.IsUpper(name[1]))
+                );
+            if (baseName is null)
+                return false;
+            var bases = all.Where(pair => pair.Type.Identifier.Text == baseName).Take(2).ToList();
+            if (
+                bases is not [var parent]
+                || (parent.Type.BaseList?.Types.Any(t => Simple(t.Type) == InterfaceType) ?? false)
+            )
+                return false;
+
+            bool any = false;
+            foreach (var phase in _phases)
+            {
+                var definitions = DefinitionsIn(parent.Type, phase, found)
+                    .Select(method => (parent.File, method))
+                    .ToList();
+                if (found.Pending(definitions, phase, taskName))
+                    any = true;
+            }
+            return any;
         }
 
         // Decides on the methods of each phase in the declarations of a task. Whether it has any.
