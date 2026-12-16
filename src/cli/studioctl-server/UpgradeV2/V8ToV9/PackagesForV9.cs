@@ -27,7 +27,7 @@ internal sealed class PackagesForV9 : IMigration
                 return;
 
             var said = ProjectFile.Read(file.Document);
-            var referenced = GroupReferencedPackages(said.References.Packages);
+            var referenced = PackageVersions.GroupOtherPackages(said.References.Packages);
             if (referenced.Count == 0)
                 return;
 
@@ -120,41 +120,6 @@ internal sealed class PackagesForV9 : IMigration
                 );
             }
         });
-    }
-
-    private static List<(string Id, List<ProjectReferenceItems.Item> Items)> GroupReferencedPackages(
-        IReadOnlyList<ProjectReferenceItems.Item> items
-    )
-    {
-        var byId = new Dictionary<string, (string Id, List<ProjectReferenceItems.Item> Items)>(
-            StringComparer.OrdinalIgnoreCase
-        );
-        var order = new List<string>();
-        foreach (var item in items)
-        {
-            if (
-                V9Packages.IsAppLibrary(item.Name)
-                || item.Name.Contains('$', StringComparison.Ordinal)
-                || item.Name.Contains(';', StringComparison.Ordinal)
-            )
-                continue;
-
-            if (!byId.TryGetValue(item.Name, out var entry))
-            {
-                entry = (item.Name, []);
-                byId.Add(item.Name, entry);
-                order.Add(item.Name);
-            }
-
-            entry.Items.Add(item);
-        }
-
-        return
-        [
-            .. order
-                .Select(name => byId[name])
-                .Where(entry => entry.Items.Any(item => item.Operation == ProjectReferenceItems.Operation.Include)),
-        ];
     }
 
     private static bool TryReadEditableReference(

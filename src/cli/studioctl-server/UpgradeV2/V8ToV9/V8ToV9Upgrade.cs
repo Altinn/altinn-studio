@@ -27,6 +27,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new ImplicitUsings(),
             // After RemovedPackage so removed packages are not checked.
             new PackagesForV9(),
+            new PackageFloors(),
             new UnusedPdfFormatters(),
             new MovedNamespaces(
                 "csharp.openApiNamespace",

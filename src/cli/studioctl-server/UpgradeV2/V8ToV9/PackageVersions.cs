@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
+using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
@@ -64,6 +65,45 @@ internal static partial class PackageVersions
     {
         var trimmed = text?.Trim() ?? "";
         return trimmed.Length > 0 && VersionRange.TryParse(trimmed, out _) && !TryParseExact(trimmed, out _, out _);
+    }
+
+    /// <summary>
+    /// Groups direct <c>PackageReference</c> declarations other than the two packages of the app library by package ID,
+    /// in declaration order, keeping only packages that at least one item includes.
+    /// </summary>
+    public static List<(string Id, List<ProjectReferenceItems.Item> Items)> GroupOtherPackages(
+        IReadOnlyList<ProjectReferenceItems.Item> items
+    )
+    {
+        var byId = new Dictionary<string, (string Id, List<ProjectReferenceItems.Item> Items)>(
+            StringComparer.OrdinalIgnoreCase
+        );
+        var order = new List<string>();
+        foreach (var item in items)
+        {
+            if (
+                V9Packages.IsAppLibrary(item.Name)
+                || item.Name.Contains('$', StringComparison.Ordinal)
+                || item.Name.Contains(';', StringComparison.Ordinal)
+            )
+                continue;
+
+            if (!byId.TryGetValue(item.Name, out var entry))
+            {
+                entry = (item.Name, []);
+                byId.Add(item.Name, entry);
+                order.Add(item.Name);
+            }
+
+            entry.Items.Add(item);
+        }
+
+        return
+        [
+            .. order
+                .Select(name => byId[name])
+                .Where(entry => entry.Items.Any(item => item.Operation == ProjectReferenceItems.Operation.Include)),
+        ];
     }
 
     /// <summary>
