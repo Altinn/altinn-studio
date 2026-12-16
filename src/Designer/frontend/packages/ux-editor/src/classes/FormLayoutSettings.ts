@@ -30,10 +30,13 @@ export class FormLayoutSettings {
   }
 
   public addPageToOrder(layoutName: string): void {
-    if (this.layoutSettings.pages.groups) {
-      this.layoutSettings.pages.groups[0].order.push(layoutName);
-    } else {
+    const { groups } = this.layoutSettings.pages;
+    if (!groups) {
       this.layoutSettings.pages.order.push(layoutName);
+    } else if (groups.length === 0) {
+      groups.push({ order: [layoutName] });
+    } else {
+      groups[0].order.push(layoutName);
     }
   }
 
