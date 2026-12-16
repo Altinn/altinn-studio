@@ -61,6 +61,17 @@ internal sealed class RuleInputs(ValueList<RawSource> handlers, ValueList<RawSou
         return sets;
     }
 
+    public static ValueList<FormsOption>? OptionsOf(
+        V8OptionsComponent chosen,
+        Func<string, ValueList<FormsOption>?> optionList
+    ) =>
+        chosen.Sources switch
+        {
+            [ComponentOptionSource.Options] => chosen.Options,
+            [ComponentOptionSource.OptionsId] when chosen.OptionsId is { Length: > 0 } id => optionList(id),
+            _ => null,
+        };
+
     private static Func<string, ValueList<FormsOption>?> Options(ValueList<RawSource> files)
     {
         var raw = files

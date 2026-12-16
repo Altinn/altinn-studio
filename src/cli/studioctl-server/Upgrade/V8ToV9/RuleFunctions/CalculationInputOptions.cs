@@ -66,19 +66,7 @@ internal sealed partial class CalculationInputOptions
         )
             return default;
 
-        IReadOnlyList<string?>? values = chosen.Sources switch
-        {
-            [ComponentOptionSource.Options] when chosen.Options is { } inline =>
-            [
-                .. inline.Select(option => option.Value),
-            ],
-            [ComponentOptionSource.OptionsId]
-                when chosen.OptionsId is { Length: > 0 } id && optionList(id) is { } fromFile =>
-            [
-                .. fromFile.Select(option => option.Value),
-            ],
-            _ => null,
-        };
+        var values = RuleInputs.OptionsOf(chosen, optionList)?.Select(option => option.Value).ToList();
 
         return component.Type switch
         {

@@ -333,25 +333,13 @@ internal sealed class ConditionalRendering : IMigration
             )
                 return null;
 
-            if (chosen.Sources is [ComponentOptionSource.Options])
-            {
-                return chosen.Options is { Count: > 0 } listed && listed.All(option => option.Value is not null)
-                    ? [.. listed.Select(option => option.Value).OfType<string>()]
-                    : null;
-            }
-
-            if (
-                chosen.Sources is [ComponentOptionSource.OptionsId]
-                && chosen.QueryParameters is null or { Count: 0 }
-                && chosen.OptionsId is { Length: > 0 } id
-                && optionList(id) is { Count: > 0 } fileOptions
-                && fileOptions.All(option => option.Value is not null)
-            )
-            {
-                return [.. fileOptions.Select(option => option.Value).OfType<string>()];
-            }
-
-            return null;
+            if (chosen.Sources is [ComponentOptionSource.OptionsId] && chosen.QueryParameters is { Count: > 0 })
+                return null;
+            return
+                RuleInputs.OptionsOf(chosen, optionList) is { Count: > 0 } listed
+                && listed.All(option => option.Value is not null)
+                ? [.. listed.Select(option => option.Value).OfType<string>()]
+                : null;
         }
     }
 
