@@ -17,8 +17,6 @@ internal sealed partial class ProjectFramework(
     /// <summary>The base framework v9 of the app library runs on.</summary>
     public const string TargetFramework = "net11.0";
 
-    private const int SourceMajorVersion = 8;
-
     private static readonly Version _targetFrameworkVersion = new(11, 0);
 
     public string Id => "project.framework";
@@ -35,8 +33,6 @@ internal sealed partial class ProjectFramework(
         var rootBuildProps = migration.Reads(FormsAppFiles.RootBuildProps);
         var appBuildTargets = migration.Reads(FormsAppFiles.AppBuildTargets);
         var rootBuildTargets = migration.Reads(FormsAppFiles.RootBuildTargets);
-        var appPackagesProps = migration.Reads(FormsAppFiles.AppPackagesProps);
-        var rootPackagesProps = migration.Reads(FormsAppFiles.RootPackagesProps);
         var packages = studioProjects is null ? migration.Needs(V9Packages.Value) : null;
         migration.Runs(run =>
         {
@@ -54,12 +50,12 @@ internal sealed partial class ProjectFramework(
             }
 
             var said = ProjectFile.Read(file.Document);
-            var buildPropsFile = run.Read(appBuildProps) ?? run.Read(rootBuildProps);
-            var buildProps = buildPropsFile is not null ? ProjectFile.Read(buildPropsFile.Document) : null;
+            var buildProps = (run.Read(appBuildProps) ?? run.Read(rootBuildProps)) is { } props
+                ? ProjectFile.Read(props.Document)
+                : null;
             var buildTargets = (run.Read(appBuildTargets) ?? run.Read(rootBuildTargets)) is { } targets
                 ? ProjectFile.Read(targets.Document)
                 : null;
-            var packagesPropsFile = run.Read(appPackagesProps) ?? run.Read(rootPackagesProps);
 
             var inheritedReferences = buildProps?.References ?? parentBuildProps;
             var appPackages = said.References.Packages.Where(item => V9Packages.IsAppLibrary(item.Name)).ToList();
@@ -70,9 +66,6 @@ internal sealed partial class ProjectFramework(
                 .References.Projects.Concat(inheritedReferences?.Projects ?? [])
                 .Where(IsAppLibraryProject)
                 .ToList();
-
-            if (!CheckSupportedSource(file, buildPropsFile, packagesPropsFile, appPackages, appProjects, run))
-                return;
 
             if (
                 !TryPlanFramework(
@@ -134,104 +127,6 @@ internal sealed partial class ProjectFramework(
             }
         });
     }
-
-    private static bool CheckSupportedSource(
-        OpenFile<ProjectFileDocument> file,
-        ReadFile<ProjectFileDocument>? buildPropsFile,
-        ReadFile<ProjectFileDocument>? packagesPropsFile,
-        List<ProjectReferenceItems.Item> appPackages,
-        List<ProjectReferenceItems.Item> appProjects,
-        MigrationRun run
-    )
-    {
-        if (appProjects.Count > 0)
-            return true;
-
-        var editable = appPackages.Select(EditableAppPackage).OfType<FormsAppLibrary>().ToList();
-        if (
-            editable.Count == appPackages.Count
-            && editable.Any(package => package.Name == FormsAppLibrary.ApiPackageName)
-            && (
-                editable.All(package => package.TargetsMajor(SourceMajorVersion))
-                || editable.All(package => package.TargetsMajor(V9Packages.First.Major))
-            )
-        )
-            return true;
-
-        // An exact v8 version resolved from a property or central package management still permits read-only checks.
-        if (IsUneditableV8Source(file, buildPropsFile, packagesPropsFile, appPackages))
-        {
-            ReportUneditableVersion(file.Path, run);
-            return false;
-        }
-
-        ReportUnsupportedSource(file.Path, run);
-        return false;
-    }
-
-    private static FormsAppLibrary? EditableAppPackage(ProjectReferenceItems.Item item) =>
-        item is { Operation: ProjectReferenceItems.Operation.Include, Conditional: false, VersionOverride: null }
-        && FormsAppLibrary.TryParse(new PackageReference(item.Name, item.Version), out var library)
-            ? library
-            : null;
-
-    private static bool IsUneditableV8Source(
-        OpenFile<ProjectFileDocument> file,
-        ReadFile<ProjectFileDocument>? buildPropsFile,
-        ReadFile<ProjectFileDocument>? packagesPropsFile,
-        List<ProjectReferenceItems.Item> appPackages
-    )
-    {
-        if (!appPackages.Any(item => FormsAppLibrary.FindName(item.Name) == FormsAppLibrary.ApiPackageName))
-            return false;
-
-        var reader = new AppDescriptionReader();
-        reader.Read(file.Path, file.Document.Content.Value);
-        if (buildPropsFile is not null)
-            reader.Read(buildPropsFile.Path, buildPropsFile.Document.Content.Value);
-        if (packagesPropsFile is not null)
-            reader.Read(packagesPropsFile.Path, packagesPropsFile.Document.Content.Value);
-
-        if (
-            reader.Build()
-            is not AppDescription.FormsApp.LibraryV8OrEarlier
-            {
-                Library: { Name: FormsAppLibrary.ApiPackageName, Major: SourceMajorVersion, SemanticVersion: not null },
-                AppProject: ProjectDescription.WellFormed project,
-            }
-        )
-            return false;
-
-        foreach (var reference in project.PackageReferences)
-        {
-            if (FormsAppLibrary.FindName(reference.Name) is null)
-                continue;
-            if (!FormsAppLibrary.TryParse(reference, out var library) || !library.TargetsMajor(SourceMajorVersion))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static void ReportUneditableVersion(AppPath path, MigrationRun run) =>
-        run.Report(
-            Finding.Manual(
-                "project.uneditableVersion",
-                $"Review the Altinn.App package references in {path}. Use explicit unconditional versions on the app project references or update the dependencies manually.",
-                [new Evidence(path)]
-            )
-        );
-
-    private static void ReportUnsupportedSource(AppPath path, MigrationRun run) =>
-        run.Report(
-            Finding.Failed(
-                "project.unsupportedSource",
-                $"Version(s) in {path} are not supported for the v{SourceMajorVersion} to v{V9Packages.First.Major} upgrade. "
-                    + $"This upgrade starts with apps on version {SourceMajorVersion}.x and can resume apps already moved to {V9Packages.First.Major}.x. "
-                    + "Ensure Altinn.App.Api and any explicit Altinn.App.Core reference use the same supported major version.",
-                [new Evidence(path)]
-            )
-        );
 
     private static bool TryPlanFramework(
         AppPath path,
@@ -358,7 +253,13 @@ internal sealed partial class ProjectFramework(
                 )
             )
             {
-                ReportUneditableVersion(path, run);
+                run.Report(
+                    Finding.Manual(
+                        "project.uneditableVersion",
+                        $"Review the Altinn.App package references in {path}. Use explicit unconditional versions on the app project references or update the dependencies manually.",
+                        [new Evidence(path)]
+                    )
+                );
                 return false;
             }
         }

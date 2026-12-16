@@ -37,18 +37,6 @@ internal static class FormsAppFiles
         ProjectFileDocument.TryParse
     );
 
-    /// <summary>Central package versions imported for the app's project from its own folder.</summary>
-    public static readonly AppFile<ProjectFileDocument> AppPackagesProps = new(
-        AppPaths.App + "/" + AppPaths.PackagesPropsName,
-        ProjectFileDocument.TryParse
-    );
-
-    /// <summary>Central package versions imported for the app's project from the repository root.</summary>
-    public static readonly AppFile<ProjectFileDocument> RootPackagesProps = new(
-        AppPaths.PackagesPropsName,
-        ProjectFileDocument.TryParse
-    );
-
     public static readonly AppFile<FormsApplicationMetadataDocument> Metadata = new(
         AppPaths.Metadata,
         FormsApplicationMetadataDocument.TryParse

@@ -25,6 +25,8 @@ internal sealed class V8ToV9Upgrade(
     /// <summary>The lowest .NET SDK version that can build a v9 app.</summary>
     internal static readonly NuGetVersion MinimumSdk = NuGetVersion.Parse("11.0.100");
 
+    private const int SourceMajorVersion = 8;
+
     private StudioProjects? _studioProjects;
     private ProjectReferenceItems? _parentBuildProps;
 
@@ -153,7 +155,88 @@ internal sealed class V8ToV9Upgrade(
         return string.Join("\n\n", blocks);
     }
 
-    public Finding? Unsupported(AppDescription source) => null;
+    public Finding? Unsupported(AppDescription source)
+    {
+        if (
+            source.AppProject is not ProjectDescription.WellFormed project
+            || !project.Path.Equals(AppPaths.Project, StringComparison.OrdinalIgnoreCase)
+        )
+            return null;
+
+        var buildProps = project.BuildPropsReferences ?? _parentBuildProps;
+        if (HasAppLibraryProjectReferences(project, buildProps))
+            return null;
+
+        var appPackages = project.Declarations.Packages.Where(item => V9Packages.IsAppLibrary(item.Name)).ToList();
+        var editable = appPackages.Select(EditableAppPackage).OfType<FormsAppLibrary>().ToList();
+        if (
+            TargetsMajor(editable, appPackages.Count, SourceMajorVersion)
+            || TargetsMajor(editable, appPackages.Count, V9Packages.First.Major)
+        )
+            return null;
+
+        if (IsUneditableV8Source(source, project, appPackages, editable.Count))
+            return Finding.Manual(
+                "project.uneditableVersion",
+                $"Review the Altinn.App package references in {project.Path}. Use explicit unconditional versions on the app project references or update the dependencies manually.",
+                [new Evidence(project.Path)]
+            );
+
+        return Finding.Failed(
+            "project.unsupportedSource",
+            $"Version(s) in {project.Path} are not supported for the v{SourceMajorVersion} to v{V9Packages.First.Major} upgrade. "
+                + $"This upgrade starts with apps on version {SourceMajorVersion}.x and can resume apps already moved to {V9Packages.First.Major}.x. "
+                + "Ensure Altinn.App.Api and any explicit Altinn.App.Core reference use the same supported major version.",
+            [new Evidence(project.Path)]
+        );
+    }
+
+    private static FormsAppLibrary? EditableAppPackage(ProjectReferenceItems.Item item) =>
+        item
+            is {
+                Operation: ProjectReferenceItems.Operation.Include,
+                Conditional: false,
+                VersionAttribute: true,
+                VersionOverride: null,
+            }
+        && FormsAppLibrary.TryParse(new PackageReference(item.Name, item.Version), out var library)
+            ? library
+            : null;
+
+    private static bool TargetsMajor(List<FormsAppLibrary> editable, int declaredCount, int major) =>
+        editable.Count == declaredCount
+        && editable.Any(package => package.Name == FormsAppLibrary.ApiPackageName)
+        && editable.All(package => package.TargetsMajor(major));
+
+    private static bool IsUneditableV8Source(
+        AppDescription source,
+        ProjectDescription.WellFormed project,
+        List<ProjectReferenceItems.Item> appPackages,
+        int editableCount
+    )
+    {
+        if (
+            source
+                is not AppDescription.FormsApp.LibraryV8OrEarlier
+                {
+                    Library:
+                    { Name: FormsAppLibrary.ApiPackageName, Major: SourceMajorVersion, SemanticVersion: not null },
+                }
+            || editableCount == appPackages.Count
+            || !appPackages.Any(item => FormsAppLibrary.FindName(item.Name) == FormsAppLibrary.ApiPackageName)
+        )
+            return false;
+
+        foreach (var reference in project.PackageReferences)
+        {
+            if (FormsAppLibrary.FindName(reference.Name) is null)
+                continue;
+            if (!FormsAppLibrary.TryParse(reference, out var library) || !library.TargetsMajor(SourceMajorVersion))
+                return false;
+        }
+
+        return true;
+    }
 
     public IReadOnlyList<IMigration> Migrations(AppDescription source)
     {
@@ -346,7 +429,10 @@ internal sealed class V8ToV9Upgrade(
                 [new Evidence(beforeProject.Path)]
             );
 
-        if (projectMode is V9ProjectMode.UseStudioProjects || HasAppLibraryProjectReferences(beforeProject))
+        if (
+            projectMode is V9ProjectMode.UseStudioProjects
+            || HasAppLibraryProjectReferences(beforeProject, beforeProject.BuildPropsReferences ?? _parentBuildProps)
+        )
             return null;
 
         var beforePackages = EditableAppLibraryPackages(beforeProject);
@@ -354,7 +440,7 @@ internal sealed class V8ToV9Upgrade(
             return null;
 
         var afterPackages = EditableAppLibraryPackages(afterProject);
-        var afterHasProjects = HasAppLibraryProjectReferences(afterProject);
+        var afterHasProjects = HasAppLibraryProjectReferences(afterProject, afterProject.BuildPropsReferences);
         var beforeAlreadyV9 = beforePackages.All(package =>
             package.Version.Major == V9Packages.First.Major && package.Version >= V9Packages.First
         );
@@ -430,9 +516,12 @@ internal sealed class V8ToV9Upgrade(
                 && pair.Second.Version >= pair.First.Version
             );
 
-    private static bool HasAppLibraryProjectReferences(ProjectDescription.WellFormed project) =>
+    private static bool HasAppLibraryProjectReferences(
+        ProjectDescription.WellFormed project,
+        ProjectReferenceItems? buildProps
+    ) =>
         project
-            .Declarations.Projects.Concat(project.BuildPropsReferences?.Projects ?? [])
+            .Declarations.Projects.Concat(buildProps?.Projects ?? [])
             .Any(item =>
                 item.Operation == ProjectReferenceItems.Operation.Include
                 && (
