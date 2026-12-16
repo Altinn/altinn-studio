@@ -11,6 +11,7 @@ import type { User } from '../types/User';
 
 export type AssistantProps = {
   texts: AssistantTexts;
+  aboutAssistantUrl: string;
   chatThreads?: ChatThread[];
   messages?: Message[];
   enableCompactInterface?: boolean;
@@ -34,6 +35,7 @@ export type AssistantProps = {
 
 export function Assistant({
   texts,
+  aboutAssistantUrl,
   chatThreads,
   messages,
   enableCompactInterface = false,
@@ -59,6 +61,7 @@ export function Assistant({
   ) : (
     <CompleteInterface
       texts={texts}
+      aboutAssistantUrl={aboutAssistantUrl}
       chatThreads={chatThreads}
       messages={messages}
       activeThreadId={activeThreadId}

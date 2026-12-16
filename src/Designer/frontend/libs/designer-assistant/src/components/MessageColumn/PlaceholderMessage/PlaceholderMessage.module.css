@@ -6,25 +6,10 @@
   flex-direction: column;
   gap: var(--ds-size-3);
   padding: var(--ds-size-6);
-  border-radius: var(--ds-border-radius-large);
-
-  /* softer panel with subtle top glow */
-  background:
-    radial-gradient(
-      120% 60% at 50% 0%,
-      color-mix(in srgb, var(--ds-color-accent-background-tinted) 26%, transparent) 0%,
-      transparent 60%
-    ),
-    color-mix(in srgb, var(--ds-color-surface) 92%, transparent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--ds-color-border-subtle) 40%, transparent),
-    0 10px 28px color-mix(in srgb, var(--ds-color-accent) 14%, transparent);
-  color: var(--ds-color-text);
 }
 
 .placeholderMessage p {
   margin: 0;
-  color: color-mix(in srgb, var(--ds-color-text) 88%, transparent);
 }
 
 .icon {
@@ -34,17 +19,11 @@
   border-radius: 999px;
   display: grid;
   place-items: center;
-  color: var(--ds-color-accent-strong);
-
-  /* layered ring + inner tint */
   background: radial-gradient(
     70% 70% at 50% 40%,
     color-mix(in srgb, var(--ds-color-accent-background-tinted) 52%, transparent) 0%,
     transparent 70%
   );
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--ds-color-accent) 30%, transparent),
-    0 12px 30px color-mix(in srgb, var(--ds-color-accent) 20%, transparent);
   animation: float 5s ease-in-out infinite;
 }
 

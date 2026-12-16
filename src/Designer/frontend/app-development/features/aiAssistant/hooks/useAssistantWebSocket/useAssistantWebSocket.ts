@@ -15,7 +15,7 @@ export interface UseAssistantWebSocketResult {
 }
 
 export const useAssistantWebSocket = (): UseAssistantWebSocketResult => {
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const messageCallbackRef = useRef<((message: WorkflowEvent) => void) | null>(null);
 
   useEffect(() => {

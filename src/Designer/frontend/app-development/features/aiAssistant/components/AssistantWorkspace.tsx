@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { Assistant } from '@designer/assistant';
-import { useAssistant, useAssistantTexts } from '../hooks';
+import { useAssistant, useAssistantDocsUrl, useAssistantTexts } from '../hooks';
 import { Preview } from './Preview';
 import { FileBrowser } from './FileBrowser';
 import classes from '../AiAssistant.module.css';
@@ -15,6 +15,7 @@ export function AssistantWorkspace(): ReactElement {
   const { mutate: sendChatFeedback } = useChatFeedbackMutation(org, app);
   const { mutate: clearChatFeedback } = useClearChatFeedbackMutation(org, app);
   const texts = useAssistantTexts();
+  const aboutAssistantUrl = useAssistantDocsUrl(org, app);
 
   const {
     connectionStatus,
@@ -35,6 +36,7 @@ export function AssistantWorkspace(): ReactElement {
     <div className={classes.container}>
       <Assistant
         texts={texts}
+        aboutAssistantUrl={aboutAssistantUrl}
         enableCompactInterface={false}
         chatThreads={chatThreads}
         messages={messages}
