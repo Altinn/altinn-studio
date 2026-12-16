@@ -679,6 +679,8 @@ public sealed class AppUpgradeServiceTests
             return null;
         }
 
+        public Finding? Unsupported(AppDescription source) => null;
+
         public IReadOnlyList<IMigration> Migrations(AppDescription source) => [];
 
         public Finding? Verify(AppDescription before, AppDescription after) => null;
