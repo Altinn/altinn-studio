@@ -33,8 +33,10 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             var firstFinding = findings.Count;
             try
             {
-                var converted = ConvertLayoutSet(inputs, set, reader, rules, findings);
-                counts.Add((set.Configuration.Path, rules.Count, converted));
+                var (converted, dropped) = ConvertLayoutSet(inputs, set, reader, rules, findings);
+                // A rule v8 never applied is dropped, not counted as one left to convert.
+                if (rules.Count > dropped)
+                    counts.Add((set.Configuration.Path, rules.Count - dropped, converted));
             }
             catch (Exception exception)
             {
@@ -54,7 +56,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
         return (counts, findings, retained);
     }
 
-    private int ConvertLayoutSet(
+    private (int Converted, int Dropped) ConvertLayoutSet(
         LegacyRuleInputs inputs,
         LegacyRuleSet set,
         RuleLayoutReader reader,
@@ -86,7 +88,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
                     evidence
                 )
             );
-            return 0;
+            return (0, 0);
         }
         if (workspace.HasUnreadableFileIn(layouts))
         {
@@ -98,7 +100,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
                     [set.Configuration]
                 )
             );
-            return 0;
+            return (0, 0);
         }
 
         var injector = new ComponentHiddenExpressionInjector(new LayoutFileManager(workspace, layouts));
@@ -111,6 +113,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
         );
         var converter = new ExpressionConverter(handler.GetGlobalConstants(), handler.GetAllConditionalFunctions());
         var converted = 0;
+        var dropped = 0;
         foreach (var (ruleId, rule) in rules)
         {
             var functionName = rule.SelectedFunction ?? "";
@@ -138,6 +141,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
                         [set.Configuration]
                     )
                 );
+                dropped++;
                 continue;
             }
 
@@ -165,6 +169,11 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
             // Preserve the count of translated rules even if only some targets could be found.
             if (result.Failure is null && unresolved.Count < fields.Count)
                 converted++;
+            else if (
+                unresolved.Count == fields.Count
+                && unresolved.All(target => target.Status == InjectionStatus.ComponentNotFound)
+            )
+                dropped++;
 
             foreach (var target in unresolved)
             {
@@ -192,9 +201,9 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
                 );
             }
         }
-        return converted;
+        return (converted, dropped);
 
-        int Drop(string code, string reason, UpgradeEvidence missing)
+        (int Converted, int Dropped) Drop(string code, string reason, UpgradeEvidence missing)
         {
             var names = string.Join(", ", rules.Keys.Select(ruleId => $"'{ruleId}'"));
             findings.Add(
@@ -205,7 +214,7 @@ internal sealed class ConditionalRenderingConverter(LayoutMigrationWorkspace wor
                     [set.Configuration, missing]
                 )
             );
-            return 0;
+            return (0, rules.Count);
         }
     }
 

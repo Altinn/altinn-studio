@@ -799,6 +799,8 @@ public sealed class V8Tov9LayoutPipelineTests : IDisposable
         Assert.Equal(UpgradeFindingKind.Warning, dropped.Kind);
         Assert.Contains("'hide'", dropped.Message, StringComparison.Ordinal);
         Assert.Contains("v8 never applied", dropped.Message, StringComparison.Ordinal);
+        // A dropped rule is not one left to convert, so no "Converted 0 of 1" summary.
+        Assert.DoesNotContain(report.Findings, f => f.Code == "layouts.conditionalRules");
         Assert.DoesNotContain(report.Findings, f => f.Code.StartsWith("layouts.kept", StringComparison.Ordinal));
         Assert.DoesNotContain(
             report.Findings,
