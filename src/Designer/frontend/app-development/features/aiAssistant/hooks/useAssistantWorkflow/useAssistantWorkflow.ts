@@ -6,21 +6,16 @@ import type {
   WorkflowStatus,
   ConnectionStatus,
   AssistantMessageData,
-  UserAttachment,
   PermissionRequest,
 } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
-import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
-import { useStartAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useStartAssistantWorkflowMutation';
 import { useCancelAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useCancelAssistantWorkflowMutation';
 import { useRespondToAssistantPermissionMutation } from 'app-shared/hooks/mutations/useRespondToAssistantPermissionMutation';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
-import { createWorkflowFormData } from '../../utils/workflowFormData';
+import { createWorkflowErrorMessage, WORKFLOW_ERROR_MESSAGE } from '../../utils/messageUtils';
 import {
   createCompletedStatus,
-  createStartedStatus,
   createStillRunningStatus,
   findThreadIdByPermissionRequestId,
   updateThreadStatus,
@@ -31,10 +26,9 @@ import {
 import type { SetWorkflowStatus, WorkflowStatusByThread } from './workflowStatus';
 import { RunTracker } from './RunTracker';
 import { useSwitchToPushedBranch } from './useSwitchToPushedBranch';
+import { useStartWorkflow } from './useStartWorkflow';
 
 const DEFAULT_WORKFLOW_WAIT_MESSAGE = 'Vent litt...';
-const WORKFLOW_ERROR_MESSAGE =
-  'Beklager, noe gikk galt under behandlingen av forespørselen din. Prøv igjen, eller ta kontakt med oss.';
 const MAX_HANDLED_ASSISTANT_EVENTS = 200;
 
 export interface UseAssistantWorkflowResult {
@@ -51,29 +45,19 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
   const [workflowStatusByThread, setWorkflowStatusByThread] = useState<WorkflowStatusByThread>({});
   const [cancelledMessageContent, setCancelledMessageContent] = useState<string | null>(null);
   const { connectionStatus, onAgentMessage } = useAssistantWebSocket();
-  const { mutateAsync: startWorkflow } = useStartAssistantWorkflowMutation();
   const { mutateAsync: cancelWorkflow } = useCancelAssistantWorkflowMutation();
   const { mutateAsync: sendPermissionResponse } = useRespondToAssistantPermissionMutation();
-  const { org, app } = useStudioEnvironmentParams();
-  const { data: currentBranchInfo } = useCurrentBranchQuery(org, app);
   const switchToPushedBranch = useSwitchToPushedBranch();
-  const currentBranch = currentBranchInfo?.branchName;
   const [runTracker] = useState(() => new RunTracker());
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
 
-  const {
-    selectedThreadId,
-    selectThread,
-    createThread,
-    deleteMessage,
-    createMessage,
-    refreshMessages,
-    chatMessages,
-  } = threads;
+  const { selectedThreadId, deleteMessage, createMessage, refreshMessages, chatMessages } = threads;
 
   const setWorkflowStatus = useCallback<SetWorkflowStatus>((threadId, status) => {
     setWorkflowStatusByThread((prev) => updateThreadStatus(prev, threadId, status));
   }, []);
+
+  const { onSubmitMessage } = useStartWorkflow({ threads, runTracker, setWorkflowStatus });
 
   const markThreadStillRunning = useCallback(
     (threadId: string, previousStatus: WorkflowStatus | undefined) => {
@@ -243,12 +227,7 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
           event.data?.status === 'rejected' && event.data.message
             ? event.data.message
             : WORKFLOW_ERROR_MESSAGE;
-        createMessage(threadId, {
-          role: MessageAuthor.Assistant,
-          content,
-          createdAt: new Date().toISOString(),
-          filesChanged: [],
-        });
+        createMessage(threadId, createWorkflowErrorMessage(content));
       }
     },
     [
@@ -270,83 +249,6 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
       handleWorkflowEvent(event);
     });
   }, [onAgentMessage, handleWorkflowEvent]);
-
-  const startAgentWorkflow = useCallback(
-    async (
-      threadId: string,
-      goal: string,
-      allowAppChanges: boolean,
-      attachments?: UserAttachment[],
-    ): Promise<void> => {
-      if (!currentBranch)
-        throw new Error('Current branch is unknown — branch query has not loaded');
-      runTracker.markStarted(threadId);
-      setWorkflowStatus(threadId, createStartedStatus(threadId));
-      const start = startWorkflow({
-        threadId,
-        payload: createWorkflowFormData({
-          goal,
-          branch: currentBranch,
-          allowAppChanges,
-          attachments,
-        }),
-      });
-      runTracker.setPendingStart(threadId, start);
-      try {
-        await start;
-      } catch (error) {
-        runTracker.markStartFailed(threadId);
-        setWorkflowStatus(threadId, { isActive: false });
-        throw error;
-      } finally {
-        runTracker.clearPendingStart(threadId, start);
-      }
-    },
-    [currentBranch, runTracker, startWorkflow, setWorkflowStatus],
-  );
-
-  const runWorkflowForSession = useCallback(
-    async (threadId: string, userMessage: UserMessage): Promise<void> => {
-      try {
-        await createMessage(threadId, userMessage);
-        await startAgentWorkflow(
-          threadId,
-          userMessage.content,
-          userMessage.allowAppChanges,
-          userMessage.attachments,
-        );
-      } catch (error) {
-        console.error('Workflow request failed:', error);
-        createMessage(threadId, {
-          role: MessageAuthor.Assistant,
-          content: WORKFLOW_ERROR_MESSAGE,
-          createdAt: new Date().toISOString(),
-          filesChanged: [],
-        });
-      }
-    },
-    [createMessage, startAgentWorkflow],
-  );
-
-  const onSubmitMessage = useCallback(
-    async (message: UserMessage): Promise<void> => {
-      if (!message.content) return;
-
-      let threadId = selectedThreadId;
-      if (!threadId) {
-        try {
-          threadId = await createThread(createThreadTitle(message.content));
-          selectThread(threadId);
-        } catch (error) {
-          console.error('Failed to create thread:', error);
-          return;
-        }
-      }
-
-      await runWorkflowForSession(threadId, message);
-    },
-    [selectedThreadId, createThread, runWorkflowForSession, selectThread],
-  );
 
   const restoreCancelledMessage = useCallback(
     async (threadId: string, message: Message): Promise<void> => {
@@ -429,10 +331,3 @@ export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistan
     clearCancelledMessageContent,
   };
 };
-
-function createThreadTitle(messageContent: string): string {
-  const titleMaxLength = 50;
-  const truncatedMessageContent = messageContent.slice(0, titleMaxLength);
-  const punctuation = messageContent.length > titleMaxLength ? '...' : '';
-  return truncatedMessageContent + punctuation;
-}
