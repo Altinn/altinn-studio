@@ -31,32 +31,29 @@ sealed class ProjectFileDocument : IAppDocument
     {
         Content = content;
         _xml = xml;
-        var properties = new List<ProjectPropertyEntry>();
-        var packageReferences = new List<ProjectItemEntry>();
-        var packageVersions = new List<ProjectItemEntry>();
-        var projectReferences = new List<ProjectItemEntry>();
-        var usings = new List<ProjectItemEntry>();
+        var properties = new List<XmlSourceElement>();
+        var packageReferences = new List<XmlSourceElement>();
+        var packageVersions = new List<XmlSourceElement>();
+        var projectReferences = new List<XmlSourceElement>();
+        var usings = new List<XmlSourceElement>();
         foreach (XmlSourceElement group in xml.Root.Children)
         {
             ImportsFiles |= Is(group, "Import") || Is(group, "ImportGroup");
             if (Is(group, PropertyGroup))
             {
-                foreach (XmlSourceElement property in group.Children)
-                {
-                    properties.Add(new ProjectPropertyEntry(this, property, properties.Count));
-                }
+                properties.AddRange(group.Children);
             }
             else if (Is(group, ItemGroup))
             {
                 foreach (XmlSourceElement item in group.Children)
                 {
-                    List<ProjectItemEntry>? items =
+                    List<XmlSourceElement>? items =
                         Is(item, "PackageReference") ? packageReferences
                         : Is(item, "PackageVersion") ? packageVersions
                         : Is(item, "ProjectReference") ? projectReferences
                         : Is(item, "Using") ? usings
                         : null;
-                    items?.Add(new ProjectItemEntry(this, item, items.Count));
+                    items?.Add(item);
                 }
             }
         }
@@ -75,24 +72,24 @@ sealed class ProjectFileDocument : IAppDocument
     /// The properties of the file's property groups, each a place to read from and to write to, in the order they are
     /// written. A property in a <c>Choose</c> or a target is not one of them.
     /// </summary>
-    public ValueList<ProjectPropertyEntry> Properties { get; }
+    internal ValueList<XmlSourceElement> Properties { get; }
 
     /// <summary>The <c>PackageReference</c> items of the file's item groups, in the order they are written.</summary>
-    public ValueList<ProjectItemEntry> PackageReferences { get; }
+    internal ValueList<XmlSourceElement> PackageReferences { get; }
 
     /// <summary>
     /// The <c>PackageVersion</c> items of central package management, in the order they are written.
     /// </summary>
-    public ValueList<ProjectItemEntry> PackageVersions { get; }
+    internal ValueList<XmlSourceElement> PackageVersions { get; }
 
     /// <summary>The <c>ProjectReference</c> items of the file's item groups, in the order they are written.</summary>
-    public ValueList<ProjectItemEntry> ProjectReferences { get; }
+    internal ValueList<XmlSourceElement> ProjectReferences { get; }
 
     /// <summary>
     /// The <c>Using</c> items of the file's item groups, which the SDK makes global <c>using</c> directives of, in the
     /// order they are written.
     /// </summary>
-    public ValueList<ProjectItemEntry> Usings { get; }
+    internal ValueList<XmlSourceElement> Usings { get; }
 
     /// <summary>MSBuild reads a file of any shape that is XML, so nothing keeps the document from its parts.</summary>
     public ValueList<AppFileProblem> Problems { get; } = [];
@@ -161,75 +158,4 @@ sealed class ProjectFileDocument : IAppDocument
 
         return false;
     }
-
-    // Where an element is written. It is found when it is asked for, since most readers of the file never ask.
-    internal TextRange Range(XmlSourceElement element)
-    {
-        using var lines = new TextLines(Content.Value);
-        return lines.Range(element.Start, element.End);
-    }
-}
-
-/// <summary>
-/// One property of a property group in an MSBuild file: a place to read from and to write to. What it says is for
-/// <see cref="ProjectFile"/> to give.
-/// </summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed class ProjectPropertyEntry
-{
-    internal ProjectPropertyEntry(ProjectFileDocument document, XmlSourceElement node, int index)
-    {
-        Document = document;
-        Node = node;
-        Index = index;
-    }
-
-    /// <summary>The position among the properties, from 0.</summary>
-    public int Index { get; }
-
-    /// <summary>Where the property is written.</summary>
-    public TextRange Range => Document.Range(Node);
-
-    internal ProjectFileDocument Document { get; }
-
-    internal XmlSourceElement Node { get; }
-
-    // The property group it is in.
-    internal XmlSourceElement Group => Node.Parent ?? throw new InvalidOperationException("A property has a group.");
-}
-
-/// <summary>
-/// One item of an item group in an MSBuild file: a place to read from and to write to. What it says is for
-/// <see cref="ProjectFile"/> to give.
-/// </summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed class ProjectItemEntry
-{
-    internal ProjectItemEntry(ProjectFileDocument document, XmlSourceElement node, int index)
-    {
-        Document = document;
-        Node = node;
-        Index = index;
-    }
-
-    /// <summary>The position among the items of its kind, from 0.</summary>
-    public int Index { get; }
-
-    /// <summary>Where the item is written.</summary>
-    public TextRange Range => Document.Range(Node);
-
-    internal ProjectFileDocument Document { get; }
-
-    internal XmlSourceElement Node { get; }
-
-    // The item group it is in.
-    internal XmlSourceElement Group => Node.Parent ?? throw new InvalidOperationException("An item has a group.");
 }

@@ -39,18 +39,18 @@ sealed class ProjectFile
         }
 
         var properties = new List<Property>(document.Properties.Count);
-        foreach (ProjectPropertyEntry entry in document.Properties)
+        foreach (XmlSourceElement entry in document.Properties)
         {
             bool conditional =
-                ProjectFileDocument.HasCondition(entry.Group) || ProjectFileDocument.HasCondition(entry.Node);
-            properties.Add(new Property(entry.Node.LocalName, Text(entry.Node), conditional));
+                ProjectFileDocument.HasCondition(entry.Parent!) || ProjectFileDocument.HasCondition(entry);
+            properties.Add(new Property(entry.LocalName, Text(entry), conditional));
         }
 
         Properties = properties;
         References = new ProjectReferenceItems(Items(document.PackageReferences), Items(document.ProjectReferences));
         PackageVersions = Items(document.PackageVersions);
         var usings = new List<GlobalUsing>();
-        foreach (ProjectItemEntry entry in document.Usings)
+        foreach (XmlSourceElement entry in document.Usings)
         {
             ReadUsing(entry, usings);
         }
@@ -206,10 +206,10 @@ sealed class ProjectFile
         return true;
     }
 
-    private static ValueList<Item> Items(ValueList<ProjectItemEntry> entries)
+    private static ValueList<Item> Items(ValueList<XmlSourceElement> entries)
     {
         var items = new List<Item>(entries.Count);
-        foreach (ProjectItemEntry entry in entries)
+        foreach (XmlSourceElement entry in entries)
         {
             if (ReadItem(entry) is { } item)
             {
@@ -241,10 +241,10 @@ sealed class ProjectFile
     }
 
     // An item without a name to include, update or remove is not read.
-    private static Item? ReadItem(ProjectItemEntry entry)
+    private static Item? ReadItem(XmlSourceElement entry)
     {
-        XmlSourceElement node = entry.Node;
-        bool conditional = ProjectFileDocument.HasCondition(entry.Group);
+        XmlSourceElement node = entry;
+        bool conditional = ProjectFileDocument.HasCondition(entry.Parent!);
         string? version = null;
         string? versionOverride = null;
         bool versionAttribute = false;
@@ -287,15 +287,15 @@ sealed class ProjectFile
     }
 
     // A Using item lists its names as MSBuild lists items: separated by semicolons.
-    private static void ReadUsing(ProjectItemEntry entry, List<GlobalUsing> usings)
+    private static void ReadUsing(XmlSourceElement entry, List<GlobalUsing> usings)
     {
-        if (Target(entry.Node) is not ({ } operation, { } names))
+        if (Target(entry) is not ({ } operation, { } names))
         {
             return;
         }
 
-        XmlSourceElement node = entry.Node;
-        bool conditional = ProjectFileDocument.HasCondition(entry.Group) || ProjectFileDocument.HasCondition(node);
+        XmlSourceElement node = entry;
+        bool conditional = ProjectFileDocument.HasCondition(entry.Parent!) || ProjectFileDocument.HasCondition(node);
         string? alias = null;
         string? isStatic = null;
         foreach (XmlSourceAttribute attribute in node.Attributes)

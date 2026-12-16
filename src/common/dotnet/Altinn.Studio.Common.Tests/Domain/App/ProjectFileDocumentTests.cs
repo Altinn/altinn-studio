@@ -39,7 +39,7 @@ public sealed class ProjectFileDocumentTests
     }
 
     [Fact]
-    public void ADocumentGivesThePropertiesAndItemsAsPlacesInTheOrderTheyAreWritten()
+    public void ReadsTopLevelGroupsInDeclarationOrderAndSkipsChoose()
     {
         var document = Document(
             """
@@ -66,12 +66,12 @@ public sealed class ProjectFileDocumentTests
         );
 
         Assert.Empty(document.Problems);
-        Assert.Equal([3, 4], document.Properties.Select(property => property.Range.Start.Line));
-        Assert.Equal([0, 1], document.Properties.Select(property => property.Index));
-        Assert.Equal(7, Assert.Single(document.PackageReferences).Range.Start.Line);
-        Assert.Equal(8, Assert.Single(document.Usings).Range.Start.Line);
-        Assert.Equal(9, Assert.Single(document.ProjectReferences).Range.Start.Line);
-        Assert.Equal(10, Assert.Single(document.PackageVersions).Range.Start.Line);
+        var file = ProjectFile.Read(document);
+        Assert.Equal(["TargetFramework", "ImplicitUsings"], file.Properties.Select(property => property.Name));
+        Assert.Equal("Altinn.App.Api", Assert.Single(file.References.Packages).Name);
+        Assert.Equal("Altinn.App.Core.Features", Assert.Single(file.Usings).Name);
+        Assert.Equal("../Lib/Lib.csproj", Assert.Single(file.References.Projects).Name);
+        Assert.Equal("Altinn.App.Core", Assert.Single(file.PackageVersions).Name);
     }
 
     [Fact]

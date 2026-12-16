@@ -39,21 +39,21 @@ sealed class ProjectFileWriter
     {
         SerializationCompat.ThrowIfNull(packageId, nameof(packageId));
         var groups = new List<XmlSourceElement>();
-        foreach (ProjectItemEntry reference in _document.PackageReferences)
+        foreach (XmlSourceElement reference in _document.PackageReferences)
         {
             if (
-                _removed.Contains(reference.Node)
-                || !string.Equals(Include(reference.Node), packageId, StringComparison.OrdinalIgnoreCase)
+                _removed.Contains(reference)
+                || !string.Equals(Include(reference), packageId, StringComparison.OrdinalIgnoreCase)
             )
             {
                 continue;
             }
 
-            _removed.Add(reference.Node);
-            _edit.Xml.Remove(reference.Node);
-            if (!groups.Contains(reference.Group))
+            _removed.Add(reference);
+            _edit.Xml.Remove(reference);
+            if (!groups.Contains(reference.Parent!))
             {
-                groups.Add(reference.Group);
+                groups.Add(reference.Parent!);
             }
         }
 
@@ -81,18 +81,18 @@ sealed class ProjectFileWriter
         SerializationCompat.ThrowIfNull(packageId, nameof(packageId));
         SerializationCompat.ThrowIfNull(version, nameof(version));
         bool found = false;
-        foreach (ProjectItemEntry reference in _document.PackageReferences)
+        foreach (XmlSourceElement reference in _document.PackageReferences)
         {
             if (
-                _removed.Contains(reference.Node)
-                || !string.Equals(Include(reference.Node), packageId, StringComparison.OrdinalIgnoreCase)
+                _removed.Contains(reference)
+                || !string.Equals(Include(reference), packageId, StringComparison.OrdinalIgnoreCase)
             )
             {
                 continue;
             }
 
             found = true;
-            SetVersion(reference.Node, version);
+            SetVersion(reference, version);
         }
 
         return found;
@@ -105,14 +105,14 @@ sealed class ProjectFileWriter
         SerializationCompat.ThrowIfNull(oldValue, nameof(oldValue));
         SerializationCompat.ThrowIfNull(newValue, nameof(newValue));
         bool replaced = false;
-        foreach (ProjectPropertyEntry property in _document.Properties)
+        foreach (XmlSourceElement property in _document.Properties)
         {
             if (
-                ProjectFileDocument.Is(property.Node, name)
-                && string.Equals(property.Node.Text.Trim(), oldValue, StringComparison.Ordinal)
+                ProjectFileDocument.Is(property, name)
+                && string.Equals(property.Text.Trim(), oldValue, StringComparison.Ordinal)
             )
             {
-                _edit.Xml.SetText(property.Node, newValue);
+                _edit.Xml.SetText(property, newValue);
                 replaced = true;
             }
         }
@@ -131,20 +131,17 @@ sealed class ProjectFileWriter
         SerializationCompat.ThrowIfNull(name, nameof(name));
         SerializationCompat.ThrowIfNull(value, nameof(value));
         bool set = false;
-        foreach (ProjectPropertyEntry property in _document.Properties)
+        foreach (XmlSourceElement property in _document.Properties)
         {
-            if (!ProjectFileDocument.Is(property.Node, name))
+            if (!ProjectFileDocument.Is(property, name))
             {
                 continue;
             }
 
             set = true;
-            if (
-                property.Node.Children.Count > 0
-                || !string.Equals(property.Node.Text.Trim(), value, StringComparison.Ordinal)
-            )
+            if (property.Children.Count > 0 || !string.Equals(property.Text.Trim(), value, StringComparison.Ordinal))
             {
-                _edit.Xml.SetText(property.Node, value);
+                _edit.Xml.SetText(property, value);
             }
         }
 
@@ -183,10 +180,10 @@ sealed class ProjectFileWriter
             SerializationCompat.ThrowIfNull(code, nameof(warningCodes));
         }
 
-        var noWarns = new List<ProjectPropertyEntry>();
-        foreach (ProjectPropertyEntry property in _document.Properties)
+        var noWarns = new List<XmlSourceElement>();
+        foreach (XmlSourceElement property in _document.Properties)
         {
-            if (ProjectFileDocument.Is(property.Node, "NoWarn"))
+            if (ProjectFileDocument.Is(property, "NoWarn"))
             {
                 noWarns.Add(property);
             }
@@ -212,8 +209,8 @@ sealed class ProjectFileWriter
             return false;
         }
 
-        ProjectPropertyEntry existing = noWarns[0];
-        string value = existing.Node.Text.Trim();
+        XmlSourceElement existing = noWarns[0];
+        string value = existing.Text.Trim();
         string updated = value;
         foreach (string code in warningCodes)
         {
@@ -223,9 +220,9 @@ sealed class ProjectFileWriter
             }
         }
 
-        if (existing.Node.Children.Count > 0 || !string.Equals(updated, value, StringComparison.Ordinal))
+        if (existing.Children.Count > 0 || !string.Equals(updated, value, StringComparison.Ordinal))
         {
-            _edit.Xml.SetText(existing.Node, updated);
+            _edit.Xml.SetText(existing, updated);
             return true;
         }
 
@@ -241,11 +238,11 @@ sealed class ProjectFileWriter
     {
         SerializationCompat.ThrowIfNull(@namespace, nameof(@namespace));
         var item = Element("Using").With("Include", @namespace);
-        foreach (ProjectItemEntry existing in _document.Usings)
+        foreach (XmlSourceElement existing in _document.Usings)
         {
-            if (!ProjectFileDocument.HasCondition(existing.Group) && !_removed.Contains(existing.Group))
+            if (!ProjectFileDocument.HasCondition(existing.Parent!) && !_removed.Contains(existing.Parent!))
             {
-                _edit.Xml.Append(existing.Group, item);
+                _edit.Xml.Append(existing.Parent!, item);
                 return;
             }
         }
@@ -282,25 +279,25 @@ sealed class ProjectFileWriter
 
         var existing = new HashSet<string>(_addedProjectReferences, StringComparer.OrdinalIgnoreCase);
         XmlSourceElement? targetGroup = null;
-        foreach (ProjectItemEntry reference in _document.ProjectReferences)
+        foreach (XmlSourceElement reference in _document.ProjectReferences)
         {
-            if (_removed.Contains(reference.Node))
+            if (_removed.Contains(reference))
             {
                 continue;
             }
 
-            if (Include(reference.Node) is { Length: > 0 } include)
+            if (Include(reference) is { Length: > 0 } include)
             {
                 existing.Add(NormalizeProjectPath(include));
             }
 
             if (
                 targetGroup is null
-                && !ProjectFileDocument.HasCondition(reference.Group)
-                && !_removed.Contains(reference.Group)
+                && !ProjectFileDocument.HasCondition(reference.Parent!)
+                && !_removed.Contains(reference.Parent!)
             )
             {
-                targetGroup = reference.Group;
+                targetGroup = reference.Parent!;
             }
         }
 
