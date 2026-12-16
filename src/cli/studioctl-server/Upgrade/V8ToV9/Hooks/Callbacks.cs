@@ -228,7 +228,8 @@ internal static partial class Diagnostics
         var failure = plan
             .Body.Operations.OfType<IReturnOperation>()
             .Where(r =>
-                r.ReturnedValue is IInvocationOperation { TargetMethod.ContainingType.Name: "ServiceTaskResult" } i
+                Identity.Strip(r.ReturnedValue)
+                    is IInvocationOperation { TargetMethod.ContainingType.Name: "ServiceTaskResult" } i
                 && i.TargetMethod.Name.StartsWith("Failed", StringComparison.Ordinal)
             )
             .Select(r => r.Syntax.SpanStart)

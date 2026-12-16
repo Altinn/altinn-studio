@@ -475,8 +475,8 @@ internal static class StorageExamples
             public abstract record ServiceTaskResult
             {
                 public static ServiceTaskResult Success() => new ServiceTaskSuccessResult();
-                public static ServiceTaskResult FailedContinueProcessNext(string? action = "reject") => new ServiceTaskFailedResult();
-                public static ServiceTaskResult FailedAbortProcessNext() => new ServiceTaskFailedResult();
+                public static ServiceTaskFailedResult FailedContinueProcessNext(string? action = "reject") => new ServiceTaskFailedResult();
+                public static ServiceTaskFailedResult FailedAbortProcessNext() => new ServiceTaskFailedResult();
             }
 
             public sealed record ServiceTaskSuccessResult : ServiceTaskResult;

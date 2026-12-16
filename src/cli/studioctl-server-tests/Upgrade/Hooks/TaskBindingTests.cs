@@ -1389,6 +1389,54 @@ public sealed class TaskBindingTests
     }
 
     [Fact]
+    public async Task ARefusedHelperWriteWarnsAtTheServiceTaskCallBeforeFailure()
+    {
+        const string source = """
+            using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
+
+            public class Draft { public bool Ready { get; set; } }
+            public class Review(IDataClient client) : IServiceTask
+            {
+                public string Type => "review";
+
+                public async Task<ServiceTaskResult> Execute(ServiceTaskContext context)
+                {
+                    var current = context.InstanceDataMutator.Instance;
+                    var form = await client.GetFormData<Draft>(current, current.Data.First());
+                    await Store(current, form);
+                    if (form.Ready) return ServiceTaskResult.Success();
+                    return ServiceTaskResult.FailedContinueProcessNext();
+                }
+
+                private async Task Store(Instance current, Draft form)
+                {
+                    var row = current.Data.First(e => e.DataType == "draft");
+                    var key = Guid.Parse(row.Id);
+                    row = await client.UnlockDataElement(new InstanceIdentifier(current), key);
+                    row = await client.Update(current, row);
+                    row = await client.UpdateFormData(current, form, row);
+                    row = await client.Update(current, row);
+                }
+            }
+            """;
+        var app = TestApp
+            .Empty()
+            .WithFile("App/" + HookPath, InApp(source))
+            .WithFile("App/" + MetadataPath, Metadata(Form("draft", "App.Logic.Draft", "\"taskId\": \"Edit\"")))
+            .WithFile("App/" + ProcessPath, Process("Edit:data", "Check:review"));
+        var result = await ConvertHooks(app);
+        Assert.Contains(
+            At(
+                source,
+                "await Store",
+                "WARN",
+                "IDataClient.UpdateFormData is saved only if the service task succeeds: v9 keeps nothing from an attempt that returns a failure. If it must be stored, return ServiceTaskResult.EndTask with the action the failure leads to."
+            ),
+            result.Messages
+        );
+    }
+
+    [Fact]
     public async Task ARefusedWriteBeforeAServiceTaskFailure_IsWarnedAboutAsAMovedOneIs()
     {
         var app = TestApp.Empty();
