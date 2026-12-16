@@ -44,7 +44,7 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         await EnterPayment(session, restricted: true);
         Uri checkout = await Pay(session);
         Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == "restrictedPayment");
-        var issue = AssertPaymentNotCompleted((await session.Validate()).Ok());
+        var issue = AssertPaymentNotCompleted((await session.Validate(language: "en")).Ok());
         Assert.Equal("The payment is not complete.", issue.Description);
         Assert.DoesNotContain(
             (await session.Validate(onlyIncrementalValidators: true)).Ok(),

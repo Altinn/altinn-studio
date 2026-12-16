@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using Altinn.App.Core.Constants;
-using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
@@ -62,22 +61,14 @@ internal sealed class PaymentTaskValidator(IProcessReader processReader, IDataCl
             );
         string paymentDataType = configuration.Validate().PaymentDataType;
         var elements = dataAccessor.GetDataElementsForType(paymentDataType).ToList();
-        if (elements.Count > 1)
-        {
-            // The receipt stage needs exactly one payment even when DefaultTaskValidator allows more.
-            DataType dataType = dataAccessor.GetDataType(paymentDataType);
-            bool countReported =
-                dataType.IsBoundToTask(taskId) && dataType.MaxCount > 0 && elements.Count > dataType.MaxCount;
-            return countReported ? [] : [BuiltInValidationIssues.TooManyDataElements(1, paymentDataType)];
-        }
-
-        if (elements.Count == 0)
+        // The receipt stage reads a single payment record and would fail inside the workflow on several.
+        if (elements.Count != 1)
         {
             return [BuiltInValidationIssues.PaymentNotCompleted()];
         }
 
         PaymentInformation payment = await ReadPayment(dataAccessor.Instance, elements[0]);
-        return payment.TaskId == taskId && payment.Status is PaymentStatus.Paid or PaymentStatus.Skipped
+        return payment.TaskId == taskId && payment.Status is (PaymentStatus.Paid or PaymentStatus.Skipped)
             ? []
             : [BuiltInValidationIssues.PaymentNotCompleted()];
     }

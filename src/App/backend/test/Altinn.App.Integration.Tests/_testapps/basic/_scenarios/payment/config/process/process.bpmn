@@ -42,7 +42,7 @@
         </altinn:taskExtension>
       </bpmn:extensionElements>
     </bpmn:task>
-    <!-- Hand-edited BPMN may leave reject out of a payment task's actions. The app frontend still offers Back. -->
+    <!-- Hand-edited BPMN may leave reject out of a payment task's actions, while the app frontend still offers Back. The user cannot read this task's payment record either. -->
     <bpmn:task id="Task_PaymentWithoutReject" name="Pay, reject not listed">
       <bpmn:incoming>Flow_ToPaymentWithoutReject</bpmn:incoming>
       <bpmn:outgoing>Flow_WithoutRejectToDecision</bpmn:outgoing>

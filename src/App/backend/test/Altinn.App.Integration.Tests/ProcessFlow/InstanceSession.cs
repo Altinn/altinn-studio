@@ -115,13 +115,16 @@ internal sealed class InstanceSession : IDisposable
         return (await Read<Instance>(response)).Ok();
     }
 
-    public async Task<ApiResult<List<ValidationIssueWithSource>>> Validate(bool? onlyIncrementalValidators = null)
+    public async Task<ApiResult<List<ValidationIssueWithSource>>> Validate(
+        bool? onlyIncrementalValidators = null,
+        string? language = null
+    )
     {
         using var response = await Fixture.Instances.ValidateInstance(
             Token,
             _created,
             onlyIncrementalValidators: onlyIncrementalValidators,
-            language: "en"
+            language: language
         );
         return await Read<List<ValidationIssueWithSource>>(response);
     }

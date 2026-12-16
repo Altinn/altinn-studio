@@ -265,7 +265,8 @@ internal static class BuiltInValidationIssues
     {
         Code = "PaymentNotCompleted",
         Severity = ValidationIssueSeverity.Error,
-        Description = "The payment task has no completed payment or skipped payment for a free order.",
+        Description =
+            "The payment task does not have exactly one payment record that is paid or, for a free order, skipped.",
         TextResource = new()
         {
             Key = "validation_errors.payment_not_completed",

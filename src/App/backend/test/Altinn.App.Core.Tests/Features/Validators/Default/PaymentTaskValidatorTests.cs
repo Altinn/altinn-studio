@@ -4,7 +4,6 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
@@ -24,7 +23,6 @@ public sealed class PaymentTaskValidatorTests
     private readonly Mock<IDataClientWithStorageMetadata> _dataClient = new(MockBehavior.Strict);
     private readonly InstanceIdentifier _instanceId = new(1234, Guid.NewGuid());
     private readonly Instance _instance = new() { Data = [] };
-    private readonly DataType _dataType = new() { Id = PaymentDataType, ActionRequiredToRead = "pay" };
     private readonly PaymentTaskValidator _validator;
 
     public PaymentTaskValidatorTests()
@@ -44,7 +42,6 @@ public sealed class PaymentTaskValidatorTests
             );
         _instance.Id = _instanceId.GetInstanceId();
         _accessor.SetupGet(a => a.Instance).Returns(_instance);
-        _accessor.SetupGet(a => a.DataTypes).Returns([_dataType]);
         _validator = new PaymentTaskValidator(_processReader.Object, _dataClient.Object);
     }
 
@@ -75,7 +72,6 @@ public sealed class PaymentTaskValidatorTests
     }
 
     [Theory]
-    [InlineData(TaskId, null)]
     [InlineData(TaskId, PaymentStatus.Uninitialized)]
     [InlineData(TaskId, PaymentStatus.Created)]
     [InlineData(TaskId, PaymentStatus.Failed)]
@@ -84,46 +80,35 @@ public sealed class PaymentTaskValidatorTests
     [InlineData("Task_Other", PaymentStatus.Skipped)]
     public async Task Validate_RequiresCompletionForThisTaskWithoutDisclosingStatus(
         string paymentTaskId,
-        PaymentStatus? status
+        PaymentStatus status
     )
     {
-        if (status.HasValue)
+        StorePayment(paymentTaskId, status);
+
+        AssertPaymentNotCompleted(await _validator.Validate(_accessor.Object, TaskId, null));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Validate_WithoutExactlyOnePaymentRecord_RequiresCompletionWithoutReadingAny(int records)
+    {
+        for (int i = 0; i < records; i++)
         {
-            StorePayment(paymentTaskId, status.Value);
+            _instance.Data.Add(NewElement());
         }
 
-        var issue = Assert.Single(await _validator.Validate(_accessor.Object, TaskId, null));
+        AssertPaymentNotCompleted(await _validator.Validate(_accessor.Object, TaskId, null));
+    }
 
+    private static void AssertPaymentNotCompleted(List<ValidationIssue> issues)
+    {
+        var issue = Assert.Single(issues);
         Assert.Equal(ValidationIssueSeverity.Error, issue.Severity);
         Assert.Equal("PaymentNotCompleted", issue.Code);
         Assert.Equal("validation_errors.payment_not_completed", issue.CustomTextKey);
         Assert.Null(issue.CustomTextParameters);
         Assert.Null(issue.DataElementId);
-    }
-
-    [Theory]
-    [InlineData(TaskId, 0)]
-    [InlineData(TaskId, 1)]
-    [InlineData(TaskId, 2)]
-    [InlineData("Task_Other", 1)]
-    public async Task Validate_DuplicatePaymentsProduceOneErrorAcrossBothValidators(string boundTask, int maxCount)
-    {
-        _dataType.TaskIds = [boundTask];
-        _dataType.MaxCount = maxCount;
-        _instance.Data.Add(NewElement());
-        _instance.Data.Add(NewElement());
-        var metadata = new Mock<IAppMetadata>();
-        metadata
-            .SetupGet(m => m.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("ttd/app") { DataTypes = [_dataType] });
-        var defaultValidator = new DefaultTaskValidator(metadata.Object);
-
-        var issues = await defaultValidator.ValidateTask(_instance, TaskId, null);
-        issues.AddRange(await _validator.Validate(_accessor.Object, TaskId, null));
-
-        var issue = Assert.Single(issues);
-        Assert.Equal(ValidationIssueSeverity.Error, issue.Severity);
-        Assert.Equal(ValidationIssueCodes.InstanceCodes.TooManyDataElementsOfType, issue.Code);
     }
 
     [Fact]

@@ -176,7 +176,7 @@ Code `InvalidSignatureHash`, severity Error.
 
 ## `validation_errors.payment_not_completed`
 
-The payment task has no completed payment or skipped payment for a free order.
+The payment task does not have exactly one payment record that is paid or, for a free order, skipped.
 
 Code `PaymentNotCompleted`, severity Error.
 
