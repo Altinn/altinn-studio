@@ -641,6 +641,7 @@ public sealed class AppUpgradeServiceTests
         Assert.Equal(LegacyOutcome.Manual, central.Outcome);
         Assert.Contains(central.Findings, f => f.Code == "project.uneditableVersion" && f.Kind == FindingKind.Manual);
         Assert.Empty(central.Changes);
+        Assert.Equal("Upgrade stopped before application", central.Message);
         Assert.Equal(beforeMetadata, centralApp.Text(AppPaths.Metadata));
     }
 

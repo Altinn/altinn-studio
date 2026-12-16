@@ -118,13 +118,17 @@ internal sealed class AppUpgradeService : IDisposable
                     ev => progress.Record(new AppUpgradeProgress(ev.Id, ev.Name, MapProgressState(ev.State), ev.Step)),
                     cancellationToken
                 );
+                // A plan that changes nothing because steps were blocked has stopped before the app is touched: there
+                // is nothing to apply or stage, and the result says so.
+                var stopped = plan.Changes.Count == 0 && plan.Steps.Any(step => step.Status == StepStatus.Blocked);
                 planned = new PlannedUpgrade(
                     MapOutcome(plan.Outcome),
                     plan.Problem,
                     plan.Steps,
                     [.. plan.Changes.Select(c => new AppFileChange(c.Path.Value, c.Operation, c.ChangedBy))],
-                    plan.CanApply,
-                    token => plan.Apply(token: token)
+                    plan.CanApply && !stopped,
+                    token => plan.Apply(token: token),
+                    MigrationBlocked: stopped
                 );
             }
             else
