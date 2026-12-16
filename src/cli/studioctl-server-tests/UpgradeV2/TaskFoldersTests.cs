@@ -333,4 +333,50 @@ public sealed class TaskFoldersTests
         Assert.True(Has(run, AppPaths.LayoutSets));
         Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
     }
+
+    [Fact]
+    public async Task AFileAtADestinationTaskPathStopsTheMove()
+    {
+        const string layoutSets = """
+            { "sets": [
+              { "id": "first", "dataType": "model", "tasks": ["Task_1"] },
+              { "id": "second", "dataType": "model", "tasks": ["Task_2"] }
+            ] }
+            """;
+        var app = App(layoutSets)
+            .WithFile("App/ui/first/layouts/Page.json", Page)
+            .WithFile("App/ui/second/layouts/Page.json", Page)
+            .WithFile("App/ui/Task_2", "Keep this file");
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Equal(["layouts.destinationCollision"], Found(run));
+        Assert.Contains("Task_2", run.Step("layouts.tasks").Findings[0].Message, StringComparison.Ordinal);
+        Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
+        Assert.Equal("Keep this file", run.Text("App/ui/Task_2"));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+    }
+
+    [Theory]
+    [InlineData("App/ui/settings.json", "layouts.settingsPathCollision")]
+    [InlineData("App/ui/Settings.json/child", "layouts.settingsPathCollision")]
+    [InlineData("App/ui/form/settings.json", "layouts.settingsPathCollision")]
+    [InlineData("App/ui/form/Settings.json/child", "layouts.settingsPathCollision")]
+    [InlineData("App/ui/Task_2/SETTINGS.JSON", "layouts.destinationCollision")]
+    [InlineData("App/ui/Task_1/Settings.json/child", "layouts.destinationCollision")]
+    public async Task ExistingNamesCannotAliasTheSettingsFiles(string collidingPath, string code)
+    {
+        const string layoutSets =
+            """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1","Task_2"]}],"uiSettings":{"hideCloseButton":true}}""";
+        var app = App(layoutSets).WithFile("App/ui/form/layouts/Page.json", Page).WithFile(collidingPath, "{}");
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Contains(code, Found(run));
+        Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
+        Assert.False(Has(run, "App/ui/Task_1/layouts/Page.json"));
+        Assert.False(Has(run, AppPaths.UiSettings));
+    }
 }

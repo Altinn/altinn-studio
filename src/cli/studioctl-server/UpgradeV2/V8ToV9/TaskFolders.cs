@@ -39,6 +39,7 @@ internal sealed class TaskFolders : IMigration
     public void Define(MigrationBuilder migration)
     {
         var layoutSets = migration.Edits(FormsAppFiles.LayoutSets);
+        var rootFiles = migration.Reads(FormsAppFiles.UiRootFiles);
         var files = migration.Edits(FormsAppFiles.UiFolderFiles);
         var settings = migration.Edits(FormsAppFiles.UiFolderSettings);
         var global = migration.Edits(FormsAppFiles.UiSettings);
@@ -51,7 +52,7 @@ internal sealed class TaskFolders : IMigration
         {
             if (run.Open(layoutSets) is not { } mapping)
                 return;
-            var app = new UiFolders(run.Open(files), run.Open(settings), run.Read(pages));
+            var app = new UiFolders(run.Read(rootFiles), run.Open(files), run.Open(settings), run.Read(pages));
             var move = new Move(
                 run,
                 new Edits(files, settings, global),
@@ -89,11 +90,13 @@ internal sealed class TaskFolders : IMigration
     private sealed class UiFolders
     {
         public UiFolders(
+            ValueList<RawSource> rootFiles,
             ValueList<RawFile> files,
             ValueList<OpenFile<FormsUiSettingsDocument>> settings,
             ValueList<ReadFile<FormsLayoutDocument>> pages
         )
         {
+            RootFiles = rootFiles.Select(file => file.Path.FileName).ToHashSet(StringComparer.Ordinal);
             Settings = settings.ToDictionary(file => Folder(file.Path), StringComparer.Ordinal);
             var settingsPaths = settings.Select(file => file.Path).ToHashSet();
             Files = files
@@ -116,6 +119,9 @@ internal sealed class TaskFolders : IMigration
             }
         }
 
+        // The files directly in App/ui.
+        public HashSet<string> RootFiles { get; }
+
         // The files of each folder that are moved as they are.
         public Dictionary<string, List<RawFile>> Files { get; }
 
@@ -129,6 +135,14 @@ internal sealed class TaskFolders : IMigration
         public HashSet<string> Subforms { get; } = new(StringComparer.Ordinal);
 
         public bool HasNameIgnoringCase(string name) => Names.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+        public bool HasRootFileIgnoringCase(string name) => RootFiles.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+        public bool HasOtherGlobalSettings() =>
+            RootFiles.Any(name =>
+                name.Equals(AppPaths.TaskSettingsFileName, StringComparison.OrdinalIgnoreCase)
+                && name != AppPaths.TaskSettingsFileName
+            ) || HasNameIgnoringCase(AppPaths.TaskSettingsFileName);
 
         // The name of the folder of App/ui a file is in.
         private static string Folder(AppPath path) => path.Value[(AppPaths.Ui.Length + 1)..].Split('/')[0];
@@ -245,7 +259,15 @@ internal sealed class TaskFolders : IMigration
                 if (SettingsConflict(set) is { } conflict)
                     _left.Add(conflict);
             }
-            if (settings is not null && global is not null && !settings.SameAs(global.Document))
+            if (settings is not null && folders.HasOtherGlobalSettings())
+                _left.Add(
+                    Manual(
+                        "layouts.settingsPathCollision",
+                        $"Name the settings in {AppPaths.Ui} {AppPaths.TaskSettingsFileName}, as v9 reads them.",
+                        "uiSettings"
+                    )
+                );
+            else if (settings is not null && global is not null && !settings.SameAs(global.Document))
                 _left.Add(
                     Manual(
                         "layouts.globalSettingsConflict",
@@ -453,15 +475,18 @@ internal sealed class TaskFolders : IMigration
                                 set.Id
                             )
                         );
-                    else if (folders.HasNameIgnoringCase(folder))
+                    else if (folders.HasNameIgnoringCase(folder) || folders.HasRootFileIgnoringCase(folder))
+                    {
+                        var existing = folders.HasNameIgnoringCase(folder) ? "a folder" : "a file";
                         _left.Add(
                             Manual(
                                 "layouts.destinationCollision",
-                                $"{AppPaths.Ui} has a folder named as the task '{folder}' of the layout set "
+                                $"{AppPaths.Ui} has {existing} named as the task '{folder}' of the layout set "
                                     + $"'{set.Id}', which the pages of the task go to in v9. Move it away.",
                                 set.Id
                             )
                         );
+                    }
                     destinations.TryAdd(folder, set);
                 }
                 foreach (var folder in set.Destinations.Where(folder => folder == set.Id))

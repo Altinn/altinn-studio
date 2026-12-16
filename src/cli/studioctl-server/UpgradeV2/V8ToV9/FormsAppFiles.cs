@@ -103,6 +103,9 @@ internal static class FormsAppFiles
         FormsLayoutSetsDocument.TryParse
     );
 
+    /// <summary>Files directly in <c>App/ui</c>, checked so task folders and global settings do not collide with them.</summary>
+    public static readonly RawFiles UiRootFiles = new(AppPaths.Ui + "/*");
+
     /// <summary>The files of the folders of <c>App/ui</c>, which are moved as they are when a folder moves.</summary>
     public static readonly RawFiles UiFolderFiles = new(AppPaths.Ui + "/*/**/*");
 
