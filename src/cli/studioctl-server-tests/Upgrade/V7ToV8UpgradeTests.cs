@@ -32,7 +32,7 @@ public sealed class V7ToV8UpgradeTests
     )
     {
         var source = Project(Reference(apiId, api) + Reference(coreId, core))
-            .WithFile(AppPaths.Process, Bpmn)
+            .WithFile(AppPaths.Process, V7App.Bpmn)
             .WithFile(Settings, "{}");
         var refusal = new V7ToV8Upgrade().Unsupported(UpgradeRun.Snapshot(source).Description);
         Assert.Equal(unsupported, refusal is not null);
@@ -114,7 +114,7 @@ public sealed class V7ToV8UpgradeTests
     {
         var source = missing == AppPaths.Project ? TestApp.Empty() : Project(Reference("Altinn.App.Api", "7.1.0"));
         if (missing != AppPaths.Process)
-            source = source.WithFile(AppPaths.Process, Bpmn);
+            source = source.WithFile(AppPaths.Process, V7App.Bpmn);
         if (missing != Settings)
             source = source.WithFile(Settings, "{}");
         using var app = new AppFolder(source.WithFile(AppPaths.Dockerfile, Docker));
