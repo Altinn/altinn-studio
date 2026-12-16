@@ -1,7 +1,7 @@
 using System.Linq;
-using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Xunit;
+using static Altinn.Studio.Common.Tests.Domain.App.ProcessFixture;
 
 namespace Altinn.Studio.Common.Tests.Domain.App;
 
@@ -9,22 +9,6 @@ using Assert = Xunit.Assert;
 
 public sealed class V9ProcessGraphTests
 {
-    private const string Namespaces =
-        "xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:altinn=\"http://altinn.no/process\"";
-
-    private static FormsProcessDocument Process(params string[] elements)
-    {
-        string xml =
-            $"<bpmn:definitions {Namespaces}>\n  <bpmn:process id=\"p\">\n"
-            + string.Concat(elements.Select(e => "    " + e + "\n"))
-            + "  </bpmn:process>\n</bpmn:definitions>\n";
-        Assert.True(FormsProcessDocument.TryParse(TextContent.From(xml).Encode(), out var document, out _));
-        return document;
-    }
-
-    private static string Task(string id, string type, string element = "task") =>
-        $"<bpmn:{element} id=\"{id}\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>{type}</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:{element}>";
-
     private static string Flow(string id, string source, string target, string? condition = null) =>
         condition is null
             ? $"<bpmn:sequenceFlow id=\"{id}\" sourceRef=\"{source}\" targetRef=\"{target}\" />"
@@ -35,9 +19,9 @@ public sealed class V9ProcessGraphTests
     {
         var doc = Process(
             "<bpmn:startEvent id=\"Start_1\" />",
-            Task("Task_1", "data"),
+            Typed("Task_1", "data"),
             "<bpmn:exclusiveGateway id=\"Gw_1\" />",
-            Task("PdfTask_Task_1", "pdf", "serviceTask"),
+            Typed("PdfTask_Task_1", "pdf", "serviceTask"),
             "<bpmn:endEvent id=\"End_1\" />",
             Flow("F1", "Start_1", "Task_1"),
             Flow("F2", "Task_1", "Gw_1"),
@@ -58,9 +42,9 @@ public sealed class V9ProcessGraphTests
         Assert.Equal("data", task.Value.TaskType);
         Assert.False(graph.TryGetTask("Missing", out _));
 
-        Assert.True(graph.TryGetExclusiveGateway("Gw_1", out var gw));
+        var gw = Assert.Single(graph.ReachableExclusiveGateways("Gw_1"));
         Assert.Equal("Gw_1", gw.Value.Id);
-        Assert.False(graph.TryGetExclusiveGateway("Task_1", out _));
+        Assert.Empty(graph.ReachableExclusiveGateways("Task_1"));
 
         Assert.Equal(["F3", "F4"], graph.OutgoingFlows("Gw_1").Select(f => f.Value.Id));
         Assert.Equal(["F2"], graph.IncomingFlows("Gw_1").Select(f => f.Value.Id));
@@ -73,8 +57,8 @@ public sealed class V9ProcessGraphTests
     {
         var doc = Process(
             "<bpmn:task id=\"Broken\" />",
-            Task("Dup", "data"),
-            Task("Dup", "signing"),
+            Typed("Dup", "data"),
+            Typed("Dup", "signing"),
             "<bpmn:exclusiveGateway />",
             "<bpmn:exclusiveGateway id=\"Gw\" default=\"F1\" />",
             "<bpmn:exclusiveGateway id=\"Gw\" default=\"F2\" />",
@@ -90,7 +74,7 @@ public sealed class V9ProcessGraphTests
         Assert.Equal("data", task.Value.TaskType);
         Assert.False(graph.TryGetTask("Broken", out _));
 
-        Assert.True(graph.TryGetExclusiveGateway("Gw", out var gw));
+        var gw = Assert.Single(graph.ReachableExclusiveGateways("Gw"));
         Assert.Equal("F1", gw.Value.DefaultFlowId);
 
         var flow = Assert.Single(graph.OutgoingFlows("Dup"));
@@ -101,8 +85,8 @@ public sealed class V9ProcessGraphTests
     public void ReachableExclusiveGatewaysWalksDepthFirstStopsAtNonGatewaysAndHandlesCycles()
     {
         var doc = Process(
-            Task("Task_1", "data"),
-            Task("Task_2", "data"),
+            Typed("Task_1", "data"),
+            Typed("Task_2", "data"),
             "<bpmn:exclusiveGateway id=\"Gw_1\" />",
             "<bpmn:exclusiveGateway id=\"Gw_2\" />",
             "<bpmn:exclusiveGateway id=\"Gw_3\" />",

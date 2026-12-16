@@ -2190,7 +2190,6 @@ sealed record V8ShownValidations
     internal V8ShownValidations(
         IAppDocument document,
         NanoJsonValue list,
-        string path,
         TextRange range,
         ValueList<string> types,
         string? page = null
@@ -2198,14 +2197,10 @@ sealed record V8ShownValidations
     {
         Document = document;
         List = list;
-        Path = path;
         Range = range;
         Types = types;
         Page = page;
     }
-
-    /// <summary>Where the list is written, as a JSON pointer.</summary>
-    public string Path { get; }
 
     /// <summary>Where the list is written in the text of the file.</summary>
     public TextRange Range { get; }
@@ -2313,7 +2308,7 @@ sealed record V8ShownValidations
             types[index++] = type;
         }
 
-        shown = new V8ShownValidations(document, list, path, rangeOf(list), new ValueList<string>(types), page);
+        shown = new V8ShownValidations(document, list, rangeOf(list), new ValueList<string>(types), page);
         return true;
     }
 

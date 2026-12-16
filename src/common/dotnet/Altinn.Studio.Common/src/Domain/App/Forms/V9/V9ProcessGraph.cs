@@ -115,13 +115,6 @@ sealed class V9ProcessGraph
         return _tasksById.TryGetValue(id, out task);
     }
 
-    /// <summary>Gets the first parsed exclusive gateway with <paramref name="id"/>.</summary>
-    public bool TryGetExclusiveGateway(string id, [NotNullWhen(true)] out Gateway? gateway)
-    {
-        SerializationCompat.ThrowIfNull(id, nameof(id));
-        return _gatewaysById.TryGetValue(id, out gateway);
-    }
-
     /// <summary>Parsed sequence flows leaving <paramref name="elementId"/>, in document order.</summary>
     public ValueList<Flow> OutgoingFlows(string elementId)
     {

@@ -124,7 +124,7 @@ internal sealed class SubformPdfConfig : IMigration
         V8ProcessTask Task,
         V8SubformPdfConfig? V8Config,
         AppFileProblem? V8Problem,
-        V9SubformPdfConfig? V9Config,
+        string? V9Config,
         AppFileProblem? V9Problem
     );
 

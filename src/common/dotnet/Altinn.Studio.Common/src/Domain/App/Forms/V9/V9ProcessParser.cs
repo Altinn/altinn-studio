@@ -278,7 +278,7 @@ sealed class V9ProcessParser
     /// </summary>
     public bool TryParseSubformPdfConfig(
         ProcessTaskEntry task,
-        out V9SubformPdfConfig? value,
+        out string? value,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
@@ -334,7 +334,7 @@ sealed class V9ProcessParser
             return false;
         }
 
-        value = new V9SubformPdfConfig(folder);
+        value = folder;
         return true;
     }
 
@@ -583,26 +583,6 @@ sealed record V9ExclusiveGateway
     /// written.
     /// </summary>
     public string? ConnectedDataTypeId { get; }
-}
-
-/// <summary>
-/// The configuration of a <c>subformPdf</c> service task as v9 of the app library reads it: the UI folder of the
-/// subform. Only the parser creates one.
-/// </summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed record V9SubformPdfConfig
-{
-    internal V9SubformPdfConfig(string uiFolder)
-    {
-        UiFolder = uiFolder;
-    }
-
-    /// <summary>The name of the subform's UI folder under <c>App/ui</c>.</summary>
-    public string UiFolder { get; }
 }
 
 /// <summary>The type and configuration of a v9 service task inserted into a process.</summary>

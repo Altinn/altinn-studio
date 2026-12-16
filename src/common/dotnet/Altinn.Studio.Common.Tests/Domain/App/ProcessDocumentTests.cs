@@ -6,29 +6,19 @@ using Xunit;
 
 namespace Altinn.Studio.Common.Tests.Domain.App;
 
+using static ProcessFixture;
 using Assert = Xunit.Assert;
 
 public sealed class ProcessDocumentTests
 {
-    private const string Namespaces =
-        "xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:altinn=\"http://altinn.no/process\"";
-
     private static FormsProcessDocument Document(string text)
     {
         Assert.True(FormsProcessDocument.TryParse(TextContent.From(text).Encode(), out var document, out _));
         return document;
     }
 
-    // A process with the tasks given, each on a line of its own.
     private static FormsProcessDocument Process(params string[] tasks) =>
-        Document(
-            $"<bpmn:definitions {Namespaces}>\n  <bpmn:process id=\"p\">\n    <bpmn:startEvent id=\"start\" />\n"
-                + string.Concat(tasks.Select(task => "    " + task + "\n"))
-                + "  </bpmn:process>\n</bpmn:definitions>\n"
-        );
-
-    private static string Typed(string id, string type, string element = "task") =>
-        $"<bpmn:{element} id=\"{id}\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>{type}</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:{element}>";
+        ProcessFixture.Process(["<bpmn:startEvent id=\"start\" />", .. tasks]);
 
     [Fact]
     public void ADocumentGivesTheTasksOfTheProcessAsPlacesInTheOrderTheyAreWritten()
@@ -520,7 +510,7 @@ public sealed class ProcessDocumentTests
         Assert.True(v8.TryParseSubformPdfConfig(document.Tasks[1], out var secondV8, out _));
         Assert.Null(secondV8);
         Assert.True(v9.TryParseSubformPdfConfig(document.Tasks[1], out var secondV9, out _));
-        Assert.Equal("subform", secondV9?.UiFolder);
+        Assert.Equal("subform", secondV9);
 
         Assert.True(v8.TryParseSubformPdfConfig(document.Tasks[2], out var thirdV8, out _));
         Assert.Null(thirdV8);

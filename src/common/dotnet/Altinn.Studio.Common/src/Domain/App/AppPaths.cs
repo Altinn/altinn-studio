@@ -37,9 +37,6 @@ static class AppPaths
     /// <summary>The central NuGet package version declarations.</summary>
     public const string PackagesPropsName = "Directory.Packages.props";
 
-    /// <summary>The default NuGet dependency lock file next to a project.</summary>
-    public const string PackagesLockFileName = "packages.lock.json";
-
     /// <summary>The local launch profiles, relative to a project's folder.</summary>
     public const string LaunchSettingsInProject = "Properties/launchSettings.json";
 

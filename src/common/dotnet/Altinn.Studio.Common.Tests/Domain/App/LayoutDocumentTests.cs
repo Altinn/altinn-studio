@@ -593,11 +593,9 @@ public sealed class LayoutDocumentTests
             .ToArray();
 
         Assert.Equal(["Schema", "Required"], read[0].ShowValidations?.Types);
-        Assert.Equal("/data/layout/0/showValidations", read[0].ShowValidations?.Path);
         Assert.Equal(["All"], Assert.IsType<V8RepeatingGroup>(read[1]).ValidateOnSaveRow?.Types);
         var buttons = Assert.IsType<V8NavigationButtons>(read[2]);
         Assert.Equal(["Schema"], buttons.ValidateOnNext?.Types);
-        Assert.Equal("/data/layout/2/validateOnNext/show", buttons.ValidateOnNext?.Path);
         Assert.Null(buttons.ValidateOnPrevious);
         var bar = Assert.IsType<V8NavigationBar>(read[3]);
         Assert.Equal(0, bar.ValidateOnForward?.Types.Count);

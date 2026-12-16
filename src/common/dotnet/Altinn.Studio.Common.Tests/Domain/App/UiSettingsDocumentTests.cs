@@ -256,7 +256,6 @@ public sealed class UiSettingsDocumentTests
         );
         Assert.True(new V9UiSettingsParser(taskDoc).TryParsePagesShownValidations(out var pagesShown, out _));
         Assert.NotNull(pagesShown);
-        Assert.Equal("/pages/validationOnNavigation/show", pagesShown.Path);
         Assert.Equal("current", pagesShown.Page);
         Assert.Equal(["Schema", "Required"], pagesShown.Types);
 
@@ -277,7 +276,6 @@ public sealed class UiSettingsDocumentTests
         var globalDoc = Document("""{"validationOnNavigation":{"show":["Schema"]}}""");
         Assert.True(new V9UiSettingsParser(globalDoc).TryParseGlobalShownValidations(out var globalShown, out _));
         Assert.NotNull(globalShown);
-        Assert.Equal("/validationOnNavigation/show", globalShown.Path);
         Assert.Null(globalShown.Page);
         Assert.Equal(["Schema"], globalShown.Types);
 
