@@ -37,6 +37,9 @@ sealed class V9BrowserAssetsWriter
         SetProperty(V9BrowserAssetsParser.ScriptsName, FormatScripts(assets.Scripts));
     }
 
+    internal static string Format(V9BrowserAssets assets) =>
+        $$"""{"stylesheets":{{FormatStylesheets(assets.Stylesheets)}},"scripts":{{FormatScripts(assets.Scripts)}}}""";
+
     private void SetProperty(string name, string json)
     {
         NanoJsonValue root = Document.Root;
