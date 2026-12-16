@@ -20,7 +20,7 @@ func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult)
 	if result.Error != "" {
 		out.Error(result.Error)
 	}
-	printUpgradeVerdict(out, result.ExitCode)
+	printUpgradeVerdict(out, result)
 }
 
 // renderUpgradeSteps prints the steps studioctl-server reported: one line per message, with its status
@@ -97,12 +97,16 @@ func upgradeStatusStyle(status studioctlserver.AppUpgradeStatus) (string, ui.Cel
 }
 
 // printUpgradeVerdict closes every upgrade with what its exit code means.
-func printUpgradeVerdict(out *ui.Output, exitCode int) {
-	switch exitCode {
+func printUpgradeVerdict(out *ui.Output, result studioctlserver.AppUpgradeResult) {
+	switch result.ExitCode {
 	case studioctlserver.AppUpgradeExitSuccess:
 		out.Success("Please verify that the application is still working as expected.")
 	case studioctlserver.AppUpgradeExitManualRequired:
-		out.Warning("Upgrade completed, but some steps need manual follow-up. Please review the warnings above.")
+		message := result.Message
+		if message == "" || message == "upgrade completed" {
+			message = "Upgrade completed, but some steps need manual follow-up. Please review the warnings above."
+		}
+		out.Warning(message)
 	default:
 		out.Warning("Upgrade completed with errors. Please check for errors in the log above.")
 	}

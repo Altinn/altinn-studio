@@ -60,6 +60,7 @@ internal sealed class Report(Action<UpgradeProgress>? observe = null)
         Reading,
         Derived,
         Migration,
+        Blocked,
         Verification,
     }
 
@@ -94,6 +95,30 @@ internal sealed class Report(Action<UpgradeProgress>? observe = null)
         lock (_lock)
             _steps[(stage, index)] = step;
         Tell(new UpgradeProgress(step.Id, step.Name, state, step));
+    }
+
+    public void ReportBlockedMigrations()
+    {
+        var steps = Steps;
+        var waiting = steps
+            .Where(step => step.Status == StepStatus.Blocked)
+            .SelectMany(step => step.BlockedBy.Select(id => (Id: id, step.Name)))
+            .ToLookup(pair => pair.Id, pair => pair.Name, StringComparer.Ordinal);
+        if (waiting.Count == 0)
+            return;
+
+        const string id = "upgrade.blocked";
+        const string name = "Blocked migrations";
+        Started(id, name);
+        var findings = steps
+            .Where(step => waiting.Contains(step.Id))
+            .Select(step =>
+                Finding.Manual(
+                    "migration.blocked",
+                    $"Finish '{step.Name}' to unblock the following migrations.\n  - {string.Join("\n  - ", waiting[step.Id])}"
+                )
+            );
+        Ended(Stage.Blocked, new UpgradeStep(id, name, StepStatus.Manual, [.. findings]));
     }
 
     private void Tell(UpgradeProgress progress)

@@ -130,6 +130,40 @@ public sealed class AppUpgradeEndpointsTests
     }
 
     [Fact]
+    public async Task BlockedMigrationsNameTheirOriginalBlockerAndTheCommandToRunAgain()
+    {
+        var manual = new TestMigration(
+            "layouts",
+            migration => migration.Runs(run => run.Report(Finding.Manual("test.manual", "Fix the layout.")))
+        );
+        var move = new TestMigration(
+            "move",
+            migration =>
+            {
+                migration.Requires("layouts");
+                migration.Edits(Names.A);
+                migration.Runs(_ => { });
+            }
+        );
+        using var app = new TestAppFolder(Names.App("a.json"));
+        using var service = new AppUpgradeService(_ => new TestUpgrade(manual, move, Names.Adds("process", Names.A)));
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true);
+
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.Contains("will not build", result.Message);
+        Assert.Contains("studioctl app upgrade v9", result.Message);
+        var step = Assert.Single(Endpoints.ProjectSteps(result), step => step.Name == "Blocked migrations");
+        var message = Assert.Single(step.Messages);
+        Assert.Equal("TODO", message.Status);
+        Assert.Equal(
+            "Finish 'The layouts' to unblock the following migrations.\n  - The move\n  - The process",
+            message.Text
+        );
+    }
+
+    [Fact]
     public async Task AllFindingKindsAndEvidenceMapToExpectedWireStatuses()
     {
         var where = new Evidence(AppPath.Parse("App/Program.cs"), Line: 12, Symbol: "Configure");

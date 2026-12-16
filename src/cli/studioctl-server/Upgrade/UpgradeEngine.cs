@@ -62,6 +62,7 @@ internal sealed class UpgradeEngine
             if (report.Steps.Any(step => step.Status == StepStatus.Failed))
                 return new UpgradePlan(UpgradeOutcome.Failed, null, report.Steps);
 
+            report.ReportBlockedMigrations();
             report.Started(VerifyingId, VerifyingName);
             var problem =
                 await NotStable(scheduler, graph, schedule.Result)

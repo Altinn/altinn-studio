@@ -104,3 +104,15 @@ func TestRenderUpgradeStepsSummarizesSkippedSteps(t *testing.T) {
 		t.Errorf("lines = %q, want %q", got, want)
 	}
 }
+
+func TestManualUpgradeShowsTheServerVerdict(t *testing.T) {
+	var output bytes.Buffer
+	result := studioctlserver.AppUpgradeResult{
+		ExitCode: studioctlserver.AppUpgradeExitManualRequired,
+		Message:  "Finish the work and run 'studioctl app upgrade v9' again.",
+	}
+	PrintUpgradeResult(ui.NewOutput(&output, &output, false), result)
+	if !strings.Contains(output.String(), result.Message) {
+		t.Errorf("missing verdict in %q", output.String())
+	}
+}

@@ -146,8 +146,17 @@ internal sealed class AppUpgradeService : IDisposable
             return Finish(UpgradeOutcome.Failed, Finding.Failed("checkout.publicationFailed", ex.Message));
         }
 
-        AppUpgradeResult Finish(UpgradeOutcome outcome, Finding? problem = null) =>
-            AppUpgradeResult.From(outcome, plan?.Steps, stagingStep, problem ?? plan?.Problem, stopped);
+        AppUpgradeResult Finish(UpgradeOutcome outcome, Finding? problem = null)
+        {
+            var result = AppUpgradeResult.From(outcome, plan?.Steps, stagingStep, problem ?? plan?.Problem, stopped);
+            if (outcome == UpgradeOutcome.Manual && result.Steps.Any(step => step.Status == StepStatus.Blocked))
+                return result with
+                {
+                    Message =
+                        $"The app will not build until you finish the work blocking the migrations and run 'studioctl app upgrade {request.Kind}' again.",
+                };
+            return result;
+        }
     }
 
     // Apply either published every proposed path or threw before reaching this point.
