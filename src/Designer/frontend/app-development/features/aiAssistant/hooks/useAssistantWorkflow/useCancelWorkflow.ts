@@ -3,7 +3,6 @@ import type { Message, WorkflowStatus } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
 import { useCancelAssistantWorkflowMutation } from 'app-shared/hooks/mutations/useCancelAssistantWorkflowMutation';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
-import { createStillRunningStatus } from './workflowStatus';
 import type { SetWorkflowStatus, WorkflowStatusByThread } from './workflowStatus';
 import type { RunTracker } from './RunTracker';
 
@@ -33,7 +32,7 @@ export const useCancelWorkflow = ({
   const markThreadStillRunning = useCallback(
     (threadId: string, previousStatus: WorkflowStatus | undefined) => {
       runTracker.markStillRunning(threadId);
-      setWorkflowStatus(threadId, createStillRunningStatus(threadId, previousStatus));
+      setWorkflowStatus(threadId, { ...previousStatus, isActive: true });
     },
     [runTracker, setWorkflowStatus],
   );

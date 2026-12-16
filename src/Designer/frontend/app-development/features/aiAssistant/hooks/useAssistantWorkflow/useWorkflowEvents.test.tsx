@@ -56,7 +56,9 @@ describe('useWorkflowEvents', () => {
     });
 
     expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(true);
-    expect(result.current.workflowStatusByThread['thread-a']?.message).toBe('Leser layout-filer');
+    expect(result.current.workflowStatusByThread['thread-a']?.steps?.at(-1)?.message).toBe(
+      'Leser layout-filer',
+    );
     expect(result.current.workflowStatusByThread['thread-a']?.steps).toHaveLength(2);
     // The adopting tab must fetch the initiator's user message right away
     // (not first at completion) — and only once per run.
@@ -294,7 +296,7 @@ describe('useWorkflowEvents', () => {
       });
     });
 
-    expect(result.current.workflowStatusByThread['thread-a']?.message).toBe(
+    expect(result.current.workflowStatusByThread['thread-a']?.steps?.at(-1)?.message).toBe(
       statusMessageForThreadA,
     );
     expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(true);
@@ -376,7 +378,7 @@ describe('useWorkflowEvents', () => {
       });
     });
 
-    const messageBefore = result.current.workflowStatusByThread['thread-a']?.message;
+    const stepsBefore = result.current.workflowStatusByThread['thread-a']?.steps;
 
     await act(async () => {
       capturedOnAgentMessage!({
@@ -385,7 +387,7 @@ describe('useWorkflowEvents', () => {
       } as WorkflowEvent);
     });
 
-    expect(result.current.workflowStatusByThread['thread-a']?.message).toBe(messageBefore);
+    expect(result.current.workflowStatusByThread['thread-a']?.steps).toEqual(stepsBefore);
   });
 
   it('ignores permission requests for threads without an active workflow', async () => {

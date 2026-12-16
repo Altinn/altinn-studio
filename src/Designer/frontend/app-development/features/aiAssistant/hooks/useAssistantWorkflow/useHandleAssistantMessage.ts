@@ -1,6 +1,5 @@
 import { useCallback, useRef } from 'react';
-import type { AssistantMessageData, AssistantMessageEvent } from '@designer/assistant';
-import { createCompletedStatus } from './workflowStatus';
+import type { AssistantMessageEvent } from '@designer/assistant';
 import type { SetWorkflowStatus } from './workflowStatus';
 import type { RunTracker } from './RunTracker';
 import { useSwitchToPushedBranch } from './useSwitchToPushedBranch';
@@ -20,14 +19,6 @@ export const useHandleAssistantMessage = ({
 }: UseHandleAssistantMessageProps): ((event: AssistantMessageEvent) => void) => {
   const switchToPushedBranch = useSwitchToPushedBranch();
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
-
-  const markWorkflowCompleted = useCallback(
-    (threadId: string, assistantMessage: AssistantMessageData) => {
-      runTracker.markTerminated(threadId);
-      setWorkflowStatus(threadId, createCompletedStatus(threadId, assistantMessage));
-    },
-    [runTracker, setWorkflowStatus],
-  );
 
   return useCallback(
     (event: AssistantMessageEvent) => {
@@ -52,12 +43,13 @@ export const useHandleAssistantMessage = ({
         }
       }
 
-      markWorkflowCompleted(threadId, assistantMessage);
+      runTracker.markTerminated(threadId);
+      setWorkflowStatus(threadId, { isActive: false });
 
       if (assistantMessage.pushedBranch) {
         switchToPushedBranch(assistantMessage.pushedBranch);
       }
     },
-    [switchToPushedBranch, markWorkflowCompleted, refreshMessages],
+    [switchToPushedBranch, refreshMessages, runTracker, setWorkflowStatus],
   );
 };

@@ -292,7 +292,7 @@ describe('useCancelWorkflow', () => {
     const status = result.current.workflowStatusByThread['thread-a'];
     expect(status?.isActive).toBe(true);
     expect(status?.steps).toHaveLength(1);
-    expect(status?.message).toBe('Skanner repo');
+    expect(status?.steps?.at(-1)?.message).toBe('Skanner repo');
     consoleErrorSpy.mockRestore();
   });
 

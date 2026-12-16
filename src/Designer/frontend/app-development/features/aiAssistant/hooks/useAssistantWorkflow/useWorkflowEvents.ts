@@ -48,9 +48,7 @@ export const useWorkflowEvents = ({
         // No active workflow here means another tab started the run — adopt
         // it, unless the status is a straggler from a run that just ended.
         if (!status?.isActive && runTracker.isRecentlyTerminated(threadId)) return status;
-        const activeStatus: WorkflowStatus = status?.isActive
-          ? status
-          : { isActive: true, sessionId: threadId };
+        const activeStatus: WorkflowStatus = status?.isActive ? status : { isActive: true };
         const receivedAtMs = performance.now();
         return withStatusMessage(activeStatus, {
           text: data?.message || DEFAULT_WORKFLOW_WAIT_MESSAGE,

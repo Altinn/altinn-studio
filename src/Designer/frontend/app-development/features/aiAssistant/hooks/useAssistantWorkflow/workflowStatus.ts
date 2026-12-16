@@ -1,10 +1,4 @@
-import type {
-  AssistantMessageData,
-  PermissionRequest,
-  TrailStep,
-  WorkflowStatus,
-} from '@designer/assistant';
-import { getAssistantMessageTimestamp } from '../../utils/messageUtils';
+import type { PermissionRequest, TrailStep, WorkflowStatus } from '@designer/assistant';
 
 const INITIAL_WORKFLOW_MESSAGE = 'Tenker på oppgaven';
 
@@ -37,44 +31,13 @@ export function updateThreadStatus(
   return { ...statusByThread, [threadId]: nextStatus };
 }
 
-export function createStartedStatus(threadId: string): WorkflowStatus {
+export function createStartedStatus(): WorkflowStatus {
   const initialStep: TrailStep = {
     id: 'initial',
     message: INITIAL_WORKFLOW_MESSAGE,
     offsetMs: 0,
   };
-  return {
-    isActive: true,
-    sessionId: threadId,
-    currentStep: 'Initializing',
-    message: INITIAL_WORKFLOW_MESSAGE,
-    steps: [initialStep],
-  };
-}
-
-export function createCompletedStatus(
-  threadId: string,
-  assistantMessage: AssistantMessageData,
-): WorkflowStatus {
-  return {
-    isActive: false,
-    sessionId: threadId,
-    currentStep: 'Completed',
-    message: 'AI agent workflow completed successfully',
-    lastCompletedAt: getAssistantMessageTimestamp(assistantMessage),
-    filesChanged: assistantMessage.filesChanged || [],
-  };
-}
-
-export function createStillRunningStatus(
-  threadId: string,
-  previousStatus: WorkflowStatus | undefined,
-): WorkflowStatus {
-  return {
-    ...previousStatus,
-    isActive: true,
-    sessionId: previousStatus?.sessionId ?? threadId,
-  };
+  return { isActive: true, steps: [initialStep] };
 }
 
 export function withStatusMessage(
@@ -89,15 +52,12 @@ export function withStatusMessage(
     const updated: TrailStep = { ...steps[matchIndex], message: text };
     return {
       ...status,
-      message: text,
       steps: [...steps.slice(0, matchIndex), updated, ...steps.slice(matchIndex + 1)],
     };
   }
 
-  // Dedupe identical text bursts; refresh legacy `message` only.
-  if (lastStep?.message === text) {
-    return { ...status, message: text };
-  }
+  // Dedupe identical text bursts.
+  if (lastStep?.message === text) return status;
 
   const newStep: TrailStep = {
     id: `${steps.length}-${Math.round(receivedAtMs)}`,
@@ -105,7 +65,7 @@ export function withStatusMessage(
     offsetMs: receivedAtMs - runStartedAtMs,
     toolUseId,
   };
-  return { ...status, message: text, steps: [...steps, newStep] };
+  return { ...status, steps: [...steps, newStep] };
 }
 
 export function withPermissionRequest(

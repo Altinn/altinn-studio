@@ -41,7 +41,7 @@ export const useStartWorkflow = ({
       if (!currentBranch)
         throw new Error('Current branch is unknown — branch query has not loaded');
       runTracker.markStarted(threadId);
-      setWorkflowStatus(threadId, createStartedStatus(threadId));
+      setWorkflowStatus(threadId, createStartedStatus());
       const start = startWorkflow({
         threadId,
         payload: createWorkflowFormData({

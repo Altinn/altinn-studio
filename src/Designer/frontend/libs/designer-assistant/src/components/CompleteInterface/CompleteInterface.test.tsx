@@ -153,7 +153,7 @@ describe('CompleteInterface', () => {
       messages: mockMessages,
       activeThreadId: '1',
       workflowStatusByThread: {
-        '1': { isActive: true, sessionId: '1', message: loadingBubbleMessage },
+        '1': { isActive: true, steps: [{ id: 'a', message: loadingBubbleMessage, offsetMs: 0 }] },
       },
     });
 
@@ -166,7 +166,7 @@ describe('CompleteInterface', () => {
       messages: mockMessages,
       activeThreadId: '1',
       workflowStatusByThread: {
-        '2': { isActive: true, sessionId: '2', message: loadingBubbleMessage },
+        '2': { isActive: true, steps: [{ id: 'a', message: loadingBubbleMessage, offsetMs: 0 }] },
       },
     });
 

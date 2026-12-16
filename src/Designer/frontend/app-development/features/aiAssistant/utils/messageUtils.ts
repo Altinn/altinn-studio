@@ -1,13 +1,9 @@
-import type { AssistantMessage, AssistantMessageData, UserMessage } from '@designer/assistant';
+import type { AssistantMessage, UserMessage } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
 import type { CreateChatMessagePayload } from 'app-shared/types/api';
 
 export const WORKFLOW_ERROR_MESSAGE =
   'Beklager, noe gikk galt under behandlingen av forespørselen din. Prøv igjen, eller ta kontakt med oss.';
-
-export function getAssistantMessageTimestamp(assistantMessage: AssistantMessageData): Date {
-  return new Date(assistantMessage.timestamp || Date.now());
-}
 
 export function createWorkflowErrorMessage(content: string): AssistantMessage {
   return {
