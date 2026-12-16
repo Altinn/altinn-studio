@@ -28,6 +28,17 @@ public sealed class ProjectFileDocumentTests
     private static string Property(string text) => Assert.Single(ProjectFile.Read(Document(text)).Properties).Value;
 
     [Fact]
+    public void ReplacesOnlyMatchingPropertyValues()
+    {
+        const string text =
+            "<Project><PropertyGroup><Name>A</Name><name>B</name><Other>A</Other></PropertyGroup></Project>";
+        Assert.Equal(
+            "<Project><PropertyGroup><Name>C</Name><name>B</name><Other>A</Other></PropertyGroup></Project>",
+            Write(text, writer => writer.ReplacePropertyValue("name", "A", "C"))
+        );
+    }
+
+    [Fact]
     public void ADocumentGivesThePropertiesAndItemsAsPlacesInTheOrderTheyAreWritten()
     {
         var document = Document(

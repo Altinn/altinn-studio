@@ -37,8 +37,7 @@ internal sealed class AssemblyName : IMigration
             if (run.Open(project) is not { } projectFile)
                 return;
 
-            var said = ProjectFile.Read(projectFile.Document);
-            if (!HasOldAssemblyName(said))
+            if (!new ProjectFileWriter(projectFile.Edit).ReplacePropertyValue("AssemblyName", OldName, NewName))
                 return;
 
             RenameInDockerfile(run.Open(dockerfile), run);
@@ -53,7 +52,6 @@ internal sealed class AssemblyName : IMigration
                 RenameInCode(codeFile, run);
             }
 
-            new ProjectFileWriter(projectFile.Edit).SetProperty("AssemblyName", NewName);
             run.Report(
                 Finding.Changed(
                     "project.assemblyRenamed",
@@ -63,12 +61,6 @@ internal sealed class AssemblyName : IMigration
             );
         });
     }
-
-    private static bool HasOldAssemblyName(ProjectFile project) =>
-        project.Properties.Any(property =>
-            string.Equals(property.Name, "AssemblyName", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(property.Value, OldName, StringComparison.Ordinal)
-        );
 
     private static void RenameInDockerfile(OpenFile<DockerfileDocument>? file, MigrationRun run)
     {

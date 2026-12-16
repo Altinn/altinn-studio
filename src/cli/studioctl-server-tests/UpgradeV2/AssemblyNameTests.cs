@@ -14,6 +14,26 @@ public sealed class AssemblyNameTests
         UpgradeRun.Of(app, [new AssemblyName(), .. extra]);
 
     [Fact]
+    public async Task ReleaseKeepsItsOwnAssemblyName()
+    {
+        const string project = """
+            <Project>
+              <PropertyGroup><AssemblyName>Altinn.App</AssemblyName></PropertyGroup>
+              <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+                <AssemblyName>Service</AssemblyName>
+              </PropertyGroup>
+            </Project>
+            """;
+        var run = await Run(TestApp.Empty().WithFile(AppPaths.Project, project));
+
+        Assert.Equal(
+            project.Replace("Altinn.App", "Altinn.Application", StringComparison.Ordinal),
+            run.Text(AppPaths.Project)
+        );
+        Assert.Equal("project.assemblyRenamed", Assert.Single(run.Step(Id).Findings).Code);
+    }
+
+    [Fact]
     public async Task TheAssemblyIsRenamedAndKeepsItsRootNamespace()
     {
         var app = TestApp

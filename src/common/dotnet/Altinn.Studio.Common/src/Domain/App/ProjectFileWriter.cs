@@ -98,6 +98,28 @@ sealed class ProjectFileWriter
         return found;
     }
 
+    /// <summary>Replaces a property value wherever it occurs, leaving other configurations alone.</summary>
+    public bool ReplacePropertyValue(string name, string oldValue, string newValue)
+    {
+        SerializationCompat.ThrowIfNull(name, nameof(name));
+        SerializationCompat.ThrowIfNull(oldValue, nameof(oldValue));
+        SerializationCompat.ThrowIfNull(newValue, nameof(newValue));
+        bool replaced = false;
+        foreach (ProjectPropertyEntry property in _document.Properties)
+        {
+            if (
+                ProjectFileDocument.Is(property.Node, name)
+                && string.Equals(property.Node.Text.Trim(), oldValue, StringComparison.Ordinal)
+            )
+            {
+                _edit.Xml.SetText(property.Node, newValue);
+                replaced = true;
+            }
+        }
+
+        return replaced;
+    }
+
     /// <summary>
     /// Sets a property to a value: in every property group that sets it, whatever its condition, and otherwise in the
     /// first property group without a condition, or in a new one at the start of the file.
