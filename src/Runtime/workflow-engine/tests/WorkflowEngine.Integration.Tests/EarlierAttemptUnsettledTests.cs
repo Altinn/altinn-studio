@@ -281,7 +281,7 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
     private async Task AbandonTheLease(Guid workflowId)
     {
         await using var context = CreateDbContext();
-        await context.Database.ExecuteSqlInterpolatedAsync(
+        await context.Database.ExecuteSqlAsync(
             $"UPDATE engine.workflows SET heartbeat_at = now() - interval '1 hour', lease_token = gen_random_uuid() WHERE id = {workflowId}",
             TestContext.Current.CancellationToken
         );
