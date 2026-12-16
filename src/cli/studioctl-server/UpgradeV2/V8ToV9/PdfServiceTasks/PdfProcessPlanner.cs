@@ -293,13 +293,13 @@ internal static class PdfProcessPlanner
                     ? anchors[0]
                     : sourceElement;
 
-            writer.InsertPdfServiceTask(
+            writer.InsertServiceTask(
                 flow.Entry,
                 sourceAnchor,
                 pdfTaskId,
                 PdfTaskName,
                 newFlowId,
-                hasOwnUiFolder ? null : taskId
+                new V9ServiceTaskConfig.Pdf(hasOwnUiFolder ? null : taskId)
             );
             insertedIds.Add(pdfTaskId);
             insertedIds.Add(newFlowId);

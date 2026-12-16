@@ -129,6 +129,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new DataTypeTaskIds(),
             new PdfServiceTasks(),
             new ServiceOwnerPolicy(),
+            new EFormidlingServiceTasks(),
             // After the migrations that put PDF and eFormidling service tasks into the process.
             new InsertedServiceTaskPolicy(),
             new FeedbackTasksBehindServiceTasks(),
