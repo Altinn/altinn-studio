@@ -10,6 +10,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [9.0.0-preview.18] - 2026-12-16
+
 ### Added
 
 - Build warnings for PDFs, which the app creates as the service owner: data that needs a read action the PDF does not require (`ALTINNAPP0802`), `authContext` in a PDF (`ALTINNAPP0803`), and `ProcessDataRead` or options providers that require a logged-in user (`ALTINNAPP0804`). ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
