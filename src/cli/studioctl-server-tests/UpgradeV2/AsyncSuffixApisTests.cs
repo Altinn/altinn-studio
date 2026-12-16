@@ -59,6 +59,16 @@ public sealed class AsyncSuffixApisTests
                         }
                     }
 
+                    namespace Altinn.App.Core.Features.ExternalApi
+                    {
+                        public interface IExternalApiClient
+                        {
+                            string Id { get; }
+                            System.Threading.Tasks.Task<object> GetExternalApiDataAsync(
+                                string instanceId, System.Collections.Generic.Dictionary<string, string> queryParams);
+                        }
+                    }
+
                     namespace Altinn.App.Core.Helpers
                     {
                         public static class JsonSerializerPermissive
@@ -113,6 +123,16 @@ public sealed class AsyncSuffixApisTests
                             string GatewayId { get; }
                             System.Threading.Tasks.Task<System.Collections.Generic.List<string>> Filter(
                                 System.Collections.Generic.List<string> outgoingFlows);
+                        }
+                    }
+
+                    namespace Altinn.App.Core.Features.ExternalApi
+                    {
+                        public interface IExternalApiClient
+                        {
+                            string Id { get; }
+                            System.Threading.Tasks.Task<object> GetExternalApiData(
+                                string instanceId, System.Collections.Generic.Dictionary<string, string> queryParams);
                         }
                     }
 
@@ -701,5 +721,235 @@ public sealed class AsyncSuffixApisTests
                 Assert.Equal(("csharp.rewrite.checkAsyncSuffix", FindingKind.Warning), (finding.Code, finding.Kind))
         );
         CompilesAgainstV9(run, app);
+    }
+
+    [Fact]
+    public async Task WithTheProjectOverrideOfExternalPackageBaseIsStableAfterRedundantUsings()
+    {
+        const string coreStub = """
+            namespace Altinn.App.Core.Models
+            {
+                public sealed class AppOptions { }
+            }
+
+            namespace Altinn.App.Core.Features
+            {
+                public interface IAppOptionsProvider
+                {
+                    string Id { get; }
+                    System.Threading.Tasks.Task<Altinn.App.Core.Models.AppOptions> GetAppOptionsAsync(
+                        string? language, System.Collections.Generic.Dictionary<string, string> keyValuePairs);
+                }
+            }
+            """;
+        const string packageStub = """
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using Altinn.App.Core.Features;
+            using Altinn.App.Core.Models;
+
+            namespace External.Options
+            {
+                public abstract class BaseOptionsProvider : IAppOptionsProvider
+                {
+                    public abstract string Id { get; }
+
+                    public virtual Task<AppOptions> GetAppOptionsAsync(
+                        string? language,
+                        Dictionary<string, string> keyValuePairs
+                    ) => Task.FromResult(new AppOptions());
+                }
+            }
+            """;
+        var project = TestProject.Referencing(("Altinn.App.Core", coreStub), ("External.Options", packageStub));
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                "App/App.csproj",
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                  </PropertyGroup>
+                </Project>
+                """
+            )
+            .WithFile(
+                "App/logic/CustomOptionsProvider.cs",
+                """
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Models;
+                using External.Options;
+
+                namespace Altinn.App.Logic;
+
+                public class CustomOptionsProvider : BaseOptionsProvider
+                {
+                    public override string Id => "custom";
+
+                    public override async Task<AppOptions> GetAppOptionsAsync(
+                        string? language,
+                        Dictionary<string, string> keyValuePairs
+                    )
+                    {
+                        keyValuePairs.Add("kind", "custom");
+                        return await base.GetAppOptionsAsync(language, keyValuePairs);
+                    }
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V8Project.Value, project),
+            new ImplicitUsings(),
+            new AsyncSuffixApis(),
+            new RedundantUsings()
+        );
+
+        Assert.Equal(
+            """
+            using Altinn.App.Core.Models;
+            using External.Options;
+
+            namespace Altinn.App.Logic;
+
+            public class CustomOptionsProvider : BaseOptionsProvider
+            {
+                public override string Id => "custom";
+
+                public override async Task<AppOptions> GetAppOptionsAsync(
+                    string? language,
+                    Dictionary<string, string> keyValuePairs
+                )
+                {
+                    keyValuePairs.Add("kind", "custom");
+                    return await base.GetAppOptions(language, keyValuePairs);
+                }
+            }
+            """,
+            run.Text("App/logic/CustomOptionsProvider.cs")
+        );
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.removeAsyncSuffix", 18), (finding.Code, finding.Evidence[0].Line));
+    }
+
+    [Fact]
+    public async Task WithTheProjectMethodHidingBaseInterfaceImplementationWithNewIsLeftAndStable()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                "App/App.csproj",
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                  </PropertyGroup>
+                </Project>
+                """
+            )
+            .WithFile(
+                "App/logic/BaseClient.cs",
+                """
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features.ExternalApi;
+
+                public class BaseClient : IExternalApiClient
+                {
+                    public string Id => "base";
+
+                    public async Task<object> GetExternalApiDataAsync(string instanceId, Dictionary<string, string> queryParams) =>
+                        await Task.FromResult<object>(instanceId);
+                }
+                """
+            )
+            .WithFile(
+                "App/logic/DerivedClient.cs",
+                """
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+
+                public class DerivedClient : BaseClient
+                {
+                    public new async Task<object> GetExternalApiDataAsync(string instanceId, Dictionary<string, string> queryParams) =>
+                        await Task.FromResult<object>(instanceId);
+                }
+                """
+            )
+            .WithFile(
+                "App/logic/ClientCaller.cs",
+                """
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+
+                public class ClientCaller(DerivedClient client)
+                {
+                    public Task<object> Fetch(string instanceId, Dictionary<string, string> queryParams) =>
+                        client.GetExternalApiDataAsync(instanceId, queryParams);
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V8Project.Value, _v8.Value),
+            new ImplicitUsings(),
+            new AsyncSuffixApis(),
+            new RedundantUsings()
+        );
+
+        Assert.Contains(
+            "GetExternalApiData(string instanceId",
+            run.Text("App/logic/BaseClient.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "public new async Task<object> GetExternalApiDataAsync(",
+            run.Text("App/logic/DerivedClient.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "client.GetExternalApiDataAsync(instanceId, queryParams);",
+            run.Text("App/logic/ClientCaller.cs"),
+            StringComparison.Ordinal
+        );
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal("csharp.rewrite.removeAsyncSuffix", finding.Code);
+        Assert.Equal("App/logic/BaseClient.cs", finding.Evidence[0].Path.Value);
+    }
+
+    [Fact]
+    public async Task WithTheProjectIntermediateInterfaceAndReimplementationAreRenamedAndStable()
+    {
+        var app = App(
+            (
+                "App/logic/Clients.cs",
+                """
+                using Altinn.App.Core.Features.ExternalApi;
+
+                public interface ICustomApiClient : IExternalApiClient { }
+
+                public class IndirectClient : ICustomApiClient
+                {
+                    public string Id => "indirect";
+
+                    public Task<object> GetExternalApiDataAsync(string instanceId, Dictionary<string, string> queryParams) =>
+                        Task.FromResult<object>(instanceId);
+                }
+
+                public class ReimplementingClient : IndirectClient, IExternalApiClient
+                {
+                    public new Task<object> GetExternalApiDataAsync(string instanceId, Dictionary<string, string> queryParams) =>
+                        Task.FromResult<object>(instanceId);
+                }
+                """
+            )
+        );
+
+        var run = await Run(app, compiled: true);
+
+        Assert.DoesNotContain("GetExternalApiDataAsync", run.Text("App/logic/Clients.cs"), StringComparison.Ordinal);
+        Assert.Equal(2, run.Step(Id).Findings.SelectMany(f => f.Evidence).Count());
     }
 }

@@ -27,26 +27,27 @@ internal static class TestProject
     public static CSharpProject Referencing(
         CSharpParseOptions options,
         params (string Assembly, string Code)[] libraries
-    ) =>
-        new(
+    )
+    {
+        var references = new List<MetadataReference>(_runtime.Value);
+        foreach (var (assembly, code) in libraries)
+            references.Add(Library(assembly, code, references));
+        return new(
             options,
             CSharpCompilation.Create(
                 "App",
-                references:
-                [
-                    .. _runtime.Value,
-                    .. libraries.Select(library => Library(library.Assembly, library.Code)),
-                ],
+                references: references,
                 options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             )
         );
+    }
 
-    private static MetadataReference Library(string assembly, string code)
+    private static MetadataReference Library(string assembly, string code, IEnumerable<MetadataReference> references)
     {
         var compilation = CSharpCompilation.Create(
             assembly,
             [CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken)],
-            _runtime.Value,
+            references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
         using var image = new MemoryStream();

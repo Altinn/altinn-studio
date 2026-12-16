@@ -50,17 +50,36 @@ internal static class LibraryMembers
         };
 
     // By the name as written, since an explicit implementation has the interface in its name.
+    // Only interfaces named in the type's own base list (directly, or through another interface it names) map to
+    // members declared on this type: a class that only inherits an interface from a base class keeps its base class's
+    // implementation, so a hiding `new` method or an override of an external base class does not implement it here.
     private static bool Implements(ISymbol symbol, string name) =>
         symbol.ContainingType is { } type
-        && type.AllInterfaces.Any(contract =>
-            AppLibrary.Declares(contract)
-            && contract
-                .GetMembers(name)
-                .Any(member =>
-                    SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member), symbol)
-                    || ImplementsWithAddedGlobalUsings(symbol, member)
-                )
-        );
+        && OwnInterfaces(type)
+            .Any(contract =>
+                AppLibrary.Declares(contract)
+                && contract
+                    .GetMembers(name)
+                    .Any(member =>
+                        SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member), symbol)
+                        || ImplementsWithAddedGlobalUsings(symbol, member)
+                    )
+            );
+
+    private static IEnumerable<INamedTypeSymbol> OwnInterfaces(INamedTypeSymbol type)
+    {
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var direct in type.Interfaces)
+        {
+            if (seen.Add(direct))
+                yield return direct;
+            foreach (var inherited in direct.AllInterfaces)
+            {
+                if (seen.Add(inherited))
+                    yield return inherited;
+            }
+        }
+    }
 
     // An earlier migration may have added a parameter whose type relies on a namespace the upgrade adds as a global
     // using, which V8Project does not yet import. That parameter binds as an error type here, so Roslyn cannot match
@@ -68,7 +87,7 @@ internal static class LibraryMembers
     private static bool ImplementsWithAddedGlobalUsings(ISymbol symbol, ISymbol member)
     {
         if (
-            symbol is not IMethodSymbol method
+            symbol is not IMethodSymbol { IsStatic: false, IsOverride: false } method
             || member is not IMethodSymbol contract
             || method.Parameters.Length != contract.Parameters.Length
             || !method.Parameters.Any(parameter => parameter.Type.TypeKind == TypeKind.Error)
