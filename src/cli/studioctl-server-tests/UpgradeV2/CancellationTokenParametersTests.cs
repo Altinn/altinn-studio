@@ -863,24 +863,37 @@ public sealed class CancellationTokenParametersTests
     }
 
     [Fact]
-    public async Task RunningAgainWithoutTheProjectAndAgainstV9ChangesNothing()
+    public async Task RunningAgainWithV8ReferencesOrWithoutTheProjectChangesNothing()
     {
-        var first = await Run(App(Processor), compiled: true);
+        var token = TestContext.Current.CancellationToken;
+        var first = await Run(App("using System.Threading;\n" + Processor), compiled: true);
         var migrated = first.Text(Path);
+        AssertCompilesAgainstV9(first);
 
+        // An app already upgraded to v9 does not have a v8 project value: V8Project.Problem rejects a v9
+        // compilation because v9 removed IProcessTaskEnd, so a real run on a v9 app always works from syntax.
+        // The engine's own second run reuses the pre-upgrade v8 references.
+        var v9Compilation = _v9.Value.WithoutCode.AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText(migrated, path: Path, cancellationToken: token)
+        );
+        Assert.DoesNotContain(v9Compilation.GetDiagnostics(token), d => d.Severity == DiagnosticSeverity.Error);
+        var problem = V8Project.Problem(new LoadedCSharpProject(v9Compilation, _v9.Value, []), token);
+        Assert.NotNull(problem);
+        Assert.Contains("does not find v8", problem, StringComparison.Ordinal);
+
+        var withV8Project = await UpgradeRun.Of(
+            first.Result.Given(V8Project.Value, _v8.Value),
+            new CancellationTokenParameters()
+        );
         var withoutProject = await UpgradeRun.Of(
             first.Result.Given(V8Project.Value, null),
             new CancellationTokenParameters()
         );
-        var againstV9 = await UpgradeRun.Of(
-            first.Result.Given(V8Project.Value, _v9.Value),
-            new CancellationTokenParameters()
-        );
 
+        Assert.Empty(withV8Project.Step(Id).Findings);
         Assert.Empty(withoutProject.Step(Id).Findings);
-        Assert.Empty(againstV9.Step(Id).Findings);
+        Assert.Equal(migrated, withV8Project.Text(Path));
         Assert.Equal(migrated, withoutProject.Text(Path));
-        Assert.Equal(migrated, againstV9.Text(Path));
     }
 
     [Theory]
