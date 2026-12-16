@@ -38,6 +38,7 @@ internal sealed class RuleHandlerParser
     private readonly Dictionary<string, JavaScriptFunction> _dataProcessingFunctions = new();
     private readonly Dictionary<string, object?> _globalConstants = new();
     private HashSet<string>? _conditionalNames;
+    private bool _lacksConditionalObject;
     private HashSet<string>? _dataProcessingNames;
 
     private readonly Action<string>? _warn;
@@ -59,6 +60,7 @@ internal sealed class RuleHandlerParser
         _dataProcessingFunctions.Clear();
         _globalConstants.Clear();
         _conditionalNames = null;
+        _lacksConditionalObject = false;
         _dataProcessingNames = null;
         if (jsContent is null)
             return;
@@ -77,6 +79,7 @@ internal sealed class RuleHandlerParser
             RemoveReassigned("ruleHandlerObject", _dataProcessingFunctions);
             if (!ReachesBeyondTheScript(program))
             {
+                _lacksConditionalObject = !jsContent.Contains("conditionalRuleHandlerObject", StringComparison.Ordinal);
                 _conditionalNames = DeclaredNames(program, "conditionalRuleHandlerObject", assigned);
                 _dataProcessingNames = DeclaredNames(program, "ruleHandlerObject", assigned);
             }
@@ -122,6 +125,12 @@ internal sealed class RuleHandlerParser
     /// <see cref="LacksDataProcessingFunction"/> for the conditional rendering handler object.
     /// </summary>
     public bool LacksConditionalFunction(string functionName) => _conditionalNames?.Contains(functionName) == false;
+
+    /// <summary>
+    /// Whether the script certainly never creates conditionalRuleHandlerObject, so the v8 frontend skipped every
+    /// conditional rendering rule, as it did without a handler file.
+    /// </summary>
+    public bool LacksConditionalObject => _lacksConditionalObject;
 
     /// <summary>
     /// Get all global constants extracted from the file

@@ -135,6 +135,24 @@ public sealed class LegacyRuleInputsTests
         Assert.Equal(lacks, parser.LacksDataProcessingFunction("missing"));
     }
 
+    // v8 skipped every conditional rule while the script never created conditionalRuleHandlerObject.
+    [Theory]
+    [InlineData("var ruleHandlerObject = { sum: function(obj) { return obj.a; } };", true)]
+    [InlineData("// No conditional rendering functions", true)]
+    [InlineData("var conditionalRuleHandlerObject = {};", false)]
+    [InlineData("conditionalRuleHandlerObject = {};", false)]
+    [InlineData("window['conditional' + 'RuleHandlerObject'] = {};", false)]
+    [InlineData("this['conditional' + 'RuleHandlerObject'] = {};", false)]
+    [InlineData("eval(source);", false)]
+    [InlineData("var ruleHandlerObject = {", false)]
+    public void HandlerLacksTheConditionalObjectOnlyWhenNothingCanCreateIt(string script, bool lacks)
+    {
+        var parser = new RuleHandlerParser("RuleHandler.js");
+        parser.Parse(script);
+
+        Assert.Equal(lacks, parser.LacksConditionalObject);
+    }
+
     // Each of these gives window.ruleHandlerObject a 'missing' member when v4 ran the script.
     [Theory]
     [InlineData("var ruleHandlerObject = {}; window['ruleHandlerObject'].missing = helper;")]
