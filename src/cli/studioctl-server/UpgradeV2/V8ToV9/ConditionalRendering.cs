@@ -252,7 +252,7 @@ internal sealed class ConditionalRendering : IMigration
 
         private ValueList<FormsOption>? OptionList(string id)
         {
-            if (id.Length == 0 || !_optionFiles.TryGetValue(id, out var raw))
+            if (id is "" or "." or ".." || !_optionFiles.TryGetValue(id, out var raw))
                 return null;
             if (_parsedOptions.TryGetValue(id, out var cached))
                 return cached;

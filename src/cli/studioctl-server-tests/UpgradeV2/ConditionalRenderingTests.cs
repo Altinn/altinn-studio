@@ -444,4 +444,26 @@ public sealed class ConditionalRenderingTests
         Assert.Empty(run.Step("layouts.conditionalRendering").Findings);
         Assert.Empty(run.Step("layouts.conditionalRendering").ChangedFiles);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("nested/list")]
+    [InlineData(@"nested\list")]
+    public async Task OnlyStandaloneOptionIdsIdentifyOptionFiles(string optionsId)
+    {
+        var encoded = System.Text.Json.JsonSerializer.Serialize(optionsId);
+        var app = App(
+                """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isEmpty","inputParams":{"value":"model.answer"},"selectedFields":{"a":"details"}}}}}""",
+                $$$"""{"data":{"layout":[{"id":"answer","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":{{{encoded}}}},{"id":"details","type":"Paragraph"}]}}"""
+            )
+            .WithFile("App/options/..json", """[{"value":"yes"}]""")
+            .WithFile("App/options/...json", """[{"value":"yes"}]""")
+            .WithFile("App/options/nested/list.json", """[{"value":"yes"}]""");
+
+        var run = await UpgradeRun.Of(Typed(app), new ConditionalRendering());
+
+        Assert.Equal(["layouts.conditionalFailed hide"], Found(run));
+    }
 }
