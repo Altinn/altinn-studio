@@ -99,6 +99,27 @@ public sealed class CheckoutTests
     }
 
     [Fact]
+    public void CancellingStopsBeforeTheFirstFileIsWrittenAndNotBetweenFiles()
+    {
+        using var app = new AppFolder(Names.App("a.json", "b.json"));
+        var checkout = new Checkout(app.Root);
+        var snapshot = checkout.Read(TestContext.Current.CancellationToken);
+        FileWrite[] writes = [Write(snapshot, "a.json", "new a"), Write(snapshot, "b.json", "new b")];
+
+        using var before = new CancellationTokenSource();
+        before.Cancel();
+        Assert.Throws<OperationCanceledException>(() => checkout.Apply(writes, null, before.Token));
+        Assert.Equal(Names.None, app.Text("a.json"));
+        Assert.Equal(Names.None, app.Text("b.json"));
+
+        // Cancelled while the first file is written: the app is not left with some of the changes.
+        using var between = new CancellationTokenSource();
+        checkout.Apply(writes, _ => between.Cancel(), between.Token);
+        Assert.Equal("new a", app.Text("a.json"));
+        Assert.Equal("new b", app.Text("b.json"));
+    }
+
+    [Fact]
     public void NothingIsWrittenWhenAnAncestorOfADestinationIsAFile()
     {
         using var app = new AppFolder(Names.App("a.json").WithFile("App/Properties", "ordinary file"));

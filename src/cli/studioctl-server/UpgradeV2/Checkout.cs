@@ -39,6 +39,10 @@ internal sealed class Checkout
     /// read it, and it must be possible to write. A file is replaced in one step, so a reader sees the old file or
     /// the new one. Files are written before files are deleted, and a folder that deleting leaves empty is deleted
     /// too. No other folder is, since an empty folder that was there belongs to the person.
+    /// <para>
+    /// Cancelling stops it before the first file is written and not after: a migration takes what it finds in one
+    /// file as the reason to change another, so an app with some of the changes can look finished to the next run.
+    /// </para>
     /// </summary>
     public void Apply(IReadOnlyList<FileWrite> writes, Action<AppPath>? applied, CancellationToken token)
     {
@@ -53,9 +57,9 @@ internal sealed class Checkout
             targets.Add((write, file));
         }
 
+        token.ThrowIfCancellationRequested();
         foreach (var (write, file) in targets.OrderBy(target => target.Write.After is null))
         {
-            token.ThrowIfCancellationRequested();
             EnsureUnchanged(write, file);
             if (write.After is null)
             {
