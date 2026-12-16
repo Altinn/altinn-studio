@@ -33,6 +33,88 @@ sealed class V9ApplicationMetadataParser
         _document = document;
     }
 
+    /// <summary>Whether taskIds is written, including an explicit null.</summary>
+    public bool HasTaskIds(DataTypeEntry dataType)
+    {
+        CheckEntry(dataType);
+        return AppFileJson.Find(dataType.Node, TaskIdsName, out _) != 0;
+    }
+
+    /// <summary>Reads the limits and process-end deletion setting of a data type, independent of the instance flag.</summary>
+    public bool TryParseDeletion(
+        DataTypeEntry dataType,
+        out int? maxCount,
+        out bool? autoDeleteOnProcessEnd,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        CheckEntry(dataType);
+        maxCount = null;
+        autoDeleteOnProcessEnd = null;
+        problem = null;
+        const string maximum = "maxCount";
+        const string logicName = V8ApplicationMetadataParser.AppLogicName;
+        int count = AppFileJson.Find(dataType.Node, maximum, out var limit);
+        if (count > 0)
+        {
+            if (count > 1 || !limit.Value.TryGetInt32(out int number))
+            {
+                problem = DataTypeParsing.Problem(
+                    dataType,
+                    count > 1 ? AppFileProblemKind.Repeated : AppFileProblemKind.WrongType,
+                    maximum,
+                    limit.Value
+                );
+                return false;
+            }
+            maxCount = number;
+        }
+
+        if (
+            !JsonObjectFile.TryReadMember(
+                _document.Range,
+                dataType.Node,
+                logicName,
+                "/dataTypes/" + dataType.Index + "/" + logicName,
+                NanoJsonType.Object,
+                exactCase: false,
+                out var logic,
+                out problem
+            )
+        )
+            return false;
+        count = AppFileJson.Find(logic, AutoDeleteOnProcessEndName, out var flag);
+        if (count == 0)
+            return true;
+        if (count > 1 || !flag.Value.TryGetBool(out bool enabled))
+        {
+            problem = DataTypeParsing.Problem(
+                dataType,
+                count > 1 ? AppFileProblemKind.Repeated : AppFileProblemKind.WrongType,
+                logicName + "/" + AutoDeleteOnProcessEndName,
+                flag.Value
+            );
+            return false;
+        }
+        autoDeleteOnProcessEnd = enabled;
+        return true;
+    }
+
+    /// <summary>Whether both spellings of the contributor list are present, even when one is null.</summary>
+    public bool HasBothContributorLists(DataTypeEntry dataType)
+    {
+        CheckEntry(dataType);
+        return AppFileJson.Find(dataType.Node, AllowedContributorsName, out _) != 0
+            && AppFileJson.Find(dataType.Node, V8ApplicationMetadataParser.AllowedContributorsName, out _) != 0;
+    }
+
+    private void CheckEntry(DataTypeEntry dataType)
+    {
+        SerializationCompat.ThrowIfNull(dataType, nameof(dataType));
+        if (!ReferenceEquals(dataType.Document, _document))
+            throw new ArgumentException("The data type is not from the document this parser reads.", nameof(dataType));
+    }
+
     /// <summary>Parses one data type as a v9 app reads it.</summary>
     public bool TryParse(
         DataTypeEntry dataType,
@@ -40,12 +122,7 @@ sealed class V9ApplicationMetadataParser
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
-        SerializationCompat.ThrowIfNull(dataType, nameof(dataType));
-        if (!ReferenceEquals(dataType.Document, _document))
-        {
-            throw new ArgumentException("The data type is not from the document this parser reads.", nameof(dataType));
-        }
-
+        CheckEntry(dataType);
         value = null;
         if (!DataTypeParsing.TryParseId(dataType, out string? id, out problem))
         {

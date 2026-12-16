@@ -20,6 +20,23 @@ public sealed class LayoutDocumentTests
         Document("{\"data\":{\"layout\":[" + string.Join(",", components) + "]}}");
 
     [Fact]
+    public void NullPropertiesBelongToTheComponentAndDocumentTheyWereReadFrom()
+    {
+        var page = Page("""{"type":"Summary2","id":"a","overrides":[{"hidden":null,"text":null}]}""");
+        var properties = new V8LayoutParser(page).NullProperties(page.Components[0]);
+        Assert.Equal([true, false], properties.Select(p => p.ShowsComponent));
+        var edit = page.Edit();
+        var writer = new V9LayoutWriter(edit);
+        writer.ShowInOverride(properties[0]);
+        writer.Remove(properties[1]);
+        Assert.Equal(
+            Page("""{"type":"Summary2","id":"a","overrides":[{"hidden":false}]}""").Content.Value,
+            edit.ToContent().Value
+        );
+        Assert.Throws<ArgumentException>(() => new V9LayoutWriter(Page().Edit()).Remove(properties[1]));
+    }
+
+    [Fact]
     public void ADocumentGivesTheComponentsAsPlacesInTheOrderTheyAreWritten()
     {
         var document = Document(

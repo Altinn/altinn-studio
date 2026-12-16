@@ -258,6 +258,74 @@ sealed class V8LayoutParser
         _document = document;
     }
 
+    /// <summary>
+    /// Null properties of a component that have no value of their own. Array items (including expression
+    /// arguments and empty cells) and option values can themselves be null.
+    /// </summary>
+    public ValueList<NullLayoutProperty> NullProperties(LayoutComponentEntry component)
+    {
+        SerializationCompat.ThrowIfNull(component, nameof(component));
+        if (!ReferenceEquals(component.Document, _document))
+            throw new ArgumentException("The component is not from the document this parser reads.", nameof(component));
+
+        if (!TryReadText(component, TypeName, required: true, out var type, out _))
+            return [];
+
+        var properties = new List<NullLayoutProperty>();
+        Visit(component.Node, null, type == "Custom");
+        return [.. properties];
+
+        void Visit(NanoJsonValue value, string? array, bool custom = false)
+        {
+            if (value.Type == NanoJsonType.Array)
+            {
+                foreach (var item in value.EnumerateArray())
+                    Visit(item, item.Type == NanoJsonType.Object ? array : null);
+            }
+            else if (value.Type == NanoJsonType.Object)
+            {
+                foreach (var property in value.EnumerateObject())
+                {
+                    string name = property.Name;
+                    // A Custom component forwards everything outside its schema to the web component verbatim.
+                    if (
+                        custom
+                        && name
+                            is not (
+                                IdName
+                                or TypeName
+                                or "tagName"
+                                or HiddenName
+                                or RequiredName
+                                or ReadOnlyName
+                                or TextResourceBindingsName
+                                or DataModelBindingsName
+                                or GridName
+                                or "pageBreak"
+                                or ShowValidationsName
+                                or RenderAsSummaryName
+                                or ForceShowInSummaryName
+                                or RemoveWhenHiddenName
+                            )
+                    )
+                        continue;
+
+                    if (property.Value.Type != NanoJsonType.Null)
+                        Visit(property.Value, property.Value.Type == NanoJsonType.Array ? name : null);
+                    else if (array != OptionsName || name != "value")
+                        properties.Add(
+                            new NullLayoutProperty(
+                                component,
+                                value,
+                                property,
+                                array == OverridesName && name == HiddenName
+                            )
+                        );
+                }
+            }
+        }
+    }
+
     /// <summary>Parses one component, or says what is wrong with it and where.</summary>
     public bool TryParse(
         LayoutComponentEntry component,

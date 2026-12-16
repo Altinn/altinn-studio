@@ -278,6 +278,22 @@ sealed class V8ApplicationMetadataParser
         || property.IsPropertyNameIgnoreCase("securityLevel".AsSpan())
         || property.IsPropertyNameIgnoreCase("dataTypes".AsSpan());
 
+    /// <summary>Finds the single entry with this id, even when other properties of an entry cannot be read.</summary>
+    public DataTypeEntry? FindDataType(string id)
+    {
+        DataTypeEntry? match = null;
+        foreach (var entry in _document.DataTypes)
+        {
+            if (DataTypeParsing.TryParseId(entry, out var read, out _) && read == id)
+            {
+                if (match is not null)
+                    return null;
+                match = entry;
+            }
+        }
+        return match;
+    }
+
     /// <summary>Whether <c>enablePdfCreation</c> is written on a data type, even if it or the data type is invalid.</summary>
     public bool HasEnablePdfCreation(DataTypeEntry dataType)
     {

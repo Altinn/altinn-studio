@@ -21,6 +21,20 @@ sealed class V9ApplicationMetadataWriter
         _edit = edit;
     }
 
+    /// <summary>Changes the existing process-end deletion flag of the data type, leaving the instance flag alone.</summary>
+    public void SetAutoDeleteOnProcessEnd(DataTypeEntry dataType, bool enabled)
+    {
+        SerializationCompat.ThrowIfNull(dataType, nameof(dataType));
+        if (!ReferenceEquals(dataType.Document, _edit.Document))
+            throw new ArgumentException("The data type is not from the document being changed.", nameof(dataType));
+        if (
+            AppFileJson.Find(dataType.Node, V8ApplicationMetadataParser.AppLogicName, out var logic) != 1
+            || AppFileJson.Find(logic.Value, V9ApplicationMetadataParser.AutoDeleteOnProcessEndName, out var flag) != 1
+        )
+            throw new InvalidOperationException("Expected one appLogic.autoDeleteOnProcessEnd flag.");
+        _edit.Json.Replace(flag.Value, enabled ? "true" : "false");
+    }
+
     /// <summary>Sets the tasks a data type belongs to, in place of what is written there, if anything.</summary>
     /// <exception cref="InvalidOperationException">
     /// The list is written more than once, or the item is not an object, so the data type did not parse.

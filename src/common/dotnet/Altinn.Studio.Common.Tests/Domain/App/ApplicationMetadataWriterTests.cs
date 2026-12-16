@@ -28,6 +28,50 @@ public sealed class ApplicationMetadataWriterTests
         Assert.Equal(Items(expected).Content.Value, edit.ToContent().Value);
     }
 
+    [Theory]
+    [InlineData("""{"id":"b"},{"id":"a"}""", 1)]
+    [InlineData("""42,{"Id":"a"}""", 1)]
+    [InlineData("""{"id":"a"},{"id":"a","taskId":42}""", null)]
+    [InlineData("""{"id":"a","ID":"a"}""", null)]
+    [InlineData("""{"id":1},{"id":"A"}""", null)]
+    public void OnlyOneEntryCanIdentifyTheType(string entries, int? index)
+    {
+        Assert.Equal(index, new V8ApplicationMetadataParser(Items(entries)).FindDataType("a")?.Index);
+    }
+
+    [Fact]
+    public void OnlyTheFlagInsideTheSelectedDataTypeChanges()
+    {
+        const string text =
+            """{"autoDeleteOnProcessEnd":false,"DataTypes":[{},{"Id":"ø","maxCount":1,"AppLogic":{"AutoDeleteOnProcessEnd":/*keep*/false,}},]}""";
+        Assert.True(FormsApplicationMetadataDocument.TryParse(Encoding.UTF8.GetBytes(text), out var document, out _));
+        var entry = document.DataTypes[1];
+        var parser = new V9ApplicationMetadataParser(document);
+        Assert.True(parser.TryParseDeletion(entry, out var max, out var enabled, out _));
+        Assert.Equal(1, max);
+        Assert.False(enabled);
+        Assert.True(parser.TryParseDeletion(document.DataTypes[0], out _, out var missing, out _));
+        Assert.Null(missing);
+        var edit = document.Edit();
+        new V9ApplicationMetadataWriter(edit).SetAutoDeleteOnProcessEnd(entry, true);
+        Assert.Equal(text.Replace("*/false", "*/true"), edit.ToContent().Value);
+    }
+
+    [Theory]
+    [InlineData("""{"maxCount":"1"}""")]
+    [InlineData("""{"maxCount":1,"MaxCount":1}""")]
+    [InlineData("""{"appLogic":{},"AppLogic":null}""")]
+    [InlineData("""{"appLogic":{"autoDeleteOnProcessEnd":false,"AutoDeleteOnProcessEnd":true}}""")]
+    [InlineData("""{"appLogic":{"autoDeleteOnProcessEnd":null}}""")]
+    public void DeletionSettingsMustBeUnambiguous(string item)
+    {
+        var doc = Items(item);
+        Assert.False(
+            new V9ApplicationMetadataParser(doc).TryParseDeletion(doc.DataTypes[0], out _, out _, out var problem)
+        );
+        Assert.NotNull(problem);
+    }
+
     [Fact]
     public void RemovingATaskThatIsNotWrittenChangesNothing()
     {

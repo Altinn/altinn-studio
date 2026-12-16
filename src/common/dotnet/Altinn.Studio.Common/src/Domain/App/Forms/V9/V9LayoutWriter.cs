@@ -26,6 +26,24 @@ sealed class V9LayoutWriter
         _edit = edit;
     }
 
+    /// <summary>Leaves out a property that was written as null.</summary>
+    public void Remove(NullLayoutProperty property)
+    {
+        SerializationCompat.ThrowIfNull(property, nameof(property));
+        _edit.CheckComponent(property.Component);
+        _edit.Json.Remove(property.Parent, property.Property);
+    }
+
+    /// <summary>Makes a null visibility override explicit so a type-level override cannot hide the component.</summary>
+    public void ShowInOverride(NullLayoutProperty property)
+    {
+        SerializationCompat.ThrowIfNull(property, nameof(property));
+        _edit.CheckComponent(property.Component);
+        if (!property.ShowsComponent)
+            throw new ArgumentException("The property is not a hidden override.", nameof(property));
+        _edit.Json.Replace(property.Property.Value, "false");
+    }
+
     /// <summary>Removes a component from the page's <c>data.layout</c> list.</summary>
     public void RemoveComponent(LayoutComponentEntry component)
     {
