@@ -373,9 +373,7 @@ internal static class PreviewPipelineRenames
                         $"{renamed.Method}'s {renamed.Parameter} is {renamed.Renamed}"
                     )
                 );
-                return visited.WithNameColon(
-                    nameColon.WithName(SyntaxFactory.IdentifierName(renamed.Renamed).WithTriviaFrom(nameColon.Name))
-                );
+                return visited.WithNameColon(nameColon.Rename(renamed.Renamed));
             }
 
             return visited;
@@ -396,9 +394,7 @@ internal static class PreviewPipelineRenames
             {
                 var symbol = $"{renamed.Type}.{renamed.Member}";
                 Renamed.Add((file.At(node), symbol, $"{symbol} is {renamed.Renamed}"));
-                return visited.WithNameColon(
-                    nameColon.WithName(SyntaxFactory.IdentifierName(renamed.Renamed).WithTriviaFrom(nameColon.Name))
-                );
+                return visited.WithNameColon(nameColon.Rename(renamed.Renamed));
             }
 
             return visited;

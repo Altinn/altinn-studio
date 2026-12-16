@@ -171,13 +171,8 @@ internal sealed class PlatformHttpExceptionApis : IMigration
     }
 
     // The argument v8 takes the response in: the one named response, or else the first when it has no name.
-    private static ArgumentSyntax? ResponseArgument(BaseObjectCreationExpressionSyntax creation)
-    {
-        if (creation.ArgumentList is not { Arguments: [var first, ..] } arguments)
-            return null;
-        return arguments.Arguments.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.Text == "response")
-            ?? (first.NameColon is null ? first : null);
-    }
+    private static ArgumentSyntax? ResponseArgument(BaseObjectCreationExpressionSyntax creation) =>
+        creation.ArgumentList is { } list ? ApiUses.Argument(list.Arguments, "response", 0) : null;
 
     // The status code the response was built with, under the name v9 gives the parameter.
     private static ArgumentSyntax StatusCode(ArgumentSyntax argument)
@@ -186,9 +181,7 @@ internal sealed class PlatformHttpExceptionApis : IMigration
         if (built.ArgumentList is not { Arguments: [var code] })
             throw new InvalidOperationException("The response was not built from a status code.");
         var status = argument.WithExpression(code.Expression.WithTriviaFrom(built));
-        return status.NameColon is { } name
-            ? status.WithNameColon(name.WithName(SyntaxFactory.IdentifierName("statusCode").WithTriviaFrom(name.Name)))
-            : status;
+        return status.NameColon is { } name ? status.WithNameColon(name.Rename("statusCode")) : status;
     }
 
     private static Finding Renamed(CSharpFile file, SimpleNameSyntax factory) =>

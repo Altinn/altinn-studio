@@ -14,6 +14,21 @@ internal sealed record ApiUse(SyntaxNode At, string Symbol);
 /// </summary>
 internal static class ApiUses
 {
+    public static ArgumentSyntax? Argument(
+        SeparatedSyntaxList<ArgumentSyntax> arguments,
+        string name,
+        int? position = null
+    ) =>
+        arguments.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.Text == name)
+        ?? (
+            position is int index && index >= 0 && index < arguments.Count && arguments[index].NameColon is null
+                ? arguments[index]
+                : null
+        );
+
+    public static NameColonSyntax Rename(this NameColonSyntax name, string replacement) =>
+        name.WithName(SyntaxFactory.IdentifierName(replacement).WithTriviaFrom(name.Name));
+
     public static string Member(MethodDeclarationSyntax method) =>
         method.Parent is TypeDeclarationSyntax type
             ? $"{type.Identifier.Text}.{method.Identifier.Text}"

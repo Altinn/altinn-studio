@@ -103,7 +103,7 @@ internal sealed class FiksArkivSection
                 return null;
             if (symbol.Parameters.FirstOrDefault(parameter => parameter.Name == SectionParameter) is not { } parameter)
                 return null;
-            var value = Argument(call, parameter.Ordinal) is { } given
+            var value = ApiUses.Argument(call.ArgumentList.Arguments, SectionParameter, parameter.Ordinal) is { } given
                 ? semantics.GetConstantValue(given.Expression)
                 : default;
             return (name, value is { HasValue: true, Value: string section } ? section : null);
@@ -120,7 +120,9 @@ internal sealed class FiksArkivSection
             return (name, null);
 
         // The section is the last argument, of the extension method and of the builder's method alike.
-        var argument = Argument(call, -1) ?? call.ArgumentList.Arguments.LastOrDefault();
+        var argument =
+            ApiUses.Argument(call.ArgumentList.Arguments, SectionParameter)
+            ?? call.ArgumentList.Arguments.LastOrDefault();
         return argument?.Expression switch
         {
             AnonymousFunctionExpressionSyntax => null,
@@ -134,16 +136,4 @@ internal sealed class FiksArkivSection
 
     private static bool IsLibrary(ISymbol symbol) =>
         _methods.Contains(symbol.Name) && symbol.ContainingAssembly?.Name == Library;
-
-    // The argument given for the section: by its name, or else at its place.
-    private static ArgumentSyntax? Argument(InvocationExpressionSyntax call, int position)
-    {
-        var arguments = call.ArgumentList.Arguments;
-        return arguments.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.Text == SectionParameter)
-            ?? (
-                position >= 0 && position < arguments.Count && arguments[position].NameColon is null
-                    ? arguments[position]
-                    : null
-            );
-    }
 }

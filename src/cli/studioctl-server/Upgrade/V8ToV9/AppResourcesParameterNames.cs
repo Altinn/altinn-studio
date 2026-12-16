@@ -40,10 +40,7 @@ internal sealed class AppResourcesParameterNames : IMigration
                 foreach (var (method, name) in named)
                     run.Report(Renamed(file, method, name));
                 file.Replace(
-                    file.Root.ReplaceNodes(
-                        named.Select(found => found.Name),
-                        (_, name) => name.WithName(SyntaxFactory.IdentifierName(V9Name).WithTriviaFrom(name.Name))
-                    )
+                    file.Root.ReplaceNodes(named.Select(found => found.Name), (_, name) => name.Rename(V9Name))
                 );
             }
         });

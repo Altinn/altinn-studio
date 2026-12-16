@@ -242,7 +242,7 @@ internal sealed class ValidationTextKeys : IMigration
     private static ArgumentSyntax? Argument(ArgumentListSyntax list, int parameter)
     {
         var arguments = list.Arguments;
-        return arguments.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.Text == _parameters[parameter])
+        return ApiUses.Argument(arguments, _parameters[parameter])
             ?? (
                 parameter < arguments.Count && arguments.Take(parameter + 1).All(argument => argument.NameColon is null)
                     ? arguments[parameter]
