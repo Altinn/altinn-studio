@@ -11,7 +11,8 @@ internal static class PackageMinimums
         OpenFile<ProjectFileDocument> file,
         ProjectFile project,
         IReadOnlyDictionary<string, NuGetVersion> floors,
-        int major
+        int major,
+        bool requireExact = false
     )
     {
         if (floors.Count == 0)
@@ -46,7 +47,7 @@ internal static class PackageMinimums
                 continue;
             }
 
-            if (AlreadyAtOrAbove(items, floor))
+            if (!requireExact && AlreadyAtOrAbove(items, floor))
                 continue;
 
             run.Report(

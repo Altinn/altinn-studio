@@ -168,6 +168,7 @@ public sealed class V7ToV8UpgradeTests
                 "csharp.v7DataProcessor",
                 "csharp.v7RowIds",
                 "project.framework",
+                "project.packageFloors",
                 "project.dockerfile",
                 "app.process",
                 "app.settings",

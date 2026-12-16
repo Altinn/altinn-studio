@@ -42,6 +42,7 @@ internal sealed class V7ToV8Upgrade : IUpgrade
             new V7DataProcessor(),
             new V7RowIds(),
             new V8ProjectFramework(),
+            new V8PackageFloors(),
             Dockerfile(),
             new ProcessExtensions(),
             new HiddenDataPreview(),
