@@ -46,55 +46,14 @@ sealed class V8RuleConfigurationParser
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
-        SerializationCompat.ThrowIfNull(rule, nameof(rule));
-        if (!ReferenceEquals(rule.Document, _document))
-        {
-            throw new ArgumentException("The rule is not from the document this parser reads.", nameof(rule));
-        }
-
         value = null;
-        if (AppFileJson.Find(rule.Rules, rule.Id, out _, exactCase: true) > 1)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.Repeated, rule.Path, rule.Range);
+        if (!TryReadParameters(rule, SelectedFieldsName, out var parameters, out problem))
             return false;
-        }
-
-        if (rule.Node.Type != NanoJsonType.Object)
-        {
-            problem = new AppFileProblem(AppFileProblemKind.WrongType, rule.Path, rule.Range);
-            return false;
-        }
-
-        if (
-            !TryReadText(rule, SelectedFunctionName, out string? function, out problem)
-            || !TryReadText(rule, SelectedActionName, out string? action, out problem)
-            || !TryReadTexts(rule, InputParamsName, out var inputs, out problem)
-            || !TryReadTexts(rule, SelectedFieldsName, out var fields, out problem)
-        )
-        {
-            return false;
-        }
-
-        if (function is null || function.Length == 0)
-        {
-            problem = new AppFileProblem(
-                AppFileProblemKind.Missing,
-                rule.Path + "/" + SelectedFunctionName,
-                rule.Range
-            );
-            return false;
-        }
-
-        var inputList = new List<V8RuleInput>(inputs.Count);
-        foreach (var (name, field) in inputs)
-        {
-            inputList.Add(new V8RuleInput(name, field));
-        }
-
+        var (function, action, inputs, fields) = parameters;
         var components = new List<string>(fields.Count);
-        foreach (var (_, field) in fields)
+        foreach (var parameter in fields)
         {
-            string id = WithoutRowPlaceholders(field);
+            string id = WithoutRowPlaceholders(parameter.Field);
             if (!components.Contains(id))
             {
                 components.Add(id);
@@ -104,7 +63,7 @@ sealed class V8RuleConfigurationParser
         value = new V8ConditionalRendering(
             rule.Id,
             function,
-            [.. inputList],
+            [.. inputs],
             string.Equals(action, ShowAction, StringComparison.OrdinalIgnoreCase),
             [.. components]
         );
@@ -120,13 +79,28 @@ sealed class V8RuleConfigurationParser
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
+        value = null;
+        if (!TryReadParameters(rule, OutParamsName, out var parameters, out problem))
+            return false;
+        value = new V8DataProcessingRule(rule.Id, parameters.Function, [.. parameters.Inputs], [.. parameters.Outputs]);
+        return true;
+    }
+
+    private bool TryReadParameters(
+        RuleEntry rule,
+        string outputName,
+        out (string Function, string? Action, List<V8RuleParameter> Inputs, List<V8RuleParameter> Outputs) parameters,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        parameters = default;
+        string? action = null;
         SerializationCompat.ThrowIfNull(rule, nameof(rule));
         if (!ReferenceEquals(rule.Document, _document))
         {
             throw new ArgumentException("The rule is not from the document this parser reads.", nameof(rule));
         }
 
-        value = null;
         if (AppFileJson.Find(rule.Rules, rule.Id, out _, exactCase: true) > 1)
         {
             problem = new AppFileProblem(AppFileProblemKind.Repeated, rule.Path, rule.Range);
@@ -141,8 +115,9 @@ sealed class V8RuleConfigurationParser
 
         if (
             !TryReadText(rule, SelectedFunctionName, out string? function, out problem)
+            || (outputName == SelectedFieldsName && !TryReadText(rule, SelectedActionName, out action, out problem))
             || !TryReadTexts(rule, InputParamsName, out var inputs, out problem)
-            || !TryReadTexts(rule, OutParamsName, out var outputs, out problem)
+            || !TryReadTexts(rule, outputName, out var fields, out problem)
         )
         {
             return false;
@@ -158,19 +133,7 @@ sealed class V8RuleConfigurationParser
             return false;
         }
 
-        var inputList = new List<V8RuleInput>(inputs.Count);
-        foreach (var (name, field) in inputs)
-        {
-            inputList.Add(new V8RuleInput(name, field));
-        }
-
-        var outputList = new List<V8RuleOutput>(outputs.Count);
-        foreach (var (name, field) in outputs)
-        {
-            outputList.Add(new V8RuleOutput(name, field));
-        }
-
-        value = new V8DataProcessingRule(rule.Id, function, [.. inputList], [.. outputList]);
+        parameters = (function, action, inputs, fields);
         return true;
     }
 
@@ -218,7 +181,7 @@ sealed class V8RuleConfigurationParser
     private bool TryReadTexts(
         RuleEntry rule,
         string name,
-        out List<(string Name, string Text)> texts,
+        out List<V8RuleParameter> texts,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
@@ -259,7 +222,7 @@ sealed class V8RuleConfigurationParser
                 return false;
             }
 
-            texts.Add((each.Name, text));
+            texts.Add(new V8RuleParameter(each.Name, text));
         }
 
         return true;
@@ -282,7 +245,7 @@ sealed record V8ConditionalRendering
     internal V8ConditionalRendering(
         string id,
         string function,
-        ValueList<V8RuleInput> inputs,
+        ValueList<V8RuleParameter> inputs,
         bool shows,
         ValueList<string> components
     )
@@ -301,7 +264,7 @@ sealed record V8ConditionalRendering
     public string Function { get; }
 
     /// <summary>What the function is called with: each field of the data model under the name it reads it by.</summary>
-    public ValueList<V8RuleInput> Inputs { get; }
+    public ValueList<V8RuleParameter> Inputs { get; }
 
     /// <summary>
     /// Whether the components are shown when the function returns true, and hidden otherwise. When not, they are
@@ -316,21 +279,21 @@ sealed record V8ConditionalRendering
     public ValueList<string> Components { get; }
 }
 
-/// <summary>A field of the data model that a rule calls its function with, and the name the function reads it by.</summary>
+/// <summary>A named input or output field of a function.</summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
 internal
 #endif
-sealed record V8RuleInput
+sealed record V8RuleParameter
 {
-    internal V8RuleInput(string name, string field)
+    internal V8RuleParameter(string name, string field)
     {
         Name = name;
         Field = field;
     }
 
-    /// <summary>The name the function reads the value by.</summary>
+    /// <summary>The parameter name.</summary>
     public string Name { get; }
 
     /// <summary>
@@ -354,8 +317,8 @@ sealed record V8DataProcessingRule
     internal V8DataProcessingRule(
         string id,
         string function,
-        ValueList<V8RuleInput> inputs,
-        ValueList<V8RuleOutput> outputs
+        ValueList<V8RuleParameter> inputs,
+        ValueList<V8RuleParameter> outputs
     )
     {
         Id = id;
@@ -371,29 +334,8 @@ sealed record V8DataProcessingRule
     public string Function { get; }
 
     /// <summary>What the function is called with: each field of the data model under the name it reads it by.</summary>
-    public ValueList<V8RuleInput> Inputs { get; }
+    public ValueList<V8RuleParameter> Inputs { get; }
 
     /// <summary>Where the function's return value is written, under each output parameter name.</summary>
-    public ValueList<V8RuleOutput> Outputs { get; }
-}
-
-/// <summary>A field of the data model that a data processing rule writes its result to.</summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed record V8RuleOutput
-{
-    internal V8RuleOutput(string name, string field)
-    {
-        Name = name;
-        Field = field;
-    }
-
-    /// <summary>The output parameter name, typically <c>outParam0</c>.</summary>
-    public string Name { get; }
-
-    /// <summary>The path of the field, as written.</summary>
-    public string Field { get; }
+    public ValueList<V8RuleParameter> Outputs { get; }
 }
