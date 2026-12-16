@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"altinn.studio/devenv/pkg/processutil"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/install"
 	"altinn.studio/studioctl/internal/osutil"
 )
 
@@ -46,6 +48,14 @@ func publishStudioctlServerToDir(goos, goarch, publishDir, buildVersion string) 
 		"-p:InformationalVersion=" + buildVersion,
 	}
 
+	if goos == osutil.OSWindows {
+		fileVersion, versionErr := install.WindowsFileVersion(buildVersion)
+		if versionErr != nil {
+			return "", fmt.Errorf("server file version: %w", versionErr)
+		}
+		args = append(args, "-p:Company="+windowsCompany, "-p:Product="+windowsProduct, "-p:FileVersion="+fileVersion)
+	}
+
 	cmd := processutil.CommandContext(context.Background(), "dotnet", args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -55,6 +65,18 @@ func publishStudioctlServerToDir(goos, goarch, publishDir, buildVersion string) 
 		return "", fmt.Errorf("dotnet publish failed: %w", err)
 	}
 
+	if goos == osutil.OSWindows {
+		// The .NET apphost inherits the DLL's original filename. Give the executable its own identity.
+		path := filepath.Join(publishDir, config.StudioctlServerName+".exe")
+		if err := stampWindowsExecutable(
+			path,
+			config.StudioctlServerName,
+			"Altinn Studio CLI Server",
+			buildVersion,
+		); err != nil {
+			return "", err
+		}
+	}
 	return publishDir, nil
 }
 
