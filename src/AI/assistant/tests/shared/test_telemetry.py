@@ -86,8 +86,8 @@ async def test_a_run_is_one_span_in_a_trace_of_its_own(exported, monkeypatch):
     assert run.context.trace_id != request.get_span_context().trace_id
     assert [link.context for link in run.links] == [request.get_span_context()]
     attributes = dict(run.attributes or {})
-    assert attributes.pop("altinn.assistant.run.model.duration") >= 0
-    assert attributes.pop("altinn.assistant.run.tool.duration") == 0.5
+    assert attributes.pop("altinn.studio_assistant.run.model.duration") >= 0
+    assert attributes.pop("altinn.studio_assistant.run.tool.duration") == 0.5
     assert attributes == {
         "gen_ai.operation.name": "invoke_agent",
         "gen_ai.agent.name": "assistant",
@@ -99,25 +99,25 @@ async def test_a_run_is_one_span_in_a_trace_of_its_own(exported, monkeypatch):
         "altinn.repo_type": "app",
         "altinn.service_owner": "ttd",
         "altinn.app": "app",
-        "altinn.assistant.run.mode": "chat",
-        "altinn.assistant.run.outcome": "completed",
-        "altinn.assistant.run.attachments": 0,
-        "altinn.assistant.run.changed_files": 1,
-        "altinn.assistant.run.model_calls": 1,
-        "altinn.assistant.run.tool_calls": 1,
-        "altinn.assistant.run.tool_errors": 1,
-        "altinn.assistant.run.turns": 2,
+        "altinn.studio_assistant.run.mode": "chat",
+        "altinn.studio_assistant.run.outcome": "completed",
+        "altinn.studio_assistant.run.attachments": 0,
+        "altinn.studio_assistant.run.changed_files": 1,
+        "altinn.studio_assistant.run.model_calls": 1,
+        "altinn.studio_assistant.run.tool_calls": 1,
+        "altinn.studio_assistant.run.tool_errors": 1,
+        "altinn.studio_assistant.run.turns": 2,
     }
-    [run_point] = _points(reader, "altinn.assistant.run.duration")
+    [run_point] = _points(reader, "altinn.studio_assistant.run.duration")
     assert dict(run_point.attributes) == {
-        "altinn.assistant.run.mode": "chat",
-        "altinn.assistant.run.outcome": "completed",
+        "altinn.studio_assistant.run.mode": "chat",
+        "altinn.studio_assistant.run.outcome": "completed",
     }
     assert sorted((p.attributes["gen_ai.token.type"], p.sum) for p in _points(reader, "gen_ai.client.token.usage")) == [
         ("input", 13),
         ("output", 5),
     ]
-    [tool] = _points(reader, "altinn.assistant.tool.calls")
+    [tool] = _points(reader, "altinn.studio_assistant.tool.calls")
     assert dict(tool.attributes) == {"gen_ai.tool.name": "read_file", "error.type": "tool_error"}
 
 
@@ -157,7 +157,7 @@ async def test_each_way_a_run_ends_has_one_outcome(exported, monkeypatch, behavi
     await _run(tracer, behaviour, monkeypatch, repo_owner="dev-ola")
 
     run = spans.get_finished_spans()[-1]
-    assert run.attributes["altinn.assistant.run.outcome"] == outcome
+    assert run.attributes["altinn.studio_assistant.run.outcome"] == outcome
     assert run.attributes.get("error.type") == error
     assert (run.status.status_code == StatusCode.ERROR) == (outcome == "error")
     assert "altinn.service_owner" not in run.attributes, "a personal repository's owner is a username"

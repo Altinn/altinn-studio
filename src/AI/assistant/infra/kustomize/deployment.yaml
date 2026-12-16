@@ -71,7 +71,7 @@ spec:
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: "k8s.pod.uid=$(POD_UID)"
             - name: OTEL_SERVICE_NAME
-              value: "assistant"
+              value: "studio-assistant"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://otel-router.observability.svc.cluster.local:4318"
             - name: OTEL_METRIC_EXPORT_INTERVAL

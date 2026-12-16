@@ -40,8 +40,8 @@ GEN_AI_REQUEST_MODEL = "gen_ai.request.model"
 GEN_AI_TOOL_NAME = "gen_ai.tool.name"
 LANGFUSE_TRACE_ID = "altinn.studio_assistant.langfuse.trace_id"
 LANGFUSE_OBSERVATION_ID = "altinn.studio_assistant.langfuse.observation_id"
-_MODE = "altinn.assistant.run.mode"
-_OUTCOME = "altinn.assistant.run.outcome"
+_MODE = "altinn.studio_assistant.run.mode"
+_OUTCOME = "altinn.studio_assistant.run.outcome"
 
 PROVIDER_ANTHROPIC = "anthropic"
 PROVIDER_AZURE_OPENAI = "azure.ai.openai"
@@ -63,12 +63,12 @@ def error_type(exc: BaseException) -> str:
 class _Instruments:
     def __init__(self, meter: metrics.Meter):
         self.run_duration = meter.create_histogram(
-            "altinn.assistant.run.duration",
+            "altinn.studio_assistant.run.duration",
             unit="s",
             explicit_bucket_boundaries_advisory=[1, 5, 10, 30, 60, 120, 300, 600, 1200, 1800],
         )
-        self.runs_active = meter.create_up_down_counter("altinn.assistant.run.active", unit="{run}")
-        self.tool_calls = meter.create_counter("altinn.assistant.tool.calls", unit="{call}")
+        self.runs_active = meter.create_up_down_counter("altinn.studio_assistant.run.active", unit="{run}")
+        self.tool_calls = meter.create_counter("altinn.studio_assistant.tool.calls", unit="{call}")
         # The semantic conventions' buckets, the duration's with one more for the agent loop's long calls.
         self.operation_duration = meter.create_histogram(
             "gen_ai.client.operation.duration",
@@ -81,7 +81,7 @@ class _Instruments:
 
 
 _tracer: trace.Tracer = trace.NoOpTracer()
-_instruments = _Instruments(metrics.NoOpMeter("altinn.assistant"))
+_instruments = _Instruments(metrics.NoOpMeter("altinn.studio_assistant"))
 _resource: Any = None
 
 
@@ -130,8 +130,8 @@ def setup_telemetry(app: FastAPI) -> None:
 def use_providers(tracer_provider: Any, meter_provider: Any) -> None:
     """Make the service's spans and metrics go to these providers."""
     global _tracer, _instruments, _resource
-    _tracer, _resource = tracer_provider.get_tracer("altinn.assistant"), tracer_provider.resource
-    meter = meter_provider.get_meter("altinn.assistant")
+    _tracer, _resource = tracer_provider.get_tracer("altinn.studio_assistant"), tracer_provider.resource
+    meter = meter_provider.get_meter("altinn.studio_assistant")
     _instruments = _Instruments(meter)
     started = time.time()
     meter.create_observable_gauge("altinn.workload.start_time", [lambda _: [metrics.Observation(started)]], unit="s")
@@ -184,7 +184,7 @@ class Run:
         if final_state is None:
             self.outcome = "declined"
             return
-        self.add("altinn.assistant.run.changed_files", len(final_state.changed_files))
+        self.add("altinn.studio_assistant.run.changed_files", len(final_state.changed_files))
         if self.error_type:
             self.outcome = "error"
         elif final_state.tests_passed:
@@ -223,7 +223,7 @@ def agent_run(state: AgentState, request: SpanContext) -> Iterator[Run]:
         "gen_ai.agent.name": "assistant",
         _MODE: mode,
     }
-    attributes["altinn.assistant.run.attachments"] = len(state.attachments or [])
+    attributes["altinn.studio_assistant.run.attachments"] = len(state.attachments or [])
     span = _tracer.start_span(
         "invoke_agent assistant",
         context=Context(),
@@ -274,8 +274,8 @@ def model_call(provider: str, model: str) -> Iterator[dict[str, int]]:
             for token_type, count in tokens.items():
                 _instruments.token_usage.record(count, attributes | {"gen_ai.token.type": token_type})
         if run is not None:
-            run.add("altinn.assistant.run.model_calls", 1)
-            run.add("altinn.assistant.run.model.duration", seconds)
+            run.add("altinn.studio_assistant.run.model_calls", 1)
+            run.add("altinn.studio_assistant.run.model.duration", seconds)
             run.add("gen_ai.usage.input_tokens", tokens["input"])
             run.add("gen_ai.usage.output_tokens", tokens["output"])
             run.add("gen_ai.usage.cache_read.input_tokens", cached[0])
@@ -286,15 +286,15 @@ def record_tool_call(name: str, is_error: bool, seconds: float) -> None:
     """Count one tool call. The name must come from the registry, since the model can write anything."""
     _instruments.tool_calls.add(1, {GEN_AI_TOOL_NAME: name} | ({ERROR_TYPE: "tool_error"} if is_error else {}))
     if run := _current_run.get():
-        run.add("altinn.assistant.run.tool_calls", 1)
-        run.add("altinn.assistant.run.tool_errors", is_error)
-        run.add("altinn.assistant.run.tool.duration", seconds)
+        run.add("altinn.studio_assistant.run.tool_calls", 1)
+        run.add("altinn.studio_assistant.run.tool_errors", is_error)
+        run.add("altinn.studio_assistant.run.tool.duration", seconds)
 
 
 def record_loop_result(reason: str, turns: int) -> None:
     """Add a pass of the agent loop to the run. The last pass's reason is how the loop ended."""
     if run := _current_run.get():
-        run.add("altinn.assistant.run.turns", turns)
+        run.add("altinn.studio_assistant.run.turns", turns)
         run.termination = reason
 
 

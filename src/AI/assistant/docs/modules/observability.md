@@ -29,5 +29,5 @@ Code: `src/AI/assistant/shared/telemetry.py`
 When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the service also sends telemetry over OTLP, as the [observability guide](../../../../../docs/observability.md) tells. Grafana shows it. This telemetry has no user text, model output, file content, usernames or exception messages. Langfuse keeps them.
 
 - Each run has one span, `invoke_agent assistant`, in a new trace with a link to `POST /api/agent/start`. The span has the outcome, the tokens, the number of model calls, tool calls and turns, and the time in model calls and tools. The Langfuse trace of the run has the same trace ID.
-- The metrics are `altinn.assistant.run.duration`, `altinn.assistant.run.active`, `altinn.assistant.tool.calls`, `gen_ai.client.operation.duration`, `gen_ai.client.token.usage` and the HTTP metrics of FastAPI.
+- The metrics are `altinn.studio_assistant.run.duration`, `altinn.studio_assistant.run.active`, `altinn.studio_assistant.tool.calls`, `gen_ai.client.operation.duration`, `gen_ai.client.token.usage` and the HTTP metrics of FastAPI.
 - Only WARN and ERROR records go out. The export removes `%s` values and the message of an exception.
