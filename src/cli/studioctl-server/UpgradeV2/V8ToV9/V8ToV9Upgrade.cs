@@ -1,12 +1,128 @@
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 
 /// <summary>The upgrade of a forms app from v8 to v9 of the app library.</summary>
-internal sealed class V8ToV9Upgrade : IUpgrade
+internal sealed class V8ToV9Upgrade(Func<string, NuGetVersion, CancellationToken, Task<DotnetSdk>>? probeSdk = null)
+    : IUpgrade
 {
-    public Task<Finding?> Preflight(string appFolder, CancellationToken token) => Task.FromResult<Finding?>(null);
+    /// <summary>The lowest .NET SDK version that can build a v9 app.</summary>
+    internal static readonly NuGetVersion MinimumSdk = NuGetVersion.Parse("11.0.100");
+
+    public async Task<Finding?> Preflight(string appFolder, CancellationToken token)
+    {
+        var probe = probeSdk ?? Dotnet.ProbeSdk;
+        foreach (var folder in Dotnet.ExistingFolders(appFolder, AppPath.Parse(AppPaths.App)))
+        {
+            if (SdkProblem(folder, await probe(folder, MinimumSdk, token)) is { } problem)
+                return problem;
+        }
+        return null;
+    }
+
+    internal static Finding? SdkProblem(string folder, DotnetSdk sdk)
+    {
+        var required = $"Upgrading to v9 requires .NET SDK {MinimumSdk} or newer.";
+        var download = $"https://dotnet.microsoft.com/download/dotnet/{MinimumSdk.Major}.0";
+
+        return sdk switch
+        {
+            DotnetSdk.Compatible { Version: var version } when version >= MinimumSdk => null,
+            DotnetSdk.Compatible { Version: var selected } => NotInstalled(folder, selected, null, required, download),
+            DotnetSdk.StartFailed { Selected: null, Error: var error } => Finding.Failed(
+                "sdk.start",
+                $"dotnet could not be started for {folder}: {error}. {required} SDK download: {download}."
+            ),
+            DotnetSdk.StartFailed { Selected: { } selected, Error: var error } => Finding.Failed(
+                "sdk.listStart",
+                $".NET SDK {selected} is selected for {folder}. {required} dotnet --list-sdks could not be started: {error}."
+            ),
+            DotnetSdk.CommandFailed
+            {
+                Selected: null,
+                ExitCode: var code,
+                StandardOutput: var stdout,
+                StandardError: var stderr,
+            } => Finding.Failed(
+                "sdk.versionFailed",
+                WithOutput($"dotnet --version failed for {folder} (exit code {code}). {required}", stdout, stderr)
+            ),
+            DotnetSdk.CommandFailed
+            {
+                Selected: { } selected,
+                ExitCode: var code,
+                StandardOutput: var stdout,
+                StandardError: var stderr,
+            } => Finding.Failed(
+                "sdk.listFailed",
+                WithOutput(
+                    $".NET SDK {selected} is selected for {folder}. {required} dotnet --list-sdks failed (exit code {code}).",
+                    stdout,
+                    stderr
+                )
+            ),
+            DotnetSdk.InvalidVersion { StandardOutput: var stdout, StandardError: var stderr } => Finding.Failed(
+                "sdk.invalidVersion",
+                WithOutput(
+                    $"Could not read the .NET SDK version dotnet selects for {folder}. {required}",
+                    stdout,
+                    stderr
+                )
+            ),
+            DotnetSdk.Older { Selected: var selected, Installed: var installed, GlobalJson: var globalJson } =>
+                OlderSdkProblem(folder, selected, installed, globalJson, required, download),
+            _ => throw new InvalidOperationException($"Unexpected SDK probe result: {sdk}"),
+        };
+    }
+
+    private static Finding OlderSdkProblem(
+        string folder,
+        NuGetVersion selected,
+        ValueList<NuGetVersion> installed,
+        string? globalJson,
+        string required,
+        string download
+    )
+    {
+        var eligible = installed.Where(version => version >= MinimumSdk).Max();
+        if (eligible is null)
+            return NotInstalled(folder, selected, globalJson, required, download);
+
+        var selectedText = $".NET SDK {selected} is selected for {folder}. {required}";
+        var availableText = $".NET SDK {eligible} is available to dotnet in {folder}.";
+        var prereleaseSuffix = eligible.IsPrerelease ? " and allowPrerelease to true." : ".";
+        var hint = globalJson is null
+            ? "dotnet does not select it."
+            : $"Set sdk.version in {globalJson} to {eligible}{prereleaseSuffix}";
+        return Finding.Failed("sdk.notSelected", $"{selectedText} {availableText} {hint}");
+    }
+
+    private static Finding NotInstalled(
+        string folder,
+        NuGetVersion selected,
+        string? globalJson,
+        string required,
+        string download
+    )
+    {
+        var suffix = globalJson is null ? "" : $" SDK selection is configured by {globalJson}.";
+        return Finding.Failed(
+            "sdk.notInstalled",
+            $".NET SDK {selected} is selected for {folder}. {required} No .NET SDK {MinimumSdk} or newer is available to dotnet in {folder}. SDK download: {download}.{suffix}"
+        );
+    }
+
+    private static string WithOutput(string message, string stdout, string stderr)
+    {
+        List<string> blocks = [message];
+        if (!string.IsNullOrWhiteSpace(stderr))
+            blocks.Add($"dotnet stderr:\n{stderr.Trim()}");
+        if (!string.IsNullOrWhiteSpace(stdout))
+            blocks.Add($"dotnet stdout:\n{stdout.Trim()}");
+        return string.Join("\n\n", blocks);
+    }
 
     public Finding? Unsupported(AppDescription source) => null;
 

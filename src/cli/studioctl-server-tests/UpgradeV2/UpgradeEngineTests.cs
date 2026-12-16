@@ -14,6 +14,9 @@ public sealed class UpgradeEngineTests
             TestContext.Current.CancellationToken
         );
 
+    private static V8ToV9Upgrade UpgradeWithoutSdkCheck() =>
+        new((_, minimum, _) => Task.FromResult<DotnetSdk>(new DotnetSdk.Compatible(minimum)));
+
     // Launch settings, Dockerfile and a project the upgrade has nothing to change in, so that a test sees only the
     // changes it is about, with an empty NuGet configuration so package discovery stays offline.
     private static TestApp Settled(TestApp app) =>
@@ -44,7 +47,7 @@ public sealed class UpgradeEngineTests
         var before = legacy.ReadText(AppPaths.Metadata);
         using var app = new AppFolder(Settled(legacy));
 
-        var plan = await Plan(app, new V8ToV9Upgrade());
+        var plan = await Plan(app, UpgradeWithoutSdkCheck());
 
         Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
         Assert.Null(plan.Problem);
@@ -99,7 +102,7 @@ public sealed class UpgradeEngineTests
                 )
         );
 
-        var plan = await Plan(app, new V8ToV9Upgrade());
+        var plan = await Plan(app, UpgradeWithoutSdkCheck());
         plan.Apply(token: TestContext.Current.CancellationToken);
 
         Assert.Equal(UpgradeOutcome.Manual, plan.Outcome);
@@ -114,7 +117,7 @@ public sealed class UpgradeEngineTests
     {
         using var app = new AppFolder(Settled(TestApp.MinimalV8()));
 
-        var plan = await Plan(app, new V8ToV9Upgrade());
+        var plan = await Plan(app, UpgradeWithoutSdkCheck());
 
         Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
         Assert.Empty(plan.Changes);

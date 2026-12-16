@@ -4,8 +4,36 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using NuGet.Versioning;
 
 namespace Altinn.Studio.Cli.UpgradeV2;
+
+/// <summary>What <c>dotnet</c> reports about the SDK selected in a folder.</summary>
+internal abstract record DotnetSdk
+{
+    private DotnetSdk() { }
+
+    /// <summary>The selected SDK is at least the minimum version asked for.</summary>
+    public sealed record Compatible(NuGetVersion Version) : DotnetSdk;
+
+    /// <summary>The selected SDK is older than the minimum version asked for.</summary>
+    public sealed record Older(NuGetVersion Selected, ValueList<NuGetVersion> Installed, string? GlobalJson)
+        : DotnetSdk;
+
+    /// <summary><c>dotnet</c> could not be started for <c>--version</c> or <c>--list-sdks</c>.</summary>
+    public sealed record StartFailed(string Error, NuGetVersion? Selected = null) : DotnetSdk;
+
+    /// <summary><c>dotnet --version</c> or <c>dotnet --list-sdks</c> exited with a non-zero status.</summary>
+    public sealed record CommandFailed(
+        int ExitCode,
+        string StandardOutput,
+        string StandardError,
+        NuGetVersion? Selected = null
+    ) : DotnetSdk;
+
+    /// <summary><c>dotnet --version</c> exited with zero without a readable SDK version.</summary>
+    public sealed record InvalidVersion(string StandardOutput, string StandardError) : DotnetSdk;
+}
 
 /// <summary>The <c>dotnet</c> command, run in the private folder of an upgrade.</summary>
 internal static partial class Dotnet
@@ -67,12 +95,116 @@ internal static partial class Dotnet
         ];
     }
 
+    /// <summary>
+    /// The app's root folder and each named subfolder that exists beneath it, as full paths. <c>dotnet</c> can select
+    /// a different SDK in a subfolder when a <c>global.json</c> sits between them.
+    /// </summary>
+    public static ValueList<string> ExistingFolders(string root, params ReadOnlySpan<AppPath> subfolders)
+    {
+        var fullRoot = Path.GetFullPath(root);
+        List<string> folders = [fullRoot];
+        foreach (var subfolder in subfolders)
+        {
+            var candidate = Path.GetFullPath(Path.Combine(fullRoot, subfolder.Value));
+            if (Directory.Exists(candidate) && !folders.Contains(candidate, StringComparer.Ordinal))
+                folders.Add(candidate);
+        }
+        return [.. folders];
+    }
+
+    /// <summary>
+    /// Asks <c>dotnet</c> which SDK it selects in <paramref name="folder"/>, and lists installed SDKs and the
+    /// governing <c>global.json</c> only when the selected one is older than <paramref name="minimum"/>.
+    /// </summary>
+    public static Task<DotnetSdk> ProbeSdk(string folder, NuGetVersion minimum, CancellationToken token) =>
+        ProbeSdk(folder, minimum, (workingFolder, argument, ct) => RunCommand(workingFolder, [argument], ct), token);
+
+    internal static async Task<DotnetSdk> ProbeSdk(
+        string folder,
+        NuGetVersion minimum,
+        Func<string, string, CancellationToken, Task<CommandResult>> run,
+        CancellationToken token
+    )
+    {
+        CommandResult version;
+        try
+        {
+            version = await run(folder, "--version", token);
+        }
+        catch (Win32Exception error)
+        {
+            return new DotnetSdk.StartFailed(error.Message);
+        }
+
+        if (version.ExitCode != 0)
+            return new DotnetSdk.CommandFailed(version.ExitCode, version.StandardOutput, version.StandardError);
+
+        if (!NuGetVersion.TryParse(version.StandardOutput.Trim(), out var selected))
+            return new DotnetSdk.InvalidVersion(version.StandardOutput, version.StandardError);
+
+        if (selected >= minimum)
+            return new DotnetSdk.Compatible(selected);
+
+        CommandResult available;
+        try
+        {
+            available = await run(folder, "--list-sdks", token);
+        }
+        catch (Win32Exception error)
+        {
+            return new DotnetSdk.StartFailed(error.Message, selected);
+        }
+
+        if (available.ExitCode != 0)
+            return new DotnetSdk.CommandFailed(
+                available.ExitCode,
+                available.StandardOutput,
+                available.StandardError,
+                selected
+            );
+
+        return new DotnetSdk.Older(selected, ParseSdkList(available.StandardOutput), FindGlobalJson(folder));
+    }
+
+    internal sealed record CommandResult(int ExitCode, string StandardOutput, string StandardError);
+
+    private static ValueList<NuGetVersion> ParseSdkList(string output) =>
+        [
+            .. output
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(line => line.Split(' ', 2)[0])
+                .Select(value => NuGetVersion.TryParse(value, out var version) ? version : null)
+                .OfType<NuGetVersion>(),
+        ];
+
+    private static string? FindGlobalJson(string folder)
+    {
+        for (var directory = new DirectoryInfo(folder); directory is not null; directory = directory.Parent)
+        {
+            var path = Path.Combine(directory.FullName, "global.json");
+            if (File.Exists(path))
+                return path;
+        }
+        return null;
+    }
+
     private static async Task<(string Output, int ExitCode)> Run(
         string folder,
         IEnumerable<string> arguments,
         CancellationToken token
     )
     {
+        var result = await RunCommand(folder, arguments, token);
+        return ($"{result.StandardOutput}\n{result.StandardError}", result.ExitCode);
+    }
+
+    private static async Task<CommandResult> RunCommand(
+        string folder,
+        IEnumerable<string> arguments,
+        CancellationToken token
+    )
+    {
+        token.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             CreateNoWindow = true,
@@ -95,7 +227,7 @@ internal static partial class Dotnet
             var output = process.StandardOutput.ReadToEndAsync(token);
             var errors = process.StandardError.ReadToEndAsync(token);
             await process.WaitForExitAsync(token);
-            return ($"{await output}\n{await errors}", process.ExitCode);
+            return new CommandResult(process.ExitCode, await output, await errors);
         }
         catch (OperationCanceledException)
         {
