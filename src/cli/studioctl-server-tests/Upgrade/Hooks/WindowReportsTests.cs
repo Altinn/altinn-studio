@@ -5,6 +5,102 @@ namespace Studioctl.Tests.Upgrade.Hooks;
 
 public sealed class WindowReportsTests
 {
+    [Fact]
+    public async Task CreationFollowsNullableContextReadsThroughServicesAndExtensions()
+    {
+        const string source = """
+            #nullable enable
+            using Microsoft.AspNetCore.Http;
+
+            public interface IOptions { bool Enabled(); }
+            public class Options(IHttpContextAccessor http) : IOptions
+            {
+                public bool Enabled() => http.HttpContext?.Request.Cookies.ContainsKey("active") == true;
+            }
+            public static class Caller
+            {
+                public static string? Name(this IHttpContextAccessor http) => http.HttpContext?.User?.Identity?.Name;
+            }
+            public class Processor(IOptions options, IHttpContextAccessor http) : IInstantiationProcessor
+            {
+                public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
+                {
+                    if (options.Enabled()) _ = http.Name();
+                    return Task.CompletedTask;
+                }
+            }
+            """;
+        var app = TestApp
+            .Empty()
+            .WithFile("App/" + HookPath, InApp(source))
+            .WithFile("App/" + MetadataPath, """{"dataTypes":[{"id":"form","appLogic":{"autoCreate":true}}]}""");
+        var result = await ConvertHooks(app);
+        Assert.Contains(
+            At(
+                source,
+                "http.HttpContext?.Request",
+                "TODO",
+                RequestRead("HttpContext.Request", "Processor.DataCreation")
+            ),
+            result.Messages
+        );
+        Assert.Contains(
+            At(
+                source,
+                "http.HttpContext?.User",
+                "TODO",
+                "reads HttpContext.User in Processor.DataCreation. " + CallerIdentityGuidance
+            ),
+            result.Messages
+        );
+    }
+
+    [Fact]
+    public async Task AnAssignedQueryValueStillReadsTheRequest()
+    {
+        const string source = """
+            public class Hook(Microsoft.AspNetCore.Http.IHttpContextAccessor http) : IProcessTaskEnd
+            {
+                public Task End(string taskId, Instance instance)
+                {
+                    instance.Org = http.HttpContext.Request.Query["language"];
+                    return Task.CompletedTask;
+                }
+            }
+            """;
+        var result = await ConvertHooks(TestApp.Empty().WithFile("App/" + HookPath, InApp(source)));
+        Assert.Contains(At(source, "instance.Org =", "TODO", RequestRead("HttpContext.Request")), result.Messages);
+        Assert.Contains("instance.Org = http.HttpContext.Request.Query", result.Text(HookPath));
+    }
+
+    [Fact]
+    public async Task NullableContextLanguageReadUsesTheTransitionLanguage()
+    {
+        const string source = """
+            #nullable enable
+            public class Hook(Microsoft.AspNetCore.Http.IHttpContextAccessor http) : IProcessTaskEnd
+            {
+                public Task End(string taskId, Instance instance)
+                {
+                    var locale = http.HttpContext?.Request.Query["language"].FirstOrDefault() ?? "en";
+                    return Task.CompletedTask;
+                }
+            }
+            """;
+        var result = await ConvertHooks(TestApp.Empty().WithFile("App/" + HookPath, InApp(source)));
+        Assert.Contains(
+            At(
+                source,
+                "var locale",
+                "WARN",
+                "the request's language query now comes from dataMutator.Language, the language of the user who moved the process on."
+            ),
+            result.Messages
+        );
+        Assert.Contains("var locale = dataMutator.Language ??", result.Text(HookPath));
+        result.Compiles(Target.Value);
+    }
+
     public static TheoryData<string, string, string, string> Todos =>
         new()
         {
@@ -203,8 +299,8 @@ public sealed class WindowReportsTests
         }
         """;
 
-    private static string RequestRead(string what) =>
-        $"reads {what} in Hook.End. v9 runs the hook in the workflow engine's callback request, which has none of the "
+    private static string RequestRead(string what, string entry = "Hook.End") =>
+        $"reads {what} in {entry}. v9 runs the hook in the workflow engine's callback request, which has none of the "
         + "caller's cookies, headers, query values or token. Store what the hook needs in the data model before the "
         + "transition, for example in a data processor, and read it from there.";
 

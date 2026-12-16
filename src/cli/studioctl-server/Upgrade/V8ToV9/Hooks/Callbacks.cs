@@ -142,7 +142,7 @@ internal static partial class Diagnostics
                 Read(node, field.Field.Name + " (cached from HttpContext.User)");
             if (
                 op is not IMemberReferenceOperation member
-                || op.Type?.ToDisplayString() != Http
+                || op.Type?.OriginalDefinition.ToDisplayString() != Http
                 || node is not ExpressionSyntax chain
             )
                 continue;
@@ -174,10 +174,13 @@ internal static partial class Diagnostics
                 continue;
             if (
                 available
-                && tail.Replace("?", "", StringComparison.Ordinal)
-                    is "Request.Query[\"language\"].ToString()"
-                        or "Request.Query[\"language\"].FirstOrDefault()"
-                        or "Request.Query[\"language\"]"
+                && tail.Replace("?", "", StringComparison.Ordinal) switch
+                {
+                    "Request.Query[\"language\"].ToString()" or "Request.Query[\"language\"].FirstOrDefault()" => true,
+                    "Request.Query[\"language\"]" => chain.Parent is EqualsValueClauseSyntax or ArgumentSyntax
+                        || chain.Parent.IsKind(SyntaxKind.CoalesceExpression),
+                    _ => false,
+                }
             )
             {
                 plan.Expression(chain, plan.Mutator + ".Language");
