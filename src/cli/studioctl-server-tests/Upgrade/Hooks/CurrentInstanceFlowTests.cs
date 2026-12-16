@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Common.AppTesting;
 using static Studioctl.Tests.Upgrade.Hooks.StorageExamples;
 
@@ -349,6 +350,60 @@ public sealed class CurrentInstanceFlowTests
         Assert.Equal(InApp(after), result.Text(HookPath));
         Assert.Empty(result.Todos);
         result.Compiles(Target.Value);
+    }
+
+    // What a lambda's parameter is an element of is the call the lambda is passed to, not a call in the lambda's body.
+    // Taking the call in the body made the analysis read the parameter through itself without end.
+    [Fact]
+    public async Task ACallInALambda_WhoseParameterIsReadThroughAnotherCall_IsAnalysed()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                "App/" + HookPath,
+                InApp(
+                    """
+                    public class Hook(IDataClient dataClient) : IProcessTaskEnd
+                    {
+                        public async Task End(string taskId, Instance instance)
+                        {
+                            instance.Data.ForEach(d => dataClient.DeleteData(int.Parse(instance.InstanceOwner.PartyId), Guid.Parse(d.InstanceGuid), Guid.Parse(d.Id), false));
+                        }
+                    }
+                    """
+                )
+            );
+
+        var result = await ConvertHooks(app);
+
+        Assert.DoesNotContain(result.Run.Findings, f => f.Kind == FindingKind.Failed);
+    }
+
+    // In a?.B?.C, the receiver of .C is a?.B. Taking the access that holds .B as its receiver made the analysis read .B
+    // through itself without end.
+    [Fact]
+    public async Task ACallOnAChainOfConditionalAccesses_IsAnalysed()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                "App/" + HookPath,
+                InApp(
+                    """
+                    public class Hook(IInstanceClient instanceClient) : IProcessTaskEnd
+                    {
+                        public async Task End(string taskId, Instance instance)
+                        {
+                            await instanceClient.UpdateDataValues(int.Parse(instance.InstanceOwner.PartyId), new Guid(instance?.Data[0]?.InstanceGuid), new DataValues { Values = new() { { "k", "v" } } });
+                        }
+                    }
+                    """
+                )
+            );
+
+        var result = await ConvertHooks(app);
+
+        Assert.DoesNotContain(result.Run.Findings, f => f.Kind == FindingKind.Failed);
     }
 
     public static TheoryData<string, string, string, string> OtherInstances =>

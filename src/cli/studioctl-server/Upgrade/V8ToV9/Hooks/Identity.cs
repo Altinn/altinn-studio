@@ -240,21 +240,28 @@ internal sealed class Identity
         {
             case IConditionalAccessOperation conditional:
                 return Read(conditional.WhenNotNull);
+            // The receiver is that of the access whose WhenNotNull holds it. In a?.B?.C, the access that holds .B as
+            // its receiver is not the one .B belongs to.
             case IConditionalAccessInstanceOperation:
-                for (var parent = op.Parent; parent != null; parent = parent.Parent)
-                    if (parent is IConditionalAccessOperation access)
+                for (IOperation? child = op, parent = op.Parent; parent != null; child = parent, parent = parent.Parent)
+                    if (parent is IConditionalAccessOperation access && ReferenceEquals(access.WhenNotNull, child))
                         return Read(access.Operation);
                 break;
             case ITupleOperation tuple:
                 return new(Part.Tuple, tuple.Elements.Select(Read).ToArray());
             case IFieldReferenceOperation field when field.Field.ContainingType.IsTupleType:
                 return Read(field.Instance).Item(field.Field.ContainingType.TupleElements.IndexOf(field.Field));
+            // The first parameter of a lambda is an element of what the call the lambda is passed to goes through.
+            // That call is outside the lambda, not one in its body.
             case IParameterReferenceOperation
             {
-                Parameter.Ordinal: 0,
-                Parameter.ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction }
+                Parameter:
+                { Ordinal: 0, ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } lambda }
             }:
-                for (var parent = op.Parent; parent != null; parent = parent.Parent)
+                var function = op.Parent;
+                while (function != null && !(function is IAnonymousFunctionOperation f && Same(f.Symbol, lambda)))
+                    function = function.Parent;
+                for (var parent = function?.Parent; parent != null; parent = parent.Parent)
                     if (parent is IInvocationOperation invocation)
                         return Read(invocation.Instance ?? Argument(invocation, 0)).Select(Part.Elements, Part.Element);
                 break;
