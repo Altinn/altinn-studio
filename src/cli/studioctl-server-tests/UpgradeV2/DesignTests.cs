@@ -69,6 +69,9 @@ public sealed partial class DesignTests
                 "Path.Combine(root, name)",
                 "new FileInfo(path)",
                 "JsonNode.Parse(text)",
+                "using System.Text.Json;",
+                "System.Text.Json.JsonDocument.Parse(text)",
+                "System.Text.Json.Serialization.JsonConverter",
                 "NanoJsonReader reader",
                 "Process.Start(tool)",
                 "Environment.GetEnvironmentVariable(name)",
@@ -82,6 +85,12 @@ public sealed partial class DesignTests
             "run.Report(Finding.Unreadable(file.Path, problem)); var value = file.Path.Value;"
         );
         // A migration can name a namespace or a type of the framework that the code of an app uses.
+        // A data model migration writes serialization attributes into the app's C# source.
+        Assert.DoesNotMatch(OutsideTheApp(), "[System.Text.Json.Serialization.JsonPropertyName(\"id\")]");
+        Assert.DoesNotMatch(
+            OutsideTheApp(),
+            "[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]"
+        );
         Assert.DoesNotMatch(OutsideTheApp(), "TypeNames.Written(\"System.IO.MemoryStream\", at, semantics, names)");
     }
 
@@ -107,7 +116,7 @@ public sealed partial class DesignTests
 
     [GeneratedRegex(
         @"(?<![.\w])(File|Directory|Path|Environment|Process)\.|\b(FileInfo|DirectoryInfo|FileStream|StreamReader|StreamWriter)\b"
-            + @"|using\s+(static\s+)?System\.IO\b|System\.IO\.(File|Directory|Path)\w*\b|System\.Text\.Json|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer)\b|\bNanoJson"
+            + @"|using\s+(static\s+)?System\.IO\b|System\.IO\.(File|Directory|Path)\w*\b|System\.Text\.Json(?!\.Serialization\.(?:JsonPropertyName|JsonIgnore|JsonIgnoreCondition)\b)|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer)\b|\bNanoJson"
     )]
     private static partial Regex OutsideTheApp();
 }
