@@ -37,14 +37,11 @@ internal sealed class DataProcessing : IMigration
                 return;
 
             var layoutSetDoc = run.Read(layoutSets);
-            var modelInfoBySet = ResolveModels(layoutSetDoc, run.Read(metadata));
+            var modelInfoBySet = RuleInputs.DataTypes(layoutSetDoc, run.Read(metadata));
             var modelTypes = DataModelFields.Compile(run.Read(models));
             var allPages = run.Read(pages);
             var allHandlers = run.Read(handlers).ToDictionary(file => file.Path, file => file);
-            var rawOptions = run.Read(optionFiles)
-                .Where(file => file.Path.FileName.EndsWith(".json", StringComparison.Ordinal))
-                .ToDictionary(file => file.Path.FileName[..^5], StringComparer.Ordinal);
-            var parsedOptions = new Dictionary<string, ValueList<FormsOption>?>(StringComparer.Ordinal);
+            var optionList = RuleInputs.Options(run.Read(optionFiles));
             var openCalculations = run.Open(calculations).ToDictionary(file => file.Path);
             var openSchemas = run.Open(schemas).ToDictionary(file => file.Path);
             var openCode = run.Open(code);
@@ -79,7 +76,10 @@ internal sealed class DataProcessing : IMigration
                 var handlerPath = folder.Combine("RuleHandler.js");
                 var (handler, handlerError) = ReadHandler(allHandlers, handlerPath);
 
-                if (!modelInfoBySet.TryGetValue(layoutSet, out var modelInfo) || modelInfo.ClassRef is null)
+                if (
+                    !modelInfoBySet.TryGetValue(layoutSet, out var modelInfo)
+                    || string.IsNullOrEmpty(modelInfo.ClassRef)
+                )
                 {
                     ReportUnresolvedSet(
                         run,
@@ -102,7 +102,7 @@ internal sealed class DataProcessing : IMigration
                     .Where(input => !string.IsNullOrEmpty(input.Field))
                     .Select(input => RulePaths.WithoutRowIndices(input.Field))
                     .ToHashSet(StringComparer.Ordinal);
-                var inputOptions = CalculationInputOptions.Load(setPages, modelInfo.DataType, neededFields, OptionList);
+                var inputOptions = CalculationInputOptions.Load(setPages, modelInfo.DataType, neededFields, optionList);
                 var fields = DataModelFields.Of(modelTypes, modelInfo.ClassRef);
 
                 calculationInputs.Add(
@@ -154,19 +154,6 @@ internal sealed class DataProcessing : IMigration
             var knownLayoutSets = CollectKnownLayoutSets(configFiles, allHandlers.Keys, allPages, layoutSetDoc);
             var processorPlan = ProcessorPlanner.Plan(processorInputs, knownLayoutSets, openCode, existingCodeByPath);
             ApplyProcessorPlan(run, code, processorPlan, writersByConfig);
-
-            ValueList<FormsOption>? OptionList(string id)
-            {
-                if (id.Length == 0 || !rawOptions.TryGetValue(id, out var raw))
-                    return null;
-                if (parsedOptions.TryGetValue(id, out var cached))
-                    return cached;
-                ValueList<FormsOption>? parsed = FormsOptionsParser.TryParse(raw.Bytes.Span, out var options)
-                    ? options
-                    : null;
-                parsedOptions.Add(id, parsed);
-                return parsed;
-            }
         });
     }
 
@@ -368,51 +355,6 @@ internal sealed class DataProcessing : IMigration
             }
         }
         return known;
-    }
-
-    private static Dictionary<string, (string DataType, string? ClassRef)> ResolveModels(
-        ReadFile<FormsLayoutSetsDocument>? layoutSets,
-        ReadFile<FormsApplicationMetadataDocument>? metadata
-    )
-    {
-        var classes = new Dictionary<string, List<string?>>(StringComparer.Ordinal);
-        if (metadata is not null)
-        {
-            var parser = new V8ApplicationMetadataParser(metadata.Document);
-            foreach (var entry in metadata.Document.DataTypes)
-            {
-                if (parser.TryParse(entry, out var dataType, out _))
-                {
-                    if (!classes.TryGetValue(dataType.Id, out var found))
-                    {
-                        found = [];
-                        classes.Add(dataType.Id, found);
-                    }
-                    found.Add(dataType.ClassRef);
-                }
-            }
-        }
-
-        var sets = new Dictionary<string, (string, string?)>(StringComparer.Ordinal);
-        if (layoutSets is null)
-            return sets;
-        var setParser = new V8LayoutSetsParser(layoutSets.Document);
-        foreach (var entry in layoutSets.Document.Sets)
-        {
-            if (
-                setParser.TryParse(entry, out var set, out _)
-                && set.DataType is { Length: > 0 } dataType
-                && !sets.ContainsKey(set.Id)
-            )
-            {
-                var classRef =
-                    classes.GetValueOrDefault(dataType) is [var single] && !string.IsNullOrEmpty(single)
-                        ? single
-                        : null;
-                sets.Add(set.Id, (dataType, classRef));
-            }
-        }
-        return sets;
     }
 
     private sealed record LoadedLayoutSet(

@@ -76,7 +76,6 @@ sealed class V8LayoutParser
     internal const string FieldName = "field";
     internal const string DataTypeName = "dataType";
     internal const string SimpleBindingName = "simpleBinding";
-    internal const string ValueName = "value";
     internal const string TargetName = "target";
     internal const string TaskIdName = "taskId";
     internal const string ComponentRefName = "componentRef";
@@ -744,7 +743,7 @@ sealed class V8LayoutParser
                 out problem
             )
             || !TryReadText(component, OptionsIdName, required: false, out string? optionsId, out problem)
-            || !TryReadOptionList(component, out ValueList<V8Option>? list, out problem)
+            || !TryReadOptionList(component, out ValueList<FormsOption>? list, out problem)
             || !TryReadQueryParameters(component, out ValueList<string>? queryParameters, out problem)
             || !TryReadBool(component, SecureName, out bool? secure, out problem)
             || !TryReadMember(
@@ -813,7 +812,7 @@ sealed class V8LayoutParser
     // The options listed on a component, each an object with the value a person chooses. Null when no list is written.
     private bool TryReadOptionList(
         LayoutComponentEntry component,
-        out ValueList<V8Option>? options,
+        out ValueList<FormsOption>? options,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
@@ -829,7 +828,7 @@ sealed class V8LayoutParser
             return true;
         }
 
-        var read = new V8Option[list.Count];
+        var read = new FormsOption[list.Count];
         int index = 0;
         foreach (NanoJsonValue item in list.EnumerateArray())
         {
@@ -840,11 +839,10 @@ sealed class V8LayoutParser
                 return false;
             }
 
-            int count = AppFileJson.Find(item, ValueName, out NanoJsonProperty value, exactCase: true);
-            read[index++] = new V8Option(count == 1 && value.Value.TryGetString(out string text) ? text : null);
+            read[index++] = FormsOptionsParser.Read(item, exactCase: true);
         }
 
-        options = new ValueList<V8Option>(read);
+        options = new ValueList<FormsOption>(read);
         return true;
     }
 
@@ -2105,7 +2103,7 @@ sealed record V8OptionsComponent : V8LayoutComponent
         V8LayoutComponent component,
         bool hasSource,
         string? optionsId,
-        ValueList<V8Option>? options,
+        ValueList<FormsOption>? options,
         ValueList<string>? queryParameters,
         bool? secure,
         bool hasAutocomplete
@@ -2136,7 +2134,7 @@ sealed record V8OptionsComponent : V8LayoutComponent
     public int? OptionCount => Options?.Count;
 
     /// <summary>The options listed on it, or <c>null</c> when no list is written.</summary>
-    public ValueList<V8Option>? Options { get; }
+    public ValueList<FormsOption>? Options { get; }
 
     /// <summary>
     /// The names of the query parameters sent when fetching options, or <c>null</c> when <c>queryParameters</c> is not
@@ -2980,23 +2978,6 @@ sealed record V8SummaryField
 
     /// <summary>Whether the list says which binding to show in v9's way too.</summary>
     public bool HasSummaryBinding { get; }
-}
-
-/// <summary>An option listed on a component, which a person chooses by what it says.</summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed record V8Option
-{
-    internal V8Option(string? value) => Value = value;
-
-    /// <summary>
-    /// The value a choice of the option writes into the data model, when it is written once as a text. <c>null</c>
-    /// when it is written otherwise, such as a number, <c>true</c> or <c>false</c>, or not at all.
-    /// </summary>
-    public string? Value { get; }
 }
 
 /// <summary>The field of the data model a component binds its value to (<c>simpleBinding</c>).</summary>

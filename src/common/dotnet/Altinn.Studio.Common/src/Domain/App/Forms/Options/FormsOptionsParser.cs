@@ -42,18 +42,21 @@ static class FormsOptionsParser
                 return false;
             }
 
-            int count = AppFileJson.Find(item, ValueName, out NanoJsonProperty value, exactCase: false);
-            read[index++] = new FormsOption(
-                count == 1 && value.Value.TryGetString(out string optionValue) ? optionValue : null
-            );
+            read[index++] = Read(item, exactCase: false);
         }
 
         options = new ValueList<FormsOption>(read);
         return true;
     }
+
+    internal static FormsOption Read(NanoJsonValue item, bool exactCase)
+    {
+        int count = AppFileJson.Find(item, ValueName, out var value, exactCase);
+        return new FormsOption(count == 1 && value.Value.TryGetString(out var text) ? text : null);
+    }
 }
 
-/// <summary>An option in a list of options (<c>App/options/*.json</c>).</summary>
+/// <summary>An option listed in a file or on a component.</summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else

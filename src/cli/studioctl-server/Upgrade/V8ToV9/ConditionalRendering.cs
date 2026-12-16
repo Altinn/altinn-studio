@@ -55,7 +55,7 @@ internal sealed class ConditionalRendering : IMigration
                 run.Read(sourcePages),
                 run.Read(handlers),
                 run.Read(optionFiles),
-                DataTypes(run.Read(layoutSets), run.Read(metadata)),
+                RuleInputs.DataTypes(run.Read(layoutSets), run.Read(metadata)),
                 DataModelFields.Compile(run.Read(models))
             );
             foreach (var file in files)
@@ -157,55 +157,13 @@ internal sealed class ConditionalRendering : IMigration
 
     private static string Names(IEnumerable<string> ids) => string.Join(", ", ids.Select(id => $"'{id}'"));
 
-    // The data type each layout set fills in, and the class of its data model, by the id of the layout set.
-    private static Dictionary<string, (string DataType, string? ClassRef)> DataTypes(
-        ReadFile<FormsLayoutSetsDocument>? layoutSets,
-        ReadFile<FormsApplicationMetadataDocument>? metadata
-    )
-    {
-        var classes = new Dictionary<string, List<string?>>(StringComparer.Ordinal);
-        if (metadata is not null)
-        {
-            var parser = new V8ApplicationMetadataParser(metadata.Document);
-            foreach (var entry in metadata.Document.DataTypes)
-            {
-                if (parser.TryParse(entry, out var dataType, out _))
-                {
-                    if (!classes.TryGetValue(dataType.Id, out var found))
-                    {
-                        found = [];
-                        classes.Add(dataType.Id, found);
-                    }
-                    found.Add(dataType.ClassRef);
-                }
-            }
-        }
-
-        var sets = new Dictionary<string, (string, string?)>(StringComparer.Ordinal);
-        if (layoutSets is null)
-            return sets;
-        var setParser = new V8LayoutSetsParser(layoutSets.Document);
-        foreach (var entry in layoutSets.Document.Sets)
-        {
-            // The app frontend takes the first layout set with an id.
-            if (
-                setParser.TryParse(entry, out var set, out _)
-                && set.DataType is { Length: > 0 } dataType
-                && !sets.ContainsKey(set.Id)
-            )
-                sets.Add(set.Id, (dataType, classes.GetValueOrDefault(dataType) is [var classRef] ? classRef : null));
-        }
-        return sets;
-    }
-
     // What the rules of every layout set of the app work on.
     private sealed class AppRules
     {
         private readonly ValueList<OpenFile<FormsLayoutDocument>> _pages;
         private readonly ValueList<ReadFile<FormsLayoutDocument>> _sourcePages;
         private readonly ValueList<RawSource> _handlers;
-        private readonly Dictionary<string, RawSource> _optionFiles;
-        private readonly Dictionary<string, ValueList<FormsOption>?> _parsedOptions = new(StringComparer.Ordinal);
+        private readonly Func<string, ValueList<FormsOption>?> _options;
         private readonly Dictionary<string, (string DataType, string? ClassRef)> _dataTypes;
         private readonly Compilation _models;
 
@@ -221,9 +179,7 @@ internal sealed class ConditionalRendering : IMigration
             _pages = pages;
             _sourcePages = sourcePages;
             _handlers = handlers;
-            _optionFiles = optionFiles
-                .Where(file => file.Path.FileName.EndsWith(".json", StringComparison.Ordinal))
-                .ToDictionary(file => file.Path.FileName[..^5], StringComparer.Ordinal);
+            _options = RuleInputs.Options(optionFiles);
             _dataTypes = dataTypes;
             _models = models;
         }
@@ -247,21 +203,8 @@ internal sealed class ConditionalRendering : IMigration
                 model.DataType,
                 model.ClassRef is { } classRef ? DataModelFields.Of(_models, classRef) : null,
                 neededFields,
-                OptionList
+                id => id is "." or ".." ? null : _options(id)
             );
-        }
-
-        private ValueList<FormsOption>? OptionList(string id)
-        {
-            if (id is "" or "." or ".." || !_optionFiles.TryGetValue(id, out var raw))
-                return null;
-            if (_parsedOptions.TryGetValue(id, out var cached))
-                return cached;
-            ValueList<FormsOption>? parsed = FormsOptionsParser.TryParse(raw.Bytes.Span, out var options)
-                ? options
-                : null;
-            _parsedOptions.Add(id, parsed);
-            return parsed;
         }
     }
 
