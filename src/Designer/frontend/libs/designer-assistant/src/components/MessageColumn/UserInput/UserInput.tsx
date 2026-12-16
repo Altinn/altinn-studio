@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { KeyboardEvent, ReactElement, Ref } from 'react';
 import {
   StudioButton,
-  StudioChip,
   StudioParagraph,
   StudioSwitch,
   StudioTextarea,
@@ -15,6 +14,7 @@ import { createUserMessage } from '../../../utils/messageUtils';
 import type { AssistantTexts } from '../../../types/AssistantTexts';
 import { allowedAttachmentFileExtensions } from './attachmentUtils';
 import { useAttachments } from './useAttachments';
+import { AttachmentList } from './AttachmentList';
 
 export type UserInputProps = {
   ref?: Ref<HTMLDivElement>;
@@ -143,18 +143,7 @@ export function UserInput({
           <StudioValidationMessage>{texts.attachmentsTooLarge}</StudioValidationMessage>
         )}
         {attachments.length > 0 && (
-          <ul className={classes.attachmentList}>
-            {attachments.map((attachment, index) => (
-              <li key={`${attachment.name}-${attachment.size}-${index}`}>
-                <StudioChip.Removable
-                  className={classes.attachmentChip}
-                  onClick={() => handleRemoveAttachment(index)}
-                >
-                  {attachment.name}
-                </StudioChip.Removable>
-              </li>
-            ))}
-          </ul>
+          <AttachmentList attachments={attachments} onRemove={handleRemoveAttachment} />
         )}
         <StudioParagraph data-size='xs' className={classes.privacyNotice}>
           {texts.privacyNotice}
