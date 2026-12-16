@@ -5,13 +5,16 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 
-internal sealed record CalculationSetInput(
+internal sealed record LoadedLayoutSet(
     string LayoutSet,
     AppPath ConfigPath,
-    string DataType,
-    DataModelFields? Fields,
-    CalculationInputOptions InputOptions,
+    AppPath HandlerPath,
     RuleHandler? Handler,
+    string? HandlerError,
+    string ModelClassRef,
+    DataModelFields? Fields,
+    string DataType,
+    CalculationInputOptions InputOptions,
     IReadOnlyList<(RuleEntry Entry, V8DataProcessingRule Rule)> Rules
 );
 
@@ -24,7 +27,6 @@ internal sealed record AcceptedCalculation(
 );
 
 internal sealed record CalculationModelPlan(
-    string Model,
     AppPath CalculationPath,
     AppPath SchemaPath,
     IReadOnlyList<(string Target, FormsExpression Expression)> NewCalculations,
@@ -44,8 +46,7 @@ internal sealed record CalculationFallback(
 
 internal sealed record CalculationPlan(
     IReadOnlyList<CalculationModelPlan> Models,
-    IReadOnlyList<CalculationFallback> Fallbacks,
-    IReadOnlyDictionary<string, IReadOnlyList<(RuleEntry Entry, V8DataProcessingRule Rule)>> PendingByLayoutSet
+    IReadOnlyList<CalculationFallback> Fallbacks
 );
 
 /// <summary>
@@ -59,26 +60,22 @@ internal static partial class CalculationPlanner
     private const int MaxExpressionJsonLength = 65536;
 
     public static CalculationPlan Plan(
-        IReadOnlyList<CalculationSetInput> sets,
+        IReadOnlyList<LoadedLayoutSet> sets,
         IReadOnlyDictionary<AppPath, FormsCalculationsDocument> existingCalculations,
         IReadOnlyDictionary<AppPath, FormsDataModelSchemaDocument> existingSchemas,
         IReadOnlyDictionary<AppPath, CompilationUnitSyntax> existingCode
     )
     {
         var candidates = new List<Candidate>();
-        var candidatesBySet = new List<(string LayoutSet, List<Candidate> Candidates)>(sets.Count);
 
         foreach (var set in sets)
         {
-            var setCandidates = new List<Candidate>(set.Rules.Count);
             foreach (var (entry, rule) in set.Rules)
             {
                 var candidate = new Candidate(set.LayoutSet, set.ConfigPath, entry, rule, set.DataType);
                 candidates.Add(candidate);
-                setCandidates.Add(candidate);
                 TryConvertCandidate(candidate, set.Fields, set.InputOptions, set.Handler);
             }
-            candidatesBySet.Add((set.LayoutSet, setCandidates));
         }
 
         var modelPlans = new List<CalculationModelPlan>();
@@ -185,7 +182,6 @@ internal static partial class CalculationPlanner
 
             modelPlans.Add(
                 new CalculationModelPlan(
-                    group.Key,
                     calcPath,
                     schemaPath,
                     toAdd,
@@ -216,18 +212,7 @@ internal static partial class CalculationPlanner
             ))
             .ToList();
 
-        var pendingBySet = new Dictionary<string, IReadOnlyList<(RuleEntry Entry, V8DataProcessingRule Rule)>>(
-            StringComparer.Ordinal
-        );
-        foreach (var (layoutSet, setCandidates) in candidatesBySet)
-        {
-            pendingBySet[layoutSet] =
-            [
-                .. setCandidates.Where(c => c.Problem is not null && !c.Manual).Select(c => (c.Entry, c.Rule)),
-            ];
-        }
-
-        return new CalculationPlan(modelPlans, fallbacks, pendingBySet);
+        return new CalculationPlan(modelPlans, fallbacks);
     }
 
     private static void TryConvertCandidate(

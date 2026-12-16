@@ -4,22 +4,11 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 
-internal sealed record ProcessorSetInput(
-    string LayoutSet,
-    AppPath ConfigPath,
-    AppPath HandlerPath,
-    RuleHandler? Handler,
-    string? HandlerError,
-    string ModelClassRef,
-    DataModelFields? Fields,
-    IReadOnlyList<(RuleEntry Entry, V8DataProcessingRule Rule)> Pending
-);
-
 internal sealed record ProcessorPlan(
     IReadOnlyList<(AppPath Path, string Source)> CreatedFiles,
     IReadOnlyList<(AppPath ConfigPath, IReadOnlyList<RuleEntry> Entries)> RulesToRemove,
     IReadOnlyList<Finding> Findings,
-    ProgramRegistrationUpdater ProgramUpdater
+    ProgramRegistrationUpdater? ProgramUpdater
 );
 
 /// <summary>
@@ -45,17 +34,21 @@ internal static class ProcessorPlanner
     }
 
     public static ProcessorPlan Plan(
-        IReadOnlyList<ProcessorSetInput> sets,
+        IReadOnlyList<LoadedLayoutSet> sets,
+        IReadOnlyList<CalculationFallback> fallbacks,
         IReadOnlySet<string> knownLayoutSets,
         IReadOnlyList<CSharpFile> openCode,
         IReadOnlyDictionary<AppPath, CSharpFile> existingCodeByPath
     )
     {
+        var pending = fallbacks
+            .Where(f => !f.Manual)
+            .ToLookup(f => f.LayoutSet, f => (f.Entry, f.Rule), StringComparer.Ordinal);
         // A processor file already on disk still owns its class name, even if its original rules are gone.
         var claimedLayoutSets = new HashSet<string>(StringComparer.Ordinal);
         foreach (var set in sets)
         {
-            if (set.Pending.Count > 0 || existingCodeByPath.ContainsKey(ProcessorPath(set.LayoutSet)))
+            if (pending.Contains(set.LayoutSet) || existingCodeByPath.ContainsKey(ProcessorPath(set.LayoutSet)))
                 claimedLayoutSets.Add(set.LayoutSet);
         }
         foreach (var layoutSet in knownLayoutSets)
@@ -74,26 +67,20 @@ internal static class ProcessorPlanner
             );
 
         existingCodeByPath.TryGetValue(AppPath.Parse(AppPaths.Program), out var programFile);
-        var allNames = CSharpNames.Of(openCode.Select(file => file.Root));
-        var appNames = CSharpNames.Of(
-            openCode
-                .Where(file => !file.Path.Value.StartsWith(GeneratedFolderPrefix, StringComparison.Ordinal))
-                .Select(file => file.Root)
-        );
-        var programUpdater = new ProgramRegistrationUpdater(programFile, allNames, appNames);
-
+        ProgramRegistrationUpdater? programUpdater = null;
         var createdFiles = new List<(AppPath Path, string Source)>();
         var rulesToRemove = new List<(AppPath ConfigPath, IReadOnlyList<RuleEntry> Entries)>();
         var findings = new List<Finding>();
 
         foreach (var set in sets)
         {
-            if (set.Pending.Count == 0)
+            var rules = pending[set.LayoutSet].ToList();
+            if (rules.Count == 0)
                 continue;
 
             if (set.Handler is null)
             {
-                foreach (var (entry, rule) in set.Pending)
+                foreach (var (entry, rule) in rules)
                 {
                     var at = new Evidence(set.ConfigPath, entry.Range.Start.Line, rule.Id);
                     findings.Add(
@@ -127,7 +114,7 @@ internal static class ProcessorPlanner
             var generated = new DataProcessorGenerator(
                 set.LayoutSet,
                 set.ModelClassRef,
-                set.Pending,
+                rules,
                 set.Handler,
                 set.Fields
             ).Generate();
@@ -189,7 +176,8 @@ internal static class ProcessorPlanner
                 );
             }
 
-            if (!programUpdater.TryRegister(generated.ClassName))
+            programUpdater ??= ProgramRegistrationUpdater.Create(programFile, openCode);
+            if (programUpdater?.TryRegister(generated.ClassName) != true)
             {
                 findings.Add(
                     Finding.Manual(

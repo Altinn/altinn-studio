@@ -10,49 +10,46 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 /// the app's own data processors. Uses <see cref="TypeNames.Written"/> with semantics when available so added type
 /// names stay unambiguous.
 /// </summary>
-internal sealed class ProgramRegistrationUpdater
+internal sealed class ProgramRegistrationUpdater(
+    CSharpFile program,
+    BlockSyntax originalBody,
+    CSharpNames appNames,
+    string dataProcessorType,
+    string dataWriteProcessorType
+)
 {
     private const string DataProcessorFullName = "Altinn.App.Core.Features.IDataProcessor";
     private const string DataWriteProcessorFullName = "Altinn.App.Core.Features.IDataWriteProcessor";
 
-    private readonly CSharpFile? _program;
-    private readonly CSharpNames _appNames;
-    private readonly string _dataProcessorType;
-    private readonly string _dataWriteProcessorType;
-    private readonly BlockSyntax? _originalBody;
     private readonly List<string> _registered = [];
     private CompilationUnitSyntax? _updated;
     private bool _usesShortGeneratedName;
 
-    public ProgramRegistrationUpdater(CSharpFile? program, CSharpNames allNames, CSharpNames appNames)
+    public static ProgramRegistrationUpdater? Create(CSharpFile? program, IReadOnlyList<CSharpFile> files)
     {
-        _program = program;
-        _appNames = appNames;
-        _originalBody = program is not null ? FindRegistrationBody(program.Root) : null;
-        if (program is not null && _originalBody is not null)
-        {
-            _dataProcessorType = TypeNames
-                .Written(DataProcessorFullName, _originalBody, program.Semantics, allNames)
-                .ToString();
-            _dataWriteProcessorType = TypeNames
-                .Written(DataWriteProcessorFullName, _originalBody, program.Semantics, allNames)
-                .ToString();
-        }
-        else
-        {
-            _dataProcessorType = "IDataProcessor";
-            _dataWriteProcessorType = "IDataWriteProcessor";
-        }
+        if (program is null || FindRegistrationBody(program.Root) is not { } body)
+            return null;
+        var allNames = CSharpNames.Of(files.Select(file => file.Root));
+        var appFiles = files
+            .Where(file =>
+                !file.Path.Value.StartsWith(ProcessorPlanner.GeneratedFolderPrefix, StringComparison.Ordinal)
+            )
+            .ToList();
+        var appNames = appFiles.Count == files.Count ? allNames : CSharpNames.Of(appFiles.Select(file => file.Root));
+        return new(
+            program,
+            body,
+            appNames,
+            TypeNames.Written(DataProcessorFullName, body, program.Semantics, allNames).ToString(),
+            TypeNames.Written(DataWriteProcessorFullName, body, program.Semantics, allNames).ToString()
+        );
     }
 
     public bool TryRegister(string className)
     {
-        if (_program is null || _originalBody is null)
-            return false;
-
-        var writtenClass = WrittenGeneratedClass(className, _originalBody, _program.Semantics, _appNames);
-        var rewriter = new Rewriter(className, writtenClass, _dataProcessorType, _dataWriteProcessorType);
-        if (rewriter.Visit(_updated ?? _program.Root) is not CompilationUnitSyntax next || !rewriter.RegistrationAdded)
+        var writtenClass = WrittenGeneratedClass(className, originalBody, program.Semantics, appNames);
+        var rewriter = new Rewriter(className, writtenClass, dataProcessorType, dataWriteProcessorType);
+        if (rewriter.Visit(_updated ?? program.Root) is not CompilationUnitSyntax next || !rewriter.RegistrationAdded)
             return false;
 
         _registered.Add(className);
@@ -65,14 +62,14 @@ internal sealed class ProgramRegistrationUpdater
     /// <summary>Applies all accumulated registrations to <c>App/Program.cs</c> when anything changed.</summary>
     public IReadOnlyList<string> Apply()
     {
-        if (_program is null || _updated is null || _registered.Count == 0)
+        if (_updated is null)
             return [];
 
         var finalRoot = _usesShortGeneratedName ? AddNamespace(_updated) : _updated;
-        if (finalRoot.ToFullString() == _program.Root.ToFullString())
+        if (finalRoot.ToFullString() == program.Root.ToFullString())
             return [];
 
-        _program.Replace(finalRoot);
+        program.Replace(finalRoot);
         return _registered;
     }
 

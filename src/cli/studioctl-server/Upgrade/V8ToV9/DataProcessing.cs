@@ -47,7 +47,6 @@ internal sealed class DataProcessing : IMigration
             var existingCodeByPath = openCode.ToDictionary(file => file.Path);
 
             var writersByConfig = new Dictionary<AppPath, V8RuleConfigurationWriter>();
-            var calculationInputs = new List<CalculationSetInput>();
             var loadedSets = new List<LoadedLayoutSet>();
 
             foreach (var configFile in configFiles)
@@ -113,17 +112,6 @@ internal sealed class DataProcessing : IMigration
                 );
                 var fields = DataModelFields.Of(modelTypes, modelInfo.ClassRef);
 
-                calculationInputs.Add(
-                    new CalculationSetInput(
-                        layoutSet,
-                        configFile.Path,
-                        modelInfo.DataType,
-                        fields,
-                        inputOptions,
-                        handler,
-                        parsedRules
-                    )
-                );
                 loadedSets.Add(
                     new LoadedLayoutSet(
                         layoutSet,
@@ -132,14 +120,17 @@ internal sealed class DataProcessing : IMigration
                         handler,
                         handlerError,
                         modelInfo.ClassRef,
-                        fields
+                        fields,
+                        modelInfo.DataType,
+                        inputOptions,
+                        parsedRules
                     )
                 );
             }
 
             // Phase 1: Plan and write calculation expressions and nullable schema updates.
             var calculationPlan = CalculationPlanner.Plan(
-                calculationInputs,
+                loadedSets,
                 openCalculations.ToDictionary(pair => pair.Key, pair => pair.Value.Document),
                 openSchemas.ToDictionary(pair => pair.Key, pair => pair.Value.Document),
                 existingCodeByPath.ToDictionary(pair => pair.Key, pair => pair.Value.Root)
@@ -147,20 +138,14 @@ internal sealed class DataProcessing : IMigration
             ApplyCalculationPlan(run, calculations, calculationPlan, openCalculations, openSchemas, writersByConfig);
 
             // Phase 2: Generate and register C# data processors for remaining non-conflicting rules.
-            var processorInputs = loadedSets
-                .Select(set => new ProcessorSetInput(
-                    set.LayoutSet,
-                    set.ConfigPath,
-                    set.HandlerPath,
-                    set.Handler,
-                    set.HandlerError,
-                    set.ModelClassRef,
-                    set.Fields,
-                    calculationPlan.PendingByLayoutSet.GetValueOrDefault(set.LayoutSet) ?? []
-                ))
-                .ToList();
             var knownLayoutSets = CollectKnownLayoutSets(configFiles, inputs.HandlerPaths, allPages, layoutSetDoc);
-            var processorPlan = ProcessorPlanner.Plan(processorInputs, knownLayoutSets, openCode, existingCodeByPath);
+            var processorPlan = ProcessorPlanner.Plan(
+                loadedSets,
+                calculationPlan.Fallbacks,
+                knownLayoutSets,
+                openCode,
+                existingCodeByPath
+            );
             ApplyProcessorPlan(run, code, processorPlan, writersByConfig);
         });
     }
@@ -261,7 +246,7 @@ internal sealed class DataProcessing : IMigration
         foreach (var finding in plan.Findings)
             run.Report(finding);
 
-        var registered = plan.ProgramUpdater.Apply();
+        var registered = plan.ProgramUpdater?.Apply() ?? [];
         if (registered.Count > 0)
         {
             var programPath = AppPath.Parse(AppPaths.Program);
@@ -351,14 +336,4 @@ internal sealed class DataProcessing : IMigration
         }
         return known;
     }
-
-    private sealed record LoadedLayoutSet(
-        string LayoutSet,
-        AppPath ConfigPath,
-        AppPath HandlerPath,
-        RuleHandler? Handler,
-        string? HandlerError,
-        string ModelClassRef,
-        DataModelFields? Fields
-    );
 }
