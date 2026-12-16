@@ -117,7 +117,17 @@ sealed class V9CalculationsParser
             return false;
         }
 
-        value = new V9Calculation(field);
+        if (FormsExpression.Read(expression.Value) is not { } parsed)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.WrongType,
+                path + "/" + ExpressionName,
+                _document.Range(expression.Value)
+            );
+            return false;
+        }
+
+        value = new V9Calculation(field, parsed);
         problem = null;
         return true;
     }
@@ -131,11 +141,15 @@ internal
 #endif
 sealed record V9Calculation
 {
-    internal V9Calculation(string field)
+    internal V9Calculation(string field, FormsExpression expression)
     {
         Field = field;
+        Expression = expression;
     }
 
     /// <summary>The field of the data model it sets, which is never blank.</summary>
     public string Field { get; }
+
+    /// <summary>The expression that computes the value of <see cref="Field"/>.</summary>
+    public FormsExpression Expression { get; }
 }

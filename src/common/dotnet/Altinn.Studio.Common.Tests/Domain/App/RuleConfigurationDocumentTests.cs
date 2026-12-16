@@ -104,9 +104,9 @@ public sealed class RuleConfigurationDocumentTests
         );
         var parser = new V8RuleConfigurationParser(document);
 
-        Assert.True(parser.TryParse(document.ConditionalRendering[0], out var hide, out _));
-        Assert.True(parser.TryParse(document.ConditionalRendering[1], out var show, out _));
-        Assert.True(parser.TryParse(document.ConditionalRendering[2], out var other, out _));
+        Assert.True(parser.TryParse(document.ConditionalRendering[0], out V8ConditionalRendering? hide, out _));
+        Assert.True(parser.TryParse(document.ConditionalRendering[1], out V8ConditionalRendering? show, out _));
+        Assert.True(parser.TryParse(document.ConditionalRendering[2], out V8ConditionalRendering? other, out _));
 
         Assert.Equal(("hide", "isYes", false), (hide.Id, hide.Function, hide.Shows));
         Assert.Equal(
@@ -157,9 +157,9 @@ public sealed class RuleConfigurationDocumentTests
         var document = Rules((id, rule), ("next", """{"selectedFunction":"f"}"""));
         var parser = new V8RuleConfigurationParser(document);
 
-        Assert.False(parser.TryParse(document.ConditionalRendering[0], out _, out var problem));
+        Assert.False(parser.TryParse(document.ConditionalRendering[0], out V8ConditionalRendering? _, out var problem));
         Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
-        Assert.True(parser.TryParse(document.ConditionalRendering[1], out _, out _));
+        Assert.True(parser.TryParse(document.ConditionalRendering[1], out V8ConditionalRendering? _, out _));
     }
 
     [Fact]
@@ -172,7 +172,8 @@ public sealed class RuleConfigurationDocumentTests
             document.ConditionalRendering,
             rule =>
                 Assert.False(
-                    parser.TryParse(rule, out _, out var problem) || problem.Kind != AppFileProblemKind.Repeated
+                    parser.TryParse(rule, out V8ConditionalRendering? _, out var problem)
+                        || problem.Kind != AppFileProblemKind.Repeated
                 )
         );
     }
@@ -227,7 +228,11 @@ public sealed class RuleConfigurationDocumentTests
 
         Assert.True(FormsRuleConfigurationDocument.TryParse(edit.ToContent(), out var changed, out _));
         Assert.True(
-            new V8RuleConfigurationParser(changed).TryParse(changed.ConditionalRendering[0], out var rule, out _)
+            new V8RuleConfigurationParser(changed).TryParse(
+                changed.ConditionalRendering[0],
+                out V8ConditionalRendering? rule,
+                out _
+            )
         );
         Assert.Equal(["gone"], rule.Components);
         Assert.Contains("\"selectedFunction\": \"isYes\"", edit.ToContent().Value, StringComparison.Ordinal);
@@ -240,7 +245,18 @@ public sealed class RuleConfigurationDocumentTests
         var other = Rules(("a", """{"selectedFunction":"f"}"""));
 
         Assert.Throws<ArgumentException>(() =>
-            new V8RuleConfigurationParser(document).TryParse(other.ConditionalRendering[0], out _, out _)
+            new V8RuleConfigurationParser(document).TryParse(
+                other.ConditionalRendering[0],
+                out V8ConditionalRendering? _,
+                out _
+            )
+        );
+        Assert.Throws<ArgumentException>(() =>
+            new V8RuleConfigurationParser(document).TryParse(
+                other.ConditionalRendering[0],
+                out V8DataProcessingRule? _,
+                out _
+            )
         );
         Assert.Throws<ArgumentException>(() =>
             new V8RuleConfigurationWriter(document.Edit()).RemoveRule(other.ConditionalRendering[0])
@@ -248,5 +264,66 @@ public sealed class RuleConfigurationDocumentTests
         Assert.Throws<ArgumentException>(() =>
             new V8RuleConfigurationWriter(document.Edit()).RemoveComponent(other.ConditionalRendering[0], "a")
         );
+    }
+
+    [Fact]
+    public void V8ParsesADataProcessingRuleWithInputsAndOutputs()
+    {
+        var document = Document(
+            """
+            {
+              "data": {
+                "ruleConnection": {
+                  "sum": {
+                    "selectedFunction": "sum",
+                    "inputParams": { "a": "model.a", "b": "model.b" },
+                    "outParams": { "outParam0": "model.total" }
+                  },
+                  "empty": {
+                    "selectedFunction": "zero",
+                    "inputParams": "",
+                    "outParams": {}
+                  }
+                }
+              }
+            }
+            """
+        );
+        var parser = new V8RuleConfigurationParser(document);
+
+        Assert.True(parser.TryParse(document.DataProcessing[0], out V8DataProcessingRule? sum, out _));
+        Assert.True(parser.TryParse(document.DataProcessing[1], out V8DataProcessingRule? empty, out _));
+
+        Assert.Equal(("sum", "sum"), (sum.Id, sum.Function));
+        Assert.Equal(["a model.a", "b model.b"], sum.Inputs.Select(input => input.Name + " " + input.Field));
+        Assert.Equal(["outParam0 model.total"], sum.Outputs.Select(output => output.Name + " " + output.Field));
+        Assert.Empty(empty.Inputs);
+        Assert.Empty(empty.Outputs);
+    }
+
+    [Theory]
+    [InlineData("a", """[]""", "WrongType /data/ruleConnection/a")]
+    [InlineData("a", """{}""", "Missing /data/ruleConnection/a/selectedFunction")]
+    [InlineData("a", """{"selectedFunction":""}""", "Missing /data/ruleConnection/a/selectedFunction")]
+    [InlineData(
+        "a",
+        """{"selectedFunction":"f","outParams":{"outParam0":1}}""",
+        "WrongType /data/ruleConnection/a/outParams/outParam0"
+    )]
+    [InlineData(
+        "a",
+        """{"selectedFunction":"f","inputParams":{"x":"1","x":"2"}}""",
+        "Repeated /data/ruleConnection/a/inputParams/x"
+    )]
+    public void ADataProcessingRuleThatCannotBeReadIsAProblem(string id, string rule, string expected)
+    {
+        var document = Document(
+            "{\"data\":{\"ruleConnection\":{" + Quoted(id) + ":" + rule + ",\"next\":{\"selectedFunction\":\"f\"}}}}"
+        );
+        var parser = new V8RuleConfigurationParser(document);
+
+        Assert.False(parser.TryParse(document.DataProcessing[0], out V8DataProcessingRule? _, out var problem));
+        Assert.Equal(expected, $"{problem.Kind} {problem.Path}");
+        Assert.True(parser.TryParse(document.DataProcessing[1], out V8DataProcessingRule? _, out _));
     }
 }

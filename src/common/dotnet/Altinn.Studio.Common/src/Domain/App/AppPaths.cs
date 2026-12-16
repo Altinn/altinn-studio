@@ -58,6 +58,9 @@ static class AppPaths
     /// <summary>The file pattern for the calculations of a data model, named for its data type.</summary>
     public const string CalculationFilePattern = "*.calculation.json";
 
+    /// <summary>The file pattern for the JSON schema of a data model, named for its data type.</summary>
+    public const string SchemaFilePattern = "*.schema.json";
+
     /// <summary>The directory of option lists.</summary>
     public const string Options = App + "/options";
 

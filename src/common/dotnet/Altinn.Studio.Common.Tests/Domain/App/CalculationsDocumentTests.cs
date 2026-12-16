@@ -167,4 +167,53 @@ public sealed class CalculationsDocumentTests
             edit.ToContent().Encode()
         );
     }
+
+    [Fact]
+    public void V9ReadsTheExpressionOfACalculationAndRejectsInvalidExpressions()
+    {
+        var document = Document(
+            """{"calculations":[{"field":"a","expression":["plus",["dataModel","b"],1]},{"field":"c","expression":{}}]}"""
+        );
+        var parser = new V9CalculationsParser(document);
+
+        Assert.True(parser.TryParse(document.Calculations[0], out var good, out _));
+        Assert.Equal(
+            new FormsExpression.FunctionCall(
+                "plus",
+                [
+                    new FormsExpression.FunctionCall("dataModel", [new FormsExpression.Text("b")]),
+                    new FormsExpression.Number(1),
+                ]
+            ),
+            good.Expression
+        );
+        Assert.False(parser.TryParse(document.Calculations[1], out _, out var problem));
+        Assert.Equal("WrongType /calculations/1/expression", $"{problem.Kind} {problem.Path}");
+    }
+
+    [Fact]
+    public void V9AppendsCalculationsToAnEmptyOrExistingList()
+    {
+        Assert.True(FormsCalculationsDocument.TryParse(FormsCalculationsDocument.Empty, out var empty, out _));
+        var createdEdit = empty.Edit();
+        new V9CalculationsWriter(createdEdit).AddCalculation(
+            "total",
+            new FormsExpression.FunctionCall("plus", [new FormsExpression.Number(1), new FormsExpression.Number(2)])
+        );
+
+        Assert.True(FormsCalculationsDocument.TryParse(createdEdit.ToContent(), out var created, out _));
+        var createdParser = new V9CalculationsParser(created);
+        Assert.True(createdParser.TryParseList(out _));
+        Assert.True(createdParser.TryParse(Assert.Single(created.Calculations), out var first, out _));
+        Assert.Equal("total", first.Field);
+        Assert.Equal(
+            new FormsExpression.FunctionCall("plus", [new FormsExpression.Number(1), new FormsExpression.Number(2)]),
+            first.Expression
+        );
+
+        var existingEdit = created.Edit();
+        new V9CalculationsWriter(existingEdit).AddCalculation("other", new FormsExpression.Number(3));
+        Assert.True(FormsCalculationsDocument.TryParse(existingEdit.ToContent(), out var updated, out _));
+        Assert.Equal(2, updated.Calculations.Count);
+    }
 }

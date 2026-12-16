@@ -58,6 +58,9 @@ sealed class FormsCalculationsDocument : IAppDocument
         AppFileProblem Problem(AppFileProblemKind kind) => new(kind, "/" + CalculationsName, file.Range(written.Value));
     }
 
+    /// <summary>The text of an empty v9 calculation file, to create one from.</summary>
+    public static TextContent Empty { get; } = TextContent.From("{\n  \"calculations\": []\n}\n");
+
     /// <summary>The text of the file.</summary>
     public TextContent Content => _file.Content;
 

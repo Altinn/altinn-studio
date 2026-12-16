@@ -19,6 +19,7 @@ sealed class V8RuleConfigurationParser
 {
     internal const string SelectedFunctionName = "selectedFunction";
     internal const string InputParamsName = "inputParams";
+    internal const string OutParamsName = "outParams";
     internal const string SelectedActionName = "selectedAction";
     internal const string SelectedFieldsName = "selectedFields";
 
@@ -107,6 +108,69 @@ sealed class V8RuleConfigurationParser
             string.Equals(action, ShowAction, StringComparison.OrdinalIgnoreCase),
             [.. components]
         );
+        return true;
+    }
+
+    /// <summary>
+    /// Parses one data processing rule (<c>ruleConnection</c>), or says what is wrong with it and where.
+    /// </summary>
+    public bool TryParse(
+        RuleEntry rule,
+        [NotNullWhen(true)] out V8DataProcessingRule? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        SerializationCompat.ThrowIfNull(rule, nameof(rule));
+        if (!ReferenceEquals(rule.Document, _document))
+        {
+            throw new ArgumentException("The rule is not from the document this parser reads.", nameof(rule));
+        }
+
+        value = null;
+        if (AppFileJson.Find(rule.Rules, rule.Id, out _, exactCase: true) > 1)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.Repeated, rule.Path, rule.Range);
+            return false;
+        }
+
+        if (rule.Node.Type != NanoJsonType.Object)
+        {
+            problem = new AppFileProblem(AppFileProblemKind.WrongType, rule.Path, rule.Range);
+            return false;
+        }
+
+        if (
+            !TryReadText(rule, SelectedFunctionName, out string? function, out problem)
+            || !TryReadTexts(rule, InputParamsName, out var inputs, out problem)
+            || !TryReadTexts(rule, OutParamsName, out var outputs, out problem)
+        )
+        {
+            return false;
+        }
+
+        if (function is null || function.Length == 0)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.Missing,
+                rule.Path + "/" + SelectedFunctionName,
+                rule.Range
+            );
+            return false;
+        }
+
+        var inputList = new List<V8RuleInput>(inputs.Count);
+        foreach (var (name, field) in inputs)
+        {
+            inputList.Add(new V8RuleInput(name, field));
+        }
+
+        var outputList = new List<V8RuleOutput>(outputs.Count);
+        foreach (var (name, field) in outputs)
+        {
+            outputList.Add(new V8RuleOutput(name, field));
+        }
+
+        value = new V8DataProcessingRule(rule.Id, function, [.. inputList], [.. outputList]);
         return true;
     }
 
@@ -273,5 +337,63 @@ sealed record V8RuleInput
     /// The path of the field, as written. In a repeating group, the row is written as a placeholder, such as
     /// <c>{0}</c>, which the app frontend replaces with the row of the component.
     /// </summary>
+    public string Field { get; }
+}
+
+/// <summary>
+/// A rule of what is written into the data model when a field changes (<c>ruleConnection</c>), as the app frontend of
+/// a v8 app reads it: valid, as <see cref="V8RuleConfigurationParser"/> gave it.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8DataProcessingRule
+{
+    internal V8DataProcessingRule(
+        string id,
+        string function,
+        ValueList<V8RuleInput> inputs,
+        ValueList<V8RuleOutput> outputs
+    )
+    {
+        Id = id;
+        Function = function;
+        Inputs = inputs;
+        Outputs = outputs;
+    }
+
+    /// <summary>The id the rule is written under.</summary>
+    public string Id { get; }
+
+    /// <summary>The name of the function in <c>ruleHandlerObject</c>, which is never empty.</summary>
+    public string Function { get; }
+
+    /// <summary>What the function is called with: each field of the data model under the name it reads it by.</summary>
+    public ValueList<V8RuleInput> Inputs { get; }
+
+    /// <summary>Where the function's return value is written, under each output parameter name.</summary>
+    public ValueList<V8RuleOutput> Outputs { get; }
+}
+
+/// <summary>A field of the data model that a data processing rule writes its result to.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8RuleOutput
+{
+    internal V8RuleOutput(string name, string field)
+    {
+        Name = name;
+        Field = field;
+    }
+
+    /// <summary>The output parameter name, typically <c>outParam0</c>.</summary>
+    public string Name { get; }
+
+    /// <summary>The path of the field, as written.</summary>
     public string Field { get; }
 }

@@ -82,6 +82,38 @@ sealed class V9CalculationsWriter
         _edit.Json.ToList(list);
     }
 
+    /// <summary>Appends a calculation for <paramref name="field"/> to a v9 calculation list.</summary>
+    /// <exception cref="ArgumentException">The field is blank.</exception>
+    /// <exception cref="InvalidOperationException">The calculations are not written as a list.</exception>
+    public void AddCalculation(string field, FormsExpression expression)
+    {
+        SerializationCompat.ThrowIfNull(field, nameof(field));
+        SerializationCompat.ThrowIfNull(expression, nameof(expression));
+        if (field.Trim().Length == 0)
+        {
+            throw new ArgumentException("A v9 app needs a field that is not blank.", nameof(field));
+        }
+
+        var document = (FormsCalculationsDocument)_edit.Document;
+        NanoJsonValue list = document.CalculationsValue;
+        if (list.Type != NanoJsonType.Array || document.Problems.Count > 0)
+        {
+            throw new InvalidOperationException("The calculations are not written as a list.");
+        }
+
+        string entry =
+            "{\n  \""
+            + V9CalculationsParser.FieldName
+            + "\": "
+            + NanoJsonEdit.Quote(field)
+            + ",\n  \""
+            + V9CalculationsParser.ExpressionName
+            + "\": "
+            + expression.ToJson()
+            + "\n}";
+        _edit.Json.AddItem(list, entry);
+    }
+
     // The field goes first, where a person reads it as the name the calculation had.
     private void SetField(CalculationEntry calculation, string field)
     {

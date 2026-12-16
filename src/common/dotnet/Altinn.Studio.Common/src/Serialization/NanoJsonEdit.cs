@@ -394,7 +394,7 @@ internal sealed class NanoJsonEdit
                         .Append(NewLine)
                         .Append(inner)
                         .Append(name)
-                        .Append(": ")
+                        .Append(name.Length > 0 ? ": " : string.Empty)
                         .Append(Indent(json, inner));
                 }
 
