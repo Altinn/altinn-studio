@@ -24,7 +24,23 @@ internal sealed class Headings : IMigration
                 var v9 = new V9LayoutWriter(page.Edit);
                 foreach (var component in page.Document.Components)
                 {
-                    if (!v8.TryParse(component, out var read, out _) || read is not V8Header heading)
+                    if (!v8.TryParse(component, out var read, out _))
+                        continue;
+
+                    if (read is V8Summary2 summary && summary.OverrideComponentTypes.Contains(V8Header.OldType))
+                    {
+                        v9.ReplaceOverrideComponentType(component, V8Header.OldType, V8Header.NewType);
+                        run.Report(
+                            Finding.Changed(
+                                "layouts.headingType",
+                                $"Changed componentType in the overrides of '{summary.Id}' in {page.Path} from {V8Header.OldType} to {V8Header.NewType}.",
+                                [new Evidence(page.Path, component.Range.Start.Line, summary.Id)]
+                            )
+                        );
+                        continue;
+                    }
+
+                    if (read is not V8Header heading)
                         continue;
 
                     if (heading.Type == V8Header.OldType)

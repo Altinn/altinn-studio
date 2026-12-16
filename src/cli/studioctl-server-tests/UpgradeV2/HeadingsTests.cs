@@ -100,4 +100,71 @@ public sealed class HeadingsTests
         Assert.Equal("file.unreadablePart", finding.Code);
         Assert.Contains("/data/layout/1/id", finding.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task AHeadingWithNullSizeGetsTheDefaultSize()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Page, """{"data":{"layout":[{"id":"nulled","type":"Header","size":null}]}}""");
+
+        var run = await UpgradeRun.Of(app, new Headings());
+
+        Assert.Equal("""{"data":{"layout":[{"id":"nulled","type":"Heading","size":"S"}]}}""", run.Text(Page));
+        Assert.Equal(
+            ["layouts.headingType", "layouts.headingSize"],
+            run.Step("layouts.headings").Findings.Select(finding => finding.Code)
+        );
+    }
+
+    [Fact]
+    public async Task Summary2OverridesNamingHeaderBecomeHeadingWithoutAddingASize()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Page,
+                """
+                {
+                  "data": {
+                    "layout": [
+                      {
+                        "id": "summary",
+                        "type": "Summary2",
+                        "overrides": [
+                          { "componentType": "Header", "hidden": true },
+                          { "componentType": "Heading", "hidden": false }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new Headings());
+
+        Assert.Equal(
+            """
+            {
+              "data": {
+                "layout": [
+                  {
+                    "id": "summary",
+                    "type": "Summary2",
+                    "overrides": [
+                      { "componentType": "Heading", "hidden": true },
+                      { "componentType": "Heading", "hidden": false }
+                    ]
+                  }
+                ]
+              }
+            }
+            """,
+            run.Text(Page)
+        );
+        var finding = Assert.Single(run.Step("layouts.headings").Findings);
+        Assert.Equal("layouts.headingType", finding.Code);
+        Assert.Equal("summary", finding.Evidence[0].Symbol);
+    }
 }
