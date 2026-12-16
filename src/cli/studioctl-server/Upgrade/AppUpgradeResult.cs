@@ -1,7 +1,29 @@
 using System.Collections.Immutable;
-using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.UpgradeV2;
+using LegacyOutcome = Altinn.Studio.Cli.Upgrade.UpgradeOutcome;
+using V2Step = Altinn.Studio.Cli.UpgradeV2.UpgradeStep;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
+
+internal enum AppUpgradeProgressState
+{
+    Started,
+    Completed,
+    Manual,
+    Skipped,
+    Blocked,
+    Failed,
+    Cancelled,
+}
+
+/// <summary>
+/// Live progress notification for one host stage or upgrade step. Subscribers receive a
+/// <see cref="AppUpgradeProgressState.Started"/> event followed by one terminal event carrying any resulting step.
+/// </summary>
+internal sealed record AppUpgradeProgress(string Id, string Name, AppUpgradeProgressState State, V2Step? Step = null);
+
+/// <summary>One net file change proposed by an upgrade, with the migrations that made it in order.</summary>
+internal sealed record AppFileChange(string Path, FileOperation Operation, IReadOnlyList<string> Owners);
 
 /// <summary>Final result of one upgrade execution, projected directly onto the buffered HTTP/CLI response.</summary>
 internal sealed record AppUpgradeResult(
@@ -10,97 +32,92 @@ internal sealed record AppUpgradeResult(
     string Message,
     string Output,
     string Error,
-    UpgradeOutcome Outcome = UpgradeOutcome.Failed,
-    UpgradeFinding? Problem = null,
-    IReadOnlyList<UpgradeStep>? Steps = null,
-    UpgradeStep? StagingStep = null,
-    IReadOnlyList<UpgradeChange>? Changes = null,
+    LegacyOutcome Outcome = LegacyOutcome.Failed,
+    Finding? Problem = null,
+    IReadOnlyList<V2Step>? Steps = null,
+    V2Step? StagingStep = null,
+    IReadOnlyList<AppFileChange>? Changes = null,
     IReadOnlySet<string>? StagedPaths = null,
-    IReadOnlyList<UpgradeProgress>? Events = null,
-    CheckoutPaths? Paths = null
+    IReadOnlyList<AppUpgradeProgress>? Events = null
 )
 {
-    public IReadOnlyList<UpgradeStep> Steps { get; init; } = Steps ?? [];
-    public IReadOnlyList<UpgradeChange> Changes { get; init; } = Changes ?? [];
-    public IReadOnlyList<UpgradeProgress> Events { get; init; } = Events ?? [];
-    public IReadOnlyList<UpgradeFinding> Findings => Steps.SelectMany(step => step.Findings).ToImmutableArray();
+    public IReadOnlyList<V2Step> Steps { get; init; } = Steps ?? [];
+    public IReadOnlyList<AppFileChange> Changes { get; init; } = Changes ?? [];
+    public IReadOnlyList<AppUpgradeProgress> Events { get; init; } = Events ?? [];
+    public IReadOnlyList<Finding> Findings => Steps.SelectMany(step => step.Findings).ToImmutableArray();
 
     public static AppUpgradeResult Invalid(string message) => new(false, 1, message, "", "");
 
     public static AppUpgradeResult From(
-        UpgradeOutcome outcome,
-        UpgradeReport report,
-        UpgradePlan? plan = null,
-        UpgradeStep? stagingStep = null,
+        LegacyOutcome outcome,
+        IReadOnlyList<AppUpgradeProgress> events,
+        IReadOnlyList<V2Step>? steps = null,
+        IReadOnlyList<AppFileChange>? changes = null,
+        V2Step? stagingStep = null,
         IReadOnlySet<string>? stagedPaths = null,
-        UpgradeFinding? problem = null
+        Finding? problem = null,
+        string output = "",
+        string error = "",
+        bool migrationBlocked = false
     )
     {
-        var effectiveProblem = problem ?? plan?.Problem;
-        var paths = plan?.Paths;
-        var events = report.Events;
-        var steps = plan?.Steps ?? [];
-        var changes = plan?.Changes ?? [];
+        var finalSteps = steps ?? [];
+        var finalChanges = changes ?? [];
 
-        if (outcome == UpgradeOutcome.Refused && effectiveProblem is not null)
+        if (outcome == LegacyOutcome.Refused && problem is not null)
         {
             return new AppUpgradeResult(
                 IsValid: false,
                 ExitCode: 1,
-                Message: effectiveProblem.Message,
+                Message: problem.Message,
                 Output: "",
                 Error: "",
                 Outcome: outcome,
-                Problem: effectiveProblem,
-                Steps: steps,
+                Problem: problem,
+                Steps: finalSteps,
                 StagingStep: stagingStep,
-                Changes: changes,
+                Changes: finalChanges,
                 StagedPaths: stagedPaths,
-                Events: events,
-                Paths: paths
+                Events: events
             );
         }
 
         var (code, message) = outcome switch
         {
-            UpgradeOutcome.Completed => (0, "upgrade completed"),
-            UpgradeOutcome.Manual => (3, "upgrade completed"),
-            UpgradeOutcome.Unsupported => (2, "upgrade failed"),
+            LegacyOutcome.Completed => (0, "upgrade completed"),
+            LegacyOutcome.Manual => (3, "upgrade completed"),
+            LegacyOutcome.Unsupported => (2, "upgrade failed"),
             _ => (1, "upgrade failed"),
         };
 
-        var output = plan?.Output ?? "";
-        var error = plan?.Error ?? "";
+        var finalOutput = output;
+        var finalError = error;
 
-        if (effectiveProblem is not null)
+        if (problem is not null)
+            finalError += problem.Message + Environment.NewLine;
+
+        if (finalSteps.Count == 0 && stagingStep is { Findings: [{ Kind: not FindingKind.Failed } staging] })
         {
-            var diagnostic = effectiveProblem.Message;
-            error += (paths?.Local(diagnostic) ?? diagnostic) + Environment.NewLine;
+            finalOutput += "Staging changes" + Environment.NewLine;
+            finalOutput += staging.Message + Environment.NewLine;
         }
 
-        if (plan is not null && steps.Count == 0 && stagingStep is { Findings: [{ IsFailure: false } staging] })
-        {
-            output += "Staging changes" + Environment.NewLine;
-            output += (paths?.Local(staging.Message) ?? staging.Message) + Environment.NewLine;
-        }
-
-        if (plan?.MigrationBlocked == true)
+        if (migrationBlocked)
             message = "Upgrade stopped before application";
 
         return new AppUpgradeResult(
             IsValid: true,
             ExitCode: code,
             Message: message,
-            Output: output,
-            Error: error,
+            Output: finalOutput,
+            Error: finalError,
             Outcome: outcome,
-            Problem: effectiveProblem,
-            Steps: steps,
+            Problem: problem,
+            Steps: finalSteps,
             StagingStep: stagingStep,
-            Changes: changes,
+            Changes: finalChanges,
             StagedPaths: stagedPaths,
-            Events: events,
-            Paths: paths
+            Events: events
         );
     }
 }

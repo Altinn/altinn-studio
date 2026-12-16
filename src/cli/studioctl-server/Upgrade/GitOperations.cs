@@ -1,3 +1,6 @@
+using Altinn.Studio.Cli.UpgradeV2;
+using Altinn.Studio.Common.Domain.App;
+using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 
 namespace Altinn.Studio.Cli.Upgrade;
@@ -38,13 +41,9 @@ internal static class GitOperations
     /// A move is a create and a delete. If Git would ignore the new file, applying both
     /// and staging only the deletion would lose part of the app in the next commit.
     /// </summary>
-    public static UpgradeFinding? CheckNewFiles(
-        string root,
-        IReadOnlyList<UpgradeChange> changes,
-        CancellationToken token
-    )
+    public static Finding? CheckNewFiles(string root, IReadOnlyList<AppFileChange> changes, CancellationToken token)
     {
-        if (!changes.Any(change => change.BeforeHash is null))
+        if (!changes.Any(change => change.Operation == FileOperation.Create))
             return null;
         using var repo = TryOpenRepository(root);
         if (repo is null)
@@ -53,17 +52,20 @@ internal static class GitOperations
         foreach (var change in changes)
         {
             token.ThrowIfCancellationRequested();
-            if (change.BeforeHash is null && repo.Ignore.IsPathIgnored(RepositoryPath(repo, root, change.Path)))
+            if (
+                change.Operation == FileOperation.Create
+                && repo.Ignore.IsPathIgnored(RepositoryPath(repo, root, change.Path))
+            )
                 return IgnoredDestination(change);
         }
         return null;
     }
 
-    private static UpgradeFinding IgnoredDestination(UpgradeChange change) =>
-        UpgradeFinding.Failed(
+    private static Finding IgnoredDestination(AppFileChange change) =>
+        Finding.Failed(
             "git.ignoredDestination",
             $"Git ignores {change.Path}. No upgrade changes were staged. Check the ignore rules for this path.",
-            [UpgradeEvidence.File(change.Path)]
+            AppPath.TryParse(change.Path, out var path) ? [new Evidence(path)] : default
         );
 
     private static string RepositoryPath(Repository repo, string root, string path) =>
@@ -74,9 +76,9 @@ internal static class GitOperations
     /// Add only verified app paths, even if another file changed after the clean-tree check.
     /// Build the index in memory and write it once after checking every path.
     /// </summary>
-    public static UpgradeFinding StageChanges(
+    public static Finding StageChanges(
         string root,
-        IEnumerable<UpgradeChange> applied,
+        IEnumerable<AppFileChange> applied,
         Action<string> recordStaged,
         CancellationToken token
     )
@@ -84,10 +86,10 @@ internal static class GitOperations
         using var repo = TryOpenRepository(root);
         if (repo is null)
         {
-            return UpgradeFinding.Skip("git.noRepository", "Not a git repository - leaving changes unstaged");
+            return Finding.Unchanged("git.noRepository", "Not a git repository - leaving changes unstaged");
         }
 
-        var staged = new Dictionary<string, UpgradeChange>(StringComparer.Ordinal);
+        var staged = new Dictionary<string, AppFileChange>(StringComparer.Ordinal);
         foreach (var change in applied)
         {
             token.ThrowIfCancellationRequested();
@@ -96,12 +98,12 @@ internal static class GitOperations
             if (status.HasFlag(FileStatus.Ignored))
             {
                 // Never force an ignored file into Git. A pre-existing ignored local file remains local.
-                if (change.BeforeHash is null)
+                if (change.Operation == FileOperation.Create)
                     return IgnoredDestination(change);
                 continue;
             }
 
-            if (change.AfterHash is null)
+            if (change.Operation == FileOperation.Delete)
                 repo.Index.Remove(path);
             else
                 repo.Index.Add(path);
@@ -119,7 +121,7 @@ internal static class GitOperations
         // while counting the same changes the developer sees in the index.
         using var diff = repo.Diff.Compare<TreeChanges>(repo.Head.Tip?.Tree, DiffTargets.Index);
         var count = diff.Count(change => staged.ContainsKey(change.Path) || staged.ContainsKey(change.OldPath));
-        return UpgradeFinding.Checked(
+        return Finding.Checked(
             "git.staged",
             $"Staged the {count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them"
         );

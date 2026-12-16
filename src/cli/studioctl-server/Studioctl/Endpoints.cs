@@ -1,8 +1,11 @@
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
 using Altinn.Studio.StudioctlServer.Platform;
+using LegacyStep = Altinn.Studio.Cli.Upgrade.UpgradeStep;
+using V2Step = Altinn.Studio.Cli.UpgradeV2.UpgradeStep;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
@@ -125,14 +128,25 @@ internal static class Endpoints
     {
         if (result.Steps.Count == 0)
             yield break;
-        foreach (var step in ProjectSteps(result.Steps, result.Paths))
+        foreach (var step in ProjectSteps(result.Steps))
             yield return step;
-        if (result.StagingStep is { Findings: [{ IsFailure: false }] } staging)
-            yield return ToStepResponse(staging, result.Paths);
+        if (result.StagingStep is { Findings: [{ Kind: not FindingKind.Failed }] } staging)
+            yield return ToStepResponse(staging);
     }
 
+    internal static IEnumerable<UpgradeStepResponse> ProjectSteps(IReadOnlyList<V2Step> steps)
+    {
+        foreach (var step in steps)
+        {
+            if (step.Status == StepStatus.Blocked && step.Findings.Count == 0)
+                continue;
+            yield return ToStepResponse(step);
+        }
+    }
+
+    // Legacy overload kept for the old engine's tests until the old engine is removed.
     internal static IEnumerable<UpgradeStepResponse> ProjectSteps(
-        IReadOnlyList<UpgradeStep> steps,
+        IReadOnlyList<LegacyStep> steps,
         CheckoutPaths? paths = null
     )
     {
@@ -144,7 +158,19 @@ internal static class Endpoints
         }
     }
 
-    internal static UpgradeStepResponse ToStepResponse(UpgradeStep step, CheckoutPaths? paths = null)
+    internal static UpgradeStepResponse ToStepResponse(V2Step step)
+    {
+        if (step.Findings.Count > 0)
+            return new(step.Name, [.. step.Findings.Select(ToMessageResponse)]);
+
+        var message =
+            step.ChangedFiles.Count > 0
+                ? new UpgradeMessageResponse($"Updated {step.ChangedFiles.Count} file(s)", "OK")
+                : new UpgradeMessageResponse(step.CleanMessage, "SKIP");
+        return new(step.Name, [message]);
+    }
+
+    internal static UpgradeStepResponse ToStepResponse(LegacyStep step, CheckoutPaths? paths = null)
     {
         if (step.Findings.Count > 0)
             return new(step.Name, [.. step.Findings.Select(f => ToMessageResponse(f, paths))]);
@@ -156,8 +182,22 @@ internal static class Endpoints
         return new(step.Name, [message]);
     }
 
+    internal static UpgradeMessageResponse ToMessageResponse(Finding finding) =>
+        new(finding.Message, ToWire(finding.Kind));
+
     internal static UpgradeMessageResponse ToMessageResponse(UpgradeFinding finding, CheckoutPaths? paths = null) =>
         new(paths?.Local(finding.Message) ?? finding.Message, ToWire(finding.Kind));
+
+    private static string ToWire(FindingKind kind) =>
+        kind switch
+        {
+            FindingKind.Failed => "FAIL",
+            FindingKind.Manual => "TODO",
+            FindingKind.Warning => "WARN",
+            FindingKind.Changed or FindingKind.Checked => "OK",
+            FindingKind.Unchanged => "SKIP",
+            _ => "INFO",
+        };
 
     private static string ToWire(UpgradeFindingKind kind) =>
         kind switch
