@@ -11,6 +11,18 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </summary>
 internal static class CorrespondenceBuilders
 {
+    public static readonly IReadOnlySet<string> IgnoredMethods = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "WithSender",
+        "WithAllowSystemDeleteAfter",
+        "WithRequestedSendTime",
+        "WithDataLocationType",
+    };
+    public static readonly IReadOnlySet<string> Payloads = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "SendCorrespondencePayload",
+        "GetCorrespondenceStatusPayload",
+    };
     public const string Namespace = "Altinn.App.Core.Features.Correspondence.Builder";
 
     // How far a local is followed to what it was given, should code give a name itself.
@@ -20,7 +32,7 @@ internal static class CorrespondenceBuilders
     /// <param name="receiver">What the method is called on.</param>
     /// <param name="semantics">What the names in the tree mean, when the project is loaded.</param>
     /// <param name="names">The names of the code of the app.</param>
-    public static bool IsCall(
+    public static (bool IsBuilder, IMethodSymbol? Bound) Classify(
         InvocationExpressionSyntax call,
         ExpressionSyntax receiver,
         SemanticModel? semantics,
@@ -31,14 +43,14 @@ internal static class CorrespondenceBuilders
         {
             var info = semantics.GetSymbolInfo(call);
             if (info.BoundOrFirstCandidate() is IMethodSymbol method)
-                return AppLibrary.Declares(method)
-                    && method.ContainingType.ContainingNamespace?.ToDisplayString() == Namespace;
+                return (
+                    AppLibrary.Declares(method)
+                        && method.ContainingType.ContainingNamespace?.ToDisplayString() == Namespace,
+                    info.Symbol as IMethodSymbol
+                );
         }
-        return Starts(receiver, names);
+        return (Starts(receiver, names, depth: 0), null);
     }
-
-    /// <summary>Whether a chain of calls starts at a builder of the library, as far as the code of the app tells.</summary>
-    public static bool Starts(ExpressionSyntax receiver, CSharpNames names) => Starts(receiver, names, depth: 0);
 
     /// <summary>What the locals of the name that are declared with var are given, in the member the name is used in.</summary>
     public static List<ExpressionSyntax> Initializers(ExpressionSyntax name) =>

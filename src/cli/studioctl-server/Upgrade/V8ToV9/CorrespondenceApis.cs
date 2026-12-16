@@ -38,25 +38,11 @@ internal sealed class CorrespondenceApis : IMigration
     private const string Changed = "csharp.rewrite.replaceCorrespondence";
     private const string Review = "csharp.rewrite.reviewCorrespondence";
 
-    private static readonly HashSet<string> _ignoredMethods = new(StringComparer.Ordinal)
-    {
-        "WithSender",
-        "WithAllowSystemDeleteAfter",
-        "WithRequestedSendTime",
-        "WithDataLocationType",
-    };
-
     private static readonly Dictionary<string, HashSet<string>> _ignoredProperties = new(StringComparer.Ordinal)
     {
         ["CorrespondenceRequest"] = new(StringComparer.Ordinal) { "Sender", "AllowSystemDeleteAfter" },
         [Notification] = new(StringComparer.Ordinal) { "RequestedSendTime" },
         ["CorrespondenceAttachment"] = new(StringComparer.Ordinal) { "DataLocationType" },
-    };
-
-    private static readonly HashSet<string> _payloads = new(StringComparer.Ordinal)
-    {
-        "SendCorrespondencePayload",
-        "GetCorrespondenceStatusPayload",
     };
 
     public string Id => "csharp.correspondenceApis";
@@ -135,7 +121,7 @@ internal sealed class CorrespondenceApis : IMigration
             string name = method.Identifier.Text;
             if (name == WithData && call.ArgumentList.Arguments is [var data])
                 Data(call, method, receiver, data);
-            else if (_ignoredMethods.Contains(name) && meaning.IsBuilderCall(call, receiver))
+            else if (CorrespondenceBuilders.IgnoredMethods.Contains(name) && meaning.IsBuilderCall(call, receiver))
                 Ignored(call, method);
         }
 
@@ -309,7 +295,7 @@ internal sealed class CorrespondenceApis : IMigration
                 return;
             var arguments = new Dictionary<int, Func<ExpressionSyntax, ExpressionSyntax>>();
             if (
-                _payloads.Contains(type)
+                CorrespondenceBuilders.Payloads.Contains(type)
                 && creation.ArgumentList?.Arguments is [_, var authentication, ..]
                 && Authenticated(creation, authentication.Expression) is { } replaced
             )
@@ -476,7 +462,7 @@ internal sealed class CorrespondenceApis : IMigration
         private const int Depth = 4;
 
         public bool IsBuilderCall(InvocationExpressionSyntax call, ExpressionSyntax receiver) =>
-            CorrespondenceBuilders.IsCall(call, receiver, semantics, names);
+            CorrespondenceBuilders.Classify(call, receiver, semantics, names).IsBuilder;
 
         public bool IsSenderStep(IdentifierNameSyntax name)
         {
@@ -495,7 +481,7 @@ internal sealed class CorrespondenceApis : IMigration
             return
                 ApiUses.CreationTarget(creation) is TypeSyntax written
                 && ApiUses.Simple(written) is { } name
-                && (_payloads.Contains(name) || _ignoredProperties.ContainsKey(name))
+                && (CorrespondenceBuilders.Payloads.Contains(name) || _ignoredProperties.ContainsKey(name))
                 && names.Refers(written, $"{Models}.{name}")
                 ? name
                 : null;
@@ -513,33 +499,19 @@ internal sealed class CorrespondenceApis : IMigration
         // stream, which the migration leaves.
         public Payload Data(InvocationExpressionSyntax call, ExpressionSyntax receiver, ExpressionSyntax data)
         {
-            if (semantics is not null)
-            {
-                var info = semantics.GetSymbolInfo(call);
-                if (info.BoundOrFirstCandidate() is IMethodSymbol method)
-                {
-                    if (!AppLibrary.Declares(method) || !InNamespace(method.ContainingType, Builders))
-                        return Payload.Stream;
-                    if (info.Symbol is not null)
-                    {
-                        return method.Parameters[^1].Type.Name switch
-                        {
-                            "ReadOnlyMemory" => semantics.GetTypeInfo(data).Type
-                                is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte }
-                                ? Payload.Bytes
-                                : Payload.Memory,
-                            _ => Payload.Stream,
-                        };
-                    }
-                }
-                else if (!CorrespondenceBuilders.Starts(receiver, names))
-                {
-                    return Payload.Stream;
-                }
-            }
-            else if (!CorrespondenceBuilders.Starts(receiver, names))
-            {
+            var (builder, method) = CorrespondenceBuilders.Classify(call, receiver, semantics, names);
+            if (!builder)
                 return Payload.Stream;
+            if (method is not null && semantics is not null)
+            {
+                return method.Parameters[^1].Type.Name switch
+                {
+                    "ReadOnlyMemory" => semantics.GetTypeInfo(data).Type
+                        is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte }
+                        ? Payload.Bytes
+                        : Payload.Memory,
+                    _ => Payload.Stream,
+                };
             }
             return Written(data, depth: 0);
         }

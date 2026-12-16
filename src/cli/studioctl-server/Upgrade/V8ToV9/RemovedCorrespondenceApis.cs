@@ -16,10 +16,6 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </remarks>
 internal static class RemovedCorrespondenceApis
 {
-    private static readonly IReadOnlySet<string> _payloads = Names(
-        "SendCorrespondencePayload",
-        "GetCorrespondenceStatusPayload"
-    );
     private static readonly IReadOnlySet<string> _authorisation = Names("CorrespondenceAuthorisation");
 
     /// <summary>
@@ -40,15 +36,14 @@ internal static class RemovedCorrespondenceApis
             + "is already a CorrespondenceAuthenticationMethod, nothing needs to change. Usages found:",
         file =>
             Types(file.Root, _authorisation)
-                .Concat(CreationsWithFunction(file.Root, _payloads, index: 1))
-                .Concat(CreationsWithout(file.Root, _payloads, index: 1, "CorrespondenceAuthenticationMethod"))
-    );
-
-    private static readonly IReadOnlySet<string> _ignoredMethods = Names(
-        "WithSender",
-        "WithAllowSystemDeleteAfter",
-        "WithRequestedSendTime",
-        "WithDataLocationType"
+                .Concat(
+                    CreationsWithout(
+                        file.Root,
+                        CorrespondenceBuilders.Payloads,
+                        index: 1,
+                        "CorrespondenceAuthenticationMethod"
+                    )
+                )
     );
 
     // No type of v9 has a member by this name.
@@ -127,10 +122,10 @@ internal static class RemovedCorrespondenceApis
         let method = Method(call)
         where
             method is not null
-            && _ignoredMethods.Contains(method.Identifier.Text)
+            && CorrespondenceBuilders.IgnoredMethods.Contains(method.Identifier.Text)
             && !(
                 AppLibrary.Call(call) is var (receiver, _)
-                && CorrespondenceBuilders.IsCall(call, receiver, file.Semantics, file.Names)
+                && CorrespondenceBuilders.Classify(call, receiver, file.Semantics, file.Names).IsBuilder
             )
         select new ApiUse(method, method.Identifier.Text);
 }

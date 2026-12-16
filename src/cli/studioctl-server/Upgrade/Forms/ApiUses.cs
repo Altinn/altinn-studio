@@ -139,20 +139,7 @@ internal static class ApiUses
         where assignment.Left is IdentifierNameSyntax member && members.Contains(member.Identifier.Text)
         select new ApiUse(assignment, $"{type}.{((IdentifierNameSyntax)assignment.Left).Identifier.Text}");
 
-    /// <summary>The creations of a type of the names that pass a lambda or an anonymous method at the index.</summary>
-    public static IEnumerable<ApiUse> CreationsWithFunction(
-        CompilationUnitSyntax root,
-        IReadOnlySet<string> types,
-        int index
-    ) =>
-        from creation in Creations(root, types, index)
-        where creation.Argument is AnonymousFunctionExpressionSyntax
-        select new ApiUse(creation.Node, $"new {creation.Type}");
-
-    /// <summary>
-    /// The creations of a type of the names that pass something else than a function at the index, which does not
-    /// name the type expected there. What a variable holds cannot be told from the syntax, so it is found too.
-    /// </summary>
+    /// <summary>Creations that pass a function or an argument that does not name the expected type.</summary>
     public static IEnumerable<ApiUse> CreationsWithout(
         CompilationUnitSyntax root,
         IReadOnlySet<string> types,
@@ -161,8 +148,8 @@ internal static class ApiUses
     ) =>
         from creation in Creations(root, types, index)
         where
-            creation.Argument is not AnonymousFunctionExpressionSyntax
-            && !creation
+            creation.Argument is AnonymousFunctionExpressionSyntax
+            || !creation
                 .Argument.DescendantNodesAndSelf()
                 .OfType<SimpleNameSyntax>()
                 .Any(name => name.Identifier.Text == expected)
