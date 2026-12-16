@@ -4,7 +4,7 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// Removes from the components of a layout page what only the app frontend of a v8 app reads, through an
+/// Writes a layout page for the app frontend of a v8 app, through an
 /// <see cref="AppFileEdit"/>. Everything it does not change stays as written.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
@@ -12,7 +12,7 @@ public
 #else
 internal
 #endif
-sealed class V8LayoutWriter
+sealed partial class V8LayoutWriter
 {
     private readonly AppFileEdit _edit;
 
