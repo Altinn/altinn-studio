@@ -1,7 +1,11 @@
+using System.Reflection;
+using System.Runtime.Loader;
 using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.UpgradeV2;
 
@@ -726,5 +730,239 @@ public sealed class ProcessTaskLifecycleTests
 
         Assert.Equal(code, run.Text(Path));
         Assert.Empty(run.Step(Id).Findings);
+    }
+
+    private const string V9StubSource = """
+        #nullable enable
+        using System;
+        using System.Threading.Tasks;
+        using Altinn.App.Core.Features;
+        using Altinn.App.Core.Features.Process;
+        using Altinn.Platform.Storage.Interface.Models;
+
+        namespace Altinn.Platform.Storage.Interface.Models
+        {
+            public class Instance { }
+        }
+
+        namespace Altinn.App.Core.Features
+        {
+            public interface IInstanceDataMutator
+            {
+                Instance Instance { get; }
+            }
+        }
+
+        namespace Altinn.App.Core.Features.Process
+        {
+            public sealed class StageContext
+            {
+                public required IInstanceDataMutator InstanceDataMutator { get; init; }
+            }
+
+            public abstract class StageResult
+            {
+                public static StageResult Completed() => throw new NotImplementedException();
+            }
+
+            public sealed record ProcessStepOptions { }
+
+            public abstract class PipelineBuilder
+            {
+                private PipelineBuilder() { }
+
+                public sealed class Lifecycle : PipelineBuilder
+                {
+                    public Lifecycle Stage(
+                        Func<StageContext, Task<StageResult>> work,
+                        ProcessStepOptions? options = null
+                    ) => this;
+                }
+            }
+        }
+
+        namespace Altinn.App.Core.Internal.Process.ProcessTasks
+        {
+            public interface IProcessTask
+            {
+                string Type { get; }
+
+                void DefineStart(PipelineBuilder.Lifecycle pipeline) { }
+                void DefineEnd(PipelineBuilder.Lifecycle pipeline) { }
+                void DefineAbandon(PipelineBuilder.Lifecycle pipeline) { }
+            }
+        }
+        """;
+
+    private static readonly Lazy<CSharpProject> _v9 = new(() =>
+        TestProject.Referencing(("Altinn.App.Core", V9StubSource))
+    );
+
+    private static void AssertCompilesAgainstV9ExceptPortStubs(UpgradeRun run, int stubs, params string[] paths)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var compilation = UpgradedApp.Compile(
+            _v9.Value.WithoutCode,
+            paths.Select(path => CSharpSyntaxTree.ParseText(run.Text(path), path: path, cancellationToken: token))
+        );
+        var errors = compilation
+            .GetDiagnostics(token)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(
+            errors.All(static error => error.Id == "CS1029") && errors.Count == stubs,
+            $"Expected only the errors of {stubs} port stub(s) against v9:\n" + string.Join("\n", errors)
+        );
+    }
+
+    private static Exception? ComposeAgainstV9(string source, string taskType, string definition)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var baseCompilation = TestProject.Referencing().WithoutCode;
+        var compilation = UpgradedApp.Compile(
+            baseCompilation,
+            [
+                CSharpSyntaxTree.ParseText(V9StubSource, path: "V9Stub.cs", cancellationToken: token),
+                CSharpSyntaxTree.ParseText(source, path: Path, cancellationToken: token),
+            ]
+        );
+        using var image = new MemoryStream();
+        var emit = compilation.Emit(image, cancellationToken: token);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        image.Position = 0;
+        var context = new AssemblyLoadContext(nameof(ComposeAgainstV9), isCollectible: true);
+        try
+        {
+            var assembly = context.LoadFromStream(image);
+            var type = assembly.GetType(taskType, throwOnError: true, ignoreCase: false);
+            var builder = assembly.GetType(
+                "Altinn.App.Core.Features.Process.PipelineBuilder+Lifecycle",
+                throwOnError: true,
+                ignoreCase: false
+            );
+            Assert.NotNull(type);
+            Assert.NotNull(builder);
+            var method = type.GetMethod(definition);
+            Assert.NotNull(method);
+            try
+            {
+                method.Invoke(Activator.CreateInstance(type), [Activator.CreateInstance(builder)]);
+                return null;
+            }
+            catch (TargetInvocationException e)
+            {
+                return e.InnerException;
+            }
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    [Fact]
+    public async Task PortStubWithOnlyItsErrorRemovedCompilesAgainstV9AndThrowsWhenComposed()
+    {
+        var first = await Run(
+            App(
+                """
+                public class SigningTask : IProcessTask
+                {
+                    public string Type => "signing";
+
+                    public Task Start(string taskId, Instance instance) => Task.CompletedTask;
+
+                    public async Task Abandon(string taskId, Instance instance)
+                    {
+                        await Task.Yield();
+                    }
+                }
+                """
+            ),
+            compiled: false
+        );
+        AssertCompilesAgainstV9ExceptPortStubs(first, 1, Path);
+
+        var migrated = first.Text(Path);
+        var error = Assert.Single(
+            migrated.Split('\n'),
+            static line => line.TrimStart().StartsWith("#error", StringComparison.Ordinal)
+        );
+        var withoutError = migrated.Replace(error + "\n", "", StringComparison.Ordinal);
+
+        var thrown = Assert.IsType<NotImplementedException>(
+            ComposeAgainstV9(withoutError, "SigningTask", "DefineAbandon")
+        );
+        Assert.Equal(
+            "Port Abandon to stages in DefineAbandon, then delete the line that throws this exception.",
+            thrown.Message
+        );
+        var rerun = await Run(TestApp.Empty().WithFile(Path, withoutError), compiled: false);
+        var finding = Assert.Single(rerun.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.lifecycle.portToStages", FindingKind.Manual), (finding.Code, finding.Kind));
+        Assert.Contains("DefineAbandon still throws", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExplicitBesideImplicitAndInheritedPortStubsCompileAgainstV9AndStayPendingOnSyntaxRerun()
+    {
+        const string basePath = "App/logic/BaseTask.cs";
+        const string twoStartsPath = "App/logic/TwoStartsTask.cs";
+        var app = App(
+                """
+                public class DerivedTask : BaseTask, IProcessTask
+                {
+                    public string Type => "derived";
+                }
+                """
+            )
+            .WithFile(
+                basePath,
+                Usings
+                    + """
+                    public abstract class BaseTask
+                    {
+                        public Task Start(string taskId, Instance instance) => Task.Delay(1);
+                    }
+                    """
+            )
+            .WithFile(
+                twoStartsPath,
+                Usings
+                    + """
+                    public class TwoStartsTask : IProcessTask
+                    {
+                        public string Type => "two";
+
+                        public Task Start(string taskId, Instance instance) => Task.CompletedTask;
+
+                        Task IProcessTask.Start(string taskId, Instance instance) => Task.Delay(1);
+                    }
+                    """
+            );
+
+        var first = await Run(app, compiled: true);
+        AssertCompilesAgainstV9ExceptPortStubs(first, 2, Path, basePath, twoStartsPath);
+
+        // A resumed upgrade runs without a compilation because #error prevents it.
+        var rerun = await UpgradeRun.Of(first.Result.Given(V8Project.Value, null), new ProcessTaskLifecycle());
+        Assert.Equal(first.Text(basePath), rerun.Text(basePath));
+        Assert.Equal(first.Text(twoStartsPath), rerun.Text(twoStartsPath));
+        var findings = rerun.Step(Id).Findings;
+        Assert.Equal(2, findings.Count);
+        Assert.Contains(
+            findings,
+            f =>
+                f.Code == "csharp.rewrite.lifecycle.portToStages"
+                && f.Evidence.Single().Symbol == "TwoStartsTask.Start"
+                && f.Message.Contains("private RunStart", StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            findings,
+            f =>
+                f.Code == "csharp.rewrite.lifecycle.portToStages"
+                && f.Evidence.Single().Symbol == "BaseTask.Start"
+                && f.Message.Contains("DerivedTask", StringComparison.Ordinal)
+        );
     }
 }

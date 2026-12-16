@@ -656,4 +656,43 @@ public sealed class RemovedArgumentsTests
         Assert.Equal(code, run.Text(Path));
         Assert.Empty(run.Step(Id).Findings);
     }
+
+    [Fact]
+    public async Task SyncRemoveHiddenDataInAsyncMethodAwaitedAndOptionRemovedCompilesAgainstV9()
+    {
+        const string code = """
+            using Altinn.App.Core.Helpers;
+            using Altinn.App.Core.Internal.Expressions;
+
+            public class HiddenData
+            {
+                public async Task Clean(LayoutEvaluatorState state)
+                {
+                    await Task.Yield();
+                    LayoutEvaluator.RemoveHiddenData(state, RowRemovalOption.DeleteRow);
+                }
+            }
+            """;
+        var snapshot = UpgradeRun
+            .Snapshot(TestApp.Empty().WithFile("App/Usings.cs", Usings).WithFile(Path, code))
+            .Given(V8Project.Value, _v8.Value);
+
+        var run = await UpgradeRun.Of(snapshot, new AsyncSuffixApis(), new RemovedArguments());
+
+        Assert.Contains(
+            "await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: false);",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(
+            run.Step("csharp.asyncSuffixApis").Findings,
+            finding => finding.Kind == FindingKind.Manual
+        );
+        Assert.Empty(Found(run, FindingKind.Manual));
+        Assert.Empty(V9Errors(run));
+
+        // A resumed upgrade on the upgraded code runs without semantics and finds nothing left to do.
+        var rerun = await UpgradeRun.Of(run.Result.Given(V8Project.Value, null), new RemovedArguments());
+        Assert.Empty(rerun.Step(Id).Findings);
+    }
 }

@@ -2,6 +2,8 @@ using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.UpgradeV2;
 
@@ -620,4 +622,264 @@ public sealed class CancellationTokenParametersTests
                 }
                 """
             );
+
+    private static readonly Lazy<CSharpProject> _v9 = new(() =>
+        TestProject.Referencing(
+            (
+                "Altinn.App.Core",
+                """
+                #nullable enable
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features.Payment.Models;
+                using Altinn.Platform.Storage.Interface.Models;
+
+                namespace Altinn.Platform.Storage.Interface.Models
+                {
+                    public class Instance { }
+                }
+
+                namespace Altinn.App.Core.Features.Payment.Models
+                {
+                    public class OrderDetails { }
+
+                    public class PaymentDetails { }
+
+                    public class PaymentInformation { }
+
+                    public enum PaymentStatus { Created, Paid }
+                }
+
+                namespace Altinn.App.Core.Features.Payment.Processors
+                {
+                    public interface IPaymentProcessor
+                    {
+                        string PaymentProcessorId { get; }
+
+                        Task<PaymentDetails> StartPayment(
+                            Instance instance,
+                            OrderDetails orderDetails,
+                            string? language,
+                            System.Threading.CancellationToken cancellationToken = default
+                        );
+
+                        Task<bool> TerminatePayment(
+                            Instance instance,
+                            PaymentInformation paymentInformation,
+                            System.Threading.CancellationToken cancellationToken = default
+                        );
+
+                        Task<(PaymentStatus status, PaymentDetails paymentDetails)> GetPaymentStatus(
+                            Instance instance,
+                            string paymentId,
+                            decimal expectedTotalIncVat,
+                            string? language,
+                            System.Threading.CancellationToken cancellationToken = default
+                        );
+                    }
+                }
+
+                namespace Altinn.App.Core.Features.Payment
+                {
+                    public interface IOrderDetailsCalculator
+                    {
+                        Task<OrderDetails> CalculateOrderDetails(
+                            Instance instance,
+                            string? language,
+                            System.Threading.CancellationToken cancellationToken = default
+                        );
+                    }
+                }
+                """
+            )
+        )
+    );
+
+    private static List<Diagnostic> V9CompileErrors(UpgradeRun run)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var trees = run
+            .Result.Paths.Where(path => path.Value.EndsWith(".cs", StringComparison.Ordinal))
+            .Select(path =>
+                CSharpSyntaxTree.ParseText(run.Text(path.Value), path: path.Value, cancellationToken: token)
+            );
+        return
+        [
+            .. UpgradedApp
+                .Compile(_v9.Value.WithoutCode, trees)
+                .GetDiagnostics(token)
+                .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error),
+        ];
+    }
+
+    private static void AssertCompilesAgainstV9(UpgradeRun run)
+    {
+        var errors = V9CompileErrors(run);
+        Assert.True(errors.Count == 0, "Migrated app does not compile against v9:\n" + string.Join("\n", errors));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RewrittenImplementationsCompileAgainstV9(bool compiled)
+    {
+        var app = App(Processor)
+            .WithFile("App/logic/Calculator.cs", Usings + Calculator)
+            .WithFile(
+                "App/logic/Explicit.cs",
+                Usings
+                    + """
+                    public class ExplicitCalculator : IOrderDetailsCalculator
+                    {
+                        Task<OrderDetails> IOrderDetailsCalculator.CalculateOrderDetails(Instance instance, string? language) =>
+                            throw new NotImplementedException();
+                    }
+                    """
+            );
+
+        var run = await Run(app, compiled);
+
+        AssertCompilesAgainstV9(run);
+    }
+
+    [Fact]
+    public async Task WithTheProjectInheritedOverridesCompileAgainstV9()
+    {
+        var run = await Run(Hierarchy(), compiled: true);
+
+        AssertCompilesAgainstV9(run);
+    }
+
+    [Fact]
+    public async Task WithoutTheProjectPrivateOverloadAndItsDelegateLeaveOnlyTheOverloadedMethodToAPerson()
+    {
+        var app = App(
+            """
+            public class MyPaymentProcessor : IPaymentProcessor
+            {
+                private readonly Func<Instance, OrderDetails, Uri, Task<PaymentDetails>> _redirecting;
+
+                public MyPaymentProcessor()
+                {
+                    _redirecting = StartPayment;
+                }
+
+                public string PaymentProcessorId => "mine";
+
+                public Task<PaymentDetails> StartPayment(Instance instance, OrderDetails orderDetails, string? language) =>
+                    StartPayment(instance, orderDetails, new Uri("https://example.com/return"));
+
+                private Task<PaymentDetails> StartPayment(Instance instance, OrderDetails orderDetails, Uri returnUrl) =>
+                    Task.FromResult(new PaymentDetails());
+
+                public Task<bool> TerminatePayment(Instance instance, PaymentInformation paymentInformation) =>
+                    throw new NotImplementedException();
+
+                public Task<(PaymentStatus status, PaymentDetails paymentDetails)> GetPaymentStatus(Instance instance, string paymentId, decimal expectedTotalIncVat, string? language) =>
+                    throw new NotImplementedException();
+            }
+            """
+        );
+
+        var run = await Run(app, compiled: false);
+
+        var findings = run.Step(Id).Findings;
+        Assert.Equal(2, findings.Count(finding => finding.Kind == FindingKind.Changed));
+        var manual = Assert.Single(findings, finding => finding.Kind == FindingKind.Manual);
+        Assert.Equal("csharp.rewrite.cancellation.possibleMethodGroup", manual.Code);
+        Assert.Contains(
+            "StartPayment(Instance instance, OrderDetails orderDetails, Uri returnUrl)",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task WithTheProjectDelegateBoundToAnOverrideLeavesTheWholeFamilyForManualMigration()
+    {
+        const string derivedPath = "App/logic/MyCalculator.cs";
+        var app = App(
+                """
+                public abstract class CalculatorBase : IOrderDetailsCalculator
+                {
+                    public abstract Task<OrderDetails> CalculateOrderDetails(Instance instance, string? language);
+                }
+                """
+            )
+            .WithFile(
+                derivedPath,
+                Usings
+                    + """
+                    public class MyCalculator : CalculatorBase
+                    {
+                        public Func<Instance, string?, Task<OrderDetails>> Factory() => CalculateOrderDetails;
+
+                        public override Task<OrderDetails> CalculateOrderDetails(Instance instance, string? language) =>
+                            throw new NotImplementedException();
+                    }
+                    """
+            );
+
+        var run = await Run(app, compiled: true);
+
+        Assert.Equal(app.ReadText(Path), run.Text(Path));
+        Assert.Equal(app.ReadText(derivedPath), run.Text(derivedPath));
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.cancellation.methodGroup", FindingKind.Manual), (finding.Code, finding.Kind));
+        Assert.Equal(
+            [
+                new Evidence(AppPath.Parse(Path), 10, "CalculatorBase.CalculateOrderDetails"),
+                new Evidence(AppPath.Parse(derivedPath), 10, "CalculatorBase.CalculateOrderDetails"),
+            ],
+            finding.Evidence
+        );
+    }
+
+    [Fact]
+    public async Task OverrideFamilyWithConflictAgreesWithItselfAgainstV9()
+    {
+        var app = Hierarchy()
+            .WithFile(
+                "App/logic/MyPaymentProcessor.cs",
+                Usings
+                    + """
+                    public class MyPaymentProcessor : PaymentProcessorBase
+                    {
+                        public override string PaymentProcessorId => "mine";
+
+                        public override Task<PaymentDetails> StartPayment(Instance instance, OrderDetails orderDetails, string? language)
+                        {
+                            System.Threading.CancellationToken cancellationToken = default;
+                            return Task.FromResult(new PaymentDetails());
+                        }
+                    }
+                    """
+            );
+
+        var run = await Run(app, compiled: true);
+
+        var errors = V9CompileErrors(run);
+        Assert.Contains(errors, error => error.Id == "CS0535");
+        Assert.DoesNotContain(errors, error => error.Id is "CS0115" or "CS0534" or "CS0506");
+    }
+
+    [Fact]
+    public async Task RunningAgainWithoutTheProjectAndAgainstV9ChangesNothing()
+    {
+        var first = await Run(App(Processor), compiled: true);
+        var migrated = first.Text(Path);
+
+        var withoutProject = await UpgradeRun.Of(
+            first.Result.Given(V8Project.Value, null),
+            new CancellationTokenParameters()
+        );
+        var againstV9 = await UpgradeRun.Of(
+            first.Result.Given(V8Project.Value, _v9.Value),
+            new CancellationTokenParameters()
+        );
+
+        Assert.Empty(withoutProject.Step(Id).Findings);
+        Assert.Empty(againstV9.Step(Id).Findings);
+        Assert.Equal(migrated, withoutProject.Text(Path));
+        Assert.Equal(migrated, againstV9.Text(Path));
+    }
 }

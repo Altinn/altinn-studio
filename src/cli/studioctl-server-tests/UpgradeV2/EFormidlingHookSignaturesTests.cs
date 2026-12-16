@@ -600,6 +600,36 @@ public sealed class EFormidlingHookSignaturesTests
         Assert.Contains("string receiverFromConfig", run.Text("App/logic/Disabled.cs"), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BothReceiversOverloadsRerunWithoutTheProjectLeavesTheMigratedOverloadAlone(bool compiled)
+    {
+        var first = await Run(
+            Usings
+                + """
+                public class EFormidlingReceivers : IEFormidlingReceivers
+                {
+                    public Task<List<Receiver>> GetEFormidlingReceivers(Instance instance) =>
+                        Task.FromResult(new List<Receiver> { new() });
+
+                    public Task<List<Receiver>> GetEFormidlingReceivers(Instance instance, string? receiverFromConfig) =>
+                        GetEFormidlingReceivers(instance);
+                }
+                """,
+            compiled
+        );
+        var afterFirst = first.Text(Path);
+
+        var rerun = await UpgradeRun.Of(first.Result.Given(V8Project.Value, null), new EFormidlingHookSignatures());
+
+        Assert.Equal(afterFirst, rerun.Text(Path));
+        var finding = Assert.Single(rerun.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.hook.unusedOverload", FindingKind.Warning), (finding.Code, finding.Kind));
+        Assert.Equal(10, finding.Evidence[0].Line);
+        CompilesAgainstV9(rerun, Path);
+    }
+
     private static Altinn.Studio.Common.Domain.App.AppPath AppPath(string path) =>
         Altinn.Studio.Common.Domain.App.AppPath.Parse(path);
 }

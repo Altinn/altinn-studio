@@ -600,4 +600,66 @@ public sealed class AsyncSuffixApisTests
         Assert.Equal(code, run.Text("App/logic/Tracing.cs"));
         Assert.Empty(run.Step(Id).Findings);
     }
+
+    [Fact]
+    public async Task WithTheProjectACallInAFileAfterTheImplementationIsStillRenamed()
+    {
+        var app = App(
+            (
+                "App/logic/First.cs",
+                """
+                using Altinn.App.Core.Features;
+
+                public class RouteGateway : IProcessExclusiveGateway
+                {
+                    public string GatewayId => "Gateway_1";
+
+                    public Task<List<string>> FilterAsync(List<string> outgoingFlows) => Task.FromResult(outgoingFlows);
+                }
+                """
+            ),
+            (
+                "App/logic/Second.cs",
+                """
+                public class GatewayCaller
+                {
+                    public Task<List<string>> Run(RouteGateway gateway) => gateway.FilterAsync([]);
+                }
+                """
+            )
+        );
+
+        var run = await Run(app, compiled: true);
+
+        Assert.Contains("gateway.Filter([])", run.Text("App/logic/Second.cs"), StringComparison.Ordinal);
+        CompilesAgainstV9(run, app);
+    }
+
+    [Fact]
+    public async Task WithoutTheProjectUnimportedRemoveHiddenDataAsyncIsListedAndQualifiedSyncIsReported()
+    {
+        const string code = """
+            public class HiddenData
+            {
+                public Task Clean(object state, object option) =>
+                    LayoutEvaluator.RemoveHiddenDataAsync(state, option);
+
+                public void CleanSync(object state, object option) =>
+                    Altinn.App.Core.Internal.Expressions.LayoutEvaluator.RemoveHiddenData(state, option);
+
+                public void Own(object state, object option) => RemoveHiddenData(state, option);
+
+                private static void RemoveHiddenData(object state, object option) { }
+            }
+            """;
+
+        var run = await Run(App(("App/logic/HiddenData.cs", code)), compiled: false);
+
+        Assert.Equal(code, run.Text("App/logic/HiddenData.cs"));
+        var warning = Assert.Single(run.Step(Id).Findings, finding => finding.Kind == FindingKind.Warning);
+        Assert.Equal(("csharp.rewrite.checkAsyncSuffix", 4), (warning.Code, warning.Evidence[0].Line));
+        Assert.Contains("evaluateRemoveWhenHidden: false", warning.Message, StringComparison.Ordinal);
+        var manual = Assert.Single(run.Step(Id).Findings, finding => finding.Kind == FindingKind.Manual);
+        Assert.Equal(("csharp.rewrite.replaceSyncRemoveHiddenData", 7), (manual.Code, manual.Evidence[0].Line));
+    }
 }
