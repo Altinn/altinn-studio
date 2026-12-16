@@ -106,4 +106,32 @@ public sealed class RuleFilesTests
         Assert.True(Has(run, "App/ui/other/RuleHandler.js"));
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.ruleFiles").Status);
     }
+
+    [Fact]
+    public async Task RuleFilesRespectsBothRuleKindsAcrossLayoutSetsAndReportsOnlyDeletedFiles()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile("App/ui/pages/RuleConfiguration.json", """{"data":{"conditionalRendering":{"hide":{}}}}""")
+            .WithFile("App/ui/calc/RuleConfiguration.json", """{"data":{"ruleConnection":{"sum":{}}}}""")
+            .WithFile(
+                "App/ui/unused/RuleConfiguration.json",
+                """{"data":{"ruleConnection":{},"conditionalRendering":{}}}"""
+            );
+
+        var run = await UpgradeRun.Of(app, new RuleFiles());
+
+        Assert.True(Has(run, "App/ui/pages/RuleConfiguration.json"));
+        Assert.True(Has(run, "App/ui/calc/RuleConfiguration.json"));
+        Assert.False(Has(run, "App/ui/unused/RuleConfiguration.json"));
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.ruleFiles").Status);
+        Assert.Equal(
+            [
+                "layouts.keptRules App/ui/calc/RuleConfiguration.json",
+                "layouts.keptRules App/ui/pages/RuleConfiguration.json",
+                "layouts.retiredRules App/ui/unused/RuleConfiguration.json",
+            ],
+            Found(run).Order(StringComparer.Ordinal)
+        );
+    }
 }

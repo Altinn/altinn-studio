@@ -379,6 +379,36 @@ public sealed class ConditionalRenderingTests
         false
     )]
     [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers","queryParameters":{"region":["dataModel","region"]}}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"options":[{"value":"yes"},42]}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers","queryParameters":null}""",
+        true
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":"answers","queryParameters":[]}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":["dataModel","answers"]}""",
+        false
+    )]
+    [InlineData(
+        """{"id":"other","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.answer"},"optionsId":null,"options":{}}""",
+        false
+    )]
+    [InlineData("""{"id":"other","type":"Custom","dataModelBindings":{"simpleBinding":"model.answer"}}""", false)]
+    [InlineData("""{"id":"other","type":"Input","dataModelBindings":{"SimpleBinding":"model.answer"}}""", true)]
+    [InlineData(
+        """{"id":"other","type":"Input","dataModelBindings":{"simpleBinding":{"field":"model.answer","dataType":"Model"}}}""",
+        true
+    )]
+    [InlineData(
         """{"id":"other","type":"Input","dataModelBindings":{"simpleBinding":{"field":"model.answer","dataType":"another"}}}""",
         true
     )]
@@ -465,5 +495,248 @@ public sealed class ConditionalRenderingTests
         var run = await UpgradeRun.Of(Typed(app), new ConditionalRendering());
 
         Assert.Equal(["layouts.conditionalFailed hide"], Found(run));
+    }
+
+    [Fact]
+    public async Task SchemaIsNotReadForEnumTypesAndCSharpTypesAreKept()
+    {
+        const string rules = """
+            {"data":{"conditionalRendering":{
+              "enumRule":{"selectedFunction":"isLarge","inputParams":{"amount":"status"},"selectedFields":{"a":"first"}},
+              "textAsNum":{"selectedFunction":"isLarge","inputParams":{"amount":"text"},"selectedFields":{"a":"second"}},
+              "textAsString":{"selectedFunction":"isYes","inputParams":{"value":"text"},"selectedFields":{"a":"third"}}
+            }}}
+            """;
+        var app = TestApp
+            .Empty()
+            .WithFile(Rules, rules)
+            .WithFile(Handler, Functions)
+            .WithFile(
+                Page,
+                """{"data":{"layout":[{"id":"first","type":"Paragraph"},{"id":"second","type":"Paragraph"},{"id":"third","type":"Paragraph"}]}}"""
+            )
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","appLogic":{"classRef":"Models.Model"}}]}""")
+            .WithFile(
+                "App/models/Model.cs",
+                "namespace Models { public enum Status { None, Submitted } public class Model { public Status status { get; set; } public string? text { get; set; } } }"
+            )
+            .WithFile(
+                "App/models/model.schema.json",
+                """{"type":"object","properties":{"status":{"type":"integer"},"text":{"type":"number"}}}"""
+            );
+
+        var run = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            new ConditionalRendering()
+        );
+
+        Assert.Equal(
+            [
+                "layouts.conditionalFailed enumRule",
+                "layouts.conditionalFailed textAsNum",
+                "layouts.conditionalConverted textAsString",
+            ],
+            Found(run)
+        );
+    }
+
+    [Fact]
+    public async Task ConditionsSeeOriginalMappingBeforeDeprecatedPropertiesRemovesIt()
+    {
+        var app = App(
+                """
+                {"data":{"conditionalRendering":{
+                  "mapped":{"selectedFunction":"isEmpty","inputParams":{"value":"mappedField"},"selectedFields":{"a":"first"}},
+                  "emptyQuery":{"selectedFunction":"isEmpty","inputParams":{"value":"otherField"},"selectedFields":{"a":"second"}}
+                }}}
+                """,
+                """
+                {"data":{"layout":[
+                  {"id":"x","type":"Dropdown","dataModelBindings":{"simpleBinding":"mappedField"},"mapping":{},"optionsId":"answers"},
+                  {"id":"y","type":"Dropdown","dataModelBindings":{"simpleBinding":"otherField"},"optionsId":"answers","queryParameters":{}},
+                  {"id":"first","type":"Paragraph"},
+                  {"id":"second","type":"Paragraph"}
+                ]}}
+                """
+            )
+            .WithFile("App/options/answers.json", """[{"value":"1"},{"value":"2"}]""")
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+            .WithFile(
+                AppPaths.Metadata,
+                """{"dataTypes":[{"id":"model","appLogic":{"classRef":"Altinn.App.Models.Form"}}]}"""
+            )
+            .WithFile(
+                "App/models/Form.cs",
+                "namespace Altinn.App.Models { public class Form { public string? mappedField { get; set; } public string? otherField { get; set; } } }"
+            );
+
+        var run = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            new DeprecatedLayoutProperties(),
+            new ConditionalRendering()
+        );
+
+        Assert.Equal(["layouts.conditionalFailed mapped", "layouts.conditionalConverted emptyQuery"], Found(run));
+    }
+
+    [Fact]
+    public async Task RepeatedRowBindingsAcrossPagesUseOnlyTheSelectedModel()
+    {
+        const string rules =
+            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isEmpty","inputParams":{"value":"model.rows[{0}].answer"},"selectedFields":{"a":"details"}}}}}""";
+        const string firstPage = """
+            {"data":{"layout":[
+              {"id":"a","type":"Dropdown","dataModelBindings":{"simpleBinding":"model.rows[0].answer"},"options":[{"value":"1"}]},
+              {"id":"b","type":"RadioButtons","dataModelBindings":{"simpleBinding":{"field":"model.rows[{1}].answer","dataType":"model"}},"options":[{"value":"2"}]},
+              {"id":"c","type":"Input","dataModelBindings":{"simpleBinding":{"field":"model.rows.answer","dataType":"other"}}},
+              {"id":"details","type":"Paragraph"}
+            ]}}
+            """;
+        var model = """
+            using System.Collections.Generic;
+            namespace Altinn.App.Models
+            {
+                public class Form { public Part? model { get; set; } }
+                public class Part { public List<Row>? rows { get; set; } }
+                public class Row { public string? answer { get; set; } }
+            }
+            """;
+        var baseApp = App(rules, firstPage)
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+            .WithFile(
+                AppPaths.Metadata,
+                """{"dataTypes":[{"id":"model","appLogic":{"classRef":"Altinn.App.Models.Form"}}]}"""
+            )
+            .WithFile("App/models/Form.cs", model);
+
+        var bounded = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(baseApp).Given(V8Project.Value, null),
+            new ConditionalRendering()
+        );
+        Assert.Equal(["layouts.conditionalConverted hide"], Found(bounded));
+
+        var unbounded = await UpgradeRun.Of(
+            UpgradeRun
+                .Snapshot(
+                    baseApp.WithFile(
+                        Other,
+                        """{"data":{"layout":[{"id":"free","type":"Input","dataModelBindings":{"simpleBinding":"model.rows[2].answer"}}]}}"""
+                    )
+                )
+                .Given(V8Project.Value, null),
+            new ConditionalRendering()
+        );
+        Assert.Equal(["layouts.conditionalFailed hide"], Found(unbounded));
+    }
+
+    [Fact]
+    public async Task UnconvertibleRuleWithMissingAndExistingTargetsIsReportedOnceAndWritesNoMarker()
+    {
+        const string page1 = """{"data":{"layout":[{"id":"a","type":"Input","hidden":true}]}}""";
+        const string page2 = """{"data":{"layout":[{"id":"b","type":"Input"}]}}""";
+        const string rules = """
+            {"data":{"conditionalRendering":{
+              "one":{"selectedFunction":"today","selectedFields":{"first":"a[{0}]","missing":"gone","second":"b"}},
+              "two":{"selectedFunction":"today","selectedFields":{"first":"a"}}
+            }}}
+            """;
+        var app = App(rules, page1).WithFile(Other, page2);
+
+        var run = await UpgradeRun.Of(app, new ConditionalRendering());
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.conditionalRendering").Status);
+        Assert.Equal(["layouts.conditionalFailed one", "layouts.conditionalFailed two"], Found(run));
+        Assert.Equal(page1, run.Text(Page));
+        Assert.Equal(page2, run.Text(Other));
+        Assert.Equal(rules, run.Text(Rules));
+    }
+
+    [Fact]
+    public async Task FailedRuleConversionKeepsOtherLayoutChangesFormattingAndBlocksTaskFolders()
+    {
+        var layout =
+            """
+                {
+                  "data": {
+                    // Keep the app developer's explanation: æøå
+                    "layout": [
+                      { "id": "target", "type": "Header" },
+                      { "id": "navigation", "type": "NavigationButtons", "showBackButton": true },
+                      { "id": "organization", "type": "OrganisationLookup", "dataModelBindings": { "organisation_lookup_orgnr": "Party.OrgNumber" } },
+                      { "id": "payment", "type": "PaymentDetails", "mapping": { "Order.Total": "total" } },
+                      { "id": "start", "type": "Button", "mode": "instantiate", "mapping": { "Party.Name": "name" } }
+                    ]
+                  }
+                }
+                """.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n";
+        byte[] layoutBytes = [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.UTF8.GetBytes(layout)];
+        const string rules =
+            """{"data":{"conditionalRendering":{"legacy-rule":{"selectedFunction":"today","inputParams":{"value":"Model.Value"},"selectedAction":"Hide","selectedFields":{"target":"target"}}}}}""";
+        const string layoutSets = """{"sets":[{"id":"form","dataType":"model","tasks":["Task_2"]}]}""";
+        var app = TestApp
+            .Empty()
+            .WithFile(Page, layoutBytes)
+            .WithFile(Rules, rules)
+            .WithFile(Handler, Functions)
+            .WithFile(AppPaths.LayoutSets, layoutSets)
+            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model"}]}""");
+
+        var run = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V8Project.Value, null),
+            new LayoutComponents(),
+            new RuleConfigurations(),
+            new OrganizationLookups(),
+            new BindingNames(),
+            new Headings(),
+            new BackButtons(),
+            new DeprecatedLayoutProperties(),
+            new ConditionalRendering(),
+            new DataProcessing(),
+            new RuleFiles(),
+            new TaskFolders()
+        );
+
+        var bytes = (
+            run.Result.Find(AppPath.Parse(Page)) ?? throw new InvalidOperationException()
+        ).Content.Bytes.ToArray();
+        Assert.True(bytes.AsSpan().StartsWith("\uFEFF"u8));
+        var text = System.Text.Encoding.UTF8.GetString(bytes);
+        Assert.DoesNotContain("\n", text.Replace("\r\n", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.EndsWith("\r\n", text, StringComparison.Ordinal);
+        Assert.Contains("\"type\": \"Heading\"", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("showBackButton", text, StringComparison.Ordinal);
+        Assert.Contains("\"type\": \"OrganizationLookup\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"orgnr\": \"Party.OrgNumber\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"refetchDependencies\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"type\": \"InstantiationButton\"", text, StringComparison.Ordinal);
+        Assert.Contains("// Keep the app developer's explanation: æøå", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("MANUAL_CONVERSION_REQUIRED", text, StringComparison.Ordinal);
+        Assert.Equal(rules, run.Text(Rules));
+        Assert.Equal(Functions, run.Text(Handler));
+        Assert.Equal(layoutSets, run.Text(AppPaths.LayoutSets));
+        Assert.Null(run.Result.Find(AppPath.Parse("App/ui/Task_2/layouts/Start.json")));
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.conditionalRendering").Status);
+        Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
+    }
+
+    [Fact]
+    public async Task DuplicatePropertyOnOneComponentDoesNotBlockConvertingRulesForOtherComponents()
+    {
+        var app = App(
+            """{"data":{"conditionalRendering":{"hide":{"selectedFunction":"isYes","inputParams":{"value":"model.answer"},"selectedFields":{"a":"good"}}}}}""",
+            """{"data":{"layout":[{"id":"bad","type":"Header","type":"Input"},{"id":"good","type":"Paragraph"}]}}"""
+        );
+
+        var run = await UpgradeRun.Of(app, new LayoutComponents(), new ConditionalRendering());
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.components").Status);
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.conditionalRendering").Status);
+        Assert.Equal(["layouts.conditionalConverted hide"], Found(run));
+        Assert.Contains(
+            """{"id":"good","type":"Paragraph","hidden":["equals", ["dataModel", "model.answer"], "yes"]}""",
+            run.Text(Page),
+            StringComparison.Ordinal
+        );
     }
 }
