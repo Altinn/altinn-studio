@@ -49,7 +49,7 @@ describe('useHandleAssistantMessage', () => {
       const copyOfAnswer: AssistantMessageEvent = {
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar', pushedBranch: 'assistant_thread-a', ...answerId },
+        data: { pushedBranch: 'assistant_thread-a', ...answerId },
       };
 
       await act(async () => {
@@ -86,7 +86,7 @@ describe('useHandleAssistantMessage', () => {
       capturedOnAgentMessage!({
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar', traceId, pushedBranch: 'assistant_thread-a' },
+        data: { traceId, pushedBranch: 'assistant_thread-a' },
       });
 
     await act(async () => {
@@ -137,7 +137,7 @@ describe('useHandleAssistantMessage', () => {
     const assistantMessageEvent: AssistantMessageEvent = {
       type: 'assistant_message',
       session_id: 'thread-a',
-      data: { content: 'Assistant reply for thread A' },
+      data: {},
     };
 
     await act(async () => {
@@ -173,7 +173,7 @@ describe('useHandleAssistantMessage', () => {
       capturedOnAgentMessage!({
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar', pushedBranch: 'assistant_thread-a' },
+        data: { pushedBranch: 'assistant_thread-a' },
       });
     });
 
@@ -214,7 +214,7 @@ describe('useHandleAssistantMessage', () => {
       capturedOnAgentMessage!({
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar', pushedBranch: 'assistant_thread-a' },
+        data: { pushedBranch: 'assistant_thread-a' },
       });
     });
     expect(resetRepoChanges).toHaveBeenCalledTimes(1);
@@ -252,7 +252,7 @@ describe('useHandleAssistantMessage', () => {
       capturedOnAgentMessage!({
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar' },
+        data: {},
       });
     });
 

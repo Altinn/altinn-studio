@@ -126,7 +126,7 @@ describe('useWorkflowEvents', () => {
       capturedOnAgentMessage!({
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { content: 'Svar', traceId: 'trace-run-1' },
+        data: { traceId: 'trace-run-1' },
       });
     });
 
@@ -183,7 +183,7 @@ describe('useWorkflowEvents', () => {
       capturedOnAgentMessage!({
         type: 'permission_request',
         session_id: 'thread-a',
-        data: { request_id: 'req-1', resolved: true, granted: true },
+        data: { request_id: 'req-1', resolved: true },
       });
     });
 
@@ -213,7 +213,7 @@ describe('useWorkflowEvents', () => {
       capturedOnAgentMessage!({
         type: 'error',
         session_id: 'thread-a',
-        data: { status: 'cancelled', done: true },
+        data: { status: 'cancelled' },
       });
       capturedOnAgentMessage!({
         type: 'workflow_status',
@@ -541,7 +541,7 @@ describe('useWorkflowEvents', () => {
       capturedOnAgentMessage!({
         type: 'assistant_message',
         session_id: 'thread-from-other-app',
-        data: { content: 'Svar', pushedBranch: 'assistant_thread-from-other-app' },
+        data: { pushedBranch: 'assistant_thread-from-other-app' },
       });
     });
 

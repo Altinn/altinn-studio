@@ -152,7 +152,7 @@ describe('useAssistantWebSocket', () => {
     const event: WorkflowEvent = {
       type: 'assistant_message',
       session_id: 'thread-1',
-      data: { content: 'Svar' },
+      data: { eventId: 'event-1' },
     };
     dispatch(event);
 
@@ -173,7 +173,7 @@ describe('useAssistantWebSocket', () => {
     const event: WorkflowEvent = {
       type: 'assistant_message',
       session_id: 'thread-1',
-      data: { content: 'Svar' },
+      data: { eventId: 'event-1' },
     };
     dispatch(event);
 

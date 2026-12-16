@@ -1,5 +1,4 @@
 export interface AssistantMessageData {
-  content?: string;
   /** The session branch that the assistant pushed a commit to. Designer checks out only this branch. */
   pushedBranch?: string;
   traceId?: string;
@@ -46,14 +45,12 @@ export interface AssistantMessageChunkEvent extends WorkflowEventBase {
 
 export interface DoneEvent extends WorkflowEventBase {
   type: 'done';
-  data: { success?: boolean; message?: string };
+  data: { message?: string };
 }
 
 export interface ErrorEvent extends WorkflowEventBase {
   type: 'error';
   data: {
-    done?: boolean;
-    success?: boolean;
     status?: string;
     message?: string;
   };
@@ -68,7 +65,6 @@ export interface PermissionRequestEvent extends WorkflowEventBase {
     /** Set when the prompt was answered (in any tab) or timed out — every
      *  tab showing the run must dismiss its prompt. */
     resolved?: boolean;
-    granted?: boolean;
   };
 }
 
