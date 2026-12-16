@@ -777,17 +777,7 @@ public sealed class ConditionalRenderingTests
 
         var run = await UpgradeRun.Of(
             V8App.WithoutProject(app),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new Headings(),
-            new BackButtons(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new RuleFiles(),
-            new TaskFolders()
+            V8App.ThroughTaskFolders([new Headings(), new BackButtons()], new RuleFiles())
         );
 
         var bytes = (

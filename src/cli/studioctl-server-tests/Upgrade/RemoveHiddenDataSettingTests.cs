@@ -478,16 +478,7 @@ public sealed class RemoveHiddenDataSettingTests
 
         var run = await UpgradeRun.Of(
             app,
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new RuleFiles(),
-            new TaskFolders(),
-            new RemoveHiddenDataSetting()
+            [.. V8App.ThroughTaskFolders([], new RuleFiles()), new RemoveHiddenDataSetting()]
         );
 
         var finding = Assert.Single(run.Step(Id).Findings);
@@ -512,16 +503,7 @@ public sealed class RemoveHiddenDataSettingTests
 
         var run = await UpgradeRun.Of(
             app,
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new RuleFiles(),
-            new TaskFolders(),
-            new RemoveHiddenDataSetting()
+            [.. V8App.ThroughTaskFolders([], new RuleFiles()), new RemoveHiddenDataSetting()]
         );
 
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);

@@ -30,18 +30,7 @@ public sealed class TaskFoldersTests
 
     // The move, with the migrations it waits for.
     private static Task<UpgradeRun> Upgrade(TestApp app) =>
-        UpgradeRun.Of(
-            V8App.WithoutProject(app),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new ComponentFormProperties(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new TaskFolders()
-        );
+        UpgradeRun.Of(V8App.WithoutProject(app), V8App.ThroughTaskFolders([new ComponentFormProperties()]));
 
     private static byte[] Bytes(UpgradeRun run, string path) =>
         (run.Result.Find(AppPath.Parse(path)) ?? throw new InvalidOperationException(path)).Content.Bytes.ToArray();
@@ -324,15 +313,7 @@ public sealed class TaskFoldersTests
 
         var run = await UpgradeRun.Of(
             V8App.WithoutProject(app),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new TaskFolders(),
-            new DataTypeTaskIds()
+            [.. V8App.ThroughTaskFolders([]), new DataTypeTaskIds()]
         );
 
         Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
@@ -832,15 +813,7 @@ public sealed class TaskFoldersTests
         var first = await Upgrade(app);
         var second = await UpgradeRun.Of(
             first.Result.Given(V8Code.Analysis, null),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new ComponentFormProperties(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new TaskFolders()
+            V8App.ThroughTaskFolders([new ComponentFormProperties()])
         );
 
         Assert.Equal(StepStatus.Completed, first.Step("layouts.tasks").Status);

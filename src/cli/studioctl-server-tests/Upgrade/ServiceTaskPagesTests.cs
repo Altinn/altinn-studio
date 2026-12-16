@@ -643,18 +643,11 @@ public sealed class ServiceTaskPagesTests
 
         var run = await UpgradeRun.Of(
             V8App.WithoutProject(app),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new Headings(),
-            new ComponentFormProperties(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new TaskFolders(),
-            new SubformPdfConfig(),
-            new ServiceTaskPages()
+            [
+                .. V8App.ThroughTaskFolders([new Headings(), new ComponentFormProperties()]),
+                new SubformPdfConfig(),
+                new ServiceTaskPages(),
+            ]
         );
 
         var step = run.Step("app.serviceTaskPages");
@@ -727,18 +720,11 @@ public sealed class ServiceTaskPagesTests
 
         return UpgradeRun.Of(
             V8App.WithoutProject(app),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new Headings(),
-            new ComponentFormProperties(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new TaskFolders(),
-            new SubformPdfConfig(),
-            new ServiceTaskPages()
+            [
+                .. V8App.ThroughTaskFolders([new Headings(), new ComponentFormProperties()]),
+                new SubformPdfConfig(),
+                new ServiceTaskPages(),
+            ]
         );
     }
 }

@@ -822,18 +822,7 @@ public sealed class DataProcessingPlanningTests
             .WithFile(Rules, RuleConfigJson(new() { ["rounded"] = Rule("rounded", "other") }))
             .WithFile(Handler, "var ruleHandlerObject = { rounded: function(obj) { return Math.floor(obj.a); } };");
 
-        var run = await UpgradeRun.Of(
-            Snapshot(app),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new RuleFiles(),
-            new TaskFolders()
-        );
+        var run = await UpgradeRun.Of(Snapshot(app), V8App.ThroughTaskFolders([], new RuleFiles()));
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.calculations").Status);
         var processor = run.Text(ProcessorFile);
@@ -866,18 +855,7 @@ public sealed class DataProcessingPlanningTests
         var originalConfig = app.ReadText(Rules);
         var originalHandler = app.ReadText(Handler);
 
-        var run = await UpgradeRun.Of(
-            Snapshot(app),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new RuleFiles(),
-            new TaskFolders()
-        );
+        var run = await UpgradeRun.Of(Snapshot(app), V8App.ThroughTaskFolders([], new RuleFiles()));
 
         Assert.Contains(
             run.Step("layouts.calculations").Findings,

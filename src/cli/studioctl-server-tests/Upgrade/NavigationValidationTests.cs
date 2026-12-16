@@ -532,18 +532,7 @@ public sealed class NavigationValidationTests
             .WithFile("App/ui/form/layouts/B.json", $$"""{ "data": { "layout": [ {{component}} ] } }""");
 
         // Run TaskFolders (plus its required checks) followed by NavigationValidation.
-        var run = await UpgradeRun.Of(
-            app,
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new TaskFolders(),
-            new NavigationValidation()
-        );
+        var run = await UpgradeRun.Of(app, [.. V8App.ThroughTaskFolders([]), new NavigationValidation()]);
 
         Assert.Null(run.Result.Find(AppPath.Parse("App/ui/layout-sets.json")));
         var step = run.Step(Id);

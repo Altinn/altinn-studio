@@ -574,16 +574,7 @@ public sealed class SubformPdfConfigTests
 
         var run = await UpgradeRun.Of(
             V8App.WithoutProject(app),
-            new LayoutComponents(),
-            new RuleConfigurations(),
-            new OrganizationLookups(),
-            new BindingNames(),
-            new ComponentFormProperties(),
-            new DeprecatedLayoutProperties(),
-            new ConditionalRendering(),
-            new DataProcessing(),
-            new TaskFolders(),
-            new SubformPdfConfig()
+            [.. V8App.ThroughTaskFolders([new ComponentFormProperties()]), new SubformPdfConfig()]
         );
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);

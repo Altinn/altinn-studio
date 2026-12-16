@@ -32,6 +32,20 @@ internal static class V8App
             """
         );
 
+    public static IMigration[] ThroughTaskFolders(IMigration[] pageEditors, params IMigration[] beforeMove) =>
+        [
+            new LayoutComponents(),
+            new RuleConfigurations(),
+            new OrganizationLookups(),
+            new BindingNames(),
+            .. pageEditors,
+            new DeprecatedLayoutProperties(),
+            new ConditionalRendering(),
+            new DataProcessing(),
+            .. beforeMove,
+            new TaskFolders(),
+        ];
+
     public static AppSnapshot Snapshot(TestApp app, bool compiled, Func<CSharpProject> project)
     {
         var snapshot = UpgradeRun.Snapshot(app);
