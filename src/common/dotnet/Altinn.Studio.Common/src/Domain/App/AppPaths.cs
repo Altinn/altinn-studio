@@ -19,6 +19,9 @@ static class AppPaths
     /// <summary>The container build file at the repository root.</summary>
     public const string Dockerfile = "Dockerfile";
 
+    /// <summary>The VS Code launch configuration relative to a workspace or project root.</summary>
+    public const string VsCodeLaunch = ".vscode/launch.json";
+
     /// <summary>The app project directory in the template.</summary>
     public const string App = "App";
 

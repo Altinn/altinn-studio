@@ -103,6 +103,38 @@ public sealed class DockerfileDocumentTests
     }
 
     [Fact]
+    public void ReplaceFileReferenceReplacesBoundedOccurrencesAndLeavesLongerNamesAlone()
+    {
+        var document = Document(
+            "FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS final\n"
+                + "COPY Altinn.App.Core.dll .\n"
+                + "ENTRYPOINT [\"dotnet\", \"Altinn.App.dll\"]\n"
+                + "CMD dotnet /app/Altinn.App.dll"
+        );
+        var edit = document.Edit();
+        var writer = new DockerfileWriter(edit);
+
+        Assert.True(writer.ReplaceFileReference("Altinn.App.dll", "Altinn.Application.dll"));
+        Assert.Equal(
+            "FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS final\n"
+                + "COPY Altinn.App.Core.dll .\n"
+                + "ENTRYPOINT [\"dotnet\", \"Altinn.Application.dll\"]\n"
+                + "CMD dotnet /app/Altinn.Application.dll",
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void ReplaceFileReferenceReturnsFalseWhenNothingMatches()
+    {
+        var document = Document("ENTRYPOINT [\"dotnet\", \"Altinn.Application.dll\"]\n");
+        var edit = document.Edit();
+
+        Assert.False(new DockerfileWriter(edit).ReplaceFileReference("Altinn.App.dll", "Altinn.Application.dll"));
+        Assert.Same(document.Content, edit.ToContent());
+    }
+
+    [Fact]
     public void AWriterWritesOnlyIntoItsOwnDockerfileDocument()
     {
         Assert.True(FormsTextResourcesDocument.TryParse(TextContent.From("{}"), out var other, out _));

@@ -49,4 +49,44 @@ sealed class DockerfileWriter
             _edit.Text.Replace(baseImage.TagStart, baseImage.TagEnd, tag);
         }
     }
+
+    /// <summary>
+    /// Replaces references to a file name (such as <c>Altinn.App.dll</c>) when bounded by quotes, path separators,
+    /// whitespace or the end of the text, leaving longer names untouched. Returns whether any reference was replaced.
+    /// </summary>
+    public bool ReplaceFileReference(string currentFileName, string newFileName)
+    {
+        SerializationCompat.ThrowIfNull(currentFileName, nameof(currentFileName));
+        SerializationCompat.ThrowIfNull(newFileName, nameof(newFileName));
+        if (currentFileName.Length == 0 || string.Equals(currentFileName, newFileName, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string text = _document.Content.Value;
+        bool replaced = false;
+        int at = 0;
+        while (at <= text.Length - currentFileName.Length)
+        {
+            int index = text.IndexOf(currentFileName, at, StringComparison.Ordinal);
+            if (index < 0)
+            {
+                break;
+            }
+
+            int end = index + currentFileName.Length;
+            bool leftBoundary =
+                index > 0 && (text[index - 1] is '"' or '/' or '\\' || char.IsWhiteSpace(text[index - 1]));
+            bool rightBoundary = end == text.Length || text[end] == '"' || char.IsWhiteSpace(text[end]);
+            if (leftBoundary && rightBoundary)
+            {
+                _edit.Text.Replace(index, end, newFileName);
+                replaced = true;
+            }
+
+            at = end;
+        }
+
+        return replaced;
+    }
 }
