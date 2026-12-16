@@ -60,10 +60,7 @@ internal readonly record struct FilePattern(string Value)
 
     public bool Matches(AppPath path, bool ignoreCase) => Matches(Value.Split('/'), path.Value.Split('/'), ignoreCase);
 
-    /// <summary>
-    /// Whether one path can match both patterns. It ignores case, and says yes when it cannot tell, so that two
-    /// migrations are never taken to be apart when they share a file.
-    /// </summary>
+    /// <summary>Whether one path can match both patterns. It ignores case.</summary>
     public bool Overlaps(FilePattern other) => Overlap(Value.Split('/'), other.Value.Split('/'));
 
     public override string ToString() => Value;
@@ -83,18 +80,37 @@ internal readonly record struct FilePattern(string Value)
     private static bool Overlap(ReadOnlySpan<string> left, ReadOnlySpan<string> right)
     {
         if (left.IsEmpty || right.IsEmpty)
-            return left.IsEmpty && right.IsEmpty;
-        if (left[0] == AnyFolders || right[0] == AnyFolders)
+        {
+            // What is left of the other one matches no folder at all only when it is nothing but any folders.
+            foreach (var name in left.IsEmpty ? right : left)
+            {
+                if (name != AnyFolders)
+                    return false;
+            }
             return true;
-        return NamesOverlap(left[0], right[0]) && Overlap(left[1..], right[1..]);
+        }
+
+        // Any folders stand for none, or for the next name of the other pattern and any folders after it.
+        if (left[0] == AnyFolders)
+            return Overlap(left[1..], right) || Overlap(left, right[1..]);
+        if (right[0] == AnyFolders)
+            return Overlap(left, right[1..]) || Overlap(left[1..], right);
+        return NamesOverlap(left[0], right[0], 0, 0) && Overlap(left[1..], right[1..]);
     }
 
-    private static bool NamesOverlap(string left, string right) =>
-        (left.Contains('*'), right.Contains('*')) switch
-        {
-            (true, true) => true,
-            (true, false) => FileSystemName.MatchesSimpleExpression(left, right, ignoreCase: true),
-            (false, true) => FileSystemName.MatchesSimpleExpression(right, left, ignoreCase: true),
-            _ => left.Equals(right, StringComparison.OrdinalIgnoreCase),
-        };
+    // Whether one name can match both, from a place in each. A star stands for any run of characters, a question
+    // mark for one.
+    private static bool NamesOverlap(string left, string right, int l, int r)
+    {
+        if (l == left.Length && r == right.Length)
+            return true;
+        if (l < left.Length && left[l] == '*')
+            return NamesOverlap(left, right, l + 1, r) || (r < right.Length && NamesOverlap(left, right, l, r + 1));
+        if (r < right.Length && right[r] == '*')
+            return NamesOverlap(left, right, l, r + 1) || (l < left.Length && NamesOverlap(left, right, l + 1, r));
+        if (l == left.Length || r == right.Length)
+            return false;
+        return (left[l] == '?' || right[r] == '?' || char.ToUpperInvariant(left[l]) == char.ToUpperInvariant(right[r]))
+            && NamesOverlap(left, right, l + 1, r + 1);
+    }
 }

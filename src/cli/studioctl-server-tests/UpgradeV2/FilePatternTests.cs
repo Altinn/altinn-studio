@@ -43,18 +43,30 @@ public sealed class FilePatternTests
     [InlineData("App/**/*.json", "Dockerfile", false)]
     [InlineData("App/ui/*/Settings.json", "App/ui/Settings.json", false)]
     [InlineData("App/ui/**", "App/models/model.cs", false)]
+    [InlineData("App/**/a.json", "App/x/y/a.json", true)]
+    [InlineData("App/**/a.json", "App/a.json", true)]
+    [InlineData("App/**/a.json", "App/x/y/b.json", false)]
+    [InlineData("App/*.nb.json", "App/*.en.json", false)]
+    [InlineData("App/a*.json", "App/*b.json", true)]
+    [InlineData("App/a?.json", "App/ab.json", true)]
+    [InlineData("App/a?.json", "App/abc.json", false)]
+    [InlineData("**/*.csproj", "App/App.csproj", true)]
+    [InlineData("**/*.csproj", "App/**/*.cs", false)]
+    [InlineData("**/*.csproj", "App/ui/**/layouts/*.json", false)]
+    [InlineData("**/*.cs", "App/**/*.cs", true)]
+    [InlineData("**/appsettings*.json", "App/appsettings.Production.json", true)]
+    [InlineData("**/appsettings*.json", "App/config/applicationmetadata.json", false)]
+    [InlineData("**/Settings.json", "App/ui/**", true)]
+    [InlineData("App/**", "App", true)]
+    [InlineData("App/**/x", "App", false)]
+    [InlineData("**", "anything/at/all.txt", true)]
+    [InlineData("**/a/**/b", "**/b/**/a", false)]
+    [InlineData("**/a/**", "**/b/**", true)]
+    [InlineData("a/**/b", "a/c", false)]
     public void TwoPatternsOverlapWhenOnePathCanMatchBoth(string left, string right, bool overlap)
     {
         Assert.Equal(overlap, new FilePattern(left).Overlaps(new FilePattern(right)));
         Assert.Equal(overlap, new FilePattern(right).Overlaps(new FilePattern(left)));
-    }
-
-    [Fact]
-    public void OverlapSaysYesWhenItCannotTell()
-    {
-        // No path matches both, and telling needs more than comparing name by name.
-        Assert.True(new FilePattern("App/**/a.json").Overlaps(new FilePattern("App/x/y/b.json")));
-        Assert.True(new FilePattern("App/*.nb.json").Overlaps(new FilePattern("App/*.en.json")));
     }
 
     private static readonly AppFileSet<FormsApplicationMetadataDocument> _lists = new(
