@@ -69,24 +69,36 @@ internal sealed class InvalidValidations : IMigration
         V8ShownValidations? shown,
         string symbol,
         string where
+    ) => TryAddInvalid(run, page.Path, shown, v9.SetShownValidations, symbol, where);
+
+    // Inserts Invalid right after Schema when Schema is listed without Invalid, matching v8's visibility of unparseable
+    // input. Shared by layout pages and UI settings.
+    internal static bool TryAddInvalid(
+        MigrationRun run,
+        AppPath path,
+        V8ShownValidations? shown,
+        Action<V8ShownValidations, IEnumerable<string>> write,
+        string symbol,
+        string where
     )
     {
         if (shown is null || shown.Types.Contains(V8ShownValidations.Invalid))
-            return;
+            return false;
 
         var types = shown.Types.ToList();
         int schema = types.IndexOf(V8ShownValidations.Schema);
         if (schema < 0)
-            return;
+            return false;
 
         types.Insert(schema + 1, V8ShownValidations.Invalid);
-        v9.SetShownValidations(shown, types);
+        write(shown, types);
         run.Report(
             Finding.Changed(
                 "validation.addedInvalid",
-                $"Added Invalid after Schema to {where} in {page.Path}, so that v9 shows input that cannot be saved there as v8 did.",
-                [new Evidence(page.Path, shown.Range.Start.Line, symbol)]
+                $"Added Invalid after Schema to {where} in {path}, so that v9 shows input that cannot be saved there as v8 did.",
+                [new Evidence(path, shown.Range.Start.Line, symbol)]
             )
         );
+        return true;
     }
 }

@@ -122,6 +122,7 @@ internal sealed class V8ToV9Upgrade : IUpgrade
             new RuleFiles(),
             new TaskFolders(),
             new SubformPdfConfig(),
+            new InvalidValidationMasks(),
             new ServiceTaskPages(),
             new IndexCshtml(),
             // After TaskFolders so findings name the final task folder paths and read migrated App/ui/Settings.json.
