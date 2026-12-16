@@ -2,6 +2,7 @@ package internal_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -139,6 +140,34 @@ func TestWorkflow_Run_PublishPhaseReleasesFinishedArtifacts(t *testing.T) {
 	}
 }
 
+func TestWorkflow_PublishCanRetryRejectedInputs(t *testing.T) {
+	t.Parallel()
+
+	output := t.TempDir()
+	build := phaseTestConfig(t, internal.PhaseBuild, output)
+	build.ToSignDir = t.TempDir()
+	runPhaseWorkflow(t, build, &fakeGH{}, &fakeSigningBuilder{})
+
+	cfg := phaseTestConfig(t, internal.PhasePublish, output)
+	cfg.SignedDir = t.TempDir()
+	git := &fakeGit{currentBranch: "main", remoteBranchExists: true, workingTreeClean: true}
+	gh := &fakeGH{}
+	builder := &fakeSigningBuilder{finishErr: os.ErrNotExist}
+	workflow, err := internal.NewWorkflow(t.Context(), cfg, git, gh, builder, internal.NopLogger{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = workflow.Run(t.Context())
+	if !errors.Is(err, os.ErrNotExist) || !builder.finished || gh.called {
+		t.Fatalf("expected Finish to reject missing files without publishing, got %v", err)
+	}
+
+	runPhaseWorkflow(t, cfg, gh, &fakeSigningBuilder{})
+	if !gh.called {
+		t.Fatal("retry did not publish")
+	}
+}
+
 func TestWorkflow_PublishRejectsDifferentStagedRelease(t *testing.T) {
 	t.Parallel()
 
@@ -249,6 +278,7 @@ func runPhaseWorkflow(
 }
 
 type fakeSigningBuilder struct {
+	finishErr         error
 	stagedToSignDir   string
 	finishedSignedDir string
 	called            bool
@@ -271,6 +301,9 @@ func (b *fakeSigningBuilder) Finish(
 	outputDir, signedDir string,
 ) ([]string, error) {
 	b.finished = true
+	if b.finishErr != nil {
+		return nil, b.finishErr
+	}
 	b.finishedSignedDir = signedDir
 	assetPath := filepath.Join(outputDir, "finished-asset")
 	if err := os.WriteFile(assetPath, []byte("x"), 0o644); err != nil {

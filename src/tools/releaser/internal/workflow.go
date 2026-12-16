@@ -566,6 +566,9 @@ func (w *Workflow) finishArtifacts(ctx context.Context, target string) error {
 		}
 		return nil
 	}); err != nil {
+		if restoreErr := os.WriteFile(path, identity, perm.FilePermDefault); restoreErr != nil {
+			return errors.Join(err, fmt.Errorf("restore staged release metadata: %w", restoreErr))
+		}
 		return err
 	}
 
