@@ -122,6 +122,35 @@ public sealed class PackageSourcesTests
         Assert.Single(source.Asked, address => address == Source);
     }
 
+    [Fact]
+    public async Task ASourceThatReturnsJsonOfUnexpectedShapeIsUnreadAndRemainingSourcesAreAsked()
+    {
+        const string badIndex = "https://bad.test/v3/index.json";
+        const string badItems = "https://bad-items.test/v3/index.json";
+        var source = new FakeSource(
+            new()
+            {
+                [badIndex] = """{"resources":null}""",
+                [badItems] =
+                    """{"resources":[{"@id":"https://bad-items.test/reg/","@type":"RegistrationsBaseUrl/3.6.0"}]}""",
+                ["https://bad-items.test/reg/altinn.app.core/index.json"] = """{"items":null}""",
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/altinn.app.core/index.json"] =
+                    $$"""{"items":[{"items":[{{Leaf("9.0.0")}}]}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+        var sources = new PackageSources([badIndex, badItems, Source], http);
+
+        var (package, unread) = await sources.Read("Altinn.App.Core", CancellationToken.None);
+
+        Assert.NotNull(package);
+        Assert.Equal(["9.0.0"], package.Versions.Select(version => version.Version.ToString()));
+        Assert.Equal(2, unread.Count);
+        Assert.StartsWith($"{badIndex}: ", unread[0], StringComparison.Ordinal);
+        Assert.StartsWith($"{badItems}: ", unread[1], StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(
         new[] { "9.0.0-preview.10", "9.0.0-preview.12" },

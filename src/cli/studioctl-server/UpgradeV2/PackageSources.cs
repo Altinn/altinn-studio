@@ -53,7 +53,13 @@ internal sealed class PackageSources
                     versions.TryAdd(version.Version, version);
             }
             catch (Exception error)
-                when (error is HttpRequestException or JsonException or NotSupportedException or KeyNotFoundException
+                when (error
+                        is HttpRequestException
+                            or JsonException
+                            or NotSupportedException
+                            or KeyNotFoundException
+                            or InvalidOperationException
+                            or UriFormatException
                     || (error is OperationCanceledException && !token.IsCancellationRequested)
                 )
             {
