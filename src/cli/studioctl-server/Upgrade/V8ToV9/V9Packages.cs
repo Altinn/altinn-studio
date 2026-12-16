@@ -112,14 +112,21 @@ internal sealed record V9Packages(
                     continue;
                 queue.Enqueue((id, $"{parent.Path} -> {id}"));
                 if (
-                    original.Used.Contains(id)
-                    && !after.Dependencies.ContainsKey(id)
-                    && !after.ProvidedByFramework.Contains(id)
-                    && (!retired.Contains(id) || before.Direct.Contains(parent.Id))
+                    !original.UsedAssemblies.Contains(id)
+                    || after.ProvidedByFramework.Contains(id)
+                    || (retired.Contains(id) && !before.Direct.Contains(parent.Id))
                 )
+                    continue;
+
+                var missing = original
+                    .UsedAssemblies[id]
+                    .Where(file => !after.CompileAssemblies.Contains(file))
+                    .Order(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                if (missing.Length > 0)
                     yield return Finding.Warning(
                         "project.lostDependency",
-                        $"{project} no longer gets {id} through {parent.Path}. If the app uses {id} directly, add a package reference to it.",
+                        $"{project} no longer gets {string.Join(", ", missing)} from {id} through {parent.Path}. If the app uses {id} directly, add a package reference to it.",
                         [new Evidence(project, Symbol: id)]
                     );
             }

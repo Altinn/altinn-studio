@@ -55,6 +55,7 @@ internal sealed record RestoreResult(
         var folders = root.TryGetProperty("packageFolders", out var packageFolders)
             ? packageFolders.EnumerateObject().Select(folder => folder.Name).ToArray()
             : [];
+        var compileAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var compileAssets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var graph = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var packages = root.GetProperty("targets")
@@ -73,6 +74,8 @@ internal sealed record RestoreResult(
                 }
                 if (package.Value.TryGetProperty("compile", out var compile))
                 {
+                    foreach (var asset in compile.EnumerateObject())
+                        compileAssemblies.Add(Path.GetFileName(asset.Name));
                     foreach (var path in CompilePaths(root, folders, package.Name, compile))
                         compileAssets[path] = name;
                 }
@@ -103,7 +106,7 @@ internal sealed record RestoreResult(
         return new RestoreResult(
             minimums,
             errors.Count == 0 ? null : string.Join(Environment.NewLine, errors),
-            new ResolvedPackages(direct, graph, provided, compileAssets)
+            new ResolvedPackages(direct, graph, provided, compileAssets, compileAssemblies)
         );
     }
 
@@ -135,7 +138,8 @@ internal sealed record ResolvedPackages(
     IReadOnlySet<string> Direct,
     IReadOnlyDictionary<string, HashSet<string>> Dependencies,
     IReadOnlySet<string> ProvidedByFramework,
-    IReadOnlyDictionary<string, string> CompileAssets
+    IReadOnlyDictionary<string, string> CompileAssets,
+    IReadOnlySet<string> CompileAssemblies
 )
 {
     public HashSet<string> ReachableFrom(IEnumerable<string> roots)

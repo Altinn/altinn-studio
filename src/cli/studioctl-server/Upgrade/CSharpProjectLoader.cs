@@ -11,7 +11,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 // A project on a newer app library can compile even when its semantics cannot guide the migrations.
 internal sealed record ProjectAnalysis(CSharpProject? Project, PackageUsage? Packages);
 
-internal sealed record PackageUsage(ResolvedPackages Graph, IReadOnlySet<string> Used)
+internal sealed record PackageUsage(ResolvedPackages Graph, ILookup<string, string> UsedAssemblies)
 {
     internal static PackageUsage? From(
         ResolvedPackages? packages,
@@ -20,24 +20,22 @@ internal sealed record PackageUsage(ResolvedPackages Graph, IReadOnlySet<string>
         CancellationToken token
     )
     {
-        // Roslyn can return every reference when the compilation has errors.
-        if (packages is null || compilation.GetDiagnostics(token).Any(d => d.Severity == DiagnosticSeverity.Error))
+        if (packages is null)
             return null;
 
-        var assemblies = new Dictionary<IAssemblySymbol, string>(SymbolEqualityComparer.Default);
-        foreach (var reference in compilation.GetUsedAssemblyReferences(token).OfType<PortableExecutableReference>())
+        var assemblies = new Dictionary<IAssemblySymbol, (string Package, string File)>(SymbolEqualityComparer.Default);
+        foreach (var reference in compilation.References.OfType<PortableExecutableReference>())
         {
             if (
                 reference.FilePath is { } path
                 && packages.CompileAssets.TryGetValue(path, out var id)
                 && compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly
             )
-                assemblies[assembly] = id;
+                assemblies[assembly] = (id, Path.GetFileName(path));
         }
 
-        // Roslyn includes dependencies of referenced libraries. A library can use a package without
-        // a single name in the app binding to it.
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Even if the app has compile errors, individual names can still bind to a package assembly.
+        var used = new HashSet<(string Package, string File)>();
         foreach (var tree in appCode)
         {
             var model = compilation.GetSemanticModel(tree);
@@ -45,12 +43,15 @@ internal sealed record PackageUsage(ResolvedPackages Graph, IReadOnlySet<string>
             {
                 if (
                     model.GetSymbolInfo(name, token).Symbol?.ContainingAssembly is { } assembly
-                    && assemblies.TryGetValue(assembly, out var id)
+                    && assemblies.TryGetValue(assembly, out var asset)
                 )
-                    used.Add(id);
+                    used.Add(asset);
             }
         }
-        return new PackageUsage(packages, used);
+        return new PackageUsage(
+            packages,
+            used.ToLookup(asset => asset.Package, asset => asset.File, StringComparer.OrdinalIgnoreCase)
+        );
     }
 }
 

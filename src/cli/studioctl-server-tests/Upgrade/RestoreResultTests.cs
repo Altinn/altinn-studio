@@ -60,14 +60,18 @@ public sealed class RestoreResultTests
         );
         var after = RestoreResult.Read(
             """
-            {"targets":{"net11.0":{"Client/2":{"type":"package"},"stillhere/2":{"type":"package"}}}}
+            {"targets":{"net11.0":{
+              "Client/2":{"type":"package"},
+              "stillhere/2":{"type":"package","compile":{"lib/net11.0/StillHere.dll":{}}}
+            }}}
             """u8.ToArray()
         );
 
         var graph = Assert.IsType<ResolvedPackages>(before.Packages);
+        var used = graph.Dependencies.Keys.ToLookup(id => id, id => $"{id}.dll", StringComparer.OrdinalIgnoreCase);
         var warnings = V9Packages
             .LostDependencies(
-                new PackageUsage(graph, graph.Dependencies.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase)),
+                new PackageUsage(graph, used),
                 Assert.IsType<ResolvedPackages>(after.Packages),
                 AppPath.Parse(AppPaths.Project)
             )
@@ -80,8 +84,53 @@ public sealed class RestoreResultTests
         Assert.Contains("add a package reference", warnings[1].Message);
     }
 
+    [Fact]
+    public void OnlyMissingAssembliesAreReportedEvenWhenTheirPackagesChange()
+    {
+        var before = RestoreResult.Read(
+            """
+            {
+              "project":{"frameworks":{"net8.0":{"dependencies":{"Client":{}}}}},
+              "targets":{"net8.0":{
+                "Client/1":{"type":"package","dependencies":{"Original":"1","Retained":"1"}},
+                "Original/1":{"type":"package"},
+                "Retained/1":{"type":"package"}
+              }}
+            }
+            """u8.ToArray()
+        );
+        var after = RestoreResult.Read(
+            """
+            {"targets":{"net11.0":{
+              "Client/2":{"type":"package","dependencies":{"Replacement":"2","Retained":"2"}},
+              "Replacement/2":{"type":"package","compile":{"lib/net11.0/models.dll":{}}},
+              "Retained/2":{"type":"package","compile":{"ref/net11.0/Helpers.dll":{}}}
+            }}}
+            """u8.ToArray()
+        );
+        (string Package, string File)[] assemblies =
+        [
+            ("Original", "Models.dll"),
+            ("Retained", "Helpers.dll"),
+            ("Retained", "Types.dll"),
+            ("Retained", "Extensions.dll"),
+        ];
+        var used = assemblies.ToLookup(asset => asset.Package, asset => asset.File, StringComparer.OrdinalIgnoreCase);
+
+        var warnings = V9Packages.LostDependencies(
+            new PackageUsage(Assert.IsType<ResolvedPackages>(before.Packages), used),
+            Assert.IsType<ResolvedPackages>(after.Packages),
+            AppPath.Parse(AppPaths.Project)
+        );
+
+        var warning = Assert.Single(warnings);
+        Assert.Contains("Extensions.dll, Types.dll from Retained through Client.", warning.Message);
+        Assert.DoesNotContain("Helpers.dll", warning.Message);
+    }
+
     [Theory]
     [InlineData("public class App : LibraryType { }", false, true)]
+    [InlineData("public class App : LibraryType { } public class Other : Missing { }", false, true)]
     [InlineData("public class App : LibraryType { }", true, false)]
     [InlineData("public class App { }", false, false)]
     [InlineData("public class App : ClientType { }", false, false)]
@@ -128,19 +177,16 @@ public sealed class RestoreResultTests
             .WithoutCode.AddReferences(library, client)
             .AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, CSharpDocument.WithoutProject, cancellationToken: token));
         var original = PackageUsage.From(before.Packages, compilation, compilation.SyntaxTrees, token);
+        Assert.NotNull(original);
 
-        var warnings = original is null
-            ? []
-            : V9Packages
-                .LostDependencies(
-                    original,
-                    Assert.IsType<ResolvedPackages>(after.Packages),
-                    AppPath.Parse(AppPaths.Project)
-                )
-                .ToList();
+        var warnings = V9Packages.LostDependencies(
+            original,
+            Assert.IsType<ResolvedPackages>(after.Packages),
+            AppPath.Parse(AppPaths.Project)
+        );
 
         if (warn)
-            Assert.Contains("Feature through Client.", Assert.Single(warnings).Message);
+            Assert.Contains("Library.dll from Feature through Client.", Assert.Single(warnings).Message);
         else
             Assert.Empty(warnings);
     }
