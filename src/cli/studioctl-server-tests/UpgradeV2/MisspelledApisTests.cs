@@ -337,4 +337,48 @@ public sealed class MisspelledApisTests
             Assert.Equal(("csharp.rewrite.checkSpelling", FindingKind.Warning), (finding.Code, finding.Kind));
         }
     }
+
+    [Fact]
+    public async Task WithTheProjectACallInAFileAfterTheImplementationIsStillRenamed()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                "App/logic/First.cs",
+                """
+                using System.IO;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Features.FileAnalysis;
+
+                public class MyAnalyser : IFileAnalyser
+                {
+                    public string Id => "my";
+
+                    public Task<FileAnalysisResult> Analyse(Stream stream) =>
+                        Task.FromResult(new FileAnalysisResult("my"));
+                }
+                """
+            )
+            .WithFile(
+                "App/logic/Second.cs",
+                """
+                using System.IO;
+                using System.Threading.Tasks;
+
+                public class Caller
+                {
+                    public async Task<string> Run(MyAnalyser analyser, Stream stream)
+                    {
+                        var result = await analyser.Analyse(stream);
+                        return result.AnalyserId;
+                    }
+                }
+                """
+            );
+
+        var run = await Run(app, compiled: true);
+
+        Assert.Contains("analyser.Analyze(stream)", run.Text("App/logic/Second.cs"), StringComparison.Ordinal);
+        Assert.Contains("result.AnalyzerId", run.Text("App/logic/Second.cs"), StringComparison.Ordinal);
+    }
 }

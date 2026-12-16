@@ -2,6 +2,8 @@ using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.UpgradeV2;
 
@@ -527,5 +529,209 @@ public sealed class ExclusiveGatewaySignatureTests
 
         Assert.Equal(app.ReadText(Path), run.Text(Path));
         Assert.Empty(run.Step(Id).Findings);
+    }
+
+    private static readonly Lazy<CSharpProject> _v9 = new(() =>
+        TestProject.Referencing(
+            (
+                "Altinn.App.Core",
+                """
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+
+                namespace Altinn.Platform.Storage.Interface.Models
+                {
+                    public class Instance { }
+                }
+
+                namespace Altinn.App.Core.Internal.Process.Elements
+                {
+                    public class SequenceFlow
+                    {
+                        public string TargetRef { get; set; } = "";
+                    }
+                }
+
+                namespace Altinn.App.Core.Models.Process
+                {
+                    public class ProcessGatewayInformation { }
+                }
+
+                namespace Altinn.App.Core.Features
+                {
+                    using Altinn.App.Core.Internal.Process.Elements;
+                    using Altinn.App.Core.Models.Process;
+                    using Altinn.Platform.Storage.Interface.Models;
+
+                    public interface IInstanceDataAccessor { }
+
+                    public interface IProcessExclusiveGateway
+                    {
+                        string GatewayId { get; }
+
+                        Task<List<SequenceFlow>> Filter(
+                            List<SequenceFlow> outgoingFlows,
+                            Instance instance,
+                            IInstanceDataAccessor dataAccessor,
+                            ProcessGatewayInformation processGatewayInformation
+                        );
+                    }
+                }
+                """
+            )
+        )
+    );
+
+    private static void AssertCompilesAgainstV9(UpgradeRun run)
+    {
+        var trees = run
+            .Result.Paths.Where(path => path.Value.EndsWith(".cs", StringComparison.Ordinal))
+            .Select(path =>
+                CSharpSyntaxTree.ParseText(
+                    run.Text(path.Value),
+                    path: path.Value,
+                    cancellationToken: TestContext.Current.CancellationToken
+                )
+            );
+        var errors = UpgradedApp
+            .Compile(_v9.Value.WithoutCode, trees)
+            .GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+        Assert.True(errors.Count == 0, "Migrated app does not compile against v9:\n" + string.Join("\n", errors));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RewrittenGatewaysCompileAgainstV9AfterAsyncSuffix(bool compiled)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile("App/logic/LegacyOnly.cs", Usings + WithoutAccessor)
+            .WithFile(
+                "App/logic/OneLine.cs",
+                """
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Internal.Process.Elements;
+                using Altinn.App.Core.Models.Process;
+                using Altinn.Platform.Storage.Interface.Models;
+
+                public class OneLineGateway : Altinn.App.Core.Features.IProcessExclusiveGateway
+                {
+                    public string GatewayId => "Gateway_1";
+
+                    public Task<List<SequenceFlow>> FilterAsync(List<SequenceFlow> outgoingFlows, Instance instance, ProcessGatewayInformation processGatewayInformation) =>
+                        Task.FromResult(outgoingFlows);
+                }
+                """
+            )
+            .WithFile(
+                "App/logic/Explicit.cs",
+                Usings
+                    + """
+                    public class ExplicitGateway : IProcessExclusiveGateway
+                    {
+                        public string GatewayId => "Gateway_2";
+
+                        Task<List<SequenceFlow>> IProcessExclusiveGateway.FilterAsync(
+                            List<SequenceFlow> outgoingFlows,
+                            Instance instance,
+                            ProcessGatewayInformation processGatewayInformation
+                        ) => Task.FromResult(outgoingFlows);
+                    }
+                    """
+            )
+            .WithFile(
+                "App/logic/ExplicitBesideCurrent.cs",
+                Usings
+                    + """
+                    public class RoutingGateway : IProcessExclusiveGateway
+                    {
+                        public string GatewayId => "Gateway_3";
+
+                        public Task<List<SequenceFlow>> FilterAsync(
+                            List<SequenceFlow> outgoingFlows,
+                            Instance instance,
+                            IInstanceDataAccessor dataAccessor,
+                            ProcessGatewayInformation processGatewayInformation
+                        ) => Task.FromResult(outgoingFlows);
+
+                        Task<List<SequenceFlow>> IProcessExclusiveGateway.FilterAsync(
+                            List<SequenceFlow> outgoingFlows,
+                            Instance instance,
+                            ProcessGatewayInformation processGatewayInformation
+                        ) => throw new NotImplementedException();
+                    }
+                    """
+            )
+            .WithFile(
+                "App/logic/ImplicitBesideCurrent.cs",
+                Usings
+                    + """
+                    public class ImplicitRoutingGateway : IProcessExclusiveGateway
+                    {
+                        public string GatewayId => "Gateway_4";
+
+                        public Task<List<SequenceFlow>> FilterAsync(
+                            List<SequenceFlow> outgoingFlows,
+                            Instance instance,
+                            IInstanceDataAccessor dataAccessor,
+                            ProcessGatewayInformation processGatewayInformation
+                        ) => Task.FromResult(outgoingFlows);
+
+                        public Task<List<SequenceFlow>> FilterAsync(
+                            List<SequenceFlow> outgoingFlows,
+                            Instance instance,
+                            ProcessGatewayInformation processGatewayInformation
+                        ) => throw new NotImplementedException();
+                    }
+                    """
+            );
+        var snapshot = UpgradeRun.Snapshot(app);
+        var run = await UpgradeRun.Of(
+            compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot,
+            new ExclusiveGatewaySignature(),
+            new AsyncSuffixApis()
+        );
+
+        AssertCompilesAgainstV9(run);
+    }
+
+    [Fact]
+    public async Task WithTheProjectBaseClassGatewayCompilesAgainstV9AfterAsyncSuffix()
+    {
+        var app = App(
+                """
+                public abstract class GatewayBase : IProcessExclusiveGateway
+                {
+                    public abstract string GatewayId { get; }
+
+                    public Task<List<SequenceFlow>> FilterAsync(List<SequenceFlow> outgoingFlows, Instance instance, ProcessGatewayInformation processGatewayInformation) =>
+                        Task.FromResult(outgoingFlows.FindAll(flow => flow.TargetRef == Target));
+
+                    protected abstract string Target { get; }
+                }
+                """
+            )
+            .WithFile(
+                "App/logic/Gateways.cs",
+                """
+                public class FirstGateway : GatewayBase
+                {
+                    public override string GatewayId => "Gateway_1";
+                    protected override string Target => "Task_1";
+                }
+                """
+            );
+        var run = await UpgradeRun.Of(
+            UpgradeRun.Snapshot(app).Given(V8Project.Value, _v8.Value),
+            new ExclusiveGatewaySignature(),
+            new AsyncSuffixApis()
+        );
+
+        AssertCompilesAgainstV9(run);
     }
 }
