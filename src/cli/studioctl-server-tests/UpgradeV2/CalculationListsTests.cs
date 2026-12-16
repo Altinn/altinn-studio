@@ -90,6 +90,22 @@ public sealed class CalculationListsTests
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
     }
 
+    [Theory]
+    [InlineData("""{"calculations":{"Total":{"expression":1,"field":"Total","Field":"Other"}}}""")]
+    [InlineData("""{"calculations":{"a":{"expression":1},"Total":{"expression":2,"field":"Total","field":"Other"}}}""")]
+    public async Task ARepeatedFieldLeavesTheWholeFileForManualCorrection(string calculations)
+    {
+        var run = await Run(calculations);
+
+        Assert.Equal(calculations, run.Text(Model));
+        var step = run.Step(Id);
+        Assert.Equal(StepStatus.Manual, step.Status);
+        Assert.Empty(step.ChangedFiles);
+        var finding = Assert.Single(step.Findings);
+        Assert.Equal(("layouts.calculationListProblems", FindingKind.Manual), (finding.Code, finding.Kind));
+        Assert.Contains("Total", finding.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AFieldWrittenInACalculationIsTheFieldV8SetIt()
     {

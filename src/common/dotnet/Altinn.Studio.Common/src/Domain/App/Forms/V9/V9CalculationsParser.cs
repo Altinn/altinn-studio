@@ -49,6 +49,16 @@ sealed class V9CalculationsParser
         return problem is null;
     }
 
+    /// <summary>
+    /// Whether a calculation already names its field more than once, including when it is still keyed by field.
+    /// v9 reads the name without regard to case.
+    /// </summary>
+    public static bool HasRepeatedField(CalculationEntry calculation)
+    {
+        SerializationCompat.ThrowIfNull(calculation, nameof(calculation));
+        return calculation.Node.Type == NanoJsonType.Object && AppFileJson.Find(calculation.Node, FieldName, out _) > 1;
+    }
+
     /// <summary>Parses one calculation as a v9 app reads it, or says what is wrong with it and where.</summary>
     public bool TryParse(
         CalculationEntry calculation,

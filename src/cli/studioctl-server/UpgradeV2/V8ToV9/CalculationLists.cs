@@ -43,6 +43,14 @@ internal sealed class CalculationLists : IMigration
                     continue;
                 }
 
+                if (
+                    carried.FirstOrDefault(c => V9CalculationsParser.HasRepeatedField(c.Calculation)).Field is { } field
+                )
+                {
+                    run.Report(RepeatedField(file.Path, field));
+                    continue;
+                }
+
                 new V9CalculationsWriter(file.Edit).SetCalculations([.. carried]);
                 run.Report(Written(file.Path));
             }
@@ -54,6 +62,13 @@ internal sealed class CalculationLists : IMigration
             "layouts.calculationList",
             $"Wrote the calculations in {path} as the list of field and expression that v9 reads",
             [new Evidence(path, Symbol: "calculations")]
+        );
+
+    private static Finding RepeatedField(AppPath path, string field) =>
+        Finding.Manual(
+            "layouts.calculationListProblems",
+            $"The calculation for '{field}' in {path} has more than one 'field' property. Remove the duplicates and run the upgrade again.",
+            [new Evidence(path, Symbol: field)]
         );
 
     private static Finding NoField(AppPath path) =>

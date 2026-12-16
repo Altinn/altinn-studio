@@ -141,6 +141,18 @@ public sealed class CalculationsDocumentTests
         Assert.True(new V9CalculationsParser(Document(expected)).TryParseList(out _));
     }
 
+    [Theory]
+    [InlineData("""{"expression":1}""", false)]
+    [InlineData("""{"expression":1,"Field":"a"}""", false)]
+    [InlineData("""{"expression":1,"field":"a","Field":"b"}""", true)]
+    [InlineData("""{"expression":1,"field":"a","field":"a"}""", true)]
+    public void V9CountsFieldNamesWithoutRegardToCaseBeforeWritingAList(string calculation, bool repeated)
+    {
+        var document = Document("{\"calculations\":{\"a\":" + calculation + "}}");
+
+        Assert.Equal(repeated, V9CalculationsParser.HasRepeatedField(Assert.Single(document.Calculations)));
+    }
+
     [Fact]
     public void V9WritesNoBlankFieldAndOnlyTheCalculationsOfTheDocument()
     {
