@@ -1124,31 +1124,6 @@ public sealed class AppDescriptionReaderTests
         Assert.IsType<AppDescription.Unrecognized>(description);
     }
 
-    [Fact]
-    public void Read_GivesTheSameDescriptionFromTextAsFromBytes()
-    {
-        var fromBytes = new AppDescriptionReader();
-        var fromText = new AppDescriptionReader();
-        string bom = "﻿";
-        (string Path, string Content)[] files =
-        [
-            ("App/App.csproj", bom + "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + AppProject),
-            ("App/views/Home/Index.cshtml", Index("4.11.2")),
-            ("Directory.Build.props", "<Project><PropertyGroup><X>1</X></PropertyGroup></Project>"),
-        ];
-
-        foreach ((string path, string content) in files)
-        {
-            Read(fromBytes, path, content);
-            var parsed = AppPath.Parse(path);
-            Assert.True(fromText.Needs(parsed));
-            fromText.Read(parsed, content);
-        }
-
-        var bytes = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(fromBytes.Build());
-        Assert.Equal<AppDescription>(bytes, fromText.Build());
-    }
-
     // A record compares a list it holds by reference, so the descriptions hold theirs as ValueList.
     [Fact]
     public void Build_GivesEqualDescriptionsOfTheSameFiles()

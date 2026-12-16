@@ -117,18 +117,6 @@ sealed class ProjectFile
         return file is not null;
     }
 
-    /// <summary>Parses a file's text, or returns <c>false</c> when it is not well-formed XML.</summary>
-    internal static bool TryParse(string content, [NotNullWhen(true)] out ProjectFile? file)
-    {
-        // A host that decoded the file may have kept its byte order mark.
-        file =
-            TextContent.TryFrom(content.TrimStart('\uFEFF'), out TextContent? text)
-            && ProjectFileDocument.TryParse(text, out ProjectFileDocument? document, out _)
-                ? new ProjectFile(document)
-                : null;
-        return file is not null;
-    }
-
     /// <summary>
     /// Sets the file's properties in a set of resolved ones, in order, as MSBuild does: a property gets the values
     /// that the properties it refers to have where it is set, not the ones they get later. A value is <c>null</c>

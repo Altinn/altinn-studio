@@ -70,32 +70,10 @@ sealed class AppDescriptionReader : IAppSourceReader
     {
         if (IsAttributesFile(path))
         {
-            Read(path, System.Text.Encoding.UTF8.GetString(content.ToArray()));
-        }
-        else if (IsSpecFile(path))
-        {
-            _specFile = AppSpecParser.Read(content);
-        }
-        else if (path.Equals(AppPaths.Index, StringComparison.OrdinalIgnoreCase))
-        {
-            _frontendVersion = AppFrontendVersionReader.Read(content);
-        }
-        else if (_v9.Needs(path))
-        {
-            _v9.Read(path, content);
-        }
-        else if (Kind(path) != FileKind.Other)
-        {
-            Add(path, ProjectFile.TryParse(content, out ProjectFile? file) ? file : null);
-        }
-    }
-
-    /// <inheritdoc />
-    public void Read(AppPath path, string content)
-    {
-        if (IsAttributesFile(path))
-        {
-            _exportAttributes[path.Value] = (path, ExportAttributeUse.Read(content));
+            _exportAttributes[path.Value] = (
+                path,
+                ExportAttributeUse.Read(System.Text.Encoding.UTF8.GetString(content.ToArray()))
+            );
         }
         else if (IsSpecFile(path))
         {

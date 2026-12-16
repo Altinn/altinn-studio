@@ -1,11 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
-using System.Threading;
 using Altinn.Studio.Common.Serialization;
-#if !NETSTANDARD2_0
-using System.Text.Unicode;
-#endif
 
 namespace Altinn.Studio.Common.Domain;
 
@@ -21,52 +17,22 @@ internal
 #endif
 sealed record TextContent
 {
-    private const byte AnalyzedFlag = 0x01;
-    private const byte DominantCrLfFlag = 0x08;
-    private const byte TrailingNewlineFlag = 0x10;
-
     private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private byte _analysis;
-
-    private TextContent(string value, bool hasBom, byte analysis = 0)
+    private TextContent(string value, bool hasBom)
     {
         Value = value;
         HasBom = hasBom;
-        _analysis = analysis;
     }
 
     /// <summary>An empty UTF-8 text value without a BOM.</summary>
-    public static TextContent Empty { get; } = new(string.Empty, hasBom: false, AnalyzedFlag);
+    public static TextContent Empty { get; } = new(string.Empty, hasBom: false);
 
     /// <summary>Exact verbatim text (with any leading UTF-8 byte-order mark represented by <see cref="HasBom"/>).</summary>
     public string Value { get; }
 
     /// <summary>Whether this text carries a leading UTF-8 BOM (<c>EF BB BF</c>) when encoded.</summary>
     public bool HasBom { get; }
-
-    /// <summary>
-    /// The dominant concrete line ending observed in <see cref="Value"/> (<see cref="LineEnding.CrLf"/> when
-    /// <c>\r\n</c> outnumbers <c>\n</c>, otherwise <see cref="LineEnding.Lf"/>).
-    /// </summary>
-    public LineEnding DominantLineEnding =>
-        (EnsureAnalyzed() & DominantCrLfFlag) != 0 ? LineEnding.CrLf : LineEnding.Lf;
-
-    /// <summary>Whether <see cref="Value"/> ends with a trailing newline (<c>\n</c> or <c>\r\n</c>).</summary>
-    public bool HasTrailingNewline => (EnsureAnalyzed() & TrailingNewlineFlag) != 0;
-
-    /// <summary>
-    /// Observed <see cref="TextFormat"/> derived from <see cref="HasBom"/>, <see cref="DominantLineEnding"/>, and
-    /// <see cref="HasTrailingNewline"/> (defaulting <see cref="TextFormat.HasTrailingNewline"/> to <c>true</c> for
-    /// empty text so newly populated files end with a trailing newline).
-    /// </summary>
-    public TextFormat Format =>
-        new()
-        {
-            HasBom = HasBom,
-            LineEnding = DominantLineEnding,
-            HasTrailingNewline = Value.Length == 0 || HasTrailingNewline,
-        };
 
     /// <summary>
     /// Decodes strict UTF-8 bytes into a verbatim <see cref="TextContent"/> without altering line endings, returning
@@ -93,24 +59,6 @@ sealed record TextContent
         }
     }
 
-    /// <summary>Returns whether <paramref name="bytes"/> is valid strict UTF-8.</summary>
-    public static bool IsValidUtf8(ReadOnlySpan<byte> bytes)
-    {
-#if NETSTANDARD2_0
-        try
-        {
-            _ = _utf8.GetCharCount(bytes.ToArray());
-            return true;
-        }
-        catch (DecoderFallbackException)
-        {
-            return false;
-        }
-#else
-        return Utf8.IsValid(bytes);
-#endif
-    }
-
     /// <summary>
     /// Wraps <paramref name="verbatimText"/> losslessly without altering its line endings, throwing
     /// <see cref="ArgumentException"/> when <paramref name="verbatimText"/> contains unpaired UTF-16 surrogates or
@@ -121,31 +69,6 @@ sealed record TextContent
         SerializationCompat.ThrowIfNull(verbatimText, nameof(verbatimText));
         ValidateVerbatimText(verbatimText, hasBom, nameof(verbatimText));
         return verbatimText.Length == 0 && !hasBom ? Empty : new TextContent(verbatimText, hasBom);
-    }
-
-    /// <summary>
-    /// Tries to wrap <paramref name="verbatimText"/> losslessly as UTF-8 text without a BOM, returning <c>false</c>
-    /// when <paramref name="verbatimText"/> is <c>null</c>, contains unpaired UTF-16 surrogates, or starts with
-    /// <c>'\uFEFF'</c>.
-    /// </summary>
-    public static bool TryFrom(string? verbatimText, [NotNullWhen(true)] out TextContent? content) =>
-        TryFrom(verbatimText, hasBom: false, out content);
-
-    /// <summary>
-    /// Tries to wrap <paramref name="verbatimText"/> losslessly without altering its line endings, returning
-    /// <c>false</c> when <paramref name="verbatimText"/> is <c>null</c>, contains unpaired UTF-16 surrogates, or starts
-    /// with <c>'\uFEFF'</c> while <paramref name="hasBom"/> is <c>false</c>.
-    /// </summary>
-    public static bool TryFrom(string? verbatimText, bool hasBom, [NotNullWhen(true)] out TextContent? content)
-    {
-        if (verbatimText is null || !IsValidVerbatimText(verbatimText, hasBom))
-        {
-            content = null;
-            return false;
-        }
-
-        content = verbatimText.Length == 0 && !hasBom ? Empty : new TextContent(verbatimText, hasBom);
-        return true;
     }
 
     /// <summary>
@@ -162,35 +85,6 @@ sealed record TextContent
 
         ValidateVerbatimText(updatedVerbatimText, HasBom, nameof(updatedVerbatimText));
         return updatedVerbatimText.Length == 0 && !HasBom ? Empty : new TextContent(updatedVerbatimText, HasBom);
-    }
-
-    /// <summary>
-    /// Tries to replace <see cref="Value"/> verbatim while keeping <see cref="HasBom"/>, returning <c>false</c> when
-    /// <paramref name="updatedVerbatimText"/> is <c>null</c>, contains unpaired UTF-16 surrogates, or starts with
-    /// <c>'\uFEFF'</c> while <see cref="HasBom"/> is <c>false</c>.
-    /// </summary>
-    public bool TryWithText(string? updatedVerbatimText, [NotNullWhen(true)] out TextContent? updated)
-    {
-        if (updatedVerbatimText is null)
-        {
-            updated = null;
-            return false;
-        }
-
-        if (string.Equals(updatedVerbatimText, Value, StringComparison.Ordinal))
-        {
-            updated = this;
-            return true;
-        }
-
-        if (!IsValidVerbatimText(updatedVerbatimText, HasBom))
-        {
-            updated = null;
-            return false;
-        }
-
-        updated = updatedVerbatimText.Length == 0 && !HasBom ? Empty : new TextContent(updatedVerbatimText, HasBom);
-        return true;
     }
 
     /// <summary>
@@ -222,42 +116,9 @@ sealed record TextContent
         return result;
     }
 
-    /// <summary>Compares this value with <paramref name="other"/> using explicit <paramref name="options"/>.</summary>
-    public bool Equals(TextContent? other, TextComparisonOptions options)
-    {
-        if (other is null)
-        {
-            return false;
-        }
-
-        if (options == TextComparisonOptions.None)
-        {
-            return Equals(other);
-        }
-
-        if ((options & TextComparisonOptions.IgnoreBom) == 0 && HasBom != other.HasBom)
-        {
-            return false;
-        }
-
-        ReadOnlySpan<char> left = Value.AsSpan();
-        ReadOnlySpan<char> right = other.Value.AsSpan();
-
-        if ((options & TextComparisonOptions.IgnoreTrailingNewline) != 0)
-        {
-            if (left.IsEmpty != right.IsEmpty)
-            {
-                return false;
-            }
-
-            left = TrimOneTrailingNewline(left);
-            right = TrimOneTrailingNewline(right);
-        }
-
-        return (options & TextComparisonOptions.IgnoreLineEndings) != 0
-            ? SequenceEqualIgnoringCrLf(left, right)
-            : left.SequenceEqual(right);
-    }
+    /// <summary>Compares the text ignoring the BOM and treating CRLF and LF as equal.</summary>
+    public bool EqualsIgnoringBomAndLineEndings(TextContent other) =>
+        SequenceEqualIgnoringCrLf(Value.AsSpan(), other.Value.AsSpan());
 
     /// <inheritdoc />
     public bool Equals(TextContent? other) =>
@@ -270,52 +131,7 @@ sealed record TextContent
     /// <summary>Returns a compact summary without dumping the file body.</summary>
     public override string ToString() => $"TextContent {{ Length = {Value.Length}, HasBom = {HasBom} }}";
 
-    private byte EnsureAnalyzed()
-    {
-        byte flags = Volatile.Read(ref _analysis);
-        if (flags != 0)
-        {
-            return flags;
-        }
-
-        int lfCount = 0;
-        int crlfCount = 0;
-        for (int i = 0; i < Value.Length; i++)
-        {
-            if (Value[i] != '\n')
-            {
-                continue;
-            }
-
-            if (i > 0 && Value[i - 1] == '\r')
-            {
-                crlfCount++;
-            }
-            else
-            {
-                lfCount++;
-            }
-        }
-
-        byte computed = AnalyzedFlag;
-        if (crlfCount > lfCount)
-        {
-            computed |= DominantCrLfFlag;
-        }
-
-        if (Value.Length > 0 && Value[Value.Length - 1] == '\n')
-        {
-            computed |= TrailingNewlineFlag;
-        }
-
-        Volatile.Write(ref _analysis, computed);
-        return computed;
-    }
-
     private static bool StartsWithBomChar(string text) => text.Length > 0 && text[0] == '\uFEFF';
-
-    private static bool IsValidVerbatimText(string text, bool hasBom) =>
-        (hasBom || !StartsWithBomChar(text)) && IsWellFormedUtf16(text.AsSpan());
 
     private static void ValidateVerbatimText(string text, bool hasBom, string paramName)
     {
@@ -355,22 +171,6 @@ sealed record TextContent
         }
 
         return true;
-    }
-
-    private static ReadOnlySpan<char> TrimOneTrailingNewline(ReadOnlySpan<char> span)
-    {
-        if (span.Length > 0 && span[span.Length - 1] == '\n')
-        {
-            int trimmed = span.Length - 1;
-            if (trimmed > 0 && span[trimmed - 1] == '\r')
-            {
-                trimmed--;
-            }
-
-            return span.Slice(0, trimmed);
-        }
-
-        return span;
     }
 
     private static bool SequenceEqualIgnoringCrLf(ReadOnlySpan<char> left, ReadOnlySpan<char> right)

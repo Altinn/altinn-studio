@@ -14,9 +14,6 @@ internal sealed class V9DescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppPath path, ReadOnlyMemory<byte> content) => Add(path);
 
-    /// <inheritdoc />
-    public void Read(AppPath path, string content) => Add(path);
-
     /// <summary>Describes the app from the files read so far.</summary>
     public V9Description Build() => new([.. _uiFolders]);
 

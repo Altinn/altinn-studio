@@ -153,10 +153,7 @@ internal static class ProcessorPlanner
             if (existingCodeByPath.TryGetValue(processorPath, out var existingProcessor))
             {
                 var existingText = TextContent.From(existingProcessor.Root.ToFullString());
-                var same = existingText.Equals(
-                    TextContent.From(generatedCode),
-                    TextComparisonOptions.IgnoreBomAndLineEndings
-                );
+                var same = existingText.EqualsIgnoringBomAndLineEndings(TextContent.From(generatedCode));
                 if (!same)
                 {
                     findings.Add(

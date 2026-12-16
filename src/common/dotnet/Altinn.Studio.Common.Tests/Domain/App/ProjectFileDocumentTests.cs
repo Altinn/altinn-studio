@@ -234,14 +234,12 @@ public sealed class ProjectFileDocumentTests
     }
 
     [Fact]
-    public void AFileReadAsTextOrAsBytesWithAByteOrderMarkSaysTheSame()
+    public void ReadsBytesWithAByteOrderMark()
     {
         const string text = "<Project><PropertyGroup><A>x</A></PropertyGroup></Project>";
         byte[] bytes = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(text)];
 
-        Assert.True(ProjectFile.TryParse("\uFEFF" + text, out var fromText));
         Assert.True(ProjectFile.TryParse((ReadOnlyMemory<byte>)bytes, out var fromBytes));
-        Assert.Equal(fromText.Properties, fromBytes.Properties);
         Assert.Equal("x", Assert.Single(fromBytes.Properties).Value);
     }
 
