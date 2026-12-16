@@ -51,9 +51,10 @@ sealed class ProjectFileWriter
 
             _removed.Add(reference);
             _edit.Xml.Remove(reference);
-            if (!groups.Contains(reference.Parent!))
+            var group = ProjectFileDocument.Group(reference);
+            if (!groups.Contains(group))
             {
-                groups.Add(reference.Parent!);
+                groups.Add(group);
             }
         }
 
@@ -240,9 +241,10 @@ sealed class ProjectFileWriter
         var item = Element("Using").With("Include", @namespace);
         foreach (XmlSourceElement existing in _document.Usings)
         {
-            if (!ProjectFileDocument.HasCondition(existing.Parent!) && !_removed.Contains(existing.Parent!))
+            var existingGroup = ProjectFileDocument.Group(existing);
+            if (!ProjectFileDocument.HasCondition(existingGroup) && !_removed.Contains(existingGroup))
             {
-                _edit.Xml.Append(existing.Parent!, item);
+                _edit.Xml.Append(existingGroup, item);
                 return;
             }
         }
@@ -291,13 +293,14 @@ sealed class ProjectFileWriter
                 existing.Add(NormalizeProjectPath(include));
             }
 
+            var currentGroup = ProjectFileDocument.Group(reference);
             if (
                 targetGroup is null
-                && !ProjectFileDocument.HasCondition(reference.Parent!)
-                && !_removed.Contains(reference.Parent!)
+                && !ProjectFileDocument.HasCondition(currentGroup)
+                && !_removed.Contains(currentGroup)
             )
             {
-                targetGroup = reference.Parent!;
+                targetGroup = currentGroup;
             }
         }
 

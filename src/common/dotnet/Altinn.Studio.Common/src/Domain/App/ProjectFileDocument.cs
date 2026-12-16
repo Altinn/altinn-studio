@@ -119,6 +119,9 @@ sealed class ProjectFileDocument : IAppDocument
     internal static bool Is(XmlSourceElement element, string localName) =>
         string.Equals(element.LocalName, localName, StringComparison.OrdinalIgnoreCase);
 
+    internal static XmlSourceElement Group(XmlSourceElement member) =>
+        member.Parent ?? throw new InvalidOperationException("A project item or property has a group.");
+
     // Whether a condition decides if an element applies.
     internal static bool HasCondition(XmlSourceElement element)
     {

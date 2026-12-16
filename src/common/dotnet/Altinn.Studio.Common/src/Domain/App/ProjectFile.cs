@@ -42,7 +42,8 @@ sealed class ProjectFile
         foreach (XmlSourceElement entry in document.Properties)
         {
             bool conditional =
-                ProjectFileDocument.HasCondition(entry.Parent!) || ProjectFileDocument.HasCondition(entry);
+                ProjectFileDocument.HasCondition(ProjectFileDocument.Group(entry))
+                || ProjectFileDocument.HasCondition(entry);
             properties.Add(new Property(entry.LocalName, Text(entry), conditional));
         }
 
@@ -241,10 +242,9 @@ sealed class ProjectFile
     }
 
     // An item without a name to include, update or remove is not read.
-    private static Item? ReadItem(XmlSourceElement entry)
+    private static Item? ReadItem(XmlSourceElement node)
     {
-        XmlSourceElement node = entry;
-        bool conditional = ProjectFileDocument.HasCondition(entry.Parent!);
+        bool conditional = ProjectFileDocument.HasCondition(ProjectFileDocument.Group(node));
         string? version = null;
         string? versionOverride = null;
         bool versionAttribute = false;
@@ -287,15 +287,15 @@ sealed class ProjectFile
     }
 
     // A Using item lists its names as MSBuild lists items: separated by semicolons.
-    private static void ReadUsing(XmlSourceElement entry, List<GlobalUsing> usings)
+    private static void ReadUsing(XmlSourceElement node, List<GlobalUsing> usings)
     {
-        if (Target(entry) is not ({ } operation, { } names))
+        if (Target(node) is not ({ } operation, { } names))
         {
             return;
         }
 
-        XmlSourceElement node = entry;
-        bool conditional = ProjectFileDocument.HasCondition(entry.Parent!) || ProjectFileDocument.HasCondition(node);
+        bool conditional =
+            ProjectFileDocument.HasCondition(ProjectFileDocument.Group(node)) || ProjectFileDocument.HasCondition(node);
         string? alias = null;
         string? isStatic = null;
         foreach (XmlSourceAttribute attribute in node.Attributes)
