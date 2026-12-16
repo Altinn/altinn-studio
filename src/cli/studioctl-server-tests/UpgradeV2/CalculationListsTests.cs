@@ -184,6 +184,7 @@ public sealed class CalculationListsTests
 
     [Theory]
     [InlineData("App/models/sub/model.calculation.json")]
+    [InlineData("App/models/.calculation.json")]
     [InlineData("App/models/model.Calculation.json")]
     [InlineData("App/model.calculation.json")]
     public async Task LeavesFilesTheAppDoesNotRead(string path)

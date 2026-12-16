@@ -58,8 +58,11 @@ static class AppPaths
     /// <summary>The directory of generated data models.</summary>
     public const string Models = App + "/models";
 
-    /// <summary>The file pattern for the calculations of a data model, named for its data type.</summary>
-    public const string CalculationFilePattern = "*.calculation.json";
+    /// <summary>
+    /// The file pattern for the calculations of a data model, named for its data type. A file needs a name before
+    /// the ending to be one: the app reads none for a data type without a name.
+    /// </summary>
+    public const string CalculationFilePattern = "?*.calculation.json";
 
     /// <summary>The file pattern for the JSON schema of a data model, named for its data type.</summary>
     public const string SchemaFilePattern = "*.schema.json";

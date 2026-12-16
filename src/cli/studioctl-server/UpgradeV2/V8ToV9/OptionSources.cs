@@ -35,7 +35,8 @@ internal sealed class OptionSources : IMigration
                         continue;
 
                     var removed = options.Sources.Where(source => source != used).ToArray();
-                    var secure = used != ComponentOptionSource.OptionsId && options.Secure is not null;
+                    // v9 opens a form that says secure is false beside another source, so that is left as written.
+                    var secure = used != ComponentOptionSource.OptionsId && options.Secure == true;
                     if (removed.Length == 0 && !secure)
                         continue;
 

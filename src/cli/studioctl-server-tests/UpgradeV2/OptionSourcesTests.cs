@@ -78,6 +78,7 @@ public sealed class OptionSourcesTests
 
     [Theory]
     [InlineData("""{"id":"a","type":"Dropdown","optionsId":"list","secure":true}""")]
+    [InlineData("""{"id":"a","type":"Dropdown","options":[{"value":"1","label":"one"}],"secure":false}""")]
     [InlineData("""{"id":"a","type":"Dropdown","optionsId":"list","options":null}""")]
     [InlineData("""{"id":"a","type":"Input"}""")]
     [InlineData("""{"id":"a","type":"List","secure":true}""")]
