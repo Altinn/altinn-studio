@@ -630,6 +630,54 @@ public sealed class EFormidlingHookSignaturesTests
         CompilesAgainstV9(rerun, Path);
     }
 
+    [Theory]
+    [InlineData(true, "bool test", "false")]
+    [InlineData(false, "bool test", "false")]
+    [InlineData(true, "string tag", "\"default\"")]
+    [InlineData(false, "string tag", "\"default\"")]
+    public async Task DoesNotMistakeAPrivateTwoParameterHelperForTheOtherReceiversOverload(
+        bool compiled,
+        string secondParameter,
+        string secondArgument
+    )
+    {
+        var run = await Run(
+            Usings
+                + $$"""
+                public class EFormidlingReceivers : IEFormidlingReceivers
+                {
+                    public Task<List<Receiver>> GetEFormidlingReceivers(Instance instance) =>
+                        GetEFormidlingReceivers(instance, {{secondArgument}});
+
+                    private Task<List<Receiver>> GetEFormidlingReceivers(Instance instance, {{secondParameter}}) =>
+                        Task.FromResult(new List<Receiver>());
+                }
+                """,
+            compiled
+        );
+
+        Assert.Equal(
+            Usings
+                + $$"""
+                public class EFormidlingReceivers : IEFormidlingReceivers
+                {
+                    public Task<List<Receiver>> GetEFormidlingReceivers({{Accessor}} dataAccessor, string receiverFromConfig)
+                    {
+                        var instance = dataAccessor.Instance;
+                        return GetEFormidlingReceivers(instance, {{secondArgument}});
+                    }
+
+                    private Task<List<Receiver>> GetEFormidlingReceivers(Instance instance, {{secondParameter}}) =>
+                        Task.FromResult(new List<Receiver>());
+                }
+                """,
+            run.Text(Path)
+        );
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal("csharp.rewrite.hook.addReceiver", finding.Code);
+        CompilesAgainstV9(run, Path);
+    }
+
     private static Altinn.Studio.Common.Domain.App.AppPath AppPath(string path) =>
         Altinn.Studio.Common.Domain.App.AppPath.Parse(path);
 }

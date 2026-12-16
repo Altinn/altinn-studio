@@ -140,7 +140,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
 
             var method = declared.method;
             bool withoutReceiver = contract == ReceiversInterface && implementation.Parameters.Length == 1;
-            if (withoutReceiver && HasReceiversWithReceiver(implementation.ContainingType))
+            if (withoutReceiver && HasReceiversWithReceiver(implementation.ContainingType, implementations))
             {
                 findings.Add(NoLongerCalled(file, method));
                 continue;
@@ -195,10 +195,32 @@ internal sealed class EFormidlingHookSignatures : IMigration
                 _interfaceOf.ContainsKey(member.Name) && member.Parameters is [{ Type.Name: InstanceType }, ..]
             );
 
-    // Whatever the type of its first parameter, so that the method without the receiver is not migrated into a second
-    // copy of the one with it when the upgrade runs again.
-    private static bool HasReceiversWithReceiver(INamedTypeSymbol type) =>
-        type.GetMembers(ReceiversMethod).OfType<IMethodSymbol>().Any(method => method.Parameters.Length == 2);
+    // The other overload of IEFormidlingReceivers on the type: either the v8 implementation the compiler found, or
+    // the already-migrated v9 signature, so that a second run does not migrate the single-parameter overload into a
+    // second copy of it.
+    private static bool HasReceiversWithReceiver(
+        INamedTypeSymbol type,
+        Dictionary<IMethodSymbol, string> implementations
+    ) =>
+        implementations.Any(pair =>
+            pair.Value == ReceiversInterface
+            && pair.Key.Parameters.Length == 2
+            && SymbolEqualityComparer.Default.Equals(pair.Key.ContainingType, type)
+        ) || type.GetMembers().OfType<IMethodSymbol>().Any(IsMigratedReceivers);
+
+    private static bool IsMigratedReceivers(IMethodSymbol method) =>
+        !method.IsStatic
+        && (
+            (method.DeclaredAccessibility == Accessibility.Public && method.Name == ReceiversMethod)
+            || (
+                method.MethodKind == MethodKind.ExplicitInterfaceImplementation
+                && method.Name.EndsWith(ReceiversInterface + "." + ReceiversMethod, StringComparison.Ordinal)
+            )
+        )
+        && method.Parameters is [var first, var second]
+        && first.Type.Name == AccessorType
+        && (AppLibrary.Declares(first.Type) || first.Type.TypeKind == TypeKind.Error)
+        && second.Type.SpecialType == SpecialType.System_String;
 
     // The expression a method is used through, or none for an operand of nameof, which compiles whatever the
     // parameters are.
@@ -224,15 +246,14 @@ internal sealed class EFormidlingHookSignatures : IMigration
         foreach (var type in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
         {
             var listed = (type.BaseList?.Types ?? default).Select(listed => listed.Type).ToList();
-            bool withReceiver = type
-                .Members.OfType<MethodDeclarationSyntax>()
-                .Any(method =>
-                    method.Identifier.ValueText == ReceiversMethod && method.ParameterList.Parameters.Count == 2
-                );
+            bool withReceiver = type.Members.OfType<MethodDeclarationSyntax>().Any(IsReceiversWithReceiver);
             foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
             {
                 if (
-                    !_interfaceOf.TryGetValue(method.Identifier.ValueText, out var contract) || !HasV8Parameters(method)
+                    !_interfaceOf.TryGetValue(method.Identifier.ValueText, out var contract)
+                    || !HasV8Parameters(method)
+                    || method.Modifiers.Any(SyntaxKind.StaticKeyword)
+                    || (method.ExplicitInterfaceSpecifier is null && !method.Modifiers.Any(SyntaxKind.PublicKeyword))
                 )
                     continue;
                 var written = method.ExplicitInterfaceSpecifier is { } specifier
@@ -255,6 +276,19 @@ internal sealed class EFormidlingHookSignatures : IMigration
             }
         }
     }
+
+    // A method that implements the two-parameter receivers overload, in its v8 or already-migrated v9 signature.
+    private static bool IsReceiversWithReceiver(MethodDeclarationSyntax method) =>
+        method.Identifier.ValueText == ReceiversMethod
+        && !method.Modifiers.Any(SyntaxKind.StaticKeyword)
+        && (
+            method.ExplicitInterfaceSpecifier is { } specifier
+                ? Simple(specifier.Name) == ReceiversInterface
+                : method.Modifiers.Any(SyntaxKind.PublicKeyword)
+        )
+        && method.ParameterList.Parameters is [var first, var second]
+        && Simple(first.Type) is InstanceType or AccessorType
+        && Simple(second.Type) is "string" or "String";
 
     // The instance alone, or for the receivers the instance and the receiver.
     private static bool HasV8Parameters(MethodDeclarationSyntax method) =>
