@@ -10,13 +10,16 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 /// <c>GetText</c> was free to keep: <c>IAppResources.GetText</c> reads a file of the app by name.
 /// </summary>
 /// <remarks>
-/// A call is renamed only where it is made on a field, property, parameter or local that is declared as an
-/// <c>IText</c> in the same type. A call that is missed is made on an <c>IAppResources</c> and gives bytes instead of a
-/// task, so it does not compile, while one renamed by mistake could.
+/// With the project loaded a call is renamed when the compiler says its receiver is <c>IText</c>. Without it a call is
+/// renamed only where it is made on a field, property, parameter or local that is declared as an <c>IText</c> in the
+/// same type. A call that is missed is made on an <c>IAppResources</c> and gives bytes instead of a task, so it does
+/// not compile, while one renamed by mistake could.
 /// </remarks>
 internal sealed class RemovedTextService : IMigration
 {
-    private const string Text = "Altinn.App.Core.Internal.Texts.IText";
+    private const string TextNamespace = "Altinn.App.Core.Internal.Texts";
+    private const string TextType = "IText";
+    private const string Text = TextNamespace + "." + TextType;
     private const string TextClient = "Altinn.App.Core.Infrastructure.Clients.Storage.TextClient";
     private const string Resources = "Altinn.App.Core.Internal.App";
     private const string ResourcesType = "IAppResources";
@@ -57,13 +60,13 @@ internal sealed class RemovedTextService : IMigration
                 }
 
                 var types = root.DescendantNodes().Where(node => IsTypeName(node) && names.Refers(node, Text)).ToList();
-                if (types.Count == 0)
-                    continue;
                 var calls = root.DescendantNodes()
                     .OfType<InvocationExpressionSyntax>()
-                    .Select(call => CalledOnText(call, names))
+                    .Select(call => CalledOnText(call, file.Semantics, names))
                     .OfType<SimpleNameSyntax>()
                     .ToList();
+                if (types.Count == 0 && calls.Count == 0)
+                    continue;
                 var replaced = root.ReplaceSyntax(
                     types,
                     (original, _) => Retyped(original, names),
@@ -78,13 +81,23 @@ internal sealed class RemovedTextService : IMigration
                 )
                     replaced = WithUsing(replaced, Resources);
                 file.Replace(replaced);
+                string message = (types.Count, calls.Count) switch
+                {
+                    (_, 0) => $"Replaced IText with IAppResources in {file.Path}.",
+                    (0, _) => $"Replaced IText.GetText calls with GetTexts in {file.Path}.",
+                    _ => $"Replaced IText with IAppResources and its GetText calls with GetTexts in {file.Path}.",
+                };
                 run.Report(
                     Finding.Changed(
                         "csharp.rewrite.replaceTextService",
-                        calls.Count == 0
-                            ? $"Replaced IText with IAppResources in {file.Path}."
-                            : $"Replaced IText with IAppResources and its GetText calls with GetTexts in {file.Path}.",
-                        [new Evidence(file.Path, Line(types[0]), "IText")]
+                        message,
+                        [
+                            new Evidence(
+                                file.Path,
+                                Line(types.Count > 0 ? types[0] : calls[0]),
+                                types.Count > 0 ? TextType : "GetText"
+                            ),
+                        ]
                     )
                 );
             }
@@ -107,20 +120,30 @@ internal sealed class RemovedTextService : IMigration
         return SyntaxFactory.ParseName($"{global}{Resources}.{ResourcesType}").WithTriviaFrom(original);
     }
 
-    // The name of the method a call makes when it is IText.GetText on a name declared as an IText.
-    private static SimpleNameSyntax? CalledOnText(InvocationExpressionSyntax call, CSharpNames names)
+    // The name of the method a call makes when it is IText.GetText: by the receiver's type when the project is loaded,
+    // or by a declaration of the receiver as IText in the same type or member.
+    private static SimpleNameSyntax? CalledOnText(
+        InvocationExpressionSyntax call,
+        SemanticModel? semantics,
+        CSharpNames names
+    )
     {
         if (call.ArgumentList.Arguments.Count != 3)
             return null;
-        var (receiver, name) = call.Expression switch
-        {
-            MemberAccessExpressionSyntax access => (access.Expression, access.Name),
-            MemberBindingExpressionSyntax binding when call.Parent?.Parent is ConditionalAccessExpressionSyntax outer =>
-                (outer.Expression, binding.Name),
-            _ => (null, null),
-        };
-        if (name is not IdentifierNameSyntax { Identifier.Text: "GetText" })
+        if (
+            AppLibrary.Call(call) is not var (receiver, name)
+            || name is not IdentifierNameSyntax { Identifier.Text: "GetText" }
+        )
             return null;
+        if (semantics is not null)
+        {
+            return
+                semantics.GetTypeInfo(receiver).Type is INamedTypeSymbol { Name: TextType } type
+                && type.ContainingNamespace.ToDisplayString() == TextNamespace
+                && AppLibrary.Declares(type)
+                ? name
+                : null;
+        }
         var declared = receiver switch
         {
             IdentifierNameSyntax identifier => CSharpNames.Declarations(

@@ -1,6 +1,8 @@
 using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Studioctl.Tests.UpgradeV2;
 
@@ -8,11 +10,71 @@ public sealed class RemovedTextServiceTests
 {
     private const string Id = "csharp.textService";
 
+    private const string V9Library = """
+        namespace Altinn.App.Core.Internal.App
+        {
+            public interface IAppResources
+            {
+                byte[] GetText(string org, string app, string textResource);
+                System.Threading.Tasks.Task<object?> GetTexts(string org, string app, string language);
+            }
+        }
+
+        namespace Altinn.App.Core.Internal.Texts
+        {
+            public interface ITextResource { }
+        }
+        """;
+
+    private static readonly Lazy<CSharpProject> _v8 = new(() =>
+        TestProject.Referencing(
+            (
+                "Altinn.App.Core",
+                V9Library
+                    + """
+
+                    namespace Altinn.App.Core.Internal.Texts
+                    {
+                        public interface IText
+                        {
+                            System.Threading.Tasks.Task<object?> GetText(string org, string app, string language);
+                        }
+                    }
+                    """
+            )
+        )
+    );
+
+    private static readonly Lazy<CSharpProject> _v9 = new(() =>
+        TestProject.Referencing(("Altinn.App.Core", V9Library))
+    );
+
     private static Task<UpgradeRun> Upgrade(params (string Path, string Code)[] files) =>
-        UpgradeRun.Of(
-            files.Aggregate(TestApp.Empty(), (app, file) => app.WithFile(file.Path, file.Code)),
+        Upgrade(compiled: false, files);
+
+    private static Task<UpgradeRun> Upgrade(bool compiled, params (string Path, string Code)[] files)
+    {
+        var app = files.Aggregate(TestApp.Empty(), (current, file) => current.WithFile(file.Path, file.Code));
+        var snapshot = UpgradeRun.Snapshot(app);
+        return UpgradeRun.Of(
+            compiled ? snapshot.Given(V8Project.Value, _v8.Value) : snapshot,
             new RemovedTextService()
         );
+    }
+
+    private static void AssertCompilesAgainstV9(UpgradeRun run, params string[] paths)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var errors = UpgradedApp
+            .Compile(
+                _v9.Value.WithoutCode,
+                paths.Select(path => CSharpSyntaxTree.ParseText(run.Text(path), path: path, cancellationToken: token))
+            )
+            .GetDiagnostics(token)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors));
+    }
 
     [Fact]
     public async Task GivesTheCodeAnIAppResourcesAndCallsGetTextsOnIt()
@@ -178,5 +240,80 @@ public sealed class RemovedTextServiceTests
 
         Assert.Empty(run.Step(Id).Findings);
         Assert.Empty(run.Step(Id).ChangedFiles);
+    }
+
+    [Fact]
+    public async Task WithTheProjectRenamesGetTextOnAnInheritedMember()
+    {
+        var run = await Upgrade(
+            compiled: true,
+            (
+                "App/logic/Base.cs",
+                """
+                using Altinn.App.Core.Internal.App;
+                using Altinn.App.Core.Internal.Texts;
+
+                public abstract class ReaderBase(IText texts, IAppResources resources)
+                {
+                    protected IText Texts => texts;
+                    public IText PublicTexts => texts;
+                    protected IAppResources Resources => resources;
+                }
+                """
+            ),
+            (
+                "App/logic/Reader.cs",
+                """
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Internal.App;
+                using Altinn.App.Core.Internal.Texts;
+
+                public class Reader(IText texts, IAppResources resources) : ReaderBase(texts, resources)
+                {
+                    public async Task<object?> Read() => await Texts.GetText("org", "app", "nb");
+
+                    public byte[] ReadFile() => Resources.GetText("org", "app", "file.json");
+                }
+                """
+            ),
+            (
+                "App/logic/Child.cs",
+                """
+                using System.Threading.Tasks;
+
+                public class Child(Reader reader)
+                {
+                    public Task<object?> Read() => reader.Read();
+                }
+
+                public class CallThroughBase
+                {
+                    public Task<object?> Read(ReaderBase reader) => reader.PublicTexts.GetText("org", "app", "nb");
+                }
+                """
+            )
+        );
+
+        Assert.Contains(
+            "protected IAppResources Texts => texts;",
+            run.Text("App/logic/Base.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "await Texts.GetTexts(\"org\", \"app\", \"nb\")",
+            run.Text("App/logic/Reader.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "Resources.GetText(\"org\", \"app\", \"file.json\")",
+            run.Text("App/logic/Reader.cs"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "reader.PublicTexts.GetTexts(\"org\", \"app\", \"nb\")",
+            run.Text("App/logic/Child.cs"),
+            StringComparison.Ordinal
+        );
+        AssertCompilesAgainstV9(run, "App/logic/Base.cs", "App/logic/Reader.cs", "App/logic/Child.cs");
     }
 }
