@@ -57,6 +57,46 @@ public sealed class PackageSourcesTests
         + "\"}]}";
 
     [Fact]
+    public async Task AnUnlistedInstalledVersionMovesToTheFirstListedBuildForV9()
+    {
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/example/index.json"] = $$"""
+                {"items":[{"items":[
+                  {{Leaf("1.0.0", Needs("net8.0", "Altinn.App.Core", "8.0.0"), listed: false)}},
+                  {{Leaf("2.0.0", Needs("net11.0", "Altinn.App.Core", "9.0.0"), listed: false)}},
+                  {{Leaf("2.0.1", Needs("net11.0", "Altinn.App.Core", "9.0.0"))}}
+                ]}]}
+                """,
+                ["https://packages.test/registration/altinn.app.api/index.json"] = $$"""
+                {"items":[{"items":[{{Leaf("9.0.0")}},{{Leaf("9.1.0", listed: false)}}]}]}
+                """,
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+        var sources = new PackageSources([Source], http);
+        var (example, _) = await sources.Read("Example", CancellationToken.None);
+        var (api, _) = await sources.Read("Altinn.App.Api", CancellationToken.None);
+        Assert.NotNull(example);
+        Assert.NotNull(api);
+        var packages = new PublishedPackages([example, api, Package("Altinn.App.Core", ["9.0.0", "9.1.0"])]);
+        Assert.Equal("9.0.0", V9Packages.Target(packages)?.ToString());
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Project,
+                """<Project><ItemGroup><PackageReference Include="Example" Version="1.0.0" /></ItemGroup></Project>"""
+            );
+
+        var run = await UpgradeRun.Of(UpgradeRun.Snapshot(app).Given(V9Packages.Value, packages), new PackagesForV9());
+
+        Assert.Equal("project.packageForV9", Assert.Single(run.Findings).Code);
+        Assert.Contains("2.0.1", run.Text(AppPaths.Project));
+    }
+
+    [Fact]
     public async Task APackageIsReadWithItsVersionsLowestFirstAndWhatEachNeeds()
     {
         var source = new FakeSource(
@@ -78,11 +118,15 @@ public sealed class PackageSourcesTests
 
         Assert.Empty(unread);
         Assert.NotNull(package);
-        Assert.Equal(["8.0.1", "9.0.0-preview.1"], package.Versions.Select(version => version.Version.ToString()));
-        var built = Assert.Single(package.Versions[1].Needs);
+        Assert.Equal(
+            ["8.0.0", "8.0.1", "9.0.0-preview.1"],
+            package.Versions.Select(version => version.Version.ToString())
+        );
+        Assert.False(package.Versions[0].Listed);
+        var built = Assert.Single(package.Versions[2].Needs);
         Assert.Equal("net11.0", built.Framework);
-        Assert.Equal([VersionRange.Parse("[9.0.0-preview.10, )")], package.Versions[1].Accepts("altinn.app.core"));
-        Assert.Empty(package.Versions[1].Accepts("Another.Package"));
+        Assert.Equal([VersionRange.Parse("[9.0.0-preview.10, )")], package.Versions[2].Accepts("altinn.app.core"));
+        Assert.Empty(package.Versions[2].Accepts("Another.Package"));
     }
 
     [Fact]

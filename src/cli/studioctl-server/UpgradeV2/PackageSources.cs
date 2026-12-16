@@ -50,7 +50,14 @@ internal sealed class PackageSources
                 )
                     throw new NotSupportedException("it is not a source on the web");
                 foreach (var version in await Versions(address, id, token))
-                    versions.TryAdd(version.Version, version);
+                {
+                    if (
+                        !versions.TryAdd(version.Version, version)
+                        && version.Listed
+                        && !versions[version.Version].Listed
+                    )
+                        versions[version.Version] = version;
+                }
             }
             catch (Exception error)
                 when (error
@@ -125,8 +132,7 @@ internal sealed class PackageSources
         foreach (var leaf in leaves.EnumerateArray())
         {
             var entry = leaf.GetProperty("catalogEntry");
-            if (entry.TryGetProperty("listed", out var listed) && listed.ValueKind == JsonValueKind.False)
-                continue;
+            var listed = !entry.TryGetProperty("listed", out var flag) || flag.ValueKind != JsonValueKind.False;
             if (!NuGetVersion.TryParse(entry.GetProperty("version").GetString(), out var version))
                 continue;
             var needs = new List<PackageNeeds>();
@@ -135,7 +141,7 @@ internal sealed class PackageSources
                 foreach (var group in groups.EnumerateArray())
                     needs.Add(Needs(group));
             }
-            versions.Add(new PublishedVersion(version, [.. needs]));
+            versions.Add(new PublishedVersion(version, [.. needs], listed));
         }
     }
 

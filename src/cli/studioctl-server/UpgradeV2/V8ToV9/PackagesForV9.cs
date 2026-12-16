@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 
 /// <summary>
 /// Moves referenced packages that depend on <c>Altinn.App.Core</c> or <c>Altinn.App.Api</c> from a version built for
-/// an older app library to the lowest published version built for v9 and compatible with the chosen target.
+/// an older app library to the lowest listed version built for v9 and compatible with the chosen target.
 /// </summary>
 /// <remarks>
 /// A package built for v8 often asks NuGet only for <c>Altinn.App.Core</c> 8.0.0 or later, so the app builds on v9
@@ -95,7 +95,9 @@ internal sealed class PackagesForV9 : IMigration
                 }
 
                 var replacement = package
-                    .Versions.Where(candidate => candidate.Version >= currentVersion && IsBuiltForV9(candidate, target))
+                    .Versions.Where(candidate =>
+                        candidate.Listed && candidate.Version >= currentVersion && IsBuiltForV9(candidate, target)
+                    )
                     .OrderBy(candidate => candidate.Version)
                     .FirstOrDefault();
                 if (replacement is null)

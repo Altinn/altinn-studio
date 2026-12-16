@@ -18,7 +18,7 @@ internal sealed class PublishedPackages
     public PublishedPackage? Find(string id) => _packages.GetValueOrDefault(id);
 }
 
-/// <summary>A package and the versions of it that are published, lowest first.</summary>
+/// <summary>A package and all its published versions, including unlisted ones, lowest first.</summary>
 internal sealed record PublishedPackage(string Id, ValueList<PublishedVersion> Versions)
 {
     /// <summary>The version, or <c>null</c> when it is not published.</summary>
@@ -26,8 +26,10 @@ internal sealed record PublishedPackage(string Id, ValueList<PublishedVersion> V
         Versions.FirstOrDefault(published => published.Version == version);
 }
 
-/// <summary>One version of a package, and what it needs for each framework it is built for.</summary>
-internal sealed record PublishedVersion(NuGetVersion Version, ValueList<PackageNeeds> Needs)
+/// <summary>
+/// An unlisted version can still be installed. Its dependencies matter, but the upgrade never chooses it as a target.
+/// </summary>
+internal sealed record PublishedVersion(NuGetVersion Version, ValueList<PackageNeeds> Needs, bool Listed = true)
 {
     /// <summary>
     /// The versions of another package this one accepts, whatever framework it is used from, or nothing when it

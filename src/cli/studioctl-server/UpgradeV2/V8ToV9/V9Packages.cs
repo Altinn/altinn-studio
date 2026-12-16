@@ -31,7 +31,7 @@ internal static class V9Packages
         AppLibrary.Any(library => string.Equals(library, id, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// The version of the app library to move to: the newest that both its packages have in v9, a release before a
+    /// The version of the app library to move to: the newest listed for both packages in v9, a release before a
     /// prerelease. <c>null</c> when the sources have none, or one of the packages is not known.
     /// </summary>
     public static NuGetVersion? Target(PublishedPackages packages)
@@ -41,7 +41,7 @@ internal static class V9Packages
         {
             if (packages.Find(id) is not { } package)
                 return null;
-            var versions = package.Versions.Select(version => version.Version);
+            var versions = package.Versions.Where(version => version.Listed).Select(version => version.Version);
             shared = shared is null ? versions : shared.Intersect(versions);
         }
 
