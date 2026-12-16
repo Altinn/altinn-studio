@@ -55,8 +55,16 @@ internal sealed record UpgradeProgress(string Id, string Name, UpgradeProgressSt
 /// </summary>
 internal sealed class Report(Action<UpgradeProgress>? observe = null)
 {
+    internal enum Stage
+    {
+        Reading,
+        Derived,
+        Migration,
+        Verification,
+    }
+
     private readonly Lock _lock = new();
-    private readonly SortedDictionary<int, UpgradeStep> _steps = [];
+    private readonly SortedDictionary<(Stage, int), UpgradeStep> _steps = [];
 
     public ValueList<UpgradeStep> Steps
     {
@@ -72,8 +80,7 @@ internal sealed class Report(Action<UpgradeProgress>? observe = null)
     /// <summary>Ends something that has nothing to say.</summary>
     public void Ended(string id, string name, UpgradeProgressState state) => Tell(new UpgradeProgress(id, name, state));
 
-    /// <summary>Ends something with its step, which takes the place given among the steps.</summary>
-    public void Ended(int place, UpgradeStep step)
+    public void Ended(Stage stage, UpgradeStep step, int index = 0)
     {
         var state = step.Status switch
         {
@@ -85,7 +92,7 @@ internal sealed class Report(Action<UpgradeProgress>? observe = null)
             _ => UpgradeProgressState.Completed,
         };
         lock (_lock)
-            _steps[place] = step;
+            _steps[(stage, index)] = step;
         Tell(new UpgradeProgress(step.Id, step.Name, state, step));
     }
 

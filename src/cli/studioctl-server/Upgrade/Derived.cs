@@ -125,7 +125,6 @@ internal sealed class Derivations(
     private async Task<Worked> Work(IDerived derived)
     {
         report.Started(derived.Id, derived.Name);
-        var place = 1 + needed.IndexOf(derived);
         if (source.TryGiven(derived, out var given))
         {
             report.Ended(derived.Id, derived.Name, UpgradeProgressState.Completed);
@@ -157,7 +156,11 @@ internal sealed class Derivations(
                 (_, true) => StepStatus.Manual,
                 _ => StepStatus.Completed,
             };
-            report.Ended(place, new UpgradeStep(derived.Id, derived.Name, status, [.. findings]));
+            report.Ended(
+                Report.Stage.Derived,
+                new UpgradeStep(derived.Id, derived.Name, status, [.. findings]),
+                needed.IndexOf(derived)
+            );
         }
         return new Worked(failed ? null : value, failed);
     }

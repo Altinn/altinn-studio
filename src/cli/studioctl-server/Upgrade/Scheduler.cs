@@ -129,7 +129,7 @@ internal sealed class Scheduler(
     private void End(int index, UpgradeStep step)
     {
         _ended.Add(index, step);
-        report.Ended(1 + _derivations.Needed.Count + index, step);
+        report.Ended(Report.Stage.Migration, step, index);
     }
 
     // Runs a migration once every derived value it needs is worked out. It does not run when working one out failed.
@@ -206,7 +206,10 @@ internal sealed class Scheduler(
         if (findings.Count == 0)
             report.Ended(ReadingId, ReadingName, UpgradeProgressState.Completed);
         else
-            report.Ended(0, new UpgradeStep(ReadingId, ReadingName, StepStatus.Manual, [.. findings]));
+            report.Ended(
+                Report.Stage.Reading,
+                new UpgradeStep(ReadingId, ReadingName, StepStatus.Manual, [.. findings])
+            );
         return unreadable;
     }
 

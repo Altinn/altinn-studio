@@ -67,7 +67,10 @@ internal sealed class UpgradeEngine
                 await NotStable(scheduler, graph, schedule.Result)
                 ?? await request.Upgrade.Verify(source.Description, schedule.Result, toolFolder, token);
             if (problem is { Kind: FindingKind.Manual })
-                report.Ended(int.MaxValue, new UpgradeStep(VerifyingId, VerifyingName, StepStatus.Manual, [problem]));
+                report.Ended(
+                    Report.Stage.Verification,
+                    new UpgradeStep(VerifyingId, VerifyingName, StepStatus.Manual, [problem])
+                );
             else if (problem is not null)
             {
                 report.Ended(VerifyingId, VerifyingName, UpgradeProgressState.Failed);
