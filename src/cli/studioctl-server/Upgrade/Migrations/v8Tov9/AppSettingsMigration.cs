@@ -18,15 +18,6 @@ internal static class AppSettingsMigration
         internal UpgradeFinding Describe(string file, SettingDecision decision)
         {
             var evidence = UpgradeEvidence.InApp(file, 0, Key);
-            if (!decision.Removed)
-            {
-                var reason = WhenDisabled is null ? Explanation : $"v9 no longer reads it and {Explanation}";
-                return UpgradeFinding.Manual(
-                    "settings.remove",
-                    $"Remove {Key} from {file}: {reason}, but it could not be removed automatically.",
-                    [evidence]
-                );
-            }
 
             // An unknown JsonObjectInDataResponse value needs the same review as false.
             var review = Key switch
@@ -35,10 +26,21 @@ internal static class AppSettingsMigration
                 EnforceTaskId => decision.Flag is { Enabled: false },
                 _ => false,
             };
+            var advice = review ? $" {WhenDisabled}" : "";
+            if (!decision.Removed)
+            {
+                // A leftover key changes nothing: v9 ignores it, or reads HostName as v8 did.
+                var reason = WhenDisabled is null ? Explanation : $"v9 no longer reads it and {Explanation}";
+                return UpgradeFinding.Warning(
+                    "settings.remove",
+                    $"Remove {Key} from {file}: {reason}, but it could not be removed automatically.{advice}",
+                    [evidence]
+                );
+            }
+
             var flag = Key == HostName ? null : decision.Flag;
             var show = review || Key == EnforceTaskId;
             var value = show && flag is { } f ? $" = {f.Literal}" : "";
-            var advice = review ? $" {WhenDisabled}" : "";
             var message = WhenDisabled is null ? Explanation : $"v9 {Explanation}";
             var text = $"Removed {Key}{value} from {file}: {message}.{advice}";
             return UpgradeFinding.Warning(review ? "settings.review" : "settings.removed", text, [evidence]);

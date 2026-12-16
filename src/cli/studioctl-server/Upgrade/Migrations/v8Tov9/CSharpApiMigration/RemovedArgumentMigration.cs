@@ -188,7 +188,7 @@ internal sealed class RemovedArgumentMigration
                 )
                 {
                     rowsKept.Add(
-                        UpgradeFinding.Manual(
+                        UpgradeFinding.Warning(
                             "csharp.rewrite.rowRemovalOptionRowsKept",
                             $"{site.Format()}: {GetCleanAccessor}() kept hidden rows as null in v8 - {RowsKeptAdvice}",
                             [site.Evidence(GetCleanAccessor)]
@@ -213,7 +213,7 @@ internal sealed class RemovedArgumentMigration
                     else
                     {
                         fileRowsKept.Add(
-                            UpgradeFinding.Manual(
+                            UpgradeFinding.Warning(
                                 "csharp.rewrite.rowRemovalOptionRowsKept",
                                 $"{rewrite} - {RowsKeptAdvice}",
                                 [site.Evidence(name)]

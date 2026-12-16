@@ -98,6 +98,13 @@ public sealed class NotificationClientMigrationTests : IDisposable
         )
     );
 
+    private static bool IsGroupSummary(UpgradeFinding finding) =>
+        finding.Kind == UpgradeFindingKind.Warning
+        && finding.Message.StartsWith("These catch blocks now catch", StringComparison.Ordinal);
+
+    private static bool IsChannelCheck(UpgradeFinding finding) =>
+        finding.Code == "csharp.rewrite.notifications.checkChannels";
+
     private (MigrationResult Result, string Migrated) Migrate(string relativePath, string source)
     {
         _app.Write(relativePath, source);
@@ -370,7 +377,8 @@ public sealed class NotificationClientMigrationTests : IDisposable
         );
 
         Assert.Contains("catch (NotificationOrderException e) when", migrated);
-        Assert.Single(result.Todos);
+        Assert.Empty(result.Todos);
+        Assert.Contains(result.Findings, static f => f.Code == "csharp.rewrite.notifications.checkMessage");
         Assert.Contains(
             result.Warnings,
             w => w.StartsWith("logic", StringComparison.Ordinal) && w.Contains("catch (EmailNotificationException)")
@@ -1086,13 +1094,13 @@ public sealed class NotificationClientMigrationTests : IDisposable
 
         var channel = Assert.Single(
             result.Findings,
-            static action => action.Code == "csharp.rewrite.notifications.checkChannels" && action.RequiresManualWork
+            static action => action.Code == "csharp.rewrite.notifications.checkChannels" && IsGroupSummary(action)
         );
         if (checksMessage)
         {
             var message = Assert.Single(
                 result.Findings,
-                static action => action.Code == "csharp.rewrite.notifications.checkMessage" && action.RequiresManualWork
+                static action => action.Code == "csharp.rewrite.notifications.checkMessage" && IsGroupSummary(action)
             );
             Assert.Equal(channel.Evidence, message.Evidence);
         }
@@ -1343,7 +1351,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
         Assert.Contains("catch (", lines[line - 1]);
         var review = Assert.Single(
             result.Findings,
-            static action => action.Code == "csharp.rewrite.notifications.checkMessage" && action.RequiresManualWork
+            static action => action.Code == "csharp.rewrite.notifications.checkMessage" && IsGroupSummary(action)
         );
         Assert.Equal(
             new UpgradeEvidence("App/logic/Mailer.cs", 20, "EmailNotificationException"),
@@ -1351,7 +1359,7 @@ public sealed class NotificationClientMigrationTests : IDisposable
         );
         var site = Assert.Single(
             result.Findings,
-            static action => action.Code == "csharp.rewrite.notifications.checkMessage" && !action.RequiresManualWork
+            static action => action.Code == "csharp.rewrite.notifications.checkMessage" && !IsGroupSummary(action)
         );
         Assert.Equal(
             new UpgradeEvidence("App/logic/Mailer.cs", 20, "EmailNotificationException"),
@@ -1588,8 +1596,8 @@ public sealed class NotificationClientMigrationTests : IDisposable
         var (result, migrated) = Migrate("logic/Notifier.cs", source);
 
         Assert.True(
-            migrated == source || result.Todos.Count > 0,
-            "The email catch now also swallows SMS failures, without a to-do:\n" + migrated
+            migrated == source || result.Findings.Any(IsChannelCheck),
+            "The email catch now also swallows SMS failures, without a warning:\n" + migrated
         );
     }
 
@@ -1638,8 +1646,8 @@ public sealed class NotificationClientMigrationTests : IDisposable
         var (result, migrated) = Migrate("logic/Mailer.cs", source);
 
         Assert.True(
-            migrated == source || result.Todos.Count > 0,
-            "The SMS catch now also swallows email failures, without a to-do:\n" + migrated
+            migrated == source || result.Findings.Any(IsChannelCheck),
+            "The SMS catch now also swallows email failures, without a warning:\n" + migrated
         );
     }
 

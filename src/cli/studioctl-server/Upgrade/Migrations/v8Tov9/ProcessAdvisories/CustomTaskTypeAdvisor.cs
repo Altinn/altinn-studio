@@ -26,7 +26,7 @@ internal static class CustomTaskTypeAdvisor
             new(
                 findings:
                 [
-                    UpgradeFinding.Manual(
+                    UpgradeFinding.Warning(
                         "process.unreadableCustomTasks",
                         $"Could not read {AppPaths.ProjectRelative(AppPaths.Process)} ({reason}); skipped the check for custom task types. Fix the file "
                             + "and run the upgrade again.",

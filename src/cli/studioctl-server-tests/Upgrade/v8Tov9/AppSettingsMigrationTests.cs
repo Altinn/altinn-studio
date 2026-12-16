@@ -85,7 +85,7 @@ public sealed class AppSettingsMigrationTests
     }
 
     [Fact]
-    public void Group_by_action_across_files_without_hiding_manual_work()
+    public void Group_by_action_across_files_without_hiding_a_kept_setting()
     {
         var automatic =
             """
@@ -108,7 +108,8 @@ public sealed class AppSettingsMigrationTests
             ["App/appsettings.A.json", "App/appsettings.Z.json"],
             changed.Select(f => Assert.Single(f.Evidence).Path)
         );
-        var blocked = Assert.Single(plan.Findings, f => f.Kind == UpgradeFindingKind.Manual);
+        var blocked = Assert.Single(plan.Findings, f => f.Code == "settings.remove");
+        Assert.Equal(UpgradeFindingKind.Warning, blocked.Kind);
         var blockedSite = Assert.Single(blocked.Evidence);
         Assert.Equal("App/appsettings.Shared.json", blockedSite.Path);
         Assert.Equal("GeneralSettings:HostName", blockedSite.Symbol);
@@ -118,12 +119,14 @@ public sealed class AppSettingsMigrationTests
     [InlineData("\"HOSTNAME\": \"first\",\n\"HostName\": \"second\"")]
     [InlineData("\"HostName\": [1, 2]")]
     [InlineData("\"HostName\": { \"unowned\": 1 }")]
-    public void Ambiguous_or_non_scalar_values_remain_for_manual_review(string properties)
+    public void Ambiguous_or_non_scalar_values_are_left_with_a_warning(string properties)
     {
         var bytes = Encoding.UTF8.GetBytes("{\"GeneralSettings\": {\n" + properties + "\n}}");
         var plan = AppSettingsMigration.Plan([("appsettings.json", bytes)], TestContext.Current.CancellationToken);
         Assert.Empty(plan.Edits);
-        Assert.True(Assert.Single(plan.Findings).RequiresManualWork);
+        var finding = Assert.Single(plan.Findings);
+        Assert.Equal("settings.remove", finding.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, finding.Kind);
     }
 
     [Fact]
@@ -189,7 +192,7 @@ public sealed class AppSettingsMigrationTests
         Assert.Contains("example", text);
         Assert.Contains("other", text);
         Assert.DoesNotContain("JsonObjectInDataResponse", text);
-        var finding = Assert.Single(result.Findings, f => f.RequiresManualWork);
+        var finding = Assert.Single(result.Findings, f => f.Code == "settings.remove");
         Assert.Equal("GeneralSettings:HostName", Assert.Single(finding.Evidence).Symbol);
         var repeat = AppSettingsMigration.Plan([("appsettings.json", bytes)], TestContext.Current.CancellationToken);
         Assert.Empty(repeat.Edits);

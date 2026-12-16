@@ -208,7 +208,7 @@ internal static class MaskinportenScopeInventory
             .Distinct()
             .ToArray();
         return evidence.Length > 0
-            ? UpgradeFinding.Manual("maskinporten.identifyScopes", UnreadableScopes, evidence)
+            ? UpgradeFinding.Warning("maskinporten.identifyScopes", UnreadableScopes, evidence)
             : null;
     }
 

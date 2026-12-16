@@ -218,13 +218,20 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
             migrated
         );
         Assert.DoesNotContain("RowRemovalOption.", migrated);
+        Assert.Empty(result.Todos);
         // DeleteRow does what v9 does
-        Assert.Equal(5, result.Warnings.Count(w => w.Contains("HiddenData.cs:", StringComparison.Ordinal)));
+        Assert.Equal(
+            5,
+            result.Warnings.Count(w =>
+                w.Contains("HiddenData.cs:", StringComparison.Ordinal)
+                && !w.Contains("lower index", StringComparison.Ordinal)
+            )
+        );
         // SetToNull kept the rows, so the indexes after them change
-        Assert.Equal(2, result.Todos.Count);
-        Assert.All(result.Todos, todo => Assert.Contains("lower index", todo));
-        Assert.Contains(result.Todos, todo => todo.Contains("HiddenData.cs:9: removed RowRemovalOption.SetToNull"));
-        Assert.Contains(result.Todos, todo => todo.Contains("HiddenData.cs:17: removed RowRemovalOption.SetToNull"));
+        var rowsKept = result.Warnings.Where(w => w.Contains("lower index", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, rowsKept.Count);
+        Assert.Contains(rowsKept, w => w.Contains("HiddenData.cs:9: removed RowRemovalOption.SetToNull"));
+        Assert.Contains(rowsKept, w => w.Contains("HiddenData.cs:17: removed RowRemovalOption.SetToNull"));
         Assert.Empty(SemanticScannerFactory.CompileErrors(AppFolder, _v9Stub.Value));
     }
 
@@ -251,14 +258,12 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         Assert.Contains("LayoutEvaluator.RemoveHiddenDataAsync(state, true);", migrated);
         // The value is not known, so it may have kept the rows
         Assert.Contains(
-            result.Todos,
-            todo => todo.Contains("HiddenData.cs:7: removed option") && todo.Contains("lower index")
+            result.Warnings,
+            warning => warning.Contains("HiddenData.cs:7: removed option") && warning.Contains("lower index")
         );
-        Assert.Contains(
-            result.Todos,
-            todo => todo.Contains("HiddenData.cs:6") && todo.Contains("RowRemovalOption was removed in v9")
-        );
-        Assert.Equal(2, result.Todos.Count);
+        var todo = Assert.Single(result.Todos);
+        Assert.Contains("HiddenData.cs:6", todo);
+        Assert.Contains("RowRemovalOption was removed in v9", todo);
     }
 
     [Fact]
@@ -334,9 +339,10 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         var result = Migrate(SemanticScanner());
 
         Assert.Equal(source, File.ReadAllText(file));
-        var todo = Assert.Single(result.Todos);
-        Assert.Contains("HiddenData.cs:5: GetCleanAccessor() kept hidden rows as null in v8", todo);
-        Assert.Contains("ToOriginalField", todo);
+        Assert.Empty(result.Todos);
+        var warning = Assert.Single(result.Warnings, w => w.Contains("kept hidden rows as null in v8"));
+        Assert.Contains("HiddenData.cs:5: GetCleanAccessor() kept hidden rows as null in v8", warning);
+        Assert.Contains("ToOriginalField", warning);
     }
 
     [Fact]
@@ -484,19 +490,19 @@ public sealed class RemovedArgumentMigrationTests : IDisposable
         var migrated = File.ReadAllText(file);
         Assert.Contains("var clean = accessor.GetCleanAccessor();", migrated);
         Assert.Contains("wrapper.RemoveField(\"group[0]\");", migrated);
-        Assert.Empty(result.Warnings);
+        Assert.Empty(result.Todos);
         // 0 and default are SetToNull, which kept the rows
         Assert.Collection(
-            result.Todos,
-            todo =>
+            result.Warnings,
+            warning =>
                 Assert.StartsWith(
                     Path.Join("logic", "HiddenData.cs") + ":7: removed 0 from GetCleanAccessor - v9 deletes hidden",
-                    todo
+                    warning
                 ),
-            todo =>
+            warning =>
                 Assert.StartsWith(
                     Path.Join("logic", "HiddenData.cs") + ":8: removed default from RemoveField - v9 deletes hidden",
-                    todo
+                    warning
                 )
         );
         Assert.Empty(SemanticScannerFactory.CompileErrors(AppFolder, _v9Stub.Value));
