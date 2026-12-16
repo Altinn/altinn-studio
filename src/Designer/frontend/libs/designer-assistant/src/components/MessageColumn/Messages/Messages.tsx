@@ -4,7 +4,7 @@ import { MessageAuthor } from '../../../types/MessageAuthor';
 import classes from './Messages.module.css';
 import type { Message } from '../../../types/ChatThread';
 import type { AssistantTexts } from '../../../types/AssistantTexts';
-import type { WorkflowStatus, TrailStep } from '../../../types/WorkflowStatus';
+import type { WorkflowStatus } from '../../../types/WorkflowStatus';
 import type { UserFeedback } from '../../../types/UserFeedback';
 import { UserMessage } from './UserMessage';
 import { AssistantMessage } from './AssistantMessage';
@@ -31,7 +31,7 @@ export function Messages({
   onPermissionResponse,
 }: MessagesProps): ReactElement {
   const showLoadingBubble = workflowStatus?.isActive === true;
-  const trailSteps = resolveTrailSteps(workflowStatus);
+  const trailSteps = workflowStatus?.steps ?? [];
   const permissionRequest = workflowStatus?.isActive ? workflowStatus.permissionRequest : undefined;
 
   return (
@@ -64,20 +64,4 @@ export function Messages({
       </div>
     </div>
   );
-}
-
-/**
- * Callers that only set `message` (no `steps[]`) still get a single step
- * rendered so the trail bubble doesn't appear empty — keeps the component
- * robust against partial state.
- */
-function resolveTrailSteps(workflowStatus: WorkflowStatus | undefined): TrailStep[] {
-  if (!workflowStatus) return [];
-  if (workflowStatus.steps && workflowStatus.steps.length > 0) {
-    return workflowStatus.steps;
-  }
-  if (workflowStatus.message) {
-    return [{ id: 'legacy', message: workflowStatus.message, offsetMs: 0 }];
-  }
-  return [];
 }
