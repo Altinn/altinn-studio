@@ -42,6 +42,7 @@ sealed class V8LayoutParser
     internal const string ValidationOnNavigationName = "validationOnNavigation";
     internal const string ActionsName = "actions";
     internal const string ValidationName = "validation";
+    internal const string PageName = "page";
     internal const string ShowName = "show";
     internal const string SourceName = "source";
     internal const string OptionsIdName = "optionsId";
@@ -388,12 +389,12 @@ sealed class V8LayoutParser
                 value = new V8Summary2(common, compact);
                 break;
             case V8CustomButton.ComponentType:
-                if (!TryReadActionValidations(component, out var actions, out problem))
+                if (!TryReadCustomButtonActions(component, out var buttonActions, out problem))
                 {
                     return false;
                 }
 
-                value = new V8CustomButton(common, actions);
+                value = new V8CustomButton(common, buttonActions);
                 break;
             case "Input" or "TextArea" or "Address":
                 if (!TryReadSaveWhileTyping(component, out bool? saveWhileTyping, out problem))
@@ -1253,13 +1254,13 @@ sealed class V8LayoutParser
         NanoJsonValue container,
         string path,
         out bool canBeHidden,
+        out bool isHidden,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
         bool read = TryReadMember(container, HiddenName, path + "/" + HiddenName, null, out var hidden, out problem);
-        canBeHidden =
-            hidden.Type is not (NanoJsonType.Undefined or NanoJsonType.Boolean)
-            || hidden.Type == NanoJsonType.Boolean && hidden.GetBool();
+        isHidden = hidden.Type == NanoJsonType.Boolean && hidden.GetBool();
+        canBeHidden = hidden.Type is not (NanoJsonType.Undefined or NanoJsonType.Boolean) || isHidden;
         return read;
     }
 
@@ -1492,12 +1493,20 @@ sealed class V8LayoutParser
             return false;
         }
 
-        if (!TryReadCanBeHidden(_document.Data, "/" + FormsLayoutDocument.DataName, out bool canBeHidden, out problem))
+        if (
+            !TryReadCanBeHidden(
+                _document.Data,
+                "/" + FormsLayoutDocument.DataName,
+                out bool canBeHidden,
+                out bool isHidden,
+                out problem
+            )
+        )
         {
             return false;
         }
 
-        page = new V8LayoutPage(onNavigation, canBeHidden);
+        page = new V8LayoutPage(onNavigation, canBeHidden, isHidden);
         return true;
     }
 
@@ -1526,17 +1535,37 @@ sealed class V8LayoutParser
             return false;
         }
 
-        return TryReadShown(validation, ShowName, path, out shown, out problem);
+        string? page = null;
+        if (validation.Type == NanoJsonType.Object)
+        {
+            if (
+                !TryReadMember(
+                    validation,
+                    PageName,
+                    path + "/" + PageName,
+                    NanoJsonType.String,
+                    out NanoJsonValue pageValue,
+                    out problem
+                )
+            )
+            {
+                return false;
+            }
+
+            page = pageValue.TryGetString(out string pageText) ? pageText : null;
+        }
+
+        return TryReadShown(validation, ShowName, path, out shown, out problem, page);
     }
 
-    // The validations that each action of a custom button shows when it leaves the page, for the actions that say.
-    private bool TryReadActionValidations(
+    // The actions of a custom button, with their id, type, and any validations they show before running.
+    private bool TryReadCustomButtonActions(
         LayoutComponentEntry component,
-        out ValueList<V8ShownValidations> shown,
+        out ValueList<V8CustomButtonAction> readActions,
         [NotNullWhen(false)] out AppFileProblem? problem
     )
     {
-        shown = [];
+        readActions = [];
         string path = component.Path + "/" + ActionsName;
         if (
             !TryReadMember(
@@ -1552,10 +1581,11 @@ sealed class V8LayoutParser
             return false;
         }
 
-        var read = new List<V8ShownValidations>();
+        var read = new List<V8CustomButtonAction>();
         int index = 0;
         foreach (NanoJsonValue action in actions.EnumerateArray())
         {
+            int current = index;
             string at = path + "/" + index++;
             if (action.Type != NanoJsonType.Object)
             {
@@ -1568,13 +1598,20 @@ sealed class V8LayoutParser
                 return false;
             }
 
-            if (each is not null)
-            {
-                read.Add(each);
-            }
+            string? actionId =
+                AppFileJson.Find(action, IdName, out NanoJsonProperty idProp, exactCase: true) == 1
+                && idProp.Value.TryGetString(out string idText)
+                    ? idText
+                    : null;
+            string? actionType =
+                AppFileJson.Find(action, TypeName, out NanoJsonProperty typeProp, exactCase: true) == 1
+                && typeProp.Value.TryGetString(out string typeText)
+                    ? typeText
+                    : null;
+            read.Add(new V8CustomButtonAction(current, actionId, actionType, each));
         }
 
-        shown = [.. read];
+        readActions = [.. read];
         return true;
     }
 
@@ -1584,7 +1621,8 @@ sealed class V8LayoutParser
         string name,
         string path,
         out V8ShownValidations? shown,
-        [NotNullWhen(false)] out AppFileProblem? problem
+        [NotNullWhen(false)] out AppFileProblem? problem,
+        string? page = null
     )
     {
         shown = null;
@@ -1612,7 +1650,7 @@ sealed class V8LayoutParser
             types[index++] = type;
         }
 
-        shown = new V8ShownValidations(_document, list, path, new ValueList<string>(types));
+        shown = new V8ShownValidations(_document, list, path, new ValueList<string>(types), page);
         return true;
     }
 
@@ -1936,14 +1974,18 @@ internal
 #endif
 sealed record V8LayoutPage
 {
-    internal V8LayoutPage(V8ShownValidations? validationOnNavigation, bool canBeHidden)
+    internal V8LayoutPage(V8ShownValidations? validationOnNavigation, bool canBeHidden, bool isHidden)
     {
         ValidationOnNavigation = validationOnNavigation;
         CanBeHidden = canBeHidden;
+        IsHidden = isHidden;
     }
 
     /// <summary>Whether the page says when it is hidden.</summary>
     public bool CanBeHidden { get; }
+
+    /// <summary>Whether the page is unconditionally hidden (<c>hidden: true</c>).</summary>
+    public bool IsHidden { get; }
 
     /// <summary>
     /// The validations shown when a person leaves the page, or <c>null</c> when the page does not say, and the
@@ -2070,12 +2112,19 @@ sealed record V8ShownValidations
     /// <summary>The type v9 shows input that cannot be saved as.</summary>
     public const string Invalid = "Invalid";
 
-    internal V8ShownValidations(FormsLayoutDocument document, NanoJsonValue list, string path, ValueList<string> types)
+    internal V8ShownValidations(
+        FormsLayoutDocument document,
+        NanoJsonValue list,
+        string path,
+        ValueList<string> types,
+        string? page = null
+    )
     {
         Document = document;
         List = list;
         Path = path;
         Types = types;
+        Page = page;
     }
 
     /// <summary>Where the list is written, as a JSON pointer.</summary>
@@ -2086,6 +2135,12 @@ sealed record V8ShownValidations
 
     /// <summary>The types of validation shown, in the order they are written.</summary>
     public ValueList<string> Types { get; }
+
+    /// <summary>
+    /// The <c>page</c> scope written on the enclosing navigation validation object, or <c>null</c> when omitted or
+    /// when the list is written directly without a page scope.
+    /// </summary>
+    public string? Page { get; }
 
     internal FormsLayoutDocument Document { get; }
 
@@ -2307,6 +2362,35 @@ sealed record V8Summary2 : V8LayoutComponent
     public bool OverridesSayCompact { get; }
 }
 
+/// <summary>One action of a <see cref="V8CustomButton"/>.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V8CustomButtonAction
+{
+    internal V8CustomButtonAction(int index, string? id, string? type, V8ShownValidations? validation)
+    {
+        Index = index;
+        Id = id;
+        Type = type;
+        Validation = validation;
+    }
+
+    /// <summary>The 0-based position in the button's <c>actions</c> list.</summary>
+    public int Index { get; }
+
+    /// <summary>The action's <c>id</c>, or <c>null</c> when not written as text.</summary>
+    public string? Id { get; }
+
+    /// <summary>The action's <c>type</c> (such as <c>ClientAction</c> or <c>ServerAction</c>), or <c>null</c>.</summary>
+    public string? Type { get; }
+
+    /// <summary>The validations shown before the action runs, or <c>null</c> when none are listed.</summary>
+    public V8ShownValidations? Validation { get; }
+}
+
 /// <summary>A button that runs actions, some of which leave the page.</summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -2318,11 +2402,15 @@ sealed record V8CustomButton : V8LayoutComponent
     /// <summary>The type of a custom button.</summary>
     public const string ComponentType = "CustomButton";
 
-    internal V8CustomButton(V8LayoutComponent component, ValueList<V8ShownValidations> actionValidations)
+    internal V8CustomButton(V8LayoutComponent component, ValueList<V8CustomButtonAction> actions)
         : base(component)
     {
-        ActionValidations = actionValidations;
+        Actions = actions;
+        ActionValidations = [.. actions.Select(action => action.Validation).OfType<V8ShownValidations>()];
     }
+
+    /// <summary>The actions configured on the button, in the order they are written.</summary>
+    public ValueList<V8CustomButtonAction> Actions { get; }
 
     /// <summary>
     /// The validations its actions show before they run, for each action that lists them, in the order the actions

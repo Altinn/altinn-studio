@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Altinn.Studio.Common.Serialization;
 
@@ -237,6 +238,109 @@ sealed class V9UiSettingsParser
         list = new ValueList<string>(items);
         return true;
     }
+
+    /// <summary>
+    /// Parses the page order of a task folder from <c>pages.order</c> or <c>pages.groups[].order</c>, as the app
+    /// frontend reads it. Returns <c>null</c> when neither is written.
+    /// </summary>
+    public ValueList<string>? ReadPageOrder()
+    {
+        if (
+            AppFileJson.Find(_document.Root, PagesName, out NanoJsonProperty pages, exactCase: true) != 1
+            || pages.Value.Type != NanoJsonType.Object
+        )
+        {
+            return null;
+        }
+
+        if (
+            AppFileJson.Find(pages.Value, OrderName, out NanoJsonProperty order, exactCase: true) == 1
+            && order.Value.Type == NanoJsonType.Array
+        )
+        {
+            var items = new List<string>(order.Value.Count);
+            foreach (NanoJsonValue item in order.Value.EnumerateArray())
+            {
+                if (item.TryGetString(out string name))
+                {
+                    items.Add(name);
+                }
+            }
+
+            return [.. items];
+        }
+
+        if (
+            AppFileJson.Find(pages.Value, GroupsName, out NanoJsonProperty groups, exactCase: true) == 1
+            && groups.Value.Type == NanoJsonType.Array
+        )
+        {
+            var items = new List<string>();
+            foreach (NanoJsonValue group in groups.Value.EnumerateArray())
+            {
+                if (
+                    group.Type == NanoJsonType.Object
+                    && AppFileJson.Find(group, OrderName, out NanoJsonProperty groupOrder, exactCase: true) == 1
+                    && groupOrder.Value.Type == NanoJsonType.Array
+                )
+                {
+                    foreach (NanoJsonValue item in groupOrder.Value.EnumerateArray())
+                    {
+                        if (item.TryGetString(out string name))
+                        {
+                            items.Add(name);
+                        }
+                    }
+                }
+            }
+
+            return [.. items];
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Parses <c>pages.validationOnNavigation</c> in a task folder's <c>Settings.json</c>. Returns <c>null</c> when
+    /// absent, or an <see cref="AppFileProblem"/> when written with an invalid shape, page scope, or category.
+    /// </summary>
+    public bool TryParsePagesValidationOnNavigation(
+        out V9NavigationValidation? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        value = null;
+        problem = null;
+        int count = AppFileJson.Find(_document.Root, PagesName, out NanoJsonProperty pages, exactCase: true);
+        if (count != 1 || pages.Value.Type != NanoJsonType.Object)
+        {
+            return true;
+        }
+
+        return V9NavigationValidation.TryRead(
+            pages.Value,
+            "/" + PagesName + "/" + V9NavigationValidation.ValidationOnNavigationName,
+            _document.Range,
+            out value,
+            out problem
+        );
+    }
+
+    /// <summary>
+    /// Parses top-level <c>validationOnNavigation</c> in global <c>App/ui/Settings.json</c>. Returns <c>null</c> when
+    /// absent, or an <see cref="AppFileProblem"/> when written with an invalid shape, page scope, or category.
+    /// </summary>
+    public bool TryParseGlobalValidationOnNavigation(
+        out V9NavigationValidation? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    ) =>
+        V9NavigationValidation.TryRead(
+            _document.Root,
+            "/" + V9NavigationValidation.ValidationOnNavigationName,
+            _document.Range,
+            out value,
+            out problem
+        );
 
     private bool TryReadText(string name, out string? text, [NotNullWhen(false)] out AppFileProblem? problem)
     {

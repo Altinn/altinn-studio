@@ -104,7 +104,7 @@ sealed class V8LayoutSetsParser
 
         if (written.Value.Count > 0)
         {
-            value = new V8UiSettings(written.Value);
+            value = new V8UiSettings(_document, written.Value);
         }
 
         return true;
@@ -192,10 +192,12 @@ internal
 #endif
 sealed class V8UiSettings
 {
+    private readonly FormsLayoutSetsDocument _document;
     private readonly NanoJsonValue _value;
 
-    internal V8UiSettings(NanoJsonValue value)
+    internal V8UiSettings(FormsLayoutSetsDocument document, NanoJsonValue value)
     {
+        _document = document;
         _value = value;
         Content = TextContent.From(value.ToString() + "\n");
     }
@@ -209,4 +211,20 @@ sealed class V8UiSettings
         SerializationCompat.ThrowIfNull(file, nameof(file));
         return AppFileJson.SameValue(_value, file.Root);
     }
+
+    /// <summary>
+    /// Parses <c>uiSettings.validationOnNavigation</c> from legacy <c>layout-sets.json</c>. Returns <c>null</c> when
+    /// absent, or an <see cref="AppFileProblem"/> when invalid.
+    /// </summary>
+    public bool TryParseValidationOnNavigation(
+        out V9NavigationValidation? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    ) =>
+        V9NavigationValidation.TryRead(
+            _value,
+            "/" + FormsLayoutSetsDocument.UiSettingsName + "/" + V9NavigationValidation.ValidationOnNavigationName,
+            _document.Range,
+            out value,
+            out problem
+        );
 }
