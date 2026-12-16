@@ -1,17 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 import { act, waitFor } from '@testing-library/react';
-import { QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type { UseQueryResult } from '@tanstack/react-query';
 import type { AssistantMessageEvent, UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
 import { app, org } from '@designer/testing/testids';
 import type { AssistantThreadState } from '../useAssistantThreads/useAssistantThreads';
-import { useAssistantWorkflow } from './useAssistantWorkflow';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
 import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
-import { renderHookWithProviders } from '../../../../test/mocks';
 import type { CurrentBranchInfo } from 'app-shared/types/api/BranchTypes';
-import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
+import {
+  createMockCurrentBranchInfo,
+  createThreadState,
+  renderUseAssistantWorkflow,
+} from './testUtils';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
 vi.mock('app-shared/hooks/queries/useCurrentBranchQuery');
@@ -1621,43 +1623,3 @@ const renderWithPendingStart = async (threadOverrides: Partial<AssistantThreadSt
     start: { submit, resolve, reject },
   };
 };
-
-const createThreadState = (overrides: Partial<AssistantThreadState> = {}): AssistantThreadState => {
-  const base: AssistantThreadState = {
-    chatThreads: [],
-    selectedThreadId: null,
-    chatMessages: [],
-    selectThread: vi.fn(),
-    createThread: vi.fn().mockResolvedValue('new-thread-id'),
-    deleteThread: vi.fn(),
-    deleteMessage: vi.fn(),
-    createMessage: vi.fn().mockResolvedValue({ id: 'persisted-message-id' }),
-    refreshMessages: vi.fn(),
-    ...overrides,
-  };
-  if (base.selectedThreadId && !overrides.chatThreads) {
-    base.chatThreads = [
-      { id: base.selectedThreadId, title: 'Tråd', createdAt: '2026-01-01T00:00:00Z' },
-    ];
-  }
-  return base;
-};
-
-const renderUseAssistantWorkflow = (
-  threads: AssistantThreadState,
-  queries: Partial<ServicesContextProps> = {},
-) => {
-  const queryClient = new QueryClient();
-  return renderHookWithProviders(queries, queryClient)(() => useAssistantWorkflow(threads))
-    .renderHookResult;
-};
-
-const createMockCurrentBranchInfo = (
-  overrides?: Partial<CurrentBranchInfo>,
-): CurrentBranchInfo => ({
-  branchName: 'feature-branch',
-  commitSha: 'abc123def456',
-  isTracking: true,
-  remoteName: 'origin',
-  ...overrides,
-});
