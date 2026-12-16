@@ -105,8 +105,7 @@ public class AuthenticationService : IAuthentication
     {
         if (orgNumber is null)
         {
-            var orgs = await _orgsClient.GetCdnOrgs();
-            orgNumber = (orgs.Orgs?.TryGetValue(org, out var value) == true ? value : null)?.Orgnr;
+            orgNumber = await _orgsClient.GetOrgNumberForToken(org);
         }
 
         List<Claim> claims = new List<Claim>();

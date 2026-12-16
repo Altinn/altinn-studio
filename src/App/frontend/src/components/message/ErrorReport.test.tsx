@@ -1,5 +1,3 @@
-import React from 'react';
-
 import { screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
@@ -75,7 +73,7 @@ describe('ErrorReport', () => {
     vi.mocked(doProcessNext).mockImplementationOnce(async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const error = new Error('Request failed with status code 409') as any;
-      error.name = 'AxiosError';
+      error.name = 'HttpError';
       error.response = {
         status: 409,
         data: {
@@ -109,7 +107,7 @@ describe('ErrorReport', () => {
     vi.mocked(doProcessNext).mockImplementationOnce(async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const error = new Error('Request failed with status code 409') as any;
-      error.name = 'AxiosError';
+      error.name = 'HttpError';
       error.response = {
         status: 409,
         data: {
@@ -162,7 +160,7 @@ describe('ErrorReport', () => {
     vi.mocked(doProcessNext).mockImplementationOnce(async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const error = new Error('Request failed with status code 409') as any;
-      error.name = 'AxiosError';
+      error.name = 'HttpError';
       error.response = { status: 409, data: { validationIssues } };
       throw error;
     });

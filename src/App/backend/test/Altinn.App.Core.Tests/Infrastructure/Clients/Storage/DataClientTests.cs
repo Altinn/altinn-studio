@@ -354,6 +354,58 @@ public class DataClientTests
     }
 
     [Fact]
+    public async Task LookUpCommittedInstanceMutation_SendsAMutationWithoutOperations_AndReadsNoContentAsNothingCommitted()
+    {
+        Guid instanceGuid = Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346");
+        HttpRequestMessage? platformRequest = null;
+        string? requestBody = null;
+        await using var fixture = Fixture.Create(
+            async (request, cancellationToken) =>
+            {
+                platformRequest = request;
+                requestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage { StatusCode = HttpStatusCode.NoContent };
+            }
+        );
+
+        InstanceMutationWithStorageMetadata? committed = await (
+            (IInstanceMutationClient)fixture.DataClient
+        ).LookUpCommittedInstanceMutation(
+            123,
+            instanceGuid,
+            StorageAuthenticationMethod.ServiceOwner(),
+            new StorageWritePreconditions(ProcessStateVersion: 3, InstanceVersion: 7, IdempotencyKey: "step-key")
+        );
+
+        Assert.Null(committed);
+        AssertHttpRequest(
+            platformRequest,
+            new Uri($"{ApiStorageEndpoint}instances/123/{instanceGuid}/mutations", UriKind.RelativeOrAbsolute),
+            HttpMethod.Post,
+            expectedAuth: _testTokens.ServiceOwnerToken
+        );
+        Assert.Equal(
+            "step-key",
+            platformRequest!.Headers.GetValues(StoragePreconditionHeaders.IdempotencyKeyHeaderName).Single()
+        );
+        Assert.Equal(
+            "7",
+            platformRequest.Headers.GetValues(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName).Single()
+        );
+        var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody!);
+        Assert.All(
+            requestJson.Properties(),
+            property =>
+                Assert.True(
+                    property.Value.Type == Newtonsoft.Json.Linq.JTokenType.Null
+                        || property.Value is Newtonsoft.Json.Linq.JContainer { Count: 0 }
+                        || property.Value.Type == Newtonsoft.Json.Linq.JTokenType.Boolean && !(bool)property.Value!,
+                    $"The lookup sends {property.Name}: {property.Value}"
+                )
+        );
+    }
+
+    [Fact]
     public async Task CommitInstanceMutationWithStorageMetadata_SerializesProcessStatusTransitionFields()
     {
         Guid instanceGuid = Guid.Parse("3fbf6371-f8ba-4c09-a292-f732d6bf2346");

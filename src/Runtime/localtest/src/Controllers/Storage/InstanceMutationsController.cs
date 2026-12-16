@@ -42,6 +42,7 @@ public class InstanceMutationsController(
 {
     private const long RequestSizeLimit = 2000 * 1024 * 1024;
     private const long MaxMutationJsonSize = 1024 * 1024 * 4;
+    private const int MaxCallerResultLength = 4096;
     private static readonly FormOptions _defaultFormOptions = new();
 
     private readonly IDataRepository _dataRepository = dataRepository;
@@ -62,15 +63,29 @@ public class InstanceMutationsController(
     /// Commits a batch of mutations for a single instance.
     /// </summary>
     /// <remarks>
-    /// Idempotent replay is admitted after the request body is parsed and the current instance is
-    /// read, but before delete authorization and current-state data element validation. Replayed
-    /// responses use the instance snapshot returned by LocalTest's mutation repository.
+    /// Idempotent replay of a mutation that raised the instance version is checked after the request
+    /// body is parsed and the current instance is read, but before delete authorization and
+    /// current-state data element validation.
+    /// A mutation that raised no version, such as one that carries only a caller result, is found to
+    /// be a replay when it is applied, after authorization. Replayed responses use the instance
+    /// snapshot returned by LocalTest's mutation repository. A version precondition that differs from
+    /// the instance's versions is answered with 412 next, before delete, confirmation, substatus,
+    /// caller-result, process and data-type authorization.
     /// Delete-instance mutations check instance existence before delete authorization, so a missing
     /// instance returns 404 before a possible delete-policy 403. A complete confirmation is subject
     /// to the <c>InstanceComplete</c> policy and is recorded for the calling organization only; an
     /// organization that already has a confirmation keeps the one it has, and the remaining
     /// operations commit either way. A mutation that sets the process state cannot also create,
     /// update, or delete data elements (400), so every data element write is made in the current task.
+    /// Only the instance's own organization can set the substatus or store a caller result. A
+    /// mutation that carries only a caller result writes its idempotency record and nothing else: it
+    /// raises no version and writes no event.
+    /// A request with no operations and an idempotency key is a lookup that commits nothing and needs
+    /// only <c>write</c> on the instance. When a mutation is committed under the key it returns that
+    /// mutation's replay, 412 when the instance has moved past the version the mutation produced or
+    /// the expected instance version is not the one it was committed on, or 409 when the key belongs
+    /// to another instance. When no mutation is committed under the key it returns 204 if the version
+    /// preconditions hold, and 412 otherwise.
     /// </remarks>
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
     [HttpPost]
@@ -114,7 +129,8 @@ public class InstanceMutationsController(
             return requestError;
         }
 
-        if (!HasMutationOperations(mutationRequest))
+        bool isReplayLookup = !HasMutationOperations(mutationRequest);
+        if (isReplayLookup && idempotencyKey is null)
         {
             return BadRequest("The mutation request must contain at least one operation.");
         }
@@ -129,18 +145,22 @@ public class InstanceMutationsController(
             return deleteInstanceRequestError;
         }
 
-        if (
-            mutationRequest.ProcessState?.State is not null
-            && (
-                mutationRequest.CreateDataElements?.Count > 0
-                || mutationRequest.UpdateDataElements?.Count > 0
-                || mutationRequest.DeleteDataElements?.Count > 0
-            )
-        )
+        ObjectResult processStateRequestError = ValidateProcessStateRequest(mutationRequest);
+        if (processStateRequestError is not null)
         {
-            return BadRequest(
-                "processState.state cannot be combined with data element creates, updates or deletes."
-            );
+            return processStateRequestError;
+        }
+
+        ActionResult substatusError = ValidateSubstatus(mutationRequest);
+        if (substatusError is not null)
+        {
+            return substatusError;
+        }
+
+        ObjectResult callerResultError = ValidateCallerResult(mutationRequest, idempotencyKey);
+        if (callerResultError is not null)
+        {
+            return callerResultError;
         }
 
         ActionResult instanceEventError = ValidateMutationInstanceEvents(
@@ -152,6 +172,14 @@ public class InstanceMutationsController(
         {
             return instanceEventError;
         }
+
+        // Storage reads the versions with the instance. Here they are two reads, and the versions come
+        // first so that they are never newer than the instance the checks use: a transition after this
+        // read stops the write.
+        InstanceVersionResult snapshotVersions = await _instanceRepository.ReadVersions(
+            instanceGuid,
+            cancellationToken
+        );
 
         (Instance instance, long instanceInternalId) = await _instanceRepository.GetOne(
             instanceGuid,
@@ -165,28 +193,26 @@ public class InstanceMutationsController(
             );
         }
 
-        InstanceVersionResult currentVersions = await _instanceRepository.ReadVersions(
-            instanceGuid,
-            cancellationToken
-        );
+        // A mutation with operations at the current version finds its replay when it is applied.
         if (
             !string.IsNullOrWhiteSpace(idempotencyKey)
             && preconditions.InstanceVersion is { } expectedInstanceVersion
-            && expectedInstanceVersion != currentVersions.InstanceVersion
+            && (isReplayLookup || expectedInstanceVersion != snapshotVersions.InstanceVersion)
         )
         {
             try
             {
                 InstanceMutationApplyResult replayAdmission =
-                    await _instanceMutationRepository.TryReplayAdmission(
+                    await _instanceMutationRepository.FindCommittedMutation(
                         instanceGuid,
                         expectedInstanceVersion,
-                        currentVersions.InstanceVersion,
-                        currentVersions.ProcessStateVersion,
                         idempotencyKey,
                         cancellationToken
                     );
-                return BuildMutationResponse(replayAdmission);
+                if (replayAdmission is not null)
+                {
+                    return BuildMutationResponse(replayAdmission);
+                }
             }
             catch (StorageVersionMismatchException exception)
             {
@@ -196,6 +222,39 @@ public class InstanceMutationsController(
             {
                 return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
             }
+        }
+
+        if (
+            preconditions.InstanceVersion is not null
+            && preconditions.InstanceVersion != snapshotVersions.InstanceVersion
+        )
+        {
+            return VersionPreconditionHelper.VersionMismatch(
+                Response,
+                new InstanceVersionMismatchException(
+                    snapshotVersions.InstanceVersion,
+                    snapshotVersions.ProcessStateVersion
+                )
+            );
+        }
+
+        if (
+            preconditions.ProcessStateVersion is not null
+            && preconditions.ProcessStateVersion != snapshotVersions.ProcessStateVersion
+        )
+        {
+            return VersionPreconditionHelper.VersionMismatch(
+                Response,
+                new ProcessStateVersionMismatchException(
+                    snapshotVersions.InstanceVersion,
+                    snapshotVersions.ProcessStateVersion
+                )
+            );
+        }
+
+        if (isReplayLookup)
+        {
+            return NoContent();
         }
 
         ActionResult deleteInstanceAuthorizationError = await AuthorizeDeleteInstanceMutation(
@@ -211,6 +270,15 @@ public class InstanceMutationsController(
         if (completeConfirmationAuthorizationError is not null)
         {
             return completeConfirmationAuthorizationError;
+        }
+
+        // Only the instance's own org may set the substatus or store a caller result
+        if (
+            (mutationRequest.Substatus is not null || mutationRequest.CallerResult is not null)
+            && User.GetOrg() != instance.Org
+        )
+        {
+            return Forbid();
         }
 
         if (
@@ -271,6 +339,17 @@ public class InstanceMutationsController(
             return ProcessStatusConflict(exception);
         }
 
+        ActionResult taskBindingError = ValidateTaskBindings(
+            mutationRequest,
+            existingDataElements,
+            instance,
+            application
+        );
+        if (taskBindingError is not null)
+        {
+            return taskBindingError;
+        }
+
         ActionResult duplicateDataElementIdError = ValidateDuplicateDataElementMutationIds(
             mutationRequest
         );
@@ -289,6 +368,7 @@ public class InstanceMutationsController(
         List<InstanceEvent> mutationInstanceEvents = [];
         List<DataElement> postCommitBlobCleanupDataElements = [];
         InstanceMutationApplyResult applyResult;
+        bool applyAttempted = false;
 
         async Task CleanupStagedBlobs()
         {
@@ -349,12 +429,6 @@ public class InstanceMutationsController(
                 {
                     await CleanupStagedBlobs();
                     return dataTypeError;
-                }
-
-                if (dataType.GetTaskBindingConflict(instance, isDelete: false) is { } taskBindingConflict)
-                {
-                    await CleanupStagedBlobs();
-                    return Conflict(taskBindingConflict);
                 }
 
                 Guid dataElementId = Guid.NewGuid();
@@ -453,17 +527,11 @@ public class InstanceMutationsController(
                     return dataTypeError;
                 }
 
-                if (dataType.GetTaskBindingConflict(instance, isDelete: false) is { } taskBindingConflict)
-                {
-                    await CleanupStagedBlobs();
-                    return Conflict(taskBindingConflict);
-                }
-
                 Dictionary<string, object> propertyList = BuildMetadataPropertyList(update);
                 bool hasContentUpdate = !string.IsNullOrWhiteSpace(update.ContentPartName);
                 if (hasContentUpdate)
                 {
-                    if (dataElement.Locked)
+                    if (dataElement.Locked && !dataType.IsTaskBound())
                     {
                         await CleanupStagedBlobs();
                         return Conflict(
@@ -563,7 +631,8 @@ public class InstanceMutationsController(
                         update.DataElementId,
                         propertyList,
                         expectedCurrentBlobVersion,
-                        IgnoreLock: !hasContentUpdate && update.Locked == false
+                        IgnoreLock: dataType.IsTaskBound()
+                            || (!hasContentUpdate && update.Locked == false)
                     )
                 );
             }
@@ -603,16 +672,10 @@ public class InstanceMutationsController(
                     return dataTypeError;
                 }
 
-                if (dataType.GetTaskBindingConflict(instance, isDelete: true) is { } taskBindingConflict)
-                {
-                    await CleanupStagedBlobs();
-                    return Conflict(taskBindingConflict);
-                }
-
                 dataElement.LastChanged = mutationLastChanged;
                 dataElement.LastChangedBy = mutationLastChangedBy;
                 deleteDataElements.Add(
-                    new InstanceMutationDataElementDelete(dataElement, delete.IgnoreLock)
+                    new InstanceMutationDataElementDelete(dataElement, IgnoreLock: true)
                 );
                 postCommitBlobCleanupDataElements.Add(dataElement);
             }
@@ -696,6 +759,13 @@ public class InstanceMutationsController(
                 instanceUpdateProperties.Add(nameof(Instance.CompleteConfirmations));
             }
 
+            if (mutationRequest.Substatus is not null)
+            {
+                instanceStatus ??= new InstanceStatus();
+                instanceStatus.Substatus = mutationRequest.Substatus;
+                instanceUpdateProperties.Add(nameof(InstanceStatus.Substatus));
+            }
+
             Instance instanceUpdates = new()
             {
                 Id = instance.Id,
@@ -732,6 +802,16 @@ public class InstanceMutationsController(
                 );
             }
 
+            if (mutationRequest.Substatus is not null)
+            {
+                mutationInstanceEvents.Add(
+                    _instanceEventService.BuildInstanceEvent(
+                        InstanceEventType.SubstatusUpdated,
+                        instanceUpdates
+                    )
+                );
+            }
+
             foreach (
                 (
                     InstanceEventType eventType,
@@ -763,15 +843,17 @@ public class InstanceMutationsController(
                 instanceUpdateProperties,
                 preconditions.InstanceVersion,
                 // As in Storage, the process state the request was authorized against must still be
-                // current when it commits, whether or not the caller sent a precondition.
-                preconditions.ProcessStateVersion ?? currentVersions.ProcessStateVersion,
+                // current when it commits.
+                snapshotVersions.ProcessStateVersion,
                 processState,
                 mutationInstanceEvents,
                 idempotencyKey,
                 mutationLastChanged,
-                mutationLastChangedBy
+                mutationLastChangedBy,
+                mutationRequest.CallerResult
             );
 
+            applyAttempted = true;
             applyResult = await _instanceMutationRepository.Apply(
                 instanceGuid,
                 instanceInternalId,
@@ -800,6 +882,13 @@ public class InstanceMutationsController(
             await CleanupStagedBlobs();
             return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
         }
+        catch when (!applyAttempted)
+        {
+            // Nothing references the staged blobs before Apply. A failure from Apply itself may come
+            // after the mutation committed, so only the typed failures above clean up after it.
+            await CleanupStagedBlobs();
+            throw;
+        }
 
         if (applyResult.Replayed)
         {
@@ -823,13 +912,13 @@ public class InstanceMutationsController(
                 );
             }
 
+            // Preserve versioned blobs for workflow retries. LocalTest has no orphan cleanup to reclaim them.
             foreach (DataElement dataElement in postCommitBlobCleanupDataElements)
             {
-                await _dataService.CleanupDeletedDataElementBlobs(
+                await _dataService.DeleteLegacyDataElementBlob(
                     updatedInstance,
                     dataElement,
-                    application.StorageAccountNumber,
-                    CancellationToken.None
+                    application.StorageAccountNumber
                 );
             }
         }
@@ -858,6 +947,7 @@ public class InstanceMutationsController(
                 Instance = updatedInstance,
                 CreatedDataElementIds = [.. applyResult.CreatedDataElementIds],
                 Replayed = applyResult.Replayed,
+                CallerResult = applyResult.CallerResult,
             }
         );
     }
@@ -1070,8 +1160,10 @@ public class InstanceMutationsController(
         || request.DataValues?.Count > 0
         || request.PresentationTexts?.Count > 0
         || request.AddCompleteConfirmation
+        || request.Substatus is not null
         || request.ProcessState?.State is not null
-        || request.ProcessState?.Events?.Count > 0;
+        || request.ProcessState?.Events?.Count > 0
+        || request.CallerResult is not null;
 
     private static JsonResult ProcessStatusConflict(ProcessStatusConflictException exception) =>
         new(
@@ -1131,7 +1223,8 @@ public class InstanceMutationsController(
             || request.UpdateDataElements?.Count > 0
             || request.DataValues?.Count > 0
             || request.PresentationTexts?.Count > 0
-            || request.AddCompleteConfirmation;
+            || request.AddCompleteConfirmation
+            || request.Substatus is not null;
         bool isStandaloneDelete =
             !hasUnrelatedMutationOperations
             && request.DeleteDataElements?.Count is not > 0
@@ -1145,6 +1238,54 @@ public class InstanceMutationsController(
         {
             return BadRequest(
                 "deleteInstance cannot be combined with other aggregate mutation operations."
+            );
+        }
+
+        return null;
+    }
+
+    private ActionResult ValidateSubstatus(InstanceMutationRequest request)
+    {
+        if (request.Substatus is not null && string.IsNullOrEmpty(request.Substatus.Label))
+        {
+            return BadRequest("substatus.label is required.");
+        }
+
+        return null;
+    }
+
+    private ObjectResult ValidateCallerResult(
+        InstanceMutationRequest request,
+        string idempotencyKey
+    )
+    {
+        if (request.CallerResult is null)
+        {
+            return null;
+        }
+
+        if (idempotencyKey is null)
+        {
+            return Problem(
+                detail: $"callerResult requires {StorageHeaders.IdempotencyKey}.",
+                statusCode: StatusCodes.Status400BadRequest
+            );
+        }
+
+        if (request.CallerResult.Length is 0 or > MaxCallerResultLength)
+        {
+            return Problem(
+                detail: $"callerResult must be 1 to {MaxCallerResultLength} characters long.",
+                statusCode: StatusCodes.Status400BadRequest
+            );
+        }
+
+        // Storage keeps the value in a PostgreSQL text column, which cannot hold a NUL character.
+        if (request.CallerResult.Contains('\0'))
+        {
+            return Problem(
+                detail: "callerResult must not contain a NUL character.",
+                statusCode: StatusCodes.Status400BadRequest
             );
         }
 
@@ -1265,14 +1406,8 @@ public class InstanceMutationsController(
         CancellationToken cancellationToken
     )
     {
-        IEnumerable<string> dataTypeIds = (request.CreateDataElements ?? [])
-            .Select(create => create.DataType)
-            .Concat(
-                (request.UpdateDataElements ?? [])
-                    .Select(update => update.DataElementId)
-                    .Concat((request.DeleteDataElements ?? []).Select(delete => delete.DataElementId))
-                    .Select(dataElementId => existingDataElements.GetValueOrDefault(dataElementId)?.DataType)
-            )
+        IEnumerable<string> dataTypeIds = EnumerateRequestedDataTypeWrites(request, existingDataElements)
+            .Select(write => write.DataTypeId)
             .Distinct(StringComparer.Ordinal);
 
         foreach (string dataTypeId in dataTypeIds)
@@ -1285,6 +1420,90 @@ public class InstanceMutationsController(
             {
                 return Forbid();
             }
+        }
+
+        return null;
+    }
+
+    private static ActionResult ValidateTaskBindings(
+        InstanceMutationRequest mutationRequest,
+        Dictionary<Guid, DataElement> existingDataElements,
+        Instance instance,
+        Application application
+    )
+    {
+        foreach (
+            (string dataTypeId, bool isDelete) in EnumerateRequestedDataTypeWrites(
+                mutationRequest,
+                existingDataElements
+            )
+        )
+        {
+            // The per-write validation after this rejects undeclared data types.
+            DataType dataType = application.DataTypes.FirstOrDefault(e => e.Id == dataTypeId);
+            if (dataType?.GetTaskBindingConflict(instance, isDelete) is { } conflict)
+            {
+                return conflict;
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<(string DataTypeId, bool IsDelete)> EnumerateRequestedDataTypeWrites(
+        InstanceMutationRequest mutationRequest,
+        Dictionary<Guid, DataElement> existingDataElements
+    )
+    {
+        foreach (
+            InstanceMutationCreateDataElement create in (mutationRequest.CreateDataElements ?? []).Where(
+                create => !string.IsNullOrWhiteSpace(create.DataType)
+            )
+        )
+        {
+            yield return (create.DataType, false);
+        }
+
+        // Updates and deletes take the data type from the existing element; the per-write validation
+        // answers 404 for an element that does not exist.
+        foreach (InstanceMutationUpdateDataElement update in mutationRequest.UpdateDataElements ?? [])
+        {
+            if (
+                existingDataElements.TryGetValue(update.DataElementId, out DataElement existingDataElement)
+                && !string.IsNullOrWhiteSpace(existingDataElement.DataType)
+            )
+            {
+                yield return (existingDataElement.DataType, false);
+            }
+        }
+
+        foreach (InstanceMutationDeleteDataElement delete in mutationRequest.DeleteDataElements ?? [])
+        {
+            if (
+                existingDataElements.TryGetValue(delete.DataElementId, out DataElement existingDataElement)
+                && !string.IsNullOrWhiteSpace(existingDataElement.DataType)
+            )
+            {
+                yield return (existingDataElement.DataType, true);
+            }
+        }
+    }
+
+    private ObjectResult ValidateProcessStateRequest(InstanceMutationRequest request)
+    {
+        if (
+            request.ProcessState?.State is not null
+            && (
+                request.CreateDataElements?.Count > 0
+                || request.UpdateDataElements?.Count > 0
+                || request.DeleteDataElements?.Count > 0
+            )
+        )
+        {
+            return Problem(
+                detail: "processState.state cannot be combined with data element creates, updates or deletes.",
+                statusCode: StatusCodes.Status400BadRequest
+            );
         }
 
         return null;

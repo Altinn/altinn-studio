@@ -62,4 +62,10 @@ public class ReleaseBuildInputsEntity
     /// </summary>
     [JsonProperty("maskinportenScopes")]
     public List<string> MaskinportenScopes { get; set; }
+
+    /// <summary>
+    /// The record of the accepted release: the labels the build writes on its image, by their names.
+    /// </summary>
+    [JsonProperty("releaseRecord")]
+    public Dictionary<string, string> ReleaseRecord { get; set; }
 }

@@ -8,10 +8,13 @@ export const defaultGlobalUiSettings: GlobalPageSettings = {
   showExpandWidthButton: false,
   expandedWidth: false,
   showProgress: false,
+  hideOptionalIndicator: false,
+  requiredIndicatorStyle: 'tag',
   autoSaveBehavior: 'onChangeFormData',
   taskNavigation: [],
   navigationTitle: 'navigation.form_pages',
   validationOnNavigation: undefined,
+  validateOnBackToSummary: undefined,
   hideAppNameInPdf: false,
 };
 

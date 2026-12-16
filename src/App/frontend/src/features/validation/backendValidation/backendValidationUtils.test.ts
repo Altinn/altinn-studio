@@ -5,6 +5,7 @@ import {
   mapBackendIssuesToComponentValidations,
   mapBackendIssuesToFieldValidations,
   mapBackendIssuesToTaskValidations,
+  moveIssueWithItsRows,
 } from 'src/features/validation/backendValidation/backendValidationUtils';
 import { updateIncrementalValidations } from 'src/features/validation/backendValidation/useUpdateIncrementalValidations';
 import type { BackendValidationIssue } from 'src/features/validation';
@@ -35,6 +36,8 @@ describe('getIndexedComponentId', () => {
 });
 
 describe('mapping backend issues', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   const fieldOnly = issue({ field: 'group[1].name', customTextKey: 'field-only' });
   const fieldAndComponent = issue({
     field: 'group[1].name',
@@ -73,9 +76,29 @@ describe('mapping backend issues', () => {
     expect(validations.map((v) => v.componentId)).toEqual(['input']);
   });
 
-  it('only maps issues without field and component to task validations', () => {
+  it('maps issues without field and component to task validations', () => {
     const validations = mapBackendIssuesToTaskValidations(all);
     expect(validations.map((v) => v.message.key)).toEqual(['task-only']);
+  });
+
+  it('maps issues with a field but no data element or component to task validations only, with a warning', () => {
+    const logWarnOnce = vi.spyOn(window, 'logWarnOnce').mockImplementation(() => {});
+    const fieldWithoutDataElement = issue({ field: 'a', dataElementId: undefined, customTextKey: 'unplaced' });
+    expect(mapBackendIssuesToFieldValidations([fieldWithoutDataElement])).toEqual([]);
+    expect(mapBackendIssuesToComponentValidations([fieldWithoutDataElement])).toEqual([]);
+    expect(mapBackendIssuesToTaskValidations([fieldWithoutDataElement]).map((v) => v.message.key)).toEqual([
+      'unplaced',
+    ]);
+    expect(logWarnOnce).toHaveBeenCalledWith(
+      expect.stringContaining("'Custom' returned an issue with Field 'a' but no DataElementId"),
+    );
+  });
+
+  it('does not map issues with a field and a component but no data element to task validations', () => {
+    const validations = mapBackendIssuesToTaskValidations([
+      issue({ field: 'a', dataElementId: undefined, componentId: 'input' }),
+    ]);
+    expect(validations).toEqual([]);
   });
 });
 
@@ -86,6 +109,7 @@ describe('updateIncrementalValidations', () => {
       { Patched: [issue({ source: 'Patched', field: 'other', customTextKey: 'patched' })] },
       [issue({ source: 'Kept', field: 'group[1].name', componentId: 'name', rowIndexes: [1], customTextKey: 'kept' })],
       update,
+      [],
     );
 
     expect(update).toHaveBeenCalledTimes(1);
@@ -112,6 +136,7 @@ describe('updateIncrementalValidations', () => {
         issue({ source: 'Kept', componentId: 'kept', customTextKey: 'kept' }),
       ],
       update,
+      [],
     );
 
     expect(update).toHaveBeenCalledTimes(1);
@@ -120,6 +145,105 @@ describe('updateIncrementalValidations', () => {
       ['kept', 'kept'],
       ['patched', 'new'],
     ]);
+  });
+
+  it('leaves the field validations alone when no validator ran on the save', () => {
+    const update = vi.fn();
+    updateIncrementalValidations(
+      {},
+      [issue({ source: 'Kept', field: 'group[1].name', customTextKey: 'kept' })],
+      update,
+      [],
+    );
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0]).toBeUndefined();
+  });
+
+  it('writes the field validations of issues that moved with their rows', () => {
+    const update = vi.fn();
+    updateIncrementalValidations(
+      { Patched: [] },
+      [issue({ source: 'Kept', field: 'group[2].name', customTextKey: 'kept' })],
+      update,
+      [],
+      (kept) => ({ ...kept, field: 'group[1].name' }),
+    );
+
+    const backendValidations = update.mock.calls[0][0];
+    expect(Object.keys(backendValidations['data-element'])).toEqual(['group[1].name']);
+    expect(update.mock.calls[0][4]).toEqual([expect.objectContaining({ field: 'group[1].name' })]);
+  });
+
+  it('removes issues whose row was deleted', () => {
+    const update = vi.fn();
+    updateIncrementalValidations(
+      { Patched: [] },
+      [issue({ source: 'Kept', field: 'group[2].name', customTextKey: 'kept' })],
+      update,
+      [],
+      () => undefined,
+    );
+
+    expect(update.mock.calls[0][0]['data-element']).toBeUndefined();
+    expect(update.mock.calls[0][4]).toEqual([]);
+  });
+});
+
+describe('moveIssueWithItsRows', () => {
+  const row = (id: string, extra: object = {}) => ({ altinnRowId: id, ...extra });
+  const before = { group: [row('a'), row('b'), row('c')] };
+  const move = (field: string, after: object, overrides: Partial<BackendValidationIssue> = {}) =>
+    moveIssueWithItsRows(issue({ field, ...overrides }), before, after);
+
+  it('moves the field to the new index when a row before it is deleted', () => {
+    expect(move('group[2].name', { group: [row('b'), row('c')] })?.field).toBe('group[1].name');
+  });
+
+  it('moves the field to the new index when a row is inserted before it', () => {
+    expect(move('group[1].name', { group: [row('a'), row('new'), row('b'), row('c')] })?.field).toBe('group[2].name');
+  });
+
+  it('removes the issue when its row is deleted', () => {
+    expect(move('group[1].name', { group: [row('a'), row('c')] })).toBeUndefined();
+    expect(move('group[1].name', {})).toBeUndefined();
+  });
+
+  it('follows each level of nested rows', () => {
+    const nestedBefore = {
+      group: [row('a', { sub: [row('a1')] }), row('b', { sub: [row('b1'), row('b2')] })],
+    };
+    const nestedAfter = { group: [row('b', { sub: [row('b2')] })] };
+    expect(moveIssueWithItsRows(issue({ field: 'group[1].sub[1].name' }), nestedBefore, nestedAfter)?.field).toBe(
+      'group[0].sub[0].name',
+    );
+  });
+
+  it('moves the row indexes of the component along with the field', () => {
+    const moved = move('group[2].name', { group: [row('b'), row('c')] }, { componentId: 'name', rowIndexes: [2] });
+    expect(moved).toMatchObject({ field: 'group[1].name', componentId: 'name', rowIndexes: [1] });
+  });
+
+  it('moves the row indexes of the component when its field is in a list inside the row', () => {
+    const moved = move('group[2].tags[0]', { group: [row('b'), row('c')] }, { componentId: 'tags', rowIndexes: [2] });
+    expect(moved).toMatchObject({ field: 'group[1].tags[0]', rowIndexes: [1] });
+  });
+
+  it('keeps the row indexes of the component when they point to other rows than the field', () => {
+    const moved = move('group[2].name', { group: [row('b'), row('c')] }, { componentId: 'other', rowIndexes: [0] });
+    expect(moved).toMatchObject({ field: 'group[1].name', rowIndexes: [0] });
+  });
+
+  it('returns the same issue when its rows did not move', () => {
+    const unmoved = issue({ field: 'group[1].name' });
+    expect(moveIssueWithItsRows(unmoved, before, { group: [row('a'), row('b')] })).toBe(unmoved);
+  });
+
+  it('keeps the field when the rows have no row ids, or the data is not loaded', () => {
+    const inList = issue({ field: 'list[1]' });
+    expect(moveIssueWithItsRows(inList, { list: ['x', 'y'] }, { list: ['y'] })).toBe(inList);
+    const inGroup = issue({ field: 'group[1].name' });
+    expect(moveIssueWithItsRows(inGroup, undefined, before)).toBe(inGroup);
   });
 });
 

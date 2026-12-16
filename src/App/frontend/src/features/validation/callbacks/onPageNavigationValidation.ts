@@ -4,12 +4,18 @@ import type { PageValidation } from '@app/layout-contract/generated/common.gener
 
 import { useRefetchInitialValidations } from 'src/core/queries/backendValidation';
 import { FormStore } from 'src/features/form/FormContext';
-import { getValidationsForNode } from 'src/features/validation/deriveValidationState';
+import { getNodeRefValidations } from 'src/features/validation/deriveValidationState';
 import { getVisibilityMask } from 'src/features/validation/utils';
 import { useWaitForValidation } from 'src/features/validation/validationContext';
 import { useGetDerivedValidationState } from 'src/features/validation/validationHooks';
 import { usePageOrder } from 'src/hooks/useNavigatePage';
 import { useOurEffectEvent } from 'src/hooks/useOurEffectEvent';
+
+type PageNavigationValidation = (
+  currentPage: string,
+  config: PageValidation,
+  isCancelled?: () => boolean,
+) => Promise<boolean>;
 
 /**
  * Checks if a page has validation errors as specified by the config.
@@ -24,7 +30,7 @@ export function useOnPageNavigationValidation() {
   const store = FormStore.raw.useStore();
 
   /* Ensures the callback will have the latest state */
-  const callback = useOurEffectEvent(async (currentPage: string, config: PageValidation): Promise<boolean> => {
+  const callback = useOurEffectEvent<PageNavigationValidation>(async (currentPage, config, isCancelled) => {
     const pageConfig = config.page ?? 'current';
 
     const mask = getVisibilityMask(config.show);
@@ -75,7 +81,13 @@ export function useOnPageNavigationValidation() {
     // We need to get updated validations from backend to validate subform
     if (scope.hasSubform) {
       await refetchInitialValidations();
+      if (isCancelled?.()) {
+        return false;
+      }
       await validating();
+      if (isCancelled?.()) {
+        return false;
+      }
       scope = buildScope();
     }
 
@@ -84,7 +96,7 @@ export function useOnPageNavigationValidation() {
     let hasErrors = false;
     for (const [pageKey, nodeIds] of scope.nodeIdsPerPage.entries()) {
       const hasErrorsOnPage = nodeIds.some((id) => {
-        const validations = getValidationsForNode(scope.derived, id, mask, 'error');
+        const validations = getNodeRefValidations(scope.derived, id, mask, 'error');
         if (validations.length > 0) {
           onCurrentOrPreviousPage = onCurrentOrPreviousPage || scope.nodesOnCurrentOrPreviousPages.has(id);
           return true;
@@ -99,10 +111,13 @@ export function useOnPageNavigationValidation() {
     return hasErrors ? onCurrentOrPreviousPage : false;
   });
 
-  return useCallback(
-    async (currentPage: string, config: PageValidation) => {
+  return useCallback<PageNavigationValidation>(
+    async (currentPage, config, isCancelled) => {
       await validating();
-      return callback(currentPage, config);
+      if (isCancelled?.()) {
+        return false;
+      }
+      return callback(currentPage, config, isCancelled);
     },
     [callback, validating],
   );

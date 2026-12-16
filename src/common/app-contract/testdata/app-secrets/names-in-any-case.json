@@ -1,0 +1,18 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "names": ["shared-apikey"]
+  },
+  "vault": [
+    {
+      "name": "Shared-ApiKey",
+      "value": "shared-key"
+    }
+  ],
+  "file": {
+    "Shared-ApiKey": "shared-key"
+  },
+  "configuration": {
+    "Shared-ApiKey": "shared-key"
+  }
+}

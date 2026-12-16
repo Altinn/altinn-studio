@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const testFluxVersion = "v2.0.0"
+
 const testSourceControllerManifest = `apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -39,14 +41,14 @@ func TestBuildFluxManifestAppliesInstallDefaults(t *testing.T) {
 		"source-controller.yaml": []byte(testSourceControllerManifest),
 		"policies.yaml":          []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: policies\n"),
 		"rbac.yaml":              []byte("apiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: rbac\n"),
-	}, []string{"source-controller"})
+	}, testFluxVersion, []string{"source-controller"})
 	if err != nil {
 		t.Fatalf("buildFluxManifest() error = %v", err)
 	}
 
 	for _, want := range []string{
 		"name: rbac-flux-system\n  namespace: flux-system",
-		"app.kubernetes.io/version: " + fluxVersion,
+		"app.kubernetes.io/version: " + testFluxVersion,
 		"kubernetes.io/os: linux",
 		"image: ghcr.io/fluxcd/source-controller:v1.0.0",
 		"- --events-addr=\n        - --watch-all-namespaces=true\n",
@@ -106,7 +108,7 @@ func TestReadTarGz(t *testing.T) {
 }
 
 func TestBuildFluxManifestRequiresRBAC(t *testing.T) {
-	if _, err := buildFluxManifest(nil, nil); !errors.Is(err, errFluxManifestArchive) {
+	if _, err := buildFluxManifest(nil, testFluxVersion, nil); !errors.Is(err, errFluxManifestArchive) {
 		t.Fatalf("buildFluxManifest() error = %v, want missing RBAC", err)
 	}
 }
@@ -121,6 +123,9 @@ func TestDownloadFluxManifestsPreservesStatus(t *testing.T) {
 				if !ok || time.Until(deadline) > fluxManifestsDownloadTimeout {
 					t.Fatal("manifest request has no bounded deadline")
 				}
+				if !strings.Contains(req.URL.Path, "/download/"+testFluxVersion+"/") {
+					t.Fatalf("manifest request for %s, want release %s", req.URL, testFluxVersion)
+				}
 				return &http.Response{
 					StatusCode: status,
 					Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
@@ -128,7 +133,7 @@ func TestDownloadFluxManifestsPreservesStatus(t *testing.T) {
 				}, nil
 			}),
 		}
-		_, err := downloadFluxManifests(t.Context())
+		_, err := downloadFluxManifests(t.Context(), testFluxVersion)
 		if err == nil || !strings.Contains(err.Error(), http.StatusText(status)) ||
 			errors.Is(
 				err,

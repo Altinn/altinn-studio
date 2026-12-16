@@ -37,4 +37,9 @@ public class DeployEventRequest
     /// </summary>
     [Required]
     public required string Environment { get; set; }
+
+    /// <summary>
+    /// Whether Flux will try a failed install again: an app's first install retries until it succeeds.
+    /// </summary>
+    public bool WillRetry { get; set; }
 }

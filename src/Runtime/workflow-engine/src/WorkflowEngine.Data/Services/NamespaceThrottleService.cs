@@ -586,7 +586,8 @@ internal sealed class NamespaceThrottleService(
                 var anchor = StepExtensions.ResolveRetryAnchor(
                     candidate.LastDeferredAt,
                     candidate.PreviousStepUpdatedAt,
-                    candidate.StepCreatedAt
+                    candidate.StepCreatedAt,
+                    candidate.WorkflowResumedAt
                 );
                 var deadline = strategy.GetDeadline(anchor);
 

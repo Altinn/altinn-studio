@@ -26,6 +26,44 @@ internal sealed class HelmRelease
         return null;
     }
 
+    public string? GetUid() =>
+        _root.TryGetProperty("metadata", out var metadata)
+        && metadata.TryGetProperty("uid", out var uid)
+        && uid.ValueKind == JsonValueKind.String
+            ? uid.GetString()
+            : null;
+
+    /// <summary>
+    /// Whether the HelmRelease is being deleted: Kubernetes has set its deletion timestamp, and Flux's finalizer keeps
+    /// it until helm-controller has uninstalled the release.
+    /// </summary>
+    public bool IsBeingDeleted() =>
+        _root.TryGetProperty("metadata", out var metadata)
+        && metadata.TryGetProperty("deletionTimestamp", out var deletionTimestamp)
+        && deletionTimestamp.ValueKind == JsonValueKind.String;
+
+    /// <summary>
+    /// The HelmRelease's <c>spec.install.remediation.retries</c>, or null when it sets none. A negative number retries a
+    /// failed install without a limit.
+    /// </summary>
+    public int? GetInstallRemediationRetries() =>
+        _root.TryGetProperty("spec", out var spec)
+        && spec.TryGetProperty("install", out var install)
+        && install.TryGetProperty("remediation", out var remediation)
+        && remediation.TryGetProperty("retries", out var retries)
+        && retries.ValueKind == JsonValueKind.Number
+        && retries.TryGetInt32(out int value)
+            ? value
+            : null;
+
+    /// <summary>
+    /// Whether the HelmRelease is suspended: helm-controller then leaves it alone, and so does not retry its install.
+    /// </summary>
+    public bool IsSuspended() =>
+        _root.TryGetProperty("spec", out var spec)
+        && spec.TryGetProperty("suspend", out var suspend)
+        && suspend.ValueKind == JsonValueKind.True;
+
     public string? GetImageTag()
     {
         if (

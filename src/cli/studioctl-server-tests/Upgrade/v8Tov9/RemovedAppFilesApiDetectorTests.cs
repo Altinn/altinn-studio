@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 
@@ -13,7 +14,7 @@ public sealed class RemovedAppFilesApiDetectorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private CSharpSourceScanner Scanner() => new(Path.Combine(_app.Root, "App"));
+    private CSharpSourceScanner Scanner() => _app.Scan();
 
     private static IEnumerable<string> Locations(MigrationResult result) =>
         result.Warnings.Where(static w => w.Contains(".cs:", StringComparison.Ordinal));
@@ -96,6 +97,33 @@ public sealed class RemovedAppFilesApiDetectorTests : IDisposable
                 "logic/Paths.cs:6: JSON_SCHEMA_FILENAME",
             ],
             Locations(result).Select(Normalize)
+        );
+    }
+
+    [Fact]
+    public void SyntaxOnlyRerunKeepsRemovedSettingsBehindConditionalAccess()
+    {
+        _app.Write(
+            "logic/Settings.cs",
+            """
+            using Altinn.App.Core.Configuration;
+            public class Settings(AppSettings? settings)
+            {
+                public bool Enabled => settings?.EnableEFormidling ?? false;
+                public string Footer => settings?.FooterFileName?.Trim() ?? "";
+                public string? Kept => settings?.AppOidcProvider;
+            }
+            """
+        );
+
+        var scanner = Scanner();
+        Assert.Equal(
+            ["logic/Settings.cs:4: EnableEFormidling"],
+            Locations(new LegacyEFormidlingCodeDetector(scanner).Detect()).Select(Normalize)
+        );
+        Assert.Equal(
+            ["logic/Settings.cs:5: FooterFileName"],
+            Locations(new RemovedAppSettingsMemberDetector(scanner).Detect()).Select(Normalize)
         );
     }
 

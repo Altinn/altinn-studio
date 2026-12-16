@@ -1,4 +1,5 @@
 #nullable disable
+using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Services;
@@ -40,7 +41,7 @@ public class PaymentUserActionTests
             PaymentDetails = new PaymentDetails { PaymentId = "1", RedirectUrl = "https://example.com" },
         };
 
-        var userActionContext = new UserActionContext(instance, 1337);
+        var userActionContext = CreateUserActionContext(instance, 1337);
 
         _paymentServiceMock
             .Setup(x =>
@@ -78,7 +79,7 @@ public class PaymentUserActionTests
             PaymentDetails = new PaymentDetails { PaymentId = null, RedirectUrl = null },
         };
 
-        var userActionContext = new UserActionContext(instance, 1337);
+        var userActionContext = CreateUserActionContext(instance, 1337);
 
         _paymentServiceMock
             .Setup(x =>
@@ -114,7 +115,7 @@ public class PaymentUserActionTests
             PaymentDetails = new PaymentDetails { PaymentId = "1", RedirectUrl = "https://example.com" },
         };
 
-        var userActionContext = new UserActionContext(instance, 1337);
+        var userActionContext = CreateUserActionContext(instance, 1337);
 
         _paymentServiceMock
             .Setup(x =>
@@ -135,6 +136,13 @@ public class PaymentUserActionTests
                     errorType: ProcessErrorType.Conflict
                 )
             );
+    }
+
+    private static UserActionContext CreateUserActionContext(Instance instance, int userId)
+    {
+        var dataMutator = new Mock<IInstanceDataMutator>();
+        dataMutator.SetupGet(m => m.Instance).Returns(instance);
+        return new UserActionContext(dataMutator.Object, userId);
     }
 
     private PaymentUserAction CreatePaymentUserAction(string testBpmnFilename = "payment-task-process.bpmn")

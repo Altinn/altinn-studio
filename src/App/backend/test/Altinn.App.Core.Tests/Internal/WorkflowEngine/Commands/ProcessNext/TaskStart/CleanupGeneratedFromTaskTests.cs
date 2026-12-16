@@ -12,25 +12,24 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.Tas
 
 public class CleanupGeneratedFromTaskTests
 {
-    private static (
-        WorkflowEngineCommandContext Context,
-        Mock<IInstanceDataMutator> MutatorMock
-    ) CreateContextWithMutator(Instance instance)
+    private static (UnitOfWorkCommandContext Context, Mock<IInstanceDataMutator> MutatorMock) CreateContextWithMutator(
+        Instance instance
+    )
     {
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        var context = new WorkflowEngineCommandContext
+        var context = new UnitOfWorkCommandContext
         {
             StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = CancellationToken.None,
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = CleanupGeneratedFromTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 Payload = null,
                 State = "{}",
                 WorkflowId = Guid.Empty,
@@ -93,7 +92,7 @@ public class CleanupGeneratedFromTaskTests
         var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IUnitOfWorkCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -115,7 +114,7 @@ public class CleanupGeneratedFromTaskTests
         var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IUnitOfWorkCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
@@ -133,7 +132,7 @@ public class CleanupGeneratedFromTaskTests
         var (context, mutatorMock) = CreateContextWithMutator(instance);
 
         // Act
-        var result = await ((IWorkflowEngineCommand)command).Execute(context);
+        var result = await ((IUnitOfWorkCommand)command).Execute(context);
 
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);

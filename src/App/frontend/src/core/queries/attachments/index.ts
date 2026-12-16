@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 
 import { useIsMutating, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
-import type { AxiosError } from 'axios';
+import type { HttpError } from '@studio/http-client';
 import type { StoreApi } from 'zustand';
 
 import { useAppMutations } from 'src/core/queries/AppQueriesProvider';
@@ -15,6 +15,7 @@ import {
 import { mutationResult } from 'src/core/queries/mutationResult';
 import { isDataPostError } from 'src/features/attachments/isDataPostError';
 import { type PendingAttachmentMutation } from 'src/features/attachments/tools';
+import { FormStore } from 'src/features/form/FormContext';
 import { useLaxInstanceId, useOptimisticallyRemoveDataElement } from 'src/features/instance/InstanceContext';
 import { useCurrentLanguage } from 'src/features/language/LanguageProvider';
 import { backendValidationIssueGroupListToObject } from 'src/features/validation';
@@ -34,6 +35,8 @@ export interface AttachmentUploadVariables {
 interface AttachmentRemoveVariables {
   nodeId: string;
   dataElementId: string;
+  /** Runs after the data element is deleted, while the form data is still locked. */
+  onRemoved?: () => void;
 }
 
 interface AttachmentUpdateVariables {
@@ -73,7 +76,7 @@ export const AttachmentMutations = {
         }
         return doAttachmentUpload(instanceId, dataTypeId, language, file);
       },
-      onError: (error: AxiosError) => {
+      onError: (error: HttpError) => {
         if (!isDataPostError(error.response?.data)) {
           window.logError('Failed to upload attachment:\n', error.message);
         }
@@ -87,17 +90,28 @@ export const AttachmentMutations = {
     const instanceId = useLaxInstanceId();
     const language = useCurrentLanguage();
     const optimisticallyRemoveDataElement = useOptimisticallyRemoveDataElement();
+    // Deleting a data element changes the instance, so it must not run at the same time as a form data save. The
+    // backend would reject whichever of them finishes last, as the instance changed since it was read. The lock is
+    // taken inside the mutation, so the removal counts as pending attachment work while it waits for the lock.
+    const lock = FormStore.data.useLocking('__attachment__remove__');
 
     const mutation = useMutation({
       mutationKey: attachmentMutationKeys.remove(),
-      mutationFn: ({ dataElementId }: AttachmentRemoveVariables) => {
+      mutationFn: async ({ dataElementId, onRemoved }: AttachmentRemoveVariables) => {
         if (!instanceId) {
           throw new Error('Missing instanceId, cannot remove attachment');
         }
-        return doAttachmentRemove(instanceId, dataElementId, language);
+        const { unlock } = await lock();
+        try {
+          const result = await doAttachmentRemove(instanceId, dataElementId, language);
+          optimisticallyRemoveDataElement(dataElementId);
+          onRemoved?.();
+          return result;
+        } finally {
+          unlock();
+        }
       },
-      onError: (error: AxiosError) => window.logError('Failed to delete attachment:\n', error),
-      onSuccess: (_data, { dataElementId }) => optimisticallyRemoveDataElement(dataElementId),
+      onError: (error: HttpError) => window.logError('Failed to delete attachment:\n', error),
     });
     return mutationResult(mutation);
   },
@@ -115,7 +129,7 @@ export const AttachmentMutations = {
         }
         return doUpdateAttachmentTags({ instanceId, dataElementId, setTagsRequest });
       },
-      onError: (error: AxiosError) => window.logError('Failed to add tag to attachment:\n', error),
+      onError: (error: HttpError) => window.logError('Failed to add tag to attachment:\n', error),
       onSuccess: (data) => {
         if (data.validationIssues) {
           updateIncrementalValidations(backendValidationIssueGroupListToObject(data.validationIssues));

@@ -1,3 +1,8 @@
+import os
+import subprocess
+import sys
+import uuid
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -5,6 +10,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from shared.config import get_config
 from shared.utils import langfuse_utils
 from shared.utils.langfuse_utils import (
     _PropagatedAttributesProcessor,
@@ -12,6 +18,7 @@ from shared.utils.langfuse_utils import (
     get_trace_developer,
     propagate_span_attributes,
 )
+from shared.utils.pii_masking import session_masker
 
 
 def _client_with_root(*rows):
@@ -54,6 +61,37 @@ class TestDeleteScore:
         client.api.scores.delete.assert_called_once_with("trace-1:user_feedback")
 
 
+class TestMaskPersonalData:
+    def test_the_client_masks_each_observation(self):
+        settings = SimpleNamespace(
+            LANGFUSE_ENABLED=True,
+            LANGFUSE_SECRET_KEY="sk-lf-test",
+            LANGFUSE_PUBLIC_KEY="pk-lf-test",
+            LANGFUSE_HOST="https://langfuse.example",
+            LANGFUSE_RELEASE="test",
+            LANGFUSE_ENVIRONMENT="test",
+        )
+        with (
+            patch.object(langfuse_utils, "Langfuse") as langfuse,
+            patch.object(langfuse_utils, "config", settings),
+            patch.object(langfuse_utils, "_initialized", False),
+            patch.object(langfuse_utils, "_client", None),
+            patch("opentelemetry.trace.set_tracer_provider"),
+        ):
+            langfuse_utils.init_langfuse()
+
+        mask = langfuse.call_args.kwargs["mask"]
+        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring MASKED_PHONE_1"}
+
+    def test_a_trace_has_the_placeholders_that_the_model_calls_of_the_session_have(self):
+        with session_masker(uuid.uuid4().hex) as masker:
+            masker.mask("kari.nordmann@example.com")
+
+            masked = langfuse_utils.mask_personal_data(data={"output": "68051234, kari.nordmann@example.com"})
+
+        assert masked == {"output": "MASKED_PHONE_1, MASKED_EMAIL_1"}
+
+
 class TestPropagateSpanAttributes:
     def _tracer(self):
         exporter = InMemorySpanExporter()
@@ -85,3 +123,26 @@ class TestPropagateSpanAttributes:
             pass
 
         assert "k" not in (exporter.get_finished_spans()[0].attributes or {})
+
+
+def test_a_client_the_sdk_builds_itself_reaches_the_assistants_langfuse():
+    """get_client() returns a client even when init_langfuse() failed, and the SDK
+    builds it from the environment, which an old .env can point at cloud.langfuse.com.
+    It runs in its own process, because a client serves every later get_client() call."""
+    stale = {"LANGFUSE_BASE_URL": "https://cloud.langfuse.com", "LANGFUSE_HOST": "https://cloud.langfuse.com"}
+    script = (
+        "import shared.config\n"
+        "from langfuse import Langfuse\n"
+        "print(Langfuse(public_key='pk-lf-test', secret_key='sk-lf-test', tracing_enabled=False)._base_url)"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[3],
+        env={**os.environ, **stale},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert result.stdout.strip() == get_config().LANGFUSE_HOST

@@ -150,6 +150,13 @@ public class IGiteaClientMock : IGiteaClient
         return GetFileAsync(org, app, filePath, reference);
     }
 
+    public Task<Stream> GetArchiveAsync(
+        string org,
+        string repository,
+        string commit,
+        CancellationToken cancellationToken = default
+    ) => throw new NotImplementedException();
+
     public Task<Repository> GetRepository(string org, string repository)
     {
         Repository returnRepository = null;

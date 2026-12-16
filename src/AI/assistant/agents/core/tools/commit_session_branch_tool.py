@@ -74,7 +74,7 @@ def _commit_to_push_again(ctx: LoopContext) -> str | None:
         return None
     head = git_ops.head_commit(ctx.repo_path)
     # The short hash, in the format that `git_ops.commit` returns.
-    return head[:8] if head else None
+    return head[: git_ops.SHORT_HASH_LENGTH] if head else None
 
 
 class CommitSessionBranchArgs(BaseModel):
@@ -166,7 +166,7 @@ class CommitSessionBranchTool(WriteTool[CommitSessionBranchArgs]):
                 metadata={"commit": commit_hash, "branch": branch, "pushed": False},
             )
 
-        # The render check runs only if the remote branch has the latest commit.
+        # The final message calls the changes saved only if the remote branch has the latest commit.
         ctx.extras["session_pushed"] = True
         return ToolResult(
             content=f"Committed {commit_hash} to {branch} and pushed.",

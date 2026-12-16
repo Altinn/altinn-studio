@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import { forwardRef } from 'react';
 import type { JSX } from 'react';
 
 import { SigningActionsDef } from 'src/layout/SigningActions/config.def.generated';
@@ -13,6 +13,11 @@ export class SigningActions extends SigningActionsDef {
       return <SigningActionsComponent {...props} />;
     },
   );
+
+  canBeRequired(): boolean {
+    // The on-behalf-of chooser is required, and whether it shows depends on who the user can sign for.
+    return true;
+  }
 
   renderLayoutValidators(props: ComponentLayoutValidationProps<'SigningActions'>): JSX.Element | null {
     return <ValidateSigningTaskType {...props} />;

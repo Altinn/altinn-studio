@@ -26,7 +26,6 @@ from agents.core import (
     DiscardFileChangesTool,
     EditFileTool,
     LoopContext,
-    PreviewRenderCheckTool,
     VerifyChangesTool,
     WriteFileTool,
 )
@@ -78,7 +77,6 @@ class TestPermission:
             (DiscardFileChangesTool, {"path": "f.txt"}),
             (VerifyChangesTool, {}),
             (CommitSessionBranchTool, {"message": "msg"}),
-            (PreviewRenderCheckTool, {}),
             (DatamodelSyncTool, {"schema_path": "App/models/model.schema.json"}),
         ],
     )
@@ -561,7 +559,7 @@ class TestCommitSessionBranch:
         assert not result.is_error
         # Cached branch name persists across the session.
         assert ctx.extras["session_branch"].startswith("assistant_")
-        # The render check runs only after a push that succeeded.
+        # The final message calls the changes saved only after a push that succeeded.
         assert ctx.extras.get("session_pushed") is True
 
         # Second commit should reuse the cached branch.

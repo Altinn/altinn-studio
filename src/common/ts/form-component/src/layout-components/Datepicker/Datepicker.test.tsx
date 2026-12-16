@@ -1,9 +1,9 @@
 import type { ComponentProps } from 'react';
 
-import { renderWithTranslations } from '@app/form-component/test/renderWithTranslations';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { renderWithTranslations } from '../../test/renderWithTranslations';
 import { Datepicker } from './Datepicker';
 
 const render = (
@@ -84,6 +84,26 @@ describe('Datepicker', () => {
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
     await user.click(screen.getByRole('button', { name: 'Open date picker' }));
     expect(screen.getByRole('grid')).toBeInTheDocument();
+  });
+
+  describe('in a time zone behind UTC', () => {
+    const originalTimeZone = process.env.TZ;
+    beforeEach(() => {
+      process.env.TZ = 'America/New_York';
+    });
+    afterEach(() => {
+      process.env.TZ = originalTimeZone;
+    });
+
+    it('selects the stored date in the calendar, not the day before', async () => {
+      const user = userEvent.setup();
+      render({ value: '2025-03-15', format: 'dd.MM.yyyy' });
+
+      await user.click(screen.getByRole('button', { name: 'Open date picker' }));
+
+      expect(screen.getByRole('textbox')).toHaveValue('15.03.2025');
+      expect(screen.getByRole('gridcell', { selected: true })).toHaveTextContent('15');
+    });
   });
 
   it('keeps month/year selection and date limits available after lazy opening', async () => {

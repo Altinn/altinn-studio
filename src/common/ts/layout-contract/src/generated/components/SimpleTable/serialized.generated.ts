@@ -6,8 +6,8 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 
 export interface Columns {
   header: string;
@@ -44,4 +44,4 @@ export type CompSimpleTableSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: a23c60102fda83f5ce36c9722ff8fd5a96411fd3f0afeccdd76e0ffdac55fcfb
+// Source hash: 766db80cec77da6464a97aff34ecbea0937f652400aed305849e5bf6c8e2be7e

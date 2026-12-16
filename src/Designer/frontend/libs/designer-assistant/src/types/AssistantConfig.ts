@@ -1,4 +1,4 @@
-import type { UserAttachment, Source } from './ChatThread';
+import type { Source } from './ChatThread';
 
 export interface AssistantMessageData {
   response?: string;
@@ -78,8 +78,6 @@ export interface ErrorEvent extends WorkflowEventBase {
     success?: boolean;
     status?: string;
     message?: string;
-    /** Alternative goal phrasings the backend suggests when a goal is rejected. */
-    suggestions?: string[];
   };
 }
 
@@ -103,27 +101,3 @@ export type WorkflowEvent =
   | DoneEvent
   | ErrorEvent
   | PermissionRequestEvent;
-
-export interface WorkflowRequest {
-  session_id: string;
-  goal: string;
-  org: string;
-  app: string;
-  branch: string;
-  allow_app_changes: boolean;
-  attachments?: UserAttachment[];
-}
-
-export interface ParsedIntent {
-  suggestions?: string[];
-  [key: string]: unknown;
-}
-
-export interface AgentResponse {
-  accepted: boolean;
-  session_id: string;
-  message: string;
-  mode?: 'chat' | 'edit';
-  app_name?: string;
-  parsed_intent?: ParsedIntent;
-}

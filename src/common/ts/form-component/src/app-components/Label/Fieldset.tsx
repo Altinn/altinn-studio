@@ -1,15 +1,16 @@
-import React, { type JSX, type PropsWithChildren, type ReactElement } from 'react';
+import { useId } from 'react';
+import type { JSX, PropsWithChildren, ReactElement } from 'react';
 
-import { Flex } from '@app/form-component/app-components/Flex/Flex';
 import {
   Fieldset as DesignsystemetFieldset,
   Label as DesignsystemetLabel,
 } from '@digdir/designsystemet-react';
 import cn from 'classnames';
-import type { IGridStyling } from '@app/form-component/app-components/Flex/Flex';
 import type { LabelProps as DesignsystemetLabelProps } from '@digdir/designsystemet-react';
 
+import { Flex } from '../Flex/Flex';
 import labelClasses from './Label.module.css';
+import type { IGridStyling } from '../Flex/Flex';
 
 export type FieldsetProps = {
   id?: string;
@@ -43,7 +44,7 @@ export function Fieldset({
   size = 'md',
   optionalIndicator,
 }: PropsWithChildren<FieldsetProps>) {
-  const generatedId = React.useId();
+  const generatedId = useId();
   const baseId = id ?? `fieldset-${generatedId}`;
   const legendId = `${baseId}-legend`;
   const descriptionId = `${baseId}-description`;

@@ -25,6 +25,7 @@ var (
 	errRotateJWKSInvalidKeyFormat     = errors.New("invalid key format")
 	errFindActiveKeyNoKeys            = errors.New("JWKS has no keys")
 	errFindActiveKeyUnexpectedCertLen = errors.New("unexpected number of certificates for key")
+	errFindActiveKeyNilKey            = errors.New("JWKS has a null key")
 )
 
 const DefaultX509SignatureAlgo x509.SignatureAlgorithm = x509.SHA512WithRSA
@@ -167,7 +168,8 @@ func (s *CryptoService) createCert(
 	return cert, rsaKey, nil
 }
 
-// RotateJwks creates a new JWKS with a fresh key, retaining the previous active key.
+// RotateJwks creates a new JWKS with a fresh key, retaining the previous active key unless it has
+// expired. Maskinporten rejects a key set with an expired key.
 // The caller is responsible for deciding when rotation is needed.
 // Returns the new JWKS with at most 2 keys (newest + previous).
 func (s *CryptoService) RotateJwks(
@@ -200,7 +202,9 @@ func (s *CryptoService) RotateJwks(
 	if err != nil {
 		return nil, fmt.Errorf("create rotated JWKS: %w", err)
 	}
-	newJwks.Keys = append(newJwks.Keys, activeKey)
+	if !activeKey.ExpiredAt(s.clock.Now()) {
+		newJwks.Keys = append(newJwks.Keys, activeKey)
+	}
 	// Keep max 2 keys (newest + previous) to avoid unbounded growth
 	if len(newJwks.Keys) > 2 {
 		newJwks.Keys = newJwks.Keys[:2]
@@ -218,6 +222,9 @@ func FindActiveKey(jwks *Jwks) (*Jwk, error) {
 	var activeKey *Jwk
 	for i := range len(jwks.Keys) {
 		key := jwks.Keys[i]
+		if key == nil {
+			return nil, errFindActiveKeyNilKey
+		}
 		certificates := key.Certificates()
 		if len(certificates) != 1 {
 			return nil, fmt.Errorf("%w '%s': %d", errFindActiveKeyUnexpectedCertLen, key.KeyID(), len(certificates))

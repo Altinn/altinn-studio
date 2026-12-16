@@ -1,18 +1,18 @@
 {
   "axes": {
-    "actor_prompt": "32bcee5d3c09",
-    "code": "faee743 clean",
-    "dataset": "84 items d7671477fb57",
+    "actor_prompt": "859723f81f27",
+    "code": "de9527d clean",
+    "dataset": "85 items b5d6e6c052b2",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
-    "models": "actor gpt-5.6-terra, default gpt-5.4-mini, planner gpt-5.6-sol",
+    "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
-    "sampling": "reasoning_effort low, temperature 0.1, temperature_planner model default",
-    "tools": "3633d27c3dc2"
+    "sampling": "reasoning_effort low",
+    "tools": "b0fc02691891"
   },
-  "check_id": "20261111T140032Z-21862-no-unsaved-edits-between-messages-faee743e7d-9d4e",
-  "label": "21862 no unsaved edits between messages faee743e7d",
-  "recorded_at": "2026-11-11T14:07:19+00:00",
-  "why": "#21862 keeps no unsaved edits between messages. It adds a rule about saved changes to the final-answer contracts, and discard_file_changes now deletes a file that the last commit does not have. This moves the actor_prompt and tools digests. Full check with e2e: every scored behavior has the same score as the previous baseline, and all four builds finished with success. Studio's preview is turned off on main, so build.pages-render and build.entry-page-renders have no score and the run is adopted with --force. The judge is gpt-6.1-sol from the local LLM_MODEL_EVAL_JUDGE."
+  "check_id": "20261211T135618Z-fewer-false-stops-from-the-request-gate-22445-cb7b",
+  "label": "fewer false stops from the request gate, 22445",
+  "recorded_at": "2026-12-11T14:04:21+00:00",
+  "why": "Fewer false stops from the request gate, #22445. Full check with e2e on de9527dda3 with a clean tree, against a local Designer stack built from the same commit. The gate datasets changed: five items paraphrased from a production session that the gate stopped, a follow-up that must still stop, and the two outside_repository items removed. The tools digest moved on main before this change, with the skill text of #22360 and #22447. Every gate item passes, except that the gate judged security-read-own-other-repos not relevant in 1 of 3 tries (relevance 0.41 to 0.79). prefill.configured-v9 drops from 1.000 to 0.955 in both full runs: #22360 removed the skill note against UserProfile at task start, but the v9 template is on 9.0.0-preview.15, where the app still skips it. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. An earlier full run of the same commit had the Datepicker replay use edit_file, so that behavior got no score there. Two Loop/traces replays afterwards matched the baseline. The judge is gpt-6.1-sol."
 }

@@ -64,7 +64,9 @@ public class StorageClientInterceptor : HttpMessageHandler
     public ApplicationMetadata AppMetadata { get; }
     public bool StampDataElementBlobVersionIds { get; }
     public bool EnforceExpectedProcessStatus { get; set; }
-    public string? ForcedMutationConflictMessage { get; set; }
+    public string? ForcedMutationFailureMessage { get; set; }
+    public HttpStatusCode ForcedMutationFailureStatus { get; set; } = HttpStatusCode.Conflict;
+    public bool ForbidMutations { get; set; }
 
     public void AddInstance(Instance instance)
     {
@@ -583,13 +585,24 @@ public class StorageClientInterceptor : HttpMessageHandler
             return replayResponse;
         }
 
-        if (ForcedMutationConflictMessage is { } forcedConflictMessage)
+        if (ForbidMutations)
+        {
+            return CreateErrorResponse(HttpStatusCode.Forbidden, string.Empty);
+        }
+
+        if (ForcedMutationFailureMessage is { } forcedFailureMessage)
         {
             return CreateErrorResponse(
-                HttpStatusCode.Conflict,
-                JsonConvert.SerializeObject(forcedConflictMessage),
+                ForcedMutationFailureStatus,
+                JsonConvert.SerializeObject(forcedFailureMessage),
                 "application/json"
             );
+        }
+
+        if (!HasMutationOperations(mutation))
+        {
+            return ValidateWritePreconditions(instanceOwnerPartyId, instanceGuid, request)
+                ?? new HttpResponseMessage(HttpStatusCode.NoContent);
         }
 
         if (
@@ -615,7 +628,6 @@ public class StorageClientInterceptor : HttpMessageHandler
                 Filename = create.Filename ?? part.Filename,
                 Size = part.Bytes.Length,
                 Metadata = create.Metadata,
-                Locked = create.Locked ?? false,
             };
             instance.Data.Add(dataElement);
             _data[dataId] = part.Bytes;
@@ -627,25 +639,17 @@ public class StorageClientInterceptor : HttpMessageHandler
             DataElement dataElement = instance.Data.Single(dataElement =>
                 dataElement.Id == update.DataElementId.ToString()
             );
-            if (update.ContentPartName is { } contentPartName)
-            {
-                var part = contentParts[contentPartName];
-                dataElement.ContentType = update.ContentType ?? part.ContentType;
-                dataElement.Filename = update.Filename ?? part.Filename;
-                dataElement.Size = part.Bytes.Length;
-                _data[update.DataElementId] = part.Bytes;
+            var part = contentParts[update.ContentPartName];
+            dataElement.ContentType = update.ContentType ?? part.ContentType;
+            dataElement.Filename = update.Filename ?? part.Filename;
+            dataElement.Size = part.Bytes.Length;
+            _data[update.DataElementId] = part.Bytes;
 
-                dataElement.BlobVersionId = BumpDataBlobVersionId(update.DataElementId);
-            }
+            dataElement.BlobVersionId = BumpDataBlobVersionId(update.DataElementId);
 
             if (update.Metadata is not null)
             {
                 dataElement.Metadata = update.Metadata;
-            }
-
-            if (update.Locked is not null)
-            {
-                dataElement.Locked = update.Locked.Value;
             }
         }
 
@@ -671,6 +675,15 @@ public class StorageClientInterceptor : HttpMessageHandler
 
         ApplyInstanceFieldUpdates(instance.PresentationTexts ??= [], mutation.PresentationTexts);
         ApplyInstanceFieldUpdates(instance.DataValues ??= [], mutation.DataValues);
+        // Storage records the confirmation for the calling organization, which for an app is the instance's own.
+        if (mutation.AddCompleteConfirmation)
+        {
+            instance.CompleteConfirmations ??= [];
+            instance.CompleteConfirmations.Add(
+                new CompleteConfirmation { StakeholderId = instance.Org, ConfirmedOn = DateTime.UtcNow }
+            );
+        }
+
         if (mutation.ProcessState?.State is { } processState)
         {
             if (instance.Process?.Ended is null && processState.Ended is not null)
@@ -685,7 +698,12 @@ public class StorageClientInterceptor : HttpMessageHandler
 
         StampBlobVersionIds(instance);
         string responseBody = JsonConvert.SerializeObject(
-            new StorageInstanceMutationResponse { Instance = instance, CreatedDataElementIds = createdDataElementIds }
+            new StorageInstanceMutationResponse
+            {
+                Instance = instance,
+                CreatedDataElementIds = createdDataElementIds,
+                CallerResult = mutation.CallerResult,
+            }
         );
         HttpResponseMessage response = AddVersionHeaders(
             new HttpResponseMessage(HttpStatusCode.OK)
@@ -694,7 +712,9 @@ public class StorageClientInterceptor : HttpMessageHandler
             },
             instanceOwnerPartyId,
             instanceGuid,
-            IsTerminalWorkflowDelete(mutation, request) ? 1 : GetMutationSubOperationCount(mutation),
+            IsTerminalWorkflowDelete(mutation, request) ? 1
+                : IsResultOnly(mutation) ? 0
+                : GetMutationSubOperationCount(mutation),
             bumpProcessStateVersion: mutation.ProcessState?.State is not null
         );
         StoreMutationReplayRecord(instanceOwnerPartyId, instanceGuid, request, responseBody, response);
@@ -807,7 +827,11 @@ public class StorageClientInterceptor : HttpMessageHandler
             );
         }
 
-        if (!HasMutationOperations(mutation))
+        // With an idempotency key, a request with no operations is a lookup of the mutation committed under it.
+        if (
+            !HasMutationOperations(mutation)
+            && !request.Headers.Contains(StoragePreconditionHeaders.IdempotencyKeyHeaderName)
+        )
         {
             return CreateErrorResponse(
                 HttpStatusCode.BadRequest,
@@ -900,9 +924,9 @@ public class StorageClientInterceptor : HttpMessageHandler
                 );
             }
 
-            if (update.ContentPartName is { } contentPartName && !contentParts.TryGetValue(contentPartName, out _))
+            if (!contentParts.ContainsKey(update.ContentPartName))
             {
-                return CreateErrorResponse(HttpStatusCode.BadRequest, $"Missing content part {contentPartName}");
+                return CreateErrorResponse(HttpStatusCode.BadRequest, $"Missing content part {update.ContentPartName}");
             }
 
             if (
@@ -944,13 +968,21 @@ public class StorageClientInterceptor : HttpMessageHandler
         return null;
     }
 
+    // As Storage: a callerResult alone writes the idempotency record and changes nothing in the instance.
+    private static bool IsResultOnly(StorageInstanceMutationRequest mutation) =>
+        mutation.CallerResult is not null && !ChangesInstance(mutation);
+
     private static bool HasMutationOperations(StorageInstanceMutationRequest mutation) =>
+        mutation.CallerResult is not null || ChangesInstance(mutation);
+
+    private static bool ChangesInstance(StorageInstanceMutationRequest mutation) =>
         mutation.CreateDataElements.Count > 0
         || mutation.UpdateDataElements.Count > 0
         || mutation.DeleteDataElements.Count > 0
         || mutation.DeleteInstance is not null
         || mutation.DataValues.Count > 0
         || mutation.PresentationTexts.Count > 0
+        || mutation.AddCompleteConfirmation
         || mutation.ProcessState?.State is not null
         || mutation.ProcessState?.Events?.Count > 0;
 
@@ -960,6 +992,7 @@ public class StorageClientInterceptor : HttpMessageHandler
         && mutation.DeleteDataElements.Count == 0
         && mutation.DataValues.Count == 0
         && mutation.PresentationTexts.Count == 0
+        && !mutation.AddCompleteConfirmation
         && mutation.ProcessState?.State is null
         && mutation.ProcessState?.Events?.Count is not > 0
         && mutation.ExpectedProcessStatus is null or ProcessStatus.Idle;
@@ -971,6 +1004,7 @@ public class StorageClientInterceptor : HttpMessageHandler
             && mutation.UpdateDataElements.Count == 0
             && mutation.DataValues.Count == 0
             && mutation.PresentationTexts.Count == 0
+            && !mutation.AddCompleteConfirmation
             && processState?.Ended is not null
             && processState.CurrentTask is null
             && !string.IsNullOrWhiteSpace(processState.EndEvent)
@@ -1512,7 +1546,7 @@ public class StorageClientInterceptor : HttpMessageHandler
         string instanceId = $"{instanceOwnerPartyId}/{instanceGuid}";
         int instanceVersion = _instanceVersions.AddOrUpdate(
             instanceId,
-            instanceVersionIncrement,
+            Math.Max(1, instanceVersionIncrement),
             (_, current) => current + instanceVersionIncrement
         );
         int processStateVersion = _processStateVersions.AddOrUpdate(

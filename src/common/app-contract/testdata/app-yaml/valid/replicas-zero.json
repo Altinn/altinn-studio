@@ -1,0 +1,13 @@
+{
+  "apiVersion": "altinn.studio/v1",
+  "kind": "App",
+  "spec": {
+    "scaling": {
+      "horizontal": {
+        "fixed": {
+          "replicas": 0
+        }
+      }
+    }
+  }
+}

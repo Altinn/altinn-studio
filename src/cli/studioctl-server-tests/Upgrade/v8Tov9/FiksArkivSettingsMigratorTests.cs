@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.FiksArkivSettingsMigration;
 using static Studioctl.Tests.Upgrade.v8Tov9.BpmnBuilder;
@@ -11,7 +12,8 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task<MigrationResult> Migrate() => await new FiksArkivSettingsMigrator(_app.Root).Migrate();
+    private async Task<MigrationResult> Migrate() =>
+        await TempAppFolder.ApplyAsync(new FiksArkivSettingsMigrator(_app.Root).Plan());
 
     [Fact]
     public async Task PreservesBomAndIsIdempotent()
@@ -89,7 +91,7 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
     [Fact]
     public async Task NoMoveToNextTask_LeavesTheFileUntouched()
     {
-        var original = Settings("      \"MarkInstanceComplete\": true", "      \"Action\": \"reject\"");
+        var original = Settings("      \"Action\": \"confirm\"", "      \"Action\": \"reject\"");
         _app.Write("appsettings.json", original);
         _app.Write("config/process/process.bpmn", ProcessWithGateway());
 
@@ -105,7 +107,7 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         _app.Write(
             "appsettings.json",
             Settings(
-                "      \"MoveToNextTask\": true,\n      \"MarkInstanceComplete\": true,\n      \"Action\": \"confirm\"",
+                "      \"MoveToNextTask\": true,\n      \"Action\": \"confirm\"",
                 "      \"Action\": \"reject\",\n      \"MoveToNextTask\": true"
             )
         );
@@ -117,7 +119,6 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         Assert.DoesNotContain("MoveToNextTask", rewritten, StringComparison.OrdinalIgnoreCase);
         using var doc = JsonDocument.Parse(rewritten); // the trailing comma after "Action": "reject" is gone
         var fiks = doc.RootElement.GetProperty("FiksArkivSettings");
-        Assert.True(fiks.GetProperty("SuccessHandling").GetProperty("MarkInstanceComplete").GetBoolean());
         Assert.Equal("confirm", fiks.GetProperty("SuccessHandling").GetProperty("Action").GetString());
         Assert.Equal("reject", fiks.GetProperty("ErrorHandling").GetProperty("Action").GetString());
         Assert.Equal("0301", fiks.GetProperty("Recipient").GetProperty("Identifier").GetProperty("Value").GetString());
@@ -137,13 +138,7 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
     [Fact]
     public async Task SuccessHandlingFalse_IsRemovedAndFlaggedAsABehaviorChange()
     {
-        _app.Write(
-            "appsettings.json",
-            Settings(
-                "      \"MoveToNextTask\": false,\n      \"MarkInstanceComplete\": true",
-                "      \"Action\": \"reject\""
-            )
-        );
+        _app.Write("appsettings.json", Settings("      \"MoveToNextTask\": false", "      \"Action\": \"reject\""));
         _app.Write("config/process/process.bpmn", ProcessWithGateway());
 
         var result = await Migrate();
@@ -171,12 +166,38 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
     }
 
     [Fact]
+    public async Task RetiredTransitionsNeedFirstRunEvidenceButTheMissingGatewayRemains()
+    {
+        const string file = "appsettings.Production.json";
+        _app.Write(file, Settings("""      "MoveToNextTask": false""", """      "MoveToNextTask": false"""));
+        _app.Write("config/process/process.bpmn", ProcessWithoutGateway());
+
+        var initial = await Migrate();
+        var updated = _app.Read(file);
+        var repeated = await Migrate();
+
+        Assert.Equal(
+            ["fiksArkiv.reviewSuccessTransition", "fiksArkiv.reviewErrorTransition", "fiksArkiv.addGateway"],
+            initial.Findings.Select(action => action.Code)
+        );
+        Assert.All(initial.Findings, action => Assert.True(action.RequiresManualWork));
+        var first = initial.Findings[0];
+        Assert.Contains("SuccessHandling:MoveToNextTask (false)", first.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            new UpgradeEvidence("App/" + file, 12, "SuccessHandling:MoveToNextTask"),
+            Assert.Single(first.Evidence)
+        );
+        var gateway = Assert.Single(repeated.Findings);
+        Assert.Equal("fiksArkiv.addGateway", gateway.Code);
+        Assert.Equal(["Task_Fiks", "EndEvent_1"], gateway.Evidence.Select(site => site.Symbol));
+        Assert.Equal(initial.Findings[2], gateway);
+        Assert.Equal(updated, _app.Read(file));
+    }
+
+    [Fact]
     public async Task EnvironmentSpecificFiles_AreMigratedToo()
     {
-        _app.Write(
-            "appsettings.json",
-            Settings("      \"MarkInstanceComplete\": true", "      \"Action\": \"reject\"")
-        );
+        _app.Write("appsettings.json", Settings("      \"Action\": \"confirm\"", "      \"Action\": \"reject\""));
         _app.Write(
             "appsettings.Production.json",
             """
@@ -205,6 +226,42 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         );
         var warning = Assert.Single(result.Warnings);
         Assert.Contains("appsettings.Production.json", warning, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "onProcessEnd.confirm")]
+    [InlineData(false, "behavior is unchanged")]
+    public async Task MarkInstanceComplete_IsRemovedFromSuccessHandling(bool value, string explanation)
+    {
+        _app.Write(
+            "appsettings.json",
+            Settings(
+                $"      \"Action\": \"confirm\",\n      \"MarkInstanceComplete\": {(value ? "true" : "false")}",
+                "      \"Action\": \"reject\""
+            )
+        );
+        _app.Write("config/process/process.bpmn", ProcessWithGateway());
+
+        var result = await Migrate();
+
+        var rewritten = _app.Read("appsettings.json");
+        Assert.DoesNotContain("MarkInstanceComplete", rewritten, StringComparison.OrdinalIgnoreCase);
+        using var doc = JsonDocument.Parse(rewritten);
+        Assert.Equal(
+            "confirm",
+            doc.RootElement.GetProperty("FiksArkivSettings")
+                .GetProperty("SuccessHandling")
+                .GetProperty("Action")
+                .GetString()
+        );
+        var warning = Assert.Single(result.Warnings);
+        Assert.Contains(
+            $"SuccessHandling:MarkInstanceComplete ({(value ? "true" : "false")})",
+            warning,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(explanation, warning, StringComparison.Ordinal);
+        Assert.Single(result.Messages);
     }
 
     [Fact]
@@ -243,6 +300,9 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
                   "Nested": {
                     "MoveToNextTask": false
                   }
+                },
+                "ErrorHandling": {
+                  "MarkInstanceComplete": true
                 }
               }
             }
@@ -273,6 +333,14 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         var todo = Assert.Single(result.Todos);
         Assert.Contains("unexpected formatting", todo, StringComparison.Ordinal);
         Assert.Contains("line 3", todo, StringComparison.Ordinal);
+        var retained = Assert.Single(result.Findings);
+        Assert.Equal("fiksArkiv.removeInlineSetting", retained.Code);
+        Assert.Equal(
+            new UpgradeEvidence("App/appsettings.json", 3, "MoveToNextTask"),
+            Assert.Single(retained.Evidence)
+        );
+        var repeated = Assert.Single((await Migrate()).Findings);
+        Assert.Equal(retained, repeated);
     }
 
     [Fact]
@@ -306,6 +374,9 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
 
         var result = await Migrate();
 
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal("fiksArkiv.addGatewayExit", finding.Code);
+        Assert.Equal(["Task_Fiks", "Gateway_Fiks", "EndEvent_1"], finding.Evidence.Select(site => site.Symbol));
         var todo = Assert.Single(result.Todos);
         Assert.Contains(
             "'Gateway_Fiks' after the Fiks Arkiv task 'Task_Fiks' has fewer than two",
@@ -340,5 +411,61 @@ public sealed class FiksArkivSettingsMigratorTests : IDisposable
         var result = await Migrate();
 
         Assert.Empty(result.Messages);
+    }
+
+    [Fact]
+    public async Task JsonCommentsAndTrailingCommas_AreAcceptedAndMigrated()
+    {
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              // Fiks Arkiv settings
+              "FiksArkivSettings": {
+                "SuccessHandling": {
+                  "MoveToNextTask": true,
+                },
+              },
+            }
+            """
+        );
+        _app.Write("config/process/process.bpmn", ProcessWithGateway());
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Todos);
+        var updated = _app.Read("appsettings.json");
+        Assert.DoesNotContain("MoveToNextTask", updated, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("// Fiks Arkiv settings", updated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BracesInsideCommentsBeforeHandler_DoNotBreakOwnerTracking()
+    {
+        _app.Write(
+            "appsettings.json",
+            """
+            {
+              "FiksArkivSettings": {
+                // stray { brace in line comment
+                /* stray } brace in
+                   block comment */
+                "SuccessHandling": {
+                  // "MoveToNextTask": false
+                  "MoveToNextTask": true
+                }
+              }
+            }
+            """
+        );
+        _app.Write("config/process/process.bpmn", ProcessWithGateway());
+
+        var result = await Migrate();
+
+        Assert.Empty(result.Todos);
+        Assert.Single(result.Warnings);
+        var updated = _app.Read("appsettings.json");
+        Assert.DoesNotContain("\"MoveToNextTask\": true", updated, StringComparison.Ordinal);
+        Assert.Contains("// \"MoveToNextTask\": false", updated, StringComparison.Ordinal);
     }
 }

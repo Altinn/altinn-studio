@@ -1,5 +1,5 @@
-import { ComponentBase, PageValidation } from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ComponentBase, PageValidation } from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 
 export type ButtonColor = 'first' | 'second' | 'success' | 'danger';
 
@@ -58,4 +58,4 @@ export type CompCustomButtonSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 5bf3c977f289ad0c0af0cee47089685851ef6d92721c1d92671e1df7c4123501
+// Source hash: 833027e3e070679c17759f2ecf4fe8feddac7abc62bfd92d6f9209d4907d967c

@@ -7,8 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompTimePickerExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -62,4 +63,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: TimePickerSummaryOverridesWithRef;
 };
 
-// Source hash: 26bda881ce89ad0541ee5d08fb5353adc2d3d6958534728569937a8f22fa35d1
+// Source hash: 614a141aecccec5d800a8b81b111206e3cbef13fdc5479ac6db8749b57f22909

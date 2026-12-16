@@ -135,7 +135,7 @@
       {
         "Name": "actor",
         "Kind": "object<Actor>",
-        "Nullable": false
+        "Nullable": true
       },
       {
         "Name": "commandKey",
@@ -145,6 +145,11 @@
       {
         "Name": "deferCount",
         "Kind": "int",
+        "Nullable": false
+      },
+      {
+        "Name": "earlierAttemptUnsettled",
+        "Kind": "bool",
         "Nullable": false
       },
       {
@@ -240,7 +245,7 @@
       {
         "Name": "actor",
         "Kind": "object<Actor>",
-        "Nullable": false
+        "Nullable": true
       },
       {
         "Name": "app",

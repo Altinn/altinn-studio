@@ -32,7 +32,7 @@ public class FrontendFeaturesTest
     }
 
     [Fact]
-    public async Task An_implementation_that_only_provides_the_dictionary_gets_the_rest_from_the_interface()
+    public void An_implementation_that_only_provides_the_dictionary_gets_the_rest_from_the_interface()
     {
         IFrontendFeatures frontendFeatures = new DictionaryOnlyFeatures(
             new Dictionary<string, bool> { ["addInstanceIdentifierToLayoutRequests"] = true }
@@ -40,12 +40,6 @@ public class FrontendFeaturesTest
 
         Assert.True(frontendFeatures.IsEnabled(FeatureFlags.AddInstanceIdentifierToLayoutRequests));
         Assert.False(frontendFeatures.IsEnabled(FeatureFlags.SimpleTableEnabled));
-#pragma warning disable CS0618 // The obsolete method must keep working
-        var copy = await frontendFeatures.GetFrontendFeatures();
-#pragma warning restore CS0618
-        Assert.Equal(frontendFeatures.GetDictionary(), copy);
-        copy["addInstanceIdentifierToLayoutRequests"] = false;
-        Assert.True(frontendFeatures.IsEnabled(FeatureFlags.AddInstanceIdentifierToLayoutRequests));
     }
 
     private sealed class DictionaryOnlyFeatures(Dictionary<string, bool> flags) : IFrontendFeatures

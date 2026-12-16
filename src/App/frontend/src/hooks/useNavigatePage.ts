@@ -15,6 +15,8 @@ import {
   replaceAndPreventResetOptions,
 } from 'src/features/navigation/navigationOptions';
 import { useOnSubformExitValidation } from 'src/features/validation/callbacks/onSubformExitValidation';
+import { getRepeatingRowFocusTarget } from 'src/features/validation/repeatingRowValidations';
+import { useGetDerivedValidationState } from 'src/features/validation/validationHooks';
 import {
   getLiveInstanceNavigationParams,
   useAllNavigationParams,
@@ -214,7 +216,7 @@ export function useIsValidPageId() {
   );
 }
 
-function useVisiblePageOrderSnapshot() {
+export function useVisiblePageOrderSnapshot() {
   const rawOrder = useRawPageOrder();
   const rawOrderRef = useAsRef(rawOrder);
   const layoutCollection = FormStore.bootstrap.useLaxLayoutCollection();
@@ -393,7 +395,8 @@ export function useEnterSubform() {
 
       await maybeSaveOnPageChange();
       refetchInitialValidations();
-      return navigate(url);
+      // The parent form keeps its return shortcut while the user edits an entry on the page being edited.
+      return navigate(url, { resetReturnToView: !!page && page !== pageKey });
     },
     [maybeSaveOnPageChange, navigate, navParams, orderRef, refetchInitialValidations],
   );
@@ -511,6 +514,7 @@ export function useVisitedPages() {
 const emptyArray = [];
 
 export function useNavigateToComponent() {
+  const getDerivedValidationState = useGetDerivedValidationState();
   const layoutLookups = FormStore.bootstrap.useLayoutLookups();
   const navigateToPage = useNavigateToPage();
   const currentPageId = useCurrentView();
@@ -521,6 +525,14 @@ export function useNavigateToComponent() {
     baseComponentId: string,
     options: Omit<NavigateToComponentOptions, 'shouldFocus'> | undefined,
   ) => {
+    const row = options?.error?.rowContext;
+    if (row) {
+      const target = getRepeatingRowFocusTarget(getDerivedValidationState(), layoutLookups, indexedId, row);
+      if (!target) {
+        return;
+      }
+      indexedId = target;
+    }
     const targetPage = layoutLookups.componentToPage[baseComponentId];
     const errorBindingKey = options?.error?.['bindingKey'] ?? null;
     if (targetPage === currentPageId && tryFocusComponent({ nodeId: indexedId, errorBinding: errorBindingKey })) {

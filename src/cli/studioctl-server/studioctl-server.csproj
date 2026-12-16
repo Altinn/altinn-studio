@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Studioctl.Tests" />
+    <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
+    <ProjectReference Include="../common/dotnet/Altinn.Studio.AppDist/Altinn.Studio.AppDist.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,6 +34,7 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
     <PackageReference Include="Microsoft.NET.StringTools" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="NuGet.Versioning" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,43 @@
+deployment:
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "200m"
+    limits:
+      memory: "1Gi"
+      cpu: "1000m"
+  autoscaling:
+    enabled: true
+    replicas:
+      min: 3
+      max: 10
+    avgCpuUtilization: 60
+    targetMemoryUtilizationPercentage: 75
+  replicaCount: 2
+  volumeMounts:
+    - name: datakeys
+      mountPath: /mnt/keys
+    - name: accesstoken
+      mountPath: "/accesstoken"
+  volumes:
+    - name: datakeys
+      persistentVolumeClaim:
+        claimName: keys
+    - name: accesstoken
+      secret:
+        secretName: accesstoken
+  readiness:
+    enabled: true
+    initialDelaySeconds: 15
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  liveness:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1

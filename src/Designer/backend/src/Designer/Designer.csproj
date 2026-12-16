@@ -177,10 +177,6 @@
 
 
   <ItemGroup>
-    <EmbeddedResource Include="Services\Implementation\ProcessModeling\Templates\**\*.*" />
-  </ItemGroup>
-
-  <ItemGroup>
     <EmbeddedResource Include="Migrations/SqlScripts/**/*.sql" />
   </ItemGroup>
 
@@ -205,4 +201,5 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
+  <Import Project="../../../../common/app-contract/app-contract.props" />
 </Project>

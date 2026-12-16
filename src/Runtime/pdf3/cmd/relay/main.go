@@ -20,7 +20,6 @@ import (
 	ihttp "altinn.studio/pdf3/internal/http"
 	"altinn.studio/pdf3/internal/log"
 	iruntime "altinn.studio/pdf3/internal/runtime"
-	"altinn.studio/pdf3/internal/serviceowner"
 	"altinn.studio/pdf3/internal/telemetry"
 	"altinn.studio/pdf3/internal/telemetry/attr"
 )
@@ -94,7 +93,7 @@ func main() {
 			"Starting relay HTTP server",
 			attr.ListenAddress, server.Addr,
 			attr.UpstreamURL, telemetry.RedactURL(upstream),
-			attr.ServiceOwner, cfg.ServiceOwner,
+			attr.ServiceOwner, cfg.ServiceOwner.String(),
 		)
 		if listenErr := server.ListenAndServe(); listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
 			logger.Error("HTTP server crashed", attr.Error, listenErr)
@@ -133,11 +132,10 @@ func main() {
 // the cluster's service owner is set. It exits if any of them is missing or invalid.
 func readUpstream(logger *slog.Logger, cfg *config.Config) (string, *auth.KeyFile) {
 	// The shared pdf3 decides on PDF/A conversion by the service owner the relay sends.
-	if !serviceowner.Valid(cfg.ServiceOwner) {
+	if cfg.ServiceOwner.IsZero() {
 		logger.Error(
-			"PDF3_SERVICEOWNER must be set to the cluster's service owner, a lowercase DNS label",
+			"PDF3_SERVICEOWNER must be set to the cluster's service owner",
 			attr.ConfigEnvVar, config.ServiceOwnerEnv,
-			attr.ConfigValue, cfg.ServiceOwner,
 		)
 		os.Exit(1)
 	}

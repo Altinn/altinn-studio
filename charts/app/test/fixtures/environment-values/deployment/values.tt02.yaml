@@ -1,0 +1,7 @@
+deployment:
+  autoscaling:
+    enabled: false
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 50m

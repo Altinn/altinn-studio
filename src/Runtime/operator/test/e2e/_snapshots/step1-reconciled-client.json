@@ -44,17 +44,10 @@
         "traceId": "<sanitized-trace-id>"
       }
     ],
+    "activeKeyExpiresAt": "2024-01-01T00:00:00Z",
     "authority": "http://fakes:8050/",
     "clientId": "<sanitized-client-id>",
     "conditions": [
-      {
-        "lastTransitionTime": "2024-01-01T00:00:00Z",
-        "message": "Client created with ID <sanitized-client-id>",
-        "observedGeneration": 1,
-        "reason": "Created",
-        "status": "True",
-        "type": "ClientRegistered"
-      },
       {
         "lastTransitionTime": "2024-01-01T00:00:00Z",
         "message": "Secret updated with 1 keys",
@@ -62,6 +55,14 @@
         "reason": "Updated",
         "status": "True",
         "type": "SecretSynced"
+      },
+      {
+        "lastTransitionTime": "2024-01-01T00:00:00Z",
+        "message": "Client created with ID <sanitized-client-id>",
+        "observedGeneration": 1,
+        "reason": "Created",
+        "status": "True",
+        "type": "ClientRegistered"
       },
       {
         "lastTransitionTime": "2024-01-01T00:00:00Z",

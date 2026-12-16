@@ -43,7 +43,7 @@ export function setup() {
 export default function (data) {
   const runtimeToken = data['RuntimeToken'];
   const ssn = __ENV.pid;
-  const orgNr = data['orgNumber'];
+  // const orgNr = data['orgNumber'];
   var res;
 
   //Test regiter party lookup indirectly by creating an instance with app api and ssn details
@@ -52,11 +52,13 @@ export default function (data) {
     'Instance created by looking up SSN in register': (r) => r.status === 201,
   });
 
-  //Test regiter party lookup indirectly by creating an instance with app api and ssn details
-  res = appInstances.postCreateInstanceWithSsnOrOrg(runtimeToken, 'org', orgNr, appOwner, level2App);
-  check(res, {
-    'Instance created by looking up Org in register': (r) => r.status === 201,
-  });
+  // Disabled: setup picks the first org in the user's Altinn 2 party list, which can be an org the user only reaches
+  // through an Altinn 2 role. App policies no longer grant those roles, so instantiation for that org is denied.
+  // Re-enable once setup picks an org the user is authorized for under the new access model.
+  // res = appInstances.postCreateInstanceWithSsnOrOrg(runtimeToken, 'org', orgNr, appOwner, level2App);
+  // check(res, {
+  //   'Instance created by looking up Org in register': (r) => r.status === 201,
+  // });
 }
 
 export function handleSummary(data) {

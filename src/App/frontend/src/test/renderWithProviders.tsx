@@ -1,13 +1,11 @@
-import React from 'react';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router';
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactElement, ReactNode } from 'react';
 
 import { act, render as rtlRender, waitFor } from '@testing-library/react';
-import { AxiosHeaders } from 'axios';
 import dotenv from 'dotenv';
 import { vi } from 'vitest';
+import type { HttpResponse } from '@studio/http-client';
 import type { RenderOptions, waitForOptions } from '@testing-library/react';
-import type { AxiosResponse } from 'axios';
 import type { Mock } from 'vitest';
 
 import { getDataListMock } from 'src/__mocks__/getDataListMock';
@@ -39,8 +37,8 @@ import type { IComponentProps, PropsFromGenericComponent } from 'src/layout';
 import type { CompExternal, CompExternalExact, CompTypes } from 'src/layout/layout';
 
 interface ExtendedRenderOptions extends Omit<RenderOptions, 'queries'> {
-  renderer: (() => React.ReactElement) | React.ReactElement;
-  router?: (props: PropsWithChildren) => React.ReactNode;
+  renderer: (() => ReactElement) | ReactElement;
+  router?: (props: PropsWithChildren) => ReactNode;
   waitUntilLoaded?: boolean;
   queries?: Partial<AppQueries>;
   mutations?: Partial<AppMutations>;
@@ -102,8 +100,8 @@ export function queryPromiseMock<Name extends keyof AppQueriesContext>(
 }
 
 /** Complete HTTP response for the API methods that still return response metadata. */
-export function httpResponse<T>(data: T): AxiosResponse<T> {
-  return { data, status: 200, statusText: 'OK', headers: {}, config: { headers: new AxiosHeaders() } };
+export function httpResponse<T>(data: T): HttpResponse<T> {
+  return { data, status: 200, headers: new Headers() };
 }
 
 // Mock postal codes data for testing. Uses the indexed format where:
@@ -137,6 +135,7 @@ const defaultQueryMocks: AppQueries = {
   fetchPaymentInformationForTask: async () => paymentResponsePayload,
   fetchOrderDetails: async () => orderDetailsResponsePayload,
   fetchPostalCodes: async () => defaultPostalCodesMock,
+  fetchAppFrontendVersions: async () => [],
   fetchFormBootstrapForInstance: async () => getFormBootstrapMock(),
   fetchFormBootstrapForStateless: async () => getFormBootstrapMock(),
   fetchExternalApi: async () => {
@@ -155,6 +154,15 @@ const defaultQueryMocks: AppQueries = {
   },
   fetchOrg: async () => {
     throw new Error('Override fetchOrg in this test');
+  },
+  fetchBrokerResourceConfiguration: async () => {
+    throw new Error('Override fetchBrokerResourceConfiguration in this test');
+  },
+  fetchBrokerFileTransferOverview: async () => {
+    throw new Error('Override fetchBrokerFileTransferOverview in this test');
+  },
+  fetchInterruptedBrokerTransfer: async () => {
+    throw new Error('Override fetchInterruptedBrokerTransfer in this test');
   },
 };
 
@@ -315,7 +323,6 @@ export function InstanceRouter({
   );
 
   if (routerRef) {
-    // eslint-disable-next-line react-compiler/react-compiler
     routerRef.current = router;
   }
 
@@ -348,7 +355,6 @@ export function StatelessRouter({
   );
 
   if (routerRef) {
-    // eslint-disable-next-line react-compiler/react-compiler
     routerRef.current = router;
   }
 
@@ -358,7 +364,7 @@ export function StatelessRouter({
 interface ProvidersProps extends PropsWithChildren {
   queries: AppQueriesContext;
   queryClient: ReturnType<typeof createTestQueryClient>;
-  Router?: (props: PropsWithChildren) => React.ReactNode;
+  Router?: (props: PropsWithChildren) => ReactNode;
 }
 
 function DefaultProviders({ children, queries, queryClient, Router = DefaultRouter }: ProvidersProps) {
@@ -636,7 +642,7 @@ export const renderWithInstanceAndLayout = async ({
 export interface RenderGenericComponentTestProps<T extends CompTypes, InInstance extends boolean = true>
   extends Omit<ExtendedRenderOptions, 'renderer'>, Omit<InstanceRouterProps, 'routerRef'> {
   type: T;
-  renderer: (props: PropsFromGenericComponent<T>) => React.ReactElement;
+  renderer: (props: PropsFromGenericComponent<T>) => ReactElement;
   component?: Partial<CompExternalExact<T>>;
   genericProps?: Partial<PropsFromGenericComponent<T>>;
   inInstance?: InInstance;

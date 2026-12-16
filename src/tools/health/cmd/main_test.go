@@ -79,14 +79,14 @@ func TestInitRefreshesExistingCredentials(t *testing.T) {
 	path, calls := setupInit(t, staleConfig)
 	t.Setenv(
 		"AZ_RESPONSE",
-		`{"data":[{"name":"brg-tt02-aks","resourceGroup":"rg","subscriptionId":"sub"}],"count":1,"total_records":1}`,
+		`{"data":[{"name":"brg-tt02-aks","resourceGroup":"rg","subscriptionId":"sub","publicFqdnEnabled":1}],"count":1,"total_records":1}`,
 	)
 	output, err := invokeCommand(t, "y\n", "init", "--kubeconfig", path, "--update", "-s", "brg", "tt02")
 	if err != nil {
 		t.Fatalf("init error: %v; output:\n%s", err, output)
 	}
 	commands := readFile(t, calls)
-	for _, want := range []string{"--name brg-tt02-aks", "--overwrite-existing", "--subscription sub", "--file " + path} {
+	for _, want := range []string{"--name brg-tt02-aks", "--public-fqdn", "--overwrite-existing", "--subscription sub", "--file " + path} {
 		if !strings.Contains(commands, want) {
 			t.Errorf("credential command missing %q", want)
 		}

@@ -33,6 +33,17 @@ describe('Messages', () => {
     expect(assistantMessage).toBeInTheDocument();
   });
 
+  it('labels each message with its position in the thread', () => {
+    renderMessages();
+
+    expect(
+      screen.getByRole('article', { name: mockTexts.messagePosition(1, mockMessages.length) }),
+    ).toHaveTextContent(userMessageContent);
+    expect(
+      screen.getByRole('article', { name: mockTexts.messagePosition(2, mockMessages.length) }),
+    ).toHaveTextContent(assistantMessageContent);
+  });
+
   it('renders the activity trail with the workflow message when the workflow is active', () => {
     const workflowMessage = 'Working on it';
     renderMessages({

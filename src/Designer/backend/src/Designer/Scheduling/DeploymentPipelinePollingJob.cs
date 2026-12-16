@@ -106,7 +106,15 @@ public class DeploymentPipelinePollingJob : IJob
 
             if (deploymentEntity.Build.Status == BuildStatus.Completed)
             {
-                CancelJob(context);
+                // The poll that saw the pipeline end deleted the job, so this poll should not have run.
+                _logger.LogWarning(
+                    "Polled the pipeline {BuildId} for {Org}/{App} in {Environment} after it had ended, so its polling job was not deleted",
+                    buildId,
+                    org,
+                    app,
+                    environment
+                );
+                await StopPolling(context, buildId);
                 return;
             }
             deploymentEntity.Build.Status = build.Status;
@@ -149,7 +157,7 @@ public class DeploymentPipelinePollingJob : IJob
 
                 await PublishCompletedEvent(editingContext, type, environment, build.Result == BuildResult.Succeeded);
 
-                CancelJob(context);
+                await StopPolling(context, buildId);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -327,8 +335,32 @@ public class DeploymentPipelinePollingJob : IJob
         );
     }
 
-    private static void CancelJob(IJobExecutionContext context)
+    /// <summary>
+    /// Deletes this job, so that Quartz stops polling the build. A job that is not deleted goes on polling, every 10 s,
+    /// a pipeline that has ended, so a failed deletion is logged. It is not thrown, since the poll's own work is done.
+    /// </summary>
+    private async Task StopPolling(IJobExecutionContext context, string buildId)
     {
-        context.Scheduler.DeleteJob(context.JobDetail.Key);
+        JobKey key = context.JobDetail.Key;
+        try
+        {
+            if (!await context.Scheduler.DeleteJob(key, context.CancellationToken))
+            {
+                _logger.LogWarning(
+                    "The polling job {JobKey} for the pipeline {BuildId} was not found when deleting it",
+                    key.ToString(),
+                    buildId
+                );
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Could not delete the polling job {JobKey} for the pipeline {BuildId}",
+                key.ToString(),
+                buildId
+            );
+        }
     }
 }

@@ -483,11 +483,17 @@ public class ResourceAdminController : ControllerBase
             {
                 Identifier = resource.Identifier,
                 Title = resource.Title,
+                Status = resource.Status,
             });
         }
         else
         {
-            resources = await MapToListviewResourcesWithHistory(org, repository, repositoryResourceList);
+            resources = await MapToListviewResourcesWithHistory(
+                org,
+                repository,
+                repositoryResourceList,
+                cancellationToken
+            );
         }
 
         foreach (ListviewServiceResource listviewResource in resources)
@@ -520,7 +526,7 @@ public class ResourceAdminController : ControllerBase
 
                         var cacheEntryOptions = new MemoryCacheEntryOptions()
                             .SetPriority(CacheItemPriority.High)
-                            .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                            .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
                         _memoryCache.Set(cacheKey, environmentResources, cacheEntryOptions);
                     }
                     catch (Exception ex)
@@ -549,8 +555,13 @@ public class ResourceAdminController : ControllerBase
                             CreatedBy = "",
                             LastChanged = null,
                             Environments = [],
+                            Status = resource.Status,
                         };
                         listviewServiceResources.Add(listResource);
+                    }
+                    else if (string.IsNullOrEmpty(listResource.Status))
+                    {
+                        listResource.Status = resource.Status;
                     }
                     listResource.Environments!.Add(environment);
                 }
@@ -570,7 +581,8 @@ public class ResourceAdminController : ControllerBase
     private async Task<List<ListviewServiceResource>> MapToListviewResourcesWithHistory(
         string org,
         string repository,
-        List<ServiceResource> serviceResources
+        List<ServiceResource> serviceResources,
+        CancellationToken cancellationToken
     )
     {
         AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
@@ -578,7 +590,10 @@ public class ResourceAdminController : ControllerBase
             repository,
             AuthenticationHelper.GetDeveloperUserName(HttpContext)
         );
-        Dictionary<string, FolderHistory> historyByFolder = _sourceControl.GetTopLevelFolderHistory(editingContext);
+        Dictionary<string, FolderHistory> historyByFolder = _sourceControl.GetTopLevelFolderHistory(
+            editingContext,
+            cancellationToken
+        );
 
         List<(ServiceResource Resource, FolderHistory? History)> resourcesWithHistory = serviceResources
             .Select(resource =>
@@ -606,6 +621,7 @@ public class ResourceAdminController : ControllerBase
             {
                 Identifier = resourceWithHistory.Resource.Identifier,
                 Title = resourceWithHistory.Resource.Title,
+                Status = resourceWithHistory.Resource.Status,
                 CreatedBy = resourceWithHistory.History is null
                     ? null
                     : fullNameByAuthorName[resourceWithHistory.History.FirstCommitAuthorName],
@@ -728,7 +744,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
 
             sectors = dataThemesContainer.DataThemes;
 
@@ -749,7 +765,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
 
             sectors = losTerms.LosNodes;
 
@@ -770,7 +786,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
 
             sectors = euroVocTerms.EuroVocs;
             _memoryCache.Set(cacheKey, sectors, cacheEntryOptions);
@@ -802,7 +818,7 @@ public class ResourceAdminController : ControllerBase
 
             MemoryCacheEntryOptions cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
             _memoryCache.Set(cacheKey, environmentResources, cacheEntryOptions);
         }
 
@@ -1048,7 +1064,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.DataNorgeApiCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.DataNorgeApiCacheTimeout));
 
             _memoryCache.Set(cacheKey, consentTemplates, cacheEntryOptions);
         }
@@ -1092,7 +1108,7 @@ public class ResourceAdminController : ControllerBase
 
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetPriority(CacheItemPriority.High)
-                .SetAbsoluteExpiration(new TimeSpan(0, _cacheSettings.OrgListCacheTimeout, 0));
+                .SetAbsoluteExpiration(TimeSpan.FromSeconds(_cacheSettings.OrgListCacheTimeout));
 
             _memoryCache.Set(cacheKey, orgList, cacheEntryOptions);
         }

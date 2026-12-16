@@ -1,0 +1,8 @@
+apiVersion: application.dis.altinn.cloud/v1alpha1
+kind: ApplicationIdentity
+metadata:
+  name: storage
+  annotations:
+    # Deleting it deletes the managed identity and the access it has been granted.
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec: {}

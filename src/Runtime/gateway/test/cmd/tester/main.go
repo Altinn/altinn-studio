@@ -233,6 +233,7 @@ func gatewayClusterOptions(includeMonitoring bool) kind.KindContainerRuntimeOpti
 		IncludeMonitoring:                 includeMonitoring,
 		IncludeTestserver:                 false,
 		IncludeLinkerd:                    false,
+		IncludeApps:                       false,
 		IncludeFluxNotificationController: true,
 	}
 }
@@ -294,6 +295,7 @@ func addGatewayPublishResources(
 			CacheFrom: nil,
 			CacheTo:   nil,
 		},
+		DependsOn: nil,
 	}
 	gatewayPublished := &resource.PublishedImage{
 		Enabled:   nil,

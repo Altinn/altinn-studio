@@ -1,10 +1,10 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 
 export type ISubformCellContent =
   | { value: ExprValToActualOrExpr<ExprVal.String>; default?: string }
@@ -32,4 +32,4 @@ export type CompSubformSerialized = {
 } & ComponentBase &
   FormComponentProps;
 
-// Source hash: 18d2458914b18e6ff5995104ac6106a0062cdfecc9ca6512770c68850413e708
+// Source hash: 3409d4e00d6abecaf1704910380aa409b55b2d2eac58491b7d6cb40830cec770

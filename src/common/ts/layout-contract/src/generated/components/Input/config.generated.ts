@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -10,7 +10,8 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompInputExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -123,4 +124,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: InputSummaryOverridesWithRef;
 };
 
-// Source hash: ae19a22d6a2161be7826776c77f877da21d34b913fbe59607dfd7955d7f45a10
+// Source hash: 42311d3eab3bd228db7a6f79262c9ca84e40afe3adb8d37ac433f0a874f62328

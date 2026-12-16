@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Enums;
@@ -224,15 +225,8 @@ public class AuthenticatedTests
         var jwt = new JwtSecurityToken(claims: [new Claim("jti", instanceGuid.ToString())]);
         var token = new JwtSecurityTokenHandler().WriteToken(jwt);
 
-        var auth = Authenticated.FromApp(
-            tokenStr: token,
-            parsedToken: null,
-            appId: appId,
-            instanceId: instanceId,
-            appMetadata: TestAuthentication.NewApplicationMetadata()
-        );
+        var app = TestAuthentication.GetAppAuthentication(appId: appId, instanceId: instanceId, token: token);
 
-        var app = Assert.IsType<Authenticated.App>(auth);
         Assert.Equal(appId, app.AppId);
         Assert.Equal(instanceId, app.InstanceId);
         Assert.Equal(token, app.Token);
@@ -245,20 +239,63 @@ public class AuthenticatedTests
     public void Can_Classify_App_Callback_WithoutInstance()
     {
         var appId = new AppIdentifier("ttd", "callback-app");
-        var jwt = new JwtSecurityToken(claims: [new Claim("jti", Guid.NewGuid().ToString())]);
-        var token = new JwtSecurityTokenHandler().WriteToken(jwt);
 
-        var auth = Authenticated.FromApp(
-            tokenStr: token,
-            parsedToken: null,
-            appId: appId,
-            instanceId: null,
-            appMetadata: TestAuthentication.NewApplicationMetadata()
-        );
+        var app = TestAuthentication.GetAppAuthentication(appId: appId);
 
-        var app = Assert.IsType<Authenticated.App>(auth);
         Assert.Equal(appId, app.AppId);
         Assert.Null(app.InstanceId);
+    }
+
+    private static readonly Actor _callbackActor = new()
+    {
+        UserId = 1337,
+        AuthenticationLevel = 2,
+        Language = "nb",
+    };
+
+    [Fact]
+    public async Task App_Callback_ActsForTheUserItsActorNames()
+    {
+        var profile = new UserProfile { UserId = 1337, Email = "ola@example.com" };
+        var app = TestAuthentication.GetAppAuthentication(
+            _callbackActor,
+            getUserProfile: userId => Task.FromResult<UserProfile?>(userId == 1337 ? profile : null)
+        );
+
+        var user = Assert.IsType<InitiatingClient.User>(app.OnBehalfOf);
+        Assert.Equal(1337, user.UserId);
+        Assert.Equal(2, user.AuthenticationLevel);
+        Assert.Same(profile, await user.LookupProfile());
+    }
+
+    [Fact]
+    public void App_Callback_ActsForTheSystemUserItsActorNames()
+    {
+        var systemUserId = Guid.NewGuid();
+
+        var app = TestAuthentication.GetAppAuthentication(
+            new Actor
+            {
+                SystemUserId = systemUserId,
+                SystemUserOwnerOrgNo = "991825827",
+                AuthenticationLevel = 3,
+            }
+        );
+
+        var systemUser = Assert.IsType<InitiatingClient.SystemUser>(app.OnBehalfOf);
+        Assert.Equal(systemUserId, systemUser.SystemUserId);
+        Assert.Equal(OrganizationNumber.Parse("991825827"), systemUser.SystemUserOrgNr);
+        Assert.Equal(3, systemUser.AuthenticationLevel);
+    }
+
+    [Fact]
+    public void App_Callback_ActsForTheServiceOwnerItsActorNames()
+    {
+        var app = TestAuthentication.GetAppAuthentication(new Actor { OrgId = "ttd", AuthenticationLevel = 3 });
+
+        var serviceOwner = Assert.IsType<InitiatingClient.ServiceOwner>(app.OnBehalfOf);
+        Assert.Equal("ttd", serviceOwner.Name);
+        Assert.Equal(3, serviceOwner.AuthenticationLevel);
     }
 
     [Fact]

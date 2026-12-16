@@ -1,4 +1,4 @@
-import type React from 'react';
+import type { RefObject } from 'react';
 
 import {
   cropAreaPlacement,
@@ -6,15 +6,12 @@ import {
   getNewFileName,
   IMAGE_TYPE,
   imagePlacement,
-} from '@app/form-component/layout-components/ImageUpload/imageUploadUtils';
-import type {
-  CropInternal,
-  Position,
-} from '@app/form-component/layout-components/ImageUpload/imageUploadUtils';
+} from '../imageUploadUtils';
+import type { CropInternal, Position } from '../imageUploadUtils';
 
 type UseImageCropperSaveProps = {
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
-  imageRef: React.RefObject<HTMLImageElement | null>;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+  imageRef: RefObject<HTMLImageElement | null>;
   cropArea: CropInternal;
   zoom: number;
   position: Position;

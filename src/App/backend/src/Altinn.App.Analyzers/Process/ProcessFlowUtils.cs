@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Altinn.App.Analyzers.Utils;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers.Process;
 
@@ -117,6 +118,11 @@ internal static class ProcessFlowUtils
                     )
                 );
                 continue;
+            }
+
+            if (node.Name == ProcessFile.ServiceTask)
+            {
+                CheckGatewayActionAfterServiceTask(node, nodeId, leaving);
             }
 
             // GetNextElements adds nothing for a flow to nowhere, so such a flow fails only when no other one leads
@@ -308,6 +314,63 @@ internal static class ProcessFlowUtils
             return taken;
         }
 
+        // A gateway that a service task of these types leads to sees no action (see the diagnostic). Like the
+        // runtime, this leaves out the default's condition.
+        void CheckGatewayActionAfterServiceTask(XElement serviceTask, string serviceTaskId, List<XElement> leaving)
+        {
+            var taskType = serviceTask
+                .Element(ProcessFile.ExtensionElements)
+                ?.Element(ProcessFile.TaskExtension)
+                ?.Element(ProcessFile.TaskType)
+                ?.Value;
+            if (taskType is null || !BuiltInTaskTypes.ServiceTasksWithoutAction.Contains(taskType))
+            {
+                return;
+            }
+
+            var checkedGateways = new HashSet<XElement>();
+            foreach (var flow in leaving)
+            {
+                if (
+                    flow.Attribute("targetRef")?.Value is not { } targetRef
+                    || !graph.NodesById.TryGetValue(targetRef, out var targets)
+                    || targets[0].Name != ProcessFile.ExclusiveGateway
+                    || !checkedGateways.Add(targets[0])
+                )
+                {
+                    continue;
+                }
+
+                var gateway = targets[0];
+                var defaultId = gateway.Attribute("default")?.Value;
+                var readers = graph
+                    .ListedFlows(gateway)
+                    .Where(f =>
+                        Id(f) != defaultId
+                        && f.Element(ProcessFile.ConditionExpression) is { } condition
+                        && ReadsGatewayAction(condition.Value)
+                    )
+                    .ToList();
+                if (readers.Count == 0)
+                {
+                    continue;
+                }
+
+                diagnostics.Add(
+                    Diagnostic.Create(
+                        Diagnostics.Process.GatewayActionAfterServiceTask,
+                        LocationOf(gateway),
+                        targetRef,
+                        readers.Count == 1
+                            ? $"the condition on {FlowName(readers[0])}"
+                            : $"the conditions on sequence flows {string.Join(", ", readers.Select(FlowReference))}",
+                        serviceTaskId,
+                        taskType
+                    )
+                );
+            }
+        }
+
         void ReportGatewayMismatch(XElement gateway, string gatewayId, string problem) =>
             diagnostics.Add(
                 Diagnostic.Create(Diagnostics.Process.GatewayOutgoingMismatch, LocationOf(gateway), gatewayId, problem)
@@ -448,6 +511,84 @@ internal static class ProcessFlowUtils
     }
 
     private static string? Id(XElement element) => ProcessGraph.Id(element);
+
+    /// <summary>
+    /// Whether the condition calls <c>["gatewayAction"]</c> anywhere. An expression is a JSON array whose first item
+    /// names the function, and the runtime parses the name as an enum, ignoring surrounding whitespace
+    /// (<c>ExpressionConverter</c>). A condition that is not valid JSON fails at runtime whatever it reads, so it is
+    /// not counted.
+    /// </summary>
+    internal static bool ReadsGatewayAction(string condition)
+    {
+        using var reader = new NanoJsonReader(allowTrailingCommas: true, allowDuplicateKeys: true);
+        return reader.TryRead(condition, out var root, out _) && CallsGatewayAction(root);
+
+        static bool CallsGatewayAction(NanoJsonValue value)
+        {
+            var first = true;
+            foreach (var item in value.EnumerateArray())
+            {
+                if (first && item.TryGetString(out var name) && name.Trim() == "gatewayAction")
+                {
+                    return true;
+                }
+
+                first = false;
+                if (CallsGatewayAction(item))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether the condition is <c>["equals", ["gatewayAction"], action]</c>, with the arguments in either order, so
+    /// that it holds for that action alone. So does <c>["not", ...]</c> around the <c>notEquals</c> of the two. A
+    /// condition of any other shape is not counted, whatever it holds for.
+    /// </summary>
+    internal static bool HoldsOnlyForAction(string condition, string action) =>
+        ComparesGatewayAction(condition, equal: true, action);
+
+    /// <summary>
+    /// Whether the condition is <c>["notEquals", ["gatewayAction"], action]</c>, with the arguments in either order,
+    /// so that it holds for every action but that one, and for none. So does <c>["not", ...]</c> around the
+    /// <c>equals</c> of the two. A condition of any other shape is not counted.
+    /// </summary>
+    internal static bool HoldsForEveryActionBut(string condition, string action) =>
+        ComparesGatewayAction(condition, equal: false, action);
+
+    private static bool ComparesGatewayAction(string condition, bool equal, string action)
+    {
+        using var reader = new NanoJsonReader(allowTrailingCommas: true, allowDuplicateKeys: true);
+        return reader.TryRead(condition, out var root, out _) && Compares(root, equal);
+
+        bool Compares(NanoJsonValue value, bool equal)
+        {
+            var items = value.EnumerateArray().ToList();
+            if (items.Count == 2 && IsFunction(items[0], "not"))
+            {
+                return Compares(items[1], !equal);
+            }
+
+            return items.Count == 3
+                && IsFunction(items[0], equal ? "equals" : "notEquals")
+                && (
+                    (IsGatewayAction(items[1]) && IsString(items[2], action))
+                    || (IsGatewayAction(items[2]) && IsString(items[1], action))
+                );
+        }
+
+        static bool IsGatewayAction(NanoJsonValue item) =>
+            item.EnumerateArray().ToList() is { Count: 1 } call && IsFunction(call[0], "gatewayAction");
+
+        static bool IsFunction(NanoJsonValue item, string name) =>
+            item.TryGetString(out var function) && function.Trim() == name;
+
+        static bool IsString(NanoJsonValue item, string text) => item.StringEquals(text);
+    }
 
     private static string FlowName(XElement flow) =>
         Id(flow) is { } id ? $"sequence flow '{id}'" : "a sequence flow without an id";

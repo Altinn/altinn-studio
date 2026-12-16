@@ -71,8 +71,17 @@ function cleanSourcesFromContent(content: string): string {
 
 const markdownParser = new Marked({ gfm: true, breaks: true });
 
+const answerPurifier = DOMPurify(window);
+answerPurifier.addHook('afterSanitizeAttributes', openLinkInNewTab);
+
+function openLinkInNewTab(element: Element): void {
+  if (element.tagName !== 'A') return;
+  element.setAttribute('target', '_blank');
+  element.setAttribute('rel', 'noopener noreferrer');
+}
+
 export function formatAssistantMessageContent(content: string): string {
   const markdown = cleanSourcesFromContent(content);
   const html = markdownParser.parse(markdown, { async: false }) as string;
-  return DOMPurify.sanitize(html).trim();
+  return answerPurifier.sanitize(html).trim();
 }

@@ -71,6 +71,11 @@ describe('validateRepoName', () => {
     expect(validateRepoName('datamodels-my')).toBe(true);
   });
 
+  it('should return false when repo name contains "--"', () => {
+    expect(validateRepoName('claims--archive')).toBe(false);
+    expect(validateRepoName('claims-archive')).toBe(true);
+  });
+
   it('should return false when repo name is "datamodels"', () => {
     expect(validateRepoName('datamodels')).toBe(false);
   });

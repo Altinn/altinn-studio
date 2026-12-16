@@ -108,6 +108,9 @@ func decodeConfig(values map[string]string) (*Config, error) {
 		KeyVaultSyncController: KeyVaultSyncControllerConfig{
 			PollInterval: duration("keyvault_sync_controller.poll_interval"),
 		},
+		AppSecretSyncController: AppSecretSyncControllerConfig{
+			PollInterval: duration("app_secret_sync_controller.poll_interval"),
+		},
 	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("decoding failed due to the following error(s):\n\n%w", errors.Join(errs...))

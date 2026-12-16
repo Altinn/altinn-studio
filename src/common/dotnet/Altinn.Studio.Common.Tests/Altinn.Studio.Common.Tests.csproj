@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Altinn.Studio.Common.Tests.props" />
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />
+    <ProjectReference Include="../Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="../Altinn.Studio.Common/src/**/*.cs" LinkBase="CommonSources" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Altinn.Studio.Common.Telemetry/src/**/*.cs" LinkBase="CommonSources/Telemetry" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

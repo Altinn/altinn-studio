@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.v8Tov9;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
@@ -9,9 +10,6 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     private MigrationResult Detect() => new AppFileNameCaseDetector(Path.Combine(_app.Root, "App")).Detect();
-
-    private static IEnumerable<string> Findings(MigrationResult result) =>
-        result.Warnings.Where(w => w.Contains("rename", StringComparison.Ordinal)).Select(f => f.Replace('\\', '/'));
 
     [Fact]
     public void Is_quiet_for_an_app_with_the_names_v9_reads()
@@ -30,7 +28,7 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
         _app.Write("ui/Task_1/layouts/page1.json", "{}");
         _app.Write("wwwroot/custom-css/a.css", "");
 
-        Assert.Empty(Detect().Messages);
+        Assert.Empty(Detect().Findings);
     }
 
     /// <summary>
@@ -53,6 +51,10 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
         var result = Detect();
 
         Assert.True(result.RequiresManualFollowUp);
+        var issue = Assert.Single(result.Findings, f => f.Kind == UpgradeFindingKind.Manual);
+        Assert.Single(result.Todos);
+        Assert.All(result.Findings, f => Assert.Equal("app.fileNameCase", f.Code));
+        Assert.Equal(8, issue.Evidence.Count);
         Assert.Equal(
             [
                 "config/texts/Resource.en.json: rename the file to resource.en.json",
@@ -64,7 +66,7 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
                 "ui/settings.json: rename the file to Settings.json",
                 "wwwroot/Custom-CSS: rename the folder to custom-css",
             ],
-            Findings(result)
+            result.Warnings
         );
     }
 
@@ -76,12 +78,12 @@ public sealed class AppFileNameCaseDetectorTests : IDisposable
 
         var result = Detect();
 
-        Assert.Equal(["Config: rename the folder to config", "Models: rename the folder to models"], Findings(result));
+        Assert.Equal(["Config: rename the folder to config", "Models: rename the folder to models"], result.Warnings);
     }
 
     [Fact]
     public void Is_quiet_for_an_app_folder_that_does_not_exist()
     {
-        Assert.Empty(new AppFileNameCaseDetector(Path.Combine(_app.Root, "missing")).Detect().Messages);
+        Assert.Empty(new AppFileNameCaseDetector(Path.Combine(_app.Root, "missing")).Detect().Findings);
     }
 }

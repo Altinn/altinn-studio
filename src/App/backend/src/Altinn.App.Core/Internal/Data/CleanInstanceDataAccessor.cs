@@ -1,46 +1,36 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Data;
 
-internal sealed class CleanInstanceDataAccessor : IInstanceDataAccessor
+internal sealed class CleanInstanceDataAccessor : ICleanInstanceDataAccessor
 {
     private readonly IInstanceDataAccessor _dataAccessor;
-    private readonly IAppResources _appResources;
-    private readonly FrontEndSettings _frontEndSettings;
-    private readonly RowRemovalOption _rowRemovalOption;
-    private readonly ITranslationService _translationService;
     private readonly Telemetry? _telemetry;
 
     public CleanInstanceDataAccessor(
         IInstanceDataAccessor dataAccessor,
-        IAppResources appResources,
         ITranslationService translationService,
         FrontEndSettings frontEndSettings,
-        RowRemovalOption rowRemovalOption,
         Telemetry? telemetry
     )
     {
         _dataAccessor = dataAccessor;
-        _appResources = appResources;
-        _frontEndSettings = frontEndSettings;
-        _rowRemovalOption = rowRemovalOption;
         _telemetry = telemetry;
-        _translationService = translationService;
+        _layoutEvaluatorState = new(() => dataAccessor.GetLayoutEvaluatorState().WithDataAccessor(this));
 
-        LayoutModel? layouts = dataAccessor.TaskId is not null
-            ? appResources.GetLayoutModelForFolder(dataAccessor.TaskId)
-            : null;
+        var layouts = dataAccessor.Layout;
         if (layouts is null)
         {
-            _hiddenFieldsTask = new(() => Task.FromResult(new List<DataReference>()));
+            _hiddenData = new(() => Task.FromResult(HiddenData.None));
         }
         else
         {
@@ -51,23 +41,136 @@ internal sealed class CleanInstanceDataAccessor : IInstanceDataAccessor
                 frontEndSettings,
                 gatewayAction: null
             );
-            _hiddenFieldsTask = new(() =>
+            _hiddenData = new(async () =>
             {
                 using var activity = _telemetry?.StartRemoveHiddenDataForValidation();
-                return LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
+                // Like the end of the task, keep the data of components with removeWhenHidden: false, so validators
+                // check the data as it will be stored
+                var fields = await LayoutEvaluator
+                    .GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: true)
+                    .ConfigureAwait(false);
+                var deletedRows = fields.Where(r => RemovedRowsIndexMap.IsRow(r.Field)).ToFrozenSet();
+                var rowsBeforeKeptRows = await GetRowsBeforeKeptRows(dataAccessor, deletedRows).ConfigureAwait(false);
+                return new HiddenData(fields, deletedRows, rowsBeforeKeptRows);
             });
         }
     }
 
     private readonly DataElementCache<IFormDataWrapper> _cleanCache = new();
 
-    private readonly Lazy<Task<List<DataReference>>> _hiddenFieldsTask;
+    private readonly Lazy<Task<HiddenData>> _hiddenData;
+
+    private readonly Lazy<LayoutEvaluatorState> _layoutEvaluatorState;
+
+    /// <summary>
+    /// The fields removed from the cleaned data, and the repeating group rows among them, which are deleted
+    /// </summary>
+    private sealed record HiddenData(
+        List<DataReference> Fields,
+        IReadOnlySet<DataReference> DeletedRows,
+        IReadOnlySet<DataReference> RowsBeforeKeptRows
+    )
+    {
+        public static HiddenData None { get; } =
+            new([], FrozenSet<DataReference>.Empty, FrozenSet<DataReference>.Empty);
+    }
+
+    /// <summary>
+    /// The deleted rows that a kept row of the same list comes after, so that deleting them moves that row. When every
+    /// row from a deleted row to the end of its list is deleted, such as for a hidden group or map, no kept row moves.
+    /// Rows in a deleted row are left out, since the deleted row moves the rows after it.
+    /// </summary>
+    private static async Task<IReadOnlySet<DataReference>> GetRowsBeforeKeptRows(
+        IInstanceDataAccessor dataAccessor,
+        IReadOnlySet<DataReference> deletedRows
+    )
+    {
+        var rowsBeforeKeptRows = new HashSet<DataReference>();
+        var rows = new List<(DataReference Row, string ListPath, int Index)>();
+        foreach (var row in deletedRows)
+        {
+            if (
+                !IsInDeletedRow(row, deletedRows) && RemovedRowsIndexMap.TryParseRow(row.Field, out var path, out var i)
+            )
+            {
+                rows.Add((row, path, i));
+            }
+        }
+
+        var deletedRowsByList = rows.GroupBy(row => (row.Row.DataElementIdentifier, row.ListPath));
+        foreach (var list in deletedRowsByList)
+        {
+            var data = await dataAccessor.GetFormDataWrapper(list.Key.DataElementIdentifier).ConfigureAwait(false);
+            var rowCount = data.GetRowCount(list.Key.ListPath, []) ?? 0;
+            var deletedIndexes = list.Select(row => row.Index).ToHashSet();
+            var lastKeptRow = rowCount - 1;
+            while (lastKeptRow >= 0 && deletedIndexes.Contains(lastKeptRow))
+            {
+                lastKeptRow--;
+            }
+
+            rowsBeforeKeptRows.UnionWith(list.Where(row => row.Index < lastKeptRow).Select(row => row.Row));
+        }
+
+        return rowsBeforeKeptRows.ToFrozenSet();
+    }
+
+    /// <summary>
+    /// Whether the row is inside another deleted row, such as <c>group[1].nested[0]</c> when <c>group[1]</c> is deleted
+    /// </summary>
+    private static bool IsInDeletedRow(DataReference row, IReadOnlySet<DataReference> deletedRows)
+    {
+        var field = row.Field;
+        for (var end = field.IndexOf(']'); end >= 0 && end < field.Length - 1; end = field.IndexOf(']', end + 1))
+        {
+            if (deletedRows.Contains(row with { Field = field[..(end + 1)] }))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The rows deleted in each data element, as a map between paths in the cleaned data and in the original data
+    /// </summary>
+    private readonly ConcurrentDictionary<DataElementIdentifier, RemovedRowsIndexMap> _rowMaps = new();
 
     public Instance Instance => _dataAccessor.Instance;
 
     public IReadOnlyCollection<DataType> DataTypes => _dataAccessor.DataTypes;
 
     public string? TaskId => _dataAccessor.TaskId;
+
+    LayoutModel? IInstanceDataAccessor.Layout => _dataAccessor.Layout;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The variables are read from the original data, where hidden values and rows are not removed, since the text is
+    /// shown to the user, who sees the original data.
+    /// </remarks>
+    /// <inheritdoc />
+    /// <exception cref="NotSupportedException">A context is given. Its rows could be rows of the cleaned or of the
+    /// original data, so translate with the original accessor and the rows the user sees instead.</exception>
+    public Task<string?> TranslateTextKey(
+        string key,
+        ComponentContext? context = null,
+        Dictionary<string, string>? customTextParameters = null
+    )
+    {
+        if (context is not null)
+        {
+            throw new NotSupportedException(
+                "TranslateTextKey with a context is not supported on the clean data accessor, since the row indexes of "
+                    + "the context could be rows of the cleaned data or of the original data. Use GetOriginalAccessor() "
+                    + "and a context with the rows of the original data, which ToOriginalField finds."
+            );
+        }
+
+        return _dataAccessor.TranslateTextKey(key, null, customTextParameters);
+    }
+
     public string? Language => _dataAccessor.Language;
     public IReadOnlyDictionary<DataType, StorageAuthenticationMethod> AuthenticationMethodOverrides =>
         _dataAccessor.AuthenticationMethodOverrides;
@@ -84,8 +187,8 @@ internal sealed class CleanInstanceDataAccessor : IInstanceDataAccessor
             async () =>
             {
                 var data = await _dataAccessor.GetFormDataWrapper(dataElementIdentifier).ConfigureAwait(false);
-                var hiddenFields = await _hiddenFieldsTask.Value.ConfigureAwait(false);
-                return CleanModel(data.Copy(), dataElementIdentifier, hiddenFields, _rowRemovalOption);
+                var hiddenData = await _hiddenData.Value.ConfigureAwait(false);
+                return CleanModel(data.Copy(), dataElementIdentifier, hiddenData.Fields);
             }
         );
 
@@ -95,38 +198,56 @@ internal sealed class CleanInstanceDataAccessor : IInstanceDataAccessor
     private static IFormDataWrapper CleanModel(
         IFormDataWrapper data,
         DataElementIdentifier dataElementIdentifier,
-        List<DataReference> hiddenFields,
-        RowRemovalOption rowRemovalOption
+        List<DataReference> hiddenFields
     )
     {
-        foreach (var dataReference in hiddenFields)
+        // Remove fields with higher row numbers first, so that deleting a row does not move the rows still to remove
+        foreach (var dataReference in LayoutEvaluator.OrderByListIndexReverse(hiddenFields))
         {
             if (dataReference.DataElementIdentifier != dataElementIdentifier)
             {
                 continue;
             }
 
-            // Note that the paths for lists is in reverse order from GetHiddenFieldsForRemoval, so we can remove them here in order
-            data.RemoveField(dataReference.Field, rowRemovalOption);
+            data.RemoveField(dataReference.Field);
         }
 
         return data;
     }
 
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
+    /// <inheritdoc />
+    /// <remarks>
+    /// Two accessors that delete the same rows map an issue found in their cleaned data to the same row in the original
+    /// data.
+    /// </remarks>
+    public async Task<IReadOnlySet<DataReference>> GetDeletedRows() =>
+        (await _hiddenData.Value.ConfigureAwait(false)).DeletedRows;
+
+    /// <summary>
+    /// The deleted rows that move a kept row after them to a lower index. Issues only need new rows when these change.
+    /// </summary>
+    internal async Task<IReadOnlySet<DataReference>> GetRowsBeforeKeptRows() =>
+        (await _hiddenData.Value.ConfigureAwait(false)).RowsBeforeKeptRows;
+
+    /// <summary>
+    /// The map of the rows deleted in the data element, made once for each data element
+    /// </summary>
+    internal async Task<RemovedRowsIndexMap> GetRowMap(DataElementIdentifier dataElementIdentifier)
     {
-        if (rowRemovalOption == _rowRemovalOption)
-        {
-            return this;
-        }
-        return new CleanInstanceDataAccessor(
-            _dataAccessor,
-            _appResources,
-            _translationService,
-            _frontEndSettings,
-            rowRemovalOption,
-            _telemetry
+        var deletedRows = await GetDeletedRows().ConfigureAwait(false);
+        return _rowMaps.GetOrAdd(
+            dataElementIdentifier,
+            static (id, rows) => RemovedRowsIndexMap.FromRemovedFields(rows, id),
+            deletedRows
         );
+    }
+
+    /// <inheritdoc />
+    public IInstanceDataAccessor GetOriginalAccessor() => _dataAccessor;
+
+    public ICleanInstanceDataAccessor GetCleanAccessor()
+    {
+        return this;
     }
 
     public IInstanceDataAccessor GetPreviousDataAccessor()
@@ -144,12 +265,11 @@ internal sealed class CleanInstanceDataAccessor : IInstanceDataAccessor
         return _dataAccessor.GetDataElement(dataElementIdentifier);
     }
 
-    public LayoutEvaluatorState GetLayoutEvaluatorState()
-    {
-        throw new NotImplementedException(
-            "GetLayoutEvaluatorState is not implemented in CleanInstanceDataAccessor, because LayoutEvaluatorState will be deprecated."
-        );
-    }
+    /// <summary>
+    /// The state of the original accessor over the cleaned data, so that expressions read the data without hidden data,
+    /// with the rows of the cleaned data
+    /// </summary>
+    public LayoutEvaluatorState GetLayoutEvaluatorState() => _layoutEvaluatorState.Value;
 
     public void OverrideAuthenticationMethod(DataType dataType, StorageAuthenticationMethod method)
     {

@@ -9,11 +9,25 @@ and how the app authenticates its callbacks.
 The engine owns the wire contract with the app backend. [The contract tests](tests/WorkflowEngine.App.Tests/Contract/README.md)
 keep the app's copies of the models from drifting.
 
+## Changing the wire contract
+
+Released versions of the app read the engine's responses and the callbacks of `AppCommand` with the models they
+shipped with, and the engine deploys ahead of them. The contract tests compare the models at one commit, so they cannot
+see a released app. A change to what apps read is therefore additive:
+
+- It adds fields and values, and removes or renames none that an app reads.
+- A field or value that a released app reads keeps its meaning.
+- A new enum value is safe for an app that reads it as unknown. The app counts a workflow with an unknown status as
+  still running, and no workflow or step with one as failed or finished. So a new workflow status that means either
+  leaves released apps waiting on the workflow. An app on 9.0.0-preview.17 or earlier fails to read a new value at all,
+  so it must upgrade before the engine sends one.
+
 ## Where it runs
 
-The runtime clusters of at23 and tt02 run it, from their syncroots in [`infra/runtime/syncroot`](../../../infra/runtime/syncroot).
-The [kustomize overlays](infra/kustomize) also cover at22, at24, yt01 and prod, but no syncroot deploys it there
-yet.
+The runtime clusters of at23, tt02 and prod run it, from their syncroots in [`infra/runtime/syncroot`](../../../infra/runtime/syncroot).
+Every service owner can use it in tt02. In prod, only the service owners whose cluster has a workflow engine database
+run it, which today is ttd alone. The syncroot suspends it in the other clusters, so they get no failing pods. The
+[kustomize overlays](infra/kustomize) also cover at22, at24 and yt01, but no syncroot deploys it there yet.
 
 The local environment runs the build deployed to tt02, with the configuration studioctl supplies. A change to that
 configuration must keep older studioctl versions working, as

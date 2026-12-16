@@ -199,17 +199,23 @@ func (s DetectionSource) String() string {
 	}
 }
 
-// ContainerToolchain describes the selected platform and how this package talks to it.
+// ContainerToolchain describes the selected platform and how this package talks to it: what a client knows once
+// it has connected, without asking the runtime anything more.
 type ContainerToolchain struct {
 	SocketPath string
 	// ClientVersion is the local CLI version or negotiated API client version when available.
 	ClientVersion string
-	// ServerVersion is the remote daemon/runtime version when available.
-	ServerVersion string
 	Platform      ContainerPlatform
 	AccessMode    ContainerAccessMode
 	Source        DetectionSource
-	SELinux       bool
+}
+
+// RuntimeDetails is what the runtime reports about itself when asked, beyond what connecting learned.
+type RuntimeDetails struct {
+	// ServerVersion is the remote daemon/runtime version when available.
+	ServerVersion string
+	// SELinux is whether the runtime labels bind mounts for SELinux.
+	SELinux bool
 }
 
 // PortMapping defines a container port binding.

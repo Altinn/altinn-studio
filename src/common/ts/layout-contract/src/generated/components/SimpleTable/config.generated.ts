@@ -6,8 +6,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface Columns {
   header: string;
@@ -71,4 +72,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 24c93294d9c2db491b1fd1a4e423289eadd04fca129ae5cdfc5a5e74f82e9d39
+// Source hash: a73f4fb12ae9e82ff60725a28acb9dead59bfbfe2d118f8aa3492571f311d464

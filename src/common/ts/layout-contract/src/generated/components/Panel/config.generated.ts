@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompPanelExternal extends ComponentBase {
   type: 'Panel';
@@ -49,4 +47,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: PanelSummaryOverridesWithRef;
 };
 
-// Source hash: 998c59e50b99af04dd66cee7c28549d2a8b19a271998b9abf0e3269b71f4d0fc
+// Source hash: 4c8f3033844741cb39ca3e3e55cdb8c67232dc1f0be714f88fda21bcc92e6926

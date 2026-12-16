@@ -2,6 +2,7 @@ using System.Text;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -19,7 +20,12 @@ public class WorkflowCallbackTokenValidatorTests
         new(_secretProviderMock.Object, _loggerMock.Object, timeProvider);
 
     private const string CommandKey = "mutate-process-state";
-    private const string ActorHash = "actor-hash";
+    private static readonly Actor _actor = new()
+    {
+        UserId = 1337,
+        AuthenticationLevel = 2,
+        Language = "nb",
+    };
 
     private static string GenerateToken(
         Guid instanceGuid,
@@ -42,7 +48,7 @@ public class WorkflowCallbackTokenValidatorTests
         if (!omitCommands)
             claims[JwtClaimTypes.WorkflowCallback.Commands] = commands ?? [CommandKey];
         if (!omitActor)
-            claims[JwtClaimTypes.WorkflowCallback.ActorHash] = ActorHash;
+            claims[JwtClaimTypes.WorkflowCallback.Actor] = WorkflowCallbackActorClaim.Serialize(_actor);
 
         return handler.CreateToken(
             new SecurityTokenDescriptor
@@ -322,7 +328,7 @@ public class WorkflowCallbackTokenValidatorTests
     }
 
     [Fact]
-    public async Task ValidateToken_ValidToken_ReturnsTheBoundActorHash()
+    public async Task ValidateToken_ValidToken_ReturnsTheActor()
     {
         const string secret = "test-secret-that-is-long-enough-for-hmac";
         var instanceGuid = Guid.NewGuid();
@@ -331,7 +337,7 @@ public class WorkflowCallbackTokenValidatorTests
         var token = GenerateToken(instanceGuid, secret, "id-1");
         var result = await CreateSut().ValidateToken(token, instanceGuid, CommandKey);
 
-        Assert.Equal(ActorHash, result?.ActorHash);
+        Assert.Equal(_actor, result?.Actor);
     }
 
     [Fact]
@@ -372,7 +378,7 @@ public class WorkflowCallbackTokenValidatorTests
     }
 
     [Fact]
-    public async Task ValidateToken_TokenWithoutActorBinding_Fails()
+    public async Task ValidateToken_TokenWithoutActor_Fails()
     {
         const string secret = "test-secret-that-is-long-enough-for-hmac";
         var instanceGuid = Guid.NewGuid();

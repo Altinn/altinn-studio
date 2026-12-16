@@ -142,6 +142,12 @@ public sealed record Workflow : PersistentItem
     public DateTimeOffset? ExecutionStartedAt { get; set; }
 
     /// <summary>
+    /// When the workflow was last resumed, directly or by a cascade. Null until the first resume.
+    /// A resumed step's retry allowance is measured from no earlier than this.
+    /// </summary>
+    public DateTimeOffset? ResumedAt { get; init; }
+
+    /// <summary>
     /// Failure classification for the current in-memory attempt, used to tag the
     /// workflow-failure metric (e.g. <c>wait_expired</c> vs the default <c>execution</c>).
     /// Not persisted.

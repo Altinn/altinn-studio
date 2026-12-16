@@ -7,14 +7,16 @@ namespace Altinn.App.Core.Features.Process;
 /// <para><strong>IMPORTANT: Implementations MUST be idempotent - this hook may be retried on failure.</strong>
 /// Use <see cref="OnProcessEndedContext.StepId"/> as the idempotency key for an outbound call it must not repeat.</para>
 /// <para>
-/// Runs after the ended process state is saved to Storage, and before the configured process-end cleanup
-/// (<c>autoDeleteOnProcessEnd</c>) and the release of the instance. A failure here cannot stop the process from
+/// Runs after the ended process state is saved to Storage, and before the configured process-end steps
+/// (<c>autoDeleteOnProcessEnd</c>, <c>onProcessEnd</c>) and the release. A failure here cannot stop the process from
 /// ending; it leaves the ended instance processing until resumed. It runs however the process reached its end event,
 /// so it is the place for logic that belongs to the end of the process. Only logic that must be able to stop the
 /// process from ending belongs in the <see cref="IOnTaskEndingHandler"/> of the task that leads to the end event;
 /// when a rejection ends the process, that task's <see cref="IOnTaskAbandoningHandler"/> runs instead.
 /// </para>
-/// <para>An app registers at most one implementation; with more, it does not start.</para>
+/// <para>
+/// Every registered implementation runs, in registration order, in one workflow step, until one fails.
+/// </para>
 /// </remarks>
 [ImplementableByApps]
 public interface IOnProcessEndedHandler : IProcessStepConfigurable
@@ -58,9 +60,10 @@ public sealed class OnProcessEndedContext
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The key covers the whole hook, which runs as one step. A hook that makes several outbound calls derives one
-    /// key per call, for example from the step id and a name for the call, so that the receivers tell the calls
-    /// apart. A retry runs the whole hook again, including the calls that succeeded before the one that failed.
+    /// The key covers the whole hook, which runs as one step, and every implementation that runs in the step gets
+    /// the same one. A hook that makes several outbound calls, from one implementation or several, derives one key
+    /// per call, for example from the step id and a name for the call, so that the receivers tell the calls apart.
+    /// A retry runs the whole hook again, including the calls that succeeded before the one that failed.
     /// Work that needs each call to run once, such as sending and then polling, belongs in pipeline stages, which
     /// never run again once they complete; see
     /// <a href="https://github.com/Altinn/altinn-studio/blob/main/src/App/backend/docs/service-task-pipelines.md#stages-durability-and-idempotency">service task pipelines</a>.

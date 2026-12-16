@@ -14,6 +14,7 @@ import (
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/ui"
 )
 
@@ -173,8 +174,8 @@ func TestRunEnvFailsWhileLegacyLocaltestIsRunning(t *testing.T) {
 		out:     ui.NewOutput(&out, io.Discard, false),
 		cfg:     cfg,
 		service: appsvc.NewService(cfg),
-		checkLegacyLocaltest: func(context.Context) error {
-			return envlocaltest.ErrLegacyLocaltestRunning
+		probeLocaltest: func(context.Context, envtopology.Local) (string, error) {
+			return "", envlocaltest.ErrLegacyLocaltestRunning
 		},
 	}
 
@@ -215,6 +216,30 @@ func TestRunEnvUsesTheRecordedPort(t *testing.T) {
 		"PlatformSettings__ApiStorageEndpoint",
 		"http://local.altinn.cloud:8100/storage/api/v1/",
 	)
+}
+
+// An app started from an IDE exports its telemetry to the collector the probe finds at the recorded port.
+func TestRunEnvGivesTheAppTheCollectorTheProbeFinds(t *testing.T) {
+	t.Parallel()
+
+	appRoot := writeEnvCommandApp(t)
+	command, out := newEnvCommand(t)
+	if err := envlocaltest.WriteState(command.cfg, envlocaltest.State{PublicPort: 8100}); err != nil {
+		t.Fatalf("WriteState() error = %v", err)
+	}
+	command.probeLocaltest = func(_ context.Context, topology envtopology.Local) (string, error) {
+		return topology.OTelURL(), nil
+	}
+
+	if err := command.runEnv(t.Context(), []string{"-p", appRoot, "--json"}); err != nil {
+		t.Fatalf("runEnv() error = %v", err)
+	}
+
+	var got map[string]string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &got); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	assertEnvCommandValue(t, got, "OTEL_EXPORTER_OTLP_ENDPOINT", envtopology.NewLocal("8100").OTelURL())
 }
 
 func TestRunEnvCanUseStableHostPort(t *testing.T) {

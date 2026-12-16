@@ -8,8 +8,8 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 
 export interface IDataModelBindingsForList {
   group?: IRawDataModelBinding;
@@ -44,4 +44,4 @@ export type CompListSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: 38af8152eed2614ed7e82e7a591a1901adaeaa7827b8deb6b8964b2517e55562
+// Source hash: 5c6af4cd265ffd5a66c8a9f14cc8e2fe21546177d44ba7cb0ddc1d4741b0db9b

@@ -110,6 +110,36 @@ describe('CompleteInterface', () => {
     expect(sendButton).toBeInTheDocument();
   });
 
+  it.each(['disconnected', 'connecting', 'error'] as const)(
+    'should disable the send button when the connection status is %s',
+    async (connectionStatus) => {
+      const user = userEvent.setup();
+      renderCompleteInterface({ connectionStatus });
+
+      await user.type(screen.getByPlaceholderText(mockTexts.textarea.placeholder), 'Test message');
+
+      expect(screen.getByRole('button', { name: mockTexts.send })).toBeDisabled();
+    },
+  );
+
+  it.each(['disconnected', 'error'] as const)(
+    'should say that the connection is lost when the connection status is %s',
+    (connectionStatus) => {
+      renderCompleteInterface({ connectionStatus });
+
+      expect(screen.getByText(mockTexts.connectionLost)).toBeInTheDocument();
+    },
+  );
+
+  it.each(['connected', 'connecting'] as const)(
+    'should not say that the connection is lost when the connection status is %s',
+    (connectionStatus) => {
+      renderCompleteInterface({ connectionStatus });
+
+      expect(screen.queryByText(mockTexts.connectionLost)).not.toBeInTheDocument();
+    },
+  );
+
   it('should render tool column with preview placeholder', () => {
     renderCompleteInterface();
     const previewPlaceholder = screen.getByText('Preview placeholder');
@@ -146,6 +176,7 @@ describe('CompleteInterface', () => {
 
 const defaultProps: CompleteInterfaceProps = {
   texts: mockTexts,
+  aboutAssistantUrl: 'https://docs.altinn.studio/assistant/',
   onSubmitMessage,
   onSelectThread,
   chatThreads: mockChatThreads,

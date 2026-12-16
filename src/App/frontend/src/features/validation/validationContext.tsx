@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import deepEqual from 'fast-deep-equal';
 import type { Draft } from 'immer';
 
 import { useAttachmentActivity } from 'src/core/queries/attachments';
-import { useGetCachedInitialValidations, useRefetchInitialValidations } from 'src/core/queries/backendValidation';
-import { useInstanceDataQuery, useSelectFromInstanceData } from 'src/core/queries/instance';
+import { useGetCachedInitialValidations } from 'src/core/queries/backendValidation';
+import { useSelectFromInstanceData } from 'src/core/queries/instance';
 import { FormStore } from 'src/features/form/FormContext';
 import {
   type BackendComponentValidation,
@@ -22,6 +22,7 @@ import {
   mapBackendValidationsToValidatorGroups,
   mapValidatorGroupsToDataModelValidations,
 } from 'src/features/validation/backendValidation/backendValidationUtils';
+import { ProcessNextIssuesAfterReload } from 'src/features/validation/backendValidation/processNextIssues';
 import { hasValidationErrors, selectValidations } from 'src/features/validation/utils';
 import { usePruneValidationMasks } from 'src/features/validation/validationHooks';
 import { useWaitForState } from 'src/hooks/useWaitForState';
@@ -58,6 +59,7 @@ export interface ValidationInternals {
 export function createValidationSlice(
   bootstrap: FormBootstrapContextValue,
   set: FormStoreSet,
+  issuesAfterReload?: BackendValidationIssue[],
 ): FormStoreState['validation'] {
   const { componentValidations, otherDataElementComponentValidations } = partitionComponentValidations(
     mapBackendIssuesToComponentValidations(bootstrap.allInitialValidations),
@@ -100,6 +102,11 @@ export function createValidationSlice(
         state.validation.showAllUnboundValidations = newValue;
       }),
     showAllUnboundValidations: false,
+    issuesAfterReload,
+    setIssuesAfterReload: (issues) =>
+      set((state) => {
+        state.validation.issuesAfterReload = issues;
+      }),
 
     // =======
     // Internal state
@@ -239,6 +246,7 @@ export function ValidationEffects() {
       <BackendValidation />
       <ValidationMaskPruner />
       <ManageShowAllErrors />
+      <ProcessNextIssuesAfterReload />
     </>
   );
 }
@@ -320,34 +328,6 @@ function UpdateShowAllErrors() {
     ],
   );
 
-  const isFirstRender = useRef(true);
-
-  /**
-   * Call /validate manually whenever a data element changes to get updated non-incremental validations.
-   * This should happen whenever any data element changes, so we should check the lastChanged on each data element,
-   * or if new data elements are added. Single-patch does not return updated instance data so for now we need to
-   * also check useLastSaveValidationIssues which will change on each patch.
-   */
-  const instanceDataChanges = useInstanceDataQuery({
-    select: (instance) => instance.data.map(({ id, lastChanged }) => ({ id, lastChanged })),
-  }).data;
-
-  // Since process/next returns non-incremental validations, we need to also check these to see when they are removed
-  const refetchInitialValidations = useRefetchInitialValidations(false);
-  useEffect(() => {
-    // No need to invalidate initial validations right away
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-
-    // Adding or deleting an attachment can lead to changes in both the data model and an update
-    // in the attachments data elements, which can lead to two updates right after each other,
-    // so debouncing a little so that we don't call validate too much as it can be heavy.
-    const timer = setTimeout(() => refetchInitialValidations(), 1000);
-    return () => clearTimeout(timer);
-  }, [refetchInitialValidations, instanceDataChanges]);
-
   /**
    * Hide unbound errors as soon as possible.
    */
@@ -392,4 +372,5 @@ export const validationHooks = {
   useSetRowValidationMask: () => FormStore.raw.useStaticSelector((state) => state.validation.setRowMask),
   useUpdateBackendValidations: () =>
     FormStore.raw.useStaticSelector((state) => state.validation.updateBackendValidations),
+  useSetIssuesAfterReload: () => FormStore.raw.useStaticSelector((state) => state.validation.setIssuesAfterReload),
 };

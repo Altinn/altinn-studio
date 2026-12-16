@@ -19,11 +19,4 @@ public interface IFrontendFeatures
     /// <param name="feature">The flag name as configured, in any casing. See <see cref="Core.Features.FeatureFlags"/>.</param>
     public bool IsEnabled(string feature) =>
         GetDictionary().TryGetValue(JsonNamingPolicy.CamelCase.ConvertName(feature), out bool enabled) && enabled;
-
-    /// <summary>
-    /// <see cref="GetDictionary"/> as a task, for code written when the flags were read asynchronously.
-    /// </summary>
-    [Obsolete("The flags are in memory. Use GetDictionary() or IsEnabled(feature).")]
-    public Task<Dictionary<string, bool>> GetFrontendFeatures() =>
-        Task.FromResult(new Dictionary<string, bool>(GetDictionary(), StringComparer.Ordinal));
 }

@@ -1,14 +1,16 @@
 using System.Text.Json;
-using Altinn.App.Core.Features;
+using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
-using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
 
@@ -22,7 +24,8 @@ internal sealed class WorkflowCallbackStateService
     private readonly IAppMetadata _appMetadata;
     private readonly IAppModel _appModel;
     private readonly WorkflowStateSigner _stateSigner;
-    private readonly IProcessReader _processReader;
+    private readonly WorkflowDataEncryptor _encryptor;
+    private readonly bool _cacheFormData;
 
     public WorkflowCallbackStateService(
         InstanceDataUnitOfWorkInitializer unitOfWorkInitializer,
@@ -30,7 +33,9 @@ internal sealed class WorkflowCallbackStateService
         IAppMetadata appMetadata,
         IAppModel appModel,
         WorkflowStateSigner stateSigner,
-        IProcessReader processReader
+        WorkflowDataEncryptor encryptor,
+        IOptions<AppSettings> appSettings,
+        IHostEnvironment hostEnvironment
     )
     {
         _unitOfWorkInitializer = unitOfWorkInitializer;
@@ -38,7 +43,10 @@ internal sealed class WorkflowCallbackStateService
         _appMetadata = appMetadata;
         _appModel = appModel;
         _stateSigner = stateSigner;
-        _processReader = processReader;
+        _encryptor = encryptor;
+        _cacheFormData =
+            appSettings.Value.CacheFormDataInWorkflowState
+            ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment) is HostingEnvironment.Development;
     }
 
     /// <summary>
@@ -62,8 +70,16 @@ internal sealed class WorkflowCallbackStateService
             );
         }
 
-        var rawFormData = await unitOfWork.CaptureFormData(_modelSerializationService);
-        var formData = rawFormData
+        // Without cached form data, the next callback reads each data model from Storage at the blob version the
+        // instance metadata in this blob lists, so it sees the same data either way. A data model without a blob
+        // version has no version to read, and a retry after a committed save would see what that save wrote, so
+        // it stays in the blob.
+        List<FormDataEntry> formData = (
+            await unitOfWork.CaptureFormData(
+                _modelSerializationService,
+                _cacheFormData ? null : dataElement => string.IsNullOrEmpty(dataElement.BlobVersionId)
+            )
+        )
             .Select(x => new FormDataEntry
             {
                 Id = x.Id,
@@ -71,16 +87,14 @@ internal sealed class WorkflowCallbackStateService
                 Data = x.Data,
             })
             .ToList();
-        List<BinaryDataEntry> binaryData = CaptureCarriedBinaryData(unitOfWork, formData);
         var callbackState = new WorkflowCallbackState
         {
             Instance = unitOfWork.Instance,
             InstanceVersion = instanceVersion,
             ProcessStateVersion = processStateVersion,
             FormData = formData,
-            BinaryData = binaryData.Count > 0 ? binaryData : null,
-            // A concluded exchange stops traveling: the workflow this blob starts may itself open a mailbox, and a
-            // blob still naming the finished one would make that mint refuse. The carry has already dropped it.
+            // A closed mailbox stops traveling: the workflow this blob starts may itself open a mailbox, and a blob
+            // still naming the closed one would make that mint refuse. The carry has already dropped it.
             Mailboxes = carry?.Mailboxes,
         };
 
@@ -88,10 +102,13 @@ internal sealed class WorkflowCallbackStateService
     }
 
     /// <summary>
-    /// Signs callback state without creating a unit of work.
+    /// Encrypts, when the app is set to, and signs callback state without creating a unit of work.
     /// </summary>
     public string SealState(WorkflowCallbackState callbackState) =>
-        _stateSigner.Sign(JsonSerializer.Serialize(callbackState), SigningDomain.CallbackState);
+        _stateSigner.Sign(
+            _encryptor.Protect(JsonSerializer.Serialize(callbackState), WorkflowDataKind.CallbackState),
+            SigningDomain.CallbackState
+        );
 
     /// <summary>
     /// Restores workflow callback state from a previously captured state string.
@@ -119,12 +136,11 @@ internal sealed class WorkflowCallbackStateService
 
         string? taskId = instance.Process?.CurrentTask?.ElementId;
 
-        InstanceDataUnitOfWork unitOfWork = await _unitOfWorkInitializer.Init(
+        InstanceDataUnitOfWork unitOfWork = await _unitOfWorkInitializer.InitForWorkflowCallback(
             instance,
             versions,
             taskId,
-            language,
-            StorageAuthenticationMethod.ServiceOwner()
+            language
         );
 
         ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
@@ -155,65 +171,8 @@ internal sealed class WorkflowCallbackStateService
             unitOfWork.PreloadBinaryData(identifier, storageBytes);
         }
 
-        foreach (BinaryDataEntry entry in callbackState.BinaryData ?? [])
-        {
-            // Only bytes that still describe the element's blob version are usable; anything else is read from
-            // Storage as usual.
-            DataElement? dataElement = instance.Data.Find(d => d.Id == entry.Id);
-            if (dataElement is not null && dataElement.BlobVersionId == entry.BlobVersionId)
-            {
-                unitOfWork.PreloadBinaryData(dataElement, entry.Data);
-            }
-        }
-
         return new RestoredWorkflowCallbackState(unitOfWork, new WorkflowCallbackStateCarry(callbackState));
     }
-
-    /// <summary>
-    /// The signee-state documents whose bytes this unit of work already holds — the ones a step wrote or was given.
-    /// Never reads Storage: a document only travels once a step has handled it, and only steps that rewrite it need
-    /// it to.
-    /// </summary>
-    private List<BinaryDataEntry> CaptureCarriedBinaryData(
-        InstanceDataUnitOfWork unitOfWork,
-        List<FormDataEntry> formData
-    )
-    {
-        List<BinaryDataEntry> entries = [];
-        HashSet<string>? carriedDataTypes = null;
-        foreach (DataElement dataElement in unitOfWork.Instance.Data)
-        {
-            if (
-                formData.Exists(entry => entry.Id == dataElement.Id)
-                || !unitOfWork.TryGetCachedBinaryData(dataElement, out ReadOnlyMemory<byte> bytes)
-            )
-            {
-                continue;
-            }
-
-            carriedDataTypes ??= GetSigneeStateDataTypes();
-            if (carriedDataTypes.Contains(dataElement.DataType))
-            {
-                entries.Add(
-                    new BinaryDataEntry
-                    {
-                        Id = dataElement.Id,
-                        BlobVersionId = dataElement.BlobVersionId,
-                        Data = bytes.ToArray(),
-                    }
-                );
-            }
-        }
-
-        return entries;
-    }
-
-    private HashSet<string> GetSigneeStateDataTypes() =>
-        _processReader
-            .GetProcessTasks()
-            .Select(task => task.ExtensionElements?.TaskExtension?.SignatureConfiguration?.SigneeStatesDataTypeId)
-            .OfType<string>()
-            .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Verifies a previously captured state string and reads it, without restoring a unit of work from it.
@@ -223,10 +182,16 @@ internal sealed class WorkflowCallbackStateService
     /// same instance.
     /// </param>
     /// <param name="state">The opaque state blob captured at enqueue time.</param>
+    /// <exception cref="WorkflowCallbackUnreadableException">
+    /// The state has a field this pod does not know, lacks one it needs, or is not JSON.
+    /// </exception>
     public WorkflowCallbackState ReadState(InstanceIdentifier expectedInstance, string state)
     {
         // The callback token alone must not authorize a forged state blob.
-        string payload = _stateSigner.Verify(state, SigningDomain.CallbackState);
+        string payload = _encryptor.Unprotect(
+            _stateSigner.Verify(state, SigningDomain.CallbackState),
+            WorkflowDataKind.CallbackState
+        );
 
         WorkflowCallbackState callbackState;
         try
@@ -239,10 +204,7 @@ internal sealed class WorkflowCallbackStateService
         }
         catch (JsonException exception)
         {
-            throw new WorkflowCallbackStateException(
-                "Failed to deserialize complete workflow callback state from callback payload.",
-                exception
-            );
+            throw new WorkflowCallbackUnreadableException("This pod cannot read the callback state.", exception);
         }
 
         ValidateInstanceIdentity(callbackState.Instance, expectedInstance, "Workflow callback state");

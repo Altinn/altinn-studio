@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import { forwardRef } from 'react';
 import type { JSX } from 'react';
 
 import { Expressions } from '@app/layout-contract/generated/expressions.generated';
@@ -46,6 +46,12 @@ export class FileUpload extends FileUploadDef implements ValidateComponent<'File
   useIsRequired(config: CompExternal<'FileUpload'>): boolean {
     const minimum = useEvalExpression(config.minNumberOfAttachments, Expressions.FileUpload.minNumberOfAttachments);
     return minimum > 0;
+  }
+
+  canBeRequired(config: CompExternal<'FileUpload'>): boolean {
+    // An expression can evaluate to a minimum above zero.
+    const minimum = config.minNumberOfAttachments;
+    return typeof minimum !== 'number' || minimum > 0;
   }
 
   useDisplayData(baseComponentId: string): string {

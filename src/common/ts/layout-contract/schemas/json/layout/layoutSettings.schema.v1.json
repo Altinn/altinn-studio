@@ -56,6 +56,21 @@
           "default": false,
           "type": "boolean"
         },
+        "hideOptionalIndicator": {
+          "title": "Hide optional indicator",
+          "description": "Hides the marking that says a field is optional. Defaults to false, which we recommend because the marking makes it explicit which fields are optional. A component's own labelSettings.optionalIndicator overrides it.",
+          "default": false,
+          "type": "boolean"
+        },
+        "requiredIndicatorStyle": {
+          "title": "Required indicator style",
+          "description": "How required fields are marked. \"tag\" shows a \"Må fylles ut\" tag after the label. \"asterisk\" shows * after the label, and a banner explaining it at the top of pages with required fields. Components cannot override it.",
+          "default": "tag",
+          "enum": [
+            "tag",
+            "asterisk"
+          ]
+        },
         "autoSaveBehavior": {
           "title": "Auto save behavior",
           "description": "An attribute specifying when the application will save form data. onChangeFormData saves on every interaction with form elements. onChangePage saves on every page change.",
@@ -88,6 +103,9 @@
           }
         },
         "validationOnNavigation": {
+          "$ref": "#/definitions/PageValidation"
+        },
+        "validateOnBackToSummary": {
           "$ref": "#/definitions/PageValidation"
         },
         "hideAppNameInPdf": {
@@ -232,10 +250,13 @@
             "showExpandWidthButton": true,
             "expandedWidth": true,
             "showProgress": true,
+            "hideOptionalIndicator": true,
+            "requiredIndicatorStyle": true,
             "autoSaveBehavior": true,
             "navigationTitle": true,
             "taskNavigation": true,
             "validationOnNavigation": true,
+            "validateOnBackToSummary": true,
             "hideAppNameInPdf": true,
             "excludeFromPdf": true,
             "pdfLayoutName": true,
@@ -281,10 +302,13 @@
             "showExpandWidthButton": true,
             "expandedWidth": true,
             "showProgress": true,
+            "hideOptionalIndicator": true,
+            "requiredIndicatorStyle": true,
             "autoSaveBehavior": true,
             "navigationTitle": true,
             "taskNavigation": true,
             "validationOnNavigation": true,
+            "validateOnBackToSummary": true,
             "hideAppNameInPdf": true,
             "excludeFromPdf": true,
             "pdfLayoutName": true,

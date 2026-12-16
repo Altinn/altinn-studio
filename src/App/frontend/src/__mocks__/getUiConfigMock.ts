@@ -12,10 +12,13 @@ export function getGlobalPageSettingsMock(): GlobalPageSettings {
     showExpandWidthButton: true,
     expandedWidth: false,
     showProgress: false,
+    hideOptionalIndicator: false,
+    requiredIndicatorStyle: 'tag',
     autoSaveBehavior: 'onChangeFormData',
     taskNavigation: [],
     navigationTitle: undefined,
     validationOnNavigation: undefined,
+    validateOnBackToSummary: undefined,
     hideAppNameInPdf: false,
   };
 }

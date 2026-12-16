@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
@@ -8,6 +9,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Request payload for CommitProcessState command.
 /// Contains the complete process state change with old and new states.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ProcessStateChangePayload(ProcessStateChange ProcessStateChange) : CommandRequestPayload;
 
 /// <summary>
@@ -15,20 +17,20 @@ internal sealed record ProcessStateChangePayload(ProcessStateChange ProcessState
 /// The instance stays <c>processing</c>; <see cref="ReleaseProcessingStatus"/> or the continuation of a service task
 /// releases it.
 /// </summary>
-internal sealed class CommitProcessState : WorkflowEngineCommandBase<ProcessStateChangePayload>
+internal sealed class CommitProcessState : UnitOfWorkCommandBase<ProcessStateChangePayload>
 {
     public static string Key => "CommitProcessState";
 
     public override string GetKey() => Key;
 
-    protected override ProcessStateChangePayload? ResolvePayload(WorkflowEngineCommandContext context)
+    protected override ProcessStateChangePayload? ResolvePayload(UnitOfWorkCommandContext context)
     {
         ProcessStateChangePayload? payload = base.ResolvePayload(context);
         return payload?.ProcessStateChange is null ? null : payload;
     }
 
     public override Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         ProcessStateChangePayload toStoragePayload
     )
     {

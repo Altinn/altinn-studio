@@ -8,6 +8,9 @@ const DEFAULTS_BY_MODE = {
   "dis-core": "at22,at23,yt01,tt02,prod",
   "dis-edge": "at22,at23,yt01,tt02,prod",
 };
+// The last ring a change reaches. deploy-app.yaml runs this ring's renderer, since every other ring has its app chart
+// or a later one.
+export const LAST_RUNTIME_RING = DEFAULTS_BY_MODE["runtime"].split(",").at(-1);
 // DIS Core and DIS Edge have no override: a push covers every environment.
 const OVERRIDE_DEFAULT_ENV_BY_MODE = {
   "studio": "OVERRIDE_DEFAULT_STUDIO_ENVIRONMENTS",

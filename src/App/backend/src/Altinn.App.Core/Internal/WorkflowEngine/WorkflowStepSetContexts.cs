@@ -18,11 +18,6 @@ internal sealed record ResolvedServiceTask(string Type, ServiceTaskPipeline Pipe
 internal sealed record TaskStartContext
 {
     /// <summary>
-    /// The task that is starting.
-    /// </summary>
-    public required string TaskId { get; init; }
-
-    /// <summary>
     /// The start pipeline the entering task's type composed. Each stage becomes a step, unless there is only one.
     /// </summary>
     public required ProcessTaskPipeline StartPipeline { get; init; }
@@ -33,8 +28,8 @@ internal sealed record TaskStartContext
     public required ResolvedServiceTask? ServiceTask { get; init; }
 
     /// <summary>
-    /// The <see cref="IOnTaskStartingHandler"/> that runs for the task, whose step options its hook step carries, or
-    /// null when none does and no hook step is planned.
+    /// The <see cref="IOnTaskStartingHandler"/> whose step options the task's hook step carries, or null when none
+    /// runs for the task and no hook step is planned. The step runs every handler for the task.
     /// </summary>
     public required IOnTaskStartingHandler? StartingHook { get; init; }
 
@@ -72,8 +67,8 @@ internal sealed record TaskStartContext
 internal sealed record ProcessEndContext
 {
     /// <summary>
-    /// The app's <see cref="IOnProcessEndedHandler"/>, whose step options its hook step carries, or null when the
-    /// app registers none and no hook step is planned.
+    /// The <see cref="IOnProcessEndedHandler"/> whose step options the hook step carries, or null when the app
+    /// registers none and no hook step is planned. The step runs every one the app registers.
     /// </summary>
     public required IOnProcessEndedHandler? ProcessEndedHook { get; init; }
 
@@ -81,4 +76,9 @@ internal sealed record ProcessEndContext
     /// Whether to register events with the events component.
     /// </summary>
     public bool RegisterEvents { get; init; }
+
+    /// <summary>
+    /// Whether to confirm the instance as complete for the service owner (<c>onProcessEnd.confirm</c>).
+    /// </summary>
+    public bool ConfirmComplete { get; init; }
 }

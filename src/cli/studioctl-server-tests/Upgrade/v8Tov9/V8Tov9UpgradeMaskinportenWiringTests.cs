@@ -35,27 +35,10 @@ public sealed class V8Tov9UpgradeMaskinportenWiringTests : IDisposable
         var report = new UpgradeReport();
         var error = new StringWriter();
 
-        await V8Tov9Upgrade.RunAsync(
-            new V8Tov9UpgradeOptions(
-                ProjectFolder: _app.Root,
-                ProjectFile: Path.Combine("App", "App.csproj"),
-                TargetMajorVersion: 9,
-                TargetFramework: "net10.0",
-                SkipCsprojUpgrade: true,
-                ConvertPackageReferences: false,
-                StudioRoot: null,
-                Report: report,
-                Error: error,
-                CancellationToken: TestContext.Current.CancellationToken,
-                // Keeps the run offline: semantic analysis shells out to `dotnet restore` and a
-                // design-time build, neither of which this is testing.
-                SkipSemanticAnalysis: true
-            )
-        );
+        await OfflineUpgrade.Run(_app.Root, report, error);
 
-        // The run reports into the report now, so flatten it - step names included, since a step name is
-        // what tells the reader which job a message came from.
-        var reported = report.Steps.SelectMany(step =>
+        // Include the CLI's step names and each message projected from the ordered decisions.
+        var reported = report.RenderedSteps.SelectMany(step =>
             step.Messages.Select(message => message.Text).Prepend(step.Name)
         );
         return string.Join(Environment.NewLine, reported) + error.ToString();
