@@ -39,10 +39,10 @@ export class FormLayoutSettings {
 
   public deletePageFromOrder(layoutName: string): void {
     if (this.layoutSettings.pages.groups) {
-      this.layoutSettings.pages.groups = this.layoutSettings.pages.groups.map((group) => ({
-        ...group,
-        order: group.order.filter((page) => page !== layoutName),
-      }));
+      // A group without pages goes, as when a page is deleted from the editor.
+      this.layoutSettings.pages.groups = this.layoutSettings.pages.groups
+        .map((group) => ({ ...group, order: group.order.filter((page) => page !== layoutName) }))
+        .filter((group) => group.order.length > 0);
     } else {
       this.layoutSettings.pages.order = this.layoutSettings.pages.order.filter(
         (page) => page !== layoutName,

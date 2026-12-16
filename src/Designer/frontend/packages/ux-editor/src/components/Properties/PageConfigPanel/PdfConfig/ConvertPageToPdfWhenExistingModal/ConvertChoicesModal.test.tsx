@@ -116,6 +116,22 @@ describe('ConvertChoicesModal', () => {
     });
   });
 
+  it('does not keep a group that only listed the deleted pdf', async () => {
+    const user = userEvent.setup();
+    const pdfLayoutNameMock = 'pdfLayoutNameMock';
+    await renderConvertChoicesModal({
+      pages: {
+        groups: [{ order: [pdfLayoutNameMock] }, { order: [layout1NameMock, layout2NameMock] }],
+        pdfLayoutName: pdfLayoutNameMock,
+      },
+    });
+    await user.click(getDeleteExistingPdfButton());
+    await waitFor(() => expect(queriesMock.saveFormLayoutSettings).toHaveBeenCalledTimes(1));
+    expect(queriesMock.saveFormLayoutSettings).toHaveBeenCalledWith(org, app, selectedLayoutSet, {
+      pages: { groups: [{ order: [layout2NameMock] }], pdfLayoutName: layout1NameMock },
+    });
+  });
+
   it('calls handleModalAction when converting existing pdf', async () => {
     const user = userEvent.setup();
     const pdfLayoutNameMock = 'pdfLayoutNameMock';
