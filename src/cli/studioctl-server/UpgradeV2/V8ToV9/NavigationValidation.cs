@@ -44,9 +44,11 @@ internal sealed class NavigationValidation : IMigration
                     continue;
 
                 var taskSettingsFile = TaskSettingsOf(pageFile.Path, settingsByPath);
-                var order = taskSettingsFile is not null
-                    ? new V9UiSettingsParser(taskSettingsFile.Document).ReadPageOrder()
-                    : null;
+                var order =
+                    taskSettingsFile is not null
+                    && new V9UiSettingsParser(taskSettingsFile.Document).TryParsePages(out var listed, out _)
+                        ? listed?.InOrder
+                        : null;
                 var pageName = PageNameOf(pageFile.Path);
 
                 foreach (var entry in pageFile.Document.Components)

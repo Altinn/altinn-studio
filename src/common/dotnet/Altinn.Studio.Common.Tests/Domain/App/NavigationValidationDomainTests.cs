@@ -13,15 +13,18 @@ public sealed class NavigationValidationDomainTests
     {
         const string flat = """{"pages":{"order":["A","B","C"]}}""";
         Assert.True(FormsUiSettingsDocument.TryParse(TextContent.From(flat), out var flatDoc, out _));
-        Assert.Equal(["A", "B", "C"], new V9UiSettingsParser(flatDoc).ReadPageOrder());
+        Assert.True(new V9UiSettingsParser(flatDoc).TryParsePages(out var flatPages, out _));
+        Assert.Equal(["A", "B", "C"], flatPages?.InOrder);
 
         const string grouped = """{"pages":{"groups":[{"order":["A","B"]},{"order":["C"]}]}}""";
         Assert.True(FormsUiSettingsDocument.TryParse(TextContent.From(grouped), out var groupedDoc, out _));
-        Assert.Equal(["A", "B", "C"], new V9UiSettingsParser(groupedDoc).ReadPageOrder());
+        Assert.True(new V9UiSettingsParser(groupedDoc).TryParsePages(out var groupedPages, out _));
+        Assert.Equal(["A", "B", "C"], groupedPages?.InOrder);
 
         const string none = """{"pages":{}}""";
         Assert.True(FormsUiSettingsDocument.TryParse(TextContent.From(none), out var noneDoc, out _));
-        Assert.Null(new V9UiSettingsParser(noneDoc).ReadPageOrder());
+        Assert.True(new V9UiSettingsParser(noneDoc).TryParsePages(out var noPages, out _));
+        Assert.Null(noPages?.InOrder);
     }
 
     [Fact]

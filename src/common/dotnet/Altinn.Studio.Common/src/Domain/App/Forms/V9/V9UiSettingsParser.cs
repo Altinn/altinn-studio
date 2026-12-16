@@ -240,67 +240,6 @@ sealed class V9UiSettingsParser
     }
 
     /// <summary>
-    /// Parses the page order of a task folder from <c>pages.order</c> or <c>pages.groups[].order</c>, as the app
-    /// frontend reads it. Returns <c>null</c> when neither is written.
-    /// </summary>
-    public ValueList<string>? ReadPageOrder()
-    {
-        if (
-            AppFileJson.Find(_document.Root, PagesName, out NanoJsonProperty pages, exactCase: true) != 1
-            || pages.Value.Type != NanoJsonType.Object
-        )
-        {
-            return null;
-        }
-
-        if (
-            AppFileJson.Find(pages.Value, OrderName, out NanoJsonProperty order, exactCase: true) == 1
-            && order.Value.Type == NanoJsonType.Array
-        )
-        {
-            var items = new List<string>(order.Value.Count);
-            foreach (NanoJsonValue item in order.Value.EnumerateArray())
-            {
-                if (item.TryGetString(out string name))
-                {
-                    items.Add(name);
-                }
-            }
-
-            return [.. items];
-        }
-
-        if (
-            AppFileJson.Find(pages.Value, GroupsName, out NanoJsonProperty groups, exactCase: true) == 1
-            && groups.Value.Type == NanoJsonType.Array
-        )
-        {
-            var items = new List<string>();
-            foreach (NanoJsonValue group in groups.Value.EnumerateArray())
-            {
-                if (
-                    group.Type == NanoJsonType.Object
-                    && AppFileJson.Find(group, OrderName, out NanoJsonProperty groupOrder, exactCase: true) == 1
-                    && groupOrder.Value.Type == NanoJsonType.Array
-                )
-                {
-                    foreach (NanoJsonValue item in groupOrder.Value.EnumerateArray())
-                    {
-                        if (item.TryGetString(out string name))
-                        {
-                            items.Add(name);
-                        }
-                    }
-                }
-            }
-
-            return [.. items];
-        }
-
-        return null;
-    }
-
-    /// <summary>
     /// Parses <c>pages.validationOnNavigation</c> in a task folder's <c>Settings.json</c>. Returns <c>null</c> when
     /// absent, or an <see cref="AppFileProblem"/> when written with an invalid shape, page scope, or category.
     /// </summary>
@@ -432,6 +371,34 @@ sealed record V9UiPages
     /// <c>null</c>.
     /// </summary>
     public ValueList<ValueList<string>>? Groups { get; }
+
+    /// <summary>
+    /// The pages in the order the app frontend shows them: <c>pages.order</c>, or else the orders of the groups one
+    /// after another. <c>null</c> when neither is written.
+    /// </summary>
+    public ValueList<string>? InOrder
+    {
+        get
+        {
+            if (HasOrder)
+            {
+                return Order;
+            }
+
+            if (Groups is not { } groups)
+            {
+                return null;
+            }
+
+            var pages = new List<string>();
+            foreach (ValueList<string> group in groups)
+            {
+                pages.AddRange(group);
+            }
+
+            return new ValueList<string>(pages.ToArray());
+        }
+    }
 
     /// <summary>The custom PDF layout named by <c>pages.pdfLayoutName</c>, or <c>null</c> when absent or <c>null</c>.</summary>
     public string? PdfLayoutName { get; }

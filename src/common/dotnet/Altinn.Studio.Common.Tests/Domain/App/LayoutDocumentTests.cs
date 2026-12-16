@@ -1364,16 +1364,6 @@ public sealed class LayoutDocumentTests
                 ]
               }
             }
-    public void ComponentParsesHiddenRowRemoveWhenHiddenAndDataModelBindingPresence()
-    {
-        var document = Page(
-            """
-            { "id": "rep", "type": "RepeatingGroup", "dataModelBindings": { "group": "Model.Rows" },
-              "hiddenRow": ["equals", ["dataModel", "Model.Rows.Hide"], true] },
-            { "id": "repFalse", "type": "RepeatingGroup", "dataModelBindings": {}, "hiddenRow": false },
-            { "id": "opts", "type": "Checkboxes",
-              "dataModelBindings": { "group": "Model.Pets", "checked": "Model.Pets.Checked" },
-              "removeWhenHidden": false }
             """
         );
         var parser = new V8LayoutParser(document);
@@ -1443,6 +1433,23 @@ public sealed class LayoutDocumentTests
         Assert.DoesNotContain("\"componentRef\"", updated.Content.Value, StringComparison.Ordinal);
         Assert.DoesNotContain("\"display\"", updated.Content.Value, StringComparison.Ordinal);
         Assert.Contains("\"grid\"", updated.Content.Value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ComponentParsesHiddenRowRemoveWhenHiddenAndDataModelBindingPresence()
+    {
+        var document = Page(
+            """
+            { "id": "rep", "type": "RepeatingGroup", "dataModelBindings": { "group": "Model.Rows" },
+              "hiddenRow": ["equals", ["dataModel", "Model.Rows.Hide"], true] },
+            { "id": "repFalse", "type": "RepeatingGroup", "dataModelBindings": {}, "hiddenRow": false },
+            { "id": "opts", "type": "Checkboxes",
+              "dataModelBindings": { "group": "Model.Pets", "checked": "Model.Pets.Checked" },
+              "removeWhenHidden": false }
+            """
+        );
+        var parser = new V8LayoutParser(document);
+
         Assert.True(parser.TryParse(document.Components[0], out var rep, out _));
         Assert.True(rep.CanHideRows);
         Assert.False(rep.KeepsDataWhenHidden);
