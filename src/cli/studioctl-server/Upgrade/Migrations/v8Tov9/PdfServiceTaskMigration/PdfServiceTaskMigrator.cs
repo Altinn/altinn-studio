@@ -27,8 +27,8 @@ internal readonly record struct PdfSourceChange(PdfSourceDisposition Disposition
 /// layout, with its summaries pointing at the task, and no pages, since v9 shows the pages in
 /// <c>pages.order</c> while the task runs. The frontend renders a service task with a UI folder like a data
 /// task's own PDF. When the PDF layout refers to other content of the task folder, the service task gets a
-/// copy of the whole folder with an empty <c>pages.order</c>, which renders the PDF as before, and a to-do
-/// asks for the rest of the conversion. Either way the task's own PDF layout is then unused, and is removed
+/// copy of the whole folder with an empty <c>pages.order</c>, which renders the PDF as before, and a warning
+/// suggests the rest of the conversion. Either way the task's own PDF layout is then unused, and is removed
 /// when nothing else needs it (see <see cref="SourcePdfLayoutRemoval"/>).
 ///
 /// v8 made the PDF only when the instance had an element of one of the task's data types. A task gets no PDF
@@ -314,7 +314,7 @@ internal sealed class PdfServiceTaskMigrator
                         break;
                     case PdfTaskUi.TaskFolderCopy copy:
                         builder.Findings.Add(
-                            UpgradeFinding.Manual(
+                            UpgradeFinding.Warning(
                                 "pdf.reviewCopiedFolder",
                                 $"Task '{taskId}' renders its PDF from the custom layout '{name}' (pages.pdfLayoutName), "
                                     + $"which refers to content only the task's own folder has: {FormatBlockers(copy.Blockers)}. So that the PDF "
@@ -442,7 +442,7 @@ internal sealed class PdfServiceTaskMigrator
                 var sourceFolder = taskUi.DisplayPath(taskFolder);
                 var destinationFolder = taskUi.DisplayPath(pdfFolder);
                 builder.Findings.Add(
-                    UpgradeFinding.Manual(
+                    UpgradeFinding.Warning(
                         "pdf.reviewCopiedFolder",
                         $"The custom PDF layout '{copy.Layout}' in {destinationFolder} still uses a copy "
                             + $"of {sourceFolder}: {FormatBlockers(copy.Blockers)}. "
@@ -587,7 +587,7 @@ internal sealed class PdfServiceTaskMigrator
     private static string FormatBlockers(IEnumerable<string> blockers) => string.Join("; ", blockers);
 
     private static string ReplaceCopy(string taskId, string layout) =>
-        "Replace the copy with the layout set "
+        "The PDF renders from the copy as it is. To keep only what it needs, replace the copy with the layout set "
         + $"Altinn Studio uses for a custom PDF ({V9MigrationDocs.Pdf}): keep only layouts/{layout}.json "
         + "and an empty pages.order (keep pdfLayoutName and defaultDataType); point each Summary2 at task "
         + $"'{taskId}' with target.taskId, replace Summary components "

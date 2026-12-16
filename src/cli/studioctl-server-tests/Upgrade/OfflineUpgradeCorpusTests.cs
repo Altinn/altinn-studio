@@ -289,9 +289,7 @@ public sealed partial class OfflineUpgradeCorpusTests(ITestOutputHelper output)
                 finding.RuleId,
                 finding.Code,
                 finding.Kind,
-                finding.Code is "pdf.reviewCopiedFolder" or "csharp.rewrite.lifecycle.portToStages"
-                    ? ""
-                    : Normalize(finding.Message),
+                finding.Code is "csharp.rewrite.lifecycle.portToStages" ? "" : Normalize(finding.Message),
                 overridePath ?? (finding.Evidence.Count > 0 ? finding.Evidence[0].Path : null)
             );
 

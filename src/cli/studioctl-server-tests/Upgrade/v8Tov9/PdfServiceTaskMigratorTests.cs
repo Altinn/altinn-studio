@@ -23,6 +23,14 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
     private async Task<IReadOnlyList<string>> MigrateTodos() => (await MigrateResult()).Todos;
 
+    /// <summary>The warnings that a PDF service task still renders from a copy of its source task's folder.</summary>
+    private static List<string> CopyWarnings(MigrationResult result) =>
+        [
+            .. result
+                .Findings.Where(f => f.Code == "pdf.reviewCopiedFolder" && f.Kind == UpgradeFindingKind.Warning)
+                .Select(f => f.Message),
+        ];
+
     private XElement ProcessAfter()
     {
         var doc = XDocument.Parse(_app.Read("config/process/process.bpmn"));
@@ -1316,16 +1324,16 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         Assert.Equal(original, _app.ReadBytes("ui/form/layouts/pdfReceipt.json"));
         Assert.Equal(original, _app.ReadBytes($"{DataTaskFolder}/layouts/pdfReceipt.json"));
-        Assert.Equal(copyRequired, result.RequiresManualFollowUp);
+        Assert.False(result.RequiresManualFollowUp);
+        Assert.Equal(copyRequired ? 1 : 0, CopyWarnings(result).Count);
         Assert.Empty(_app.MoveLayouts().Edits);
         var servicePages = await ServiceTaskPageMigration.Plan(_app.App);
         Assert.Empty(servicePages.Findings);
         Assert.Empty(servicePages.Edits);
         var repeat = await MigrateResult();
         Assert.Empty(repeat.Edits);
-        Assert.Equal(copyRequired, repeat.RequiresManualFollowUp);
-        if (copyRequired)
-            Assert.Contains(repeat.Findings, f => f.Code == "pdf.reviewCopiedFolder");
+        Assert.False(repeat.RequiresManualFollowUp);
+        Assert.Equal(copyRequired ? 1 : 0, CopyWarnings(repeat).Count);
     }
 
     [Theory]
@@ -1527,10 +1535,10 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         "component 'maybe' refers to a component through an expression the upgrade cannot resolve"
     )]
     [InlineData("""{ "id": "nav", "type": "NavigationBar" }""", "component 'nav' is a NavigationBar")]
-    public async Task PdfLayoutNeedingTheTaskFolder_GetsACopyOfItAndATodo(string component, string reason)
+    public async Task PdfLayoutNeedingTheTaskFolder_GetsACopyOfItAndAWarning(string component, string reason)
     {
         // The PDF layout cannot leave the task folder, so the PDF service task renders it from a copy of the
-        // whole folder, as before the upgrade - and the conversion is left to a to-do that says what is left.
+        // whole folder, as before the upgrade. The rest of the conversion is tidying, which a warning describes.
         WriteMetadataForTask1();
         WriteDataThenFeedbackProcess();
         WriteTaskUi(DataTaskFolder, LayoutSettings(), component);
@@ -1561,33 +1569,35 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             Files(DataTaskFolder).Keys
         );
         Assert.Null(Json($"{DataTaskFolder}/Settings.json")["pages"]?["pdfLayoutName"]);
+        Assert.Empty(result.Todos);
         var decision = Assert.Single(result.Findings, f => f.Code == "pdf.reviewCopiedFolder");
+        Assert.Equal(UpgradeFindingKind.Warning, decision.Kind);
         Assert.Equal(
             new UpgradeEvidence($"App/{PdfTaskFolder}/Settings.json", 0, "pages.pdfLayoutName"),
             Assert.Single(decision.Evidence)
         );
-        var todo = Assert.Single(result.Todos);
-        Assert.Contains(reason, todo, StringComparison.Ordinal);
+        Assert.Contains(reason, decision.Message, StringComparison.Ordinal);
         Assert.Contains(
             "copied App/ui/Task_1 to App/ui/PdfTask_Task_1, with an empty pages.order",
-            todo,
+            decision.Message,
             StringComparison.Ordinal
         );
         Assert.Contains(
             "Removed pdfLayoutName and layouts/pdfReceipt.json from App/ui/Task_1",
-            todo,
+            decision.Message,
             StringComparison.Ordinal
         );
-        Assert.Contains("target.taskId", todo, StringComparison.Ordinal);
-        Assert.Contains("https://docs.altinn.studio/", todo, StringComparison.Ordinal);
+        Assert.Contains("target.taskId", decision.Message, StringComparison.Ordinal);
+        Assert.Contains("https://docs.altinn.studio/", decision.Message, StringComparison.Ordinal);
 
         // The flag and the data task's PDF layout are gone. The copy still has the same dependency.
         var afterFirst = Files("");
         var second = await MigrateResult();
+        Assert.Empty(second.Todos);
         var review = Assert.Single(second.Findings, f => f.Code == "pdf.reviewCopiedFolder");
-        Assert.Equal(decision.Code, review.Code);
+        Assert.Equal(UpgradeFindingKind.Warning, review.Kind);
         Assert.Equal(decision.Evidence, review.Evidence);
-        var outstanding = Assert.Single(second.Todos);
+        var outstanding = review.Message;
         Assert.Contains(reason, outstanding, StringComparison.Ordinal);
         Assert.Contains("App/ui/PdfTask_Task_1", outstanding, StringComparison.Ordinal);
         Assert.Contains("target.taskId", outstanding, StringComparison.Ordinal);
@@ -1601,7 +1611,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         WriteMetadataForTask1();
         WriteDataThenFeedbackProcess();
         WriteTaskUi(DataTaskFolder, LayoutSettings(), """{ "id": "nav", "type": "NavigationBar" }""");
-        Assert.Single((await MigrateResult()).Todos);
+        Assert.Single(CopyWarnings(await MigrateResult()));
 
         var settingsPath = $"{PdfTaskFolder}/Settings.json";
         _app.Write(
@@ -1611,7 +1621,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
 
         // Removing the incompatible component alone leaves the summary on the copied pages.
         _app.Write($"{PdfTaskFolder}/layouts/pdfReceipt.json", Layout("""{ "id": "summary", "type": "Summary2" }"""));
-        var outstanding = Assert.Single(await MigrateTodos());
+        var outstanding = Assert.Single(CopyWarnings(await MigrateResult()));
         Assert.DoesNotContain("NavigationBar", outstanding, StringComparison.Ordinal);
         Assert.Contains("summaries", outstanding, StringComparison.Ordinal);
 
@@ -1621,7 +1631,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         );
         var afterFix = Files("");
 
-        Assert.Empty((await MigrateResult()).Todos);
+        Assert.Empty((await MigrateResult()).Messages);
         Assert.Equal(afterFix, Files(""));
     }
 
@@ -1643,13 +1653,17 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         WriteDataThenFeedbackProcess();
         WriteTaskUi(DataTaskFolder, LayoutSettings(defaultDataType: null));
 
-        Assert.Contains("no data model", Assert.Single(await MigrateTodos()), StringComparison.Ordinal);
+        Assert.Contains("no data model", Assert.Single(CopyWarnings(await MigrateResult())), StringComparison.Ordinal);
         Assert.DoesNotContain(
             "enablePdfCreation",
             _app.Read("config/applicationmetadata.json"),
             StringComparison.Ordinal
         );
-        Assert.Contains("defaultDataType", Assert.Single(await MigrateTodos()), StringComparison.Ordinal);
+        Assert.Contains(
+            "defaultDataType",
+            Assert.Single(CopyWarnings(await MigrateResult())),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -1663,7 +1677,7 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         _app.Write($"{PdfTaskFolder}/layouts/pdfReceipt.json", Layout("""{ "id": "nav", "type": "NavigationBar" }"""));
         _app.Write($"{PdfTaskFolder}/layouts/01_Intro.json", Layout("""{ "id": "other", "type": "Heading" }"""));
 
-        Assert.Empty((await MigrateResult()).Todos);
+        Assert.Empty(CopyWarnings(await MigrateResult()));
     }
 
     [Theory]
@@ -1674,13 +1688,13 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
         WriteMetadataForTask1();
         WriteDataThenFeedbackProcess();
         WriteTaskUi(DataTaskFolder, LayoutSettings(), """{ "id": "nav", "type": "NavigationBar" }""");
-        Assert.Single((await MigrateResult()).Todos);
+        Assert.Single(CopyWarnings(await MigrateResult()));
 
         const string process = "config/process/process.bpmn";
         Assert.Contains(before, _app.Read(process), StringComparison.Ordinal);
         _app.Write(process, _app.Read(process).Replace(before, after, StringComparison.Ordinal));
 
-        Assert.Empty((await MigrateResult()).Todos);
+        Assert.Empty(CopyWarnings(await MigrateResult()));
     }
 
     [Fact]
@@ -1709,10 +1723,10 @@ public sealed class PdfServiceTaskMigratorTests : IDisposable
             Json($"{PdfTaskFolder}/Settings.json")["pages"]?.ToJsonString()
         );
 
-        // Another task may have held the flag back. The existing copy still needs just one to-do.
+        // Another task may have held the flag back. The existing copy still gets just one warning.
         WriteMetadataForTask1();
         var rerun = await MigrateResult();
-        Assert.Contains("NavigationBar", Assert.Single(rerun.Todos), StringComparison.Ordinal);
+        Assert.Contains("NavigationBar", Assert.Single(CopyWarnings(rerun)), StringComparison.Ordinal);
     }
 
     [Fact]
