@@ -169,6 +169,39 @@ internal static class FormsAppFiles
     /// <summary>The authorization policy: who may do what with the instances of the app, and when.</summary>
     public static readonly AppFile<FormsPolicyDocument> Policy = new(AppPaths.Policy, FormsPolicyDocument.TryParse);
 
+    public static readonly AppFile<FormsIndexDocument> IndexPage = new(AppPaths.Index, FormsIndexDocument.TryParse);
+    public static readonly AppFile<FormsFooterDocument> Footer = new(AppPaths.Footer, FormsFooterDocument.TryParse);
+    public static readonly RawFiles UiFiles = new(AppPaths.Ui + "/**/*");
+    public static readonly RawFiles TextFiles = new(AppPaths.Texts + "/**/*");
+
+    // Frontend upgrades include every JSON file in the texts folder, whatever its name.
+    public static readonly AppFileSet<FormsTextResourcesDocument> FrontendTexts = new(
+        AppPaths.Texts + "/*.json",
+        FormsTextResourcesDocument.TryParse
+    );
+
+    public static readonly AppFile<JsonSchemaDocument> MetadataSchema = new(
+        AppPaths.Metadata,
+        JsonSchemaDocument.TryParse
+    );
+    public static readonly AppFile<JsonSchemaDocument> FooterSchema = new(AppPaths.Footer, JsonSchemaDocument.TryParse);
+    public static readonly AppFile<JsonSchemaDocument> LayoutSetsSchema = new(
+        AppPaths.LayoutSets,
+        JsonSchemaDocument.TryParse
+    );
+    public static readonly AppFileSet<JsonSchemaDocument> SettingsSchemas = new(
+        AppPaths.Ui + "/*/" + AppPaths.TaskSettingsFileName,
+        JsonSchemaDocument.TryParse
+    );
+    public static readonly AppFileSet<JsonSchemaDocument> PageSchemas = new(
+        AppPaths.Ui + "/*/layouts/*.json",
+        JsonSchemaDocument.TryParse
+    );
+    public static readonly AppFileSet<JsonSchemaDocument> TextSchemas = new(
+        AppPaths.Texts + "/*.json",
+        JsonSchemaDocument.TryParse
+    );
+
     /// <summary>The legacy Razor index page that loads the frontend in v8 apps.</summary>
     public static readonly RawFiles Index = new(AppPaths.Index);
 
