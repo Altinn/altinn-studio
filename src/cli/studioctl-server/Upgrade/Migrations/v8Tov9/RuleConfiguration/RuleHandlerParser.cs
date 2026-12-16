@@ -164,26 +164,16 @@ internal sealed class RuleHandlerParser
         Dictionary<string, JavaScriptFunction> targetDict
     )
     {
-        // Find the variable declaration for the object
-        foreach (var statement in program.Body)
-        {
-            if (statement is VariableDeclaration varDecl)
-            {
-                foreach (var declarator in varDecl.Declarations)
-                {
-                    if (declarator.Id is Identifier identifier && identifier.Name == objectName)
-                    {
-                        // Found the object, now extract its functions
-                        if (declarator.Init is ObjectExpression objExpr)
-                        {
-                            ExtractFunctionsFromObjectExpression(objExpr, source, targetDict);
-                        }
-                        return;
-                    }
-                }
-            }
-        }
+        if (Declaration(program, objectName)?.Init is ObjectExpression objExpr)
+            ExtractFunctionsFromObjectExpression(objExpr, source, targetDict);
     }
+
+    // The first top-level declaration of the object. Both the functions and the member names are read from it.
+    private static VariableDeclarator? Declaration(Script program, string objectName) =>
+        program
+            .Body.OfType<VariableDeclaration>()
+            .SelectMany(statement => statement.Declarations)
+            .FirstOrDefault(declarator => declarator.Id is Identifier identifier && identifier.Name == objectName);
 
     /// <summary>
     /// Extract functions from an ObjectExpression AST node
@@ -246,10 +236,7 @@ internal sealed class RuleHandlerParser
     private static HashSet<string>? DeclaredNames(Script program, string owner, HashSet<string> assigned)
     {
         // A second declaration is another use of the name, which the member check below rejects.
-        var declaration = program
-            .Body.OfType<VariableDeclaration>()
-            .SelectMany(statement => statement.Declarations)
-            .FirstOrDefault(declarator => declarator.Id is Identifier identifier && identifier.Name == owner);
+        var declaration = Declaration(program, owner);
         if (declaration?.Init is not ObjectExpression literal)
             return null;
         var names = new HashSet<string>(StringComparer.Ordinal);
