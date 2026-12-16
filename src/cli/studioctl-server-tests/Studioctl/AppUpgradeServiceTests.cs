@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Altinn.Studio.Cli.UpgradeV2;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
@@ -5,6 +6,7 @@ using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 using NuGet.Versioning;
+using Studioctl.Tests.UpgradeV2;
 using LegacyOutcome = Altinn.Studio.Cli.Upgrade.UpgradeOutcome;
 using TestAppFolder = Studioctl.Tests.UpgradeV2.AppFolder;
 using V2Engine = Altinn.Studio.Cli.UpgradeV2.UpgradeEngine;
@@ -387,5 +389,297 @@ public sealed class AppUpgradeServiceTests
         var after = SnapshotFiles(app.Root);
         Assert.Equal(before.Keys.Order(), after.Keys.Order());
         Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));
+    }
+
+    [Fact]
+    public async Task AllowDirtyRunsOnDirtyTreeAndLeavesChangesUnstaged()
+    {
+        using var app = new TestAppFolder(Names.App("a.json").WithFile("Sibling.txt", "before"));
+        CommitEverything(app);
+        app.Write("Sibling.txt", "local change");
+
+        using var service = new AppUpgradeService(_ => new TestUpgrade(Names.Adds("one", Names.A)));
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(result.IsValid);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(
+            AppUpgradeProgressState.Skipped,
+            Assert.Single(result.Events, e => e.Id == "checkout.check").State
+        );
+        Assert.Equal(AppUpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "git.staging").State);
+        Assert.Null(result.StagingStep);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
+        Assert.Contains("""["one"]""", app.Text("a.json"), StringComparison.Ordinal);
+        using var repo = new Repository(app.Root);
+        Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("a.json"));
+        Assert.Equal(FileStatus.ModifiedInWorkdir, repo.RetrieveStatus("Sibling.txt"));
+    }
+
+    [Fact]
+    public async Task NonGitFolderAppliesChangesAndSkipsStaging()
+    {
+        using var app = new TestAppFolder(Names.App("a.json"));
+        using var service = new AppUpgradeService(_ => new TestUpgrade(Names.Adds("one", Names.A)));
+
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: false),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(result.IsValid);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("""["one"]""", app.Text("a.json"), StringComparison.Ordinal);
+        var stagingStep = Assert.IsType<V2Step>(result.StagingStep);
+        var finding = Assert.Single(stagingStep.Findings);
+        Assert.Equal("git.noRepository", finding.Code);
+        Assert.Equal(FindingKind.Unchanged, finding.Kind);
+        Assert.Equal(AppUpgradeProgressState.Skipped, Assert.Single(result.Events, e => e.Id == "git.staging").State);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(result.StagedPaths));
+        var projectedStaging = Assert.Single(Endpoints.ProjectSteps(result), s => s.Name == "Staging changes");
+        Assert.Equal("SKIP", Assert.Single(projectedStaging.Messages).Status);
+    }
+
+    [Fact]
+    public async Task ConcurrentRequestsAreSerializedByTheUpgradeLock()
+    {
+        using var app = new TestAppFolder(Names.App("a.json"));
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = 0;
+        var overlapped = false;
+        var callCount = 0;
+
+        using var service = new AppUpgradeService(_ => new BlockingUpgrade(async token =>
+        {
+            if (Interlocked.Increment(ref active) > 1)
+                overlapped = true;
+            try
+            {
+                if (Interlocked.Increment(ref callCount) == 1)
+                {
+                    firstEntered.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(token);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+            }
+        }));
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true);
+        var token = TestContext.Current.CancellationToken;
+
+        var first = service.RunAsync(request, token);
+        await firstEntered.Task.WaitAsync(token);
+
+        var secondStartedWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = service.RunAsync(
+            request,
+            token,
+            ev =>
+            {
+                if (ev is { Id: "service.wait", State: AppUpgradeProgressState.Started })
+                    secondStartedWaiting.TrySetResult();
+            }
+        );
+        await secondStartedWaiting.Task.WaitAsync(token);
+        Assert.False(second.IsCompleted);
+        Assert.Equal(1, Volatile.Read(ref callCount));
+
+        releaseFirst.SetResult();
+        var results = await Task.WhenAll(first, second);
+
+        Assert.False(overlapped);
+        Assert.Equal(2, callCount);
+        Assert.All(results, r => Assert.Equal(0, r.ExitCode));
+    }
+
+    [Fact]
+    public async Task StudioProjectModePlumbsConvertPackageReferencesAndStudioRoot()
+    {
+        using var app = new TestAppFolder(
+            TestApp
+                .Empty()
+                .WithFile(
+                    AppPaths.Project,
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk.Web">
+                      <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                      <ItemGroup>
+                        <PackageReference Include="Altinn.App.Api" Version="8.8.0" />
+                        <PackageReference Include="Altinn.App.Core" Version="8.8.0" />
+                      </ItemGroup>
+                    </Project>
+                    """
+                )
+                .WithFile(
+                    "src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj",
+                    """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"""
+                )
+                .WithFile(
+                    "src/App/backend/src/Altinn.App.Core/Altinn.App.Core.csproj",
+                    """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"""
+                )
+                .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
+        );
+
+        using var service = new AppUpgradeService(CompatibleSdk);
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(
+                UpgradeKinds.V9,
+                app.Root,
+                StudioRoot: app.Root,
+                ConvertPackageReferences: true,
+                AllowDirty: true
+            ),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(0, result.ExitCode);
+        var project = XDocument.Load(app.PathOf(AppPaths.Project));
+        Assert.Equal("net11.0", project.Descendants("TargetFramework").Single().Value);
+        Assert.Empty(project.Descendants("PackageReference"));
+        Assert.Equal(2, project.Descendants("ProjectReference").Count());
+    }
+
+    [Fact]
+    public async Task MissingAppProjectReportsCheckoutMissingProjectStepAfterSdkCheck()
+    {
+        using var app = new TestAppFolder(TestApp.Empty());
+        var probedFolders = new List<string>();
+        using var service = new AppUpgradeService(
+            (folder, minimum, _) =>
+            {
+                probedFolders.Add(folder);
+                return Task.FromResult<DotnetSdk>(new DotnetSdk.Compatible(minimum));
+            }
+        );
+
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal([app.Root], probedFolders);
+        Assert.True(result.IsValid);
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(LegacyOutcome.Failed, result.Outcome);
+        var projectStep = Assert.Single(result.Steps, s => s.Id == "project.framework");
+        var finding = Assert.Single(projectStep.Findings, f => f.Code == "checkout.missingProject");
+        Assert.Equal(FindingKind.Failed, finding.Kind);
+        Assert.Empty(result.Changes);
+    }
+
+    [Fact]
+    public async Task UnsupportedSourceFailsAndUneditableCentralVersionIsManual()
+    {
+        using var unsupportedApp = new TestAppFolder(
+            TestApp
+                .Empty()
+                .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
+                .WithFile(
+                    AppPaths.Project,
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk.Web">
+                      <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+                      <ItemGroup><PackageReference Include="Altinn.App.Api" Version="7.5.0" /></ItemGroup>
+                    </Project>
+                    """
+                )
+        );
+        using var service = new AppUpgradeService(CompatibleSdk);
+
+        var unsupported = await service.RunAsync(
+            new AppUpgradeRequest(UpgradeKinds.V9, unsupportedApp.Root, null, false, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+        Assert.True(unsupported.IsValid);
+        Assert.Equal(1, unsupported.ExitCode);
+        Assert.Equal(LegacyOutcome.Failed, unsupported.Outcome);
+        Assert.Contains(
+            unsupported.Findings,
+            f => f.Code == "project.unsupportedSource" && f.Kind == FindingKind.Failed
+        );
+        Assert.Empty(unsupported.Changes);
+
+        using var centralApp = new TestAppFolder(
+            TestApp
+                .Empty()
+                .WithFile("NuGet.Config", "<configuration><packageSources><clear/></packageSources></configuration>")
+                .WithFile(
+                    AppPaths.PackagesPropsName,
+                    """
+                    <Project>
+                      <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+                      <ItemGroup><PackageVersion Include="Altinn.App.Api" Version="8.11.3" /></ItemGroup>
+                    </Project>
+                    """
+                )
+                .WithFile(
+                    AppPaths.Project,
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk.Web">
+                      <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+                      <ItemGroup><PackageReference Include="Altinn.App.Api" /></ItemGroup>
+                    </Project>
+                    """
+                )
+                .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
+        );
+        var beforeMetadata = centralApp.Text(AppPaths.Metadata);
+
+        var central = await service.RunAsync(
+            new AppUpgradeRequest(UpgradeKinds.V9, centralApp.Root, null, false, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+        Assert.True(central.IsValid);
+        Assert.Equal(3, central.ExitCode);
+        Assert.Equal(LegacyOutcome.Manual, central.Outcome);
+        Assert.Contains(central.Findings, f => f.Code == "project.uneditableVersion" && f.Kind == FindingKind.Manual);
+        Assert.Empty(central.Changes);
+        Assert.Equal(beforeMetadata, centralApp.Text(AppPaths.Metadata));
+    }
+
+    [Fact]
+    public async Task CancellationDuringApplyMarksApplyStageCancelled()
+    {
+        using var app = new TestAppFolder(Names.App("a.json"));
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var events = new List<AppUpgradeProgress>();
+        void Observe(AppUpgradeProgress activity)
+        {
+            events.Add(activity);
+            if (activity is { Id: "workspace.apply", State: AppUpgradeProgressState.Started })
+                cancellation.Cancel();
+        }
+
+        using var service = new AppUpgradeService(_ => new TestUpgrade(Names.Adds("one", Names.A)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.RunAsync(
+                new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true),
+                cancellation.Token,
+                Observe
+            )
+        );
+
+        Assert.Equal(("workspace.apply", AppUpgradeProgressState.Cancelled), (events[^1].Id, events[^1].State));
+        Assert.Equal(Names.None, app.Text("a.json"));
+    }
+
+    private sealed class BlockingUpgrade(Func<CancellationToken, Task> onPreflight) : IUpgrade
+    {
+        public async Task<Finding?> Preflight(string appFolder, CancellationToken token)
+        {
+            await onPreflight(token);
+            return null;
+        }
+
+        public IReadOnlyList<IMigration> Migrations(AppDescription source) => [];
+
+        public Finding? Verify(AppDescription before, AppDescription after) => null;
     }
 }
