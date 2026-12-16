@@ -3,17 +3,13 @@ using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.CalculationApp;
 
 namespace Studioctl.Tests.Upgrade;
 
 public sealed class DataProcessingTests
 {
-    private const string Rules = "App/ui/form/RuleConfiguration.json";
-    private const string Handler = "App/ui/form/RuleHandler.js";
     private const string Page = "App/ui/form/layouts/Page.json";
-    private const string CalcFile = "App/models/model.calculation.json";
-    private const string SchemaFile = "App/models/model.schema.json";
-    private const string ProcessorFile = "App/logic/ConvertedLegacyRules/FormDataProcessor.cs";
 
     private const string DefaultModel = """
         namespace TestModels
@@ -57,46 +53,6 @@ public sealed class DataProcessingTests
         }
         """;
 
-    private const string AppCoreStub = """
-        using System;
-        using System.Collections.Generic;
-        using System.Threading.Tasks;
-
-        namespace Altinn.Platform.Storage.Interface.Models
-        {
-            public class Instance { }
-        }
-
-        namespace Altinn.App.Core.Models
-        {
-            public enum ChangeType { Updated, Created, Deleted }
-            public interface IInstanceDataMutator { }
-            public record FormDataChange(ChangeType Type, object CurrentFormData);
-            public record DataElementChanges(IEnumerable<FormDataChange> FormDataChanges);
-        }
-
-        namespace Altinn.App.Core.Features
-        {
-            public interface IDataProcessor
-            {
-                Task ProcessDataRead(Altinn.Platform.Storage.Interface.Models.Instance instance, Guid? dataId, object data, string? language);
-                Task ProcessDataWrite(Altinn.Platform.Storage.Interface.Models.Instance instance, Guid? dataId, object data, object? previousData, string? language);
-            }
-
-            public interface IDataWriteProcessor
-            {
-                Task ProcessDataWrite(Altinn.App.Core.Models.IInstanceDataMutator mutator, string taskId, Altinn.App.Core.Models.DataElementChanges changes, string? language);
-            }
-        }
-        """;
-
-    private static readonly Lazy<CSharpProject> _appProject = new(() =>
-        TestProject.Referencing(("Altinn.App.Core", AppCoreStub))
-    );
-
-    private static AppSnapshot Snapshot(TestApp app, bool compiled = false) =>
-        UpgradeRun.Snapshot(app).Given(V8Code.Analysis, compiled ? _appProject.Value : null);
-
     private static TestApp BaseApp(
         string ruleConnectionJson,
         string handlerJs,
@@ -106,12 +62,8 @@ public sealed class DataProcessingTests
         string? programCode = DefaultProgram
     )
     {
-        var app = TestApp
-            .Empty()
-            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
-            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","appLogic":{"classRef":"TestModels.Root"}}]}""")
-            .WithFile("App/models/Root.cs", modelCode ?? DefaultModel)
-            .WithFile(Rules, "{\"data\":{\"ruleConnection\":" + ruleConnectionJson + "}}")
+        var app = Form(modelCode ?? DefaultModel)
+            .WithFile(Rules, Connections(ruleConnectionJson))
             .WithFile(Handler, handlerJs);
         if (programCode is not null)
             app = app.WithFile(AppPaths.Program, programCode);
@@ -121,25 +73,6 @@ public sealed class DataProcessingTests
             app = app.WithFile(SchemaFile, schemaJson);
         return app;
     }
-
-    private static ValueList<V9Calculation> ReadCalculations(UpgradeRun run, string path = CalcFile)
-    {
-        Assert.True(
-            FormsCalculationsDocument.TryParse(TextContent.From(run.Text(path)).Encode(), out var document, out _)
-        );
-        var parser = new V9CalculationsParser(document);
-        Assert.True(parser.TryParseList(out _));
-        var result = new List<V9Calculation>();
-        foreach (var entry in document.Calculations)
-        {
-            Assert.True(parser.TryParse(entry, out var calc, out _));
-            result.Add(calc);
-        }
-        return [.. result];
-    }
-
-    private static void CompilesInUpgradedApp(UpgradeRun run, params string[] paths) =>
-        UpgradedApp.AssertCompiles(run, _appProject.Value.WithoutCode, paths, CSharpDocument.WithoutProject);
 
     [Theory]
     [InlineData(false)]

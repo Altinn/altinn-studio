@@ -6,6 +6,7 @@ using Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.CalculationApp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -20,11 +21,7 @@ public sealed class DataProcessingPlanningTests
     private const string Sum = Normalize + "return obj.a + obj.b;";
     private const string CheckboxSum =
         "let sum = 0; obj.checkbox.split(',').forEach(id => { const key = `val${id}`; sum += obj[key] ? +obj[key] : 0; }); return sum;";
-    private const string Rules = "App/ui/form/RuleConfiguration.json";
-    private const string Handler = "App/ui/form/RuleHandler.js";
     private const string Page = "App/ui/form/layouts/page.json";
-    private const string CalcFile = "App/models/model.calculation.json";
-    private const string ProcessorFile = "App/logic/ConvertedLegacyRules/FormDataProcessor.cs";
 
     private const string ModelCode = """
         namespace TestModels
@@ -39,19 +36,6 @@ public sealed class DataProcessingPlanningTests
                 public string? selection { get; set; }
                 public System.Collections.Generic.List<decimal> numbers { get; set; } = [];
                 public System.Collections.Generic.List<Root> rows { get; set; } = [];
-            }
-        }
-        """;
-
-    private const string DefaultProgram = """
-        using Altinn.App.Core.Features;
-        using Microsoft.Extensions.DependencyInjection;
-
-        public static class Program
-        {
-            public static void RegisterCustomAppServices(IServiceCollection services)
-            {
-                services.AddControllers();
             }
         }
         """;
@@ -834,7 +818,7 @@ public sealed class DataProcessingPlanningTests
     {
         var app = TaskBindingApps
             .FormLayout.WithFile("App/models/Root.cs", ModelCode)
-            .WithFile(AppPaths.Program, DefaultProgram)
+            .WithFile(AppPaths.Program, SimpleProgram)
             .WithFile(Rules, RuleConfigJson(new() { ["rounded"] = Rule("rounded", "other") }))
             .WithFile(Handler, "var ruleHandlerObject = { rounded: function(obj) { return Math.floor(obj.a); } };");
 
@@ -1176,12 +1160,8 @@ public sealed class DataProcessingPlanningTests
         string functionsJs,
         string pageJson = """{"data":{"layout":[]}}"""
     ) =>
-        TestApp
-            .Empty()
-            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
-            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","appLogic":{"classRef":"TestModels.Root"}}]}""")
-            .WithFile("App/models/Root.cs", ModelCode)
-            .WithFile(AppPaths.Program, DefaultProgram)
+        Form(ModelCode)
+            .WithFile(AppPaths.Program, SimpleProgram)
             .WithFile(Page, pageJson)
             .WithFile(Rules, RuleConfigJson(rules))
             .WithFile(Handler, "var ruleHandlerObject = { " + functionsJs + " };");
@@ -1216,24 +1196,6 @@ public sealed class DataProcessingPlanningTests
 
     private static string RuleConfigJson(Dictionary<string, object> rules) =>
         JsonSerializer.Serialize(new { data = new { ruleConnection = rules } });
-
-    private static AppSnapshot Snapshot(TestApp app) => UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
-
-    private static ValueList<V9Calculation> ReadCalculations(UpgradeRun run)
-    {
-        Assert.True(
-            FormsCalculationsDocument.TryParse(TextContent.From(run.Text(CalcFile)).Encode(), out var document, out _)
-        );
-        var parser = new V9CalculationsParser(document);
-        Assert.True(parser.TryParseList(out _));
-        var result = new List<V9Calculation>();
-        foreach (var entry in document.Calculations)
-        {
-            Assert.True(parser.TryParse(entry, out var calc, out _));
-            result.Add(calc);
-        }
-        return [.. result];
-    }
 
     private static string[] ReadRuleIds(UpgradeRun run, string path = Rules)
     {

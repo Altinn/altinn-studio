@@ -5,6 +5,7 @@ using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static Studioctl.Tests.Upgrade.CalculationApp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -15,9 +16,6 @@ namespace Studioctl.Tests.Upgrade;
 /// </summary>
 public sealed class DataProcessorOrderingTests
 {
-    private const string Rules = "App/ui/form/RuleConfiguration.json";
-    private const string Handler = "App/ui/form/RuleHandler.js";
-    private const string ProcessorFile = "App/logic/ConvertedLegacyRules/FormDataProcessor.cs";
     private const string RoundedRule =
         """{"data":{"ruleConnection":{"r":{"selectedFunction":"rounded","inputParams":{"a":"a"},"outParams":{"outParam0":"total"}}}}}""";
     private const string RoundedHandler =
@@ -35,43 +33,6 @@ public sealed class DataProcessorOrderingTests
             }
         }
         """;
-
-    private const string AppCoreStub = """
-        using System;
-        using System.Collections.Generic;
-        using System.Threading.Tasks;
-
-        namespace Altinn.Platform.Storage.Interface.Models
-        {
-            public class Instance { }
-        }
-
-        namespace Altinn.App.Core.Models
-        {
-            public enum ChangeType { Updated, Created, Deleted }
-            public interface IInstanceDataMutator { }
-            public record FormDataChange(ChangeType Type, object CurrentFormData);
-            public record DataElementChanges(IEnumerable<FormDataChange> FormDataChanges);
-        }
-
-        namespace Altinn.App.Core.Features
-        {
-            public interface IDataProcessor
-            {
-                Task ProcessDataRead(Altinn.Platform.Storage.Interface.Models.Instance instance, Guid? dataId, object data, string? language);
-                Task ProcessDataWrite(Altinn.Platform.Storage.Interface.Models.Instance instance, Guid? dataId, object data, object? previousData, string? language);
-            }
-
-            public interface IDataWriteProcessor
-            {
-                Task ProcessDataWrite(Altinn.App.Core.Models.IInstanceDataMutator mutator, string taskId, Altinn.App.Core.Models.DataElementChanges changes, string? language);
-            }
-        }
-        """;
-
-    private static readonly Lazy<CSharpProject> _appProject = new(() =>
-        TestProject.Referencing(("Altinn.App.Core", AppCoreStub))
-    );
 
     [Theory]
     [InlineData("AddTransient<IDataProcessor, Existing>")]
@@ -332,11 +293,7 @@ public sealed class DataProcessorOrderingTests
     {
         const string sibling =
             "public static class Program { public static void RegisterCustomAppServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) { } }\n";
-        var app = TestApp
-            .Empty()
-            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
-            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","appLogic":{"classRef":"TestModels.Root"}}]}""")
-            .WithFile("App/models/Root.cs", DefaultModel)
+        var app = Form(DefaultModel)
             .WithFile(Rules, RoundedRule)
             .WithFile(Handler, RoundedHandler)
             .WithFile("Program.cs", sibling);
@@ -350,17 +307,10 @@ public sealed class DataProcessorOrderingTests
     }
 
     private static TestApp App(string programCode) =>
-        TestApp
-            .Empty()
-            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
-            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","appLogic":{"classRef":"TestModels.Root"}}]}""")
-            .WithFile("App/models/Root.cs", DefaultModel)
+        Form(DefaultModel)
             .WithFile(AppPaths.Program, programCode)
             .WithFile(Rules, RoundedRule)
             .WithFile(Handler, RoundedHandler);
-
-    private static AppSnapshot Snapshot(TestApp app, bool compiled = false) =>
-        UpgradeRun.Snapshot(app).Given(V8Code.Analysis, compiled ? _appProject.Value : null);
 
     private static (string TryBody, string[] FinallyStatements) SplitTryFinally(string programSource)
     {
@@ -377,9 +327,6 @@ public sealed class DataProcessorOrderingTests
             .ToArray();
         return (tryStatement.Block.NormalizeWhitespace().ToFullString(), finallyStatements);
     }
-
-    private static void CompilesInUpgradedApp(UpgradeRun run, params string[] paths) =>
-        UpgradedApp.AssertCompiles(run, _appProject.Value.WithoutCode, paths, CSharpDocument.WithoutProject);
 
     private static string OrderingProgram(string registrations, bool includeGeneratedUsing = false) =>
         $$"""

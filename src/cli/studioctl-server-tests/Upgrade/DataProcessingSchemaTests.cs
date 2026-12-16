@@ -2,8 +2,8 @@ using System.Text.Json.Nodes;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
-using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
+using static Studioctl.Tests.Upgrade.CalculationApp;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -16,10 +16,6 @@ public sealed class DataProcessingSchemaTests
 {
     private const string Normalize = "obj.a = obj.a ? +obj.a : 0; obj.b = obj.b ? +obj.b : 0;";
     private const string Sum = Normalize + "return obj.a + obj.b;";
-    private const string Rules = "App/ui/form/RuleConfiguration.json";
-    private const string Handler = "App/ui/form/RuleHandler.js";
-    private const string CalcFile = "App/models/model.calculation.json";
-    private const string SchemaFile = "App/models/model.schema.json";
 
     private const string ModelCode = """
         namespace TestModels
@@ -32,19 +28,6 @@ public sealed class DataProcessingSchemaTests
                 public decimal? other { get; set; }
                 public System.Collections.Generic.List<Root> rows { get; set; } = [];
                 public System.Collections.Generic.List<Root> archivedRows { get; set; } = [];
-            }
-        }
-        """;
-
-    private const string DefaultProgram = """
-        using Altinn.App.Core.Features;
-        using Microsoft.Extensions.DependencyInjection;
-
-        public static class Program
-        {
-            public static void RegisterCustomAppServices(IServiceCollection services)
-            {
-                services.AddControllers();
             }
         }
         """;
@@ -252,31 +235,9 @@ public sealed class DataProcessingSchemaTests
     }
 
     private static TestApp App(string ruleConnectionJson, string handlerJs, string schemaJson) =>
-        TestApp
-            .Empty()
-            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
-            .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","appLogic":{"classRef":"TestModels.Root"}}]}""")
-            .WithFile("App/models/Root.cs", ModelCode)
-            .WithFile(AppPaths.Program, DefaultProgram)
-            .WithFile(Rules, "{\"data\":{\"ruleConnection\":" + ruleConnectionJson + "}}")
+        Form(ModelCode)
+            .WithFile(AppPaths.Program, SimpleProgram)
+            .WithFile(Rules, Connections(ruleConnectionJson))
             .WithFile(Handler, handlerJs)
             .WithFile(SchemaFile, schemaJson);
-
-    private static AppSnapshot Snapshot(TestApp app) => UpgradeRun.Snapshot(app).Given(V8Code.Analysis, null);
-
-    private static ValueList<V9Calculation> ReadCalculations(UpgradeRun run)
-    {
-        Assert.True(
-            FormsCalculationsDocument.TryParse(TextContent.From(run.Text(CalcFile)).Encode(), out var document, out _)
-        );
-        var parser = new V9CalculationsParser(document);
-        Assert.True(parser.TryParseList(out _));
-        var result = new List<V9Calculation>();
-        foreach (var entry in document.Calculations)
-        {
-            Assert.True(parser.TryParse(entry, out var calc, out _));
-            result.Add(calc);
-        }
-        return [.. result];
-    }
 }
