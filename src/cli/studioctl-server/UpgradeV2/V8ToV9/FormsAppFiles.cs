@@ -8,6 +8,11 @@ internal static class FormsAppFiles
     /// <summary>The app's project: what MSBuild builds it with, and the packages it references.</summary>
     public static readonly AppFile<ProjectFileDocument> Project = new(AppPaths.Project, ProjectFileDocument.TryParse);
 
+    /// <summary>
+    /// Every MSBuild project file in the repository, used to find projects that depend on the app's own project.
+    /// </summary>
+    public static readonly AppFileSet<ProjectFileDocument> Projects = new("**/*.csproj", ProjectFileDocument.TryParse);
+
     /// <summary>MSBuild properties imported before the app's project from its own folder.</summary>
     public static readonly AppFile<ProjectFileDocument> AppBuildProps = new(
         AppPaths.App + "/" + AppPaths.BuildPropsName,
