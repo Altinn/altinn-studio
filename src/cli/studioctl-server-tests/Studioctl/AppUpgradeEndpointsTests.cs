@@ -329,4 +329,54 @@ public sealed class AppUpgradeEndpointsTests
         Assert.NotEmpty(json.GetProperty("error").GetString() ?? "");
         Assert.Equal(project, app.Text(AppPaths.Project));
     }
+
+    [Theory]
+    [InlineData(
+        """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="7.5.0" /></ItemGroup>
+            </Project>
+            """,
+        "not supported for the v8 to v9 upgrade"
+    )]
+    [InlineData(
+        """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+                <AppVersion>8.11.3</AppVersion>
+              </PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="$(AppVersion)" /></ItemGroup>
+            </Project>
+            """,
+        "Review the Altinn.App package references"
+    )]
+    public async Task V9UnsupportedAndUneditableAppsReturnExitCodeTwoWithNoSteps(
+        string project,
+        string expectedErrorSubstring
+    )
+    {
+        const string metadata = """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""";
+        using var app = new TestAppFolder(
+            TestApp.Empty().WithFile(AppPaths.Project, project).WithFile(AppPaths.Metadata, metadata)
+        );
+        using var service = new AppUpgradeService(CompatibleSdk);
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true);
+
+        var response = await Endpoints.RunUpgrade(service, request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode);
+        var json = JsonSerializer.SerializeToElement(
+            Assert.IsAssignableFrom<IValueHttpResult>(response).Value,
+            JsonSerializerOptions.Web
+        );
+        Assert.Equal(2, json.GetProperty("exitCode").GetInt32());
+        Assert.Equal("upgrade failed", json.GetProperty("message").GetString());
+        Assert.Equal("", json.GetProperty("output").GetString());
+        Assert.Contains(expectedErrorSubstring, json.GetProperty("error").GetString() ?? "", StringComparison.Ordinal);
+        Assert.Empty(json.GetProperty("steps").EnumerateArray());
+        Assert.Equal(project, app.Text(AppPaths.Project));
+        Assert.Equal(metadata, app.Text(AppPaths.Metadata));
+    }
 }

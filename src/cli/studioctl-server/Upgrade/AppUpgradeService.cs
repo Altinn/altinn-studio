@@ -272,6 +272,7 @@ internal sealed class AppUpgradeService : IDisposable
             V2Outcome.Completed => LegacyOutcome.Completed,
             V2Outcome.Manual => LegacyOutcome.Manual,
             V2Outcome.Refused => LegacyOutcome.Refused,
+            V2Outcome.Unsupported => LegacyOutcome.Unsupported,
             _ => LegacyOutcome.Failed,
         };
 

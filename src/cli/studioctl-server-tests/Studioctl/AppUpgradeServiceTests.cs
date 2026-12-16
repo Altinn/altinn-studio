@@ -575,7 +575,7 @@ public sealed class AppUpgradeServiceTests
     }
 
     [Fact]
-    public async Task UnsupportedSourceFailsAndUneditableCentralVersionIsManual()
+    public async Task UnsupportedSourceAndUneditableVersionReturnExitCodeTwoWithoutTouchingFiles()
     {
         using var unsupportedApp = new TestAppFolder(
             TestApp
@@ -590,21 +590,35 @@ public sealed class AppUpgradeServiceTests
                     </Project>
                     """
                 )
+                .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
         );
+        CommitEverything(unsupportedApp);
+        var unsupportedBefore = SnapshotFiles(unsupportedApp.Root);
         using var service = new AppUpgradeService(CompatibleSdk);
 
         var unsupported = await service.RunAsync(
-            new AppUpgradeRequest(UpgradeKinds.V9, unsupportedApp.Root, null, false, AllowDirty: true),
+            new AppUpgradeRequest(UpgradeKinds.V9, unsupportedApp.Root, null, false, AllowDirty: false),
             TestContext.Current.CancellationToken
         );
         Assert.True(unsupported.IsValid);
-        Assert.Equal(1, unsupported.ExitCode);
-        Assert.Equal(LegacyOutcome.Failed, unsupported.Outcome);
-        Assert.Contains(
-            unsupported.Findings,
-            f => f.Code == "project.unsupportedSource" && f.Kind == FindingKind.Failed
+        Assert.Equal(2, unsupported.ExitCode);
+        Assert.Equal(LegacyOutcome.Unsupported, unsupported.Outcome);
+        Assert.Equal("upgrade failed", unsupported.Message);
+        Assert.Empty(unsupported.Output);
+        var unsupportedProblem = Assert.IsType<Finding>(unsupported.Problem);
+        Assert.Equal(
+            (FindingKind.Failed, "project.unsupportedSource"),
+            (unsupportedProblem.Kind, unsupportedProblem.Code)
         );
+        Assert.Equal(unsupportedProblem.Message + Environment.NewLine, unsupported.Error);
+        Assert.Empty(unsupported.Steps);
+        Assert.Empty(unsupported.Findings);
         Assert.Empty(unsupported.Changes);
+        Assert.Null(unsupported.StagingStep);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(unsupported.StagedPaths));
+        AssertFilesUnchanged(unsupportedApp.Root, unsupportedBefore);
+        using (var repo = new Repository(unsupportedApp.Root))
+            Assert.False(repo.RetrieveStatus().IsDirty);
 
         using var centralApp = new TestAppFolder(
             TestApp
@@ -630,19 +644,36 @@ public sealed class AppUpgradeServiceTests
                 )
                 .WithFile(AppPaths.Metadata, """{"dataTypes":[{"id":"model","taskId":"Task_1"}]}""")
         );
-        var beforeMetadata = centralApp.Text(AppPaths.Metadata);
+        CommitEverything(centralApp);
+        var centralBefore = SnapshotFiles(centralApp.Root);
 
         var central = await service.RunAsync(
-            new AppUpgradeRequest(UpgradeKinds.V9, centralApp.Root, null, false, AllowDirty: true),
+            new AppUpgradeRequest(UpgradeKinds.V9, centralApp.Root, null, false, AllowDirty: false),
             TestContext.Current.CancellationToken
         );
         Assert.True(central.IsValid);
-        Assert.Equal(3, central.ExitCode);
-        Assert.Equal(LegacyOutcome.Manual, central.Outcome);
-        Assert.Contains(central.Findings, f => f.Code == "project.uneditableVersion" && f.Kind == FindingKind.Manual);
+        Assert.Equal(2, central.ExitCode);
+        Assert.Equal(LegacyOutcome.Unsupported, central.Outcome);
+        Assert.Equal("upgrade failed", central.Message);
+        Assert.Empty(central.Output);
+        var centralProblem = Assert.IsType<Finding>(central.Problem);
+        Assert.Equal((FindingKind.Manual, "project.uneditableVersion"), (centralProblem.Kind, centralProblem.Code));
+        Assert.Equal(centralProblem.Message + Environment.NewLine, central.Error);
+        Assert.Empty(central.Steps);
+        Assert.Empty(central.Findings);
         Assert.Empty(central.Changes);
-        Assert.Equal("Upgrade stopped before application", central.Message);
-        Assert.Equal(beforeMetadata, centralApp.Text(AppPaths.Metadata));
+        Assert.Null(central.StagingStep);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlySet<string>>(central.StagedPaths));
+        AssertFilesUnchanged(centralApp.Root, centralBefore);
+        using (var repo = new Repository(centralApp.Root))
+            Assert.False(repo.RetrieveStatus().IsDirty);
+
+        static void AssertFilesUnchanged(string root, Dictionary<string, byte[]> before)
+        {
+            var after = SnapshotFiles(root);
+            Assert.Equal(before.Keys.Order(), after.Keys.Order());
+            Assert.All(before, file => Assert.Equal(file.Value, after[file.Key]));
+        }
     }
 
     [Fact]
