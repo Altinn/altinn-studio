@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"altinn.studio/studioctl/internal/studioctlserver"
@@ -26,7 +28,6 @@ func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult)
 //
 //	OK    Project file  Altinn.App packages set to 9.0.1
 //	WARN  Project file  Verify that the project restores
-//	SKIP  Dockerfile    Already targets net10.0
 func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) {
 	table := ui.NewTable(
 		ui.NewColumn("").WithWidth(upgradeStatusWidth),
@@ -34,7 +35,14 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 		ui.NewColumn(""),
 	).Indent(1)
 
+	skipped := 0
 	for _, step := range steps {
+		if len(step.Messages) > 0 && !slices.ContainsFunc(step.Messages, func(message studioctlserver.AppUpgradeMessage) bool {
+			return message.Status != studioctlserver.AppUpgradeStatusSkip
+		}) {
+			skipped++
+			continue
+		}
 		for _, message := range step.Messages {
 			label, labelStyle, textStyle := upgradeStatusStyle(message.Status)
 			for i, line := range splitByNewLines(message.Text) {
@@ -50,6 +58,15 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 	}
 
 	out.RenderTable(table)
+	if skipped > 0 {
+		noun := "steps"
+		if skipped == 1 {
+			noun = "step"
+		}
+		summary := ui.NewTable(ui.NewColumn(""))
+		summary.Row(ui.Dim(fmt.Sprintf("%d %s had nothing to change", skipped, noun)))
+		out.RenderTable(summary)
+	}
 }
 
 func splitByNewLines(text string) []string {

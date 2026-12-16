@@ -33,10 +33,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` leaves the app untouched when it cannot select a target version, while still reporting independent checks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 - `studioctl app upgrade v9` no longer tells you to register only one `IOnProcessEndedHandler` when it reports `IProcessEnd` or `IAppEvents`, since version 9 now runs every one an app registers. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
-- `studioctl app upgrade` runs `frontend-v4`, `backend-v8` and `v9` the same way: ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
-    - `frontend-v4` and `backend-v8` list each step with what it found and changed, as `v9` does
-    - files keep their formatting, comments and line endings where an upgrade changes nothing
-    - `v9` lists referenced packages that are built for v8 and have no v9 version, for you to update
+- `studioctl app upgrade` for `frontend-v4`, `backend-v8` and `v9` ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
+    - reports what each step found and changed
+    - summarizes steps with nothing to change in one line. Use `--json` to see every step
+    - preserves formatting, comments and line endings in unchanged sections
+    - `v9` lists referenced v8 packages without a v9 version for you to update
 
 ### Fixed
 
