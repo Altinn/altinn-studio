@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+namespace Altinn.Studio.Cli.UpgradeV2.Forms;
 
 /// <summary>What the code of an app uses of the app library.</summary>
 internal static class AppLibrary

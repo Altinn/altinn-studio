@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
@@ -281,13 +282,13 @@ internal sealed class V8ToV9Upgrade(
             new MovedNamespaces(
                 "csharp.openApiNamespace",
                 "OpenAPI namespace",
-                FormsAppFiles.Program,
+                V8Code.Program,
                 ("Microsoft.OpenApi.Models", "Microsoft.OpenApi")
             ),
             new MovedNamespaces(
                 "csharp.serviceTaskNamespace",
                 "IServiceTask namespace",
-                FormsAppFiles.Code,
+                V8Code.Files,
                 ("Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks", "Altinn.App.Core.Features.Process")
             ),
             // Before the eFormidling namespaces move. Receiver is then in a namespace v8 does not have, and the
@@ -298,7 +299,7 @@ internal sealed class V8ToV9Upgrade(
             new MovedNamespaces(
                 "csharp.eFormidlingClientNamespaces",
                 "eFormidling client namespaces",
-                FormsAppFiles.Code,
+                V8Code.Files,
                 ("Altinn.Common.EFormidlingClient", "Altinn.App.Core.EFormidling.Interface"),
                 ("Altinn.Common.EFormidlingClient.Configuration", "Altinn.App.Core.EFormidling.Configuration"),
                 ("Altinn.Common.EFormidlingClient.Models", "Altinn.App.Core.EFormidling.Models"),
@@ -320,7 +321,7 @@ internal sealed class V8ToV9Upgrade(
             new MovedNamespaces(
                 "csharp.fileAnalysisNamespace",
                 "FileAnalysis namespace",
-                FormsAppFiles.Code,
+                V8Code.Files,
                 ("Altinn.App.Core.Features.FileAnalyzis", "Altinn.App.Core.Features.FileAnalysis")
             ),
             new RemovedTextService(),

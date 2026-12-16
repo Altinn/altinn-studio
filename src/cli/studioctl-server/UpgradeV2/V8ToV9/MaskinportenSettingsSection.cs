@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
@@ -111,7 +112,7 @@ internal sealed class MaskinportenSettingsSection : IMigration
 
     public void Define(MigrationBuilder migration)
     {
-        var code = migration.Reads(FormsAppFiles.Code);
+        var code = migration.Reads(V8Code.Files);
         var process = migration.Reads(FormsAppFiles.Process);
         var settings = migration.ReadsSource(FormsAppFiles.AllAppSettings);
         migration.Runs(run =>

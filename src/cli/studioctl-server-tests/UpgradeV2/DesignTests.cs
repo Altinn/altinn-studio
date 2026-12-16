@@ -8,6 +8,8 @@ namespace Studioctl.Tests.UpgradeV2;
 /// </summary>
 public sealed partial class DesignTests
 {
+    private const string Shared = "Forms";
+
     private static readonly string _root = Root();
 
     public static TheoryData<string> AllFiles => [.. Files(SearchOption.AllDirectories)];
@@ -33,10 +35,31 @@ public sealed partial class DesignTests
         Assert.DoesNotMatch(OutsideTheApp(), File.ReadAllText(Path.Combine(_root, file)));
     }
 
+    /// <summary>
+    /// An upgrade is a folder, and what several upgrades share is in <c>Forms</c>. An upgrade uses the engine and
+    /// what is shared, never another upgrade, and what is shared uses no upgrade.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MigrationFiles))]
+    public void AnUpgradeRefersToNoOtherUpgrade(string file)
+    {
+        var own = file.Split(Path.DirectorySeparatorChar)[0];
+
+        var others = UpgradeNamespace()
+            .Matches(File.ReadAllText(Path.Combine(_root, file)))
+            .Select(match => match.Groups[1].Value)
+            .Where(folder => folder != own && folder != Shared && Directory.Exists(Path.Combine(_root, folder)))
+            .Distinct();
+
+        Assert.Empty(others);
+    }
+
     [Fact]
     public void TheChecksFindWhatTheyAreFor()
     {
         Assert.NotEmpty(MigrationFiles);
+        Assert.Contains(Files(SearchOption.AllDirectories), file => file.StartsWith(Shared, StringComparison.Ordinal));
+        Assert.Equal("V8ToV9", UpgradeNamespace().Match("using Altinn.Studio.Cli.UpgradeV2.V8ToV9;").Groups[1].Value);
         Assert.Matches(OldNamespace(), "using Altinn.Studio.Cli.Upgrade.v8Tov9;");
         Assert.DoesNotMatch(OldNamespace(), "using Altinn.Studio.Cli.UpgradeV2.V8ToV9;");
         foreach (
@@ -78,6 +101,9 @@ public sealed partial class DesignTests
 
     [GeneratedRegex(@"Altinn\.Studio\.Cli\.Upgrade(?!V2)")]
     private static partial Regex OldNamespace();
+
+    [GeneratedRegex(@"Altinn\.Studio\.Cli\.UpgradeV2\.(\w+)")]
+    private static partial Regex UpgradeNamespace();
 
     [GeneratedRegex(
         @"(?<![.\w])(File|Directory|Path|Environment|Process)\.|\b(FileInfo|DirectoryInfo|FileStream|StreamReader|StreamWriter)\b"

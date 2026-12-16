@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+namespace Altinn.Studio.Cli.UpgradeV2.Forms;
 
 /// <summary>A place in a file that uses an API of the app library, and the name of what it uses there.</summary>
 internal sealed record ApiUse(SyntaxNode At, string Symbol);

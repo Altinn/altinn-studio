@@ -1,4 +1,5 @@
 using System.Globalization;
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 

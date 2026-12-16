@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
@@ -54,7 +55,7 @@ internal sealed class ValidationTextKeys : IMigration
         // The texts as the renaming of text keys left them, so that a description with a renamed key moves to the key
         // the text has now.
         var texts = migration.Reads(FormsAppFiles.TextResources);
-        var code = migration.Edits(FormsAppFiles.Code);
+        var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {
             var ids = Ids(run.Read(texts));

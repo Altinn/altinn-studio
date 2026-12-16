@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
@@ -23,7 +24,7 @@ internal sealed class PdfServiceTasks : IMigration
         var layouts = migration.Edits(FormsAppFiles.Layouts);
         var uiFiles = migration.Edits(FormsAppFiles.UiFolderFiles);
         var layoutSets = migration.Reads(FormsAppFiles.LayoutSets);
-        var code = migration.ReadsSource(FormsAppFiles.Code);
+        var code = migration.ReadsSource(V8Code.Files);
 
         migration.Runs(run =>
         {

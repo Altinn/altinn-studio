@@ -112,7 +112,7 @@ public sealed class MovedNamespacesTests
 
         var run = await UpgradeRun.Of(
             app,
-            new MovedNamespaces(Id, "Test", FormsAppFiles.Program, ("Microsoft.OpenApi.Models", "Microsoft.OpenApi"))
+            new MovedNamespaces(Id, "Test", V8Code.Program, ("Microsoft.OpenApi.Models", "Microsoft.OpenApi"))
         );
 
         Assert.Equal("using Microsoft.OpenApi;\n", run.Text("App/Program.cs"));

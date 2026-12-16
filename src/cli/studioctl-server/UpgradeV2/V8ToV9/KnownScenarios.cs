@@ -54,7 +54,7 @@ internal sealed class KnownScenarios : IMigration
     public void Define(MigrationBuilder migration)
     {
         var project = migration.Needs(V8Project.Value);
-        var code = migration.Edits(FormsAppFiles.Code);
+        var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {
             if (run.Get(project) is not { } v8Project)

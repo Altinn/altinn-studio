@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 

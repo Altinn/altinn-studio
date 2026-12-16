@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9.RuleFunctions;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -42,7 +43,7 @@ internal sealed class ConditionalRendering : IMigration
         var sourcePages = migration.ReadsSource(FormsAppFiles.Layouts);
         var layoutSets = migration.ReadsSource(FormsAppFiles.LayoutSets);
         var metadata = migration.ReadsSource(FormsAppFiles.Metadata);
-        var models = migration.ReadsSource(FormsAppFiles.DataModels);
+        var models = migration.ReadsSource(V8Code.DataModels);
         migration.Runs(run =>
         {
             var files = run.Open(configurations);

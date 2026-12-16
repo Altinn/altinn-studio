@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
@@ -53,7 +54,7 @@ internal sealed class EFormidlingHookSignatures : IMigration
 
     public void Define(MigrationBuilder migration)
     {
-        var code = migration.Edits(FormsAppFiles.Code);
+        var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {
             var files = run.Open(code);

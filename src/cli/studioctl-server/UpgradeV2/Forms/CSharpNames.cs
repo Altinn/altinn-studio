@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+namespace Altinn.Studio.Cli.UpgradeV2.Forms;
 
 /// <summary>
 /// What a name in the app's code refers to, as far as the syntax of all its files tells. A name refers to a type of

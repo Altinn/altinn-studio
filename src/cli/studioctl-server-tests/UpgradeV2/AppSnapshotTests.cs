@@ -1,4 +1,5 @@
 using Altinn.Studio.Cli.UpgradeV2;
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain;

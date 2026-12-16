@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
@@ -45,7 +46,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
         var settings = migration.Edits(FormsAppFiles.AppSettings);
         var uiSettings = migration.Reads(FormsAppFiles.UiFolderSettings);
         var layoutSets = migration.Reads(FormsAppFiles.LayoutSets);
-        var code = migration.ReadsSource(FormsAppFiles.Code);
+        var code = migration.ReadsSource(V8Code.Files);
 
         migration.Runs(run =>
         {

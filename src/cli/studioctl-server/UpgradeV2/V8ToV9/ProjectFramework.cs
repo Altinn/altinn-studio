@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 

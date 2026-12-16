@@ -1,4 +1,5 @@
-using static Altinn.Studio.Cli.UpgradeV2.V8ToV9.ApiUses;
+using Altinn.Studio.Cli.UpgradeV2.Forms;
+using static Altinn.Studio.Cli.UpgradeV2.Forms.ApiUses;
 
 namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
 

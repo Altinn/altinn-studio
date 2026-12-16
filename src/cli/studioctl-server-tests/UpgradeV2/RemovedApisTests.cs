@@ -256,7 +256,7 @@ public sealed class RemovedApisTests
         var moved = new MovedNamespaces(
             "csharp.serviceTaskNamespace",
             "IServiceTask namespace",
-            FormsAppFiles.Code,
+            V8Code.Files,
             ("Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks", "Altinn.App.Core.Features.Process")
         );
 
@@ -877,7 +877,7 @@ public sealed class RemovedApisTests
 
         public void Define(MigrationBuilder migration)
         {
-            var code = migration.Edits(FormsAppFiles.Code);
+            var code = migration.Edits(V8Code.Files);
             migration.Runs(run =>
             {
                 foreach (var file in run.Open(code))

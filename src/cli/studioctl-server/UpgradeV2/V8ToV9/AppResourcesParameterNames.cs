@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -26,7 +27,7 @@ internal sealed class AppResourcesParameterNames : IMigration
 
     public void Define(MigrationBuilder migration)
     {
-        var code = migration.Edits(FormsAppFiles.Code);
+        var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {
             foreach (var file in run.Open(code))

@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
@@ -33,7 +34,7 @@ internal sealed class FiksArkivSettings : IMigration
 
     public void Define(MigrationBuilder migration)
     {
-        var code = migration.ReadsSource(FormsAppFiles.Code);
+        var code = migration.ReadsSource(V8Code.Files);
         var settings = migration.Edits(FormsAppFiles.AppSettings);
         var process = migration.Reads(FormsAppFiles.Process);
         migration.Runs(run =>

@@ -1,6 +1,6 @@
 using Altinn.Studio.Common.Domain.App;
 
-namespace Altinn.Studio.Cli.UpgradeV2.V8ToV9;
+namespace Altinn.Studio.Cli.UpgradeV2.Forms;
 
 /// <summary>
 /// The namespaces a project imports in every file of it: those the SDK imports with implicit usings, and those the

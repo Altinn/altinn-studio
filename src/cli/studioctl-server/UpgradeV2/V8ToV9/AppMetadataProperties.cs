@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -31,7 +32,7 @@ internal sealed class AppMetadataProperties : IMigration
 
     public void Define(MigrationBuilder migration)
     {
-        var code = migration.Edits(FormsAppFiles.Code);
+        var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {
             foreach (var file in run.Open(code))

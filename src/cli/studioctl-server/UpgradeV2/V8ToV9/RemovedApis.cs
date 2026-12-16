@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -71,8 +72,8 @@ internal sealed class RemovedApis : IMigration
     public void Define(MigrationBuilder migration)
     {
         var project = migration.Reads(FormsAppFiles.Project);
-        var left = migration.Reads(FormsAppFiles.Code);
-        var source = migration.ReadsSource(FormsAppFiles.Code);
+        var left = migration.Reads(V8Code.Files);
+        var source = migration.ReadsSource(V8Code.Files);
         migration.Runs(run =>
         {
             var projectFile = run.Read(project) is { } read ? ProjectFile.Read(read.Document) : null;

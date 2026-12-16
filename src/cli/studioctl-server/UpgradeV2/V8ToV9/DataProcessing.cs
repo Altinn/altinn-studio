@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Cli.UpgradeV2.V8ToV9.RuleFunctions;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -22,13 +23,13 @@ internal sealed class DataProcessing : IMigration
         var configurations = migration.Edits(FormsAppFiles.RuleConfigurations);
         var calculations = migration.Edits(FormsAppFiles.Calculations);
         var schemas = migration.Edits(FormsAppFiles.Schemas);
-        var code = migration.Edits(FormsAppFiles.Code);
+        var code = migration.Edits(V8Code.Files);
         var pages = migration.Reads(FormsAppFiles.Layouts);
         var handlers = migration.Reads(FormsAppFiles.RuleHandlers);
         var optionFiles = migration.Reads(FormsAppFiles.Options);
         var layoutSets = migration.ReadsSource(FormsAppFiles.LayoutSets);
         var metadata = migration.ReadsSource(FormsAppFiles.Metadata);
-        var models = migration.ReadsSource(FormsAppFiles.DataModels);
+        var models = migration.ReadsSource(V8Code.DataModels);
         migration.Runs(run =>
         {
             var configFiles = run.Open(configurations);

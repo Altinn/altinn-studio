@@ -27,7 +27,7 @@ internal static class V8Project
             var loaded = await CSharpProjectLoader.Load(
                 folder,
                 AppPath.Parse(AppPaths.Project),
-                FormsAppFiles.Code.Pattern,
+                V8Code.Files.Pattern,
                 run.Token
             );
             project = loaded.Project;

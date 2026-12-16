@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Altinn.Studio.AppDist;
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 

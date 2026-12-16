@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.UpgradeV2.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
@@ -26,7 +27,7 @@ internal sealed class ConfirmationAtProcessEnd : IMigration
     public void Define(MigrationBuilder migration)
     {
         var process = migration.Reads(FormsAppFiles.Process);
-        var code = migration.ReadsSource(FormsAppFiles.Code);
+        var code = migration.ReadsSource(V8Code.Files);
         var settings = migration.ReadsSource(FormsAppFiles.AppSettings);
         var metadata = migration.Edits(FormsAppFiles.Metadata);
         migration.Runs(run =>
