@@ -1356,7 +1356,7 @@ public sealed class PdfServiceTasksTests
                 """
             );
 
-        var snapshot = UpgradeRun.Snapshot(app);
+        var snapshot = V8App.Upgradable(app);
         var run = await UpgradeRun.Of(snapshot, [.. new V8ToV9Upgrade().Migrations(snapshot.Description)]);
 
         var pdfStep = run.Step("app.pdfServiceTasks");

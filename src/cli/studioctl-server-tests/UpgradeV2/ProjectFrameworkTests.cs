@@ -443,11 +443,12 @@ public sealed class ProjectFrameworkTests
     }
 
     [Fact]
-    public async Task AnAppWithoutAProjectFileIsLeftAlone()
+    public async Task AnAppWithoutAProjectFileIsNotUpgraded()
     {
         var run = await Run(TestApp.Empty());
 
-        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
-        Assert.Empty(run.Step(Id).Findings);
+        Assert.Equal(StepStatus.Failed, run.Step(Id).Status);
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("checkout.missingProject", FindingKind.Failed), (finding.Code, finding.Kind));
     }
 }

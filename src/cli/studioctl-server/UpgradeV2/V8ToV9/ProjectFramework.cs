@@ -31,7 +31,17 @@ internal sealed partial class ProjectFramework : IMigration
         migration.Runs(run =>
         {
             if (run.Open(project) is not { } file)
+            {
+                // Without the project nothing says which version of the app library the app is on, and nothing can
+                // move it. The other migrations require this one, so none of them changes the app either.
+                run.Report(
+                    Finding.Failed(
+                        "checkout.missingProject",
+                        $"The app has no project file at {AppPaths.Project}. The upgrade moves an app whose project is there."
+                    )
+                );
                 return;
+            }
 
             var said = ProjectFile.Read(file.Document);
             var buildProps = (run.Read(appBuildProps) ?? run.Read(rootBuildProps)) is { } props

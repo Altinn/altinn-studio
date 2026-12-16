@@ -178,8 +178,9 @@ public sealed class InvalidValidationMasksTests
             )
             .WithFile("App/ui/form/layouts/Page1.json", """{"data":{"layout":[]}}""");
 
+        var snapshot = V8App.Upgradable(app);
         var chain = new V8ToV9Upgrade()
-            .Migrations(UpgradeRun.Snapshot(app).Description)
+            .Migrations(snapshot.Description)
             .Where(migration =>
                 migration.Id == "project.framework"
                 || migration.Id.StartsWith("layouts.", StringComparison.Ordinal)
@@ -187,10 +188,7 @@ public sealed class InvalidValidationMasksTests
             )
             .ToArray();
 
-        var run = await UpgradeRun.Of(
-            UpgradeRun.Snapshot(app).Given(V9Packages.Value, new PublishedPackages([])),
-            chain
-        );
+        var run = await UpgradeRun.Of(snapshot, chain);
 
         Assert.Contains("\"Schema\", \"Invalid\"", run.Text("App/ui/Task_1/Settings.json"), StringComparison.Ordinal);
         Assert.Contains("\"Schema\", \"Invalid\"", run.Text(GlobalSettings), StringComparison.Ordinal);
