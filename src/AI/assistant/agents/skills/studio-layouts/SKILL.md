@@ -64,7 +64,7 @@ To add a page:
 1. Write `layouts/<page>.json` with `$schema` and `data.layout`. Copy `$schema` from a page in the same app if its
    URL is the right one. Studio allows letters, digits, `-` and `_` in a new page name.
 2. Add the name to `pages.order`, or to the `order` of a group when the folder uses `pages.groups`.
-3. In a task with more than one page, give every page a `NavigationButtons` component. Studio adds one to each page.
+3. In a task with more than one page, give the page `NavigationButtons` unless the user asks for other navigation.
 4. Give the last page of a data task a `Button`. It submits the task and moves the process on. Give it a `title`,
    or it shows no text. A confirmation task with a UI folder submits with a `Button` too. Without a folder it shows the
    frontend's built-in confirmation page.
@@ -159,7 +159,7 @@ components cannot bind to the subform's data model. A PDF for each entry needs a
 - Every component ID matches the pattern and is unique in its folder. Every reference to a renamed ID uses the new one.
 - Every binding path exists in the folder's data model, and every repeating group child starts with the group's path.
 - Every text resource key exists in every language.
-- A task with several pages has `NavigationButtons` on each page, and its last page can submit.
+- Each new page in a task with several pages has the navigation the user wants, and the last page can submit.
 
 ## Docs
 

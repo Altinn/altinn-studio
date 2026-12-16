@@ -76,7 +76,7 @@ _SHARED_CRITICAL_RULES = """\
     - ❌ `if (field == "x") hide`
     - ✅ `["not", ["equals", ["dataModel", "field"], "x"]]`
 
-7.  **Every page of a multi-page form needs a `NavigationButtons` component.**  `pages.order` in Settings.json controls the sequence, but the buttons are what let the user move between pages.  When you add a page: register it in `pages.order` AND put a `NavigationButtons` component at the bottom of the layout (the final page usually also gets a submit `Button`).  `verify_changes` rejects a multi-page layout without one."""
+7.  **A new page of a multi-page form gets a `NavigationButtons` component, unless the user asks for other navigation.**  `pages.order` in Settings.json controls the sequence, but the buttons are what let the user move between pages.  When you add a page: register it in `pages.order` AND put a `NavigationButtons` component at the bottom of the layout, as Studio does (the final page usually also gets a submit `Button`).  When the user wants a `CustomButton`, a `NavigationBar` or no buttons on a page, do that instead.  `verify_changes` gives a warning for a page without navigation, but does not stop the commit."""
 
 
 _TOOL_USE = """\

@@ -73,7 +73,7 @@ class VerifyChangesTool(WriteTool[VerifyChangesArgs]):
         "validator based on its path: layout JSON, text resource JSON, "
         "or basic JSON parse for everything else.  Returns "
         "`{passed, checked_files, notes, old_errors}` where notes list "
-        "per-file outcomes and the errors to fix.\n\n"
+        "per-file outcomes, warnings and the errors to fix.\n\n"
         "`old_errors` lists errors in text resources and text keys that the "
         "app already had when this session started.  They don't block the "
         "commit, and you don't fix them unless the user asks: name them in "
@@ -243,20 +243,10 @@ def _is_text_resource(file_path: str) -> bool:
 
 
 def _check_page_navigation(ctx: LoopContext, changed: list[str]) -> _Result:
-    """In a multi-page layout set, every changed page must carry a
-    navigation component.
-
-    `pages.order` in Settings.json controls the page sequence, but without
-    a `NavigationButtons` (or `NavigationBar`) component on the page the
-    user has nothing to click to move between pages — a schema-valid
-    layout that is unusable in the runtime.  Only pages the session
-    actually touched are checked, so pre-existing pages with bespoke
-    navigation never block a commit.
-    """
+    """Give a warning for each changed page of a multi-page task that has no navigation. The warning does not stop the commit."""
     repo = Path(ctx.repo_path)
     candidates = (_describe_missing_navigation(repo, f) for f in changed if _is_layout_file(f))
-    notes = [note for note in candidates if note]
-    return _Result(not notes, notes)
+    return _Result(True, [note for note in candidates if note])
 
 
 def _describe_missing_navigation(repo: Path, file_path: str) -> str | None:
@@ -269,11 +259,10 @@ def _describe_missing_navigation(repo: Path, file_path: str) -> str | None:
     if _has_navigation_component(repo, file_path):
         return None
     return (
-        f"{file_path}: page is in a multi-page flow ({len(order)} pages in "
-        "`pages.order`) but has no `NavigationButtons` component — users "
-        "cannot move between pages.  Add a `NavigationButtons` component "
-        "to the layout (check `altinn_layout_props(component_type="
-        "'NavigationButtons')` for its schema)."
+        f"{file_path}: warning, does not stop the commit: the page is one of {len(order)} pages in "
+        "`pages.order` but has no `NavigationButtons`, `NavigationBar` or `CustomButton` that goes to "
+        "another page.  If the user did not ask for other navigation, add a `NavigationButtons` "
+        "component (check `altinn_layout_props(component_type='NavigationButtons')` for its schema)."
     )
 
 
@@ -373,7 +362,7 @@ def _read_page_order(settings_path: Path) -> list[str] | None:
 
 
 def _has_navigation_component(repo: Path, file_path: str) -> bool:
-    """Does the layout contain a NavigationButtons/NavigationBar component?"""
+    """Does the layout have a component that goes to another page?"""
     components = layout_components(_parse_json(WorkingTreeFiles(repo).read_text(file_path)))
     if components is None:
         return True  # unreadable/invalid JSON is the schema validator's problem

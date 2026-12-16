@@ -151,7 +151,7 @@ class TestAppVersion:
 
         prompt = build_system_prompt(_base_ctx(app_version_profile=profile))
 
-        assert "without one.\n\n8.  **A rule of this version.**" in prompt
+        assert "does not stop the commit.\n\n8.  **A rule of this version.**" in prompt
 
     def test_session_states_the_app_version(self):
         prompt = build_system_prompt(_base_ctx(app_version_profile=V9_PROFILE))

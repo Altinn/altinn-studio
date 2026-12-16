@@ -63,6 +63,19 @@ def permissive_schema(monkeypatch):
     monkeypatch.setattr("agents.core.tools.verify_changes_tool.get_layout_schema", lambda url: {})
 
 
+_SECOND_PAGE = "App/ui/form/layouts/Side2.json"
+
+
+async def _verify_second_of_two_pages(tmp_path: Path, components: list[dict[str, Any]]):
+    layouts_dir = tmp_path / "App" / "ui" / "form" / "layouts"
+    layouts_dir.mkdir(parents=True)
+    settings = {"pages": {"order": ["Side1", "Side2"]}}
+    (layouts_dir.parent / "Settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    (tmp_path / _SECOND_PAGE).write_text(json.dumps({"data": {"layout": components}}), encoding="utf-8")
+    ctx = _write_ctx(repo_path=str(tmp_path), changed={_SECOND_PAGE})
+    return await VerifyChangesTool().run(VerifyChangesTool.input_schema(), ctx), ctx
+
+
 # ---------------------------------------------------------------------------
 # Permission gating (every tool that needs write mode must respect the flag)
 # ---------------------------------------------------------------------------
@@ -220,48 +233,38 @@ class TestVerifyChanges:
         body = json.loads(result.content)
         assert any("no automated validator" in note for note in body["notes"])
 
-    async def test_multipage_layout_without_navigation_fails(self, tmp_path: Path, permissive_schema):
-        layouts_dir = tmp_path / "App" / "ui" / "form" / "layouts"
-        layouts_dir.mkdir(parents=True)
-        settings = {"pages": {"order": ["Side1", "Side2"]}}
-        (layouts_dir.parent / "Settings.json").write_text(json.dumps(settings), encoding="utf-8")
-        page = {"data": {"layout": [{"id": "name-input", "type": "Input"}]}}
-        (layouts_dir / "Side2.json").write_text(json.dumps(page), encoding="utf-8")
-
-        ctx = _write_ctx(
-            repo_path=str(tmp_path),
-            changed={"App/ui/form/layouts/Side2.json"},
-        )
-        result = await VerifyChangesTool().run(VerifyChangesTool.input_schema(), ctx)
-
-        assert result.is_error
-        body = json.loads(result.content)
-        assert not body["passed"]
-        assert any("NavigationButtons" in note for note in body["notes"])
-        assert "verified_files" not in ctx.extras or not ctx.extras["verified_files"]
-
-    async def test_multipage_layout_with_navigation_passes(self, tmp_path: Path, permissive_schema):
-        layouts_dir = tmp_path / "App" / "ui" / "form" / "layouts"
-        layouts_dir.mkdir(parents=True)
-        settings = {"pages": {"order": ["Side1", "Side2"]}}
-        (layouts_dir.parent / "Settings.json").write_text(json.dumps(settings), encoding="utf-8")
-        page = {
-            "data": {
-                "layout": [
-                    {"id": "name-input", "type": "Input"},
-                    {"id": "nav-buttons", "type": "NavigationButtons"},
-                ]
-            }
-        }
-        (layouts_dir / "Side2.json").write_text(json.dumps(page), encoding="utf-8")
-
-        ctx = _write_ctx(
-            repo_path=str(tmp_path),
-            changed={"App/ui/form/layouts/Side2.json"},
-        )
-        result = await VerifyChangesTool().run(VerifyChangesTool.input_schema(), ctx)
+    async def test_a_page_without_navigation_passes_with_a_warning(self, tmp_path: Path, permissive_schema):
+        result, ctx = await _verify_second_of_two_pages(tmp_path, [{"id": "name-input", "type": "Input"}])
 
         assert not result.is_error
+        body = json.loads(result.content)
+        assert body["passed"]
+        assert any("warning" in note and "NavigationButtons" in note for note in body["notes"])
+        assert ctx.extras["verified_files"] == {_SECOND_PAGE}
+
+    async def test_a_custom_button_with_only_a_server_action_gets_the_warning(self, tmp_path: Path, permissive_schema):
+        button = {"id": "send", "type": "CustomButton", "actions": [{"id": "send", "type": "ServerAction"}]}
+        result, _ = await _verify_second_of_two_pages(tmp_path, [button])
+
+        assert not result.is_error
+        assert any("warning" in note for note in json.loads(result.content)["notes"])
+
+    @pytest.mark.parametrize(
+        "component",
+        [
+            {"id": "nav-buttons", "type": "NavigationButtons"},
+            {"id": "nav-bar", "type": "NavigationBar"},
+            {"id": "next", "type": "CustomButton", "actions": [{"id": "nextPage", "type": "ClientAction"}]},
+        ],
+        ids=["NavigationButtons", "NavigationBar", "CustomButton"],
+    )
+    async def test_a_page_with_navigation_gets_no_warning(
+        self, tmp_path: Path, permissive_schema, component: dict[str, Any]
+    ):
+        result, _ = await _verify_second_of_two_pages(tmp_path, [component])
+
+        assert not result.is_error
+        assert not any("warning" in note for note in json.loads(result.content)["notes"])
 
     async def test_single_page_layout_needs_no_navigation(self, tmp_path: Path, permissive_schema):
         layouts_dir = tmp_path / "App" / "ui" / "form" / "layouts"
