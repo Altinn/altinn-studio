@@ -32,15 +32,16 @@ the app's package sources which versions of its packages are published.
 
 ## What the answer means
 
-The answer lists the steps in order, each with what it found and changed. `--json` gives the same as data.
+The answer lists the steps in order, each with what it found and changed. `--json` gives the same as data, with the
+outcome's `exitCode`. `studioctl` itself exits with 0 when the outcome is Completed or Manual, and with 1 otherwise.
 
-| Outcome     | Exit code | Meaning                                                                               |
-| ----------- | --------- | ------------------------------------------------------------------------------------- |
-| Completed   | 0         | Every step completed and the changes are applied.                                     |
-| Manual      | 3         | What could be done is applied. The steps that stopped say what a person has to do.    |
-| Unsupported | 2         | The upgrade does not take this app, such as an app on another version. Nothing ran.   |
-| Refused     | 1         | The upgrade did not start, such as a tree with local changes or a missing .NET SDK.   |
-| Failed      | 1         | The upgrade could not be planned or applied. When planning fails, nothing is changed. |
+| Outcome     | `exitCode` | Meaning                                                                               |
+| ----------- | ---------- | ------------------------------------------------------------------------------------- |
+| Completed   | 0          | Every step completed and the changes are applied.                                     |
+| Manual      | 3          | What could be done is applied. The steps that stopped say what a person has to do.    |
+| Unsupported | 2          | The upgrade does not take this app, such as an app on another version. Nothing ran.   |
+| Refused     | 1          | The upgrade did not start, such as a tree with local changes or a missing .NET SDK.   |
+| Failed      | 1          | The upgrade could not be planned or applied. When planning fails, nothing is changed. |
 
 A step that needs another step waits for it. When a step stops for a person, the steps that build on its changes
 do not run, and the answer says which step they wait for. Do what the stopped step asks and run the upgrade again.
