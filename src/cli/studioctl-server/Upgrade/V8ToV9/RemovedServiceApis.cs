@@ -50,6 +50,10 @@ internal static class RemovedServiceApis
         file => NamesException(file) ? ResponseUses(file.Root) : []
     );
 
+    // The interfaces, and the classes that implement them in v8, which a call can be made through as well.
+    private static readonly IReadOnlySet<string> _appResources = Names("IAppResources", "AppResourcesSI");
+    private static readonly IReadOnlySet<string> _dataClient = Names("IDataClient", "DataClient");
+
     private static readonly IReadOnlySet<string> _metadataMethods = Names(
         "GetApplication",
         "GetApplicationXACMLPolicy",
@@ -68,7 +72,7 @@ internal static class RemovedServiceApis
             + "enclosing method async is a judgment call the upgrade leaves to you. Call sites found:",
         file =>
             file.Semantics is { } semantics
-                ? LibraryCalls(file.Root, semantics, _metadataMethods, type: "IAppResources")
+                ? LibraryCalls(file.Root, semantics, _metadataMethods, test: OfAppResources)
                 : Calls(file.Root, "GetApplication", arguments: 0)
     )
     {
@@ -95,8 +99,9 @@ internal static class RemovedServiceApis
                     file.Root,
                     semantics,
                     Names(UpdateBinaryData),
-                    type: "IDataClient",
-                    test: method => method.Parameters.Any(parameter => parameter.Type.Name == "HttpRequest")
+                    test: method =>
+                        _dataClient.Contains(method.ContainingType.Name)
+                        && method.Parameters.Any(parameter => parameter.Type.Name == "HttpRequest")
                 )
                 : from call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>()
                 let method = call.Expression switch
@@ -128,94 +133,23 @@ internal static class RemovedServiceApis
             + "throws when the file is invalid, where the old method returned its text. Call sites found:",
         file =>
             file.Semantics is { } semantics
-                ? LibraryCalls(file.Root, semantics, Names(GetCalculationConfiguration), type: "IAppResources")
+                ? LibraryCalls(file.Root, semantics, Names(GetCalculationConfiguration), test: OfAppResources)
                 : Calls(file.Root, GetCalculationConfiguration, arguments: 1)
     )
     {
         ByMeaning = true,
     };
 
-    // The classes v9 makes internal, with their namespace and the interface an app reaches them by, if any.
-    private static readonly Dictionary<string, (string Namespace, string? Interface)> _internal = new(
+    private static readonly IReadOnlySet<string> _internalNames = InternalClasses.ByName.Keys.ToHashSet(
         StringComparer.Ordinal
-    )
-    {
-        ["AppResourcesSI"] = ("Altinn.App.Core.Implementation", "IAppResources"),
-        ["AltinnPartyClient"] = ("Altinn.App.Core.Infrastructure.Clients.Register", "IAltinnPartyClient"),
-        ["AppMetadata"] = ("Altinn.App.Core.Internal.App", "IAppMetadata"),
-        ["AppOptionsFactory"] = ("Altinn.App.Core.Features.Options", null),
-        ["AppOptionsFileHandler"] = ("Altinn.App.Core.Features.Options", "IAppOptionsFileHandler"),
-        ["AppOptionsService"] = ("Altinn.App.Core.Features.Options", "IAppOptionsService"),
-        ["ApplicationClient"] = ("Altinn.App.Core.Infrastructure.Clients.Storage", "IApplicationClient"),
-        ["AuthenticationClient"] = ("Altinn.App.Core.Infrastructure.Clients.Authentication", "IAuthenticationClient"),
-        ["AuthorizationClient"] = ("Altinn.App.Core.Infrastructure.Clients.Authorization", "IAuthorizationClient"),
-        ["AuthorizationService"] = ("Altinn.App.Core.Internal.Auth", "IAuthorizationService"),
-        ["ConfirmationProcessTask"] = ("Altinn.App.Core.Internal.Process.ProcessTasks", "IProcessTask"),
-        ["CustomTelemetryInitializer"] = ("Altinn.App.Api.Infrastructure.Telemetry", "ITelemetryInitializer"),
-        ["DataAnnotationValidator"] = ("Altinn.App.Core.Features.Validation.Default", "IFormDataValidator"),
-        ["DataClient"] = ("Altinn.App.Core.Infrastructure.Clients.Storage", "IDataClient"),
-        ["DataListsFactory"] = ("Altinn.App.Core.Features.DataLists", null),
-        ["DataListsService"] = ("Altinn.App.Core.Features.DataLists", "IDataListsService"),
-        ["DataProcessTask"] = ("Altinn.App.Core.Internal.Process.ProcessTasks", "IProcessTask"),
-        ["DefaultAppModel"] = ("Altinn.App.Core.Internal.AppModel", "IAppModel"),
-        ["DefaultDataElementValidator"] = ("Altinn.App.Core.Features.Validation.Default", "IDataElementValidator"),
-        ["DefaultEFormidlingReceivers"] = ("Altinn.App.Core.EFormidling.Implementation", "IEFormidlingReceivers"),
-        ["DefaultTaskValidator"] = ("Altinn.App.Core.Features.Validation.Default", "ITaskValidator"),
-        ["EventsClient"] = ("Altinn.App.Core.Infrastructure.Clients.Events", "IEventsClient"),
-        ["ExclusiveGatewayFactory"] = ("Altinn.App.Core.Internal.Process", null),
-        ["ExpressionValidator"] = ("Altinn.App.Core.Features.Validation.Default", "IValidator"),
-        ["ExpressionsExclusiveGateway"] = ("Altinn.App.Core.Internal.Process", "IProcessExclusiveGateway"),
-        ["ExternalApiService"] = ("Altinn.App.Core.Features.ExternalApi", "IExternalApiService"),
-        ["FeedbackProcessTask"] = ("Altinn.App.Core.Internal.Process.ProcessTasks", "IProcessTask"),
-        ["FileAnalysisService"] = ("Altinn.App.Core.Features.FileAnalysis", "IFileAnalysisService"),
-        ["FileAnalyzerFactory"] = ("Altinn.App.Core.Features.FileAnalysis", "IFileAnalyzerFactory"),
-        ["FileValidationService"] = ("Altinn.App.Core.Internal.Validation", "IFileValidationService"),
-        ["FileValidatorFactory"] = ("Altinn.App.Core.Internal.Validation", "IFileValidatorFactory"),
-        ["FormBootstrapService"] = ("Altinn.App.Core.Features.Bootstrap", null),
-        ["InstanceAppOptionsFactory"] = ("Altinn.App.Core.Features.Options", null),
-        ["InstanceDataListsFactory"] = ("Altinn.App.Core.Features.DataLists", null),
-        ["InstanceEventClient"] = ("Altinn.App.Core.Infrastructure.Clients.Storage", "IInstanceEventClient"),
-        ["JoinedAppOptionsProvider"] = ("Altinn.App.Core.Features.Options", "IAppOptionsProvider"),
-        ["LayoutEvaluatorStateInitializer"] = (
-            "Altinn.App.Core.Internal.Expressions",
-            "ILayoutEvaluatorStateInitializer"
-        ),
-        ["NullInstantiationProcessor"] = ("Altinn.App.Core.Features.DataProcessing", "IInstantiationProcessor"),
-        ["NullInstantiationValidator"] = ("Altinn.App.Core.Features.Validation", "IInstantiationValidator"),
-        ["NullTypeProcessTask"] = ("Altinn.App.Core.Internal.Process.ProcessTasks", "IProcessTask"),
-        ["PdfService"] = ("Altinn.App.Core.Internal.Pdf", "IPdfService"),
-        ["PersonClient"] = ("Altinn.App.Core.Infrastructure.Clients.Register", "IPersonClient"),
-        ["PrefillSI"] = ("Altinn.App.Core.Implementation", "IPrefill"),
-        ["ProcessClient"] = ("Altinn.App.Core.Infrastructure.Clients.Storage", "IProcessClient"),
-        ["ProcessNavigator"] = ("Altinn.App.Core.Internal.Process", "IProcessNavigator"),
-        ["ProcessReader"] = ("Altinn.App.Core.Internal.Process", "IProcessReader"),
-        ["ProfileClientCachingDecorator"] = ("Altinn.App.Core.Infrastructure.Clients.Profile", "IProfileClient"),
-        ["ProfileClient"] = ("Altinn.App.Core.Infrastructure.Clients.Profile", "IProfileClient"),
-        ["RegisterERClient"] = ("Altinn.App.Core.Infrastructure.Clients.Register", "IOrganizationClient"),
-        ["RequiredLayoutValidator"] = ("Altinn.App.Core.Features.Validation.Default", "IValidator"),
-        ["SecretsClient"] = ("Altinn.App.Core.Infrastructure.Clients.KeyVault", "ISecretsClient"),
-        ["SecretsLocalClient"] = ("Altinn.App.Core.Infrastructure.Clients.KeyVault", "ISecretsClient"),
-        ["SendOnProcessNotEnded"] = (
-            "Altinn.App.Core.Features.Notifications.Cancellation",
-            "ICancelInstantiationNotification"
-        ),
-        ["SignClient"] = ("Altinn.App.Core.Infrastructure.Clients.Storage", "ISignClient"),
-        ["UserActionAuthorizerProvider"] = (
-            "Altinn.App.Core.Internal.Process.Authorization",
-            "IUserActionAuthorizerProvider"
-        ),
-        ["UserTokenProvider"] = ("Altinn.App.Core.Implementation", "IUserTokenProvider"),
-        ["ValidationService"] = ("Altinn.App.Core.Internal.Validation", "IValidationService"),
-        ["ValidatorFactory"] = ("Altinn.App.Core.Internal.Validation", "IValidatorFactory"),
-    };
-
-    private static readonly IReadOnlySet<string> _internalNames = _internal.Keys.ToHashSet(StringComparer.Ordinal);
+    );
 
     /// <summary>
     /// An app reaches these through their interface from the container in v9. The names are common, so without the
     /// compiler a name is found where the file imports the namespace of the class, or writes the name with it. With the
     /// compiler a use is found in the code before the upgrade, and only while the file still names the class: a
-    /// migration removes the <c>DefaultEFormidlingReceivers</c> of a registration.
+    /// migration removes the <c>DefaultEFormidlingReceivers</c> of a registration, and <see cref="ServiceInterfaces"/>
+    /// replaces a class the code uses only as its interface.
     /// </summary>
     public static readonly RemovedApi ServiceTypes = new(
         "v9.api.injectServiceInterfaces",
@@ -228,14 +162,7 @@ internal static class RemovedServiceApis
                 file.Semantics is { } semantics
                     ? LibraryTypes(file.Root, semantics, _internalNames).Where(use => StillNamed(file, use.Symbol))
                     : Imported(file)
-            ).Select(use =>
-                _internal[Class(use.Symbol)].Interface is { } contract
-                    ? use with
-                    {
-                        Symbol = $"{use.Symbol} (implements {contract})",
-                    }
-                    : use
-            )
+            ).Select(WithInterface)
     )
     {
         ByMeaning = true,
@@ -335,6 +262,8 @@ internal static class RemovedServiceApis
         ByMeaning = true,
     };
 
+    private static bool OfAppResources(IMethodSymbol method) => _appResources.Contains(method.ContainingType.Name);
+
     private static bool NamesException(ApiFile file) =>
         file
             .Root.DescendantNodes()
@@ -393,6 +322,17 @@ internal static class RemovedServiceApis
         || left.DescendantTokens()
             .Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == Class(name));
 
+    private static ApiUse WithInterface(ApiUse use) =>
+        InternalClasses.ByName[Class(use.Symbol)] switch
+        {
+            { InterfaceName: { } contract, Note: { } note } => use with
+            {
+                Symbol = $"{use.Symbol} (implements {contract}, {note})",
+            },
+            { InterfaceName: { } contract } => use with { Symbol = $"{use.Symbol} (implements {contract})" },
+            _ => use,
+        };
+
     // The uses of the classes where the code imports their namespace, and the names written with the namespace.
     private static IEnumerable<ApiUse> Imported(ApiFile file)
     {
@@ -400,13 +340,13 @@ internal static class RemovedServiceApis
             file.GlobalUsings.Contains(@namespace) || file.Names.Imports(at, @namespace);
 
         var bare = Types(file.Root, _internalNames)
-            .Where(use => Imports(use.At, _internal[Class(use.Symbol)].Namespace));
-        var qualified = _internal
-            .Values.Select(type => type.Namespace)
+            .Where(use => Imports(use.At, InternalClasses.ByName[Class(use.Symbol)].Namespace));
+        var qualified = InternalClasses
+            .ByName.Values.Select(type => type.Namespace)
             .Distinct(StringComparer.Ordinal)
             .SelectMany(@namespace => Qualified(file.Root, @namespace))
             .Select(use => use with { Symbol = use.Symbol[(use.Symbol.LastIndexOf('.') + 1)..] })
-            .Where(use => _internal.ContainsKey(use.Symbol));
+            .Where(use => InternalClasses.ByName.ContainsKey(use.Symbol));
         return bare.Concat(qualified);
     }
 

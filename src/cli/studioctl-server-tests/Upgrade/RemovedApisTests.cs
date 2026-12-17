@@ -55,7 +55,23 @@ public sealed class RemovedApisTests
                     public class DefaultEFormidlingReceivers { }
                 }
 
-                namespace Altinn.App.Core.Infrastructure.Clients.Storage { public class DataClient { } }
+                namespace Altinn.App.Core.Infrastructure.Clients.Storage
+                {
+                    public class DataClient : Altinn.App.Core.Internal.Data.IDataClient
+                    {
+                        public void UpdateBinaryData(string org, string app, int party, System.Guid instance, System.Guid data, HttpRequest request) { }
+                        public void UpdateBinaryData(int party, System.Guid instance, string contentType, string filename, System.Guid data, System.IO.Stream stream) { }
+                    }
+                }
+
+                namespace Altinn.App.Core.Implementation
+                {
+                    public class AppResourcesSI : Altinn.App.Core.Internal.App.IAppResources
+                    {
+                        public object GetApplication() => new();
+                        public string GetCalculationConfiguration(string id) => id;
+                    }
+                }
 
                 namespace Altinn.App.Core.Configuration
                 {
@@ -720,6 +736,32 @@ public sealed class RemovedApisTests
     }
 
     [Fact]
+    public async Task WithTheProjectARemovedMethodCalledThroughTheClassThatImplementsItIsFound()
+    {
+        const string code = """
+            using Altinn.App.Core.Implementation;
+            using Altinn.App.Core.Infrastructure.Clients.Storage;
+
+            public class Handler
+            {
+                public void Run(AppResourcesSI resources, DataClient data, Stubs.HttpRequest request)
+                {
+                    resources.GetApplication();
+                    resources.GetCalculationConfiguration("model");
+                    data.UpdateBinaryData("org", "app", 1, System.Guid.Empty, System.Guid.Empty, request);
+                }
+            }
+            """;
+
+        Assert.Equal([At(8, "GetApplication")], await Places(RemovedServiceApis.MetadataAccess, code, compiled: true));
+        Assert.Equal(
+            [At(9, "GetCalculationConfiguration")],
+            await Places(RemovedServiceApis.CalculationConfig, code, compiled: true)
+        );
+        Assert.Equal([At(10, "UpdateBinaryData")], await Places(RemovedServiceApis.BinaryData, code, compiled: true));
+    }
+
+    [Fact]
     public async Task WithoutTheProjectTheMethodsOfAppMetadataWithTheSameNamesAreNotFound()
     {
         const string code = """
@@ -782,7 +824,12 @@ public sealed class RemovedApisTests
         Assert.Equal(
             [
                 At(1, "AppResourcesSI (implements IAppResources)", "App/Other.cs"),
-                At(1, "ProfileClient (implements IProfileClient)", "App/Other.cs"),
+                At(
+                    1,
+                    "ProfileClient (implements IProfileClient, which serves user profiles from a cache where the "
+                        + "class read a fresh one each time)",
+                    "App/Other.cs"
+                ),
                 At(3, "DataClient (implements IDataClient)"),
             ],
             Assert.Single(findings).Evidence

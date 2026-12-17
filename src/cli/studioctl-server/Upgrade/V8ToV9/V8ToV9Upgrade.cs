@@ -281,6 +281,9 @@ internal sealed class V8ToV9Upgrade(
                 V8Code.Program,
                 ("Microsoft.OpenApi.Models", "Microsoft.OpenApi")
             ),
+            // Before the migrations that move names to v9, while the code still compiles against v8: it changes only
+            // what it can check there.
+            new ServiceInterfaces(),
             new MovedNamespaces(
                 "csharp.serviceTaskNamespace",
                 "IServiceTask namespace",
