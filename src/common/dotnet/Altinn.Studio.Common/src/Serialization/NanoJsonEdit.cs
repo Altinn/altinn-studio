@@ -44,14 +44,14 @@ internal sealed class NanoJsonEdit
     }
 
     /// <summary>
-    /// JSON text for a value to put into a container, laid out as the container is: as given when the container is on
-    /// one line, and otherwise with each property and item of a list or object on a line of its own, one level of the
-    /// text further in.
+    /// JSON text for a value to put into a container, laid out as the lists and objects already in it are: as given
+    /// when the container is on one line or most of them are, and otherwise with each property and item on a line of
+    /// its own, one level of the text further in.
     /// </summary>
     public string LaidOutIn(NanoJsonValue container, string json)
     {
         SerializationCompat.ThrowIfNull(json, nameof(json));
-        if (_source.AsSpan(container.Start, container.End - container.Start).IndexOf('\n') < 0)
+        if (!OnLines(container) || !MostOnLines(container))
         {
             return json;
         }
@@ -65,6 +65,48 @@ internal sealed class NanoJsonEdit
         var text = new StringBuilder(json.Length * 2);
         LayOut(root, text, Unit, string.Empty);
         return text.ToString();
+    }
+
+    private bool OnLines(NanoJsonValue value) =>
+        _source.AsSpan(value.Start, value.End - value.Start).IndexOf('\n') >= 0;
+
+    // Whether the lists and objects with something in them that the container holds are mostly written on lines of their
+    // own. A container that holds none lays out what is added.
+    private bool MostOnLines(NanoJsonValue container)
+    {
+        int onLines = 0;
+        int onOneLine = 0;
+        void Count(NanoJsonValue member)
+        {
+            if (member.Type is NanoJsonType.Object or NanoJsonType.Array && member.Count > 0)
+            {
+                if (OnLines(member))
+                {
+                    onLines++;
+                }
+                else
+                {
+                    onOneLine++;
+                }
+            }
+        }
+
+        if (container.Type == NanoJsonType.Object)
+        {
+            foreach (NanoJsonProperty property in container.EnumerateObject())
+            {
+                Count(property.Value);
+            }
+        }
+        else if (container.Type == NanoJsonType.Array)
+        {
+            foreach (NanoJsonValue item in container.EnumerateArray())
+            {
+                Count(item);
+            }
+        }
+
+        return onLines >= onOneLine;
     }
 
     private static void LayOut(NanoJsonValue value, StringBuilder text, string unit, string indentation)

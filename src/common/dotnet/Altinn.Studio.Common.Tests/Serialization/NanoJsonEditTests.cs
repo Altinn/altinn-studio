@@ -299,6 +299,18 @@ public sealed class NanoJsonEditTests
             )
         );
 
+    [Fact]
+    public void AValueStaysOnOneLineInAnObjectWhoseListsAndObjectsMostlyAre()
+    {
+        const string original =
+            "{\n  \"id\": \"a\",\n  \"t\": { \"x\": 1 },\n  \"h\": [\n    \"y\"\n  ],\n  \"m\": { \"a\": \"b\" }\n}";
+
+        Assert.Equal(
+            original.Replace("\n}", ",\n  \"q\": {\"p\": [\"dataModel\", \"f\"]}\n}", StringComparison.Ordinal),
+            Change(original, (edit, root) => edit.Add(root, "q", edit.LaidOutIn(root, """{"p": ["dataModel", "f"]}""")))
+        );
+    }
+
     private static string Change(string json, Action<NanoJsonEdit, NanoJsonValue> change)
     {
         using NanoJsonReader reader = Reader();
