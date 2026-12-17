@@ -46,6 +46,19 @@
 }
 
 .privacyNotice {
-  text-align: center;
   color: var(--ds-color-neutral-text-subtle);
+}
+
+.privacyNoticeLink {
+  color: inherit;
+  text-decoration-line: none;
+}
+
+.privacyNoticeLink:hover {
+  text-decoration-line: underline;
+}
+
+.privacyNoticeLink svg {
+  width: 1em;
+  height: 1em;
 }

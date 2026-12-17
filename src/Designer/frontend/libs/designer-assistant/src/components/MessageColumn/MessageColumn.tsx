@@ -14,6 +14,7 @@ import type { WorkflowStatus } from '../../types/WorkflowStatus';
 
 export type MessageColumnProps = {
   texts: AssistantTexts;
+  assistantDocsUrl: string;
   threadId?: string;
   messages: Message[];
   onSubmitMessage: (message: Message) => void;
@@ -32,6 +33,7 @@ export type MessageColumnProps = {
 
 export function MessageColumn({
   texts,
+  assistantDocsUrl,
   threadId,
   messages,
   onSubmitMessage,
@@ -72,6 +74,7 @@ export function MessageColumn({
       <UserInput
         ref={inputRef}
         texts={texts}
+        assistantDocsUrl={assistantDocsUrl}
         onSubmitMessage={onSubmitMessage}
         onCancelWorkflow={onCancelWorkflow}
         cancelledMessageContent={cancelledMessageContent}

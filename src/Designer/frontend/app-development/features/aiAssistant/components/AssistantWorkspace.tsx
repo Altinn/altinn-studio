@@ -20,7 +20,7 @@ export function AssistantWorkspace(): ReactElement {
   const { mutate: sendChatFeedback } = useChatFeedbackMutation(org, app);
   const { mutate: clearChatFeedback } = useClearChatFeedbackMutation(org, app);
   const texts = useAssistantTexts();
-  const aboutAssistantUrl = useAssistantDocsUrl(org, app);
+  const assistantDocsUrl = useAssistantDocsUrl(org, app);
   const threads = useAssistantThreads();
   const {
     connectionStatus,
@@ -36,7 +36,7 @@ export function AssistantWorkspace(): ReactElement {
     <div className={classes.container}>
       <Assistant
         texts={texts}
-        aboutAssistantUrl={aboutAssistantUrl}
+        assistantDocsUrl={assistantDocsUrl}
         enableCompactInterface={false}
         chatThreads={threads.chatThreads}
         messages={threads.chatMessages}

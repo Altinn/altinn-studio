@@ -33,11 +33,3 @@
   padding-block: var(--ds-size-2);
   padding-inline: var(--ds-size-4);
 }
-
-.aboutSection {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: auto;
-  padding: var(--ds-size-4);
-}

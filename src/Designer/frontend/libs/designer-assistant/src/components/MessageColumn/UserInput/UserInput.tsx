@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { KeyboardEvent, ReactElement, Ref } from 'react';
 import {
   StudioButton,
+  StudioLink,
   StudioParagraph,
   StudioSwitch,
   StudioTextarea,
   StudioValidationMessage,
 } from '@designer/components';
-import { PaperclipIcon, PaperplaneFillIcon, XMarkIcon } from '@designer/icons';
+import { ExternalLinkIcon, PaperclipIcon, PaperplaneFillIcon, XMarkIcon } from '@designer/icons';
 import type { UserMessage } from '../../../types/ChatThread';
 import classes from './UserInput.module.css';
 import { createUserMessage } from '../../../utils/messageUtils';
@@ -19,6 +20,7 @@ import { AttachmentList } from './AttachmentList';
 export type UserInputProps = {
   ref?: Ref<HTMLDivElement>;
   texts: AssistantTexts;
+  assistantDocsUrl: string;
   onSubmitMessage: (message: UserMessage) => void;
   onCancelWorkflow?: () => void;
   cancelledMessageContent?: string | null;
@@ -32,6 +34,7 @@ export type UserInputProps = {
 export function UserInput({
   ref,
   texts,
+  assistantDocsUrl,
   onSubmitMessage,
   onCancelWorkflow,
   cancelledMessageContent,
@@ -146,7 +149,16 @@ export function UserInput({
           <AttachmentList attachments={attachments} onRemove={handleRemoveAttachment} />
         )}
         <StudioParagraph data-size='xs' className={classes.privacyNotice}>
-          {texts.privacyNotice}
+          {texts.privacyNotice}{' '}
+          <StudioLink
+            href={assistantDocsUrl}
+            target='_blank'
+            rel='noopener noreferrer'
+            className={classes.privacyNoticeLink}
+          >
+            <span>{texts.privacyNoticeLink}</span>
+            <ExternalLinkIcon />
+          </StudioLink>
         </StudioParagraph>
       </div>
     </div>

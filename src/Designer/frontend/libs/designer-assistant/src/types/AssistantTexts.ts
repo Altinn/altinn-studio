@@ -9,13 +9,13 @@ export type AssistantTexts = {
   newThread: string;
   previousThreads: string;
   threadSelector: ThreadSelectorTexts;
-  aboutAssistant: string;
   emptyThread: EmptyThreadTexts;
   textarea: TextAreaTexts;
   addAttachment: string;
   attachmentsTooLarge: string;
   connectionLost: string;
   privacyNotice: string;
+  privacyNoticeLink: string;
   allowAppChangesSwitch: string;
   send: string;
   cancel: string;

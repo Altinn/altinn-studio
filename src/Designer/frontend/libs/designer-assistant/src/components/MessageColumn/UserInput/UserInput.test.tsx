@@ -19,6 +19,15 @@ describe('UserInput', () => {
     expect(screen.getByText(mockTexts.privacyNotice)).toBeInTheDocument();
   });
 
+  it('should link to the assistant documentation from the privacy notice', () => {
+    renderUserInput();
+    const privacyNotice = screen.getByText(mockTexts.privacyNotice);
+    const docsLink = screen.getByRole('link', { name: mockTexts.privacyNoticeLink });
+
+    expect(docsLink).toHaveAttribute('href', assistantDocsUrl);
+    expect(privacyNotice).toContainElement(docsLink);
+  });
+
   it('should render send button', () => {
     renderUserInput();
     expect(getSendButton()).toBeInTheDocument();
@@ -217,8 +226,11 @@ describe('UserInput', () => {
   });
 });
 
+const assistantDocsUrl = 'https://docs.altinn.studio/assistant/';
+
 const defaultProps: UserInputProps = {
   texts: mockTexts,
+  assistantDocsUrl,
   onSubmitMessage,
   enableCompactInterface: false,
 };
