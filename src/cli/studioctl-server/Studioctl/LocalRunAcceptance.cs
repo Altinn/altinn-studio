@@ -49,7 +49,28 @@ internal sealed partial class LocalRunAcceptance
                 [.. refused.Problems.Select(Describe)]
             ),
             ReleaseDecision.RefusedRuntimeVersion refused => new ReleaseRefusal(Describe(refused.Refusal), []),
+            ReleaseDecision.RefusedDockerfile refused => new ReleaseRefusal(Describe(refused.Refusal), []),
             _ => throw new InvalidOperationException("A release is accepted or refused."),
+        };
+
+    // Why Studio's default Dockerfile doesn't fit an app without one, as Designer says it.
+    private static string Describe(DockerfileRefusal refusal) =>
+        refusal switch
+        {
+            DockerfileRefusal.NotOnRuntimeVersion =>
+                "The app has no Dockerfile, and only an app on a runtime version can be built without one. Add a "
+                    + "Dockerfile, or upgrade the app with studioctl app upgrade v9.",
+            DockerfileRefusal.OtherKindOfApp =>
+                "The app has no Dockerfile, and Studio builds only apps on v9 or later of Altinn.App without one. Add a "
+                    + "Dockerfile.",
+            DockerfileRefusal.NoBaseImageLine =>
+                $"The app has no Dockerfile, so Studio builds it from {AppPaths.Project}, which has to set "
+                    + "TargetFramework to one version, such as net11.0. Or add a Dockerfile.",
+            DockerfileRefusal.OtherAssemblyName r =>
+                $"The app has no Dockerfile, so Studio starts it from {ReleaseDockerfile.FormsAppDefault.AssemblyName}.dll, "
+                    + $"but {AppPaths.Project} builds {r.Name}.dll. Set AssemblyName to "
+                    + $"{ReleaseDockerfile.FormsAppDefault.AssemblyName}, or add a Dockerfile.",
+            _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 
     private static string Describe(RuntimeVersionRefusal refusal) =>
