@@ -57,6 +57,8 @@ internal sealed class RemovedApis : IMigration
         RemovedServiceApis.AppTypes,
         RemovedTelemetryApis.ApplicationInsights,
         RemovedTelemetryApis.OtlpExporter,
+        RemovedKeyVaultApis.SecretsClient,
+        RemovedKeyVaultApis.KeyVaultConfiguration,
         RemovedPlatformCredentialApis.SubscriptionKey,
         RemovedPlatformCredentialApis.AccessToken,
         RemovedPlatformCredentialApis.AuthenticationPackage,

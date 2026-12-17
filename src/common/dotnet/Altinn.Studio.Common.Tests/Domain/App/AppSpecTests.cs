@@ -100,6 +100,70 @@ public sealed class AppSpecTests
         Assert.Equal("/ - RecordTooLarge maxKibibytes=32", Line(Assert.Single(invalid.Problems)));
     }
 
+    // The writer writes what the upgrade decides, so every file it writes reads as the spec it was given.
+    [Theory]
+    [MemberData(nameof(ValidFiles))]
+    public void Write_GivesAFileThatReadsAsTheSameSpec(string name)
+    {
+        AppSpec spec = Spec(name);
+
+        string written = AppSpecWriter.Write(spec);
+
+        Assert.Equal(spec.Record(), TestAppSource.Spec(written).Record());
+    }
+
+    [Fact]
+    public void Write_WritesBlockStyleAndQuotesWhatIsNotPlainText()
+    {
+        AppSpec spec = TestAppSource.Spec(
+            """
+            apiVersion: altinn.studio/v1
+            kind: App
+            spec:
+              scaling:
+                vertical: { fixed: { requests: { cpu: 1, memory: 512Mi }, limits: { cpu: 1500m } } }
+              secrets: { names: [] }
+              identity: { azure: { clientId: 0f8fad5b-d9cb-469f-a165-70867728950e } }
+              routes: { paths: [/api/] }
+              environments:
+                tt02: { secrets: { names: [Yes, Shared-ApiKey] } }
+            """
+        );
+
+        Assert.Equal(
+            """
+            apiVersion: altinn.studio/v1
+            kind: App
+            spec:
+              scaling:
+                vertical:
+                  fixed:
+                    requests:
+                      cpu: "1"
+                      memory: 512Mi
+                    limits:
+                      cpu: 1500m
+              secrets:
+                names: []
+              identity:
+                azure:
+                  clientId: 0f8fad5b-d9cb-469f-a165-70867728950e
+              routes:
+                hostNames: []
+                paths:
+                  - /api/
+              environments:
+                tt02:
+                  secrets:
+                    names:
+                      - "Yes"
+                      - Shared-ApiKey
+
+            """.ReplaceLineEndings("\n"),
+            AppSpecWriter.Write(spec)
+        );
+    }
+
     [Fact]
     public void Default_IsTheSpecOfTheMinimalFile()
     {

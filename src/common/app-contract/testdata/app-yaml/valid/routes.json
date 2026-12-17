@@ -1,0 +1,15 @@
+{
+  "apiVersion": "altinn.studio/v1",
+  "kind": "App",
+  "spec": {
+    "routes": {
+      "hostNames": [
+        "example-owner"
+      ],
+      "paths": [
+        "/example-app/api/",
+        "/example-app/openapi/"
+      ]
+    }
+  }
+}

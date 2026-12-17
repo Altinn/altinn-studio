@@ -25,6 +25,19 @@ public sealed class AppConfigurationCallsTests
                 }
                 """
             ),
+            (
+                "Altinn.App.Api",
+                """
+                namespace Altinn.App.Api.Extensions;
+
+                public static class HostBuilderExtensions
+                {
+                    public static void AddAzureKeyVaultAsConfigProvider(
+                        this Microsoft.AspNetCore.Builder.WebApplicationBuilder builder
+                    ) { }
+                }
+                """
+            ),
             ("Library", "namespace Library; public class Settings { }")
         )
     );
@@ -113,6 +126,72 @@ public sealed class AppConfigurationCallsTests
         Assert.Equal(6, step.Findings.Count);
         Assert.All(step.Findings, finding => Assert.Equal(FindingKind.Changed, finding.Kind));
         Assert.Equal(new Evidence(AppPath(Program), 8, "AddUserSecrets"), step.Findings[0].Evidence[0]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovesTheKeyVaultConfigurationProviderAndWhatItLeavesEmpty(bool compiled)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Program,
+                """
+                using Altinn.App.Api.Extensions;
+
+                WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+
+                if (!builder.Environment.IsDevelopment())
+                {
+                    builder.AddAzureKeyVaultAsConfigProvider();
+                }
+                else
+                {
+                    builder.Configuration.AddUserSecrets<Program>();
+                }
+
+                if (!builder.Environment.IsDevelopment())
+                    builder.AddAzureKeyVaultAsConfigProvider();
+
+                WebApplication app = builder.Build();
+                """
+            );
+
+        var run = await Run(app, compiled);
+
+        Assert.Equal(
+            """
+            using Altinn.App.Api.Extensions;
+
+            WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+
+            WebApplication app = builder.Build();
+            """,
+            run.Text(Program)
+        );
+        var step = run.Step(Id);
+        Assert.Equal(3, step.Findings.Count);
+        Assert.All(step.Findings, finding => Assert.Equal(FindingKind.Changed, finding.Kind));
+        Assert.Contains(
+            step.Findings,
+            finding => finding.Evidence[0] == new Evidence(AppPath(Program), 7, "AddAzureKeyVaultAsConfigProvider")
+        );
+    }
+
+    [Fact]
+    public async Task WithoutTheProjectAKeyVaultCallWhoseNamespaceTheFileDoesNotImportIsLeftForAPerson()
+    {
+        const string code = """
+            WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+            builder.AddAzureKeyVaultAsConfigProvider();
+            """;
+
+        var run = await Run(TestApp.Empty().WithFile(Program, code), compiled: false);
+
+        Assert.Equal(code, run.Text(Program));
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("csharp.rewrite.appConfigurationCall.manual", FindingKind.Manual), (finding.Code, finding.Kind));
     }
 
     [Theory]

@@ -522,4 +522,65 @@ abstract record AppSpecProblem
         /// <summary>The secret.</summary>
         public string Name { get; }
     }
+
+    /// <summary>
+    /// A value that is not a client id: a GUID in lower case, such as <c>00000000-0000-0000-0000-000000000000</c>.
+    /// </summary>
+    public sealed record NotAClientId : AppSpecProblem
+    {
+        internal NotAClientId(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+    }
+
+    /// <summary>
+    /// A value that is not the first part of a host: 1 to 63 lower case letters, digits and hyphens, with no hyphen
+    /// first or last.
+    /// </summary>
+    public sealed record NotAHostName : AppSpecProblem
+    {
+        internal NotAHostName(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+    }
+
+    /// <summary>
+    /// A value that is not a path the app can answer under: a path that starts and ends with <c>/</c>, of names of
+    /// letters, digits, <c>.</c>, <c>_</c>, <c>~</c> and <c>-</c>, at most <see cref="AppRoutes.MaxPathLength"/>
+    /// characters long.
+    /// </summary>
+    public sealed record NotARoutePath : AppSpecProblem
+    {
+        internal NotARoutePath(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+    }
+
+    /// <summary>A value is in the list twice.</summary>
+    public sealed record DuplicateValue : AppSpecProblem
+    {
+        internal DuplicateValue(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value.</summary>
+        public string Value { get; }
+    }
 }

@@ -215,23 +215,37 @@ func hostName(in environment.Runtime) string {
 }
 
 // routeMatch is the gateway's rule for the routes: each path with what follows it, and the path without its last
-// slash. All of them lead to one port, the one the app's Service leads to.
-func routeMatch(setup app.RuntimeVersionSetup, spec Deployment) (string, int, error) {
+// slash. All of them lead to one port, the one the app's Service leads to. The app's own routes, on its service
+// owner's host, come first. Then come the hosts and paths the app spec adds: each of the app's paths on each of its
+// hosts. The model refuses a host name or path that could end the rule's quotes.
+func routeMatch(setup app.RuntimeVersionSetup, spec Deployment, routes *app.Routes) (string, int, error) {
 	if len(setup.Routes) == 0 {
 		return "", 0, fmt.Errorf("%w: runtime version %d has no route", errInvalidReleaseDeployment, setup.Version)
 	}
-	host := fmt.Sprintf("%s.apps.%s", spec.Org, hostName(spec.Environment))
+	domain := hostName(spec.Environment)
+	hosts := []string{fmt.Sprintf("%s.apps.%s", spec.Org, domain)}
 	placeholders := strings.NewReplacer("{org}", spec.Org.String(), "{app}", spec.App.String())
-	rules := make([]string, 0, 2*len(setup.Routes))
+	paths := make([]string, 0, len(setup.Routes))
 	for _, route := range setup.Routes {
 		if route.Port != setup.Routes[0].Port {
 			return "", 0, fmt.Errorf("%w: the routes lead to more than one port", errInvalidReleaseDeployment)
 		}
-		path := placeholders.Replace(route.Path)
-		rules = append(rules,
-			fmt.Sprintf("Host(`%s`)&&PathPrefix(`%s`)", host, path),
-			fmt.Sprintf("Host(`%s`)&&Path(`%s`)", host, strings.TrimSuffix(path, "/")),
-		)
+		paths = append(paths, placeholders.Replace(route.Path))
+	}
+	if routes != nil {
+		for _, name := range routes.HostNames {
+			hosts = append(hosts, fmt.Sprintf("%s.apps.%s", name, domain))
+		}
+		paths = append(paths, routes.Paths...)
+	}
+	rules := make([]string, 0, 2*len(hosts)*len(paths))
+	for _, host := range hosts {
+		for _, path := range paths {
+			rules = append(rules,
+				fmt.Sprintf("Host(`%s`)&&PathPrefix(`%s`)", host, path),
+				fmt.Sprintf("Host(`%s`)&&Path(`%s`)", host, strings.TrimSuffix(path, "/")),
+			)
+		}
 	}
 	for _, port := range setup.Ports {
 		if port.Name == setup.Routes[0].Port {
@@ -252,7 +266,7 @@ func values(
 	subscriptionKey string,
 ) (map[string]any, error) {
 	release := spec.ReleaseName()
-	match, routedPort, err := routeMatch(setup, spec)
+	match, routedPort, err := routeMatch(setup, spec, settings.Routes)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +323,52 @@ func values(
 	if settings.Scaling != nil {
 		addScaling(result, *settings.Scaling)
 	}
+	addRuntimeSettings(result, settings)
 	return result, nil
+}
+
+// addRuntimeSettings sets the chart's values for the app's identity, health checks, shutdown and network.
+func addRuntimeSettings(result map[string]any, settings app.Settings) {
+	if identity := settings.Identity; identity != nil && identity.Azure != nil {
+		// Azure Workload Identity's webhook gives the pods of a ServiceAccount with the client id a token for the
+		// identity, when the pods have the label.
+		result["serviceAccount"] = map[string]any{
+			"annotations": map[string]any{"azure.workload.identity/client-id": identity.Azure.ClientID},
+		}
+		result["podLabels"] = map[string]any{"azure.workload.identity/use": "true"}
+	}
+	if checks := settings.HealthChecks; checks != nil {
+		probes := map[string]any{}
+		for name, timing := range map[string]*app.HealthCheckTiming{
+			"startup": checks.Startup, "readiness": checks.Readiness, "liveness": checks.Liveness,
+		} {
+			if timing == nil {
+				continue
+			}
+			// The chart's values for a probe keep their defaults for what the spec leaves out.
+			probe := map[string]any{}
+			setInt(probe, "periodSeconds", timing.IntervalSeconds)
+			setInt(probe, "timeoutSeconds", timing.TimeoutSeconds)
+			setInt(probe, "failureThreshold", timing.Failures)
+			probes[name] = probe
+		}
+		result["probes"] = probes
+	}
+	if settings.Shutdown != nil {
+		result["terminationGracePeriodSeconds"] = settings.Shutdown.GracePeriodSeconds
+	}
+	if settings.Network != nil {
+		annotations, _ := result["podAnnotations"].(map[string]any)
+		annotations["config.linkerd.io/proxy-outbound-connect-timeout"] = fmt.Sprintf(
+			"%ds", settings.Network.ConnectTimeoutSeconds,
+		)
+	}
+}
+
+func setInt(values map[string]any, name string, value *int) {
+	if value != nil {
+		values[name] = *value
+	}
 }
 
 // addScaling sets the chart's values for how the app scales.
@@ -326,8 +385,27 @@ func addScaling(result map[string]any, scaling app.Scaling) {
 			"enabled":  true,
 			"replicas": map[string]any{"min": horizontal.Autoscaling.Min, "max": horizontal.Autoscaling.Max},
 		}
-		if horizontal.Autoscaling.CPUUtilization != nil {
-			autoscaling["avgCpuUtilization"] = *horizontal.Autoscaling.CPUUtilization
+		setInt(autoscaling, "avgCpuUtilization", horizontal.Autoscaling.CPUUtilization)
+		setInt(autoscaling, "avgMemoryUtilization", horizontal.Autoscaling.MemoryUtilization)
+		behavior := map[string]any{}
+		for name, pace := range map[string]*app.ScalingPace{
+			"scaleUp": horizontal.Autoscaling.ScaleUp, "scaleDown": horizontal.Autoscaling.ScaleDown,
+		} {
+			if pace == nil {
+				continue
+			}
+			// The chart's behavior keeps its default for what the spec leaves out of a direction.
+			direction := map[string]any{}
+			setInt(direction, "stabilizationWindowSeconds", pace.WaitSeconds)
+			if pace.Rate != nil {
+				direction["policies"] = []any{map[string]any{
+					"type": "Pods", "value": pace.Rate.Replicas, "periodSeconds": pace.Rate.PeriodSeconds,
+				}}
+			}
+			behavior[name] = direction
+		}
+		if len(behavior) > 0 {
+			autoscaling["behavior"] = behavior
 		}
 		result["autoscaling"] = autoscaling
 	}

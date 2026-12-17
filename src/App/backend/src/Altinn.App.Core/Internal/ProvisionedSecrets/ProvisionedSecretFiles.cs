@@ -1,7 +1,7 @@
 namespace Altinn.App.Core.Internal.ProvisionedSecrets;
 
 /// <summary>
-/// <para>Every file in the runtime directory's provisioned secrets that the libraries read. They are read through
+/// <para>Every file in the runtime directory's provisioned secrets that the libraries host. They are read through
 /// <see cref="ProvisionedSecrets"/> and nowhere else.</para>
 /// <para>Both are secrets we issue, provision and rotate for the app, and neither is an app's to supply.</para>
 /// </summary>
@@ -25,4 +25,11 @@ internal static class ProvisionedSecretFiles
     /// Every hosted file.
     /// </summary>
     public static IReadOnlyList<ProvisionedSecretFile> All { get; } = [Maskinporten, AppCodes];
+
+    /// <summary>
+    /// The names of the hosted files, without regard to case. Every other JSON file in the provisioned secrets is the
+    /// settings of a service the platform provisioned for the app, which the app reads as configuration.
+    /// </summary>
+    public static IReadOnlySet<string> FileNames { get; } =
+        All.Select(file => file.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
 }
