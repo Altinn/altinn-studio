@@ -326,6 +326,9 @@ internal sealed class V8ToV9Upgrade(
             new RemovedTextService(),
             new AppMetadataProperties(),
             new AppResourcesParameterNames(),
+            // Before RemovedApis, which then reports only the Application Insights code that is left.
+            new UnusedApplicationInsightsUsings(),
+            new AppConfigurationCalls(),
             new RedundantUsings(),
             // Reports what the C# migrations leave, so it waits for them as they wait for the framework.
             new Requiring(new RemovedApis(), ProjectFramework.MigrationId, onlyToEdit: false),
@@ -343,6 +346,7 @@ internal sealed class V8ToV9Upgrade(
             new MaskinportenSettingsSection(),
             new ObsoletePathSettings(),
             new ObsoleteSettings(),
+            new TelemetrySettings(),
             new AppFileNameCase(),
             new LaunchSettings(),
             new TextResourceKeys(),
