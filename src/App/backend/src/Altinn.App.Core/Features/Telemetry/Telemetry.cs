@@ -2,7 +2,6 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Altinn.App.Core.Models;
-using Altinn.Studio.Common.Telemetry;
 
 namespace Altinn.App.Core.Features;
 
@@ -30,15 +29,6 @@ public sealed partial class Telemetry : IDisposable
     /// it.
     /// </summary>
     internal const string LibraryInstrumentationName = "Altinn.App";
-
-    // The libraries' meter for what belongs to the process, not to one host's Telemetry, so that every meter provider
-    // in the process, as in tests with several hosts, sees one start time.
-    private static readonly Meter _processMeter = new(LibraryInstrumentationName, Internal.LibraryVersion.Package);
-
-    /// <summary>
-    /// The <c>altinn.workload.start_time</c> gauge every Studio process reports, from <c>src/common</c>.
-    /// </summary>
-    internal static ObservableGauge<double> StartTime { get; } = StartTimeGauge.Create(_processMeter);
 
     /// <summary>
     /// The app's own ActivitySource, named after the app, for spans the app's code creates. The app libraries'
