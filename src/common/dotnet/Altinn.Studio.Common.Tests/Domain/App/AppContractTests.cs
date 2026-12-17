@@ -133,8 +133,12 @@ public sealed class AppContractTests
         foreach (RuntimeVersionSetup setup in TestContract.Value.RuntimeVersions)
         {
             Assert.Equal(
-                [ConfigurationSource.AppSecrets, ConfigurationSource.RuntimeConfiguration],
-                setup.FormsApp.ConfigurationOrder.Skip(setup.FormsApp.ConfigurationOrder.Count - 2)
+                [
+                    ConfigurationSource.AppSecrets,
+                    ConfigurationSource.ProvisionedServices,
+                    ConfigurationSource.RuntimeConfiguration,
+                ],
+                setup.FormsApp.ConfigurationOrder.Skip(setup.FormsApp.ConfigurationOrder.Count - 3)
             );
         }
     }

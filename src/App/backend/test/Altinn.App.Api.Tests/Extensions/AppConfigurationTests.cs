@@ -45,6 +45,47 @@ public sealed class AppConfigurationTests : IDisposable
         );
     }
 
+    // The platform provisions a service, such as a database, as a JSON file of its own in the provisioned secrets, which
+    // the app reads above its secrets and below runtime configuration. The files the libraries host there are read
+    // through ProvisionedSecrets, and never reach the app's configuration.
+    [Fact]
+    public void Every_Provisioned_Service_Is_Configuration_And_No_Hosted_File_Is()
+    {
+        WriteJson(Runtime.AppSecrets, "secrets.json", "app-secrets", "A", "B", "C");
+        WriteJson(Runtime.RuntimeConfiguration, "10-common.json", "runtime-common", "A");
+        File.WriteAllText(
+            Path.Join(Runtime.ProvisionedSecrets, "postgresql.json"),
+            """{"PostgreSQL":{"ConnectionString":"Host=made-up;Database=example-app"}}"""
+        );
+        File.WriteAllText(
+            Path.Join(Runtime.ProvisionedSecrets, "made-up-cache.json"),
+            """{"MadeUpCache":{"Endpoint":"made-up-cache:6379"}}"""
+        );
+        WriteJson(Runtime.ProvisionedSecrets, "made-up-service.json", "provisioned-service", "A", "B");
+        RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
+        WebApplicationBuilder builder = CreateBuilder("Production");
+
+        AppConfiguration.Add(builder.Configuration, builder.Environment);
+
+        Assert.Equal("Host=made-up;Database=example-app", builder.Configuration["PostgreSQL:ConnectionString"]);
+        Assert.Equal("made-up-cache:6379", builder.Configuration["MadeUpCache:Endpoint"]);
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["A"] = "runtime-common",
+                ["B"] = "provisioned-service",
+                ["C"] = "app-secrets",
+            },
+            new[] { "A", "B", "C" }.ToDictionary(key => key, key => builder.Configuration[$"Layer:{key}"])
+        );
+        foreach (var hosted in Core.Internal.ProvisionedSecrets.ProvisionedSecretFiles.All)
+        {
+            Assert.True(File.Exists(Path.Join(Runtime.ProvisionedSecrets, hosted.FileName)));
+            Assert.False(builder.Configuration.GetSection(hosted.SectionName).Exists(), hosted.SectionName);
+        }
+    }
+
     [Fact]
     public void Local_Settings_Are_Read_Only_In_Development()
     {

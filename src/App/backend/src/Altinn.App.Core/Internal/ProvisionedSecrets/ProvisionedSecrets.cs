@@ -11,9 +11,9 @@ namespace Altinn.App.Core.Internal.ProvisionedSecrets;
 /// through a configuration root of their own.</para>
 /// <para>That root is never added to the app's own configuration root, and the app's is never added to this
 /// one. Nothing an app supplies — a configuration section, an environment variable, a
-/// <c>Configure&lt;T&gt;</c> call — can reach a provisioned secret, so what we provisioned is what the app gets,
-/// and a provisioned secret that a later runtime adds never reaches the app's configuration in a library that
-/// does not know it.</para>
+/// <c>Configure&lt;T&gt;</c> call — can reach a provisioned secret, so what we provisioned is what the app gets.
+/// The app's configuration reads every other JSON file of the directory as the settings of a service the platform
+/// provisioned for the app.</para>
 /// <para>The file provider polls, because in a cluster this directory is a Kubernetes projected volume:
 /// rotation therefore reaches <see cref="IOptionsMonitor{TOptions}"/> consumers without a restart.</para>
 /// <para>This is a DI singleton holding the built root open, and the container disposes it.</para>

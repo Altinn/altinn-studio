@@ -76,8 +76,15 @@ func (c *cluster) renderedWithImage(t *testing.T, app deploy.App, ref string) *u
 	return &unstructured.Unstructured{Object: object}
 }
 
-// runtimeVersion9 gives the release what the runtime operator writes for version 9's setup: the app's secrets and
-// app codes. The cluster has the rest (devenv's IncludeApps).
+// provisionedServices stand for the settings of services the platform provisions for an app, which the operator writes
+// into the app's Secret beside the app codes. Their content is made up.
+var provisionedServices = map[string]string{
+	"postgresql.json":    `{"PostgreSQL":{"ConnectionString":"Host=made-up"}}`,
+	"made-up-cache.json": `{"MadeUpCache":{"Endpoint":"made-up-cache:6379"}}`,
+}
+
+// runtimeVersion9 gives the release what the runtime operator writes for version 9's setup: the app's secrets, the app
+// codes and the settings of provisioned services. The cluster has the rest (devenv's IncludeApps).
 func (c *cluster) runtimeVersion9(t *testing.T, release string) {
 	t.Helper()
 	appSecrets := &unstructured.Unstructured{Object: map[string]any{
@@ -87,7 +94,13 @@ func (c *cluster) runtimeVersion9(t *testing.T, release string) {
 	}}
 	c.apply(t, secrets, appSecrets)
 	// The chart writes the Secret, so a release that is installing may not have it yet.
-	patch := `{"stringData":{"app-codes.json":"{\"AppCodes\":{}}"}}`
+	files := map[string]string{"app-codes.json": `{"AppCodes":{}}`}
+	maps.Copy(files, provisionedServices)
+	body, err := json.Marshal(map[string]any{"stringData": files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(body)
 	c.waitFor(t, "the app codes to be written", func() (bool, error) {
 		_, err := c.client.Resource(secrets).Namespace(namespace).Patch(context.Background(),
 			release+"-deployment-secrets", types.MergePatchType, []byte(patch), metav1.PatchOptions{})
@@ -400,8 +413,9 @@ type standInReport struct {
 		Files []struct {
 			Path string `json:"path"`
 		} `json:"files"`
-		AppSecrets []string `json:"appSecrets"`
-		Errors     []string `json:"errors"`
+		AppSecrets         []string            `json:"appSecrets"`
+		ProvisionedSecrets map[string][]string `json:"provisionedSecrets"`
+		Errors             []string            `json:"errors"`
 	} `json:"runtimeDirectory"`
 	Identity struct {
 		UID        string `json:"uid"`
@@ -467,9 +481,19 @@ func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
 		"runtime-config/20-environment.json",
 		"app-secrets/secrets.json",
 		"provisioned-secrets/app-codes.json",
+		"provisioned-secrets/postgresql.json",
+		"provisioned-secrets/made-up-cache.json",
 	} {
 		if !slices.Contains(files, want) {
 			t.Errorf("the runtime directory lacks %s, and has %v", want, files)
+		}
+	}
+	for file, want := range map[string][]string{
+		"provisioned-secrets/postgresql.json":    {"PostgreSQL:ConnectionString"},
+		"provisioned-secrets/made-up-cache.json": {"MadeUpCache:Endpoint"},
+	} {
+		if got := report.RuntimeDirectory.ProvisionedSecrets[file]; !slices.Equal(got, want) {
+			t.Errorf("%s has the keys %v, not %v", file, got, want)
 		}
 	}
 	if !slices.Equal(report.RuntimeDirectory.AppSecrets, []string{appSecret}) {

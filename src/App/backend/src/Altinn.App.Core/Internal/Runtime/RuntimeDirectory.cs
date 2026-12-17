@@ -9,8 +9,9 @@ namespace Altinn.App.Core.Internal.Runtime;
 /// setup mounts it in a deployed app and names it in <see cref="VariableName"/>, and studioctl does the same for a
 /// local run.</para>
 /// <para>It holds one subdirectory per kind of value. Runtime configuration and the app's secrets become part of the
-/// app's configuration. The provisioned secrets never do: <see cref="ProvisionedSecrets.ProvisionedSecrets"/> reads
-/// them by name.</para>
+/// app's configuration. The provisioned secrets the libraries host never do:
+/// <see cref="ProvisionedSecrets.ProvisionedSecrets"/> reads them by name. Every other JSON file there is the settings
+/// of a service the platform provisioned for the app, such as a database, and becomes part of its configuration.</para>
 /// </summary>
 /// <param name="Path">The directory, as an absolute path.</param>
 internal sealed record RuntimeDirectory(string Path)
@@ -31,7 +32,8 @@ internal sealed record RuntimeDirectory(string Path)
     internal string AppSecrets => System.IO.Path.Join(Path, "app-secrets");
 
     /// <summary>
-    /// The secrets we provision for the app, which never become part of its configuration.
+    /// The secrets we provision for the app: the files the libraries host, which never become part of its
+    /// configuration, and the settings of the services the platform provisioned for it, which do.
     /// </summary>
     internal string ProvisionedSecrets => System.IO.Path.Join(Path, "provisioned-secrets");
 

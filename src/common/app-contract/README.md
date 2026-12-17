@@ -34,3 +34,8 @@ file, and a .NET test reads it with the JSON configuration provider. The configu
 configuration provider gives for the secrets the case selects, so the keys convert as the provider converts them. It
 is not what a v8 app reads: a v8 app loads every enabled secret in the vault under its whole name, so its own
 `<app>--Key` is `<app>:Key` there, and `Key` here.
+
+The provisioned secrets list the files the forms app library hosts, which it reads by name and never as configuration.
+The runtime writes the settings of each service it provisions for an app beside them, such as `postgresql.json` for a
+database, and the library reads every other JSON file there as configuration (`provisionedServices`). A new service
+needs no change to the contract, the chart or the library.
