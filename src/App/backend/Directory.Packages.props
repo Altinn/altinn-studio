@@ -63,13 +63,6 @@
     <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.17.0" />
   </ItemGroup>
   <ItemGroup>
-    <!-- ISecretsClient reads Key Vault with these. -->
-    <PackageVersion Include="Microsoft.Azure.KeyVault" Version="3.0.5" />
-    <PackageVersion Include="Microsoft.Azure.Services.AppAuthentication" Version="1.6.2" />
-    <PackageVersion Include="Microsoft.Rest.ClientRuntime" Version="2.3.24" />
-    <PackageVersion Include="Microsoft.Rest.ClientRuntime.Azure" Version="3.3.19" />
-  </ItemGroup>
-  <ItemGroup>
     <PackageVersion Include="KS.Fiks.Arkiv.Models.V1" Version="1.0.10" />
     <PackageVersion Include="KS.Fiks.IO.Client" Version="7.0.3" />
   </ItemGroup>

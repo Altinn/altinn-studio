@@ -37,7 +37,6 @@ internal static class RemovedPlatformCredentialApis
     private static readonly IReadOnlySet<string> _authenticationTypes = Names(
         "AltinnCoreClaimTypes",
         "JwtTokenUtil",
-        "KeyVaultSettings",
         "CertificateSettings",
         "JwtCookieDefaults",
         "JwtCookieEvents",
@@ -105,8 +104,7 @@ internal static class RemovedPlatformCredentialApis
             + "AddJwtCookie. Read the caller from IAuthenticationContext.Current, and its token from "
             + "Current.Token, instead of JwtTokenUtil. For a claim type, use AltinnClaimTypes in "
             + "Altinn.App.Core.Constants, or the claim's URN, such as \"urn:altinn:developer\", for one it does not "
-            + "have. KeyVaultSettings goes with the app's Key Vault code: v9 apps read their secrets as "
-            + "configuration. Found at:",
+            + "have. Found at:",
         file =>
         {
             var qualified = Qualified(file.Root, AuthenticationNamespace).ToList();

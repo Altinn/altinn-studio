@@ -12,15 +12,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- ISecretsClient reads Key Vault with these. The Microsoft.Rest packages are newer than the ones
-         Microsoft.Azure.KeyVault asks for, which have known vulnerabilities. -->
-    <PackageReference Include="Microsoft.Azure.KeyVault" />
-    <PackageReference Include="Microsoft.Azure.Services.AppAuthentication" />
-    <PackageReference Include="Microsoft.Rest.ClientRuntime" />
-    <PackageReference Include="Microsoft.Rest.ClientRuntime.Azure" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="Altinn.Common.PEP"/>
     <PackageReference Include="Altinn.Platform.Models"/>
     <PackageReference Include="Altinn.Platform.Storage.Interface"/>
