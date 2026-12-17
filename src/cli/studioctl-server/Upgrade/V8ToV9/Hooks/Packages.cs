@@ -114,13 +114,14 @@ internal sealed class Packages(Configuration config, Changes changes)
                     + End(item)
             );
         }
+        var (hookAssemblies, serviceExtensions) = IndexExternalHookAssemblies(files);
         foreach (var file in files)
         {
             if (file.Semantics is not { } model)
                 continue;
             foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                if (model.GetDeclaredSymbol(declaration) is not { } app)
+                if (!ApiUses.MayHaveBaseTypes(declaration) || model.GetDeclaredSymbol(declaration) is not { } app)
                     continue;
                 for (var parent = app.BaseType; parent != null; parent = parent.BaseType)
                 {
@@ -139,29 +140,22 @@ internal sealed class Packages(Configuration config, Changes changes)
                     break;
                 }
             }
+            if (serviceExtensions.Count == 0 || !CSharpFileIndex.Of(file.Root).HasAnyIdentifier(serviceExtensions))
+                continue;
             foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
+                if (ApiUses.Method(call)?.Identifier.ValueText is { } callName && !serviceExtensions.Contains(callName))
+                    continue;
                 if (
                     model.GetSymbolInfo(call).Symbol is not IMethodSymbol { IsExtensionMethod: true } extension
                     || (extension.ReducedFrom ?? extension)
                         is not { Parameters: [{ Type.Name: "IServiceCollection" }, ..] } method
-                    || !External(method.ContainingAssembly)
+                    || !hookAssemblies.TryGetValue(method.ContainingAssembly, out var hookTypes)
                     || !_reported.Add("services:" + method.ContainingAssembly.Name)
                 )
                     continue;
-                foreach (var type in Types(method.ContainingAssembly.GlobalNamespace))
+                foreach (var (type, hook) in hookTypes)
                 {
-                    if (
-                        type.IsAbstract
-                        || type.AllInterfaces.FirstOrDefault(i =>
-                            Contract.Of(i) != null
-                            || AppLibrary.Declares(i)
-                                && i.ToDisplayString()
-                                    == "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks.IServiceTask"
-                        )
-                            is not { } hook
-                    )
-                        continue;
                     var item = Lookup(type);
                     var action = item == null ? "" : $". It {item.Does}";
                     var advice = item == null ? "" : $" The package owner must {item.Change}.";
@@ -175,6 +169,100 @@ internal sealed class Packages(Configuration config, Changes changes)
                 }
             }
         }
+    }
+
+    private static (
+        Dictionary<IAssemblySymbol, List<(INamedTypeSymbol Type, INamedTypeSymbol Hook)>> Assemblies,
+        HashSet<string> ExtensionNames
+    ) IndexExternalHookAssemblies(IReadOnlyList<CSharpFile> files)
+    {
+        var assemblies = new Dictionary<IAssemblySymbol, List<(INamedTypeSymbol Type, INamedTypeSymbol Hook)>>(
+            SymbolEqualityComparer.Default
+        );
+        var extensions = new HashSet<string>(StringComparer.Ordinal);
+        if (files.Select(f => f.Semantics?.Compilation).OfType<Compilation>().FirstOrDefault() is not { } compilation)
+            return (assemblies, extensions);
+
+        var referencedByName = new Dictionary<string, IAssemblySymbol>(StringComparer.OrdinalIgnoreCase);
+        foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+            referencedByName.TryAdd(assembly.Name, assembly);
+        var refsAppLibrary = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+        {
+            if (!External(assembly) || !ReferencesAppLibrary(assembly, referencedByName, refsAppLibrary))
+                continue;
+            List<(INamedTypeSymbol Type, INamedTypeSymbol Hook)>? hookTypes = null;
+            List<string>? methodNames = null;
+            foreach (var type in Types(assembly.GlobalNamespace))
+            {
+                if (
+                    !type.IsAbstract
+                    && type.AllInterfaces.FirstOrDefault(i =>
+                        Contract.Of(i) != null
+                        || AppLibrary.Declares(i)
+                            && i.ToDisplayString()
+                                == "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks.IServiceTask"
+                    )
+                        is { } hook
+                )
+                {
+                    hookTypes ??= [];
+                    hookTypes.Add((type, hook));
+                }
+                if (type.IsStatic)
+                {
+                    foreach (var member in type.GetMembers())
+                    {
+                        if (
+                            member is IMethodSymbol
+                            {
+                                IsExtensionMethod: true,
+                                Parameters: [{ Type.Name: "IServiceCollection" }, ..]
+                            } ext
+                        )
+                        {
+                            methodNames ??= [];
+                            methodNames.Add(ext.Name);
+                        }
+                    }
+                }
+            }
+            if (hookTypes is not null && methodNames is not null)
+            {
+                assemblies[assembly] = hookTypes;
+                extensions.UnionWith(methodNames);
+            }
+        }
+        return (assemblies, extensions);
+    }
+
+    private static bool ReferencesAppLibrary(
+        IAssemblySymbol assembly,
+        Dictionary<string, IAssemblySymbol> byName,
+        Dictionary<string, bool> memo
+    )
+    {
+        if (memo.TryGetValue(assembly.Name, out var cached))
+            return cached;
+        memo[assembly.Name] = false;
+        foreach (var module in assembly.Modules)
+        {
+            foreach (var reference in module.ReferencedAssemblies)
+            {
+                if (
+                    reference.Name is "Altinn.App.Core" or "Altinn.App.Api"
+                    || (
+                        byName.TryGetValue(reference.Name, out var target) && ReferencesAppLibrary(target, byName, memo)
+                    )
+                )
+                {
+                    memo[assembly.Name] = true;
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static IEnumerable<INamedTypeSymbol> Types(INamespaceSymbol ns) =>

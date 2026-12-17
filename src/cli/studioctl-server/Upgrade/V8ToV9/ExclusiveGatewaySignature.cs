@@ -223,7 +223,8 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                 foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (
-                        semantics.GetDeclaredSymbol(declaration) is not { } type
+                        !ApiUses.MayHaveBaseTypes(declaration)
+                        || semantics.GetDeclaredSymbol(declaration) is not { } type
                         || type.AllInterfaces.FirstOrDefault(IsGateway) is not { } gateway
                         || FilterOf(gateway, _v8Parameters.Length) is not { } v8Member
                         || type.FindImplementationForInterfaceMember(v8Member) is not IMethodSymbol v8
@@ -265,6 +266,8 @@ internal sealed class ExclusiveGatewaySignature : IMigration
             var calls = new Dictionary<IMethodSymbol, List<Place>>(SymbolEqualityComparer.Default);
             foreach (var (file, semantics) in _files.Compiled)
             {
+                if (!CSharpFileIndex.Of(file.Root).HasAnyIdentifier(_methods))
+                    continue;
                 foreach (var name in file.Root.DescendantNodes().OfType<SimpleNameSyntax>())
                 {
                     if (!_methods.Contains(name.Identifier.Text))

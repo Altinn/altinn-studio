@@ -1,4 +1,4 @@
-"""Which files move which axis."""
+"""Find out if a change needs a new benchmark baseline."""
 
 from __future__ import annotations
 
@@ -11,151 +11,135 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from benchmarks.baseline import BASELINE_COMMAND
+from benchmarks.provenance import AXIS_WORDS, NOT_RECORDED
+
 ASSISTANT_ROOT = Path(__file__).resolve().parents[1]
 
-# The gate compares a change with this ref if the caller gives no ref.
 DEFAULT_BASE_REF = "origin/main"
 
 # Gets an assistant-relative path. Returns None if the file does not exist.
 SourceReader = Callable[[str], str | None]
 
-# Returns the digest of each axis in DIGESTS. A None value means that the digest failed.
+# Returns the hash of each axis in HASHES. None means that the hash failed.
 Measure = Callable[[], dict[str, str | None]]
 
-# The gate measures these axes directly. `runner check` compares the same digests.
-DIGESTS: tuple[tuple[str, str], ...] = (
-    ("actor_prompt", "the actor's system prompt for every app version and session mode, with the skill listing"),
-    ("tools", "the tool schemas the actor is shown, and the skill text for every app version"),
+# `runner check` records the same hashes, so the two cannot disagree.
+HASHES: tuple[tuple[str, str], ...] = (
+    ("system_prompt", "the system prompt of the assistant, with the skill list, for each app version and session mode"),
+    ("tools", "the tool schemas and the skill text of the assistant"),
 )
 
-# BASELINE.json has this value for an axis that a run did not record.
-NOT_RECORDED = "not recorded"
+EVALS_URL = "https://github.com/Altinn/altinn-studio/blob/main/src/AI/assistant/benchmarks/EVALS.md#what-ci-does"
 
-# The paths are assistant-relative. The first rule that matches applies. actor_prompt and tools
-# have no path rule, because the gate compares their digests with BASELINE.json (see DIGESTS).
-YARDSTICK: tuple[tuple[str, str, str], ...] = (
+# The paths are assistant-relative, and the first rule that matches applies. The second value is a
+# key of AXIS_WORDS. The system prompt and the tools have no path rule, because the check
+# compares their hashes with BASELINE.json.
+NEW_BASELINE_RULES: tuple[tuple[str, str, str], ...] = (
     (
         "benchmarks/datasets/*",
         "dataset",
-        "the items every score is computed over",
+        "the items that each score comes from",
     ),
     (
         "benchmarks/assets/*",
         "dataset",
-        "a file that a spec or end-to-end item sends to the model, or its source",
+        "a file that a test item sends to the model, or its source",
     ),
     (
         "benchmarks/decisions.py",
         "evaluators",
-        "how a request gate verdict is scored",
+        "the scores of the request gate",
     ),
     (
         "benchmarks/planner.py",
         "evaluators",
-        "how a plan, a spec and a query are scored",
+        "the scores of a plan, a spec and a query",
     ),
     (
         "benchmarks/generation.py",
         "evaluators",
-        "how a replayed decision point is scored",
+        "the scores of a replayed step of the agent loop",
     ),
     (
         "benchmarks/evaluators.py",
         "evaluators",
-        "the structural rubric a built app is scored against",
+        "the structural checks of a built app",
     ),
     (
         "benchmarks/app_checks.py",
         "evaluators",
-        "the skill scores a built app gets",
+        "the skill scores of a built app",
     ),
     (
         "benchmarks/app_model.py",
         "evaluators",
-        "how a built app is read before it is scored",
+        "how the benchmark reads a built app",
     ),
     (
         "benchmarks/bench_app.py",
         "evaluators",
-        "the app an end-to-end item starts from",
+        "the app that an end-to-end item starts from",
     ),
     (
         "benchmarks/app_templates.py",
         "evaluators",
-        "the app templates the end-to-end evals build on",
+        "the app templates of the end-to-end evals",
     ),
     (
         "benchmarks/outputs.py",
         "evaluators",
-        "what counts as an output change rather than a rewording",
+        "which differences in an output count as a change",
     ),
     (
         "benchmarks/build_check.py",
         "evaluators",
-        "what counts as an app that builds",
+        "the check that a built app compiles",
     ),
     (
         "agents/prompts/*.md",
         "prompts",
-        "a published prompt one of the call sites uses",
+        "a prompt that the assistant or a judge gets from Langfuse",
     ),
     (
         "agents/prompts/*/*.md",
         "prompts",
-        "a published prompt one of the call sites uses",
+        "a prompt that the assistant or a judge gets from Langfuse",
     ),
 )
 
 # Documentation and loader code sit beside the prompts without being one.
-CARRIES_NO_AXIS: tuple[str, ...] = ("*/README.md", "README.md", "agents/prompts/loader.py")
+IGNORED: tuple[str, ...] = ("*/README.md", "README.md", "agents/prompts/loader.py")
 
-BEHAVIOR: tuple[tuple[str, str, str], ...] = (
-    (
-        "benchmarks/manifest.py",
-        "manifest",
-        "what the agent is declared to do, or what pins it",
-    ),
-    (
-        "shared/config/base_config.py",
-        "models",
-        "which model a role resolves to, or how it is sampled",
-    ),
-    (
-        "agents/core/*",
-        "code",
-        "the agentic loop or an adapter",
-    ),
-    (
-        "agents/services/*",
-        "code",
-        "the request gate or the client that calls a model",
-    ),
-    (
-        "agents/workflows/*",
-        "code",
-        "the spec extraction pipeline",
-    ),
-    (
-        "agents/altinn/*",
-        "code",
-        "how a layout is written or validated",
-    ),
-)
+
+@dataclass(frozen=True)
+class CheckResult:
+    headline: str
+    body: tuple[str, ...] = ()
+    details: tuple[str, ...] = ()
+    fails: bool = False
+
+    def text(self) -> str:
+        lines = [self.headline]
+        if self.body:
+            lines += ["", *self.body]
+        if self.details:
+            lines += ["", "Details:", *(f"  {line}" for line in self.details)]
+        return "\n".join(lines)
 
 
 @dataclass(frozen=True)
 class Hit:
     path: str
-    axis: str
+    kind: str
     because: str
-    yardstick: bool
 
 
 @dataclass(frozen=True)
 class Drift:
     axis: str
     baseline: str
-    # None if the digest failed.
+    # None if the hash failed.
     current: str | None
     because: str
 
@@ -165,82 +149,108 @@ class Impact:
     hits: tuple[Hit, ...]
     # Python files that match a rule. In these files, only docstrings, comments or formatting changed.
     docs_only: tuple[str, ...] = field(default_factory=tuple)
-    # Digests of this checkout that are not equal to the digests in BASELINE.json.
+    # Hashes of this checkout that are not equal to the hashes in BASELINE.json.
     drift: tuple[Drift, ...] = field(default_factory=tuple)
 
     @property
-    def yardstick_hits(self) -> tuple[Hit, ...]:
-        return tuple(h for h in self.hits if h.yardstick)
-
-    @property
-    def behavior_hits(self) -> tuple[Hit, ...]:
-        return tuple(h for h in self.hits if not h.yardstick)
-
-    @property
-    def needs_rebaseline(self) -> bool:
-        return bool(self.yardstick_hits or self.drift)
-
-    @property
-    def needs_check(self) -> bool:
+    def needs_new_baseline(self) -> bool:
         return bool(self.hits or self.drift)
 
     @property
-    def axes(self) -> tuple[str, ...]:
-        return tuple(sorted({h.axis for h in self.hits} | {d.axis for d in self.drift}))
+    def kinds(self) -> tuple[str, ...]:
+        return tuple(sorted({h.kind for h in self.hits} | {d.axis for d in self.drift}))
 
-    def explain(self, *, rebaselined: bool = False) -> tuple[str, ...]:
-        lines: list[str] = []
-        if self.docs_only:
-            lines.append("Only docstrings, comments or formatting change in these files, so they move no axis:")
-            lines.extend(f"  {path}" for path in self.docs_only)
-        if not self.needs_check:
-            lines.append("Nothing in this change moves an axis the harness measures.")
-            return tuple(lines)
-        if self.yardstick_hits:
-            lines.append("This change moves what is measured:")
-            for hit in self.yardstick_hits:
-                lines.append(f"  {hit.path}  ({hit.axis}) {hit.because}")
-        if self.drift:
-            lines.append("These digests of this checkout are not equal to the digests in BASELINE.json:")
-            for drift in self.drift:
-                current = drift.current or "failed"
-                lines.append(f"  {drift.axis}  baseline {drift.baseline}, this checkout {current}: {drift.because}")
-            if any(drift.current is None for drift in self.drift):
-                lines.append(
-                    "A digest failed, so the gate cannot compare it. The error is in the log. "
-                    "The digests are in benchmarks/provenance.py."
-                )
-            lines.append(
-                "This change, or an earlier change on main, moved the digest. "
-                "`runner check` refuses a comparison with this baseline."
+    def explain(self, *, has_new_baseline_file: bool = False, baseline_label: str | None = None) -> CheckResult:
+        """Say what the change means for the baseline. `baseline_label` names the run in BASELINE.json."""
+        details = self._details(baseline_label)
+        if not self.needs_new_baseline:
+            return CheckResult("This change needs no new baseline.", details=details)
+        failed = tuple(d for d in self.drift if d.current is None)
+        if failed:
+            return _failed_hash(failed, details)
+        if has_new_baseline_file and not self.drift:
+            return CheckResult(
+                "This change needs a new baseline, and it has one.",
+                body=(*self._why_new_baseline(), "", "BASELINE.json also changes, so later runs compare with it."),
+                details=details,
             )
-        if self.needs_rebaseline:
-            if rebaselined and not self.drift:
-                lines.append(
-                    "BASELINE.json moves in this change, so the baseline was measured with "
-                    "this instrument and its scores are comparable."
-                )
-            else:
-                lines.append(
-                    "The baseline measured with a different instrument, so its scores are "
-                    "not comparable to anything produced after this lands."
-                )
-                lines.append(
-                    "Run a full check and adopt it, and commit BASELINE.json in this pull request. See EVALS.md."
-                )
-        if self.behavior_hits:
-            lines.append("This change moves the agent without moving the yardstick:")
-            for hit in self.behavior_hits:
-                lines.append(f"  {hit.path}  ({hit.axis}) {hit.because}")
-            if not self.needs_rebaseline:
-                lines.append("The baseline stays valid. Run a check and show it against the baseline.")
-        return tuple(lines)
+        return self._needs_new_baseline(has_new_baseline_file, details)
+
+    def _details(self, baseline_label: str | None) -> tuple[str, ...]:
+        details: list[str] = []
+        if baseline_label:
+            details.append(f"Baseline: {baseline_label}")
+        if self.drift:
+            width = max(len(d.axis) for d in self.drift)
+            details.append("Hashes, in the baseline and in this change:")
+            details.extend(f"  {d.axis:<{width}}  {d.baseline}  {d.current or 'failed'}" for d in self.drift)
+        if self.docs_only:
+            details.append("Only docstrings, comments or formatting changed in these files, so they do not count:")
+            details.extend(f"  {path}" for path in self.docs_only)
+        return tuple(details)
+
+    def _why_new_baseline(self) -> list[str]:
+        lines: list[str] = []
+        if self.hits:
+            lines.append("This change affects how the benchmark gives scores:")
+            lines.extend(f"  - {h.path} ({AXIS_WORDS[h.kind]}): {h.because}" for h in self.hits)
+        if self.drift:
+            if lines:
+                lines.append("")
+            lines.append("These parts of the assistant are different from the run in BASELINE.json:")
+            lines.extend(f"  - {drift.because}" for drift in self.drift)
+        return lines
+
+    def _needs_new_baseline(self, has_new_baseline_file: bool, details: tuple[str, ...]) -> CheckResult:
+        if has_new_baseline_file:
+            headline = "The new BASELINE.json is not from this code."
+        elif self.hits:
+            headline = "This change needs a new baseline."
+        else:
+            headline = "BASELINE.json is out of date."
+        body = self._why_new_baseline()
+        if has_new_baseline_file:
+            body.append("Run the benchmark again on this pull request.")
+        elif self.drift:
+            body.append("Your change or a change on main caused this difference.")
+        body += [
+            "",
+            "The scores in BASELINE.json do not compare with new scores.",
+            "Record a new baseline in this pull request. CI does not run the benchmark,",
+            "so update the branch with main, then do these steps on your computer:",
+            '  1. Run: python -m benchmarks.runner check --include-e2e --label "<your change>"',
+            "  2. Read benchmarks/reports/benchmark.html. Make sure that you accept the scores.",
+            "     The benchmark compares later runs with them.",
+            f"  3. Run: {BASELINE_COMMAND}",
+            "     `check` prints the run id.",
+            "  4. Commit benchmarks/BASELINE.json in this pull request.",
+        ]
+        if self.hits:
+            changed = " or the ".join(dict.fromkeys(AXIS_WORDS[h.kind] for h in self.hits))
+            body += ["", f"If you did not want to change the {changed}, revert the change."]
+        body += ["", f"More information: {EVALS_URL}"]
+        return CheckResult(headline, body=tuple(body), details=details, fails=True)
+
+
+def _failed_hash(failed: tuple[Drift, ...], details: tuple[str, ...]) -> CheckResult:
+    return CheckResult(
+        "The baseline check could not calculate a hash, so it gives no result.",
+        body=(
+            "The baseline check calculates a hash of these parts of the assistant:",
+            *(f"  - {drift.because}" for drift in failed),
+            "",
+            "The error is above in the log. Usually an import of the assistant code failed.",
+            "Fix the error, then run the baseline check again.",
+        ),
+        details=details,
+        fails=True,
+    )
 
 
 def _match(path: str, rules: tuple[tuple[str, str, str], ...]) -> tuple[str, str] | None:
-    for pattern, axis, because in rules:
+    for pattern, kind, because in rules:
         if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(path, f"{pattern}/*"):
-            return axis, because
+            return kind, because
     return None
 
 
@@ -252,68 +262,38 @@ def report(
     measure: Measure | None = None,
 ) -> int:
     """Print what a change means for the baseline and return an exit code."""
-    from benchmarks import baseline as pointer_file
+    from benchmarks import baseline as baseline_file
 
-    pointer = pointer_file.read()
+    record = baseline_file.read()
     found = analyze(changed, before=before)
-    if pointer:
-        found = replace(found, drift=compare_digests(pointer.axes, (measure or current_digests)()))
-    rebaselined = any(path.endswith("BASELINE.json") for path in changed)
-    for line in found.explain(rebaselined=rebaselined):
-        print(line)
-    if not found.needs_rebaseline:
-        return 0
-    if rebaselined and not found.drift:
-        return 0
-
-    print()
-    print("=" * 78)
-    if rebaselined:
-        print("THIS CHANGE RECORDS A NEW BASELINE, BUT NOT FOR THIS CODE")
-    else:
-        print("THIS CHANGE INVALIDATES THE BASELINE, AND NO NEW ONE IS RECORDED")
-    print("=" * 78)
-    print()
-    print("You changed what the harness measures with. Every score the current baseline")
-    print("holds was produced by a different instrument, so no comparison against it")
-    print("means anything from here on, whatever the agent does.")
-    print()
-    print(f"BASELINE.json points at: {pointer.check_id if pointer else 'nothing'}")
-    if pointer:
-        print(f"  adopted because: {pointer.why}")
-    print()
-    print("CI does not run the bench, and cannot decide this for you. Record it yourself:")
-    print()
-    print('  1. python -m benchmarks.runner check --label "<what this is>"')
-    print("  2. read benchmarks/reports/workbench.html, and satisfy yourself that the")
-    print("     numbers are what the agent should now be held to")
-    print('  3. python -m benchmarks.runner baseline <check id> --why "<why>"')
-    print("  4. commit benchmarks/BASELINE.json in this pull request")
-    print()
-    print("If you did not mean to change the yardstick, revert that change instead.")
-    print("Details: src/AI/assistant/benchmarks/EVALS.md")
-    return 1 if strict else 0
+    if record:
+        found = replace(found, drift=compare_hashes(record.axes, (measure or current_hashes)()))
+    has_new_baseline_file = any(path.endswith("BASELINE.json") for path in changed)
+    baseline_name = f"{record.run_id} ({record.label})" if record else None
+    result = found.explain(has_new_baseline_file=has_new_baseline_file, baseline_label=baseline_name)
+    print(result.text())
+    return 1 if strict and result.fails else 0
 
 
-def current_digests() -> dict[str, str | None]:
-    """The digests of this checkout. They import the agent code, so they need its dependencies."""
+def current_hashes() -> dict[str, str | None]:
+    """The hashes of this checkout. They import the assistant code, so they need its dependencies."""
     from benchmarks import provenance
 
-    return provenance.digests(on_failure=print_digest_failure)
+    return provenance.hashes(on_failure=print_hash_failure)
 
 
-def print_digest_failure(axis: str, error: Exception) -> None:
-    print(f"The {axis} digest failed:", file=sys.stderr)
+def print_hash_failure(axis: str, error: Exception) -> None:
+    print(f"The baseline check could not calculate the {axis} hash:", file=sys.stderr)
     traceback.print_exception(error, file=sys.stderr)
 
 
-def compare_digests(recorded: dict[str, str], current: dict[str, str | None]) -> tuple[Drift, ...]:
-    """Find the digests that are not equal to the baseline.
+def compare_hashes(recorded: dict[str, str], current: dict[str, str | None]) -> tuple[Drift, ...]:
+    """Find the hashes that are not equal to the baseline.
 
-    A digest that failed, or that the baseline did not record, is not equal.
+    A hash that failed, or that the baseline did not record, is not equal.
     """
     drift: list[Drift] = []
-    for axis, because in DIGESTS:
+    for axis, because in HASHES:
         baseline = recorded.get(axis, NOT_RECORDED)
         value = current.get(axis)
         if value != baseline:
@@ -329,8 +309,8 @@ def analyze(
 ) -> Impact:
     """Find the effect of the changed paths on the baseline.
 
-    Without `before`, only the paths decide. With `before`, a Python file moves
-    no axis if only its docstrings, comments or formatting change.
+    Without `before`, only the paths decide. With `before`, a Python file does
+    not count if only its docstrings, comments or formatting change.
     """
     prefix = "src/AI/assistant/"
     hits: list[Hit] = []
@@ -339,19 +319,15 @@ def analyze(
         path = raw[len(prefix) :] if raw.startswith(prefix) else raw
         if not path or path.startswith("tests/"):
             continue
-        if any(fnmatch.fnmatch(path, rule) for rule in CARRIES_NO_AXIS):
+        if any(fnmatch.fnmatch(path, rule) for rule in IGNORED):
             continue
-        yardstick = True
-        found = _match(path, YARDSTICK)
-        if not found:
-            yardstick = False
-            found = _match(path, BEHAVIOR)
+        found = _match(path, NEW_BASELINE_RULES)
         if not found:
             continue
         if before and _is_docs_only_change(path, before, after or read_working_tree):
             docs_only.append(path)
             continue
-        hits.append(Hit(path, found[0], found[1], yardstick=yardstick))
+        hits.append(Hit(path, found[0], found[1]))
     return Impact(hits=tuple(hits), docs_only=tuple(docs_only))
 
 
@@ -409,13 +385,13 @@ def _git(*args: str, strip: bool = True) -> str | None:
 
 
 def _main() -> int:
-    """The CI entry point. The digests import the agent code, so CI installs the dependencies from uv.lock."""
+    """The CI entry point. The hashes import the assistant code, so CI installs the dependencies from uv.lock."""
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="*", help="changed paths, default stdin or a git diff")
     parser.add_argument("--against", default=DEFAULT_BASE_REF, help="the base ref of the change")
-    parser.add_argument("--strict", action="store_true", help="exit non-zero when a re-baseline is missing")
+    parser.add_argument("--strict", action="store_true", help="fail when the change needs a new baseline")
     args = parser.parse_args()
 
     if args.paths:
@@ -431,7 +407,7 @@ def _main() -> int:
         )
         if diff.returncode != 0:
             print(
-                "Could not work out what changed, so this gate proves nothing:\n"
+                "The baseline check could not find the changed files, so it gives no result:\n"
                 + (diff.stderr.strip() or f"git diff {args.against}...HEAD failed"),
                 file=sys.stderr,
             )

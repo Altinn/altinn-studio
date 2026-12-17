@@ -15,21 +15,55 @@ public sealed class FilePatternTests
     [InlineData("App/ui/*/Settings.json", "App/ui/Settings.json", false)]
     [InlineData("App/ui/**", "App/ui/Task_1/layouts/Page.json", true)]
     [InlineData("App/ui/**", "App/ui", true)]
+    [InlineData("App/ui/**", "App/ui2/Page.json", false)]
     [InlineData("App/**/*.json", "App/appsettings.json", true)]
     [InlineData("App/**/*.json", "App/config/texts/resource.nb.json", true)]
     [InlineData("App/**/*.json", "App/Program.cs", false)]
+    [InlineData("**/*.cs", "Program.cs", true)]
+    [InlineData("**/*.cs", "App/Program.cs", true)]
+    [InlineData("**/*.cs", "App/a/b/Program.cs", true)]
+    [InlineData("**/*.cs", "App/Program.csproj", false)]
+    [InlineData("**", "a.json", true)]
+    [InlineData("**", "a/b/c.json", true)]
+    [InlineData("**/a/**/b", "a/b", true)]
+    [InlineData("**/a/**/b", "x/a/b", true)]
+    [InlineData("**/a/**/b", "a/y/b", true)]
+    [InlineData("**/a/**/b", "x/y/a/z/w/b", true)]
+    [InlineData("**/a/**/b", "x/b/a", false)]
+    [InlineData("**/a/**/b", "x/a/y/c", false)]
+    [InlineData("App/**/**/a.json", "App/a.json", true)]
+    [InlineData("App/**/**/a.json", "App/x/y/a.json", true)]
+    [InlineData("App/a?.json", "App/ab.json", true)]
+    [InlineData("App/a?.json", "App/abc.json", false)]
+    [InlineData("App/a?.json", "App/a.json", false)]
+    [InlineData("App/a/b", "App/a", false)]
+    [InlineData("App/a", "App/a/b", false)]
     [InlineData("a.json", "a.json", true)]
+    [InlineData("a.json", "A.json", false)]
     public void APatternMatchesThePathsItStandsFor(string pattern, string path, bool matches)
     {
         Assert.Equal(matches, new FilePattern(pattern).Matches(AppPath.Parse(path), ignoreCase: false));
     }
 
-    [Fact]
-    public void WhereTheFileSystemIgnoresCaseSoDoesAPattern()
+    [Theory]
+    [InlineData("App/config/texts/resource.*.json", "app/Config/texts/Resource.NB.json", true)]
+    [InlineData("App/App.csproj", "app/app.csproj", true)]
+    [InlineData("App/**/*.JSON", "app/a/b/page.json", true)]
+    [InlineData("App/a?.json", "APP/AB.JSON", true)]
+    [InlineData("App/App.csproj", "app/other.csproj", false)]
+    public void WhereTheFileSystemIgnoresCaseSoDoesAPattern(string pattern, string path, bool matches)
     {
-        var path = AppPath.Parse("app/Config/texts/Resource.NB.json");
+        Assert.Equal(matches, new FilePattern(pattern).Matches(AppPath.Parse(path), ignoreCase: true));
+    }
 
-        Assert.True(new FilePattern("App/config/texts/resource.*.json").Matches(path, ignoreCase: true));
+    [Theory]
+    [InlineData("App/App.csproj", true)]
+    [InlineData("App/config/texts/resource.*.json", false)]
+    [InlineData("App/a?.json", false)]
+    [InlineData("App/**", false)]
+    public void IsLiteralReflectsWhetherThePatternHasWildcards(string pattern, bool expected)
+    {
+        Assert.Equal(expected, new FilePattern(pattern).IsLiteral);
     }
 
     [Theory]

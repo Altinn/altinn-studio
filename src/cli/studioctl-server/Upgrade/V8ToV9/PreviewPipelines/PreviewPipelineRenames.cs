@@ -12,6 +12,43 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </summary>
 internal static class PreviewPipelineRenames
 {
+    private static readonly HashSet<string> _heldMemberNames = PreviewPipelineApi
+        .RenamedMembers.Where(static r => r is { OnInstance: false, Returned: not null })
+        .Select(static r => r.Member)
+        .ToHashSet(StringComparer.Ordinal);
+
+    private static readonly HashSet<string> _heldTypeNames = PreviewPipelineApi
+        .RenamedMembers.Where(static r => r is { OnInstance: false, Returned: not null })
+        .Select(static r => r.Type)
+        .ToHashSet(StringComparer.Ordinal);
+
+    private static readonly HashSet<string> _renameTriggers = BuildRenameTriggers();
+    private static readonly HashSet<string> _leftoverTriggers = BuildLeftoverTriggers();
+
+    private static HashSet<string> BuildRenameTriggers()
+    {
+        var set = new HashSet<string>(PreviewPipelineApi.RenamedTypes.Keys, StringComparer.Ordinal);
+        foreach (var member in PreviewPipelineApi.RenamedMembers)
+            set.Add(member.Member);
+        foreach (var parameter in PreviewPipelineApi.RenamedParameters)
+            set.Add(parameter.Parameter);
+        return set;
+    }
+
+    private static HashSet<string> BuildLeftoverTriggers()
+    {
+        var set = new HashSet<string>(PreviewPipelineApi.RemovedTypes.Keys, StringComparer.Ordinal);
+        set.UnionWith(PreviewPipelineApi.CreatedByFactories.Keys);
+        foreach (var member in PreviewPipelineApi.RenamedMembers)
+        {
+            if (member.OnInstance)
+                set.Add(member.Type);
+        }
+        foreach (var parameter in PreviewPipelineApi.RenamedParameters)
+            set.Add(parameter.Type);
+        return set;
+    }
+
     /// <summary>
     /// Marks a call to a renamed member whose result the app holds as the type the previews' member returned, which
     /// the renamed one does not return, so that <see cref="RenameEverywhere"/> leaves it and reports it. Runs before
@@ -21,6 +58,9 @@ internal static class PreviewPipelineRenames
     {
         foreach (var file in files)
         {
+            var index = CSharpFileIndex.Of(file.Root);
+            if (!index.HasAnyIdentifier(_heldTypeNames) || !index.HasAnyIdentifier(_heldMemberNames))
+                continue;
             var held = file
                 .Root.DescendantNodes()
                 .OfType<InvocationExpressionSyntax>()
@@ -53,6 +93,8 @@ internal static class PreviewPipelineRenames
     /// </summary>
     public static void RewriteDocReferences(CSharpFile file, PipelineTypeNames names, List<Finding> findings)
     {
+        if (!CSharpFileIndex.Of(file.Root).HasXmlCref)
+            return;
         var replacements = new Dictionary<XmlNodeSyntax, XmlNodeSyntax>();
         var crefs = file
             .Root.DescendantNodes(
@@ -121,6 +163,9 @@ internal static class PreviewPipelineRenames
     /// </summary>
     public static void RenameEverywhere(CSharpFile file, PipelineTypeNames names, List<Finding> findings)
     {
+        var index = CSharpFileIndex.Of(file.Root);
+        if (!index.HasAnyIdentifier(_renameTriggers) && !index.HasXmlCref)
+            return;
         var rewriter = new RenameRewriter(file, names);
         var renamed = PipelineMethodRewriter.Kept(rewriter.Visit(file.Root), file.Root);
         foreach (var call in rewriter.Left)
@@ -156,6 +201,9 @@ internal static class PreviewPipelineRenames
     /// </summary>
     public static void ReportLeftovers(CSharpFile file, PipelineTypeNames names, List<Finding> findings)
     {
+        var index = CSharpFileIndex.Of(file.Root);
+        if (!index.HasAnyIdentifier(_leftoverTriggers) && !index.HasDisabledText)
+            return;
         var found = new HashSet<(PipelinePlace Location, string Symbol, string Text)>();
         bool Visible(SyntaxNode node) => !node.HasAnnotation(PipelineSyntax.LeftAsItIs);
         var nodes = file.Root.DescendantNodes(Visible).ToList();

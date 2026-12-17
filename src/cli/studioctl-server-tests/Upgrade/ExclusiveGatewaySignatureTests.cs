@@ -106,6 +106,25 @@ public sealed class ExclusiveGatewaySignatureTests
     private static string AccessorWritten(bool compiled) =>
         (compiled ? "" : "Altinn.App.Core.Features.") + "IInstanceDataAccessor";
 
+    [Fact]
+    public async Task AddsTheAccessorWhenALinkedPartialDeclarationListsTheInterface()
+    {
+        var project = _v8.Value.WithLinkedSource(
+            Usings + "public partial class HasAuditorGateway : IProcessExclusiveGateway { }"
+        );
+        var app = App(
+            WithoutAccessor.Replace(
+                "class HasAuditorGateway : IProcessExclusiveGateway",
+                "partial class HasAuditorGateway",
+                StringComparison.Ordinal
+            )
+        );
+
+        var run = await UpgradeRun.Of(V8App.Snapshot(app, true, () => project), new ExclusiveGatewaySignature());
+
+        Assert.Contains("IInstanceDataAccessor dataAccessor,", run.Text(Path), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
