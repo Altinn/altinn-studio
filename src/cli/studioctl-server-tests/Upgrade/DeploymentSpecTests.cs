@@ -106,7 +106,8 @@ public sealed class DeploymentSpecTests
             Assert.Equal(decided.ForEnvironment(environment), read.ForEnvironment(environment));
     }
 
-    // The upgrade runs again on the app it left: it changes no file, and reports only what it reported the first time.
+    // The upgrade runs again on the app it left: it changes no file, says it changed none, and reports only what it
+    // reported the first time.
     private static async Task AssertChangesNothingOnItsOwnResult(UpgradeRun first)
     {
         var written = new List<AppSpec>();
@@ -119,6 +120,7 @@ public sealed class DeploymentSpecTests
         var before = first.Step(Id).Findings.Select(Line).ToHashSet(StringComparer.Ordinal);
         var again = second.Step(Id).Findings;
         Assert.All(again, f => Assert.Contains(Line(f), before));
+        Assert.DoesNotContain(again, f => f.Kind == FindingKind.Changed);
 
         static string Line(Finding f) =>
             $"{f.Kind} {f.Code} {f.Message} {string.Join(",", f.Evidence.Select(e => $"{e.Path.Value}:{e.Line}:{e.Symbol}"))}";
@@ -519,6 +521,49 @@ public sealed class DeploymentSpecTests
             run.Step(Id).Findings,
             f => f.Code == (compiled ? "v9.deployment.secretsNames" : "v9.deployment.secretsAll")
         );
+    }
+
+    // The names are listed only where app.yaml lists no secrets, and the finding says so only then.
+    [Theory]
+    [InlineData("  secrets:\n    names:\n      - shared-api-key\n", false)]
+    [InlineData("  secrets:\n    names:\n      - other-key\n", false)]
+    [InlineData("  shutdown:\n    timeoutSeconds: 60\n", true)]
+    public async Task ReportsOnlyTheSecretsItLists(string spec, bool listed)
+    {
+        var existing = $"apiVersion: altinn.studio/v1\nkind: App\nspec:\n{spec}";
+        var app = App()
+            .WithFile(AppYaml, existing)
+            .WithFile(
+                "App/logic/Client.cs",
+                """
+                using Altinn.App.Core.Internal.Secrets;
+
+                namespace App.Logic;
+
+                public class Client(ISecretsClient secrets)
+                {
+                    public System.Threading.Tasks.Task<string> Key() => secrets.GetSecretAsync("shared-api-key");
+                }
+                """
+            );
+
+        var run = await Run(app, compiled: true);
+
+        var findings = run.Step(Id).Findings;
+        if (listed)
+        {
+            Assert.Equal(
+                "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  secrets:\n    names:\n      - shared-api-key\n"
+                    + spec,
+                run.Text(AppYaml)
+            );
+            Assert.Contains(findings, f => f.Code == "v9.deployment.secretsNames");
+        }
+        else
+        {
+            Assert.Equal(existing, run.Text(AppYaml));
+            Assert.DoesNotContain(findings, f => f.Code == "v9.deployment.secretsNames");
+        }
     }
 
     [Fact]
