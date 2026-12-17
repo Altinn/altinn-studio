@@ -28,12 +28,6 @@ const examples = [
     help: 'Du kan finne organisasjonsnummeret ved å søke i Brønnøysundregistrene',
   },
   {
-    page: 'SimpleTable',
-    id: 'Table1',
-    description: 'Tabellen viser registrerte oppføringer',
-    help: 'Velg en oppføring for å se detaljene',
-  },
-  {
     page: 'Repeterende gruppe',
     id: 'RepeatingGroup',
     description: 'Beskrivelse av repeterende gruppe',
