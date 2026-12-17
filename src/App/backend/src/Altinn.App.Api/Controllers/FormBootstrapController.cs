@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.App.Api.Helpers;
 using Altinn.App.Api.Infrastructure.Filters;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
@@ -7,6 +8,7 @@ using Altinn.App.Core.Features.Bootstrap;
 using Altinn.App.Core.Features.Bootstrap.Models;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Models;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
@@ -89,6 +91,34 @@ public class FormBootstrapController : ControllerBase
         [FromQuery] bool pdf = false,
         [FromQuery] string language = "nb",
         CancellationToken cancellationToken = default
+    ) =>
+        await InstanceReadRetry.Run(
+            () =>
+                ReadInstanceFormBootstrap(
+                    org,
+                    app,
+                    instanceOwnerPartyId,
+                    instanceGuid,
+                    uiFolder,
+                    dataElementId,
+                    pdf,
+                    language,
+                    cancellationToken
+                ),
+            _logger,
+            cancellationToken
+        );
+
+    private async Task<ActionResult<FormBootstrapResponse>> ReadInstanceFormBootstrap(
+        string org,
+        string app,
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        string uiFolder,
+        string? dataElementId,
+        bool pdf,
+        string language,
+        CancellationToken cancellationToken
     )
     {
         var fetchedInstance = await _instanceClientWithStorageMetadata.GetInstanceWithStorageMetadata(
@@ -144,7 +174,7 @@ public class FormBootstrapController : ControllerBase
                 }
             );
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not InstanceStateConflictException)
         {
             _logger.LogError(
                 ex,

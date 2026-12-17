@@ -1,3 +1,4 @@
+using Altinn.App.Api.Helpers;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
@@ -19,6 +20,7 @@ public class ValidateController : ControllerBase
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
     private readonly InstanceDataUnitOfWorkInitializer _instanceDataUnitOfWorkInitializer;
     private readonly IValidationService _validationService;
+    private readonly ILogger<ValidateController> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ValidateController"/> class
@@ -32,6 +34,7 @@ public class ValidateController : ControllerBase
         _validationService = validationService;
         _instanceClientWithStorageMetadata = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
+        _logger = serviceProvider.GetRequiredService<ILogger<ValidateController>>();
     }
 
     /// <summary>
@@ -60,6 +63,30 @@ public class ValidateController : ControllerBase
         [FromQuery] string? ignoredValidators = null,
         [FromQuery] bool? onlyIncrementalValidators = null,
         [FromQuery] string? language = null
+    ) =>
+        await InstanceReadRetry.Run(
+            () =>
+                ReadAndValidateInstance(
+                    org,
+                    app,
+                    instanceOwnerPartyId,
+                    instanceGuid,
+                    ignoredValidators,
+                    onlyIncrementalValidators,
+                    language
+                ),
+            _logger,
+            CancellationToken.None
+        );
+
+    private async Task<IActionResult> ReadAndValidateInstance(
+        string org,
+        string app,
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        string? ignoredValidators,
+        bool? onlyIncrementalValidators,
+        string? language
     )
     {
         try

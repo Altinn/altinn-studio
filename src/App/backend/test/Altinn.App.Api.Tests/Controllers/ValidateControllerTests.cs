@@ -49,6 +49,7 @@ public class ValidateControllerTests
             .Setup(a => a.ApplicationMetadata)
             .Returns(new ApplicationMetadata($"{Org}/{App}") { DataTypes = [] });
 
+        _services.AddLogging();
         _services.AddSingleton(_instanceClientMock.Object);
         _services.AddSingleton(_metadataInstanceClientMock.Object);
         _services.AddSingleton(_appMetadataMock.Object);

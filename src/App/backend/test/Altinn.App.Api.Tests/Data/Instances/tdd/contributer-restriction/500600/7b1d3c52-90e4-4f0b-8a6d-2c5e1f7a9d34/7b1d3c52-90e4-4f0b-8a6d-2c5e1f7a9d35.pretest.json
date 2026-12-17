@@ -1,0 +1,22 @@
+{
+  "id": "7b1d3c52-90e4-4f0b-8a6d-2c5e1f7a9d35",
+  "instanceGuid": "7b1d3c52-90e4-4f0b-8a6d-2c5e1f7a9d34",
+  "dataType": "default",
+  "filename": null,
+  "contentType": "application/xml",
+  "blobStoragePath": null,
+  "selfLinks": null,
+  "size": 0,
+  "contentHash": null,
+  "locked": false,
+  "refs": null,
+  "isRead": true,
+  "tags": [],
+  "deleteStatus": null,
+  "fileScanResult": "NotApplicable",
+  "references": null,
+  "created": null,
+  "createdBy": null,
+  "lastChanged": "2024-01-10T22:04:31.511965Z",
+  "lastChangedBy": null
+}
