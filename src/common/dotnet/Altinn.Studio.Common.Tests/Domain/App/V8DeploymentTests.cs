@@ -102,6 +102,49 @@ public sealed class V8DeploymentTests
         Assert.Equal(V8SettingOutcome.NoEffect, prod.Outcome);
     }
 
+    // An environment replaces its scaling, identity and shutdown as a whole, and its health checks one check at a time.
+    [Fact]
+    public void Read_GivesAnEnvironmentItsOwnHealthChecksShutdownScalingAndIdentity()
+    {
+        V8Deployment deployment = Read(
+            (
+                "deployment/values.yaml",
+                """
+                readiness:
+                  enabled: true
+                  periodSeconds: 5
+                liveness:
+                  enabled: true
+                  periodSeconds: 10
+                resources:
+                  requests:
+                    cpu: 250m
+                    memory: 512Mi
+                terminationGracePeriodSeconds: 70
+                """
+            ),
+            (
+                "deployment/values.tt02.yaml",
+                """
+                liveness:
+                  failureThreshold: 6
+                resources:
+                  requests:
+                    memory: 1Gi
+                serviceAccount:
+                  annotations:
+                    azure.workload.identity/client-id: 0f8fad5b-d9cb-469f-a165-70867728950e
+                terminationGracePeriodSeconds: 40
+                """
+            )
+        );
+
+        Assert.Equal(
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"vertical":{"fixed":{"cpu":"250m","memory":"512Mi"}}},"health":{"readiness":{"intervalSeconds":5},"liveness":{"intervalSeconds":10}},"shutdown":{"timeoutSeconds":60},"environments":{"tt02":{"scaling":{"vertical":{"fixed":{"cpu":"250m","memory":"1Gi"}}},"identity":{"azure":{"clientId":"0f8fad5b-d9cb-469f-a165-70867728950e"}},"health":{"liveness":{"intervalSeconds":10,"failures":6}},"shutdown":{"timeoutSeconds":30}}}}}""",
+            deployment.Spec.Record()
+        );
+    }
+
     // The chart reads the replica count only without autoscaling, no memory target, and drops from the behavior what
     // autoscaling/v2 does not have.
     [Fact]
@@ -412,7 +455,36 @@ public sealed class V8DeploymentTests
     private static List<string> Outcomes(V8Deployment deployment) =>
         [.. deployment.Settings.Select(s => $"{s.Key} {s.Outcome}{(s.Reason is { } r ? " " + r : "")}")];
 
+    // Every case reads here, so each spec read from values files is written and read back as Designer reads it.
     private static V8Deployment Read(params (string Path, string Content)[] files)
+    {
+        V8Deployment deployment = ReadFiles(files);
+        AssertWritesAndReadsBack(deployment.Spec);
+        return deployment;
+    }
+
+    // The written file gives the same spec: the same record, and the same settings in each environment, those the spec
+    // names and those it does not.
+    private static void AssertWritesAndReadsBack(AppSpec spec)
+    {
+        string written = AppSpecWriter.Write(spec);
+        AppSpec read = TestAppSource.Spec(written);
+
+        Assert.Equal(spec.Record(), read.Record());
+        Assert.Equal(spec, read);
+        Assert.Equal(written, AppSpecWriter.Write(read));
+        foreach (
+            RuntimeEnvironment environment in spec
+                .Environments.Select(e => e.Environment)
+                .Concat([RuntimeEnvironment.Production, RuntimeEnvironment.TT02, RuntimeEnvironment.Parse("at22")])
+                .Distinct()
+        )
+        {
+            Assert.Equal(spec.ForEnvironment(environment), read.ForEnvironment(environment));
+        }
+    }
+
+    private static V8Deployment ReadFiles((string Path, string Content)[] files)
     {
         var parsed = files
             .Select(f =>
