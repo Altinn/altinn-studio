@@ -34,7 +34,7 @@ concurrency:
 
 jobs:
   drift:
-    name: Prompt drift
+    name: Prompt files match Langfuse
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.fork == false }}
     permissions:
       contents: read
