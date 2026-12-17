@@ -19,6 +19,7 @@ sealed record RuntimeVersionSupport
         Version = version;
         From = from;
         Before = before;
+        ExperimentalFrom = SemanticVersion.Parse($"{from.Major}.{from.Minor}.{from.Patch}-0");
     }
 
     /// <summary>The runtime version.</summary>
@@ -29,6 +30,14 @@ sealed record RuntimeVersionSupport
 
     /// <summary>The first version of the library after the range.</summary>
     public SemanticVersion Before { get; }
+
+    /// <summary>
+    /// The first version of an experimental package that implements it: the first prerelease of <see cref="From"/>'s
+    /// release, such as <c>9.0.0-0</c> for <c>9.0.0-rc.1</c>. A build of a pull request sorts just after the release
+    /// it builds on, so one that builds on an earlier prerelease, such as <c>9.0.0-preview.17.pr.22471.g4918d52e</c>,
+    /// comes before <see cref="From"/> yet carries the libraries being made for it.
+    /// </summary>
+    public SemanticVersion ExperimentalFrom { get; }
 
     // Creates the range, which has to hold at least one version.
     internal static RuntimeVersionSupport Create(RuntimeVersion version, SemanticVersion from, SemanticVersion before)
@@ -44,6 +53,10 @@ sealed record RuntimeVersionSupport
         return new RuntimeVersionSupport(version, from, before);
     }
 
+    // The first version of the library that implements the runtime version, for its experimental packages or not.
+    internal SemanticVersion FromFor(FormsAppLibrary package) => package.IsExperimental ? ExperimentalFrom : From;
+
     // Whether a version of the library implements the runtime version. Only accepting a release decides that.
-    internal bool IsImplementedBy(SemanticVersion libraryVersion) => From <= libraryVersion && libraryVersion < Before;
+    internal bool IsImplementedBy(FormsAppLibrary package, SemanticVersion libraryVersion) =>
+        FromFor(package) <= libraryVersion && libraryVersion < Before;
 }

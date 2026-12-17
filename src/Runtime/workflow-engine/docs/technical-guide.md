@@ -291,6 +291,10 @@ before it failed gets the whole allowance again.
 With `cascade=true`, the engine also resumes every workflow that transitively depends on it and is in
 `DependencyFailed`, so resuming the failed parent fixes the whole chain.
 
+The processor can claim a dependent of a failed parent just before the resume, and the cascade then misses it. The
+dependent does not run while the parent runs again: it settles as `DependencyFailed`, and the dependency-recovery sweep
+re-enqueues it once all its dependencies have completed.
+
 `409 Conflict` means the workflow is not in a resumable state, such as `Completed` or `Processing`.
 
 ## Abandon

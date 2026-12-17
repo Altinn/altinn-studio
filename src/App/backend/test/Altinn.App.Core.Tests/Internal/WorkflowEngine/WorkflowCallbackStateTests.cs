@@ -254,7 +254,7 @@ public class WorkflowCallbackStateTests
     [InlineData("processStateVersion", "null")]
     [InlineData("instanceVersion", "wrongType")]
     [InlineData("processStateVersion", "wrongType")]
-    public async Task RestoreState_WhenRequiredStorageVersionIsMalformed_RejectsAtServiceBoundary(
+    public async Task RestoreState_WhenRequiredStorageVersionIsMalformed_IsUnreadable(
         string property,
         string malformedValue
     )
@@ -306,12 +306,12 @@ public class WorkflowCallbackStateTests
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
 
-        WorkflowCallbackStateException exception = await Assert.ThrowsAsync<WorkflowCallbackStateException>(() =>
-            service.RestoreState(new InstanceIdentifier(1337, instanceGuid), state, "nb")
+        WorkflowCallbackUnreadableException exception = await Assert.ThrowsAsync<WorkflowCallbackUnreadableException>(
+            () =>
+                service.RestoreState(new InstanceIdentifier(1337, instanceGuid), state, "nb")
         );
 
         Assert.IsType<JsonException>(exception.InnerException);
-        Assert.Contains("complete workflow callback state", exception.Message);
     }
 
     [Fact]

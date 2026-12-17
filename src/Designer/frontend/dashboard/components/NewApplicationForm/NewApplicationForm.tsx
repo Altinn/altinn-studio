@@ -20,8 +20,6 @@ import { useUserOrgPermissionsQuery } from 'app-shared/hooks/queries/useUserOrgP
 import { FeatureFlag, useFeatureFlag } from '@designer/feature-flags';
 import type { CreateServiceFormError } from 'dashboard/pages/CreateService/CreateService';
 
-const V9_APP_TEMPLATE_ID = 'v9';
-
 type CancelButton = {
   onClick: () => void;
   type: 'button';
@@ -70,9 +68,7 @@ export const NewApplicationForm = ({
   const [selectedTemplate, setSelectedTemplate] = useState<CustomTemplate>();
   const [selectedAppTemplate, setSelectedAppTemplate] = useState<AppTemplate>();
   const { data: appTemplates } = useAppTemplatesQuery({ enabled: shouldUseAppTemplate });
-  const isAppTemplateV9Enabled = useFeatureFlag(FeatureFlag.AppTemplateV9);
-  const availableAppTemplates: AppTemplate[] =
-    appTemplates?.filter(({ id }) => isAppTemplateV9Enabled || id !== V9_APP_TEMPLATE_ID) ?? [];
+  const availableAppTemplates: AppTemplate[] = appTemplates ?? [];
   const shouldOfferAppTemplates = shouldUseAppTemplate && availableAppTemplates.length > 1;
   // Without a choice offered, the backend applies its configured default.
   const effectiveAppTemplate: AppTemplate | undefined = shouldOfferAppTemplates

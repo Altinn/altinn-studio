@@ -87,6 +87,17 @@ internal sealed class ProcessNextRequestFactory
     internal const string PrimaryOperationIdPrefix = "Process next:";
 
     /// <summary>
+    /// How long a step of the workflow that creates an instance is retried, so that a step that keeps failing fails
+    /// the workflow while the request that creates the instance waits for it.
+    /// </summary>
+    internal static readonly TimeSpan InstantiationStepRetryDuration = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The longest one attempt of a step of the workflow that creates an instance may take.
+    /// </summary>
+    internal static readonly TimeSpan InstantiationStepMaxExecutionTime = TimeSpan.FromSeconds(20);
+
+    /// <summary>
     /// OperationId prefix for the auxiliary workflows (one single-step workflow per auxiliary step,
     /// enqueued as an atomic batch after the task start by <see cref="EnqueueAuxiliaryWorkflows"/>; each
     /// OperationId carries the command key as a suffix). A human-readable naming convention for ops queries
@@ -332,9 +343,22 @@ internal sealed class ProcessNextRequestFactory
         // once the entered task has started, so they go before slow post-commit work such as a service
         // task. A process end is complete only after its post-commit steps release the instance, so they
         // wait for those.
+        List<StepRequest> throughTaskStart = assembled.ThroughTaskStart;
+        List<StepRequest> primaryPostCommit = assembled.PrimaryPostCommit;
+        if (isInstantiation)
+        {
+            // A service task that is the first task runs in this workflow too, and keeps its own retries
+            throughTaskStart = [.. throughTaskStart.Select(WithInstantiationLimits)];
+            auxiliary = [.. auxiliary.Select(WithInstantiationLimits)];
+            primaryPostCommit =
+            [
+                .. primaryPostCommit.Select(step => IsServiceTaskStep(step) ? step : WithInstantiationLimits(step)),
+            ];
+        }
+
         List<StepRequest> steps = assembled.EndsProcess
-            ? [.. assembled.ThroughTaskStart, .. assembled.PrimaryPostCommit, .. auxiliary]
-            : [.. assembled.ThroughTaskStart, .. auxiliary, .. assembled.PrimaryPostCommit];
+            ? [.. throughTaskStart, .. primaryPostCommit, .. auxiliary]
+            : [.. throughTaskStart, .. auxiliary, .. primaryPostCommit];
 
         List<WorkflowRequest> workflows =
         [
@@ -568,7 +592,9 @@ internal sealed class ProcessNextRequestFactory
                 return WorkflowStepSet.GetProcessEndSteps(
                     new ProcessEndContext
                     {
-                        ProcessEndedHook = _appImplementationFactory.GetAll<IOnProcessEndedHandler>().FirstOrDefault(),
+                        ProcessEndedHook = HandlerForStepOptions(
+                            _appImplementationFactory.GetAll<IOnProcessEndedHandler>()
+                        ),
                         RegisterEvents = _appSettings.RegisterEventsWithEventsComponent,
                         ConfirmComplete = _appMetadata.ApplicationMetadata.OnProcessEnd?.Confirm is true,
                     }
@@ -618,14 +644,27 @@ internal sealed class ProcessNextRequestFactory
         .ToPipeline();
 
     /// <summary>
-    /// The <typeparamref name="THandler"/> that runs for the task, which plans the task's hook step with the
-    /// handler's own step options, or null when none does. The step runs against the same task id, so it finds the
-    /// handlers this finds. When more than one runs, this takes the first and the step fails permanently: refusing
-    /// the transition here would instead fail the callback that plans it, which the engine retries.
+    /// The <typeparamref name="THandler"/> the task's hook step takes its options from, or null when none runs for
+    /// the task and no step is planned. The step runs against the same task id, so it runs the handlers this chose
+    /// among.
     /// </summary>
     private THandler? FindTaskHook<THandler>(string taskId, Func<THandler, string, bool> runsForTask)
         where THandler : class =>
-        _appImplementationFactory.GetAll<THandler>().FirstOrDefault(handler => runsForTask(handler, taskId));
+        HandlerForStepOptions(
+            _appImplementationFactory.GetAll<THandler>().Where(handler => runsForTask(handler, taskId))
+        );
+
+    /// <summary>
+    /// The handler whose step options the hook step carries: the first that declares any, since the one step runs
+    /// all of them, or else the first. Null when there is none.
+    /// </summary>
+    private static THandler? HandlerForStepOptions<THandler>(IEnumerable<THandler> handlers)
+        where THandler : class
+    {
+        List<THandler> all = handlers.ToList();
+        return all.FirstOrDefault(handler => handler is IProcessStepConfigurable { StepOptions: not null })
+            ?? all.FirstOrDefault();
+    }
 
     private static string GetRequiredEventTaskId(InstanceEvent instanceEvent, InstanceEventType eventType) =>
         instanceEvent.ProcessInfo?.CurrentTask?.ElementId
@@ -692,6 +731,39 @@ internal sealed class ProcessNextRequestFactory
             EnqueueAuxiliaryWorkflows.Key,
             new EnqueueAuxiliaryWorkflowsPayload(auxiliaryEnqueueRequest)
         );
+
+    private static bool IsServiceTaskStep(StepRequest step) =>
+        step.OperationId.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
+        || step.OperationId.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Limits a step of the workflow that creates an instance to <see cref="InstantiationStepRetryDuration"/> of
+    /// retries and <see cref="InstantiationStepMaxExecutionTime"/> an attempt, or less when the step asks for less.
+    /// </summary>
+    private static StepRequest WithInstantiationLimits(StepRequest step) =>
+        step with
+        {
+            Command = step.Command with
+            {
+                MaxExecutionTime =
+                    step.Command.MaxExecutionTime is { } ownTime && ownTime < InstantiationStepMaxExecutionTime
+                        ? ownTime
+                        : InstantiationStepMaxExecutionTime,
+            },
+            RetryStrategy = step.RetryStrategy is { } strategy
+                ? strategy with
+                {
+                    MaxDuration =
+                        strategy.MaxDuration is { } ownDuration && ownDuration < InstantiationStepRetryDuration
+                            ? ownDuration
+                            : InstantiationStepRetryDuration,
+                }
+                : RetryStrategy.Exponential(
+                    baseInterval: TimeSpan.FromSeconds(1),
+                    maxDelay: TimeSpan.FromSeconds(10),
+                    maxDuration: InstantiationStepRetryDuration
+                ),
+        };
 
     /// <summary>
     /// A step of the transition's own, which runs for no task and declares no options, so it gets the command's

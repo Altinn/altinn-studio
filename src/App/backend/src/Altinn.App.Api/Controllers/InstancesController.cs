@@ -29,6 +29,7 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.WorkflowEngine;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
@@ -39,6 +40,7 @@ using Altinn.Common.PEP.Interfaces;
 using Altinn.Common.PEP.Models;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Models;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -64,6 +66,8 @@ public class InstancesController : ControllerBase
 
     private readonly IInstanceClient _instanceClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
+    private readonly IInstanceMutationClient _instanceMutationClient;
+    private readonly Core.Internal.Auth.IAuthorizationService _authorizationService;
     private readonly IDataClient _dataClient;
     private readonly IAltinnPartyClient _altinnPartyClient;
     private readonly IRegisterClient _registerClient;
@@ -107,12 +111,15 @@ public class InstancesController : ControllerBase
         IHostEnvironment env,
         ModelSerializationService serializationService,
         ITranslationService translationService,
+        Core.Internal.Auth.IAuthorizationService authorizationService,
         IServiceProvider serviceProvider
     )
     {
         _logger = logger;
         _instanceClient = instanceClient;
         _instanceClientWithStorageMetadata = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
+        _instanceMutationClient = serviceProvider.GetRequiredService<IInstanceMutationClient>();
+        _authorizationService = authorizationService;
         _dataClient = dataClient;
         _appMetadata = appMetadata;
         _altinnPartyClient = altinnPartyClient;
@@ -574,7 +581,7 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            return HandleInitialWorkflowExecutionFailure(
+            return await HandleInitialWorkflowExecutionFailure(
                 exception,
                 $"Initial process workflow execution failed for instance {exception.Instance.Id} for party {instanceTemplate.InstanceOwner?.PartyId}",
                 org,
@@ -942,7 +949,7 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            return HandleInitialWorkflowExecutionFailure(
+            return await HandleInitialWorkflowExecutionFailure(
                 exception,
                 $"Initial process workflow execution failed for appId {org}/{app} for party {instanceTemplate.InstanceOwner?.PartyId}",
                 org,
@@ -1179,8 +1186,9 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            // Workflow was accepted but execution failed; the instance is intentionally retained for resume.
-            return HandleInitialWorkflowExecutionFailure(
+            // HandleInitialWorkflowExecutionFailure hard-deletes the instance when the workflow failed before the
+            // instance was ready for use, and otherwise keeps it for a resume.
+            return await HandleInitialWorkflowExecutionFailure(
                 exception,
                 $"Initial process workflow execution failed for appId {org}/{app} for party {targetInstance.InstanceOwner?.PartyId}",
                 org,
@@ -1825,13 +1833,38 @@ public class InstancesController : ControllerBase
         );
     }
 
-    private ObjectResult HandleInitialWorkflowExecutionFailure(
+    private async Task<ObjectResult> HandleInitialWorkflowExecutionFailure(
         WorkflowExecutionFailedException exception,
         string message,
         string org,
         string app
     )
     {
+        FailedCreationCleanup cleanup = FailedBeforeTheInstanceWasCreated(exception)
+            ? await TryDeleteFailedCreation(org, app, exception)
+            : FailedCreationCleanup.Kept;
+        if (cleanup is not FailedCreationCleanup.Kept)
+        {
+            bool deleted = cleanup is FailedCreationCleanup.Deleted;
+            return WorkflowInitializationProblem.Create(
+                _logger,
+                exception,
+                message,
+                state: WorkflowInitializationState.WorkflowFailed,
+                instance: exception.Instance,
+                recommendedAction: deleted
+                    ? WorkflowRecommendedAction.RetryInstanceCreation
+                    : WorkflowRecommendedAction.InspectInstance,
+                instanceDeleted: deleted ? true : null,
+                workflowFailure: exception.WorkflowFailure with
+                {
+                    RetryAction = null,
+                    RetryTargetWorkflowId = null,
+                },
+                workflowAccepted: true
+            );
+        }
+
         return WorkflowInitializationProblem.Create(
             _logger,
             exception,
@@ -1844,6 +1877,105 @@ public class InstancesController : ControllerBase
             workflowAccepted: true,
             processStateChanged: exception.ProcessStateChanged
         );
+    }
+
+    /// <summary>
+    /// Whether the workflow that creates the instance failed before the instance was created. A wait that ran out
+    /// leaves the workflow running. The instance counts as created once its first task is a service task that has
+    /// started, once a later workflow carries the process on, and once its events and notification may have gone out.
+    /// </summary>
+    private static bool FailedBeforeTheInstanceWasCreated(WorkflowExecutionFailedException exception) =>
+        exception.WorkflowFailure
+            is { Kind: not WorkflowFailureKind.Timeout, StepOperationId: { } step, WorkflowId: { } failedWorkflowId }
+        && failedWorkflowId == exception.EnqueuedWorkflowId
+        && step != EnqueueAuxiliaryWorkflows.Key
+        && step != ReleaseProcessingStatus.Key
+        && !step.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
+        && !step.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
+
+    private enum FailedCreationCleanup
+    {
+        Kept,
+        Deleted,
+
+        // The release or the delete may or may not have been carried out, so a resume may not be possible.
+        Unconfirmed,
+    }
+
+    /// <summary>
+    /// Deletes an instance whose creation failed, as v8 did, so that the caller can create it again. Storage deletes
+    /// only an idle instance, so the instance that the failed workflow holds is first released, as the workflow's own
+    /// release step does, at the versions read once the workflow had failed. If anyone has changed the instance since,
+    /// Storage rejects the release and the instance is kept. The instance is deleted as the caller, whose
+    /// <c>delete</c> right is checked before the release.
+    /// </summary>
+    private async Task<FailedCreationCleanup> TryDeleteFailedCreation(
+        string org,
+        string app,
+        WorkflowExecutionFailedException exception
+    )
+    {
+        Instance instance = exception.Instance;
+        if (instance.Process?.Status != ProcessStatus.Processing || exception.InstanceVersions is not { } versions)
+        {
+            return FailedCreationCleanup.Kept;
+        }
+
+        var instanceIdentifier = new InstanceIdentifier(instance);
+        bool releaseSent = false;
+        try
+        {
+            if (
+                !await _authorizationService.AuthorizeAction(
+                    new AppIdentifier(org, app),
+                    instanceIdentifier,
+                    User,
+                    "delete",
+                    instance.Process.CurrentTask?.ElementId,
+                    CancellationToken.None
+                )
+            )
+            {
+                return FailedCreationCleanup.Kept;
+            }
+
+            ProcessState released = instance.Process.Copy();
+            released.Status = ProcessStatus.Idle;
+            releaseSent = true;
+            await _instanceMutationClient.CommitInstanceMutationWithStorageMetadata(
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid,
+                new StorageInstanceMutationRequest
+                {
+                    ExpectedProcessStatus = ProcessStatus.Processing,
+                    ProcessState = new StorageInstanceMutationProcessStateUpdate { State = released, Events = [] },
+                },
+                new Dictionary<string, StorageInstanceMutationContent>(),
+                StorageAuthenticationMethod.ServiceOwner(),
+                new StorageWritePreconditions(
+                    ProcessStateVersion: versions.ProcessStateVersion,
+                    InstanceVersion: versions.InstanceVersion,
+                    IdempotencyKey: Guid.NewGuid().ToString()
+                ),
+                CancellationToken.None
+            );
+        }
+        catch (Exception cleanupException)
+        {
+            _logger.LogError(
+                cleanupException is PlatformHttpException ? null : cleanupException,
+                "Could not delete instance {InstanceId} after its initial workflow failed: the delete-right check or the release in Storage failed with {StatusCode}.",
+                instance.Id,
+                (cleanupException as PlatformHttpException)?.StatusCode
+            );
+            bool rejected =
+                cleanupException is PlatformHttpException { StatusCode: var status } && (int)status is >= 400 and < 500;
+            return releaseSent && !rejected ? FailedCreationCleanup.Unconfirmed : FailedCreationCleanup.Kept;
+        }
+
+        return await TryHardDeleteCreatedInstance(instance, "its initial workflow failed")
+            ? FailedCreationCleanup.Deleted
+            : FailedCreationCleanup.Unconfirmed;
     }
 
     private async Task<bool> TryHardDeleteCreatedInstance(Instance instance, string reason)

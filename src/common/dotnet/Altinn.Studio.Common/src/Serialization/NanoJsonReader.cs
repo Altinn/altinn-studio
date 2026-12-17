@@ -317,8 +317,10 @@ sealed class NanoJsonReader : IDisposable
                 {
                     return Fail(
                         out error,
+                        NanoReadErrorKind.MissingSeparator,
                         isObject ? "Expected comma or end of object" : "Expected comma or end of array",
-                        pos
+                        pos,
+                        endIndex: null
                     );
                 }
 
@@ -409,7 +411,13 @@ sealed class NanoJsonReader : IDisposable
 
         if (s[pos] != ':')
         {
-            return Fail(out error, "Expected colon after property name", pos);
+            return Fail(
+                out error,
+                NanoReadErrorKind.MissingColon,
+                "Expected colon after property name",
+                pos,
+                endIndex: null
+            );
         }
 
         pos++;
@@ -544,7 +552,7 @@ sealed class NanoJsonReader : IDisposable
         {
             if (i >= length)
             {
-                return Fail(out error, "Unterminated string", start, length);
+                return Fail(out error, NanoReadErrorKind.UnterminatedString, "Unterminated string", start, length);
             }
 
             char c = s[i];
@@ -567,7 +575,7 @@ sealed class NanoJsonReader : IDisposable
             escaped = true;
             if (i + 1 >= length)
             {
-                return Fail(out error, "Unterminated string", start, length);
+                return Fail(out error, NanoReadErrorKind.UnterminatedString, "Unterminated string", start, length);
             }
 
             char escape = s[i + 1];
@@ -581,7 +589,13 @@ sealed class NanoJsonReader : IDisposable
             }
             else
             {
-                return Fail(out error, "Invalid escape sequence in string", i, Math.Min(i + 2, length));
+                return Fail(
+                    out error,
+                    NanoReadErrorKind.InvalidEscape,
+                    "Invalid escape sequence in string",
+                    i,
+                    Math.Min(i + 2, length)
+                );
             }
         }
 

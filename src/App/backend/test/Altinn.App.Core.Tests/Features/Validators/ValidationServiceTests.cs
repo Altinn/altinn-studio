@@ -241,6 +241,26 @@ public class ValidationServiceTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task ValidateInstanceAtTask_MarksIssuesFromSubmitOnlyValidatorsAsNoIncrementalUpdates()
+    {
+        RegisterValidatorMock(
+            source: "Validator",
+            issues: [new ValidationIssue { Severity = ValidationIssueSeverity.Error, Code = "incremental" }]
+        );
+        RegisterValidatorMock(
+            source: "SubmitOnlyValidator",
+            issues: [new ValidationIssue { Severity = ValidationIssueSeverity.Error, Code = "submit-only" }],
+            noIncrementalValidation: true
+        );
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, "Task_1", null, null);
+
+        issues.Should().ContainSingle(i => i.Code == "incremental").Which.NoIncrementalUpdates.Should().BeFalse();
+        issues.Should().ContainSingle(i => i.Code == "submit-only").Which.NoIncrementalUpdates.Should().BeTrue();
+    }
+
     private class GenericValidatorFake : GenericFormDataValidator<string>
     {
         private readonly IEnumerable<ValidationIssue> _issues;

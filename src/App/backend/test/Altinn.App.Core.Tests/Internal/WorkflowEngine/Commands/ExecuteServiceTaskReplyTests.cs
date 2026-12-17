@@ -167,7 +167,7 @@ public class ExecuteServiceTaskReplyTests
         return carry;
     }
 
-    private static WorkflowEngineCommandContext CreateContext(
+    private static UnitOfWorkCommandContext CreateContext(
         AppCallbackMailbox? mailbox = null,
         WorkflowCallbackStateCarry? carry = null
     )
@@ -183,7 +183,7 @@ public class ExecuteServiceTaskReplyTests
         var mutator = new Mock<IInstanceDataMutator>();
         mutator.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
@@ -244,7 +244,7 @@ public class ExecuteServiceTaskReplyTests
     public async Task Reply_DeliveredAndSealed_ReachesOnReplyVerbatim()
     {
         var task = new ArchivingTask();
-        WorkflowEngineCommandContext context = CreateContext(Delivered(seq: 3));
+        UnitOfWorkCommandContext context = CreateContext(Delivered(seq: 3));
 
         WorkflowEngineCommandResult result = (await CreateCommand(task).Execute(context, Step())).AfterCommit();
 
@@ -685,12 +685,14 @@ public class ExecuteServiceTaskReplyTests
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// The closed signal runs <c>onTimeout</c>, never <c>onReply</c>, and needs no envelope. Both reasons the engine
-    /// gives are handled alike: the reason is not passed to app code. Completing carries on without the replies.
+    /// The closed signal runs <c>onTimeout</c>, never <c>onReply</c>, and needs no envelope. Every reason is handled
+    /// alike, a reason this version does not know included: the reason is not passed to app code. Completing carries
+    /// on without the replies.
     /// </summary>
     [Theory]
     [InlineData(MailboxDisposedReason.Deadline)]
     [InlineData(MailboxDisposedReason.Request)]
+    [InlineData(MailboxDisposedReason.Unknown)]
     public async Task Closed_WithOnTimeout_RunsIt_AndCompletedCarriesOnWithoutTheReplies(MailboxDisposedReason reason)
     {
         var task = new ArchivingTask { OnTimeout = () => Task.FromResult(ServiceTaskResult.Completed()) };
@@ -784,6 +786,7 @@ public class ExecuteServiceTaskReplyTests
     [Theory]
     [InlineData(MailboxDisposedReason.Deadline)]
     [InlineData(MailboxDisposedReason.Request)]
+    [InlineData(MailboxDisposedReason.Unknown)]
     public async Task Closed_WithoutOnTimeout_FailsPermanently_NamingTheStageAndItsTimeout(MailboxDisposedReason reason)
     {
         var task = new ArchivingTask();
