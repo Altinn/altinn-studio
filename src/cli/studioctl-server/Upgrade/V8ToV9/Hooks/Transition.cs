@@ -277,7 +277,7 @@ internal sealed class Transition
                     when model.GetSymbolInfo(baseCall, token).Symbol is IMethodSymbol parent:
                     baseConstructors.Add(parent.OriginalDefinition);
                     break;
-                case TypeDeclarationSyntax type when (type.BaseList is not null || HasOverrideMember(type)):
+                case TypeDeclarationSyntax type when ApiUses.MayHaveBaseTypes(type) || HasOverrideMember(type):
                     if (model.GetDeclaredSymbol(type, token) is { } symbol)
                         types.Add(symbol);
                     break;

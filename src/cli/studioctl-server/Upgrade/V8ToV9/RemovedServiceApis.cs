@@ -280,7 +280,10 @@ internal static class RemovedServiceApis
     private static bool OfAppResources(IMethodSymbol method) => _appResources.Contains(method.ContainingType.Name);
 
     private static bool NamesException(ApiFile file) =>
-        CSharpFileIndex.Of(file.Root).HasIdentifier("PlatformHttpException");
+        CSharpFileIndex.Of(file.Root).HasIdentifier("PlatformHttpException")
+        && file.Root.DescendantNodes()
+            .OfType<SimpleNameSyntax>()
+            .Any(name => name.Identifier.Text == "PlatformHttpException");
 
     private static IEnumerable<ApiUse> Reflection(CompilationUnitSyntax root)
     {

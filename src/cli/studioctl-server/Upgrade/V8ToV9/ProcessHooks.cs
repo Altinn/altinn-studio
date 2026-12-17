@@ -61,11 +61,10 @@ internal sealed class ProcessHooks : IMigration
                     continue;
                 foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
+                    // A parenthesized method group has no simple name here. Let the compiler resolve it.
                     var name = ApiUses.Method(call)?.Identifier.ValueText;
-                    if (name is null)
-                        continue;
-                    var checkDi = hasDi && _diRegistrationMethods.Contains(name);
-                    var checkCall = hasHookCall && hookMethods is not null && hookMethods.Contains(name);
+                    var checkDi = hasDi && (name is null || _diRegistrationMethods.Contains(name));
+                    var checkCall = hasHookCall && (name is null || hookMethods?.Contains(name) == true);
                     if (!checkDi && !checkCall)
                         continue;
                     if (file.Semantics?.GetSymbolInfo(call).Symbol is not IMethodSymbol method)

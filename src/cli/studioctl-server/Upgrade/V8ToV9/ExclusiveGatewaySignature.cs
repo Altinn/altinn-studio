@@ -223,7 +223,7 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                 foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (
-                        declaration.BaseList is null
+                        !ApiUses.MayHaveBaseTypes(declaration)
                         || semantics.GetDeclaredSymbol(declaration) is not { } type
                         || type.AllInterfaces.FirstOrDefault(IsGateway) is not { } gateway
                         || FilterOf(gateway, _v8Parameters.Length) is not { } v8Member

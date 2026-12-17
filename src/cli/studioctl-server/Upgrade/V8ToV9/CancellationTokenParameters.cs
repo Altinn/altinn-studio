@@ -141,7 +141,10 @@ internal sealed class CancellationTokenParameters : IMigration
             {
                 foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
-                    if (declaration.BaseList is null || semantics.GetDeclaredSymbol(declaration) is not { } type)
+                    if (
+                        !ApiUses.MayHaveBaseTypes(declaration)
+                        || semantics.GetDeclaredSymbol(declaration) is not { } type
+                    )
                         continue;
                     foreach (var @interface in type.AllInterfaces)
                     {

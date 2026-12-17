@@ -38,6 +38,10 @@ internal static class ApiUses
     public static IReadOnlySet<string> Names(params string[] names) =>
         new HashSet<string>(names, StringComparer.Ordinal);
 
+    // A partial declaration can get its base class and interfaces from a file outside the editable app.
+    public static bool MayHaveBaseTypes(TypeDeclarationSyntax type) =>
+        type.BaseList is not null || type.Modifiers.Any(SyntaxKind.PartialKeyword);
+
     /// <summary>The declarations of types that have one of the names in their base list, as <c>Type : Name</c>.</summary>
     public static IEnumerable<ApiUse> Implementing(CompilationUnitSyntax root, IReadOnlySet<string> names) =>
         !CSharpFileIndex.Of(root).HasAnyIdentifier(names)
@@ -227,7 +231,7 @@ internal static class ApiUses
             from access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
             where
                 !(access.Parent is MemberAccessExpressionSyntax outer && outer.Expression == access)
-                && LeftmostIdentifier(access) == first
+                && (LeftmostIdentifier(access) is not { } left || left == first)
             select (SyntaxNode)access;
         return from node in types.Concat(expressions)
             let name = node.ToString()

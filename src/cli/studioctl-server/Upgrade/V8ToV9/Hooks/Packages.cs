@@ -121,7 +121,7 @@ internal sealed class Packages(Configuration config, Changes changes)
                 continue;
             foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                if (declaration.BaseList is null || model.GetDeclaredSymbol(declaration) is not { } app)
+                if (!ApiUses.MayHaveBaseTypes(declaration) || model.GetDeclaredSymbol(declaration) is not { } app)
                     continue;
                 for (var parent = app.BaseType; parent != null; parent = parent.BaseType)
                 {
@@ -144,10 +144,7 @@ internal sealed class Packages(Configuration config, Changes changes)
                 continue;
             foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (
-                    ApiUses.Method(call)?.Identifier.ValueText is not { } callName
-                    || !serviceExtensions.Contains(callName)
-                )
+                if (ApiUses.Method(call)?.Identifier.ValueText is { } callName && !serviceExtensions.Contains(callName))
                     continue;
                 if (
                     model.GetSymbolInfo(call).Symbol is not IMethodSymbol { IsExtensionMethod: true } extension
