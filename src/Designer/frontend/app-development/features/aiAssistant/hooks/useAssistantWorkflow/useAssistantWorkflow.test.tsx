@@ -290,7 +290,7 @@ describe('useAssistantWorkflow', () => {
       await waitFor(() => expect(startWorkflow).toHaveBeenCalledTimes(1));
     });
 
-    it('gives the text of the held message back to the composer when the user cancels', async () => {
+    it('puts the text of the held message back in the input field when the user cancels', async () => {
       const startWorkflow = vi.fn().mockResolvedValue(undefined);
       const { result } = renderWithChangesToShare(startWorkflow);
       await act(() => result.current.onSubmitMessage(appChangeMessage(true)));

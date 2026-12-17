@@ -106,7 +106,7 @@ export const useCancelWorkflow = ({
     runTracker,
   ]);
 
-  // Gives the text of a message that the user did not send back to the composer.
+  // Puts the text of a message that the user did not send back in the input field.
   const returnCancelledMessage = useCallback((content: string) => {
     setCancelledMessageContent(content);
   }, []);
