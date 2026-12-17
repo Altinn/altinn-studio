@@ -35,13 +35,13 @@ internal sealed class MigrationGraph
             var found = new List<Wait>();
             for (var before = 0; before < index; before++)
             {
-                var required = later.Requires.Contains(defined[before].Id);
+                var requirement = RequirementOf(later, defined[before].Id);
                 var left = LeftBy(defined[before], later);
-                if (required || left is not null || EditsWhatWasRead(defined[before], later))
-                    found.Add(new Wait(before, required, left));
+                if (requirement != Requirement.None || left is not null || EditsWhatWasRead(defined[before], later))
+                    found.Add(new Wait(before, requirement, left));
             }
 
-            if (later.Requires.FirstOrDefault(id => !indices.ContainsKey(id)) is { } missing)
+            if (later.Requires.Concat(later.Follows).FirstOrDefault(id => !indices.ContainsKey(id)) is { } missing)
                 throw new InvalidOperationException(
                     $"Migration '{later.Id}' requires '{missing}', which is not listed before it."
                 );
@@ -59,6 +59,13 @@ internal sealed class MigrationGraph
             .Select(edited => (FilePattern?)edited.Pattern)
             .FirstOrDefault();
 
+    private static Requirement RequirementOf(MigrationDefinition later, string earlier)
+    {
+        if (later.Requires.Contains(earlier))
+            return Requirement.Completed;
+        return later.Follows.Contains(earlier) ? Requirement.Kept : Requirement.None;
+    }
+
     // Whether the later one edits files the earlier one reads, which the earlier one must have read first.
     private static bool EditsWhatWasRead(MigrationDefinition earlier, MigrationDefinition later) =>
         later.Edits.Any(edited => earlier.Reads.Any(read => read.Pattern.Overlaps(edited.Pattern)));
@@ -68,10 +75,23 @@ internal sealed class MigrationGraph
 /// An earlier migration that a migration waits for.
 /// </summary>
 /// <param name="Migration">Where the earlier migration is in the upgrade's list.</param>
-/// <param name="Required">Whether the migration requires the earlier one to have completed.</param>
+/// <param name="Requirement">What the migration needs of the earlier one.</param>
 /// <param name="LeftFiles">
 /// Files the earlier one edits that the migration reads or edits, so that it works on what the earlier one left.
 /// <c>null</c> when there are none. How the earlier one ended makes a difference only to a migration that requires
 /// it: one that works on what a required migration left does not run when that migration did not.
 /// </param>
-internal sealed record Wait(int Migration, bool Required, FilePattern? LeftFiles);
+internal sealed record Wait(int Migration, Requirement Requirement, FilePattern? LeftFiles);
+
+/// <summary>What a migration needs of an earlier one for its own changes to be kept.</summary>
+internal enum Requirement
+{
+    /// <summary>Nothing: sharing files only sets the order.</summary>
+    None,
+
+    /// <summary>That the earlier one's changes were kept: it completed, or ended for a person to finish.</summary>
+    Kept,
+
+    /// <summary>That the earlier one completed.</summary>
+    Completed,
+}

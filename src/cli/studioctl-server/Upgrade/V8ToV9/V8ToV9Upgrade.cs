@@ -367,18 +367,19 @@ internal sealed class V8ToV9Upgrade(
             new DataProcessing(),
             new RuleFiles(),
             new TaskFolders(),
-            // These work in the task folders, and wait until every UI folder is in one.
-            InTaskFolders(new SubformPdfConfig()),
-            InTaskFolders(new InvalidValidationMasks()),
-            InTaskFolders(new ServiceTaskPages()),
+            // These work on the folders the move left: the task folders, or the app's own where it moved nothing. They
+            // wait while the move is blocked or failed.
+            new InTaskFolders(new SubformPdfConfig()),
+            new InTaskFolders(new InvalidValidationMasks()),
+            new InTaskFolders(new ServiceTaskPages()),
             new IndexCshtml(),
             // After TaskFolders so findings name the final task folder paths and read migrated App/ui/Settings.json.
             new NavigationValidation(),
             new DataTypeTaskIds(),
-            InTaskFolders(new PdfServiceTasks()),
+            new InTaskFolders(new PdfServiceTasks()),
             new ServiceOwnerPolicy(),
             // Puts its task after the PDF task inserted for the same task.
-            InTaskFolders(new EFormidlingServiceTasks()),
+            new InTaskFolders(new EFormidlingServiceTasks()),
             // After the migrations that put PDF and eFormidling service tasks into the process.
             new InsertedServiceTaskPolicy(),
             new FeedbackTasksBehindServiceTasks(),
@@ -396,8 +397,19 @@ internal sealed class V8ToV9Upgrade(
         return [framework, .. after.Select(migration => new Requiring(migration, framework.Id, onlyToEdit: true))];
     }
 
-    private static Requiring InTaskFolders(IMigration migration) =>
-        new(migration, TaskFolders.MigrationId, onlyToEdit: false);
+    // A migration that works on the folders the move to task folders left.
+    private sealed class InTaskFolders(IMigration inner) : IMigration
+    {
+        public string Id => inner.Id;
+        public string Name => inner.Name;
+        public string CleanMessage => inner.CleanMessage;
+
+        public void Define(MigrationBuilder migration)
+        {
+            inner.Define(migration);
+            migration.Follows(TaskFolders.MigrationId);
+        }
+    }
 
     // A migration that requires another, or, with onlyToEdit, one that requires it when it edits and can check without it.
     private sealed class Requiring(IMigration inner, string requiredId, bool onlyToEdit) : IMigration

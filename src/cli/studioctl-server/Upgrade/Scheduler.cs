@@ -226,13 +226,14 @@ internal sealed class Scheduler(
         var blockedBy = new List<string>();
         var canRun = true;
         // Only a migration it requires can hold it back. Sharing files only sets the order.
-        foreach (var wait in graph.WaitsFor(index).Where(wait => wait.Required))
+        foreach (var wait in graph.WaitsFor(index).Where(wait => wait.Requirement != Requirement.None))
         {
             var earlier = _ended[wait.Migration];
             var kept = earlier.Status is StepStatus.Completed or StepStatus.Manual;
+            var met = wait.Requirement == Requirement.Kept ? kept : earlier.Status == StepStatus.Completed;
             if (earlier.Status == StepStatus.Blocked)
                 blockedBy.AddRange(earlier.BlockedBy);
-            else if (earlier.Status != StepStatus.Completed)
+            else if (!met)
                 blockedBy.Add(earlier.Id);
             if (wait.LeftFiles is not null && !kept)
                 canRun = false;

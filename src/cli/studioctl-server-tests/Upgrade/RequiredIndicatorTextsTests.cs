@@ -80,7 +80,7 @@ public sealed class RequiredIndicatorTextsTests
 
         Assert.Equal("""{"resources":[{"id":"pdf.preview_text","value":"a"}]}""", run.Text(Nb));
         var graph = MigrationGraph.Build([new TextResourceKeys(), new RequiredIndicatorTexts()]);
-        Assert.Equal([new Wait(0, Required: false, FormsAppFiles.TextResources.Pattern)], graph.WaitsFor(1));
+        Assert.Equal([new Wait(0, Requirement.None, FormsAppFiles.TextResources.Pattern)], graph.WaitsFor(1));
     }
 
     [Fact]

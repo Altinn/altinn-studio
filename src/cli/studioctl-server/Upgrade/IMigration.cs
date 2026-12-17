@@ -42,6 +42,7 @@ internal sealed class MigrationBuilder
     private readonly List<AppFileKind> _edits = [];
     private readonly List<IDerived> _needs = [];
     private readonly List<string> _requires = [];
+    private readonly List<string> _follows = [];
     private Action<MigrationRun>? _run;
 
     private MigrationBuilder() { }
@@ -96,6 +97,12 @@ internal sealed class MigrationBuilder
     /// </summary>
     public void Requires(string migrationId) => _requires.Add(migrationId);
 
+    /// <summary>
+    /// Names a migration whose changes this one works on: it runs after it, on what that migration kept, also when it
+    /// ended for a person to finish. Only when that migration was blocked or failed is this one blocked.
+    /// </summary>
+    public void Follows(string migrationId) => _follows.Add(migrationId);
+
     /// <summary>What the migration does with its inputs. Declared once.</summary>
     public void Runs(Action<MigrationRun> run)
     {
@@ -116,6 +123,7 @@ internal sealed class MigrationBuilder
             [.. builder._edits],
             [.. builder._needs.Distinct()],
             [.. builder._requires],
+            [.. builder._follows],
             builder._run ?? throw new InvalidOperationException($"Migration '{migration.Id}' runs nothing.")
         );
     }
@@ -196,6 +204,7 @@ internal sealed record MigrationDefinition(
     ValueList<AppFileKind> Edits,
     ValueList<IDerived> Needs,
     ValueList<string> Requires,
+    ValueList<string> Follows,
     Action<MigrationRun> Run
 )
 {

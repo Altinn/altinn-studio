@@ -113,7 +113,7 @@ public sealed class FilePatternTests
             Names.Adds("another", Names.A),
         ]);
 
-        Assert.Equal([new Wait(0, Required: false, new FilePattern("lists/a.json"))], graph.WaitsFor(1));
+        Assert.Equal([new Wait(0, Requirement.None, new FilePattern("lists/a.json"))], graph.WaitsFor(1));
         Assert.Empty(graph.WaitsFor(2));
     }
 

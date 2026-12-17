@@ -33,7 +33,7 @@ internal sealed class TaskFolders : IMigration
     private const string SubformType = "subform";
     private const string ReceiptType = "receipt";
 
-    /// <summary>The ID of the move, which the migrations that work in task folders require.</summary>
+    /// <summary>The ID of the move, which the migrations that work in task folders follow.</summary>
     public const string MigrationId = "layouts.tasks";
 
     public string Id => MigrationId;

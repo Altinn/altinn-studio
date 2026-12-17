@@ -264,6 +264,45 @@ public sealed class SchedulerTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMigrationThatFollowsAnotherWorksOnWhatItKeptAndIsBlockedOnlyWhenItWasNotKept(bool fails)
+    {
+        var earlier = new TestMigration(
+            "earlier",
+            migration =>
+            {
+                var edit = migration.Edits(Names.A);
+                migration.Runs(run =>
+                {
+                    Names.Add(run.Open(edit) ?? throw new InvalidOperationException("No file."), "earlier");
+                    if (fails)
+                        throw new InvalidOperationException("It went wrong.");
+                    run.Report(Finding.Manual("test.manual", "Do this by hand."));
+                });
+            }
+        );
+        var follows = new TestMigration(
+            "follows",
+            migration =>
+            {
+                migration.Follows("earlier");
+                var edit = migration.Edits(Names.A);
+                migration.Runs(run =>
+                    Names.Add(run.Open(edit) ?? throw new InvalidOperationException("No file."), "follows")
+                );
+            }
+        );
+
+        var run = await UpgradeRun.Of(Names.App("a.json"), earlier, follows);
+
+        Assert.Equal(fails ? StepStatus.Failed : StepStatus.Manual, run.Step("earlier").Status);
+        Assert.Equal(fails ? StepStatus.Blocked : StepStatus.Completed, run.Step("follows").Status);
+        Assert.Equal(fails ? ["earlier"] : [], run.Step("follows").BlockedBy);
+        Assert.Equal(fails ? [] : ["earlier", "follows"], Names.In(run, "a.json"));
+    }
+
     [Fact]
     public async Task ABlockedMigrationNamesReadingTheAppWhenAnUnreadableFileCausedIt()
     {
