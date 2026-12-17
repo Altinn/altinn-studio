@@ -160,8 +160,15 @@ internal sealed record V9Packages(
         }
     }
 
-    internal static Task<RestoreResult> RestorePlanned(AppFolder folder, AppPath project, CancellationToken token) =>
-        Dotnet.Restore(folder, project, ["-p:RestoreLockedMode=false"], token);
+    internal static async Task<(RestoreResult Result, ValueList<FileWrite> LockFiles)> RestorePlanned(
+        AppFolder folder,
+        AppPath project,
+        CancellationToken token
+    )
+    {
+        var result = await Dotnet.Restore(folder, project, ["-p:RestoreLockedMode=false"], token);
+        return (result, result.Error is null ? [.. Dotnet.UpdatedLockFiles(folder, folder.Snapshot)] : []);
+    }
 
     private static async Task<V9Packages?> Read(ToolRun run, AppFolder folder)
     {
@@ -198,7 +205,7 @@ internal sealed record V9Packages(
 
         var proposedContent = plan.ForRestore(document);
         folder.Replace(path, proposedContent);
-        var restore = await RestorePlanned(folder, path, run.Token);
+        var (restore, lockFiles) = await RestorePlanned(folder, path, run.Token);
         // A restore that stops before NuGet writes the graph still leaves what the app library itself asks for.
         var minimums = new Dictionary<string, NuGetVersion>(plan.Minimums, StringComparer.OrdinalIgnoreCase);
         foreach (var (id, min) in restore.Minimums)
@@ -210,12 +217,7 @@ internal sealed record V9Packages(
         RestoredPlan? restored = null;
         if (restore.Error is null && ProjectFileDocument.TryParse(proposedContent.Encode(), out var restoredDoc, out _))
         {
-            restored = new RestoredPlan(
-                folder.Snapshot,
-                ProjectFile.Read(restoredDoc),
-                restore,
-                [.. Dotnet.UpdatedLockFiles(folder, folder.Snapshot)]
-            );
+            restored = new RestoredPlan(folder.Snapshot, ProjectFile.Read(restoredDoc), restore, lockFiles);
         }
 
         return plan with
