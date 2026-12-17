@@ -13,7 +13,7 @@ public static class AltinnClaimTypes
     /// <summary>The user's username, for a user who has one.</summary>
     public const string UserName = "urn:altinn:username";
 
-    /// <summary>The party id of the user or organisation the token is for.</summary>
+    /// <summary>The party id of the user or organization the token is for.</summary>
     public const string PartyId = "urn:altinn:partyid";
 
     /// <summary>The party id of the party the user represents.</summary>
@@ -28,6 +28,6 @@ public static class AltinnClaimTypes
     /// <summary>The short name of a service owner, such as <c>ttd</c>.</summary>
     public const string Org = "urn:altinn:org";
 
-    /// <summary>The organisation number of an organisation.</summary>
+    /// <summary>The organization number of an organization.</summary>
     public const string OrgNumber = "urn:altinn:orgNumber";
 }
