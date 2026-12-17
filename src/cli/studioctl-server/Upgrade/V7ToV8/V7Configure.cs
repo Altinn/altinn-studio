@@ -39,6 +39,10 @@ internal sealed class V7Configure : IMigration
                     if (remove.Count == 0 && (configured || !body.DescendantTokens().Any(t => t.ValueText == "app")))
                         continue;
                     var statements = body.Statements.Where(s => !remove.Contains(s)).ToList();
+                    // The blank lines that set a statement apart from the ones removed above it go with them.
+                    if (statements.Count > 0 && remove.Contains(body.Statements[0]))
+                        statements[0] = statements[0]
+                            .WithLeadingTrivia(WithoutBlankLines(statements[0].GetLeadingTrivia()));
                     if (!configured)
                     {
                         var last = body.Statements.LastOrDefault(s => s is ExpressionStatementSyntax);
@@ -74,6 +78,20 @@ internal sealed class V7Configure : IMigration
                 }
             }
         });
+    }
+
+    private static SyntaxTriviaList WithoutBlankLines(SyntaxTriviaList trivia)
+    {
+        int start = 0;
+        for (int i = 0; i < trivia.Count; i++)
+        {
+            if (trivia[i].IsKind(SyntaxKind.EndOfLineTrivia))
+                start = i + 1;
+            else if (!trivia[i].IsKind(SyntaxKind.WhitespaceTrivia))
+                break;
+        }
+
+        return SyntaxFactory.TriviaList(trivia.Skip(start));
     }
 
     private static bool Standard(StatementSyntax statement) =>

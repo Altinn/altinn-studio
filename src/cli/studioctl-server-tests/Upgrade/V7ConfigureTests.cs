@@ -52,6 +52,37 @@ public sealed class V7ConfigureTests
         Assert.Equal("csharp.commonConfiguration", Assert.Single(run.Findings).Code);
     }
 
+    [Fact]
+    public async Task TheBlankLineAfterARemovedFirstStatementGoesWithIt()
+    {
+        var run = await Run(
+            """
+            using Altinn.App.Api.Extensions;
+            void Configure()
+            {
+                if (app.Environment.IsDevelopment())
+                {
+                    app.UseDeveloperExceptionPage();
+                }
+
+                var applicationId = AppId();
+                app.UseRouting();
+            }
+            """
+        );
+        Assert.Equal(
+            """
+            using Altinn.App.Api.Extensions;
+            void Configure()
+            {
+                var applicationId = AppId();
+                app.UseAltinnAppCommonConfiguration();
+            }
+            """,
+            run.Text(Path)
+        );
+    }
+
     [Theory]
     [InlineData("void Configure() { app.UseAltinnAppCommonConfiguration(); app.Custom(); }")]
     [InlineData("void Configure() { _ = app.UseAltinnAppCommonConfiguration(); }")]
