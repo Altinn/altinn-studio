@@ -9,11 +9,28 @@ internal sealed class AppFolder : IDisposable
 
     public AppFolder(TestApp app)
     {
+        Root = PhysicalPath(_folder.FullName);
         foreach (var path in app.Paths)
             Write(path, app.ReadBytes(path));
     }
 
-    public string Root => _folder.FullName;
+    public string Root { get; }
+
+    // On macOS the temp folder is behind "/var", which links to "/private/var". Git resolves the link, so with the
+    // unresolved path every path relative to the repository would point outside it.
+    private static string PhysicalPath(string path)
+    {
+        var resolved = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(resolved))
+            return path;
+        foreach (var segment in Path.GetRelativePath(resolved, path).Split(Path.DirectorySeparatorChar))
+        {
+            resolved = Path.Combine(resolved, segment);
+            if (Directory.ResolveLinkTarget(resolved, returnFinalTarget: true) is { } target)
+                resolved = target.FullName;
+        }
+        return resolved;
+    }
 
     public string PathOf(string path) => Path.Combine(Root, path.Replace('/', Path.DirectorySeparatorChar));
 
