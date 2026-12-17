@@ -1,14 +1,15 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
-using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 
 // A missing index must fail validation instead of dispatching the first item.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ExecuteServiceTaskPayload(string ServiceTaskType, int? ItemIndex = null) : CommandRequestPayload;
 
 internal sealed class ExecuteServiceTask(
@@ -62,9 +63,10 @@ internal sealed class ExecuteServiceTask(
 
         try
         {
-            IServiceTask serviceTask =
-                appImplementationFactory.FindServiceTask(serviceTaskType)
-                ?? throw new ProcessException($"No service task found for type {serviceTaskType}");
+            if (appImplementationFactory.FindServiceTask(serviceTaskType) is not { } serviceTask)
+            {
+                return UnreadableCallback.Defer(context.Payload, NoServiceTask(serviceTaskType));
+            }
 
             ServiceTaskPipeline pipeline = serviceTask.ResolvePipeline();
 
@@ -324,6 +326,9 @@ internal sealed class ExecuteServiceTask(
                 + ex.Message,
             "MailboxDeliveryEnvelopeInvalid"
         );
+
+    internal static string NoServiceTask(string serviceTaskType) =>
+        $"This pod has no service task '{serviceTaskType}'.";
 
     internal const string FailedReasonCode = "ServiceTaskFailedException";
 

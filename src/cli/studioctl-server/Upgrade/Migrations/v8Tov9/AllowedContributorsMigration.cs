@@ -71,7 +71,7 @@ internal static class AllowedContributorsMigration
             return new MigrationResult(
                 findings:
                 [
-                    UpgradeFinding.Manual("metadata.conflictingContributors", message, [.. conflicts.Select(At)]),
+                    UpgradeFinding.Warning("metadata.conflictingContributors", message, [.. conflicts.Select(At)]),
                 ]
             );
         }

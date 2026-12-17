@@ -22,6 +22,19 @@ type ComponentBuilder interface {
 	Build(ctx context.Context, ver *version.Version, outputDir string) ([]string, error)
 }
 
+// SigningBuilder builds release artifacts in two steps, so that files can be signed in between, outside the job
+// that builds them.
+type SigningBuilder interface {
+	ComponentBuilder
+
+	// Stage builds a release in outputDir without finishing it, and copies the files that need a signature to
+	// toSignDir, at the same paths relative to it as in outputDir.
+	Stage(ctx context.Context, ver *version.Version, outputDir, toSignDir string) error
+	// Finish finishes a release staged in outputDir with the signed files in signedDir, laid out as Stage copied
+	// them. It returns the artifact paths to include in the GitHub release.
+	Finish(ctx context.Context, ver *version.Version, outputDir, signedDir string) ([]string, error)
+}
+
 // Component represents a releasable component in the repository.
 type Component struct {
 	Builder       ComponentBuilder

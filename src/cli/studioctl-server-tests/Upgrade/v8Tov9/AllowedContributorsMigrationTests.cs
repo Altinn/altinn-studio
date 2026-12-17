@@ -167,10 +167,10 @@ public sealed class AllowedContributorsMigrationTests : IDisposable
         var result = await Migrate();
 
         Assert.Equal(original, _app.Read(MetadataPath));
-        Assert.True(result.RequiresManualFollowUp);
+        Assert.False(result.RequiresManualFollowUp);
         var conflict = Assert.Single(result.Findings);
         Assert.Equal("metadata.conflictingContributors", conflict.Code);
-        Assert.Equal(UpgradeFindingKind.Manual, conflict.Kind);
+        Assert.Equal(UpgradeFindingKind.Warning, conflict.Kind);
         Assert.Equal(
             new UpgradeEvidence(AppPaths.Metadata, 0, "dataTypes[0].allowedContributers"),
             Assert.Single(conflict.Evidence)

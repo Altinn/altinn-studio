@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Notifications;
 using Altinn.App.Core.Helpers;
@@ -13,6 +14,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Request payload for NotifyInstanceOwnerOnInstantiation command.
 /// Contains the notification configuration provided at instantiation time.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record NotifyInstanceOwnerOnInstantiationPayload(InstantiationNotification Notification)
     : CommandRequestPayload;
 

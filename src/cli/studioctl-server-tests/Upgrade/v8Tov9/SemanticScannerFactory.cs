@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Studioctl.Tests.Upgrade.v8Tov9;
 
@@ -25,13 +26,20 @@ internal static class SemanticScannerFactory
             .ToList()
     );
 
-    /// <summary>Compiles <paramref name="source"/> into an in-memory assembly reference named <paramref name="assemblyName"/>.</summary>
-    public static MetadataReference EmitStubAssembly(string assemblyName, string source)
+    /// <summary>
+    /// Compiles <paramref name="source"/> into an in-memory assembly reference named <paramref name="assemblyName"/>,
+    /// against the runtime and <paramref name="references"/>, such as the stub SDK a package stub builds on.
+    /// </summary>
+    public static MetadataReference EmitStubAssembly(
+        string assemblyName,
+        string source,
+        params MetadataReference[] references
+    )
     {
         var compilation = CSharpCompilation.Create(
             assemblyName,
             [CSharpSyntaxTree.ParseText(source)],
-            _runtimeReferences.Value,
+            _runtimeReferences.Value.Concat(references),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
@@ -81,6 +89,19 @@ internal static class SemanticScannerFactory
             .ToList();
 
     /// <summary>
+    /// The compile errors of <paramref name="appFolder"/> against several stub assemblies, such as the App library and
+    /// a client package an app adds to it.
+    /// </summary>
+    public static IReadOnlyList<Diagnostic> CompileErrors(
+        string appFolder,
+        IEnumerable<MetadataReference> sdkReferences
+    ) =>
+        Compile(appFolder, sdkReferences, CSharpParseOptions.Default)
+            .GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToList();
+
+    /// <summary>
     /// The compilation of <paramref name="appFolder"/> against the given stub SDK reference, with the given
     /// preprocessor symbols defined, for assertions about what a migrated file binds to.
     /// </summary>
@@ -101,11 +122,17 @@ internal static class SemanticScannerFactory
             .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), parseOptions, path: path))
             .ToList();
 
+        // An app is an executable, which only matters to the compiler when its Program has top-level statements.
+        var outputKind = trees.Exists(static tree =>
+            tree.GetCompilationUnitRoot().Members.OfType<GlobalStatementSyntax>().Any()
+        )
+            ? OutputKind.ConsoleApplication
+            : OutputKind.DynamicallyLinkedLibrary;
         return CSharpCompilation.Create(
             "Altinn.Application",
             trees,
             _runtimeReferences.Value.Concat(sdkReferences),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            new CSharpCompilationOptions(outputKind)
         );
     }
 }

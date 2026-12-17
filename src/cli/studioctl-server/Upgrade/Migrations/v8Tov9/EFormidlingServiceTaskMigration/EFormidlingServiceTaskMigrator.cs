@@ -181,10 +181,10 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
         if (gate.EnabledAnywhere && !AppRegistersEFormidlingServices(appFolder))
         {
             findings.Add(
-                UpgradeFinding.Warning(
+                UpgradeFinding.Manual(
                     "eformidling.missingRegistration",
-                    "Could not find an eFormidling registration in the app's C# code. The v9 eFormidling "
-                        + "service task fails at runtime without it - make sure Program.cs registers the services "
+                    "Could not find an eFormidling registration in the app's C# code. Without it, v9 stops at "
+                        + "startup where eFormidling is enabled - make sure Program.cs registers the services "
                         + "with AddEFormidling().WithMetadata<T>() (and that T implements IEFormidlingMetadata).",
                     [new(AppPaths.App, 0, "AddEFormidling")]
                 )
@@ -224,8 +224,7 @@ internal sealed class EFormidlingServiceTaskMigrator(UpgradeApp files)
 
     /// <summary>
     /// Best-effort check that the app registers the eFormidling services somewhere in its C# code.
-    /// The legacy backend only logged an error when they were missing; the v9 service task fails the
-    /// process step, so a heads-up during the upgrade saves a runtime surprise.
+    /// The legacy backend only logged an error when they were missing; v9 stops at startup.
     /// </summary>
     private static bool AppRegistersEFormidlingServices(string appFolder)
     {

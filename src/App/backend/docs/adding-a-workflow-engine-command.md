@@ -11,7 +11,10 @@ and [in-flight workflows](workflow-engine-integration.md#in-flight-workflows). P
    A payload record derives from `CommandRequestPayload`. Set `DefaultStepOptions` to override the engine's
    timeout or retry strategy.
 2. For a payload, register it in `Commands/_Base/CommandPayload.cs`: a `[JsonDerivedType]` with a type discriminator
-   on `CommandRequestPayload`, and a `[JsonSerializable]` on `CommandPayloadJsonContext`.
+   on `CommandRequestPayload`, and a `[JsonSerializable]` on `CommandPayloadJsonContext`. Mark the record
+   `[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]`, so a pod defers a payload with a field it does
+   not know. Once released, the payload only gains fields, each with a default, as
+   [in-flight workflows](workflow-engine-integration.md#in-flight-workflows) explains.
 3. Register the command with `services.AddTransient<IWorkflowEngineCommand, MyCommand>()` in
    `AddWorkflowEngineIntegration`, in `DependencyInjection/ServiceCollectionExtensions.cs`.
 4. Add a step that runs the command to the right list in `WorkflowStepSet.cs`:

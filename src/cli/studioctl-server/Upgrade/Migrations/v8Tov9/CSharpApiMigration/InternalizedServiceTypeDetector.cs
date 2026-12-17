@@ -9,9 +9,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// Warn-only detector for the Altinn.App service classes that are internal in v9. Each of them implements
 /// a service interface, and the interface is the supported way to reach the service: an app that
 /// constructed the class itself, or declared a field or parameter with the class as its type, has to
-/// inject the interface from the container instead. Every usage is reported (never rewritten) with the
-/// interface the class implements, since the rewrite from a concrete type to an injected interface is
-/// a design change for the app to make.
+/// inject the interface from the container instead. <see cref="InternalizedServiceTypeMigration"/> rewrites
+/// a class the app only uses as its interface. Every usage it leaves is reported with the interface the
+/// class implements, since that rewrite from a concrete type to an injected interface is a design change
+/// for the app to make.
 /// </summary>
 /// <remarks>
 /// <p>With a semantic model the match is exact: only names that bind to a type in the Altinn.App packages
@@ -25,7 +26,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// </remarks>
 internal sealed class InternalizedServiceTypeDetector
 {
-    private sealed record InternalizedType(string Namespace, string? Interface);
+    /// <param name="Namespace">The namespace of the class.</param>
+    /// <param name="Interface">The interface to inject instead, if there is one.</param>
+    /// <param name="Note">What the app gets through the interface that it did not get from the class.</param>
+    private sealed record InternalizedType(string Namespace, string? Interface, string? Note = null);
 
     private static readonly IReadOnlyDictionary<string, InternalizedType> _types = new Dictionary<
         string,
@@ -69,6 +73,7 @@ internal sealed class InternalizedServiceTypeDetector
         ["FormBootstrapService"] = new("Altinn.App.Core.Features.Bootstrap", null),
         ["InstanceAppOptionsFactory"] = new("Altinn.App.Core.Features.Options", null),
         ["InstanceDataListsFactory"] = new("Altinn.App.Core.Features.DataLists", null),
+        ["InstanceClient"] = new("Altinn.App.Core.Infrastructure.Clients.Storage", "IInstanceClient"),
         ["InstanceEventClient"] = new("Altinn.App.Core.Infrastructure.Clients.Storage", "IInstanceEventClient"),
         ["JoinedAppOptionsProvider"] = new("Altinn.App.Core.Features.Options", "IAppOptionsProvider"),
         ["LayoutEvaluatorStateInitializer"] = new(
@@ -85,7 +90,11 @@ internal sealed class InternalizedServiceTypeDetector
         ["ProcessNavigator"] = new("Altinn.App.Core.Internal.Process", "IProcessNavigator"),
         ["ProcessReader"] = new("Altinn.App.Core.Internal.Process", "IProcessReader"),
         ["ProfileClientCachingDecorator"] = new("Altinn.App.Core.Infrastructure.Clients.Profile", "IProfileClient"),
-        ["ProfileClient"] = new("Altinn.App.Core.Infrastructure.Clients.Profile", "IProfileClient"),
+        ["ProfileClient"] = new(
+            "Altinn.App.Core.Infrastructure.Clients.Profile",
+            "IProfileClient",
+            "which serves user profiles from a cache where the class read a fresh one each time"
+        ),
         ["RegisterERClient"] = new("Altinn.App.Core.Infrastructure.Clients.Register", "IOrganizationClient"),
         ["RequiredLayoutValidator"] = new("Altinn.App.Core.Features.Validation.Default", "IValidator"),
         ["SecretsClient"] = new("Altinn.App.Core.Infrastructure.Clients.KeyVault", "ISecretsClient"),
@@ -240,13 +249,14 @@ internal sealed class InternalizedServiceTypeDetector
     /// <summary>Keep the recommended interface separate from the referenced type.</summary>
     private static CSharpApiMatch WithReplacement(CSharpApiMatch match)
     {
-        var replacement = _types[match.BaseType ?? match.Symbol].Interface;
-        return replacement is null
-            ? match
-            : match with
-            {
-                DisplaySymbol = $"{match.Symbol} (implements {replacement})",
-            };
+        var type = _types[match.BaseType ?? match.Symbol];
+        if (type.Interface is null)
+        {
+            return match;
+        }
+
+        var note = type.Note is null ? "" : $", {type.Note}";
+        return match with { DisplaySymbol = $"{match.Symbol} (implements {type.Interface}{note})" };
     }
 
     private static string LastSegment(string qualifiedName)

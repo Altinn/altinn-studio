@@ -228,6 +228,26 @@ public sealed class EFormidlingRegistrationMigrationTests : IDisposable
     }
 
     [Fact]
+    public void LeavesTheAppsOwnOverloadWithMoreTypeArgumentsAlone()
+    {
+        const string source = """
+            void RegisterCustomAppServices(IServiceCollection services, IConfiguration config)
+            {
+                services.AddEFormidlingServices<Meta, MyReceivers, Extra>(config);
+            }
+            """;
+        _app.Write("Program.cs", source);
+
+        var result = Migrate();
+
+        Assert.Empty(result.Todos);
+        var info = Assert.Single(result.Findings);
+        Assert.Equal("csharp.rewrite.registration.unexpectedArity", info.Code);
+        Assert.Equal(UpgradeFindingKind.Info, info.Kind);
+        Assert.Equal(source, File.ReadAllText(Path.Combine(_app.Root, "App", "Program.cs")));
+    }
+
+    [Fact]
     public void FlagsADroppedArgumentThatWasNotAPlainVariable()
     {
         _app.Write(

@@ -11,7 +11,7 @@ internal sealed class ProjectMigrations(UpgradeApp app, ProjectChecks projectChe
     private const string FeaturesNamespace = "Altinn.App.Core.Features";
     private const string TargetFramework = "net11.0";
     private const int TargetMajorVersion = 9;
-    private const string MinimumPackageVersion = "9.0.0-preview.10";
+    private const string MinimumPackageVersion = "9.0.0-preview.18";
 
     private readonly UpgradeEvidence _project = UpgradeEvidence.File(AppPaths.Project);
     private PackageTarget.Available? _selected;
