@@ -343,6 +343,7 @@ internal sealed class V8ToV9Upgrade(
             new MaskinportenSettingsSection(),
             new ObsoletePathSettings(),
             new ObsoleteSettings(),
+            new RuntimeSettings(),
             new AppFileNameCase(),
             new LaunchSettings(),
             new TextResourceKeys(),

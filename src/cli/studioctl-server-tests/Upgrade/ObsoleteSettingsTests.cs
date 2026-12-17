@@ -25,15 +25,14 @@ public sealed class ObsoleteSettingsTests
                     "EnforceDataTypeTaskId": true
                   },
                   "GeneralSettings": {
-                    "HostName": "local.altinn.cloud",
                     "SoftValidationPrefix": "*WARNING*"
                   },
                   "FeatureManagement": { "JsonObjectInDataResponse": true, "Other": false }
                 }
                 """
             )
-            .WithFile(Development, """{"generalsettings":{"hostname":"localhost"}}""")
-            .WithFile("App/config/appsettings.json", """{"GeneralSettings":{"HostName":"elsewhere"}}""");
+            .WithFile(Development, """{"appsettings":{"enforcedatatypetaskid":true}}""")
+            .WithFile("App/config/appsettings.json", """{"AppSettings":{"EnforceDataTypeTaskId":true}}""");
 
         var run = await UpgradeRun.Of(app, new ObsoleteSettings());
 
@@ -52,8 +51,8 @@ public sealed class ObsoleteSettingsTests
             """,
             run.Text(Settings)
         );
-        Assert.Equal("""{"generalsettings":{}}""", run.Text(Development));
-        Assert.Equal("""{"GeneralSettings":{"HostName":"elsewhere"}}""", run.Text("App/config/appsettings.json"));
+        Assert.Equal("""{"appsettings":{}}""", run.Text(Development));
+        Assert.Equal("""{"AppSettings":{"EnforceDataTypeTaskId":true}}""", run.Text("App/config/appsettings.json"));
         var step = run.Step(Id);
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Equal([Development, Settings], step.ChangedFiles.Select(path => path.Value));
@@ -61,7 +60,7 @@ public sealed class ObsoleteSettingsTests
             step.Findings,
             finding => Assert.Equal(("settings.removed", FindingKind.Changed), (finding.Code, finding.Kind))
         );
-        Assert.Equal(4, step.Findings.Count);
+        Assert.Equal(3, step.Findings.Count);
     }
 
     [Theory]
@@ -91,8 +90,6 @@ public sealed class ObsoleteSettingsTests
     }
 
     [Theory]
-    [InlineData("""{"GeneralSettings":{"HostName":[1,2]}}""", "GeneralSettings:HostName")]
-    [InlineData("""{"generalsettings":{"hostname":{"unowned":1}}}""", "GeneralSettings:HostName")]
     [InlineData("""{"AppSettings":{"EnforceDataTypeTaskId":{"Nested":true}}}""", "AppSettings:EnforceDataTypeTaskId")]
     [InlineData(
         """{"FeatureManagement":{"JsonObjectInDataResponse":[]}}""",
@@ -103,12 +100,12 @@ public sealed class ObsoleteSettingsTests
         var app = TestApp
             .Empty()
             .WithFile(Settings, settings)
-            .WithFile(Development, """{"GeneralSettings":{"HostName":"localhost"}}""");
+            .WithFile(Development, """{"FeatureManagement":{"JsonObjectInDataResponse":true}}""");
 
         var run = await UpgradeRun.Of(app, new ObsoleteSettings());
 
         Assert.Equal(settings, run.Text(Settings));
-        Assert.Equal("""{"GeneralSettings":{}}""", run.Text(Development));
+        Assert.Equal("""{"FeatureManagement":{}}""", run.Text(Development));
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
         var warning = Assert.Single(run.Step(Id).Findings, f => f.Code == "settings.remove");
         Assert.Equal(FindingKind.Warning, warning.Kind);
@@ -123,6 +120,7 @@ public sealed class ObsoleteSettingsTests
     [InlineData(
         """{"AppSettings":{"Hostname":"altinn3local.no"},"MyIntegration":{"HostName":"example.com"},"MySettings":{"JsonObjectInDataResponse":true}}"""
     )]
+    [InlineData("""{"GeneralSettings":{"HostName":"altinn3local.no"}}""")]
     [InlineData("""{}""")]
     public async Task HasNothingToSayAboutFilesWithoutTheSettings(string settings)
     {
@@ -146,7 +144,7 @@ public sealed class ObsoleteSettingsTests
     }
 
     [Fact]
-    public async Task PreservesBomCrLfCommentsAndDoesNotDiscloseHostNameValue()
+    public async Task PreservesBomCrLfAndComments()
     {
         const string before = """
             {
@@ -156,7 +154,6 @@ public sealed class ObsoleteSettingsTests
               },
               // mælk
               "generalSettings": {
-                "HostName": "secret-host",
                 "Other": { "HostName": "keep" }
               },
               "FeatureManagement": {
@@ -192,7 +189,6 @@ public sealed class ObsoleteSettingsTests
             finding =>
             {
                 Assert.Equal("settings.removed", finding.Code);
-                Assert.DoesNotContain("secret-host", finding.Message, StringComparison.Ordinal);
                 Assert.DoesNotContain("taskIds in applicationmetadata.json", finding.Message, StringComparison.Ordinal);
                 Assert.DoesNotContain("instead of a text", finding.Message, StringComparison.Ordinal);
             }
