@@ -36,9 +36,10 @@
     <ProjectReference Include="../Altinn.App.Core/Altinn.App.Core.csproj" />
   </ItemGroup>
 
-  <!-- Shared hosting mechanics are compiled as source to avoid a runtime package dependency. -->
+  <!-- Shared hosting and telemetry are compiled as source to avoid a runtime package dependency. -->
   <PropertyGroup>
     <AltinnStudioCommonHosting>true</AltinnStudioCommonHosting>
+    <AltinnStudioCommonTelemetry>true</AltinnStudioCommonTelemetry>
   </PropertyGroup>
 
   <Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
