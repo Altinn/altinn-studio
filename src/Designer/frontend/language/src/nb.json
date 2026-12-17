@@ -154,7 +154,6 @@
   "admin.workflows.row.steps": "{{completed}} av {{total}} steg fullført",
   "admin.workflows.row.steps_with_errors": "{{completed}} av {{total}} steg fullført, {{withErrors}} feilet underveis",
   "admin.workflows.status": "Status",
-  "admin.workflows.status.abandoned": "Avskrevet",
   "admin.workflows.status.canceled": "Avbrutt",
   "admin.workflows.status.completed": "Fullført",
   "admin.workflows.status.dependency_failed": "Avhengighet feilet",
