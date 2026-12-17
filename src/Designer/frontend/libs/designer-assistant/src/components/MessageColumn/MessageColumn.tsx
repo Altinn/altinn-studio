@@ -14,6 +14,7 @@ import type { WorkflowStatus } from '../../types/WorkflowStatus';
 
 export type MessageColumnProps = {
   texts: AssistantTexts;
+  assistantDocsUrl: string;
   threadId?: string;
   messages: Message[];
   onSubmitMessage: (message: Message) => void;
@@ -26,12 +27,12 @@ export type MessageColumnProps = {
   workflowStatus?: WorkflowStatus;
   canSubmit?: boolean;
   connectionLost?: boolean;
-  enableCompactInterface: boolean;
   currentUser?: User;
 };
 
 export function MessageColumn({
   texts,
+  assistantDocsUrl,
   threadId,
   messages,
   onSubmitMessage,
@@ -44,7 +45,6 @@ export function MessageColumn({
   workflowStatus,
   canSubmit,
   connectionLost,
-  enableCompactInterface,
   currentUser,
 }: MessageColumnProps): ReactElement {
   const workflowIsActive = workflowStatus?.isActive === true;
@@ -72,6 +72,7 @@ export function MessageColumn({
       <UserInput
         ref={inputRef}
         texts={texts}
+        assistantDocsUrl={assistantDocsUrl}
         onSubmitMessage={onSubmitMessage}
         onCancelWorkflow={onCancelWorkflow}
         cancelledMessageContent={cancelledMessageContent}
@@ -79,7 +80,6 @@ export function MessageColumn({
         workflowIsActive={workflowIsActive}
         canSubmit={canSubmit}
         connectionLost={connectionLost}
-        enableCompactInterface={enableCompactInterface}
       />
     </div>
   );

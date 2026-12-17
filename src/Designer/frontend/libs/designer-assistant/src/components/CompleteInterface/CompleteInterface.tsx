@@ -17,7 +17,7 @@ export type CompleteInterfaceProps = Omit<AssistantProps, 'enableCompactInterfac
  */
 export function CompleteInterface({
   texts,
-  aboutAssistantUrl,
+  assistantDocsUrl,
   chatThreads = [],
   messages = [],
   onSubmitMessage,
@@ -79,7 +79,6 @@ export function CompleteInterface({
           ) : (
             <ThreadColumn
               texts={texts}
-              aboutAssistantUrl={aboutAssistantUrl}
               chatThreads={chatThreads}
               selectedThreadId={activeThreadId || undefined}
               onSelectThread={onSelectThread}
@@ -92,6 +91,7 @@ export function CompleteInterface({
         <StudioResizableLayout.Element minimumSize={400}>
           <MessageColumn
             texts={texts}
+            assistantDocsUrl={assistantDocsUrl}
             messages={messages}
             onSubmitMessage={onSubmitMessage}
             onCancelWorkflow={onCancelWorkflow}
@@ -104,7 +104,6 @@ export function CompleteInterface({
             workflowStatus={currentThreadWorkflowStatus}
             canSubmit={canSubmit}
             connectionLost={connectionStatus === 'disconnected' || connectionStatus === 'error'}
-            enableCompactInterface={false}
             currentUser={currentUser}
           />
         </StudioResizableLayout.Element>

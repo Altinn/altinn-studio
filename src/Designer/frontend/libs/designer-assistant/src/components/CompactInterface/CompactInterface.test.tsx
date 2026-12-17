@@ -36,25 +36,26 @@ describe('CompactInterface', () => {
     expect(greetingMessage).toBeInTheDocument();
   });
 
-  it('should not render attachment button', () => {
+  it('should render the attachment button', () => {
     renderCompactInterface();
-    const attachmentButton = screen.queryByRole('button', { name: mockTexts.addAttachment });
+    const attachmentButton = screen.getByRole('button', { name: mockTexts.addAttachment });
 
-    expect(attachmentButton).not.toBeInTheDocument();
+    expect(attachmentButton).toBeInTheDocument();
   });
 
-  it('should not render "allow app changes" switch', () => {
+  it('should render the "allow app changes" switch', () => {
     renderCompactInterface();
-    const allowAppChangesSwitch = screen.queryByRole('checkbox', {
+    const allowAppChangesSwitch = screen.getByRole('switch', {
       name: mockTexts.allowAppChangesSwitch,
     });
 
-    expect(allowAppChangesSwitch).not.toBeInTheDocument();
+    expect(allowAppChangesSwitch).toBeInTheDocument();
   });
 });
 
 const defaultProps: CompactInterfaceProps = {
   texts: mockTexts,
+  assistantDocsUrl: 'https://docs.altinn.studio/assistant/',
   onSubmitMessage,
 };
 

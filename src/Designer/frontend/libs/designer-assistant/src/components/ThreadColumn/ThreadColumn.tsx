@@ -1,15 +1,14 @@
 import { useCallback, useId, useRef } from 'react';
 import type { ReactElement } from 'react';
-import { StudioButton, StudioHeading, StudioLink } from '@designer/components';
+import { StudioButton, StudioHeading } from '@designer/components';
 import classes from './ThreadColumn.module.css';
-import { ExternalLinkIcon, PlusIcon, SidebarLeftIcon } from '@designer/icons';
+import { PlusIcon, SidebarLeftIcon } from '@designer/icons';
 import { ThreadSelector } from './ThreadSelector';
 import type { ChatThread } from '../../types/ChatThread';
 import type { AssistantTexts } from '../../types/AssistantTexts';
 
 export type ThreadColumnProps = {
   texts: AssistantTexts;
-  aboutAssistantUrl: string;
   chatThreads: ChatThread[];
   selectedThreadId?: string;
   onToggleCollapse?: () => void;
@@ -20,7 +19,6 @@ export type ThreadColumnProps = {
 
 export function ThreadColumn({
   texts,
-  aboutAssistantUrl,
   chatThreads,
   selectedThreadId,
   onToggleCollapse,
@@ -69,12 +67,6 @@ export function ThreadColumn({
           onDeleteThread={onDeleteThread}
           onLastThreadDeleted={focusNewThreadButton}
         />
-      </div>
-      <div className={classes.aboutSection}>
-        <StudioLink href={aboutAssistantUrl} target='_blank' rel='noopener noreferrer'>
-          <span>{texts.aboutAssistant}</span>
-          <ExternalLinkIcon />
-        </StudioLink>
       </div>
     </div>
   );

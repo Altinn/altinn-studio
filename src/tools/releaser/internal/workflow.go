@@ -24,16 +24,46 @@ var (
 	errReleaseTargetMissing = errors.New("release target commit is empty")
 )
 
+// WorkflowPhase selects the part of the release workflow to run. The build and publish phases let a release run
+// in separate jobs, with a job between them that signs files.
+type WorkflowPhase string
+
+const (
+	// PhaseAll builds and publishes the release in one run.
+	PhaseAll WorkflowPhase = ""
+	// PhaseBuild validates the release and stages its artifacts, with the files to sign copied out.
+	PhaseBuild WorkflowPhase = "build"
+	// PhasePublish validates the release again, finishes the staged artifacts with the signed files and publishes.
+	PhasePublish WorkflowPhase = "publish"
+)
+
+// ParseWorkflowPhase parses a phase name as the -phase flag takes it.
+func ParseWorkflowPhase(name string) (WorkflowPhase, error) {
+	switch name {
+	case "", "all":
+		return PhaseAll, nil
+	case string(PhaseBuild):
+		return PhaseBuild, nil
+	case string(PhasePublish):
+		return PhasePublish, nil
+	default:
+		return PhaseAll, fmt.Errorf("%w: %s", errWorkflowPhaseInvalid, name)
+	}
+}
+
 // WorkflowConfig configures the release workflow.
 type WorkflowConfig struct {
-	Component             string // Required: component name (e.g., "studioctl")
-	Version               string // Required: version to release (e.g., "v1.0.0")
-	ChangelogPath         string // Optional: override component's default changelog path
-	OutputDir             string // Directory for build artifacts (default: build/release)
-	RepoRoot              string // Repository root directory (for gh CLI, default: ../..)
-	DryRun                bool   // If true, validate but don't create tags/branches/releases
-	Draft                 bool   // If true, create release as draft
-	UnsafeSkipBranchCheck bool   // If true, skip branch validation (for testing)
+	Component             string        // Required: component name (e.g., "studioctl")
+	Version               string        // Required: version to release (e.g., "v1.0.0")
+	ChangelogPath         string        // Optional: override component's default changelog path
+	OutputDir             string        // Directory for build artifacts (default: build/release)
+	RepoRoot              string        // Repository root directory (for gh CLI, default: ../..)
+	Phase                 WorkflowPhase // Part of the workflow to run (default: all of it)
+	ToSignDir             string        // Build phase: directory to copy the files to sign to
+	SignedDir             string        // Publish phase: directory with the signed files
+	DryRun                bool          // If true, validate but don't create tags/branches/releases
+	Draft                 bool          // If true, create release as draft
+	UnsafeSkipBranchCheck bool          // If true, skip branch validation (for testing)
 }
 
 // Workflow orchestrates the release process.
@@ -95,6 +125,9 @@ func NewWorkflow(
 	} else if !filepath.IsAbs(config.OutputDir) {
 		config.OutputDir = filepath.Join(config.RepoRoot, config.OutputDir)
 	}
+	if signingErr := normalizeSigningDirs(&config); signingErr != nil {
+		return nil, signingErr
+	}
 	if normalizeErr := normalizeAndValidatePaths(&config); normalizeErr != nil {
 		return nil, normalizeErr
 	}
@@ -131,6 +164,9 @@ func normalizeAndValidatePaths(config *WorkflowConfig) error {
 
 	repoRoot = filepath.Clean(repoRoot)
 	outputDir = filepath.Clean(outputDir)
+	if outputDir == config.ToSignDir || outputDir == config.SignedDir {
+		return errSigningDirIsOutput
+	}
 
 	resolvedRepoRoot, err := filepath.EvalSymlinks(repoRoot)
 	if err != nil {
@@ -151,6 +187,44 @@ func normalizeAndValidatePaths(config *WorkflowConfig) error {
 
 	config.RepoRoot = resolvedRepoRoot
 	config.OutputDir = resolvedOutputDir
+	return nil
+}
+
+// normalizeSigningDirs checks that the phase has the signing directory it needs, and makes it absolute, since the
+// builder may run its build tools from another directory.
+func normalizeSigningDirs(config *WorkflowConfig) error {
+	var dir *string
+	switch config.Phase {
+	case PhaseAll:
+		if config.ToSignDir != "" || config.SignedDir != "" {
+			return errSigningDirUnexpected
+		}
+		return nil
+	case PhaseBuild:
+		dir = &config.ToSignDir
+		if config.ToSignDir == "" {
+			return errToSignDirRequired
+		}
+		if config.SignedDir != "" {
+			return errSigningDirUnexpected
+		}
+	case PhasePublish:
+		dir = &config.SignedDir
+		if config.SignedDir == "" {
+			return errSignedDirRequired
+		}
+		if config.ToSignDir != "" {
+			return errSigningDirUnexpected
+		}
+	default:
+		return fmt.Errorf("%w: %s", errWorkflowPhaseInvalid, config.Phase)
+	}
+
+	abs, err := filepath.Abs(*dir)
+	if err != nil {
+		return fmt.Errorf("resolve signing directory: %w", err)
+	}
+	*dir = abs
 	return nil
 }
 
@@ -188,30 +262,50 @@ func resolvePathWithExistingParent(path string) (string, error) {
 
 // Run executes the release workflow.
 func (w *Workflow) Run(ctx context.Context) error {
+	if err := w.validateRelease(ctx); err != nil {
+		return err
+	}
+
+	switch w.config.Phase {
+	case PhaseBuild:
+		if err := w.prepareOutputDir(); err != nil {
+			return err
+		}
+		return w.stageArtifacts(ctx)
+	case PhasePublish:
+		if err := w.finishArtifacts(ctx); err != nil {
+			return err
+		}
+	case PhaseAll:
+		if err := w.prepareOutputDir(); err != nil {
+			return err
+		}
+		if err := w.buildArtifacts(ctx); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("%w: %s", errWorkflowPhaseInvalid, w.config.Phase)
+	}
+
+	return w.publish(ctx)
+}
+
+// validateRelease checks the version, tag, branch and changelog. Each phase checks them, so that the publish phase
+// does not publish a release that became invalid while the files were being signed.
+func (w *Workflow) validateRelease(ctx context.Context) error {
 	if err := w.parseTag(); err != nil {
 		return err
 	}
-
 	if err := w.validateTagNotExists(ctx); err != nil {
 		return err
 	}
-
 	if err := w.enforceRefPolicy(ctx); err != nil {
 		return err
 	}
+	return w.handleChangelog(ctx)
+}
 
-	if err := w.handleChangelog(ctx); err != nil {
-		return err
-	}
-
-	if err := w.prepareOutputDir(); err != nil {
-		return err
-	}
-
-	if err := w.buildArtifacts(ctx); err != nil {
-		return err
-	}
-
+func (w *Workflow) publish(ctx context.Context) error {
 	if w.tag.Version.IsPrerelease {
 		w.log.Step("Rechecking prerelease line before publication")
 		if err := w.ensurePrereleaseLineOpen(ctx); err != nil {
@@ -407,6 +501,52 @@ func (w *Workflow) handleChangelog(_ context.Context) error {
 	w.parsedChangelog = cl
 	w.log.Success("Changelog section found")
 	return nil
+}
+
+func (w *Workflow) stageArtifacts(ctx context.Context) error {
+	w.log.Step("Staging release artifacts for signing")
+
+	builder, err := w.signingBuilder()
+	if err != nil {
+		return err
+	}
+	if err := builder.Stage(ctx, w.tag.Version, w.config.OutputDir, w.config.ToSignDir); err != nil {
+		return fmt.Errorf("stage: %w", err)
+	}
+
+	w.log.Success("Staged release artifacts")
+	w.log.Detail("Files to sign", w.config.ToSignDir)
+	return nil
+}
+
+func (w *Workflow) finishArtifacts(ctx context.Context) error {
+	w.log.Step("Finishing release artifacts with signed files")
+
+	builder, err := w.signingBuilder()
+	if err != nil {
+		return err
+	}
+	artifacts, err := builder.Finish(ctx, w.tag.Version, w.config.OutputDir, w.config.SignedDir)
+	if err != nil {
+		return fmt.Errorf("finish: %w", err)
+	}
+
+	w.log.Success(fmt.Sprintf("Finished %d artifacts successfully", len(artifacts)))
+	w.artifacts = append([]string(nil), artifacts...)
+	return nil
+}
+
+//nolint:ireturn // The component supplies the builder. This helper checks its optional signing interface.
+func (w *Workflow) signingBuilder() (SigningBuilder, error) {
+	builder := w.builder
+	if builder == nil {
+		builder = w.component.Builder
+	}
+	signing, ok := builder.(SigningBuilder)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", errBuilderCannotSign, w.component.Name)
+	}
+	return signing, nil
 }
 
 func (w *Workflow) buildArtifacts(ctx context.Context) error {

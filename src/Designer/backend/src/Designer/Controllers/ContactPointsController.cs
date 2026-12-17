@@ -15,6 +15,7 @@ namespace Altinn.Studio.Designer.Controllers.Admin;
 
 [ApiController]
 [Authorize]
+[AutoValidateAntiforgeryToken]
 [Route("designer/api/v1/orgs/{org}/contact-points")]
 public class ContactPointsController(IContactPointsService service) : ControllerBase
 {
