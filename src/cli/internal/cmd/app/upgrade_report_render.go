@@ -37,9 +37,10 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 
 	skipped := 0
 	for _, step := range steps {
-		if len(step.Messages) > 0 && !slices.ContainsFunc(step.Messages, func(message studioctlserver.AppUpgradeMessage) bool {
-			return message.Status != studioctlserver.AppUpgradeStatusSkip
-		}) {
+		if len(step.Messages) > 0 &&
+			!slices.ContainsFunc(step.Messages, func(message studioctlserver.AppUpgradeMessage) bool {
+				return message.Status != studioctlserver.AppUpgradeStatusSkip
+			}) {
 			skipped++
 			continue
 		}

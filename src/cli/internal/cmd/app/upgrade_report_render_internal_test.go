@@ -92,12 +92,18 @@ func TestRenderUpgradeStepsKeepsMultilineTextAligned(t *testing.T) {
 
 func TestRenderUpgradeStepsSummarizesSkippedSteps(t *testing.T) {
 	skip := studioctlserver.AppUpgradeMessage{Text: "No change", Status: studioctlserver.AppUpgradeStatusSkip}
-	skipped := studioctlserver.AppUpgradeStep{Name: "Skipped", Messages: []studioctlserver.AppUpgradeMessage{skip, skip}}
+	skipped := studioctlserver.AppUpgradeStep{
+		Name:     "Skipped",
+		Messages: []studioctlserver.AppUpgradeMessage{skip, skip},
+	}
 	got := renderedLines(t, []studioctlserver.AppUpgradeStep{skipped})
 	if !slices.Equal(got, []string{"1 step had nothing to change"}) {
 		t.Errorf("one skipped step: %q", got)
 	}
-	changed := studioctlserver.AppUpgradeStep{Name: "Project", Messages: []studioctlserver.AppUpgradeMessage{{Text: "Updated", Status: studioctlserver.AppUpgradeStatusOK}}}
+	changed := studioctlserver.AppUpgradeStep{
+		Name:     "Project",
+		Messages: []studioctlserver.AppUpgradeMessage{{Text: "Updated", Status: studioctlserver.AppUpgradeStatusOK}},
+	}
 	got = renderedLines(t, []studioctlserver.AppUpgradeStep{skipped, changed, skipped})
 	want := []string{" OK    Project  Updated", "2 steps had nothing to change"}
 	if !slices.Equal(got, want) {
