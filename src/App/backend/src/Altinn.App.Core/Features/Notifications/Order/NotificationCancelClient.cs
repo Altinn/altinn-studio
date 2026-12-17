@@ -1,9 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models.Notifications.Order;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -14,24 +12,18 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
     private readonly ILogger<NotificationCancelClient> _logger;
     private readonly HttpClient _httpClient;
     private readonly PlatformSettings _platformSettings;
-    private readonly IAppMetadata _appMetadata;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly Telemetry? _telemetry;
 
     public NotificationCancelClient(
         ILogger<NotificationCancelClient> logger,
         HttpClient httpClient,
         IOptions<PlatformSettings> platformSettings,
-        IAppMetadata appMetadata,
-        IAccessTokenGenerator accessTokenGenerator,
         Telemetry? telemetry = null
     )
     {
         _logger = logger;
         _httpClient = httpClient;
         _platformSettings = platformSettings.Value;
-        _appMetadata = appMetadata;
-        _accessTokenGenerator = accessTokenGenerator;
         _telemetry = telemetry;
     }
 
@@ -41,16 +33,10 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
 
         try
         {
-            var application = _appMetadata.ApplicationMetadata;
-
             var uri = _platformSettings.ApiNotificationEndpoint.TrimEnd('/') + $"/orders/{notificationOrderId}/cancel";
 
             using var httpRequestMessage = new HttpRequestMessage(HttpMethod.Put, uri);
             httpRequestMessage.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            httpRequestMessage.Headers.Add(
-                Constants.General.PlatformAccessTokenHeaderName,
-                _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App)
-            );
 
             using var httpResponseMessage = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
             string? httpContent = null;

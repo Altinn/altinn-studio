@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.EFormidling.Configuration;
 using Altinn.App.Core.EFormidling.Interface;
@@ -11,10 +10,8 @@ using Altinn.App.Core.EFormidling.Models.SBD;
 using Altinn.App.Core.Exceptions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -34,10 +31,7 @@ internal sealed class EFormidlingClient : IEFormidlingClient
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient _client;
-    private readonly PlatformSettings _platformSettings;
     private readonly IAuthenticationTokenResolver _tokenResolver;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
-    private readonly IAppMetadata _appMetadata;
     private readonly Telemetry? _telemetry;
 
     public EFormidlingClient(HttpClient httpClient, IServiceProvider serviceProvider)
@@ -45,10 +39,7 @@ internal sealed class EFormidlingClient : IEFormidlingClient
         ArgumentNullException.ThrowIfNull(httpClient);
 
         _tokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
-        _accessTokenGenerator = serviceProvider.GetRequiredService<IAccessTokenGenerator>();
-        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
         _telemetry = serviceProvider.GetService<Telemetry>();
-        _platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
 
         EFormidlingClientSettings settings = serviceProvider
             .GetRequiredService<IOptions<EFormidlingClientSettings>>()
@@ -164,7 +155,7 @@ internal sealed class EFormidlingClient : IEFormidlingClient
         ArgumentException.ThrowIfNullOrWhiteSpace(messageId);
         using Activity? activity = _telemetry?.StartEFormidlingGetMessageStatusActivity();
 
-        using HttpRequestMessage request = CreateGatewayRequest(
+        using var request = new HttpRequestMessage(
             HttpMethod.Get,
             $"statuses?messageId={Uri.EscapeDataString(messageId)}"
         );
@@ -175,38 +166,17 @@ internal sealed class EFormidlingClient : IEFormidlingClient
     }
 
     /// <summary>
-    /// A read through the platform gateway. Carries the subscription key alone.
+    /// An operation on the shipment, with a service owner token as the bearer.
     /// </summary>
     /// <remarks>
-    /// The subscription key is not what admits the request — <c>GET statuses</c> was verified against
-    /// tt02 to accept a request bearing no credentials whatsoever — but it identifies the app to the
-    /// gateway's product, which the quota and rate limit are counted against. The tokens the shipment
-    /// calls mint are deliberately skipped: nothing here reads them, and
-    /// <see cref="IAccessTokenGenerator.GenerateAccessToken(string, string)"/> signs a certificate on
-    /// every call, on a path the delivery wait polls repeatedly.
-    /// </remarks>
-    private HttpRequestMessage CreateGatewayRequest(HttpMethod method, string requestUri)
-    {
-        var request = new HttpRequestMessage(method, requestUri);
-        request.Headers.Add(General.SubscriptionKeyHeaderName, _platformSettings.SubscriptionKey);
-        return request;
-    }
-
-    /// <summary>
-    /// An operation on the shipment. Carries the subscription key, the app's platform access token, and a
-    /// service owner token.
-    /// </summary>
-    /// <remarks>
-    /// Both tokens are required, and they are not independent. The gateway takes the
-    /// <c>AltinnIntegrationPointToken</c> as the subject of an RFC 7662 introspection call to Altinn
-    /// Authentication, and authenticates <em>that call</em> with whatever arrives in
-    /// <c>Authorization</c>. An absent or unacceptable <c>Authorization</c> therefore fails the
-    /// introspection, which the gateway reports as "requires a valid integration point access token" —
-    /// naming the header that was fine. Verified against tt02: the subscription key plus both tokens
-    /// reaches the integrasjonspunkt, and dropping either produces that same 401.
+    /// The gateway takes the app's platform access token in <c>AltinnIntegrationPointToken</c> as the subject of an
+    /// RFC 7662 introspection call to Altinn Authentication, and authenticates <em>that call</em> with whatever
+    /// arrives in <c>Authorization</c>. The platform proxy adds the access token and the subscription key, so an
+    /// absent or unacceptable <c>Authorization</c> is what fails the introspection, which the gateway reports as
+    /// "requires a valid integration point access token", naming the header that was fine.
     /// <para>
     /// So the bearer has to be a token introspection accepts, which is why this resolves a service
-    /// owner token rather than the current user's — a shipment runs from a workflow-engine callback,
+    /// owner token rather than the current user's. A shipment runs from a workflow-engine callback,
     /// where there is no user to borrow one from.
     /// </para>
     /// </remarks>
@@ -218,13 +188,6 @@ internal sealed class EFormidlingClient : IEFormidlingClient
     )
     {
         var request = new HttpRequestMessage(method, requestUri) { Content = content };
-        request.Headers.Add(General.SubscriptionKeyHeaderName, _platformSettings.SubscriptionKey);
-
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
-        string platformAccessToken = _accessTokenGenerator.GenerateAccessToken(
-            applicationMetadata.Org,
-            applicationMetadata.AppIdentifier.App
-        );
 
         JwtToken serviceOwnerToken = await _tokenResolver.GetAccessToken(
             AuthenticationMethod.ServiceOwner(),
@@ -235,7 +198,6 @@ internal sealed class EFormidlingClient : IEFormidlingClient
             AuthorizationSchemes.Bearer,
             serviceOwnerToken.Value
         );
-        request.Headers.Add(General.EFormidlingAccessTokenHeaderName, platformAccessToken);
 
         return request;
     }

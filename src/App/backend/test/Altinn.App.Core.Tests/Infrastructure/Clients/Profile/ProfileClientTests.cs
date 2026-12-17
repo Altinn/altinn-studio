@@ -7,7 +7,6 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Profile;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,10 +48,6 @@ public class ProfileClientTests
         };
         appMetadataMock.Setup(am => am.ApplicationMetadata).Returns(appMetadata);
         services.AddSingleton(appMetadataMock.Object);
-
-        var tokenGenerator = new Mock<IAccessTokenGenerator>();
-        tokenGenerator.Setup(t => t.GenerateAccessToken("ttd", "test")).Returns("access-token");
-        services.AddSingleton(tokenGenerator.Object);
 
         const string validJwtToken =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";

@@ -64,11 +64,21 @@ namespace Altinn.App.Core.Configuration
         public string ApiRegisterEndpoint { get; set; }
         public string ApiStorageEndpoint { get; set; }
         public string ApiWorkflowEngineEndpoint { get; set; }
-        public string SubscriptionKey { get; set; }
     }
 }
 namespace Altinn.App.Core.Constants
 {
+    public static class AltinnClaimTypes
+    {
+        public const string AuthenticationLevel = "urn:altinn:authlevel";
+        public const string AuthenticationMethod = "urn:altinn:authenticatemethod";
+        public const string Org = "urn:altinn:org";
+        public const string OrgNumber = "urn:altinn:orgNumber";
+        public const string PartyId = "urn:altinn:partyid";
+        public const string RepresentingPartyId = "urn:altinn:representingpartyid";
+        public const string UserId = "urn:altinn:userid";
+        public const string UserName = "urn:altinn:username";
+    }
     public static class AuthzConstants
     {
         public const string POLICY_INSTANCE_COMPLETE = "InstanceComplete";
@@ -86,9 +96,7 @@ namespace Altinn.App.Core.Constants
         public const string AppTokenName = "AltinnToken";
         public const string AuthorizationTokenHeaderName = "Authorization";
         public const string DesignerCookieName = "AltinnStudioDesigner";
-        public const string EFormidlingAccessTokenHeaderName = "AltinnIntegrationPointToken";
         public const string RuntimeCookieName = "AltinnStudioRuntime";
-        public const string SubscriptionKeyHeaderName = "Ocp-Apim-Subscription-Key";
     }
     public enum HostingEnvironment
     {
@@ -551,12 +559,12 @@ namespace Altinn.App.Core.Extensions
     }
     public static class HttpClientExtension
     {
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> DeleteAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> GetAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> GetStreamingAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PatchAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PostAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PutAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> DeleteAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> GetAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> GetStreamingAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PatchAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PostAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PutAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public static class HttpContextExtensions
     {

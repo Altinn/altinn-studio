@@ -2,15 +2,12 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Events;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -26,8 +23,6 @@ internal sealed class EventsClient : IEventsClient
     private readonly GeneralSettings _generalSettings;
     private readonly HttpClient _client;
     private readonly Telemetry? _telemetry;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
-    private readonly IAppMetadata _appMetadata;
 
     private readonly AuthenticationMethod _defaultAuthenticationMethod = StorageAuthenticationMethod.CurrentUser();
 
@@ -39,15 +34,12 @@ internal sealed class EventsClient : IEventsClient
     public EventsClient(HttpClient httpClient, IServiceProvider serviceProvider)
     {
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
-        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
-        _accessTokenGenerator = serviceProvider.GetRequiredService<IAccessTokenGenerator>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
         var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
         _generalSettings = serviceProvider.GetRequiredService<IOptions<GeneralSettings>>().Value;
 
         httpClient.BaseAddress = new Uri(platformSettings.ApiEventsEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;
     }
@@ -87,9 +79,6 @@ internal sealed class EventsClient : IEventsClient
             SpecVersion = "1.0",
             Source = new Uri($"{baseUrl}instances/{instance.Id}"),
         };
-        Application app = _appMetadata.ApplicationMetadata;
-        string accessToken = _accessTokenGenerator.GenerateAccessToken(app?.Org, app?.Id.Split("/")[1]);
-
         JwtToken token = await _authenticationTokenResolver.GetAccessToken(
             authenticationMethod ?? _defaultAuthenticationMethod,
             cancellationToken
@@ -102,7 +91,6 @@ internal sealed class EventsClient : IEventsClient
             "app",
             new StringContent(serializedCloudEvent, Encoding.UTF8, "application/json"),
             idempotencyKey,
-            accessToken,
             cancellationToken
         );
 

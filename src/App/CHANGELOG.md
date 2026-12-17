@@ -32,6 +32,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - the role name stays the app's name
 - A user who must log in is sent to `PlatformFrontendSettings:LoginUrl`, the login page the frontend also uses, rather than to an address built from `PlatformSettings:ApiAuthenticationEndpoint`, which can point inside the runtime cluster. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - An app started with `dotnet run` or from an IDE gets the setup of the libraries' runtime version from `studioctl app env`, also when it references the libraries from a checkout. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- The libraries no longer log `Successfully validated the token.` for each request. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Fixed
 
@@ -44,6 +45,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The experimental components `SimpleTable` and `AddToList` are removed, with the feature flag `SimpleTableEnabled`. Use `RepeatingGroup` for rows in the data model, or `List` with `secure` and an `IInstanceDataListProvider` for other rows, such as from an external API. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 - Breaking: The Application Insights SDK is removed, with `AppSettings:UseOpenTelemetry`, `AppSettings:UseOpenTelemetryCollector`, the `ApplicationInsights` settings, `IdentityTelemetryFilter` and `HealthTelemetryFilter`. Record telemetry with `ILogger`, `ActivitySource` or `Meter`, and write a telemetry processor as an OpenTelemetry processor. `studioctl app upgrade v9` removes the settings and reports the code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: `LoadAppConfig()` is removed, and so are `RUNTIME_APP_SECRETS_DIR`, its file name variables and the JSON files the app read from that directory. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: Apps send no subscription key or platform access token to the platform, since the platform proxy adds both. `PlatformSettings.SubscriptionKey`, `General.SubscriptionKeyHeaderName`, `IAccessTokenGenerator` and the `platformAccessToken` parameters of the `HttpClient` extensions are removed. `studioctl app upgrade v9` removes the settings and reports the code. ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
+- Breaking: The libraries no longer bring in `JWTCookieAuthentication` or `Altinn.Common.AccessTokenClient`, nor `Microsoft.Azure.KeyVault` with them. Use `AltinnClaimTypes` for claim types and `IAuthenticationContext` for the caller and its token. `studioctl app upgrade v9` rewrites the claim types and reports the rest. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Security
 

@@ -311,8 +311,16 @@ public class CallbackUserAnalyzerTests
             { "_ = AuthenticationHelper.GetUserId(context);", "AuthenticationHelper.GetUserId(context)" },
             { "_ = tokenProvider.GetUserToken();", "tokenProvider.GetUserToken()" },
             {
-                "_ = JwtTokenUtil.GetTokenFromContext(context, \"cookie\");",
-                "JwtTokenUtil.GetTokenFromContext(context, \"cookie\")"
+                "_ = context.Request.Cookies[General.RuntimeCookieName];",
+                "context.Request.Cookies[General.RuntimeCookieName]"
+            },
+            {
+                "_ = context.Request.Cookies[\"AltinnStudioRuntime\"];",
+                "context.Request.Cookies[\"AltinnStudioRuntime\"]"
+            },
+            {
+                "_ = context.Request.Cookies.TryGetValue(General.RuntimeCookieName, out var cookie);",
+                "context.Request.Cookies.TryGetValue(General.RuntimeCookieName, out var cookie)"
             },
         };
 
@@ -338,6 +346,8 @@ public class CallbackUserAnalyzerTests
                 _ = context.Request.Headers["Accept"];
                 _ = context.Request.Headers.TryGetValue("Accept", out var accept);
                 _ = context.Request.Headers.Accept;
+                _ = context.Request.Cookies["AltinnPartyId"];
+                _ = context.Request.Cookies.TryGetValue("altinnstudioruntime", out var other);
                 context.User = new ClaimsPrincipal();
                 (context.User, var count) = (new ClaimsPrincipal(), 1);
                 _ = new ClaimsPrincipal().GetUserIdAsInt();
@@ -1363,7 +1373,7 @@ public class CallbackUserAnalyzerTests
 
     private static string ReadIn(string declaration, string baseList, string statements) =>
         Usings
-        + "using AltinnCore.Authentication.Utils;\n"
+        + "using Altinn.App.Core.Constants;\n"
         + "using Microsoft.AspNetCore.Authentication;\n"
         + "using Microsoft.Net.Http.Headers;\n"
         + $$"""
@@ -1395,7 +1405,6 @@ public class CallbackUserAnalyzerTests
         _ = typeof(Altinn.App.Core.Helpers.UserHelper).Assembly;
         _ = typeof(Altinn.App.Clients.Fiks.FiksArkiv.IFiksArkivMessageHandler).Assembly;
         _ = typeof(Altinn.Platform.Storage.Interface.Models.Instance).Assembly;
-        _ = typeof(AltinnCore.Authentication.Utils.JwtTokenUtil).Assembly;
         _ = typeof(Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions).Assembly;
         _ = typeof(Microsoft.AspNetCore.Http.HttpContext).Assembly;
         _ = typeof(Microsoft.AspNetCore.Http.DefaultHttpContext).Assembly;

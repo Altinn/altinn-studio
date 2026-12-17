@@ -858,7 +858,7 @@ public sealed class InstanceClientTests : IDisposable
     private void InitializeMocks(HttpResponseMessage[] httpResponseMessages, string[] urlPart)
     {
         PlatformSettings platformSettings = TestRuntimeConfiguration.Fill(
-            new PlatformSettings { ApiStorageEndpoint = "http://localhost/", SubscriptionKey = "key" }
+            new PlatformSettings { ApiStorageEndpoint = "http://localhost/" }
         );
         _platformSettingsOptions.Setup(s => s.Value).Returns(platformSettings);
 

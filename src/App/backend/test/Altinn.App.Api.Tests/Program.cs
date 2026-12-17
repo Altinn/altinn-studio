@@ -1,5 +1,6 @@
 using Altinn.App.Api.Extensions;
 using Altinn.App.Api.Helpers;
+using Altinn.App.Api.Infrastructure.Authentication;
 using Altinn.App.Api.Tests;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Mocks;
@@ -19,7 +20,6 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Tests.Common;
 using Altinn.App.Tests.Common.Mocks;
-using AltinnCore.Authentication.JwtCookie;
 using App.IntegrationTests.Mocks.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -113,7 +113,6 @@ void ConfigureMockServices(IServiceCollection services, ConfigurationManager con
     );
     services.AddTransient<IInstanceClient>(sp => sp.GetRequiredService<InstanceClientMockSi>());
     services.AddSingleton<Altinn.Common.PEP.Interfaces.IPDP, PepWithPDPAuthorizationMockSI>();
-    services.AddSingleton<IPostConfigureOptions<JwtCookieOptions>, JwtCookiePostConfigureOptionsStub>();
     services.AddTransient<DataClientMock>();
     services.AddTransient<IDataClientWithStorageMetadata>(sp =>
         (IDataClientWithStorageMetadata)sp.GetRequiredService<IDataClient>()
@@ -130,29 +129,16 @@ void ConfigureMockServices(IServiceCollection services, ConfigurationManager con
     services.AddTransient<IAppModel, AppModelMock<Program>>();
     services.AddTransient<IEventsClient, EventsClientMock>();
     services.AddTransient<ISignClient, SignClientMock>();
-    services.PostConfigureAll<JwtCookieOptions>(options =>
+    services.PostConfigureAll<RuntimeAuthenticationOptions>(options =>
     {
+        // The tokens of the tests are signed with the key of JwtTokenMock.
+        options.ConfigurationManager = new ConfigurationManagerStub();
+
         // During tests we generate tokens immediately before trying to validate them.
         // Depending on the clock implementation used from the current OS, the clock may not be
         // monotonically increasing, so there is a non-zero chance we experience issues with 'nbf' for example
         // So since this is only relevant during tests we just amp up the clock skew to be safe
         options.TokenValidationParameters.ClockSkew = TimeSpan.FromSeconds(10);
-
-        // Failed token validation during tests should output logs
-        options.Events = new JwtCookieEvents
-        {
-            OnAuthenticationFailed = (context) =>
-            {
-                var services = context.HttpContext.RequestServices;
-                var logger = services.GetRequiredService<ILogger<JwtCookieOptions>>();
-                logger.LogError(context.Exception, "Authentication failed");
-                return Task.CompletedTask;
-            },
-            OnTokenValidated = (context) =>
-            {
-                return Task.CompletedTask;
-            },
-        };
     });
 }
 

@@ -6,11 +6,9 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -30,8 +28,6 @@ internal sealed class PersonClient : IPersonClient
     };
 
     private readonly HttpClient _httpClient;
-    private readonly IAppMetadata _appMetadata;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly IAuthenticationTokenResolver _authenticationTokenResolver;
 
     private readonly AuthenticationMethod _defaultAuthenticationMethod = StorageAuthenticationMethod.CurrentUser();
@@ -47,11 +43,8 @@ internal sealed class PersonClient : IPersonClient
 
         var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
         _httpClient.BaseAddress = new Uri(platformSettings.ApiRegisterEndpoint);
-        _httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        _accessTokenGenerator = serviceProvider.GetRequiredService<IAccessTokenGenerator>();
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
-        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
     }
 
     /// <inheritdoc/>
@@ -79,13 +72,6 @@ internal sealed class PersonClient : IPersonClient
 
     private async Task AddAuthHeaders(HttpRequestMessage request, StorageAuthenticationMethod? authenticationMethod)
     {
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
-        string issuer = application.Org;
-        string appName = application.AppIdentifier.App;
-        request.Headers.Add(
-            General.PlatformAccessTokenHeaderName,
-            _accessTokenGenerator.GenerateAccessToken(issuer, appName)
-        );
         JwtToken token = await _authenticationTokenResolver.GetAccessToken(
             authenticationMethod ?? _defaultAuthenticationMethod
         );

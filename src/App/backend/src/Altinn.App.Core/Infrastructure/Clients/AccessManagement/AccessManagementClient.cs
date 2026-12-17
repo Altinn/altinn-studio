@@ -6,8 +6,6 @@ using Altinn.App.Core.Features.AccessManagement;
 using Altinn.App.Core.Internal.AccessManagement.Exceptions;
 using Altinn.App.Core.Internal.AccessManagement.Helpers;
 using Altinn.App.Core.Internal.AccessManagement.Models;
-using Altinn.App.Core.Internal.App;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -19,15 +17,11 @@ namespace Altinn.App.Core.Infrastructure.Clients.AccessManagement;
 /// </summary>
 /// <param name="logger">The logger.</param>
 /// <param name="httpClient">The httpClient.</param>
-/// <param name="appMetadata">The application metadata.</param>
-/// <param name="accessTokenGenerator">The access token generator.</param>
 /// <param name="platformSettings">The platform settings.</param>
 /// <param name="telemetry">Telemetry.</param>
 internal sealed class AccessManagementClient(
     ILogger<AccessManagementClient> logger,
     HttpClient httpClient,
-    IAppMetadata appMetadata,
-    IAccessTokenGenerator accessTokenGenerator,
     IOptions<PlatformSettings> platformSettings,
     Telemetry? telemetry = null
 ) : IAccessManagementClient
@@ -47,7 +41,6 @@ internal sealed class AccessManagementClient(
         try
         {
             UrlHelper urlHelper = new(platformSettings.Value);
-            var application = appMetadata.ApplicationMetadata;
 
             var uri = urlHelper.CreateInstanceDelegationUrl(delegation.ResourceId, delegation.InstanceId);
             var body = JsonSerializer.Serialize(DelegationRequest.ConvertToDto(delegation));
@@ -58,7 +51,7 @@ internal sealed class AccessManagementClient(
                 delegation.ResourceId
             );
 
-            using HttpRequestMessage httpRequestMessage = CreateRequestMessage(application, uri, body);
+            using HttpRequestMessage httpRequestMessage = CreateRequestMessage(uri, body);
             using (httpResponseMessage = await httpClient.SendAsync(httpRequestMessage, cancellationToken))
             {
                 httpContent = await httpResponseMessage.Content.ReadAsStringAsync(cancellationToken);
@@ -87,7 +80,6 @@ internal sealed class AccessManagementClient(
         try
         {
             UrlHelper urlHelper = new(platformSettings.Value);
-            var application = appMetadata.ApplicationMetadata;
 
             var uri = urlHelper.CreateInstanceRevokeUrl(delegation.ResourceId, delegation.InstanceId);
             var body = JsonSerializer.Serialize(DelegationRequest.ConvertToDto(delegation));
@@ -97,7 +89,7 @@ internal sealed class AccessManagementClient(
                 delegation.ResourceId
             );
 
-            using HttpRequestMessage httpRequestMessage = CreateRequestMessage(application, uri, body);
+            using HttpRequestMessage httpRequestMessage = CreateRequestMessage(uri, body);
             using (httpResponseMessage = await httpClient.SendAsync(httpRequestMessage, cancellationToken))
             {
                 httpContent = await httpResponseMessage.Content.ReadAsStringAsync(cancellationToken);
@@ -135,15 +127,13 @@ internal sealed class AccessManagementClient(
         return response ?? throw new JsonException("Couldn't deserialize access management response.");
     }
 
-    private HttpRequestMessage CreateRequestMessage(Models.ApplicationMetadata application, string uri, string body)
+    private static HttpRequestMessage CreateRequestMessage(string uri, string body)
     {
         var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, uri)
         {
             Content = new StringContent(body, new MediaTypeHeaderValue(ApplicationJsonMediaType)),
         };
         httpRequestMessage.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(ApplicationJsonMediaType));
-        var token = accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App);
-        httpRequestMessage.Headers.Add(Constants.General.PlatformAccessTokenHeaderName, token);
         return httpRequestMessage;
     }
 

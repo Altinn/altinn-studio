@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
@@ -71,7 +70,6 @@ internal sealed class AuthorizationClient : IAuthorizationClient
 
         var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
         httpClient.BaseAddress = new Uri(platformSettings.ApiAuthorizationEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;
         _authorizedPartiesUrl = QueryHelpers.AddQueryString(

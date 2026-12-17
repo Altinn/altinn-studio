@@ -7,7 +7,6 @@ using Altinn.App.Core.Features.Notifications.Order;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Order;
-using Altinn.Common.AccessTokenClient.Services;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -62,11 +61,10 @@ public class NotificationCancelClientTests
     }
 
     [Fact]
-    public async Task Cancel_VerifyAccessTokenHeader()
+    public async Task Cancel_SendsNoAccessToken()
     {
         // Arrange
         var notificationOrderId = Guid.NewGuid();
-        const string expectedToken = "token";
 
         HttpRequestMessage? capturedRequest = null;
 
@@ -95,9 +93,8 @@ public class NotificationCancelClientTests
 
         // Assert
         capturedRequest.Should().NotBeNull();
-        capturedRequest!
-            .Headers.Should()
-            .ContainSingle(h => h.Key == General.PlatformAccessTokenHeaderName && h.Value.Contains(expectedToken));
+        // The platform proxy adds the app's platform access token.
+        capturedRequest!.Headers.Should().NotContainKey("PlatformAccessToken");
     }
 
     [Fact]
@@ -240,10 +237,6 @@ public class NotificationCancelClientTests
         var appDataMock = new Mock<IAppMetadata>();
         appDataMock.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata($"ttd/{appId}"));
         services.AddSingleton<IAppMetadata>(appDataMock.Object);
-
-        var accessTokenGenerator = new Mock<IAccessTokenGenerator>();
-        accessTokenGenerator.Setup(a => a.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>())).Returns("token");
-        services.AddSingleton<IAccessTokenGenerator>(accessTokenGenerator.Object);
 
         services.AddSingleton<IOptions<PlatformSettings>>(
             Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.PlatformSettings())

@@ -59,11 +59,8 @@ using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine.DependencyInjection;
-using Altinn.Common.AccessTokenClient.Configuration;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Common.PEP.Implementation;
 using Altinn.Common.PEP.Interfaces;
-using AltinnCore.Authentication.Constants;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -132,8 +129,6 @@ public static class ServiceCollectionExtensions
         services.AddHybridCache();
 
         services.TryAddTransient<IUserTokenProvider, UserTokenProvider>();
-        services.TryAddTransient<AccessTokenGenerator>();
-        services.TryAddTransient<IAccessTokenGenerator, PlatformAccessTokenGenerator>();
         services.TryAddTransient<IApplicationLanguage, Internal.Language.ApplicationLanguage>();
         services.TryAddTransient<IAuthorizationService, AuthorizationService>();
         services.AddTransient<InstanceDataUnitOfWorkInitializer>();
@@ -171,7 +166,6 @@ public static class ServiceCollectionExtensions
         // Services for Altinn App
         services.TryAddTransient<IPDP, PDPAppSI>();
         services.TryAddTransient<IPrefill, PrefillSI>();
-        services.TryAddTransient<ISigningCredentialsResolver, SigningCredentialsResolver>();
         // AppFilesAccessor itself is loaded and registered by AddAltinnAppServices through AppFilesDI.AddAppFiles
         services.TryAddSingleton<IAppMetadata, AppMetadata>();
         services.TryAddSingleton<IAppResources, AppResourcesSI>();
@@ -199,7 +193,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ModelSerializationService>();
         services.Configure<Common.PEP.Configuration.PepSettings>(configuration.GetSection("PEPSettings"));
         services.Configure<Common.PEP.Configuration.PlatformSettings>(configuration.GetSection("PlatformSettings"));
-        services.Configure<AccessTokenSettings>(configuration.GetSection("AccessTokenSettings"));
         services.Configure<FrontEndSettings>(configuration.GetSection(nameof(FrontEndSettings)));
         services.Configure<PlatformFrontendSettings>(configuration.GetSection(nameof(PlatformFrontendSettings)));
         services.Configure<PdfGeneratorSettings>(configuration.GetSection(nameof(PdfGeneratorSettings)));

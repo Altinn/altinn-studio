@@ -10,7 +10,6 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Models;
 using Altinn.App.PlatformServices.Tests.Mocks;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -21,8 +20,6 @@ namespace Altinn.App.Core.Tests.Implementation;
 public class PersonClientTests
 {
     private readonly IOptions<PlatformSettings> _platformSettingsOptions;
-    private readonly Mock<IAppMetadata> _appMetadata;
-    private readonly Mock<IAccessTokenGenerator> _accessTokenGenerator;
     private readonly Mock<IAuthenticationTokenResolver> _authenticationTokenResolver;
 
     // Valid JWT format required by JwtToken.Parse
@@ -33,16 +30,6 @@ public class PersonClientTests
     {
         PlatformSettings platformSettings = new() { ApiRegisterEndpoint = "http://real.domain.com" };
         _platformSettingsOptions = Options.Create(platformSettings);
-
-        _appMetadata = new Mock<IAppMetadata>();
-        _appMetadata
-            .Setup(s => s.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("ttd/app") { Org = "ttd", Id = "ttd/app" });
-
-        _accessTokenGenerator = new Mock<IAccessTokenGenerator>();
-        _accessTokenGenerator
-            .Setup(s => s.GenerateAccessToken(It.Is<string>(org => org == "ttd"), It.Is<string>(app => app == "app")))
-            .Returns("accesstoken");
 
         _authenticationTokenResolver = new Mock<IAuthenticationTokenResolver>();
         _authenticationTokenResolver
@@ -70,15 +57,14 @@ public class PersonClientTests
         var actual = await target.GetPerson("personnummer", "lastname", cancellationToken: CancellationToken.None);
 
         // Assert
-        _appMetadata.VerifyAll();
-        _accessTokenGenerator.VerifyAll();
         _authenticationTokenResolver.VerifyAll();
 
         Assert.NotNull(platformRequest);
 
         Assert.Equal(HttpMethod.Get, platformRequest!.Method);
         Assert.Equal($"Bearer {ValidJwtToken}", platformRequest!.Headers.Authorization!.ToString());
-        Assert.Equal("accesstoken", platformRequest!.Headers.GetValues(General.PlatformAccessTokenHeaderName).First());
+        // The platform proxy adds the app's platform access token.
+        Assert.False(platformRequest!.Headers.Contains("PlatformAccessToken"));
         Assert.StartsWith("http://real.domain.com", platformRequest!.RequestUri!.ToString());
         Assert.EndsWith("persons", platformRequest!.RequestUri!.ToString());
         Assert.Equal("personnummer", platformRequest!.Headers.GetValues("X-Ai-NationalIdentityNumber").First());
@@ -151,8 +137,6 @@ public class PersonClientTests
     {
         var services = new ServiceCollection();
         services.AddSingleton(_platformSettingsOptions);
-        services.AddSingleton(_appMetadata.Object);
-        services.AddSingleton(_accessTokenGenerator.Object);
         services.AddSingleton(_authenticationTokenResolver.Object);
         var serviceProvider = services.BuildServiceProvider();
 

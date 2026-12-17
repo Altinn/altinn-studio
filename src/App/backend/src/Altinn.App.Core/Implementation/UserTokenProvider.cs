@@ -1,7 +1,5 @@
-using System.Diagnostics.CodeAnalysis;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Internal.Auth;
-using AltinnCore.Authentication.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
@@ -11,11 +9,6 @@ namespace Altinn.App.Core.Implementation;
 /// Represents an implementation of <see cref="IUserTokenProvider"/> using the HttpContext to obtain
 /// the JSON Web Token needed for the application to make calls to other services.
 /// </summary>
-/// <remarks>
-/// This class is excluded from code doverage because we have no good way of mocking the HttpContext.
-/// There are also very little code to test as most of the logic are in an imported package.
-/// </remarks>
-[ExcludeFromCodeCoverage]
 internal sealed class UserTokenProvider : IUserTokenProvider
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
@@ -38,6 +31,8 @@ internal sealed class UserTokenProvider : IUserTokenProvider
     /// <returns>The JSON Web Token of the current user.</returns>
     public string GetUserToken()
     {
-        return JwtTokenUtil.GetTokenFromContext(_httpContextAccessor.HttpContext, _jwtCookieName);
+        HttpContext context =
+            _httpContextAccessor.HttpContext ?? throw new InvalidOperationException("No HTTP context available");
+        return RequestToken.Read(context, _jwtCookieName);
     }
 }

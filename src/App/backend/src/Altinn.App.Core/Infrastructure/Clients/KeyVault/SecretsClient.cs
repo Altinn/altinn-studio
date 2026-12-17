@@ -1,5 +1,4 @@
 using Altinn.App.Core.Internal.Secrets;
-using AltinnCore.Authentication.Constants;
 using Microsoft.Azure.KeyVault;
 using Microsoft.Azure.KeyVault.Models;
 using Microsoft.Azure.KeyVault.WebKey;
