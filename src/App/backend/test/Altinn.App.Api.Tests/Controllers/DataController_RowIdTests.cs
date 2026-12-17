@@ -128,6 +128,41 @@ public sealed class DataControllerRowIdTests : ApiTestBase
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Get_WhenRenderingPdf_ReturnsWhatTheReadHookChangedWithoutWriting(bool includeRowId)
+    {
+        TestState state = CreateState(ProcessStatus.Idle);
+        var dataClient = CreateDataClient(state, () => CreateModel());
+        var dataProcessor = new Mock<IDataProcessor>(MockBehavior.Strict);
+        dataProcessor
+            .Setup(processor =>
+                processor.ProcessDataRead(It.IsAny<Instance>(), state.DataElementId, It.IsAny<Skjema>(), language: null)
+            )
+            .Callback<Instance, Guid?, object, string?>(
+                (_, _, model, _) => Assert.IsType<Skjema>(model).Melding!.Name = "from-read-hook"
+            )
+            .Returns(Task.CompletedTask);
+
+        using HttpClient client = CreateClient(dataClient, CreateInstanceClient(state), dataProcessor);
+        client.DefaultRequestHeaders.Add("X-Altinn-IsPdf", "true");
+        Skjema response = await GetModel(client, state, includeRowId);
+
+        Assert.Equal("from-read-hook", response.Melding!.Name);
+        dataClient.Verify(
+            client =>
+                client.UpdateFormData(
+                    It.IsAny<Instance>(),
+                    It.IsAny<object>(),
+                    It.IsAny<DataElement>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Theory]
     [InlineData(ProcessStatus.Processing)]
     public async Task GetWithRowIds_WhenAcquireWinsPersistenceRace_ReturnsInitializedSnapshotWithoutRetrying(
         ProcessStatus acquiredStatus
