@@ -85,14 +85,15 @@ public sealed class RestoreResultTests
     }
 
     [Fact]
-    public void OnlyMissingAssembliesAreReportedEvenWhenTheirPackagesChange()
+    public void OnlyAPackageTheResultLacksReportsTheAssembliesNothingElseProvides()
     {
         var before = RestoreResult.Read(
             """
             {
               "project":{"frameworks":{"net8.0":{"dependencies":{"Client":{}}}}},
               "targets":{"net8.0":{
-                "Client/1":{"type":"package","dependencies":{"Original":"1","Retained":"1"}},
+                "Client/1":{"type":"package","dependencies":{"Gone":"1","Original":"1","Retained":"1"}},
+                "Gone/1":{"type":"package"},
                 "Original/1":{"type":"package"},
                 "Retained/1":{"type":"package"}
               }}
@@ -110,6 +111,7 @@ public sealed class RestoreResultTests
         );
         (string Package, string File)[] assemblies =
         [
+            ("Gone", "Gone.dll"),
             ("Original", "Models.dll"),
             ("Retained", "Helpers.dll"),
             ("Retained", "Types.dll"),
@@ -124,8 +126,41 @@ public sealed class RestoreResultTests
         );
 
         var warning = Assert.Single(warnings);
-        Assert.Contains("Extensions.dll, Types.dll from Retained through Client.", warning.Message);
-        Assert.DoesNotContain("Helpers.dll", warning.Message);
+        Assert.Contains("Gone.dll from Gone through Client.", warning.Message);
+    }
+
+    [Fact]
+    public void APackageTheResultStillHasIsNotLostWhenItsAssemblyIsRenamed()
+    {
+        var before = RestoreResult.Read(
+            """
+            {
+              "project":{"frameworks":{"net8.0":{"dependencies":{"Client":{}}}}},
+              "targets":{"net8.0":{
+                "Client/1":{"type":"package","dependencies":{"Policy":"5"}},
+                "Policy/5":{"type":"package","compile":{"lib/net8.0/Old.dll":{}}}
+              }}
+            }
+            """u8.ToArray()
+        );
+        var after = RestoreResult.Read(
+            """
+            {"targets":{"net11.0":{
+              "Client/2":{"type":"package","dependencies":{"Policy":"5"}},
+              "Policy/5":{"type":"package","compile":{"lib/net11.0/New.dll":{}}}
+            }}}
+            """u8.ToArray()
+        );
+        (string Package, string File)[] assemblies = [("Policy", "Old.dll")];
+        var used = assemblies.ToLookup(asset => asset.Package, asset => asset.File, StringComparer.OrdinalIgnoreCase);
+
+        var warnings = V9Packages.LostDependencies(
+            new PackageUsage(Assert.IsType<ResolvedPackages>(before.Packages), used),
+            Assert.IsType<ResolvedPackages>(after.Packages),
+            AppPath.Parse(AppPaths.Project)
+        );
+
+        Assert.Empty(warnings);
     }
 
     [Theory]

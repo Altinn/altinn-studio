@@ -111,8 +111,10 @@ internal sealed record V9Packages(
                 if (!seen.Add(id) || !before.Dependencies.ContainsKey(id))
                     continue;
                 queue.Enqueue((id, $"{parent.Path} -> {id}"));
+                // A package the result still has keeps its assemblies, even under a new file name.
                 if (
                     !original.UsedAssemblies.Contains(id)
+                    || after.Dependencies.ContainsKey(id)
                     || after.ProvidedByFramework.Contains(id)
                     || (retired.Contains(id) && !before.Direct.Contains(parent.Id))
                 )
