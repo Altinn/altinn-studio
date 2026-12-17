@@ -1550,20 +1550,20 @@ internal sealed partial class EngineRepository
     }
 
     /// <inheritdoc/>
-    public async Task BatchUpdateHeartbeats(
+    public async Task<IReadOnlyList<Guid>> BatchUpdateHeartbeats(
         IReadOnlyList<(Guid WorkflowId, Guid LeaseToken)> leases,
         TimeSpan staleThreshold,
         CancellationToken cancellationToken
     )
     {
         if (leases.Count == 0)
-            return;
+            return [];
 
         using var activity = Metrics.Source.StartActivity("EngineRepository.BatchUpdateHeartbeats");
         using var slot = await limiter.AcquireDbSlot(activity?.Context, cancellationToken);
 
         var now = timeProvider.GetUtcNow();
-        var updatedBefore = now - staleThreshold;
+        var recentSince = now - staleThreshold;
 
         var ids = new Guid[leases.Count];
         var tokens = new Guid[leases.Count];
@@ -1575,22 +1575,37 @@ internal sealed partial class EngineRepository
 
         try
         {
+            IReadOnlyList<Guid> lost = [];
             await ExecuteWithRetry(
                 async ct =>
                 {
                     await using var conn = await dataSource.OpenConnectionAsync(ct);
                     // (id, lease_token) paired via unnest so WHERE matches both columns on the
                     // same row — ANY(@ids) + ANY(@tokens) would accept any cross-product.
-                    // Stale-token rows silently no-op: the new owner's lease token is on the row,
-                    // the old worker's heartbeat write skips it, and the row keeps aging normally.
+                    // A row that no longer carries the caller's lease gets no heartbeat and keeps aging, and the
+                    // SELECT names it, so the caller can stop running a workflow it no longer holds.
+                    // A recent updated_at alone does not skip the heartbeat, since a cancel request moves it and says
+                    // nothing about the worker. Nor does a recent heartbeat_at, or each beat could skip the next.
+                    // The SELECT is its own statement because the UPDATE can wait on another write to the row. Under
+                    // read committed only a new snapshot sees that write: a reclaim that took the lease, or the
+                    // worker's own write-back, which makes the UPDATE skip a row whose lease still holds.
                     const string sql = """
                         UPDATE engine.workflows w
-                        SET heartbeat_at = @now
+                        SET heartbeat_at = GREATEST(w.heartbeat_at, @now)
                         FROM unnest(@ids, @lease_tokens) AS i(id, lease_token)
                         WHERE w.id = i.id
                           AND w.lease_token = i.lease_token
                           AND w.status = @status
-                          AND w.updated_at < @updatedBefore
+                          AND (w.updated_at < @recentSince OR w.heartbeat_at < @recentSince);
+
+                        SELECT i.id
+                        FROM unnest(@ids, @lease_tokens) AS i(id, lease_token)
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM engine.workflows w
+                            WHERE w.id = i.id
+                              AND w.lease_token = i.lease_token
+                              AND w.status = @status
+                        )
                         """;
 
                     await using var cmd = new NpgsqlCommand(sql, conn);
@@ -1598,12 +1613,19 @@ internal sealed partial class EngineRepository
                     cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", ids));
                     cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("lease_tokens", tokens));
                     cmd.Parameters.Add(new NpgsqlParameter<int>("status", (int)PersistentItemStatus.Processing));
-                    cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("updatedBefore", updatedBefore));
+                    cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("recentSince", recentSince));
 
-                    await cmd.ExecuteNonQueryAsync(ct);
+                    var found = new List<Guid>();
+                    await using var reader = await cmd.ExecuteReaderAsync(ct);
+                    while (await reader.ReadAsync(ct))
+                    {
+                        found.Add(reader.GetGuid(0));
+                    }
+                    lost = found;
                 },
                 cancellationToken
             );
+            return lost;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1677,6 +1699,9 @@ internal sealed partial class EngineRepository
                     // Lease-token CAS: mismatched rows are silently skipped; RETURNING yields the
                     // accepted ids, any input id not in that set is lease-lost.
                     //
+                    // @now is read before retries and the wait for a connection. A write that stays Processing keeps a
+                    // newer heartbeat that landed meanwhile, since moving it back would let the sweep reclaim early.
+                    //
                     // Writes leaving Processing clear LeaseToken, preserving the invariant
                     // "LeaseToken IS NOT NULL iff Status = Processing". Without this, a frozen
                     // worker's later CAS could match a row that has since moved on under the
@@ -1688,7 +1713,7 @@ internal sealed partial class EngineRepository
                             backoff_until        = v.backoff_until,
                             throttled_until      = v.throttled_until,
                             execution_started_at = v.execution_started_at,
-                            heartbeat_at         = CASE WHEN v.status = @processing THEN @now ELSE NULL END,
+                            heartbeat_at         = CASE WHEN v.status = @processing THEN GREATEST(w.heartbeat_at, @now) ELSE NULL END,
                             lease_token          = CASE WHEN v.status = @processing THEN w.lease_token ELSE NULL END,
                             engine_trace_context = v.engine_trace_context
                         FROM (
