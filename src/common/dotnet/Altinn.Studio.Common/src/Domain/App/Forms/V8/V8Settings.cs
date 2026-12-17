@@ -38,6 +38,47 @@ static class V8Settings
     public static AppSetting<bool> EnableEFormidling { get; } = AppSetting.Flag("AppSettings:EnableEFormidling");
 
     /// <summary>
+    /// Whether the app exports its telemetry with OpenTelemetry, where it otherwise sends it with the Application
+    /// Insights SDK. Off when not given. v9 always exports with OpenTelemetry.
+    /// </summary>
+    public static AppSetting<bool> UseOpenTelemetry { get; } = AppSetting.Flag("AppSettings:UseOpenTelemetry");
+
+    /// <summary>
+    /// Whether an app that exports with OpenTelemetry sends its telemetry to a collector, where it otherwise sends it
+    /// to Application Insights. v9 always sends it to the collector the runtime or studioctl gives it.
+    /// </summary>
+    public static AppSetting<bool> UseOpenTelemetryCollector { get; } =
+        AppSetting.Flag("AppSettings:UseOpenTelemetryCollector");
+
+    /// <summary>The section of the settings of the Application Insights SDK, which v9 does not use.</summary>
+    public const string ApplicationInsightsSection = "ApplicationInsights";
+
+    /// <summary>
+    /// The instrumentation key v8 sends telemetry to Application Insights with, read from the settings in development.
+    /// </summary>
+    public static AppSetting<string> ApplicationInsightsInstrumentationKey { get; } =
+        AppSetting.Text(ApplicationInsightsSection + ":InstrumentationKey");
+
+    /// <summary>
+    /// The connection string v8 sends telemetry to Application Insights with, read from the settings in development.
+    /// </summary>
+    public static AppSetting<string> ApplicationInsightsConnectionString { get; } =
+        AppSetting.Text(ApplicationInsightsSection + ":ConnectionString");
+
+    /// <summary>The section of the settings of the Application Insights logger provider, which v9 does not have.</summary>
+    public const string ApplicationInsightsLogging = "Logging:ApplicationInsights";
+
+    /// <summary>The lowest level of the logs the Application Insights logger provider sends.</summary>
+    public static AppSetting<string> ApplicationInsightsLogLevel { get; } =
+        AppSetting.Text(ApplicationInsightsLogging + ":LogLevel:Default");
+
+    /// <summary>
+    /// What the keys of the OpenTelemetry SDK's own settings start with, ignoring case. The SDK reads them from the root
+    /// of the configuration, where they are usually environment variables.
+    /// </summary>
+    public const string OpenTelemetrySdkPrefix = "OTEL_";
+
+    /// <summary>
     /// The section v8 binds the settings of Fiks Arkiv from when the app's code names none. An app names another with
     /// <c>WithFiksArkivConfig</c> or <c>ConfigureFiksArkiv</c>.
     /// </summary>
