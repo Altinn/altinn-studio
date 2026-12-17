@@ -111,13 +111,18 @@ func comparePrerelease(a, b string) int {
 // compareIdentifier orders numeric identifiers numerically and below alphanumeric ones, which
 // are ordered as ASCII text.
 func compareIdentifier(a, b string) int {
-	aNum, aErr := strconv.Atoi(a)
-	bNum, bErr := strconv.Atoi(b)
-	aIsNum := aErr == nil
-	bIsNum := bErr == nil
+	aIsNum := isNumericIdentifier(a)
+	bIsNum := isNumericIdentifier(b)
 	switch {
 	case aIsNum && bIsNum:
-		return cmp.Compare(aNum, bNum)
+		// Without leading zeros, which semver forbids, a longer number is a larger one. Comparing the
+		// digits as text keeps numbers of any size exact.
+		a = strings.TrimLeft(a, "0")
+		b = strings.TrimLeft(b, "0")
+		if c := cmp.Compare(len(a), len(b)); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
 	case aIsNum:
 		return -1
 	case bIsNum:
@@ -125,4 +130,9 @@ func compareIdentifier(a, b string) int {
 	default:
 		return strings.Compare(a, b)
 	}
+}
+
+// isNumericIdentifier reports whether a prerelease identifier holds only digits.
+func isNumericIdentifier(identifier string) bool {
+	return identifier != "" && strings.Trim(identifier, "0123456789") == ""
 }
