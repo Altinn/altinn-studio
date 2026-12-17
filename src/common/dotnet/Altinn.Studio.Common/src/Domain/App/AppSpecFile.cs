@@ -682,6 +682,11 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not a client id. Write the client id of the identity in Microsoft Entra ID in lower case, such as "
+            + "0f8fad5b-d9cb-469f-a165-70867728950e.";
     }
 
     /// <summary>
@@ -698,6 +703,11 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not a host name. Write only the first part of the host, such as example-owner for "
+            + "example-owner.apps.altinn.no, in lower case letters, digits and hyphens.";
     }
 
     /// <summary>
@@ -715,6 +725,11 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not a path the app can answer under. Start and end it with /, such as /api/, and use letters, "
+            + $"digits, ., _, ~ and -, at most {AppRoutes.MaxPathLength} characters.";
     }
 
     /// <summary>A value is in the list twice.</summary>
@@ -728,5 +743,8 @@ abstract record AppSpecProblem
 
         /// <summary>The value.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Value} is in the list twice. Remove one of them.";
     }
 }
