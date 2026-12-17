@@ -28,7 +28,6 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
     private const string App = "contributer-restriction";
     private const int InstanceOwnerPartyId = 500600;
 
-    private static readonly Guid _carriedMailboxId = new("018f4e00-0000-7000-8000-0000000000bb");
     private static readonly Guid _mintedMailboxId = new("018f4e00-0000-7000-8000-0000000000cc");
     private static readonly DateTimeOffset _deadline = new(2026, 8, 30, 12, 0, 0, TimeSpan.Zero);
 
@@ -38,28 +37,16 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
     public WorkflowEngineCallbackControllerCarryTests(ITestOutputHelper outputHelper)
         : base(outputHelper) { }
 
-    /// <summary>
-    /// Stands in for whichever command the callback resolves: reports the carry it was handed and, on request,
-    /// records a mailbox the way the mint does.
-    /// </summary>
-    private sealed class CarryProbeCommand : IWorkflowEngineCommand
+    private sealed class CarryProbeCommand : ISnapshotCommand
     {
         public static string Key => "CarryProbe";
 
-        public CarriedMailbox? SeenMailbox { get; private set; }
-
-        public bool Mints { get; set; }
-
         public string GetKey() => Key;
 
-        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+        public Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context)
         {
-            SeenMailbox = context.StateCarry.FindMailbox(StageIndex);
-            if (Mints)
-            {
-                context.StateCarry.RecordMailbox(StageIndex, _mintedMailboxId, _deadline);
-            }
-
+            context.Instance.Process.CurrentTask.ElementId = "Changed";
+            context.StateCarry.RecordMailbox(StageIndex, _mintedMailboxId, _deadline);
             return Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
         }
     }
@@ -75,18 +62,13 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
             Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
         };
 
-    private async Task<(WorkflowCallbackState Returned, CarryProbeCommand Probe)> RunCallback(
-        Guid? incomingMailboxId,
-        bool mints
-    )
+    private async Task<(string Incoming, string Returned)> RunCallback(Guid? incomingMailboxId)
     {
         var instanceGuid = Guid.NewGuid();
-        var probe = new CarryProbeCommand { Mints = mints };
-
         using HttpClient client = GetRootedClient(
             Org,
             App,
-            configureServices: services => services.AddSingleton<IWorkflowEngineCommand>(probe)
+            configureServices: services => services.AddSingleton<IWorkflowEngineCommand, CarryProbeCommand>()
         );
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
@@ -113,7 +95,11 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),
-            State = signer.Sign(JsonSerializer.Serialize(incoming), SigningDomain.CallbackState),
+            // Indented so re-serializing the state would change its bytes.
+            State = signer.Sign(
+                JsonSerializer.Serialize(incoming, new JsonSerializerOptions { WriteIndented = true }),
+                SigningDomain.CallbackState
+            ),
         };
 
         using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
@@ -129,51 +115,30 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
         );
         Assert.NotNull(callbackResponse?.State);
 
-        var returned = JsonSerializer.Deserialize<WorkflowCallbackState>(
-            signer.Verify(callbackResponse.State, SigningDomain.CallbackState)
-        )!;
-        return (returned, probe);
+        return (payload.State, callbackResponse.State);
     }
 
     [Fact]
-    public async Task Callback_ForwardsTheCarriedMailboxToACommandThatIgnoresIt()
+    public async Task SnapshotCommand_RecordingAMailbox_DiscardsInstanceChanges()
     {
-        (WorkflowCallbackState returned, CarryProbeCommand probe) = await RunCallback(_carriedMailboxId, mints: false);
+        (_, string state) = await RunCallback(incomingMailboxId: null);
 
-        Assert.Equal(_carriedMailboxId, probe.SeenMailbox?.Id);
-        Assert.Equal(_deadline, probe.SeenMailbox?.Deadline);
-        AssertPublishes(returned, _carriedMailboxId);
-    }
-
-    [Fact]
-    public async Task Callback_PublishesAMailboxTheCommandRecorded()
-    {
-        (WorkflowCallbackState returned, CarryProbeCommand probe) = await RunCallback(
-            incomingMailboxId: null,
-            mints: true
-        );
-
-        Assert.Null(probe.SeenMailbox);
-        AssertPublishes(returned, _mintedMailboxId);
-    }
-
-    [Fact]
-    public async Task Callback_ForAWorkflowWithNoMailbox_PublishesNone()
-    {
-        (WorkflowCallbackState returned, CarryProbeCommand probe) = await RunCallback(
-            incomingMailboxId: null,
-            mints: false
-        );
-
-        Assert.Null(probe.SeenMailbox);
-        Assert.Null(returned.Mailboxes);
-    }
-
-    private static void AssertPublishes(WorkflowCallbackState returned, Guid mailboxId)
-    {
+        var returned = JsonSerializer.Deserialize<WorkflowCallbackState>(Services.OpenCallbackState(state));
+        Assert.NotNull(returned);
+        Assert.Equal("Task_1", returned.Instance.Process?.CurrentTask?.ElementId);
+        Assert.Equal(9, returned.InstanceVersion);
+        Assert.Equal(4, returned.ProcessStateVersion);
         Assert.NotNull(returned.Mailboxes);
         CarriedMailbox published = Assert.Contains("0", returned.Mailboxes);
-        Assert.Equal(mailboxId, published.Id);
+        Assert.Equal(_mintedMailboxId, published.Id);
         Assert.Equal(_deadline, published.Deadline);
+    }
+
+    [Fact]
+    public async Task SnapshotCommand_RecordingTheSameMailbox_EchoesTheOriginalSignedState()
+    {
+        (string incoming, string returned) = await RunCallback(_mintedMailboxId);
+
+        Assert.Equal(incoming, returned);
     }
 }

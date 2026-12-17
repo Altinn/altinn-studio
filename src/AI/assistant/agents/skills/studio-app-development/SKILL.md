@@ -21,8 +21,8 @@ The versions differ in these places. The skill for each topic has the details.
 | eFormidling | An `eFormidling` service task, or the `eFormidling` block in `applicationmetadata.json` | An `eFormidling` service task only. The block fails the build. |
 | Page HTML | `views/Home/Index.cshtml` loads the frontend. Custom CSS and JavaScript go there. | The app builds the page. It links every file directly in `wwwroot/custom-css/` and `wwwroot/custom-js/`, in name order. `config/assets.json` adds external files only, as `{"stylesheets": [{"url": "..."}], "scripts": [{"url": "..."}]}`. If `Index.cshtml` is still there, the app serves it instead. |
 
-[The upgrade guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/) describes the other main
-differences.
+[What the upgrade changes](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/) describes the other
+main differences.
 
 A v9 app checks its configuration files when it builds. Each error or warning has a code that starts with
 `ALTINNAPP`, names the file and says what to change. The skills' version files state the rules it checks.
@@ -120,5 +120,5 @@ studio-app-lib skill says which interface does what and how to register it.
 - [Grensesnitt for egen kode (v9)](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/extension-points/):
   every interface a v9 app can implement, and the page that describes each one.
 - [Hvorfor v9?](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/): why v9 exists and what it changes.
-- [Slik oppgraderer du appen fra v8 til v9](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/): the
+- [Dette endrer oppgraderingen i appen din](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/): the
   main changes the upgrade makes in an app, for a version difference the table above does not cover.

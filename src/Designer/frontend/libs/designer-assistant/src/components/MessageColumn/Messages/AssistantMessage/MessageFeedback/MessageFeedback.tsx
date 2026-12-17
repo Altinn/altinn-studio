@@ -1,22 +1,10 @@
 import type { ReactElement } from 'react';
 import { useState } from 'react';
-import {
-  StudioButton,
-  StudioDialog,
-  StudioFormGroup,
-  StudioHeading,
-  StudioTextarea,
-} from '@designer/components';
-import {
-  ThumbDownIcon,
-  ThumbUpIcon,
-  ThumbDownFillIcon,
-  ThumbUpFillIcon,
-  PaperplaneFillIcon,
-  XMarkIcon,
-} from '@designer/icons';
+import { StudioButton } from '@designer/components';
+import { ThumbDownIcon, ThumbUpIcon, ThumbDownFillIcon, ThumbUpFillIcon } from '@designer/icons';
 import type { MessageFeedbackTexts } from '../../../../../types/AssistantTexts';
 import type { FeedbackPayload } from '../../../../../types/UserFeedback';
+import { FeedbackDialog } from './FeedbackDialog';
 import classes from './MessageFeedback.module.css';
 
 export type MessageFeedbackProps = {
@@ -32,10 +20,7 @@ export function MessageFeedback({
   onSubmit,
   onClear,
 }: MessageFeedbackProps): ReactElement {
-  const [isDialogOpen, setIsDialogOpen] = useState<boolean>(false);
   const [selectedVote, setSelectedVote] = useState<boolean | null>(null);
-  const [commentText, setCommentText] = useState<string>('');
-  const commentPlaceholder = selectedVote === true ? texts.thumbsUp : texts.thumbsDown;
 
   const handleVoteClick = (vote: boolean): void => {
     if (currentVote === vote && onClear) {
@@ -43,24 +28,11 @@ export function MessageFeedback({
       return;
     }
     setSelectedVote(vote);
-    setIsDialogOpen(true);
   };
 
-  const handleSendFeedback = (): void => {
+  const handleSendFeedback = (comment: string | undefined): void => {
     if (selectedVote === null) return;
-
-    const trimmedComment = commentText.trim();
-    onSubmit({
-      thumbsUp: selectedVote,
-      comment: trimmedComment || undefined,
-    });
-    handleDialogClose();
-  };
-
-  const handleDialogClose = (): void => {
-    setIsDialogOpen(false);
-    setSelectedVote(null);
-    setCommentText('');
+    onSubmit({ thumbsUp: selectedVote, comment });
   };
 
   return (
@@ -87,33 +59,12 @@ export function MessageFeedback({
           icon={currentVote === false ? <ThumbDownFillIcon /> : <ThumbDownIcon />}
         />
       </div>
-
-      <StudioDialog open={isDialogOpen} closedby='any' onClose={handleDialogClose}>
-        <StudioDialog.Block>
-          <StudioHeading level={2}>{texts.heading}</StudioHeading>
-        </StudioDialog.Block>
-        <StudioDialog.Block className={classes.dialogContent}>
-          <StudioFormGroup legend={texts.detailsLabel} tagText={texts.detailsOptionalTag}>
-            <StudioTextarea
-              value={commentText}
-              onChange={(event) => setCommentText(event.target.value)}
-              placeholder={commentPlaceholder}
-            />
-          </StudioFormGroup>
-          <div className={classes.dialogActions}>
-            <StudioButton
-              variant='primary'
-              onClick={handleSendFeedback}
-              icon={<PaperplaneFillIcon />}
-            >
-              {texts.submit}
-            </StudioButton>
-            <StudioButton variant='secondary' onClick={handleDialogClose} icon={<XMarkIcon />}>
-              {texts.cancel}
-            </StudioButton>
-          </div>
-        </StudioDialog.Block>
-      </StudioDialog>
+      <FeedbackDialog
+        texts={texts}
+        vote={selectedVote}
+        onSend={handleSendFeedback}
+        onClose={() => setSelectedVote(null)}
+      />
     </>
   );
 }

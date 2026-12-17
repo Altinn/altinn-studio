@@ -386,8 +386,7 @@ public class DataController : ControllerBase
                     dataMutator,
                     taskId,
                     finalChanges,
-                    ignoredValidators,
-                    language
+                    ignoredValidators
                 );
             }
 
@@ -822,8 +821,7 @@ public class DataController : ControllerBase
                     dataMutator,
                     instance.Process.CurrentTask.ElementId,
                     changes,
-                    ignoredValidatorsList,
-                    language
+                    ignoredValidatorsList
                 );
             }
 

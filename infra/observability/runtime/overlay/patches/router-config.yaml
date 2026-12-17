@@ -71,6 +71,15 @@ spec:
         log_statements:
           - context: resource
             statements: *route
+      # Traefik's http.client.request.duration has the backend pod's IP and port as
+      # server.address, which tells us nothing about the app, and every deploy or restart starts
+      # new series, hundreds of thousands across the clusters. Its http.server.request.duration
+      # passes. After transform/route, so it matches Traefik by the pod it came from.
+      filter/ingress_client_metrics:
+        error_mode: ignore
+        metrics:
+          metric:
+            - 'resource.attributes["altinn.telemetry.route"] == "ingress" and metric.name == "http.client.request.duration"'
       # Telemetry from a pod transform/route doesn't know. Dropped rather than sent to our
       # workspace or the service owner's.
       # otelcol_processor_filter_*_filtered{filter="filter/unrouted"} counts it.
@@ -175,7 +184,7 @@ spec:
           exporters: [nop]
         metrics/in:
           receivers: [otlp]
-          processors: [memory_limiter, filter/exporter_calls, resource/untrusted, resource_detection/aks, k8s_attributes, transform/route, resource/environment, resource/service_owner, transform/drop]
+          processors: [memory_limiter, filter/exporter_calls, resource/untrusted, resource_detection/aks, k8s_attributes, transform/route, filter/ingress_client_metrics, resource/environment, resource/service_owner, transform/drop]
           exporters: [routing/metrics]
         metrics/studio:
           receivers: [routing/metrics]

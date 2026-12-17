@@ -991,6 +991,16 @@ const common = {
           ),
       ),
       new CG.prop(
+        'requiredIndicatorStyle',
+        new CG.enum('tag', 'asterisk')
+          .optional({ default: 'tag' })
+          .setTitle('Required indicator style', 'Markering av obligatoriske felt')
+          .setDescription(
+            'How required fields are marked. "tag" shows a "Må fylles ut" tag after the label. "asterisk" shows * after the label, and a banner explaining it at the top of pages with required fields. Components cannot override it.',
+            'Hvordan obligatoriske felt markeres. "tag" viser en «Må fylles ut»-tag etter ledeteksten. "asterisk" viser * etter ledeteksten, og et banner som forklarer den øverst på sider med obligatoriske felt. Komponenter kan ikke overstyre den.',
+          ),
+      ),
+      new CG.prop(
         'autoSaveBehavior',
         new CG.enum('onChangeFormData', 'onChangePage')
           .optional({ default: 'onChangeFormData' })

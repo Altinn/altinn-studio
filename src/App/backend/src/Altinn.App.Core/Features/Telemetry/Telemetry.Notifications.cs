@@ -81,12 +81,6 @@ partial class Telemetry
         [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum OrderType
         {
-            [Display(Name = "sms")]
-            Sms,
-
-            [Display(Name = "email")]
-            Email,
-
             [Display(Name = "future")]
             Future,
         }

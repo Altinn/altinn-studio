@@ -1,4 +1,4 @@
-# expect: /spec/secrets/all Tag
+# expect: /spec/secrets/all 7:10-7:11 Tag
 # The tag ! makes true a string.
 apiVersion: altinn.studio/v1
 kind: App

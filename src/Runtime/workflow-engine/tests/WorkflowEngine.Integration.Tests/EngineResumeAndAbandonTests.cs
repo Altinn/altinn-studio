@@ -1,7 +1,10 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Testcontainers.PostgreSql;
@@ -719,6 +722,82 @@ public sealed class EngineResumeAndAbandonTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Resume_BetweenClaimAndDependencyLoad_DependentWaitsForTheResumedDependency()
+    {
+        const string parentPath = "/parent-resumed-during-claim";
+        const string dependentPath = "/dependent-claimed-before-resume";
+        var parentRunTime = TimeSpan.FromSeconds(2);
+
+        SetupWireMock();
+        _wireMock
+            .Given(Request.Create().WithPath(parentPath).UsingAnyMethod())
+            .AtPriority(1)
+            .RespondWith(Response.Create().WithStatusCode(500));
+
+        var hook = new ClaimLoadHook();
+        await using var factory = new EngineWebApplicationFactory<Program>(
+            _postgres.GetConnectionString(),
+            builder =>
+            {
+                builder.UseSetting("EngineSettings:Concurrency:MaxWorkers", "5");
+                builder.UseSetting("EngineSettings:DefaultStepRetryStrategy:MaxRetries", "0");
+                builder.UseSetting("EngineSettings:MaintenanceInterval", "00:00:00.2500000");
+                builder.ConfigureTestServices(services =>
+                    services.ConfigureDbContext<EngineDbContext>(options => options.AddInterceptors(hook))
+                );
+            }
+        );
+        using var client = factory.CreateClient();
+
+        var parentId = await EnqueueWorkflow(factory, CreateWebhookStep(parentPath));
+        await WaitForTerminalStatus(parentId, PersistentItemStatus.Failed);
+
+        _wireMock.Reset();
+        SetupWireMock();
+        _wireMock
+            .Given(Request.Create().WithPath(parentPath).UsingAnyMethod())
+            .AtPriority(1)
+            .RespondWith(Response.Create().WithStatusCode(200).WithDelay(parentRunTime));
+
+        ResumeWorkflowResponse? resumed = null;
+        hook.Arm(
+            notLoading: parentId,
+            async () =>
+            {
+                using var resumeClient = factory.CreateClient();
+                using var response = await resumeClient.PostAsync(
+                    $"{WorkflowsPath}/{parentId}/resume?cascade=true",
+                    content: null
+                );
+                Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+                resumed = await response.Content.ReadFromJsonAsync<ResumeWorkflowResponse>();
+            }
+        );
+
+        // The parent is Failed, so the claim gate lets the dependent through, and the resume lands before its load.
+        var dependentId = await EnqueueDependentWorkflow(client, parentId, dependentPath);
+        await hook.Fired.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+
+        // The cascade found the dependent claimed, not DependencyFailed, so the race was hit.
+        Assert.NotNull(resumed);
+        Assert.Empty(resumed.CascadeResumed);
+
+        await WaitForTerminalStatus(parentId, PersistentItemStatus.Completed);
+        await WaitForTerminalStatus(dependentId, PersistentItemStatus.Completed, TimeSpan.FromSeconds(30));
+
+        var parentRunStarted = _wireMock
+            .LogEntries.Where(e => e.RequestMessage.Path == parentPath)
+            .Max(e => e.RequestMessage.DateTime);
+        var dependentRunStarted = Assert
+            .Single(_wireMock.LogEntries, e => e.RequestMessage.Path == dependentPath)
+            .RequestMessage.DateTime;
+        Assert.True(
+            dependentRunStarted >= parentRunStarted + parentRunTime,
+            $"Dependent ran at {dependentRunStarted:O}, its dependency from {parentRunStarted:O} for {parentRunTime}."
+        );
+    }
+
+    [Fact]
     public async Task Resume_CompletedWorkflow_Returns409()
     {
         SetupWireMock();
@@ -951,5 +1030,56 @@ public sealed class EngineResumeAndAbandonTests : IAsyncLifetime
     {
         var options = new DbContextOptionsBuilder<EngineDbContext>().UseNpgsql(_postgres.GetConnectionString()).Options;
         return new EngineDbContext(options);
+    }
+
+    /// <summary>
+    /// Runs an action once, right before the processor loads the workflows it has just claimed, with their
+    /// dependencies: the statement after the claiming UPDATE in <c>FetchAndLockWorkflows</c>.
+    /// </summary>
+    private sealed class ClaimLoadHook : DbCommandInterceptor
+    {
+        private Func<Task>? _action;
+        private Guid _notLoading;
+
+        public TaskCompletionSource Fired { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Arm(Guid notLoading, Func<Task> action)
+        {
+            _notLoading = notLoading;
+            Volatile.Write(ref _action, action);
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (IsClaimLoad(command) && Interlocked.Exchange(ref _action, null) is { } action)
+            {
+                try
+                {
+                    await action();
+                    Fired.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    Fired.TrySetException(ex);
+                }
+            }
+
+            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        // The load selects whole workflow rows by a list of ids; the claim is the statement with SKIP LOCKED.
+        private bool IsClaimLoad(DbCommand command) =>
+            Volatile.Read(ref _action) is not null
+            && command.CommandText.Contains("engine.workflows", StringComparison.Ordinal)
+            && command.CommandText.Contains("lease_token", StringComparison.Ordinal)
+            && !command.CommandText.Contains("SKIP LOCKED", StringComparison.Ordinal)
+            && command
+                .Parameters.Cast<DbParameter>()
+                .Any(p => p.Value is IEnumerable<Guid> ids && ids.Any() && !ids.Contains(_notLoading));
     }
 }

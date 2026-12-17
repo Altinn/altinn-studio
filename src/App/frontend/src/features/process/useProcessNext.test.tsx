@@ -4,11 +4,15 @@ import type { createMemoryRouter } from 'react-router';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { getInstanceWithProcessMock } from 'src/__mocks__/getInstanceDataMock';
+import { getFormBootstrapMock } from 'src/__mocks__/getFormBootstrapMock';
+import { defaultMockDataElementId, getInstanceWithProcessMock } from 'src/__mocks__/getInstanceDataMock';
+import { defaultDataTypeMock } from 'src/__mocks__/getUiConfigMock';
 import { createHttpErrorMock } from 'src/__mocks__/httpErrorMock';
+import { Form } from 'src/components/form/Form';
 import { ProcessWrapper } from 'src/components/process/ProcessWrapper';
 import { InstanceProvider } from 'src/features/instance/InstanceContext';
 import { useProcessNextOutsideFormProvider } from 'src/features/process/useProcessNext';
+import { type BackendValidationIssue, BackendValidationSeverity } from 'src/features/validation';
 import { InstanceRouter, renderWithDefaultProviders, renderWithInstanceAndLayout } from 'src/test/renderWithProviders';
 import type { IInstanceWithProcess } from 'src/core/api-client/instance.api';
 import type { AppMutations } from 'src/core/queries/types';
@@ -289,4 +293,121 @@ describe('useProcessNext while the request is pending', () => {
     });
     expect(routerRef.current!.state.location.pathname).toContain('/Task_2');
   });
+});
+
+describe('useProcessNext when a sign is refused', () => {
+  // From a validator that does not run on save, so only the process/next response has it
+  const issue: BackendValidationIssue = {
+    customTextKey: 'Email error found on submit',
+    field: 'Email',
+    dataElementId: defaultMockDataElementId,
+    severity: BackendValidationSeverity.Error,
+    source: 'SlowValidator',
+    noIncrementalUpdates: true,
+  };
+
+  beforeEach(() => {
+    vi.mocked(doProcessNext).mockReset();
+    vi.mocked(toast).mockClear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderAndSubmit(action: 'sign' | 'confirm', error: ReturnType<typeof createHttpErrorMock>) {
+    vi.mocked(doProcessNext).mockImplementation(async () => {
+      throw error;
+    });
+    const user = userEvent.setup();
+    const fetchFormBootstrapForInstance = vi.fn(async () =>
+      getFormBootstrapMock((obj) => {
+        const firstFetch = fetchFormBootstrapForInstance.mock.calls.length === 1;
+        obj.dataModels[defaultDataTypeMock].initialData = {
+          Email: firstFetch ? 'as the browser holds it' : 'as Storage holds it',
+        };
+        obj.layouts = {
+          FormLayout: {
+            data: {
+              layout: [
+                {
+                  id: 'email',
+                  type: 'Input',
+                  textResourceBindings: { title: 'Email' },
+                  dataModelBindings: { simpleBinding: { dataType: defaultDataTypeMock, field: 'Email' } },
+                },
+                {
+                  id: 'submit',
+                  type: 'ActionButton',
+                  action,
+                  buttonStyle: 'primary',
+                  textResourceBindings: { title: 'Submit' },
+                },
+              ],
+            },
+          },
+        };
+      }),
+    );
+
+    await renderWithInstanceAndLayout({
+      renderer: () => <Form />,
+      queries: {
+        getInstance: async () => {
+          const instance = getInstanceWithProcessMock();
+          instance.process.currentTask!.userActions = [{ id: action, authorized: true, type: 'ProcessAction' }];
+          return instance;
+        },
+        fetchFormBootstrapForInstance,
+      },
+      mutations: { doProcessNext },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    return { fetchFormBootstrapForInstance };
+  }
+
+  const refusedByValidation = () => createHttpErrorMock(409, { validationIssues: [issue] });
+
+  // A sign of the task's own form data removes row ids and hidden data in Storage before validation, so the issues are
+  // about the form data as Storage holds it, not as the browser does.
+  it('loads the form again after validation refuses it, and shows the issues on it', async () => {
+    const { fetchFormBootstrapForInstance } = await renderAndSubmit('sign', refusedByValidation());
+
+    expect(await screen.findAllByText('Email error found on submit')).not.toHaveLength(0);
+    expect(fetchFormBootstrapForInstance).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('as Storage holds it');
+    expect(screen.getByRole('textbox', { name: 'Email' })).toBeInvalid();
+  });
+
+  it('keeps the form as it is when validation refuses another action', async () => {
+    const { fetchFormBootstrapForInstance } = await renderAndSubmit('confirm', refusedByValidation());
+
+    expect(await screen.findAllByText('Email error found on submit')).not.toHaveLength(0);
+    expect(fetchFormBootstrapForInstance).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('as the browser holds it');
+    expect(screen.getByRole('textbox', { name: 'Email' })).toBeInvalid();
+  });
+
+  // The removal is saved before the sign, so a sign that then fails for another reason, such as a refused signature on
+  // behalf of someone, leaves Storage holding other form data than the browser too.
+  it.each([
+    { action: 'sign', fetches: 2, email: 'as Storage holds it' },
+    { action: 'confirm', fetches: 1, email: 'as the browser holds it' },
+  ] as const)(
+    'after a $action that fails otherwise, shows the error on the form $email',
+    async ({ action, fetches, email }) => {
+      vi.spyOn(window, 'logError').mockImplementation(() => {});
+      const { fetchFormBootstrapForInstance } = await renderAndSubmit(action, createHttpErrorMock(500, {}));
+
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({ props: { id: 'process_error.submit_error_please_retry' } }),
+          expect.objectContaining({ type: 'error' }),
+        ),
+      );
+      expect(fetchFormBootstrapForInstance).toHaveBeenCalledTimes(fetches);
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue(email));
+    },
+  );
 });

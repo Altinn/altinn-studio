@@ -114,6 +114,17 @@ describe('BranchDropdown', () => {
     expect(featureBranchButton).not.toBeDisabled();
   });
 
+  it('Should list master first when it is not first in the branch list', async () => {
+    const user = userEvent.setup();
+    const [master, featureBranch] = branchesMock;
+    mockBranchData({ branchList: [featureBranch, master] });
+    renderBranchDropdown();
+    await user.click(getDropdownTrigger());
+
+    const branchButtons = screen.getAllByTitle(/branching\.switch_to_branch/);
+    expect(branchButtons.map((button) => button.textContent)).toEqual(['master', 'feature-branch']);
+  });
+
   it('Should call checkoutExistingBranch when clicking on a branch', async () => {
     const user = userEvent.setup();
     renderBranchDropdown();
