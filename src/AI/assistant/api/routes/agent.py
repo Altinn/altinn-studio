@@ -105,7 +105,6 @@ async def start_agent(
 
         files = [(file.path, file.data) for file in req.files]
         repo_path, start_commit = await asyncio.to_thread(git_ops.unpack, files, session_id)
-        log.info(f"Unpacked {len(files)} files of {req.org}/{req.app} for session {session_id}")
 
         # Unified path: chat vs workflow is a permission on the same agentic
         # loop, not a separate pipeline.  allow_app_changes=False runs the

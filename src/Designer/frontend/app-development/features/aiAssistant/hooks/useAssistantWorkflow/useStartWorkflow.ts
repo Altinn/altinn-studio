@@ -115,4 +115,3 @@ function createThreadTitle(messageContent: string): string {
   const punctuation = messageContent.length > titleMaxLength ? '...' : '';
   return truncatedMessageContent + punctuation;
 }
-

@@ -28,8 +28,7 @@ export interface UseAssistantWorkflowResult {
 }
 
 type HeldAction =
-  | { kind: 'message'; message: UserMessage }
-  | { kind: 'permissionGrant'; requestId: string };
+  { kind: 'message'; message: UserMessage } | { kind: 'permissionGrant'; requestId: string };
 
 /** Keeps the run status of all threads and gives it to the hooks that start, stop and follow a run. */
 export const useAssistantWorkflow = (threads: AssistantThreadState): UseAssistantWorkflowResult => {
