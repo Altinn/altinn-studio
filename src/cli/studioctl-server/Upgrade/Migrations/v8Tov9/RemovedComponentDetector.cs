@@ -12,7 +12,7 @@ internal static class RemovedComponentDetector
     [
         (
             "SimpleTable",
-            "Use `RepeatingGroup` for rows in the data model. For rows from another source, such as an external API, use `List` with an `IDataListProvider` in the app code."
+            "Use `RepeatingGroup` for rows in the data model. For rows from another source, such as an external API, use `List` with `secure` set to `true` and an `IInstanceDataListProvider` in the app code."
         ),
         ("AddToList", "Use `RepeatingGroup`, which lets users add rows."),
     ];
