@@ -17,16 +17,16 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: app-template-update
-  cancel-in-progress: false
-
 jobs:
   update:
     name: Update the app template
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'app/v')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # On the job, so that releases of other components, which skip it, take no place in the queue.
+    concurrency:
+      group: app-template-update
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: write
@@ -52,7 +52,7 @@ jobs:
         run: |
           version="${INPUT_VERSION:-${RELEASE_TAG#app/v}}"
           version="${version#v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Not a release version: $version"
             exit 1
           fi
@@ -172,6 +172,11 @@ jobs:
             PR="${url##*/}"
           else
             gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file pr-body.md
+            # The push starts no checks, so a pull request already marked ready goes back to draft, and marking it
+            # ready again runs them on the new version.
+            if [[ "$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == "false" ]]; then
+              gh pr ready "$PR" --repo "$GITHUB_REPOSITORY" --undo
+            fi
           fi
 
           if [[ "$ACTOR" != *"[bot]" ]]; then
