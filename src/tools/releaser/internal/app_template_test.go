@@ -272,6 +272,14 @@ func TestUpdateAppTemplate_RefusesProjectItCannotRead(t *testing.T) {
 </ItemGroup></Project>`,
 		},
 		{
+			name: "include and version on separate lines",
+			project: `<Project><ItemGroup>
+<PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.15" />
+<PackageReference Include="Altinn.App.Core"
+                  Version="9.0.0-preview.15" />
+</ItemGroup></Project>`,
+		},
+		{
 			name:    "version that is not semver",
 			project: `<Project><ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.*" /></ItemGroup></Project>`,
 		},
