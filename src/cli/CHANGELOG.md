@@ -32,7 +32,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty.
 - `studioctl app upgrade v9` removes the keys the runtime supplies, such as `PlatformSettings:ApiStorageEndpoint`, `GeneralSettings:HostName` and the address the app listens on, `Kestrel:EndPoints:Http:Url`, from `appsettings*.json`, with the sections that leaves empty, and names each file that had a value of its own for one. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- `studioctl app upgrade v9` writes `deployment/app.yaml` from `deployment/values*.yaml` and the IngressRoute in `deployment/templates`, and lists in `secrets` the Key Vault secrets the code reads. It removes the files whose settings v9 now applies, and names each setting it does not apply, with what to do instead.
+- `studioctl app upgrade v9` writes `deployment/app.yaml` from `deployment/values*.yaml` and the IngressRoute in `deployment/templates`, and lists in `secrets` the Key Vault secrets the code reads. It removes the files whose settings v9 now applies, and names each setting it does not apply, with what to do instead. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 
 ### Changed
 
