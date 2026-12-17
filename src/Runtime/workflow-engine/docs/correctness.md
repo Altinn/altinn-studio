@@ -87,7 +87,8 @@ name.
 - A parked receiver is released by its message, or at the latest one `MailboxSweepInterval` after its deadline.
 - A canceled workflow that is running has its command's cancellation token signaled within one
   `CancellationWatcherInterval`. It stops as fast as the command honors the token. A canceled workflow that is not
-  running is marked `Canceled` on the next fetch, once its dependencies are terminal.
+  running is marked `Canceled` on the next fetch, once its dependencies are terminal. A parked receiver is not fetched,
+  so canceling one takes effect only after its message or its closed mailbox releases it.
 - A workflow in `Waiting` or `Requeued` runs again once its backoff has passed, unless the namespace's circuit breaker
   holds it.
 
@@ -114,6 +115,12 @@ keeps that time through retries, and the next one starts an interval after the p
 heartbeat counts twice. A write-back stamps its time just as early, but no write moves `heartbeat_at` back, so a
 write-back that lands late does not undo a newer heartbeat. A pause is anything else that stops heartbeats from landing
 while the worker keeps running: a long garbage collection, a starved CPU, or a lost database connection.
+
+A cancel request is the exception: the inequality does not cover it. It counts as a recent write but does not stamp the
+heartbeat, so one more heartbeat can skip. With the defaults that uses up the whole margin, and the sweep can reclaim
+the workflow of a live worker. The worker that claims it next marks it `Canceled` without running a command, but if the
+workflow has reached `MaxReclaimCount`, the sweep marks it `Failed` instead. A command that ignores cancellation can
+still be running if a caller then resumes the workflow.
 
 Because no write moves `heartbeat_at` back, a heartbeat stamped while the worker's clock ran ahead stays ahead after the
 clock is corrected. If that worker then dies, the sweep reclaims its workflows later by as much as the clock was ahead.
