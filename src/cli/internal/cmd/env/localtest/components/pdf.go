@@ -35,8 +35,9 @@ func pdfImage(ctx *Options) resource.ImageResource {
 			Dockerfile: filepath.ToSlash(
 				filepath.Join(ctx.DevConfig.RepoRoot, "src/Runtime/pdf3/Dockerfile.worker"),
 			),
-			Build: buildCacheOptions(buildCacheRefPDF3),
-			Tag:   devImageTagPDF3,
+			Build:     buildCacheOptions(buildCacheRefPDF3),
+			Tag:       devImageTagPDF3,
+			DependsOn: nil,
 		})
 	}
 	return &resource.PulledImage{

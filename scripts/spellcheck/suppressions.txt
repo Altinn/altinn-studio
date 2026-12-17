@@ -184,16 +184,23 @@ registrering
 Som
 
 # the v8 API really was named Authorisation; the upgrade tooling matches it to rewrite it, and release notes describe it
-@paths src/cli/**/Upgrade/** **/CHANGELOG.md
+@paths src/cli/studioctl-server/Upgrade/V8ToV9/** **/CHANGELOG.md
 Authorisation
 
 # v8 API names in upgrade tooling and changelogs; sample data in pagination stories
-@paths src/cli/**/Upgrade/** **/CHANGELOG.md **/StudioTable*Pagination/**
+@paths src/cli/studioctl-server/Upgrade/V8ToV9/** **/CHANGELOG.md **/StudioTable*Pagination/**
 authorisation
 
 # v8 API names the upgrade tooling matches in order to rewrite them
-@paths src/cli/**/Upgrade/**
+@paths src/cli/studioctl-server/Upgrade/V8ToV9/**
 Organisation
+
+# The v8 layout component type OrganisationLookup and its data model binding, which the
+# domain model reads as v8 apps write them. Prose around them stays enforced.
+@identifiers OrganisationLookup V8OrganisationLookup organisation_lookup_orgnr
+@paths src/common/dotnet/Altinn.Studio.Common/src/Domain/App/Forms/V8/** src/common/dotnet/Altinn.Studio.Common.Tests/Domain/App/**
+Organisation
+organisation
 
 # official English name of a Norwegian ministry, used as sample table data
 @paths **/StudioTable*Pagination/**
@@ -292,11 +299,17 @@ som
 @paths src/AI/assistant/agents/skills/studio-policy/SKILL.md
 Gir
 
+# The studioctl v8->v9 upgrade tells SSB apps to add the presentation field
+# a Statistics Norway package sets, which the package names in Norwegian.
+@identifiers periodeFritekst
+@paths src/cli/studioctl-server/Upgrade/V8ToV9/Hooks/Packages.cs
+periode
+
 # The studioctl v8->v9 upgrade renames the SDK's misspelled v8 API names,
 # so the old spellings are its working data: the rename map, the rewrite
 # reporting, the orchestration step, and the user-facing changelog entry
 # all must name the misspellings they remove.
-@paths src/cli/studioctl-server/Studioctl/Upgrade/v8Tov9/CSharpApiMigration/MisspelledApiMigration.cs src/cli/studioctl-server/Studioctl/Upgrade/v8Tov9/TextResourceKeyMigration.cs src/cli/studioctl-server/Studioctl/Upgrade/v8Tov9/V8Tov9Upgrade.cs src/cli/CHANGELOG.md
+@paths src/cli/studioctl-server/Upgrade/V8ToV9/MisspelledApis.cs src/cli/studioctl-server/Upgrade/V8ToV9/TextKeys.cs src/cli/studioctl-server/Upgrade/V8ToV9/V8ToV9Upgrade.cs src/cli/studioctl-server-tests/Upgrade/MovedNamespacesTests.cs src/cli/CHANGELOG.md
 Analyse
 analyser
 Analyser
@@ -312,7 +325,7 @@ Organisation
 
 # v8 OrganisationLookup data-model binding names: the layout migration
 # matches them in order to rewrite them, and the release note names them
-@paths src/cli/**/Upgrade/** src/cli/CHANGELOG.md
+@paths src/cli/studioctl-server/Upgrade/V8ToV9/** src/cli/CHANGELOG.md
 organisation
 
 # Designer API route: the frontend (paths.js) and the controller tests call

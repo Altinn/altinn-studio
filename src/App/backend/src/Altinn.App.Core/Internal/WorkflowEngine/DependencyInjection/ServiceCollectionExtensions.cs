@@ -23,6 +23,7 @@ internal static class ServiceCollectionExtensions
         services.AddTransient<ProcessNextRequestFactory>();
         services.AddSingleton<ProcessStepOptionsResolver>();
         services.AddTransient<WorkflowStateSigner>();
+        services.AddSingleton<WorkflowDataEncryptor>();
         services.AddTransient<WorkflowCallbackStateService>();
         services.AddTransient<MailboxDeliveryEnvelope>();
         services.AddTransient<IWorkflowEngineService, WorkflowEngineService>();

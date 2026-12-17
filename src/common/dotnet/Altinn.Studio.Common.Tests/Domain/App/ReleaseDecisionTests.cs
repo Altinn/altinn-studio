@@ -77,7 +77,7 @@ public sealed class ReleaseDecisionTests
     public void Accept_RefusesAFileThatIsNotUtf8()
     {
         var reader = new AppDescriptionReader();
-        reader.Read(TestAppSource.Path(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
+        reader.Read(AppPath.Parse(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
 
         var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(reader.Build().AcceptRelease(TestContract.Value));
         Assert.IsType<AppSpecProblem.NotUtf8>(Assert.Single(refused.Problems));
@@ -105,7 +105,7 @@ public sealed class ReleaseDecisionTests
     [InlineData("App/models/model.cs", false)]
     public void Reader_NeedsWhatAcceptingReads(string path, bool needed)
     {
-        Assert.Equal(needed, new AppDescriptionReader().Needs(TestAppSource.Path(path)));
+        Assert.Equal(needed, new AppDescriptionReader().Needs(AppPath.Parse(path)));
     }
 
     private static AcceptedRelease Accepted(AppDescription app) =>

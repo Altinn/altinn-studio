@@ -15,7 +15,7 @@ enum NanoReadErrorKind
     /// <summary>No error. The value of a default <see cref="NanoReadError"/>.</summary>
     None,
 
-    /// <summary>The text is not in the format's grammar.</summary>
+    /// <summary>The text is not in the format's grammar, in a way that no other kind says.</summary>
     Syntax,
 
     /// <summary>The document nests deeper than the reader allows.</summary>
@@ -23,6 +23,33 @@ enum NanoReadErrorKind
 
     /// <summary>A mapping has the same key twice, and the reader does not allow that.</summary>
     DuplicateKey,
+
+    /// <summary>A line is indented with a tab, where YAML takes only spaces.</summary>
+    TabIndentation,
+
+    /// <summary>A line is indented more or less than its place in the document allows.</summary>
+    Indentation,
+
+    /// <summary>A quoted string has no closing quote.</summary>
+    UnterminatedString,
+
+    /// <summary>A YAML mapping or sequence in brackets has no closing bracket.</summary>
+    UnterminatedCollection,
+
+    /// <summary>A key has no colon after it.</summary>
+    MissingColon,
+
+    /// <summary>After an entry or an item in brackets comes neither a comma nor the closing bracket.</summary>
+    MissingSeparator,
+
+    /// <summary>A string has an escape sequence that the format does not have.</summary>
+    InvalidEscape,
+
+    /// <summary>A YAML value without quotes has a character that means something else there.</summary>
+    NeedsQuotes,
+
+    /// <summary>The text uses a part of YAML that the reader does not read, such as a directive.</summary>
+    Unsupported,
 }
 
 /// <summary>

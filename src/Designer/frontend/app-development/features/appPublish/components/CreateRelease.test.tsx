@@ -355,6 +355,7 @@ describe('CreateRelease', () => {
       {
         kind: 'MinAboveMax',
         path: '/spec/scaling/horizontal/autoscaling',
+        range: { start: { line: 7, column: 9 }, end: { line: 8, column: 15 } },
         values: { min: 5, max: 3 },
       },
       { kind: 'NotOneOf', path: '/spec/scaling', values: { choices: ['fixed', 'autoscaling'] } },
@@ -363,6 +364,7 @@ describe('CreateRelease', () => {
         path: '/spec/scaling/single/replicas',
         values: { name: 'replicas', known: [] },
       },
+      { kind: 'NotYaml', path: '/', values: { reason: 'TabIndentation' } },
     ];
     renderCreateRelease(
       {
@@ -381,6 +383,10 @@ describe('CreateRelease', () => {
     expect(screen.getAllByText(textMock('api_errors.AppSpecInvalid'))).toHaveLength(1);
     expect(screen.getByText('/spec/scaling/horizontal/autoscaling')).toBeInTheDocument();
     expect(
+      screen.getByText(textMock('app_create_release.problem_line', { line: 7 }), { exact: false }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/app_create_release\.problem_line/)).toHaveLength(1);
+    expect(
       screen.getByText(problemText('MinAboveMax', { min: 5, max: 3 }), { exact: false }),
     ).toBeInTheDocument();
     expect(
@@ -394,6 +400,12 @@ describe('CreateRelease', () => {
         {
           exact: false,
         },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        problemText('NotYaml', { reason: 'TabIndentation', context: 'TabIndentation' }),
+        { exact: false },
       ),
     ).toBeInTheDocument();
     expect(

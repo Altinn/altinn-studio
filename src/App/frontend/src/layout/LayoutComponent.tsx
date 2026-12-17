@@ -127,6 +127,14 @@ export abstract class AnyComponent<Type extends CompTypes> {
     return supportsRequired ? required : undefined;
   }
 
+  /**
+   * Whether the component can show a required indicator for this config, without evaluating expressions. That
+   * includes `useIsRequired` and any other field the component marks as required.
+   */
+  canBeRequired(config: CompExternal<Type>): boolean {
+    return 'required' in config && config.required !== false;
+  }
+
   getOptionsEffectValueType(): OptionsValueType | undefined {
     return undefined;
   }

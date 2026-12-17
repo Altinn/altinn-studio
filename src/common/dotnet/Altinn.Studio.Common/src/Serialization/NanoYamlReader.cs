@@ -224,6 +224,11 @@ sealed partial class NanoYamlReader : IDisposable
 
     internal ReadOnlySpan<char> GetTag(in Node node) => Property(in node, 2);
 
+    // An anchor is kept without its &, and a tag with its !.
+    internal int GetAnchorStart(in Node node) => PropertyStart(in node, 0) is >= 0 and var start ? start - 1 : -1;
+
+    internal int GetTagStart(in Node node) => PropertyStart(in node, 2);
+
     /// <summary>The index of the value of the last entry whose key is a scalar with the name, or -1.</summary>
     internal int FindProperty(int index, int version, ReadOnlySpan<char> name, bool ignoreCase)
     {
@@ -263,6 +268,9 @@ sealed partial class NanoYamlReader : IDisposable
         return start < 0 ? default : _input.AsSpan(start, properties[node.Properties + offset + 1] - start);
     }
 
+    private int PropertyStart(in Node node, int offset) =>
+        node.Properties >= 0 && _properties is { } properties ? properties[node.Properties + offset] : -1;
+
     private static bool IsScalar(byte type) =>
         (NanoYamlType)type
             is NanoYamlType.Null
@@ -290,7 +298,7 @@ sealed partial class NanoYamlReader : IDisposable
 
             if (indent == 0 && _input[_pos] == '%')
             {
-                return Fail("YAML directives are not supported.", _pos);
+                return Fail(NanoReadErrorKind.Unsupported, "YAML directives are not supported.", _pos);
             }
 
             if (indent == 0 && IsDocumentEndMarker())
@@ -373,9 +381,11 @@ sealed partial class NanoYamlReader : IDisposable
     // Problems
 
     // Records the first problem. A method that reads a node gives this as the node.
-    private int NoNode(string message, int index)
+    private int NoNode(string message, int index) => NoNode(NanoReadErrorKind.Syntax, message, index);
+
+    private int NoNode(NanoReadErrorKind kind, string message, int index)
     {
-        Fail(NanoReadErrorKind.Syntax, message, index);
+        Fail(kind, message, index);
         return Failed;
     }
 
@@ -676,7 +686,7 @@ sealed partial class NanoYamlReader : IDisposable
             }
             else if (tab >= 0)
             {
-                return NoNode("Tabs cannot be used for indentation.", tab);
+                return NoNode(NanoReadErrorKind.TabIndentation, "Tabs cannot be used for indentation.", tab);
             }
             else
             {
