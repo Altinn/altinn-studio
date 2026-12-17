@@ -16,6 +16,7 @@ using Microsoft.Rest.TransientFaultHandling;
 namespace Altinn.Studio.Designer.Controllers.Admin;
 
 [ApiController]
+[AutoValidateAntiforgeryToken]
 [Authorize]
 [Route("designer/api/v1/admin/[controller]/{org}/{env}")]
 public class InstancesController : ControllerBase

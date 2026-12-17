@@ -10,20 +10,13 @@ export const useAssistantTexts = (): AssistantTexts => {
     fileBrowser: t('ai_assistant.file_browser'),
     toolColumnMode: t('ai_assistant.tool_column_mode'),
     hideThreads: t('ai_assistant.hide_threads'),
+    hideThreadsShort: t('ai_assistant.hide_threads_short'),
     showThreads: t('ai_assistant.show_threads'),
     newThread: t('ai_assistant.new_thread'),
     previousThreads: t('ai_assistant.threads'),
     threadSelector: {
       deleteThread: t('ai_assistant.delete_thread'),
       deleteThreadConfirm: t('ai_assistant.delete_thread_confirm'),
-    },
-    aboutAssistantDialog: {
-      heading: t('ai_assistant.about_assistant_heading'),
-      intro: t('ai_assistant.about_assistant_intro'),
-      assistantDocsInfo: t('ai_assistant.about_assistant_docs_info'),
-      assistantDocsLink: t('ai_assistant.about_assistant_docs_link'),
-      disclaimer: t('ai_assistant.about_assistant_disclaimer'),
-      privacyDataHandling: t('ai_assistant.about_assistant_privacy_data_handling'),
     },
     emptyThread: {
       welcome: t('ai_assistant.empty_thread_welcome'),
@@ -34,6 +27,9 @@ export const useAssistantTexts = (): AssistantTexts => {
     },
     addAttachment: t('ai_assistant.add_attachment'),
     attachmentsTooLarge: t('ai_assistant.attachments_too_large'),
+    connectionLost: t('ai_assistant.connection_lost'),
+    privacyNotice: t('ai_assistant.privacy_notice'),
+    privacyNoticeLink: t('ai_assistant.privacy_notice_link'),
     allowAppChangesSwitch: t('ai_assistant.allow_app_changes'),
     send: t('ai_assistant.send'),
     cancel: t('general.cancel'),
@@ -62,6 +58,6 @@ export const useAssistantTexts = (): AssistantTexts => {
       deny: t('ai_assistant.permission_prompt_deny'),
     },
     sourcesLabel: t('ai_assistant.sources_label'),
-    filesChangedLabel: t('ai_assistant.files_changed_label'),
+    messagePosition: (position, total) => t('ai_assistant.message_position', { position, total }),
   };
 };

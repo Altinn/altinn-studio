@@ -955,24 +955,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
     #region Remove
 
     /// <inheritdoc />
-    public void RemoveField(
-        global::System.ReadOnlySpan<char> path,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
-    )
+    public void RemoveField(global::System.ReadOnlySpan<char> path)
     {
         if (path.IsEmpty)
         {
             return;
         }
 
-        RemoveRecursive(_dataModel, path, 0, rowRemovalOption);
+        RemoveRecursive(_dataModel, path, 0);
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.Complaint? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -985,13 +981,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                 model.Claimants = default;
                 break;
             case "claimants":
-                RemoveRecursive(model.Claimants, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Claimants, path, nextOffset, literalIndex);
                 break;
             case "agent" when (nextOffset is -1) && (literalIndex is -1):
                 model.Agent = default;
                 break;
             case "agent":
-                RemoveRecursive(model.Agent, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.Agent, path, nextOffset);
                 break;
             case "reference" when (nextOffset is -1) && (literalIndex is -1):
                 model.Reference = default;
@@ -1006,8 +1002,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.Claimant>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -1020,28 +1015,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
         else
         {
             var item = model[index];
-            RemoveRecursive(item, path, offset, rowRemovalOption);
+            RemoveRecursive(item, path, offset);
         }
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.Claimant? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1060,7 +1046,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                 model.Contact = default;
                 break;
             case "contact":
-                RemoveRecursive(model.Contact, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.Contact, path, nextOffset);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1071,8 +1057,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.Contact? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1093,8 +1078,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Integration.Tests.Models.Agent? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1110,7 +1094,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                 model.Contact = default;
                 break;
             case "contact":
-                RemoveRecursive(model.Contact, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.Contact, path, nextOffset);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");

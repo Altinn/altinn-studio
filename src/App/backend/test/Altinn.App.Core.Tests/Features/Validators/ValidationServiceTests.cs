@@ -37,6 +37,8 @@ public class ValidationServiceTests : IAsyncLifetime
     private readonly Mock<IDataElementAccessChecker> _dataElementAccessCheckerMock = new(MockBehavior.Strict);
     private readonly Mock<IHostEnvironment> _hostEnvironmentMock = new(MockBehavior.Strict);
     private readonly InstanceDataAccessorFake _instanceDataAccessor;
+    private const string Language = "es";
+
     private readonly IServiceCollection _services = new ServiceCollection();
     private readonly Lazy<ServiceProvider> _serviceProvider;
 
@@ -54,7 +56,7 @@ public class ValidationServiceTests : IAsyncLifetime
             null!,
             null!,
             null!,
-            null,
+            Language,
             TaskId
         );
         _services.AddTransient<IValidationService, ValidationService>();
@@ -81,7 +83,7 @@ public class ValidationServiceTests : IAsyncLifetime
         bool? hasRelevantChanges = null,
         DataElementChanges? expectedChanges = null,
         List<ValidationIssue>? issues = null,
-        string? expectedLanguage = null,
+        string? expectedLanguage = Language,
         bool noIncrementalValidation = false
     )
     {
@@ -113,7 +115,7 @@ public class ValidationServiceTests : IAsyncLifetime
 
         // Act
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
-        var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, "Task_1", null, null, null);
+        var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, "Task_1", null, null);
 
         // Assert
         Assert.Empty(result);
@@ -131,7 +133,6 @@ public class ValidationServiceTests : IAsyncLifetime
             _instanceDataAccessor,
             "Task_1",
             changes,
-            null,
             null
         );
 
@@ -154,8 +155,7 @@ public class ValidationServiceTests : IAsyncLifetime
             _instanceDataAccessor,
             "Task_1",
             changes,
-            new List<string> { "IgnoredValidator" },
-            null
+            new List<string> { "IgnoredValidator" }
         );
         result.Should().ContainSingle(p => p.Source == "Validator").Which.Issues.Should().BeEmpty();
     }
@@ -163,7 +163,6 @@ public class ValidationServiceTests : IAsyncLifetime
     [Fact]
     public async Task ValidateInstanceAtTask_WithIgnoredValidators_ShouldRunOnlyNonIgnoredValidators()
     {
-        var language = "esperanto";
         var issue = new ValidationIssue()
         {
             Severity = ValidationIssueSeverity.Error,
@@ -176,7 +175,8 @@ public class ValidationServiceTests : IAsyncLifetime
             source: "Validator",
             hasRelevantChanges: true,
             issues: [issue],
-            expectedLanguage: language
+            // Validators run in the language of the accessor
+            expectedLanguage: "es"
         );
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
@@ -184,8 +184,7 @@ public class ValidationServiceTests : IAsyncLifetime
             _instanceDataAccessor,
             "Task_1",
             new List<string> { "IgnoredValidator" },
-            null,
-            language
+            null
         );
         var issueWithSource = result.Should().ContainSingle().Which;
         issueWithSource.Source.Should().Be("Validator");
@@ -220,8 +219,7 @@ public class ValidationServiceTests : IAsyncLifetime
             _instanceDataAccessor,
             "Task_1",
             null,
-            onlyIncrementalValidators,
-            null
+            onlyIncrementalValidators
         );
 
         issues.Should().BeEmpty();
@@ -229,18 +227,38 @@ public class ValidationServiceTests : IAsyncLifetime
         switch (onlyIncrementalValidators)
         {
             case true:
-                incrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", null), Times.Once);
-                nonIncrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", null), Times.Never);
+                incrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", Language), Times.Once);
+                nonIncrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", Language), Times.Never);
                 break;
             case false:
-                incrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", null), Times.Never);
-                nonIncrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", null), Times.Once);
+                incrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", Language), Times.Never);
+                nonIncrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", Language), Times.Once);
                 break;
             case null:
-                incrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", null), Times.Once);
-                nonIncrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", null), Times.Once);
+                incrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", Language), Times.Once);
+                nonIncrementalMock.Verify(v => v.Validate(_instanceDataAccessor, "Task_1", Language), Times.Once);
                 break;
         }
+    }
+
+    [Fact]
+    public async Task ValidateInstanceAtTask_MarksIssuesFromSubmitOnlyValidatorsAsNoIncrementalUpdates()
+    {
+        RegisterValidatorMock(
+            source: "Validator",
+            issues: [new ValidationIssue { Severity = ValidationIssueSeverity.Error, Code = "incremental" }]
+        );
+        RegisterValidatorMock(
+            source: "SubmitOnlyValidator",
+            issues: [new ValidationIssue { Severity = ValidationIssueSeverity.Error, Code = "submit-only" }],
+            noIncrementalValidation: true
+        );
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, "Task_1", null, null);
+
+        issues.Should().ContainSingle(i => i.Code == "incremental").Which.NoIncrementalUpdates.Should().BeFalse();
+        issues.Should().ContainSingle(i => i.Code == "submit-only").Which.NoIncrementalUpdates.Should().BeTrue();
     }
 
     private class GenericValidatorFake : GenericFormDataValidator<string>
@@ -304,7 +322,7 @@ public class ValidationServiceTests : IAsyncLifetime
         _services.AddSingleton<IFormDataValidator>(genericValidator);
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
-        var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, taskId, null, null, null);
+        var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, taskId, null, null);
         var issue = issues.Should().ContainSingle().Which;
         issue.Source.Should().Be($"{genericValidator.GetType().FullName}-{defaultDataType}");
         issue.DataElementId.Should().Be(dataElement.Id);
@@ -375,7 +393,7 @@ public class ValidationServiceTests : IAsyncLifetime
             .Returns("FormDataValidator")
             .Verifiable(Times.AtLeastOnce);
         formDataValidatorMock
-            .Setup(v => v.ValidateFormData(_instance, dataElement, "valueToValidate", null))
+            .Setup(v => v.ValidateFormData(_instance, dataElement, "valueToValidate", Language))
             .ReturnsAsync(
                 new List<ValidationIssue>()
                 {
@@ -409,7 +427,7 @@ public class ValidationServiceTests : IAsyncLifetime
         );
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
-        var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, "Task_1", null, null, null);
+        var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, "Task_1", null, null);
         issues.Should().ContainSingle(i => i.Code == "TestCode543");
 
         formDataValidatorNoAppLogicMock.Verify();
@@ -488,13 +506,7 @@ public class ValidationServiceTests : IAsyncLifetime
         _services.AddSingleton<IFormDataValidator>(genericValidator);
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
-        var issues = await validationService.ValidateIncrementalFormData(
-            _instanceDataAccessor,
-            taskId,
-            changes,
-            null,
-            null
-        );
+        var issues = await validationService.ValidateIncrementalFormData(_instanceDataAccessor, taskId, changes, null);
         issues.Should().HaveCount(1);
 
         var telemetry = _serviceProvider.Value.GetRequiredService<TelemetrySink>();
@@ -529,7 +541,7 @@ public class ValidationServiceTests : IAsyncLifetime
         RegisterValidatorMock("Validator", issues: [CreateIssue(field, dataElementId)]);
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
-        var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null, null);
+        var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null);
 
         result.Should().ContainSingle().Which.DataElementId.Should().Be(dataElementId);
     }
@@ -547,12 +559,47 @@ public class ValidationServiceTests : IAsyncLifetime
         RegisterValidatorMock("Validator", issues: [CreateIssue(field, dataElementId)]);
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
-        var act = () => validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null, null);
+        var act = () => validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null);
 
         (await act.Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should()
             .Contain("Validator Validator")
             .And.Contain(expectedMessage);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ExistingDataElementId)]
+    public async Task ValidateInstanceAtTask_IssueWithRowIndexesButNoComponent_Throws(string? dataElementId)
+    {
+        var issue = CreateIssue(field: "some.field", dataElementId: dataElementId);
+        issue.RowIndexes = [0];
+        RegisterValidatorMock("Validator", issues: [issue]);
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var act = () => validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should()
+            .Contain("Validator Validator")
+            .And.Contain("no ComponentId");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(new[] { 0 })]
+    public async Task ValidateInstanceAtTask_IssueWithComponentButNoDataElement_IsReturned(int[]? rowIndexes)
+    {
+        // The component is in the layout of the task
+        var issue = CreateIssue(field: null, dataElementId: null);
+        issue.ComponentId = "someComponent";
+        issue.RowIndexes = rowIndexes;
+        RegisterValidatorMock("Validator", issues: [issue]);
+
+        var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
+        var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null);
+
+        result.Should().ContainSingle().Which.ComponentId.Should().Be("someComponent");
     }
 
     [Theory]
@@ -572,8 +619,7 @@ public class ValidationServiceTests : IAsyncLifetime
         );
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
-        var act = () =>
-            validationService.ValidateIncrementalFormData(_instanceDataAccessor, TaskId, changes, null, null);
+        var act = () => validationService.ValidateIncrementalFormData(_instanceDataAccessor, TaskId, changes, null);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
     }

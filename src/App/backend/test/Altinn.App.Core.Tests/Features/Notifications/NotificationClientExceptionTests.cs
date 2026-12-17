@@ -2,16 +2,12 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Features.Notifications.Email;
 using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Features.Notifications.Order;
-using Altinn.App.Core.Features.Notifications.Sms;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
-using Altinn.App.Core.Models.Notifications.Email;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Notifications.Order;
-using Altinn.App.Core.Models.Notifications.Sms;
 using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -24,22 +20,12 @@ namespace Altinn.App.Core.Tests.Features.Notifications;
 /// </summary>
 public class NotificationClientExceptionTests
 {
-    public const string Email = "email";
-    public const string Sms = "sms";
     public const string Order = "order";
     public const string Cancel = "cancel";
 
     public static TheoryData<string, string> ErrorStatusCases =>
         new()
         {
-            {
-                Email,
-                "Something went wrong when processing the email order: StatusCode=BadRequest\nReason=Bad Request\nBody=problem\n"
-            },
-            {
-                Sms,
-                "Something went wrong when processing the SMS notification order: StatusCode=BadRequest\nReason=Bad Request\nBody=problem\n"
-            },
             {
                 Order,
                 "Something went wrong when processing the notification order: StatusCode=400 Reason=Bad Request BodyLength=7"
@@ -54,14 +40,6 @@ public class NotificationClientExceptionTests
         new()
         {
             {
-                Email,
-                "Something went wrong when processing the email order: StatusCode=OK\nReason=OK\nBody=not json\n"
-            },
-            {
-                Sms,
-                "Something went wrong when processing the SMS notification order: StatusCode=OK\nReason=OK\nBody=not json\n"
-            },
-            {
                 Order,
                 "Something went wrong when processing the notification order: StatusCode=200 Reason=OK BodyLength=8"
             },
@@ -70,8 +48,6 @@ public class NotificationClientExceptionTests
     public static TheoryData<string, string> TransportFailureCases =>
         new()
         {
-            { Email, "Something went wrong when processing the email order: StatusCode=\nReason=\nBody=\n" },
-            { Sms, "Something went wrong when processing the SMS notification order: StatusCode=\nReason=\nBody=\n" },
             { Order, "Something went wrong when processing the notification order: StatusCode= Reason= BodyLength=0" },
             {
                 Cancel,
@@ -79,7 +55,7 @@ public class NotificationClientExceptionTests
             },
         };
 
-    public static TheoryData<string> AllClients => [Email, Sms, Order, Cancel];
+    public static TheoryData<string> AllClients => [Order, Cancel];
 
     private static readonly Guid _orderId = Guid.Parse("7d2a0c4e-58a4-4d8f-9f38-3f1a4f5f3c11");
 
@@ -145,8 +121,6 @@ public class NotificationClientExceptionTests
     {
         Type expected = client switch
         {
-            Email => typeof(EmailNotificationException),
-            Sms => typeof(SmsNotificationException),
             Order => typeof(NotificationOrderException),
             Cancel => typeof(NotificationCancelException),
             _ => throw new ArgumentOutOfRangeException(nameof(client)),
@@ -173,42 +147,6 @@ public class NotificationClientExceptionTests
 
         switch (client)
         {
-            case Email:
-                await new EmailNotificationClient(
-                    NullLogger<EmailNotificationClient>.Instance,
-                    httpClient,
-                    settings,
-                    appMetadata.Object,
-                    accessTokenGenerator.Object
-                ).Order(
-                    new EmailNotification
-                    {
-                        Subject = "subject",
-                        Body = "body",
-                        Recipients = [new("test.testesen@testdirektoratet.no")],
-                        SendersReference = "testref",
-                    },
-                    default
-                );
-                break;
-            case Sms:
-                await new SmsNotificationClient(
-                    NullLogger<SmsNotificationClient>.Instance,
-                    httpClient,
-                    settings,
-                    appMetadata.Object,
-                    accessTokenGenerator.Object
-                ).Order(
-                    new SmsNotification
-                    {
-                        SenderNumber = "+4799999999",
-                        Body = "body",
-                        Recipients = [new("+4799999999")],
-                        SendersReference = "testref",
-                    },
-                    default
-                );
-                break;
             case Order:
                 await new NotificationOrderClient(
                     NullLogger<NotificationOrderClient>.Instance,

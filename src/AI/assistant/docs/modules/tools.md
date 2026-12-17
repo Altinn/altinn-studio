@@ -21,9 +21,9 @@ Each tool is a class with a name, a description, a Pydantic input schema and a `
 
 The loop cuts every tool result at a fixed size, and the model cannot get the cut text back. So `read_file`, `web_fetch` and `skill` return long text in parts. Each part ends with a note that tells the model which lines it has not read, and how to read them. `write_file` refuses to replace a file that the model has read only part of. [`text_parts.py`](../../agents/core/tools/utils/text_parts.py) explains why.
 
-`web_fetch` lists each page in the chat with its browser URL, also when the model read it as Markdown. If the model searched the docs index in the session and the index lists the page, the title comes from the index. The index itself is not a source.
+`web_fetch` lists each page in the chat with its browser URL, also when the model read it as Markdown. If the model searched the docs index in the session and the index lists the page, the title comes from the index. If not, the title comes from the page: the HTML title, or the heading on the first line of the Markdown. A page without a title gets the last part of its URL. The index itself is not a source.
 
-There is no automatic rollback. The model undoes a change with `discard_file_changes`, one file at a time. The file tools refuse absolute paths and `..`, so the model cannot leave the repository. `edit_file` and `write_file` refuse to change an existing file that the model did not read first. They save a valid `.json` file in the format that Studio uses, with two-space indentation. `altinn_datamodel_sync` gets the files from the Designer API at `DESIGNER_BASE_URL`. The model must read a file that this tool wrote again before it changes the file. `altinn_policy_subjects` gets the lists of Studio's policy editor from the same API, without an API key.
+There is no automatic rollback. The model undoes a change with `discard_file_changes`, one file at a time. The file tools refuse absolute paths and `..`, so the model cannot leave the repository. They also refuse paths in the `.git` folder, as Designer's file APIs do. `edit_file` and `write_file` refuse to change an existing file that the model did not read first. They save a valid `.json` file in the format that Studio uses, with two-space indentation. `altinn_datamodel_sync` gets the files from the Designer API at `DESIGNER_BASE_URL`. The model must read a file that this tool wrote again before it changes the file. `altinn_policy_subjects` gets the lists of Studio's policy editor from the same API, without an API key.
 
 ```mermaid
 flowchart LR
@@ -53,7 +53,7 @@ flowchart LR
   F --> O["Other files: no check"]
 ```
 
-_How `verify_changes` picks a validator. It also checks text keys and page navigation._
+_How `verify_changes` picks a validator. It also checks text keys, and gives a warning for a new page without navigation._
 
 `verify_changes` stops a commit only for the errors that the session caused, so the old errors in an app do not stop a correct change. The text resource check and the text key check return each error as a finding: a rule, a location and a message. `verify_changes` does the same checks on the files at the [start commit](git-and-repo.md), not at `HEAD`. The reason: after a commit, `HEAD` has the errors of the session. A finding that the start commit also has is old. It goes into `old_errors`, and the system prompt tells the model to offer a correction. The other checks stop the commit for each error in a changed file.
 

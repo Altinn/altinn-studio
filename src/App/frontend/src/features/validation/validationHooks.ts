@@ -12,7 +12,7 @@ import {
 } from 'src/features/form/layoutSettings/processLayoutSettings';
 import { getUiFolderSettings } from 'src/features/form/ui';
 import { useProcessTaskId } from 'src/features/instance/useProcessTaskId';
-import { ValidationMask } from 'src/features/validation';
+import { FrontendValidationSource, ValidationMask } from 'src/features/validation';
 import { createValidationStateDeriver } from 'src/features/validation/createValidationStateDeriver';
 import {
   buildDerivedValidationState,
@@ -242,6 +242,20 @@ export function usePageValidations(pageKeys: string[]) {
       ];
     }),
   );
+}
+
+/** Whether the page shows an error for an empty required field. */
+export function usePageHasVisibleRequiredValidations(pageKey: string): boolean {
+  const inputs = useDerivedValidationStateInputs();
+  const derive = useValidationStateDeriver();
+  return FormStore.raw.useMemoSelector((state) => {
+    const derived = derive(state, { ...inputs, includedPageKeys: [pageKey] });
+    return (derived.nodeIdsByPage.get(pageKey) ?? emptyArray).some((nodeId) =>
+      getValidationsForNode(derived, nodeId, 'visible', 'error').some(
+        (validation) => validation.source === FrontendValidationSource.EmptyField,
+      ),
+    );
+  });
 }
 
 /** Returns a callback that builds the latest validation snapshot when invoked. */

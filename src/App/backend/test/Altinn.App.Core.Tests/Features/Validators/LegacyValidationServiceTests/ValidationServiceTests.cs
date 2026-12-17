@@ -81,7 +81,6 @@ public sealed class ValidationServiceTests : IDisposable
     private readonly Mock<IDataClient> _dataClientMock = new(MockBehavior.Strict);
     private readonly Mock<IDataClientWithStorageMetadata> _dataClientWithStorageMetadataMock;
     private readonly Mock<IInstanceMutationClient> _mutationClientMock;
-    private readonly Mock<IInstanceClientWithStorageMetadata> _instanceClientMock = new(MockBehavior.Strict);
     private readonly Mock<IDataElementAccessChecker> _dataElementAccessCheckerMock = new(MockBehavior.Strict);
     private readonly Mock<IHostEnvironment> _hostEnvironmentMock = new(MockBehavior.Strict);
 
@@ -151,7 +150,6 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _instanceClientMock.Object,
             _defaultAppMetadata,
             _translationServiceMock.Object,
             _modelSerialization,
@@ -334,13 +332,7 @@ public sealed class ValidationServiceTests : IDisposable
 
         var validatorService = serviceProvider.GetRequiredService<IValidationService>();
 
-        var resultTask = await validatorService.ValidateInstanceAtTask(
-            _dataAccessor,
-            DefaultTaskId,
-            null,
-            null,
-            DefaultLanguage
-        );
+        var resultTask = await validatorService.ValidateInstanceAtTask(_dataAccessor, DefaultTaskId, null, null);
         resultTask.Should().BeEmpty();
     }
 
@@ -396,8 +388,7 @@ public sealed class ValidationServiceTests : IDisposable
                     currentBinaryData: null
                 ),
             ]),
-            null,
-            DefaultLanguage
+            null
         );
 
         result.Should().ContainSingle(p => p.Source == "specificValidator").Which.Issues.Should().HaveCount(0);
@@ -448,7 +439,6 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _instanceClientMock.Object,
             _defaultAppMetadata,
             _translationServiceMock.Object,
             _modelSerialization,
@@ -462,8 +452,7 @@ public sealed class ValidationServiceTests : IDisposable
             dataAccessor,
             "Task_1",
             dataElementChanges,
-            null,
-            DefaultLanguage
+            null
         );
         resultData
             .Should()
@@ -534,7 +523,6 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _instanceClientMock.Object,
             _defaultAppMetadata,
             _translationServiceMock.Object,
             _modelSerialization,
@@ -545,13 +533,7 @@ public sealed class ValidationServiceTests : IDisposable
             null
         );
 
-        var taskResult = await validationService.ValidateInstanceAtTask(
-            dataAccessor,
-            DefaultTaskId,
-            null,
-            null,
-            DefaultLanguage
-        );
+        var taskResult = await validationService.ValidateInstanceAtTask(dataAccessor, DefaultTaskId, null, null);
 
         taskResult
             .Should()
@@ -608,13 +590,7 @@ public sealed class ValidationServiceTests : IDisposable
         await using var serviceProvider = _serviceCollection.BuildStrictServiceProvider();
         var validationService = serviceProvider.GetRequiredService<IValidationService>();
 
-        var result = await validationService.ValidateInstanceAtTask(
-            _dataAccessor,
-            DefaultTaskId,
-            null,
-            null,
-            DefaultLanguage
-        );
+        var result = await validationService.ValidateInstanceAtTask(_dataAccessor, DefaultTaskId, null, null);
 
         result.Should().BeEmpty();
     }

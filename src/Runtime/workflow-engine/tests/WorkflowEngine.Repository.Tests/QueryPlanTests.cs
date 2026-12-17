@@ -229,6 +229,24 @@ public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task MarkFirstUnfinishedStepsInterrupted_ReadsEachWorkflowsStepsByIndex()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var dataSource = NpgsqlDataSource.Create(fixture.ConnectionString);
+        var workflowIds = Enumerable.Range(1, 20).Select(i => new Guid($"0197a4f0-0000-7000-8000-{i:D12}")).ToArray();
+
+        var plan = await QueryPlanHelper.ExplainAsync(
+            dataSource,
+            DbMaintenanceService.Sql.MarkFirstUnfinishedStepsInterruptedCommand,
+            [new NpgsqlParameter<Guid[]>("workflowIds", workflowIds), new NpgsqlParameter<DateTimeOffset>("now", _now)],
+            ct
+        );
+
+        QueryPlanHelper.AssertNoSeqScan(plan, "steps");
+        await VerifyJson(plan.GetRawText());
+    }
+
+    [Fact]
     public async Task DeleteOrphanedIdempotencyKeys_UsesIndexScans()
     {
         var ct = TestContext.Current.CancellationToken;

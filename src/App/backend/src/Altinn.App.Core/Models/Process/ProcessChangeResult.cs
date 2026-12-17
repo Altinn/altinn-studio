@@ -152,7 +152,7 @@ internal enum ProcessNextState
 /// <summary>
 /// Structured information about a workflow failure while moving process to the next task.
 /// </summary>
-internal sealed class WorkflowFailure
+internal sealed record WorkflowFailure
 {
     /// <summary>
     /// The failure classification.

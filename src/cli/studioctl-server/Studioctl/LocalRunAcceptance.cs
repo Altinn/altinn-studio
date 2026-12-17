@@ -100,7 +100,7 @@ internal sealed partial class LocalRunAcceptance
     /// The files of an app's working copy, as a commit of it would have them: every file that git does not ignore,
     /// apart from the repository's own <c>.git</c>.
     /// </summary>
-    private sealed class WorkingCopy : AppSource
+    private static class WorkingCopy
     {
         // Git names paths with / on every system.
         private const char GitSeparator = '/';
@@ -136,7 +136,7 @@ internal sealed partial class LocalRunAcceptance
                 }
 
                 string relative = Path.GetRelativePath(root, entry).Replace(Path.DirectorySeparatorChar, GitSeparator);
-                if (TryCreatePath(relative, out AppFilePath? path) && reader.Needs(path))
+                if (AppPath.TryParse(relative, out AppPath? path) && reader.Needs(path))
                 {
                     reader.Read(path, File.ReadAllBytes(entry));
                 }

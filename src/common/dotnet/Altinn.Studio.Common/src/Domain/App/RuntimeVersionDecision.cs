@@ -61,7 +61,7 @@ abstract record RuntimeVersionDecision
 
         // The contract's ranges are in order, and there is at least one, so the first range starts at the first version
         // that implements a runtime version.
-        SemanticVersion first = contract.FormsAppRuntimeVersions[0].From;
+        SemanticVersion first = contract.FormsAppRuntimeVersions[0].FromFor(package);
         switch (package.Versions.RelativeTo(first))
         {
             case PackageVersionRange.Side.Below:
@@ -81,7 +81,7 @@ abstract record RuntimeVersionDecision
             return new Refused(new RuntimeVersionRefusal.LibraryVersionNotExact(package));
         }
 
-        if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(version)) is { } range)
+        if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.IsImplementedBy(package, version)) is { } range)
         {
             return new OnRuntimeVersion(range.Version, spec ?? AppSpec.Default);
         }

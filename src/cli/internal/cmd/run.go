@@ -1300,6 +1300,7 @@ func containerRunProgressImage(imageTag string, flags runFlags) resource.Resourc
 			CacheFrom: nil,
 			CacheTo:   nil,
 		},
+		DependsOn: nil,
 	}
 }
 

@@ -29,6 +29,17 @@ public sealed class ServiceTaskStartingHook : IOnTaskStartingHandler
     }
 }
 
+public sealed class FirstTask1EndingHook : IOnTaskEndingHandler
+{
+    public bool ShouldRunForTask(string taskId) => taskId == "Task_1";
+
+    public Task<HandlerResult> Execute(OnTaskEndingContext context)
+    {
+        SnapshotLogger.LogInfo($"WorkflowEngineHooks.OnTaskEnding.Task_1.First {context.StepId}");
+        return Task.FromResult<HandlerResult>(HandlerResult.Success());
+    }
+}
+
 public sealed class Task1EndingHook : IOnTaskEndingHandler
 {
     public bool ShouldRunForTask(string taskId) => taskId == "Task_1";
@@ -37,13 +48,13 @@ public sealed class Task1EndingHook : IOnTaskEndingHandler
     {
         if (WorkflowEngineHooksState.FailTask1Ending)
         {
-            SnapshotLogger.LogInfo("WorkflowEngineHooks.OnTaskEnding.Task_1.Failed");
+            SnapshotLogger.LogInfo($"WorkflowEngineHooks.OnTaskEnding.Task_1.Failed {context.StepId}");
             return Task.FromResult<HandlerResult>(
                 HandlerResult.FailedPermanent("Scenario task ending failed permanently.")
             );
         }
 
-        SnapshotLogger.LogInfo("WorkflowEngineHooks.OnTaskEnding.Task_1.Success");
+        SnapshotLogger.LogInfo($"WorkflowEngineHooks.OnTaskEnding.Task_1.Success {context.StepId}");
         return Task.FromResult<HandlerResult>(HandlerResult.Success());
     }
 }
@@ -158,6 +169,7 @@ public static class ServiceRegistration
     {
         services.AddTransient<IOnTaskStartingHandler, Task1StartingHook>();
         services.AddTransient<IOnTaskStartingHandler, ServiceTaskStartingHook>();
+        services.AddTransient<IOnTaskEndingHandler, FirstTask1EndingHook>();
         services.AddTransient<IOnTaskEndingHandler, Task1EndingHook>();
         services.AddTransient<IOnTaskEndingHandler, ServiceTaskEndingHook>();
         services.AddTransient<IOnTaskAbandoningHandler, Task1AbandonHook>();

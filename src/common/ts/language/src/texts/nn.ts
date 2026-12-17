@@ -132,6 +132,7 @@ export function nn() {
     'form_filler.placeholder_receipt_header': 'Skjemaet er no fullført og sendt inn.',
     'form_filler.placeholder_user': 'OLA PRIVATPERSON',
     'form_filler.radiobutton_alert_label': 'Er du sikker på at du vil endre frå {0}?',
+    'form_filler.required_description': 'Felt som må fyllast ut, er markerte med *',
     'form_filler.required_label': 'Må fyllast ut',
     'form_filler.summary_item_change': 'Endre',
     'form_filler.summary_go_to_correct_page': 'Gå til riktig side i skjema',
