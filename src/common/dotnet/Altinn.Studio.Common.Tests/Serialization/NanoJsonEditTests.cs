@@ -280,6 +280,25 @@ public sealed class NanoJsonEditTests
             )
         );
 
+    [Theory]
+    [InlineData("""{"id": "a"}""", """{"id": "a","q": {"p": ["dataModel", "f"], "e": {}}}""")]
+    [InlineData(
+        "{\n  \"id\": \"a\"\n}",
+        "{\n  \"id\": \"a\",\n  \"q\": {\n    \"p\": [\n      \"dataModel\",\n      \"f\"\n    ],\n    \"e\": {}\n  }\n}"
+    )]
+    [InlineData(
+        "{\r\n    \"id\": \"a\"\r\n}",
+        "{\r\n    \"id\": \"a\",\r\n    \"q\": {\r\n        \"p\": [\r\n            \"dataModel\",\r\n            \"f\"\r\n        ],\r\n        \"e\": {}\r\n    }\r\n}"
+    )]
+    public void AValueLaidOutInAnObjectOnLinesOfItsOwnTakesALineForEachMember(string original, string expected) =>
+        Assert.Equal(
+            expected,
+            Change(
+                original,
+                (edit, root) => edit.Add(root, "q", edit.LaidOutIn(root, """{"p": ["dataModel", "f"], "e": {}}"""))
+            )
+        );
+
     private static string Change(string json, Action<NanoJsonEdit, NanoJsonValue> change)
     {
         using NanoJsonReader reader = Reader();

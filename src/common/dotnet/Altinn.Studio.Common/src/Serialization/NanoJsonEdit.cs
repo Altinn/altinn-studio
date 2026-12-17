@@ -43,6 +43,65 @@ internal sealed class NanoJsonEdit
         }
     }
 
+    /// <summary>
+    /// JSON text for a value to put into a container, laid out as the container is: as given when the container is on
+    /// one line, and otherwise with each property and item of a list or object on a line of its own, one level of the
+    /// text further in.
+    /// </summary>
+    public string LaidOutIn(NanoJsonValue container, string json)
+    {
+        SerializationCompat.ThrowIfNull(json, nameof(json));
+        if (_source.AsSpan(container.Start, container.End - container.Start).IndexOf('\n') < 0)
+        {
+            return json;
+        }
+
+        using var reader = new NanoJsonReader();
+        if (!reader.TryRead(json, out NanoJsonValue root, out _))
+        {
+            throw new ArgumentException("The text is not one JSON value.", nameof(json));
+        }
+
+        var text = new StringBuilder(json.Length * 2);
+        LayOut(root, text, Unit, string.Empty);
+        return text.ToString();
+    }
+
+    private static void LayOut(NanoJsonValue value, StringBuilder text, string unit, string indentation)
+    {
+        string inner = indentation + unit;
+        switch (value.Type)
+        {
+            case NanoJsonType.Object when value.Count > 0:
+                text.Append('{');
+                string separator = "\n";
+                foreach (NanoJsonProperty property in value.EnumerateObject())
+                {
+                    text.Append(separator).Append(inner).Append(property.Key.ToString()).Append(": ");
+                    LayOut(property.Value, text, unit, inner);
+                    separator = ",\n";
+                }
+
+                text.Append('\n').Append(indentation).Append('}');
+                break;
+            case NanoJsonType.Array when value.Count > 0:
+                text.Append('[');
+                string between = "\n";
+                foreach (NanoJsonValue item in value.EnumerateArray())
+                {
+                    text.Append(between).Append(inner);
+                    LayOut(item, text, unit, inner);
+                    between = ",\n";
+                }
+
+                text.Append('\n').Append(indentation).Append(']');
+                break;
+            default:
+                text.Append(value.ToString());
+                break;
+        }
+    }
+
     /// <summary>Gives a property of an object another name, and leaves its value as it is written.</summary>
     public void Rename(NanoJsonValue container, NanoJsonProperty property, string name)
     {

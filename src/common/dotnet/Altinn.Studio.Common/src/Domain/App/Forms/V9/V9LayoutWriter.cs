@@ -421,8 +421,10 @@ sealed class V9LayoutWriter
             throw new InvalidOperationException("A name is given more than once.");
         }
 
-        string json =
-            "{" + string.Join(", ", added.Select(value => NanoJsonEdit.Quote(value.Name) + ": " + value.Json)) + "}";
+        string json = _edit.Json.LaidOutIn(
+            component.Node,
+            "{" + string.Join(", ", added.Select(value => NanoJsonEdit.Quote(value.Name) + ": " + value.Json)) + "}"
+        );
         switch (AppFileJson.Find(component.Node, name, out NanoJsonProperty written, exactCase: true))
         {
             case 0:
@@ -444,7 +446,7 @@ sealed class V9LayoutWriter
                 throw new InvalidOperationException($"'{each}' is already written.");
             }
 
-            _edit.Json.Add(written.Value, each, value);
+            _edit.Json.Add(written.Value, each, _edit.Json.LaidOutIn(written.Value, value));
         }
     }
 
@@ -489,6 +491,6 @@ sealed class V9LayoutWriter
     private void Set(LayoutComponentEntry component, string name, string json)
     {
         _edit.CheckComponent(component);
-        AppFileJson.Set(_edit, component.Node, name, json, exactCase: true);
+        AppFileJson.Set(_edit, component.Node, name, _edit.Json.LaidOutIn(component.Node, json), exactCase: true);
     }
 }

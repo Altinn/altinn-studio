@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
+using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 using static Studioctl.Tests.Upgrade.TestPage;
 
@@ -249,5 +250,24 @@ public sealed class DeprecatedLayoutPropertiesTests
         Assert.Contains("queryParameters", after, StringComparison.Ordinal);
         Assert.Contains("refetchDependencies", after, StringComparison.Ordinal);
         Assert.Equal(settings, run.Text("App/ui/form/Settings.json"));
+    }
+
+    [Fact]
+    public async Task AMappingOnLinesOfItsOwnBecomesQueryParametersOnLinesOfTheirOwn()
+    {
+        var run = await UpgradeRun.Of(
+            TestApp
+                .Empty()
+                .WithFile(
+                    Page,
+                    "{\n  \"data\": {\n    \"layout\": [\n      {\n        \"id\": \"a\",\n        \"type\": \"Dropdown\",\n        \"optionsId\": \"colors\",\n        \"mapping\": {\n          \"Animals.IsForeign\": \"foreign\"\n        }\n      }\n    ]\n  }\n}\n"
+                ),
+            new DeprecatedLayoutProperties()
+        );
+
+        Assert.Equal(
+            "{\n  \"data\": {\n    \"layout\": [\n      {\n        \"id\": \"a\",\n        \"type\": \"Dropdown\",\n        \"optionsId\": \"colors\",\n        \"queryParameters\": {\n          \"foreign\": [\n            \"dataModel\",\n            \"Animals.IsForeign\"\n          ]\n        }\n      }\n    ]\n  }\n}\n",
+            run.Text(Page)
+        );
     }
 }
