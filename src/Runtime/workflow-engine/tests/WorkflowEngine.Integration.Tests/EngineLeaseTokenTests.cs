@@ -125,7 +125,7 @@ public sealed class EngineLeaseTokenTests : IAsyncLifetime, IEngineDatabaseFixtu
                     .WithCallback(async _ =>
                     {
                         webhookHit.TrySetResult();
-                        await Task.WhenAny(releaseWebhook.Task, Task.Delay(TimeSpan.FromMinutes(2)));
+                        await releaseWebhook.Task.WaitAsync(TimeSpan.FromMinutes(2));
                         return new ResponseMessage { StatusCode = 200 };
                     })
             );
