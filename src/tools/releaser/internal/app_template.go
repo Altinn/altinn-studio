@@ -31,7 +31,7 @@ var appTemplatePackagePattern = regexp.MustCompile(
 )
 
 // appTemplatePackageReferencePattern matches any Altinn.App package reference, whatever its form.
-var appTemplatePackageReferencePattern = regexp.MustCompile(`<PackageReference\s[^>]*Include="Altinn\.App\.`)
+var appTemplatePackageReferencePattern = regexp.MustCompile(`<PackageReference\s[^>]*Altinn\.App\.`)
 
 // appTemplateSchemaPattern matches the version in a schema URL served from Designer's app-dist.
 var appTemplateSchemaPattern = regexp.MustCompile(`(https://altinn\.studio/designer/app-dist/)([^/"]+)(/)`)
