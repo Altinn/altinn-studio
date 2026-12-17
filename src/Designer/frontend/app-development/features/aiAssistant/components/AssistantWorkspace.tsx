@@ -1,6 +1,11 @@
 import type { ReactElement } from 'react';
 import { Assistant } from '@designer/assistant';
-import { useAssistant, useAssistantDocsUrl, useAssistantTexts } from '../hooks';
+import {
+  useAssistantDocsUrl,
+  useAssistantTexts,
+  useAssistantThreads,
+  useAssistantWorkflow,
+} from '../hooks';
 import { Preview } from './Preview';
 import { FileBrowser } from './FileBrowser';
 import classes from '../AiAssistant.module.css';
@@ -15,39 +20,34 @@ export function AssistantWorkspace(): ReactElement {
   const { mutate: sendChatFeedback } = useChatFeedbackMutation(org, app);
   const { mutate: clearChatFeedback } = useClearChatFeedbackMutation(org, app);
   const texts = useAssistantTexts();
-  const aboutAssistantUrl = useAssistantDocsUrl(org, app);
-
+  const assistantDocsUrl = useAssistantDocsUrl(org, app);
+  const threads = useAssistantThreads();
   const {
     connectionStatus,
     workflowStatusByThread,
-    chatThreads,
-    messages,
-    selectedThreadId,
     onSubmitMessage,
     cancelCurrentWorkflow,
     respondToPermission,
     cancelledMessageContent,
     clearCancelledMessageContent,
-    selectThread,
-    deleteThread,
-  } = useAssistant();
+  } = useAssistantWorkflow(threads);
 
   return (
     <div className={classes.container}>
       <Assistant
         texts={texts}
-        aboutAssistantUrl={aboutAssistantUrl}
+        assistantDocsUrl={assistantDocsUrl}
         enableCompactInterface={false}
-        chatThreads={chatThreads}
-        messages={messages}
-        activeThreadId={selectedThreadId}
+        chatThreads={threads.chatThreads}
+        messages={threads.chatMessages}
+        activeThreadId={threads.selectedThreadId}
         onSubmitMessage={onSubmitMessage}
         onCancelWorkflow={cancelCurrentWorkflow}
         cancelledMessageContent={cancelledMessageContent}
         onCancelledMessageConsumed={clearCancelledMessageContent}
-        onSelectThread={selectThread}
-        onCreateThread={() => selectThread(null)}
-        onDeleteThread={deleteThread}
+        onSelectThread={threads.selectThread}
+        onCreateThread={() => threads.selectThread(null)}
+        onDeleteThread={threads.deleteThread}
         onMessageFeedback={sendChatFeedback}
         onClearMessageFeedback={clearChatFeedback}
         onPermissionResponse={respondToPermission}

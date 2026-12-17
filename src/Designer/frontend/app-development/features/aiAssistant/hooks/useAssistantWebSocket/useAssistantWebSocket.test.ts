@@ -152,7 +152,7 @@ describe('useAssistantWebSocket', () => {
     const event: WorkflowEvent = {
       type: 'assistant_message',
       session_id: 'thread-1',
-      data: { content: 'Svar' },
+      data: { eventId: 'event-1' },
     };
     dispatch(event);
 
@@ -173,28 +173,13 @@ describe('useAssistantWebSocket', () => {
     const event: WorkflowEvent = {
       type: 'assistant_message',
       session_id: 'thread-1',
-      data: { content: 'Svar' },
+      data: { eventId: 'event-1' },
     };
     dispatch(event);
 
     expect(received).toEqual([event]);
     expect(consoleErrorSpy).toHaveBeenCalled();
     consoleErrorSpy.mockRestore();
-  });
-
-  it('filters out the "session created" status noise', () => {
-    const { result } = renderUseAssistantWebSocket();
-    const received: WorkflowEvent[] = [];
-    result.current.onAgentMessage((message) => received.push(message));
-
-    const dispatch = mockConnection.on.mock.calls[0][1];
-    dispatch({
-      type: 'workflow_status',
-      session_id: 'thread-1',
-      data: { message: 'Session created' },
-    });
-
-    expect(received).toEqual([]);
   });
 });
 

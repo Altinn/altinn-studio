@@ -18,7 +18,6 @@ export const useAssistantTexts = (): AssistantTexts => {
       deleteThread: t('ai_assistant.delete_thread'),
       deleteThreadConfirm: t('ai_assistant.delete_thread_confirm'),
     },
-    aboutAssistant: t('ai_assistant.about_assistant'),
     emptyThread: {
       welcome: t('ai_assistant.empty_thread_welcome'),
       instruction: t('ai_assistant.empty_thread_instruction'),
@@ -30,6 +29,7 @@ export const useAssistantTexts = (): AssistantTexts => {
     attachmentsTooLarge: t('ai_assistant.attachments_too_large'),
     connectionLost: t('ai_assistant.connection_lost'),
     privacyNotice: t('ai_assistant.privacy_notice'),
+    privacyNoticeLink: t('ai_assistant.privacy_notice_link'),
     allowAppChangesSwitch: t('ai_assistant.allow_app_changes'),
     send: t('ai_assistant.send'),
     cancel: t('general.cancel'),

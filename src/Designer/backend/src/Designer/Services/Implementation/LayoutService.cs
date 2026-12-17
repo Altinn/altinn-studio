@@ -90,25 +90,8 @@ public class LayoutService(
             editingContext.Developer
         );
 
-        appRepository.DeleteLayout(layoutSetId, pageId);
-
-        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
-        if (layoutSettings.Pages is not PagesWithOrder pages)
-        {
-            throw new InvalidOperationException("Cannot delete order page from layout using groups.");
-        }
-        pages.Order.Remove(pageId);
-        await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
-
-        if (pages.Order.Count == 1)
-        {
-            string lastLayoutName = pages.Order.First();
-            JsonNode lastLayout = await appRepository.GetLayout(layoutSetId, lastLayoutName);
-            AltinnPageLayout lastPage = new(lastLayout.AsObject());
-            lastPage.RemoveAllComponentsOfType("NavigationButtons");
-            await appRepository.SaveLayout(layoutSetId, lastLayoutName, lastPage.Structure);
-        }
-
+        // Published while the layout file is still there, since the cleanup of references reads it to find the
+        // components on the page.
         await mediatr.Publish(
             new LayoutPageDeletedEvent
             {
@@ -117,6 +100,49 @@ public class LayoutService(
                 LayoutSetName = layoutSetId,
             }
         );
+
+        // Settings.json can name a page without a layout file when the repository was edited outside Designer.
+        // Removing the page from the settings is all there is left to do.
+        if (appRepository.LayoutFileExistsByExactName(layoutSetId, pageId))
+        {
+            appRepository.DeleteLayout(layoutSetId, pageId);
+        }
+
+        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
+        bool isPdfPage = false;
+        if (layoutSettings.Pages is { } pages && pages.PdfLayoutName == pageId)
+        {
+            // The PDF page is usually in neither the order nor a group, but an app can list it in either too.
+            pages.PdfLayoutName = null;
+            isPdfPage = true;
+        }
+
+        string lastPageName = null;
+        if (layoutSettings.Pages is PagesWithOrder pagesWithOrder)
+        {
+            if (pagesWithOrder.Order.Remove(pageId) && pagesWithOrder.Order.Count == 1)
+            {
+                lastPageName = pagesWithOrder.Order[0];
+            }
+        }
+        else if (!isPdfPage)
+        {
+            throw new InvalidOperationException("Cannot delete order page from layout using groups.");
+        }
+        else if (layoutSettings.Pages is PagesWithGroups { Groups: { } groups })
+        {
+            groups.ForEach(group => group.Order.Remove(pageId));
+            groups.RemoveAll(group => group.Order.Count == 0);
+        }
+        await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
+
+        if (lastPageName is not null)
+        {
+            JsonNode lastLayout = await appRepository.GetLayout(layoutSetId, lastPageName);
+            AltinnPageLayout lastPage = new(lastLayout.AsObject());
+            lastPage.RemoveAllComponentsOfType("NavigationButtons");
+            await appRepository.SaveLayout(layoutSetId, lastPageName, lastPage.Structure);
+        }
     }
 
     public async Task RenamePage(

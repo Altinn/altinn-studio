@@ -46,26 +46,19 @@
 }
 
 .privacyNotice {
-  text-align: center;
   color: var(--ds-color-neutral-text-subtle);
 }
 
-/* Many attachments would push the text field out of view. The padding keeps the focus outline visible. */
-.attachmentList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ds-size-2);
-  max-height: calc(2 * var(--ds-size-8) + var(--ds-size-2));
-  overflow-y: auto;
-  margin: calc(-1 * var(--ds-size-1));
-  padding: var(--ds-size-1);
-  list-style: none;
+.privacyNoticeLink {
+  color: inherit;
+  text-decoration-line: none;
 }
 
-.attachmentChip {
-  --dsc-chip-background--checked: transparent;
-  --dsc-chip-background--checked--hover: var(--ds-color-surface-hover);
-  --dsc-chip-background--checked--active: var(--ds-color-surface-active);
-  --dsc-chip-border-color--checked: var(--ds-color-border-strong);
-  --dsc-chip-input-accent-color: var(--ds-color-text-subtle);
+.privacyNoticeLink:hover {
+  text-decoration-line: underline;
+}
+
+.privacyNoticeLink svg {
+  width: 1em;
+  height: 1em;
 }

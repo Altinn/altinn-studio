@@ -38,6 +38,33 @@ spec:
             - containerPort: {{ .Values.image.containerPorts.http }}
             - containerPort: {{ .Values.image.containerPorts.https }}
             - containerPort: {{ .Values.image.containerPorts.lhci }}
+            - name: health
+              containerPort: 10254
+          # One upstream can pass startup while others are still retrying DNS.
+          # After two 5s timeouts the third lookup starts at 10s. Give it time to answer.
+          startupProbe:
+            httpGet:
+              path: /startupz
+              port: health
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Stop routing to an unresponsive pod well before restarting it.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 5
           # With the Service's Local traffic policy, a node stops passing the load balancer's
           # health probe once its pod is terminating, but the load balancer only notices after a
           # few failed probes. nginx stops accepting connections as soon as it is signaled, so

@@ -44,16 +44,6 @@ describe('Messages', () => {
     ).toHaveTextContent(assistantMessageContent);
   });
 
-  it('renders the activity trail with the workflow message when the workflow is active', () => {
-    const workflowMessage = 'Working on it';
-    renderMessages({
-      messages: [],
-      workflowStatus: { isActive: true, message: workflowMessage },
-    });
-
-    expect(screen.getByText(workflowMessage)).toBeInTheDocument();
-  });
-
   it('renders every step of the trail when steps are provided', () => {
     renderMessages({
       messages: [],
@@ -74,7 +64,10 @@ describe('Messages', () => {
     const workflowMessage = 'Should not appear';
     renderMessages({
       messages: [],
-      workflowStatus: { isActive: false, message: workflowMessage },
+      workflowStatus: {
+        isActive: false,
+        steps: [{ id: 'a', message: workflowMessage, offsetMs: 0 }],
+      },
     });
 
     expect(screen.queryByText(workflowMessage)).not.toBeInTheDocument();

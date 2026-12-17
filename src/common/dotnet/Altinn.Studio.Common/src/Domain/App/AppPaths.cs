@@ -19,6 +19,9 @@ static class AppPaths
     /// <summary>The container build file at the repository root.</summary>
     public const string Dockerfile = "Dockerfile";
 
+    /// <summary>The VS Code launch configuration relative to a workspace or project root.</summary>
+    public const string VsCodeLaunch = ".vscode/launch.json";
+
     /// <summary>The app project directory in the template.</summary>
     public const string App = "App";
 
@@ -33,9 +36,6 @@ static class AppPaths
 
     /// <summary>The central NuGet package version declarations.</summary>
     public const string PackagesPropsName = "Directory.Packages.props";
-
-    /// <summary>The default NuGet dependency lock file next to a project.</summary>
-    public const string PackagesLockFileName = "packages.lock.json";
 
     /// <summary>The local launch profiles, relative to a project's folder.</summary>
     public const string LaunchSettingsInProject = "Properties/launchSettings.json";
@@ -54,6 +54,15 @@ static class AppPaths
 
     /// <summary>The directory of generated data models.</summary>
     public const string Models = App + "/models";
+
+    /// <summary>
+    /// The file pattern for the calculations of a data model, named for its data type. A file needs a name before
+    /// the ending to be one: the app reads none for a data type without a name.
+    /// </summary>
+    public const string CalculationFilePattern = "?*.calculation.json";
+
+    /// <summary>The file pattern for the JSON schema of a data model, named for its data type.</summary>
+    public const string SchemaFilePattern = "*.schema.json";
 
     /// <summary>The directory of option lists.</summary>
     public const string Options = App + "/options";
@@ -87,6 +96,9 @@ static class AppPaths
 
     /// <summary>The directory of layout sets or task folders.</summary>
     public const string Ui = App + "/ui";
+
+    /// <summary>The footer below the app's pages.</summary>
+    public const string Footer = Ui + "/footer.json";
 
     /// <summary>The name of the layout set declarations in older apps.</summary>
     public const string LayoutSetsFileName = "layout-sets.json";

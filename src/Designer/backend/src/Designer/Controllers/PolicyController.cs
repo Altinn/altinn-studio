@@ -14,6 +14,7 @@ using PolicyAdmin.Models;
 namespace Altinn.Studio.Designer.Controllers;
 
 [ApiController]
+[AutoValidateAntiforgeryToken]
 [Route("/designer/api/{org}/{app:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/policy")]
 public class PolicyController : ControllerBase
 {

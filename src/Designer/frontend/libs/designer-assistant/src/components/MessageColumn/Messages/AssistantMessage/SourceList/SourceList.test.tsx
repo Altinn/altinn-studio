@@ -15,7 +15,7 @@ const createSource = (overrides: Partial<Source> = {}): Source => ({
 
 describe('SourceList', () => {
   it('renders each source as a link that opens in a new tab', () => {
-    renderSourceList({ sources: [createSource({ url: safeUrl, kind: 'docs' })] });
+    renderSourceList({ sources: [createSource({ url: safeUrl })] });
 
     expect(screen.getByRole('list', { name: sourcesLabel })).toBeInTheDocument();
     const link = screen.getByRole('link', { name: sourceTitle });
@@ -24,7 +24,7 @@ describe('SourceList', () => {
   });
 
   it('renders a source without a URL as plain text', () => {
-    renderSourceList({ sources: [createSource({ kind: 'skill', title: 'altinn-prefill' })] });
+    renderSourceList({ sources: [createSource({ title: 'altinn-prefill' })] });
 
     expect(screen.getByRole('listitem')).toHaveTextContent('altinn-prefill');
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
@@ -40,8 +40,8 @@ describe('SourceList', () => {
   it('renders every source in the list', () => {
     renderSourceList({
       sources: [
-        createSource({ title: 'Layout-skjema (Input)', url: safeUrl, kind: 'schema' }),
-        createSource({ title: 'altinn-datamodels', kind: 'skill' }),
+        createSource({ title: 'Layout-skjema (Input)', url: safeUrl }),
+        createSource({ title: 'altinn-datamodels' }),
       ],
     });
 
