@@ -13,7 +13,7 @@ on:
       - '!**/CONTRIBUTING.md'
       - '!**/CHANGELOG.md'
       - '!**/docs/**'
-      # Workbench usage guide; eval behavior is defined in code and datasets.
+      # The usage guide of the benchmark. The code and the datasets define the evals.
       - '!src/AI/assistant/benchmarks/EVALS.md'
 
 concurrency:
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   impact:
-    name: Baseline impact
+    name: Benchmark baseline is up to date
     if: ${{ !github.event.pull_request.draft }}
     permissions:
       contents: read
@@ -33,7 +33,7 @@ jobs:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The impact is a diff against the base ref.
+          # The check compares the change with the base commit.
           fetch-depth: 0
           persist-credentials: false
 
@@ -45,18 +45,18 @@ jobs:
           working-directory: src/AI/assistant
           activate-environment: true
 
-      # The actor_prompt and tools digests import the agent code.
-      # If a digest fails, the gate fails. It does not pass.
+      # To calculate the hashes of the system prompt and the tools, the check imports the assistant code.
+      # If a hash fails, the check fails. It does not pass.
       - name: Install dependencies
         working-directory: src/AI/assistant
         run: uv sync --locked --no-dev
 
-      - name: What this change means for the baseline
+      - name: Compare the change with BASELINE.json
         working-directory: src/AI/assistant
         env:
           BASE_REF: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only "$BASE_REF"...HEAD | tee /tmp/changed.txt
+          git diff --name-only "$BASE_REF"...HEAD > /tmp/changed.txt
           python -m benchmarks.impact --strict --against "$BASE_REF" < /tmp/changed.txt

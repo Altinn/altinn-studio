@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade.Forms;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -28,6 +29,8 @@ internal sealed class MovedNamespaces(string id, string name, CSharpFiles files,
             {
                 foreach (var (v8, v9) in moved)
                 {
+                    if (!CSharpFileIndex.Of(file.Root).HasNamespaceTokens(v8))
+                        continue;
                     var before = Usings(file.Root, v8);
                     if (before.Count == 0)
                         continue;

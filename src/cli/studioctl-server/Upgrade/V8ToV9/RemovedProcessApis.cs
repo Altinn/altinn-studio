@@ -12,6 +12,47 @@ internal static class RemovedProcessApis
 {
     private const string PdfGuide = "https://docs.altinn.studio/nb/altinn-studio/v8/guides/development/pdf";
 
+    private static readonly IReadOnlySet<string> _taskEvents = Names(
+        "IProcessTaskStart",
+        "IProcessTaskEnd",
+        "IProcessTaskAbandon",
+        "ITaskEvents"
+    );
+    private static readonly IReadOnlySet<string> _processEnd = Names("IProcessEnd");
+    private static readonly IReadOnlySet<string> _pdfFormatter = Names("IPdfFormatter", "NullPdfFormatter");
+    private static readonly IReadOnlySet<string> _eventReceiver = Names(
+        "IEventHandler",
+        "IEventHandlerResolver",
+        "IEventSecretCodeProvider",
+        "KeyVaultEventSecretCodeProvider",
+        "IEventsSubscription",
+        "EventsSubscriptionClient",
+        "SubscriptionValidationHandler",
+        "UnhandledEventHandler",
+        "EventsReceiverController"
+    );
+    private static readonly IReadOnlySet<string> _internalHandlers = Names(
+        "IProcessEventDispatcher",
+        "IProcessEventHandlerDelegator",
+        "IProcessTaskInitializer",
+        "IProcessTaskFinalizer",
+        "IStartTaskEventHandler",
+        "IEndTaskEventHandler",
+        "IAbandonTaskEventHandler",
+        "IEndEventEventHandler",
+        "ProcessEventDispatcher",
+        "ProcessEventHandlingDelegator",
+        "ProcessTaskInitializer",
+        "StartTaskEventHandler",
+        "EndTaskEventHandler",
+        "AbandonTaskEventHandler",
+        "EndEventEventHandler"
+    );
+    private static readonly IReadOnlySet<string> _dataLockers = Names(
+        "IProcessTaskDataLocker",
+        "ProcessTaskDataLocker"
+    );
+
     public static readonly RemovedApi TaskEvents = new(
         "v9.api.portTaskEvents",
         "Removed process task event interfaces (IProcessTaskStart/IProcessTaskEnd/IProcessTaskAbandon/ITaskEvents) "
@@ -21,7 +62,7 @@ internal static class RemovedProcessApis
             + "context.InstanceDataMutator (the Instance object and prefill dictionary are no longer passed in); return "
             + "a HandlerResult (Success/FailedRetryable/FailedPermanent); and make handlers idempotent, as the workflow "
             + "engine may retry them. Remember to update the matching DI registrations. Usages found:",
-        file => Types(file.Root, Names("IProcessTaskStart", "IProcessTaskEnd", "IProcessTaskAbandon", "ITaskEvents"))
+        file => Types(file.Root, _taskEvents)
     );
 
     public static readonly RemovedApi ProcessEnd = new(
@@ -34,7 +75,7 @@ internal static class RemovedProcessApis
             + "(Success/FailedRetryable/FailedPermanent); "
             + "and make the handler idempotent, as the workflow engine may retry it. "
             + "Remember to update the matching DI registration. Usages found:",
-        file => Types(file.Root, Names("IProcessEnd"))
+        file => Types(file.Root, _processEnd)
     );
 
     private static readonly IReadOnlySet<string> _appEvents = Names("IAppEvents", "DefaultAppEvents");
@@ -70,7 +111,7 @@ internal static class RemovedProcessApis
             + "the PDF with excludeFromPdf in the task's Settings.json, or, for conditional logic, use a PDF service "
             + $"task with a custom layout (pdfLayoutName, see {PdfGuide}). Then delete the class and its "
             + "DI registration. Usages found:",
-        file => Types(file.Root, Names("IPdfFormatter", "NullPdfFormatter"))
+        file => Types(file.Root, _pdfFormatter)
     );
 
     /// <summary>
@@ -88,21 +129,7 @@ internal static class RemovedProcessApis
             + "schedule. Inbound events from other systems need an endpoint the app owns (for example a custom "
             + "controller) designed for that purpose. Publishing app events through IEventsClient still works and is "
             + "not affected. Remove these usages and their DI registrations, or port them by hand:",
-        file =>
-            Types(
-                file.Root,
-                Names(
-                    "IEventHandler",
-                    "IEventHandlerResolver",
-                    "IEventSecretCodeProvider",
-                    "KeyVaultEventSecretCodeProvider",
-                    "IEventsSubscription",
-                    "EventsSubscriptionClient",
-                    "SubscriptionValidationHandler",
-                    "UnhandledEventHandler",
-                    "EventsReceiverController"
-                )
-            )
+        file => Types(file.Root, _eventReceiver)
     );
 
     private static readonly IReadOnlySet<string> _resultTypes = Names(
@@ -161,27 +188,7 @@ internal static class RemovedProcessApis
             + "process orchestration was replaced by the external workflow engine's command pipeline). These were "
             + "never part of the supported app API and have no drop-in replacement; rework the logic against the "
             + "supported task lifecycle handlers in Altinn.App.Core.Features.Process. References found:",
-        file =>
-            Types(
-                file.Root,
-                Names(
-                    "IProcessEventDispatcher",
-                    "IProcessEventHandlerDelegator",
-                    "IProcessTaskInitializer",
-                    "IProcessTaskFinalizer",
-                    "IStartTaskEventHandler",
-                    "IEndTaskEventHandler",
-                    "IAbandonTaskEventHandler",
-                    "IEndEventEventHandler",
-                    "ProcessEventDispatcher",
-                    "ProcessEventHandlingDelegator",
-                    "ProcessTaskInitializer",
-                    "StartTaskEventHandler",
-                    "EndTaskEventHandler",
-                    "AbandonTaskEventHandler",
-                    "EndEventEventHandler"
-                )
-            )
+        file => Types(file.Root, _internalHandlers)
     );
 
     /// <summary>v8 locked the data of a task when it ended. v9 does not, so nothing takes their place.</summary>
@@ -191,6 +198,6 @@ internal static class RemovedProcessApis
             + "task started. v9 does neither, and nothing replaces the types: the data type's taskIds in "
             + "applicationmetadata.json decide in which tasks its data can change. Remove the code that uses them. "
             + "References found:",
-        file => Types(file.Root, Names("IProcessTaskDataLocker", "ProcessTaskDataLocker"))
+        file => Types(file.Root, _dataLockers)
     );
 }

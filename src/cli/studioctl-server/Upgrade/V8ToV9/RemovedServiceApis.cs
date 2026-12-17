@@ -80,6 +80,7 @@ internal static class RemovedServiceApis
     };
 
     private const string UpdateBinaryData = "UpdateBinaryData";
+    private static readonly IReadOnlySet<string> _updateBinaryData = Names(UpdateBinaryData);
 
     /// <summary>
     /// The method of v9 takes a stream, and not the file name the request had, so a person decides what to give it.
@@ -93,36 +94,43 @@ internal static class RemovedServiceApis
             + "instead: pass new InstanceIdentifier(instanceOwnerPartyId, instanceGuid), Request.ContentType, a "
             + "filename (the old overload read one from the request's Content-Disposition header - decide whether "
             + "this call site needs one), and Request.Body as the stream. Call sites found:",
-        file =>
-            file.Semantics is { } semantics
-                ? LibraryCalls(
-                    file.Root,
-                    semantics,
-                    Names(UpdateBinaryData),
-                    test: method =>
-                        _dataClient.Contains(method.ContainingType.Name)
-                        && method.Parameters.Any(parameter => parameter.Type.Name == "HttpRequest")
-                )
-                : from call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                let method = call.Expression switch
-                {
-                    MemberAccessExpressionSyntax access => access.Name,
-                    SimpleNameSyntax simple => simple,
-                    _ => null,
-                }
-                where
-                    method?.Identifier.Text == UpdateBinaryData
-                    && call.ArgumentList.Arguments.Any(argument =>
-                        argument.Expression is SimpleNameSyntax or MemberAccessExpressionSyntax
-                        && Trailing(argument.Expression) == "Request"
-                    )
-                select new ApiUse(method, UpdateBinaryData)
+        file => BinaryDataUses(file)
     )
     {
         ByMeaning = true,
     };
 
+    private static IEnumerable<ApiUse> BinaryDataUses(ApiFile file)
+    {
+        if (file.Semantics is { } semantics)
+            return LibraryCalls(
+                file.Root,
+                semantics,
+                _updateBinaryData,
+                test: method =>
+                    _dataClient.Contains(method.ContainingType.Name)
+                    && method.Parameters.Any(parameter => parameter.Type.Name == "HttpRequest")
+            );
+        if (!CSharpFileIndex.Of(file.Root).HasIdentifier(UpdateBinaryData))
+            return [];
+        return from call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            let method = call.Expression switch
+            {
+                MemberAccessExpressionSyntax access => access.Name,
+                SimpleNameSyntax simple => simple,
+                _ => null,
+            }
+            where
+                method?.Identifier.Text == UpdateBinaryData
+                && call.ArgumentList.Arguments.Any(argument =>
+                    argument.Expression is SimpleNameSyntax or MemberAccessExpressionSyntax
+                    && Trailing(argument.Expression) == "Request"
+                )
+            select new ApiUse(method, UpdateBinaryData);
+    }
+
     private const string GetCalculationConfiguration = "GetCalculationConfiguration";
+    private static readonly IReadOnlySet<string> _getCalculationConfiguration = Names(GetCalculationConfiguration);
 
     /// <summary>The method of v9 gives the calculations read, and not the text of the file.</summary>
     public static readonly RemovedApi CalculationConfig = new(
@@ -133,7 +141,7 @@ internal static class RemovedServiceApis
             + "throws when the file is invalid, where the old method returned its text. Call sites found:",
         file =>
             file.Semantics is { } semantics
-                ? LibraryCalls(file.Root, semantics, Names(GetCalculationConfiguration), test: OfAppResources)
+                ? LibraryCalls(file.Root, semantics, _getCalculationConfiguration, test: OfAppResources)
                 : Calls(file.Root, GetCalculationConfiguration, arguments: 1)
     )
     {
@@ -143,6 +151,10 @@ internal static class RemovedServiceApis
     private static readonly IReadOnlySet<string> _internalNames = InternalClasses.ByName.Keys.ToHashSet(
         StringComparer.Ordinal
     );
+    private static readonly string[] _internalNamespaces =
+    [
+        .. InternalClasses.ByName.Values.Select(type => type.Namespace).Distinct(StringComparer.Ordinal),
+    ];
 
     /// <summary>
     /// An app reaches these through their interface from the container in v9. The names are common, so without the
@@ -176,6 +188,8 @@ internal static class RemovedServiceApis
         "FeatureGate"
     );
 
+    private static readonly IReadOnlySet<string> _addFeatureManagement = Names("AddFeatureManagement");
+
     /// <summary>
     /// The libraries of v9 read the feature flags themselves, and do not reference the package or register
     /// <c>IFeatureManager</c>.
@@ -190,7 +204,7 @@ internal static class RemovedServiceApis
         file =>
             Usings(file.Root, "Microsoft.FeatureManagement")
                 .Concat(TypeReferences(file.Root, _featureManagement))
-                .Concat(Calls(file.Root, Names("AddFeatureManagement")))
+                .Concat(Calls(file.Root, _addFeatureManagement))
     );
 
     private static readonly IReadOnlySet<string> _pathSettings = Names(
@@ -238,6 +252,7 @@ internal static class RemovedServiceApis
 
     private const string LanguageService = "ApplicationLanguage";
     private static readonly IReadOnlySet<string> _appTypes = Names("FrontendFeatures", LanguageService);
+    private static readonly IReadOnlySet<string> _frontendFeatures = Names("FrontendFeatures");
 
     /// <summary>
     /// The model <c>Altinn.App.Core.Models.ApplicationLanguage</c>, which apps use, has the name of the service too, so
@@ -256,7 +271,7 @@ internal static class RemovedServiceApis
                         || semantics.GetSymbolInfo(use.At).Symbol?.ContainingNamespace?.ToDisplayString()
                             == "Altinn.App.Core.Internal.Language"
                     )
-                : TypeReferences(file.Root, Names("FrontendFeatures"))
+                : TypeReferences(file.Root, _frontendFeatures)
     )
     {
         ByMeaning = true,
@@ -265,8 +280,8 @@ internal static class RemovedServiceApis
     private static bool OfAppResources(IMethodSymbol method) => _appResources.Contains(method.ContainingType.Name);
 
     private static bool NamesException(ApiFile file) =>
-        file
-            .Root.DescendantNodes()
+        CSharpFileIndex.Of(file.Root).HasIdentifier("PlatformHttpException")
+        && file.Root.DescendantNodes()
             .OfType<SimpleNameSyntax>()
             .Any(name => name.Identifier.Text == "PlatformHttpException");
 
@@ -318,9 +333,7 @@ internal static class RemovedServiceApis
 
     // Whether the file as the migrations left it still names the class, when it is still there.
     private static bool StillNamed(ApiFile file, string name) =>
-        file.Left is not { } left
-        || left.DescendantTokens()
-            .Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == Class(name));
+        file.Left is not { } left || CSharpFileIndex.Of(left).HasIdentifier(Class(name));
 
     private static ApiUse WithInterface(ApiUse use) =>
         InternalClasses.ByName[Class(use.Symbol)] switch
@@ -336,14 +349,15 @@ internal static class RemovedServiceApis
     // The uses of the classes where the code imports their namespace, and the names written with the namespace.
     private static IEnumerable<ApiUse> Imported(ApiFile file)
     {
+        if (!CSharpFileIndex.Of(file.Root).HasAnyIdentifier(_internalNames))
+            return [];
+
         bool Imports(SyntaxNode at, string @namespace) =>
             file.GlobalUsings.Contains(@namespace) || file.Names.Imports(at, @namespace);
 
         var bare = Types(file.Root, _internalNames)
             .Where(use => Imports(use.At, InternalClasses.ByName[Class(use.Symbol)].Namespace));
-        var qualified = InternalClasses
-            .ByName.Values.Select(type => type.Namespace)
-            .Distinct(StringComparer.Ordinal)
+        var qualified = _internalNamespaces
             .SelectMany(@namespace => Qualified(file.Root, @namespace))
             .Select(use => use with { Symbol = use.Symbol[(use.Symbol.LastIndexOf('.') + 1)..] })
             .Where(use => InternalClasses.ByName.ContainsKey(use.Symbol));

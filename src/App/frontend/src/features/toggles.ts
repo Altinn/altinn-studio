@@ -1,16 +1,4 @@
 export const FeatureToggles = {
-  simpleTableEnabled: {
-    defaultValue: false,
-    title: 'Activate experimental component SimpleTable',
-    description: '',
-    links: ['https://github.com/Altinn/app-frontend-react/pull/2593'],
-  },
-  addToListEnabled: {
-    defaultValue: false,
-    title: 'Activate experimental component AddToList',
-    description: '',
-    links: ['https://github.com/Altinn/app-frontend-react/pull/2745'],
-  },
   saveOnBlur: {
     defaultValue: true,
     title: 'Rush to save form data when leaving/unfocusing an input field',

@@ -93,10 +93,11 @@ internal static class AppContractParser
             }
         }
 
+        // An experimental package's versions start before From, so they must not overlap either.
         RuntimeVersionSupport[] ordered = [.. ranges.OrderBy(r => r.From)];
         for (int i = 1; i < ordered.Length; i++)
         {
-            if (ordered[i].From < ordered[i - 1].Before)
+            if (ordered[i].ExperimentalFrom < ordered[i - 1].Before)
             {
                 throw new InvalidDataException(
                     $"app-contract.json has overlapping library versions for runtime versions "
