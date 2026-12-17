@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.v8Tov9;
 
@@ -33,9 +34,8 @@ internal static class RemovedComponentDetector
             if (files.Count == 0)
                 continue;
 
-            // Only the file name stays the same through the subsequent task-folder moves.
             var locations = files.Select(file =>
-                $"{Path.GetFileName(file.Key)} ({string.Join(", ", file.Select(usage => $"'{LayoutMigrationWorkspace.ComponentId(usage.Component) ?? "<missing id>"}'"))})"
+                $"{file.Key[(AppPaths.Ui.Length + 1)..]} ({string.Join(", ", file.Select(usage => $"'{LayoutMigrationWorkspace.ComponentId(usage.Component) ?? "<missing id>"}'"))})"
             );
             findings.Add(
                 UpgradeFinding.Manual(

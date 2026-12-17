@@ -25,8 +25,8 @@ public sealed class RemovedComponentDetectorTests : IDisposable
               { "id": "people", "type": "SimpleTable", "title": "People", "columns": [] }
             ] } }
             """;
-        _app.Write("ui/Task_1/layouts/Roles.json", roles);
-        _app.Write("ui/Task_2/layouts/People.json", people);
+        _app.Write("ui/Task_1/layouts/Form.json", roles);
+        _app.Write("ui/Task_2/layouts/Form.json", people);
 
         var findings = await _app.ApplyLayouts(RemovedComponentDetector.Detect);
 
@@ -40,20 +40,24 @@ public sealed class RemovedComponentDetectorTests : IDisposable
             }
         );
         Assert.Contains(
-            "`SimpleTable`: Roles.json ('roles', 'documents'), People.json ('people').",
+            "`SimpleTable`: Task_1/layouts/Form.json ('roles', 'documents'), Task_2/layouts/Form.json ('people').",
             findings[0].Message,
             StringComparison.Ordinal
         );
         Assert.Equal(
             [
-                UpgradeEvidence.File("App/ui/Task_1/layouts/Roles.json", symbol: "SimpleTable"),
-                UpgradeEvidence.File("App/ui/Task_2/layouts/People.json", symbol: "SimpleTable"),
+                UpgradeEvidence.File("App/ui/Task_1/layouts/Form.json", symbol: "SimpleTable"),
+                UpgradeEvidence.File("App/ui/Task_2/layouts/Form.json", symbol: "SimpleTable"),
             ],
             findings[0].Evidence
         );
-        Assert.Contains("`AddToList`: People.json ('add-person').", findings[1].Message, StringComparison.Ordinal);
-        Assert.Equal(roles, _app.Read("ui/Task_1/layouts/Roles.json"));
-        Assert.Equal(people, _app.Read("ui/Task_2/layouts/People.json"));
+        Assert.Contains(
+            "`AddToList`: Task_2/layouts/Form.json ('add-person').",
+            findings[1].Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(roles, _app.Read("ui/Task_1/layouts/Form.json"));
+        Assert.Equal(people, _app.Read("ui/Task_2/layouts/Form.json"));
     }
 
     [Fact]
