@@ -12,8 +12,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - `studioctl app upgrade v9` replaces service classes that v9 makes internal, such as `DataClient` and `PdfService`, with their interface, and removes registrations like `AddTransient<IDataClient, DataClient>()` that repeat the libraries' own. It still lists uses it cannot replace, such as `new DataClient(...)`. ([#22610](https://github.com/Altinn/altinn-studio/pull/22610))
+- On Windows, the file properties of `studioctl.exe` and `studioctl-server.exe` show the product name `Altinn Studio`, the original file name and the release version. IT administrators can use these details in application control rules. ([#21082](https://github.com/Altinn/altinn-studio/issues/21082))
 - `studioctl app upgrade v9` converts v8 task and process hooks to separate v9 handlers and keeps their registration order, even when several run for the same task. It moves supported Storage calls to the instance data mutator, including form replacements whose result the app ignores. It lists calls that need manual changes. The upgrade requires Altinn.App 9.0.0-preview.18 or later. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
 - `studioctl app upgrade v9` replaces a process-end hook that only deletes a single app-owned element per data type with `autoDeleteOnProcessEnd`. For a hook that unlocks a form in a later task, it explains the effects of adding that task to `taskIds` and leaves the decision to you. ([#21531](https://github.com/Altinn/altinn-studio/pull/21531))
+- Digitaliseringsdirektoratet signs the Windows versions of `studioctl`, `studioctl-server` and `install.ps1`. Organizations that restrict DLLs by publisher may need separate rules for bundled third-party libraries. ([#21082](https://github.com/Altinn/altinn-studio/issues/21082))
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 - `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
 - `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says which version 9 handler the code moves to. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
@@ -34,6 +36,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` leaves the app untouched when it cannot select a target version, while still reporting independent checks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 - `studioctl app upgrade v9` no longer tells you to register only one `IOnProcessEndedHandler` when it reports `IProcessEnd` or `IAppEvents`, since version 9 now runs every one an app registers. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
+- `studioctl app upgrade v9` reports TODO only for steps you must finish by hand: ([#22616](https://github.com/Altinn/altinn-studio/pull/22616))
+    - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
+    - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
 
 ### Fixed
 

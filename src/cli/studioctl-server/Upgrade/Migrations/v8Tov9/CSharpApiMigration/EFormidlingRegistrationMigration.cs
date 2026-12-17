@@ -90,14 +90,14 @@ internal sealed class EFormidlingRegistrationMigration
                     continue;
                 }
 
+                // v8 only has overloads with one or two type arguments, so any other count is the app's own method.
                 if (typeArguments.Count is < 1 or > 2)
                 {
                     findings.Add(
-                        UpgradeFinding.Manual(
+                        UpgradeFinding.Info(
                             "csharp.rewrite.registration.unexpectedArity",
-                            $"{at}: found '{methodName}' with an unexpected number of type "
-                                + "arguments and left it alone. Replace it by hand with "
-                                + "services.AddEFormidling().WithMetadata<T>().",
+                            $"{at}: left '{methodName}' with {typeArguments.Count} type arguments unchanged. "
+                                + "Altinn.App has no such overload, so it is the app's own method.",
                             evidence
                         )
                     );

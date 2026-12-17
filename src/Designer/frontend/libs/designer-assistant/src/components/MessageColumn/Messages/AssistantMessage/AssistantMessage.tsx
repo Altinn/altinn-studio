@@ -2,10 +2,8 @@ import type { ReactElement } from 'react';
 import type { AssistantMessage } from '../../../../types/ChatThread';
 import type { AssistantTexts } from '../../../../types/AssistantTexts';
 import type { UserFeedback } from '../../../../types/UserFeedback';
-import {
-  formatAssistantMessageContent,
-  filterCriticalFileNames,
-} from '../../../../utils/messageUtils';
+import { filterCriticalFileNames } from '../../../../utils/messageUtils';
+import { formatAssistantMessageContent } from '../../../../utils/formatAssistantMessageContent';
 import { MessageFeedback } from './MessageFeedback';
 import { MessageRow } from '../MessageRow';
 import { SourceList } from './SourceList';

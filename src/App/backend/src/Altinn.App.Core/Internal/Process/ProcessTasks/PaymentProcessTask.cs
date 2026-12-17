@@ -92,7 +92,6 @@ internal sealed class PaymentProcessTask : IProcessTask
             .SingleOrDefault();
         if (paymentDataElement is null)
         {
-            // The user may still start and complete the payment while the engine retries, within its budget.
             return StageResult.FailedRetryable("Payment information not found.");
         }
 
@@ -189,9 +188,12 @@ internal sealed class PaymentProcessTask : IProcessTask
     )
     {
         ReadOnlyMemory<byte> paymentData = await dataAccessor.GetBinaryData(paymentDataElement);
-        return JsonSerializer.Deserialize<PaymentInformation>(paymentData.Span, _jsonSerializerOptions)
-            ?? throw new InvalidOperationException("Unable to deserialize stored payment information.");
+        return DeserializePaymentInformation(paymentData.Span);
     }
+
+    internal static PaymentInformation DeserializePaymentInformation(ReadOnlySpan<byte> paymentData) =>
+        JsonSerializer.Deserialize<PaymentInformation>(paymentData, _jsonSerializerOptions)
+        ?? throw new InvalidOperationException("Unable to deserialize stored payment information.");
 
     /// <summary>
     /// Whether the instance already holds a receipt this task generated. Receipts from earlier visits to the task

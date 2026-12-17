@@ -33,7 +33,7 @@ describe('AssistantMessage', () => {
     const sourceTitle = 'Some source';
     renderAssistantMessage({
       message: createAssistantMessage({
-        sources: [{ tool: 'search', title: sourceTitle, cited: true }],
+        sources: [{ title: sourceTitle }],
       }),
     });
 

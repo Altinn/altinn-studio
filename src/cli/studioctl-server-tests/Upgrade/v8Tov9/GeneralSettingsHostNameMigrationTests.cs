@@ -69,14 +69,15 @@ public sealed class GeneralSettingsHostNameMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Leaves_a_host_name_sharing_its_line_with_a_to_do()
+    public async Task Leaves_a_host_name_sharing_its_line_with_a_warning()
     {
         const string content = """{ "GeneralSettings": { "HostName": "altinn3local.no", "A": 1 } }""";
         _app.Write("appsettings.json", content);
 
         var result = await Migrate();
 
-        Assert.True(result.RequiresManualFollowUp);
+        Assert.False(result.RequiresManualFollowUp);
+        Assert.Contains(result.Findings, f => f.Code == "settings.remove" && f.Kind == UpgradeFindingKind.Warning);
         Assert.Equal(content, _app.Read("appsettings.json"));
     }
 

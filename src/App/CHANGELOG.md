@@ -10,6 +10,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [9.0.0-preview.18] - 2026-12-16
+
 ### Added
 
 - Build warnings for PDFs, which the app creates as the service owner: data that needs a read action the PDF does not require (`ALTINNAPP0802`), `authContext` in a PDF (`ALTINNAPP0803`), and `ProcessDataRead` or options providers that require a logged-in user (`ALTINNAPP0804`). ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
@@ -24,6 +26,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- Breaking: To let users go back before paying, list `reject` in the payment task's BPMN actions. Otherwise Back now runs payment validation and returns HTTP 409 until payment is complete. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
+- Breaking: Each payment must belong to the current task. Give successive payment tasks separate `paymentDataType` values so a paid record from an earlier task cannot block the next payment. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
 - Breaking: Upgrading a running v9 preview app to this version can fail workflows in flight while the rollout runs, since older pods cannot read the encrypted state newer pods write. Deploy while no workflows run, or set `EncryptWorkflowEngineData` to `false` for the first deploy and remove it in the next. ([#22193](https://github.com/Altinn/altinn-studio/pull/22193))
 - Breaking: A signing or payment task whose signature, signee state or payment data type is not app-owned now fails the build with error `ALTINNAPP1016`, which was a warning. So does the signature data type of any other task with a `signatureConfig`. Set `allowedContributors` to `["app:owned"]` on the data type. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Breaking: A signing task whose signature or signee state data type lacks `actionRequiredToRead` or `actionRequiredToWrite` fails the build with the new error `ALTINNAPP1032`. So does the signature data type of any other task with a `signatureConfig`. Set both to an action only the service owner has, such as `signature-access`. Users may get a read action of their own. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
@@ -51,6 +55,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- Confirming a payment too early no longer leaves the form stuck. The app returns HTTP 409 with `PaymentNotCompleted`, so you can pay and confirm again. Full validation also reports this issue. API clients should refresh the status with `GET /payment` before confirming. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
 - The steps that create an instance are retried for at most 30 seconds, instead of a day, except a first service task. If the workflow fails before the instance is ready for use, the app tries to delete the instance, as in v8, when the caller has the `delete` right. `recommendedAction: retryInstanceCreation` confirms that it is deleted. ([#22561](https://github.com/Altinn/altinn-studio/pull/22561))
 - Notifications ordered with `INotificationOrderClient`, or as instantiation notifications:
   - SMS with `SendingTimePolicy.Daytime`, the default, are sent only in daytime ([#22522](https://github.com/Altinn/altinn-studio/issues/22522))
