@@ -567,7 +567,7 @@ internal sealed class NotificationClients : IMigration
             _requests[creation] = request;
             if (local is { Type.IsVar: false })
                 planned[local.Type] = SyntaxFactory
-                    .IdentifierName(New("NotificationOrderRequest"))
+                    .ParseTypeName(New("NotificationOrderRequest", local.Type))
                     .WithTriviaFrom(local.Type);
             foreach (var (original, replacement) in planned)
                 _replacements[original] = replacement;
@@ -642,7 +642,7 @@ internal sealed class NotificationClients : IMigration
                             ? literal.Token.ValueText
                             : null;
                     if (string.Equals(value, "Html", StringComparison.OrdinalIgnoreCase))
-                        settings.Add(("ContentType", Expression(New("EmailContentType") + ".Html")));
+                        settings.Add(("ContentType", Expression(New("EmailContentType", at) + ".Html")));
                     else if (!string.Equals(value, "Plain", StringComparison.OrdinalIgnoreCase))
                         return "sets ContentType to a value the migration does not translate";
                 }
@@ -796,7 +796,9 @@ internal sealed class NotificationClients : IMigration
             // The orders are written last, so that what is planned inside their values, such as a read of an earlier
             // order's result, is in their text.
             foreach (var (creation, request) in _requests)
-                _replacements[creation] = SyntaxFactory.ParseExpression(Format(request)).WithTriviaFrom(creation);
+                _replacements[creation] = SyntaxFactory
+                    .ParseExpression(Format(request, creation))
+                    .WithTriviaFrom(creation);
             var root = _file.Root.ReplaceNodes(_replacements.Keys, (original, _) => _replacements[original]);
 
             // v9 has no types in the namespaces of the old models. When the new models are needed, the first import of
@@ -811,35 +813,25 @@ internal sealed class NotificationClients : IMigration
                 root = root.ReplaceNode(first, first.WithName(SyntaxFactory.ParseName(Future).WithTriviaFrom(name)));
                 needed = false;
             }
-            if (needed)
-            {
-                var directive = UsingDirectives.Create(Future, SyntaxFactory.EndOfLine(_newLine));
-                // Without other usings it goes first, after what heads the file, such as a #define, which must be first.
-                root =
-                    root.Usings.Count > 0
-                        ? root.InsertNodesAfter(root.Usings.Last(), [directive])
-                        : root.WithoutLeadingTrivia()
-                            .WithUsings([directive.WithLeadingTrivia(root.GetLeadingTrivia())]);
-            }
-            return root;
+            return needed ? UsingDirectives.Add(root, Future) : root;
         }
 
-        private string Format(Request request)
+        private string Format(Request request, SyntaxNode at)
         {
             var text = new StringBuilder();
             void Write(int depth, string line) =>
                 text.Append(request.Indent).Append(' ', 4 * depth).Append(line).Append(_newLine);
 
-            text.Append("new ").Append(New("NotificationOrderRequest")).Append(_newLine);
+            text.Append("new ").Append(New("NotificationOrderRequest", at)).Append(_newLine);
             Write(0, "{");
             foreach (var (name, value) in request.Order)
                 Write(1, $"{name} = {Render(value)},");
-            Write(1, $"Recipient = new {New("NotificationRecipient")}");
+            Write(1, $"Recipient = new {New("NotificationRecipient", at)}");
             Write(1, "{");
-            Write(2, $"{request.Channel.NewRecipient} = new {New(request.Channel.NewRecipient)}");
+            Write(2, $"{request.Channel.NewRecipient} = new {New(request.Channel.NewRecipient, at)}");
             Write(2, "{");
             Write(3, $"{request.Channel.NewAddress} = {Render(request.Address)},");
-            Write(3, $"Settings = new {New(request.Channel.Settings)}");
+            Write(3, $"Settings = new {New(request.Channel.Settings, at)}");
             Write(3, "{");
             foreach (var (name, value) in request.Settings)
                 Write(4, $"{name} = {Render(value)},");
@@ -878,17 +870,20 @@ internal sealed class NotificationClients : IMigration
             );
         }
 
-        // A type of the new models by its name, which the file imports, unless the app has a type of that name.
-        private string New(string type) => _names.Declares(type) ? $"global::{Future}.{type}" : type;
+        // A type of the new models, whose namespace the file imports. The compiler sees v8, where a namespace of the old
+        // models that the file stops importing can have a type of the same name, so the name is decided without it.
+        private string New(string type, SyntaxNode at) =>
+            TypeName.Written($"{Future}.{type}", at, semantics: null, _names, [Future]).Name.ToString();
 
+        // A System type, whose namespace every file has at hand after the upgrade.
         private string Written(string fullName, SyntaxNode at) =>
-            TypeNames.Written(fullName, at, _file.Semantics, _names).ToString();
+            TypeNames.Written(fullName, at, _file.Semantics, _names).Name.ToString();
 
         // An old model type as the new one. The new models are in another namespace, so a qualified name is replaced
         // whole.
         private TypeSyntax Replaced(TypeSyntax type, string name) =>
             type is SimpleNameSyntax
-                ? SyntaxFactory.IdentifierName(New(name)).WithTriviaFrom(type)
+                ? SyntaxFactory.ParseTypeName(New(name, type)).WithTriviaFrom(type)
                 : SyntaxFactory.ParseTypeName($"{Future}.{name}").WithTriviaFrom(type);
 
         // The types of the fields, properties and parameters of a file, with the names they declare.

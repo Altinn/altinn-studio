@@ -53,7 +53,7 @@ public sealed class ServiceTaskBodiesTests
                         var dataElement = instance.Data.Find(x => x.DataType == "model")!;
                         var instanceIdentifier = new InstanceIdentifier(instance);
                         var guid = new Guid(dataElement.Id);
-                        await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(context.InstanceDataMutator, dataElement, new Model { Error = "e" });
+                        await context.InstanceDataMutator.ReplaceFormData(dataElement, new Model { Error = "e" });
                         return Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks.ServiceTaskResult.FailedContinueProcessNext();
                     }
                 }

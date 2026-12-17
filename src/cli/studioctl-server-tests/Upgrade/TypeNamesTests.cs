@@ -6,15 +6,18 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Studioctl.Tests.Upgrade;
 
 /// <summary>
-/// A type that a migration adds to code is written by its name alone where that name means it once the upgrade has
-/// run, and from <c>global::</c> where something else has the name.
+/// A type that a migration adds to code is written by its name alone, with a using directive for its namespace where
+/// the file needs one, and from <c>global::</c> only where something else has the name.
 /// </summary>
 public sealed class TypeNamesTests
 {
     private const string Token = "System.Threading.CancellationToken";
 
     // How the type is written in the first method of the first file, with or without the compiler.
-    private static string Written(string fullName, bool compiled, params string[] files)
+    private static string Written(string fullName, bool compiled, params string[] files) =>
+        WrittenWithImport(fullName, compiled, files).Name.ToString();
+
+    private static WrittenType WrittenWithImport(string fullName, bool compiled, params string[] files)
     {
         CompilationUnitSyntax[] roots =
         [
@@ -31,7 +34,7 @@ public sealed class TypeNamesTests
                 .WithoutCode.AddSyntaxTrees(roots.Select(root => root.SyntaxTree))
                 .GetSemanticModel(roots[0].SyntaxTree)
             : null;
-        return TypeNames.Written(fullName, at, semantics, CSharpNames.Of(roots)).ToString();
+        return TypeNames.Written(fullName, at, semantics, CSharpNames.Of(roots));
     }
 
     [Theory]
@@ -39,22 +42,52 @@ public sealed class TypeNamesTests
     [InlineData(false)]
     public void ANamespaceTheUpgradeBringsNeedsNoImportInTheFile(bool compiled)
     {
-        Assert.Equal("CancellationToken", Written(Token, compiled, "class A { void M() { } }"));
-        Assert.Equal(
-            "IInstanceDataAccessor",
-            Written("Altinn.App.Core.Features.IInstanceDataAccessor", compiled, "class A { void M() { } }")
+        var token = WrittenWithImport(Token, compiled, "class A { void M() { } }");
+        var accessor = WrittenWithImport(
+            "Altinn.App.Core.Features.IInstanceDataAccessor",
+            compiled,
+            "class A { void M() { } }"
         );
+
+        Assert.Equal(("CancellationToken", null), (token.Name.ToString(), token.Import));
+        Assert.Equal(("IInstanceDataAccessor", null), (accessor.Name.ToString(), accessor.Import));
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AnotherNamespaceNeedsTheFileToImportIt(bool compiled)
+    public void AnotherNamespaceIsImportedWhereTheFileDoesNotHaveIt(bool compiled)
     {
         const string type = "System.Text.StringBuilder";
 
-        Assert.Equal("StringBuilder", Written(type, compiled, "using System.Text; class A { void M() { } }"));
-        Assert.Equal("global::" + type, Written(type, compiled, "class A { void M() { } }"));
+        var imported = WrittenWithImport(type, compiled, "using System.Text; class A { void M() { } }");
+        var notImported = WrittenWithImport(type, compiled, "class A { void M() { } }");
+
+        Assert.Equal(("StringBuilder", null), (imported.Name.ToString(), imported.Import));
+        Assert.Equal(("StringBuilder", "System.Text"), (notImported.Name.ToString(), notImported.Import));
+    }
+
+    [Fact]
+    public void WithTheProjectANamespaceWhoseUsingMakesAnotherNameAmbiguousIsWrittenInFull()
+    {
+        const string type = "System.Text.StringBuilder";
+        const string mine = "namespace Mine { class Encoding { } }";
+
+        var ambiguous = WrittenWithImport(
+            type,
+            compiled: true,
+            "using Mine; class A { Encoding e; void M() { } }",
+            mine
+        );
+        var enclosed = WrittenWithImport(
+            type,
+            compiled: true,
+            "namespace Mine { class A { Encoding e; void M() { } } }",
+            mine
+        );
+
+        Assert.Equal(("global::" + type, null), (ambiguous.Name.ToString(), ambiguous.Import));
+        Assert.Equal(("StringBuilder", "System.Text"), (enclosed.Name.ToString(), enclosed.Import));
     }
 
     [Theory]
@@ -99,7 +132,7 @@ public sealed class TypeNamesTests
 
         Assert.Equal(
             "global::System.Guid",
-            TypeNames.Written("System.Guid", at, semantics, CSharpNames.Of([root])).ToString()
+            TypeNames.Written("System.Guid", at, semantics, CSharpNames.Of([root])).Name.ToString()
         );
     }
 

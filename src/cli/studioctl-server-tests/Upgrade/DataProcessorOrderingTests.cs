@@ -70,8 +70,8 @@ public sealed class DataProcessorOrderingTests
 
             Assert.Equal(
                 [
-                    "services.Insert(0, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                    "services.Insert(1, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
+                    "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
+                    "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
                 ],
                 finallyBody
             );
@@ -121,8 +121,8 @@ public sealed class DataProcessorOrderingTests
         Assert.Contains("services.AddTransient<IDataProcessor, Second>();", tryBody, StringComparison.Ordinal);
         Assert.Equal(
             [
-                "services.Insert(0, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                "services.Insert(1, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
+                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
+                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
             ],
             finallyBody
         );
@@ -155,8 +155,8 @@ public sealed class DataProcessorOrderingTests
         Assert.Contains($"services.AddTransient<IDataProcessor, {appProcessor}>();", tryBody, StringComparison.Ordinal);
         Assert.Equal(
             [
-                "services.Insert(0, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                "services.Insert(1, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
+                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
+                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
             ],
             finallyBody
         );
@@ -198,10 +198,10 @@ public sealed class DataProcessorOrderingTests
         // FormDataProcessor is inserted at 0,1 first, then OtherDataProcessor at 0,1, so both run before Existing.
         Assert.Equal(
             [
-                "services.Insert(0, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                "services.Insert(1, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
-                "services.Insert(0, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataProcessor, OtherDataProcessor>());",
-                "services.Insert(1, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataWriteProcessor, OtherDataProcessor>());",
+                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
+                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
+                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, OtherDataProcessor>());",
+                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, OtherDataProcessor>());",
             ],
             finallyBody
         );
@@ -243,8 +243,8 @@ public sealed class DataProcessorOrderingTests
         Assert.DoesNotContain("FormDataProcessor", tryBody, StringComparison.Ordinal);
         Assert.Equal(
             [
-                "services.Insert(0, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                "services.Insert(1, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
+                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
+                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
             ],
             finallyBody
         );

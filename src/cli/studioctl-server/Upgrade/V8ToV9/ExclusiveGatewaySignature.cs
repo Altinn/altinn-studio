@@ -53,21 +53,28 @@ internal sealed class ExclusiveGatewaySignature : IMigration
                 foreach (var (method, type) in changes.Added)
                 {
                     if (root.GetCurrentNode(method) is { } current)
-                        root = root.ReplaceNode(current, WithAccessor(current, type));
+                        root = root.ReplaceNode(current, WithAccessor(current, type.Name));
                 }
                 root =
                     root.RemoveNodes(
                         changes.Removed.Select(method => root.GetCurrentNode(method)).OfType<MethodDeclarationSyntax>(),
                         SyntaxRemoveOptions.KeepNoTrivia
                     ) ?? root;
-                file.Replace(root);
+                file.Replace(
+                    UsingDirectives.Add(
+                        root,
+                        changes
+                            .Added.Where(pair => !changes.Removed.Contains(pair.Key))
+                            .Select(pair => pair.Value.Import)
+                    )
+                );
             }
         });
     }
 
     /// <summary>The methods of a file that get the parameter, with the type it is written with, and those deleted.</summary>
     private sealed record Changes(
-        Dictionary<MethodDeclarationSyntax, TypeSyntax> Added,
+        Dictionary<MethodDeclarationSyntax, WrittenType> Added,
         List<MethodDeclarationSyntax> Removed
     );
 

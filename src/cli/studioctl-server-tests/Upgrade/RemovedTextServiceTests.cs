@@ -89,8 +89,8 @@ public sealed class RemovedTextServiceTests
 
         Assert.Equal(
             """
-            using Altinn.App.Core.Internal.Texts;
             using Altinn.App.Core.Internal.App;
+            using Altinn.App.Core.Internal.Texts;
 
             public class Greeter
             {

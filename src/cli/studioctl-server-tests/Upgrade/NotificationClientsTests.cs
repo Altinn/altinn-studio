@@ -614,7 +614,7 @@ public sealed class NotificationClientsTests
 
         var text = run.Text(Path);
         Assert.StartsWith(
-            "#define NOTIFY\n// The mailer.\n\nusing Altinn.App.Core.Models.Notifications.Future;\nnamespace Altinn.App;",
+            "#define NOTIFY\n// The mailer.\n\nusing Altinn.App.Core.Models.Notifications.Future;\n\nnamespace Altinn.App;",
             text,
             StringComparison.Ordinal
         );

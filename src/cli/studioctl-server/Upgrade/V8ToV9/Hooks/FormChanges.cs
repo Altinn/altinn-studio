@@ -53,8 +53,11 @@ internal sealed partial class Operations
             );
             return;
         }
+        // An extension method, called as one where the name of its class alone means that class.
         string extension = plan.Type("Altinn.App.Core.Features.IInstanceDataMutatorExtensions", call.Node);
-        var replace = $"{extension}.ReplaceFormData({M}, {id}, {plan.Keep(data)})";
+        var replace = extension.StartsWith("global::", StringComparison.Ordinal)
+            ? $"{extension}.ReplaceFormData({M}, {id}, {plan.Keep(data)})"
+            : $"{M}.ReplaceFormData({id}, {plan.Keep(data)})";
         plan.Lines(statement, plan.Async ? $"await {replace};" : $"{replace}.GetAwaiter().GetResult();");
         plan.Move(
             call,

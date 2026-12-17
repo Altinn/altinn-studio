@@ -65,7 +65,7 @@ internal sealed class V7Configure : IMigration
                     }
                     var root = file.Root.ReplaceNode(body, body.WithStatements(SyntaxFactory.List(statements)));
                     if (!configured && !CSharpNames.Of([file.Root]).Imports(body, Extensions))
-                        root = V7Code.Import(root, Extensions);
+                        root = UsingDirectives.Add(root, Extensions);
                     file.Replace(root);
                     run.Report(
                         Finding.Changed(

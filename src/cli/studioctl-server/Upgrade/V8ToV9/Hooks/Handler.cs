@@ -99,6 +99,8 @@ internal static class Handler
             method = method.WithLeadingTrivia(leading.Skip(count).Prepend(EndOfLine(ending)));
         }
         changes.Replace(file, source, method);
+        foreach (var @namespace in plan?.Imports ?? [])
+            changes.Import(file, @namespace);
         changes.Retarget(file, (hook.Base ?? throw new InvalidOperationException()).Type, contract.Handler);
         foreach (var category in hook.Categories())
             changes.Retarget(file, category, contract.Handler);

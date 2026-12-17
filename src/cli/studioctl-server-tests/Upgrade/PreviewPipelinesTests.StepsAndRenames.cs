@@ -1124,7 +1124,7 @@ public sealed partial class PreviewPipelinesTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PortStubWithoutProcessUsing_QualifiesBuilderFromGlobal(bool compiled)
+    public async Task PortStubWithoutProcessUsing_ImportsTheBuilderNamespace(bool compiled)
     {
         const string path = "App/logic/QualifiedStubTask.cs";
         var code = """
@@ -1153,9 +1153,15 @@ public sealed partial class PreviewPipelinesTests
         var run = await Run(snapshot, new PreviewPipelines(), new ProcessTaskLifecycle());
 
         Assert.Empty(Manual(run, Id));
+        var migrated = ReadMigrated(run, path);
+        Assert.StartsWith(
+            "using System.Threading.Tasks;\nusing Altinn.App.Core.Features.Process;\nusing Altinn.App.Core.Internal.Process.ProcessTasks;\n",
+            migrated,
+            StringComparison.Ordinal
+        );
         Assert.Contains(
-            "public void DefineStart(global::Altinn.App.Core.Features.Process.PipelineBuilder.Lifecycle pipeline)",
-            ReadMigrated(run, path),
+            "public void DefineStart(PipelineBuilder.Lifecycle pipeline)",
+            migrated,
             StringComparison.Ordinal
         );
         Assert.Contains(

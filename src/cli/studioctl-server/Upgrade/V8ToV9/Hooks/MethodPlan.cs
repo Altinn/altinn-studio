@@ -53,8 +53,18 @@ internal sealed class MethodPlan
         return candidate;
     }
 
+    /// <summary>The namespaces of the types the edits write, which the file must import when they are made.</summary>
+    public SortedSet<string> Imports { get; } = new(StringComparer.Ordinal);
+
     public string Type(string fullName, SyntaxNode site) =>
-        TypeName.Written(fullName, site, Body.File.Semantics, _changes.Names, []).ToString();
+        Written(TypeNames.Written(fullName, site, Body.File.Semantics, _changes.Names)).ToString();
+
+    public TypeSyntax Written(WrittenType type)
+    {
+        if (type.Import is { } @namespace)
+            Imports.Add(@namespace);
+        return type.Name;
+    }
 
     public void Warn(SyntaxNode at, string text, bool onMove = false) =>
         _reports.Add((at, text, FindingKind.Warning, onMove));
@@ -69,6 +79,7 @@ internal sealed class MethodPlan
         _edits.Clear();
         _lines.Clear();
         _retained.Clear();
+        Imports.Clear();
         Moved.Clear();
         NeedsMutator = false;
     }

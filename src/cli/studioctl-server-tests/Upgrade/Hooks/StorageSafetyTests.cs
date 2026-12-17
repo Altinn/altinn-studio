@@ -29,7 +29,7 @@ public sealed class StorageSafetyTests
             """,
             "public class Draft { public List<Form> Items { get; } = new(); }"
         );
-        Assert.Contains("ReplaceFormData(dataMutator, new DataElementIdentifier(id), draft)", result.Text(HookPath));
+        Assert.Contains("dataMutator.ReplaceFormData(new DataElementIdentifier(id), draft)", result.Text(HookPath));
         Assert.Contains(
             result.Warnings,
             w =>
@@ -144,7 +144,7 @@ public sealed class StorageSafetyTests
             static void Replace(ref Form form) => form = new();
             """
         );
-        Assert.Contains("ReplaceFormData(dataMutator, element, model)", result.Text(HookPath));
+        Assert.Contains("dataMutator.ReplaceFormData(element, model)", result.Text(HookPath));
         result.Compiles(Target.Value);
     }
 

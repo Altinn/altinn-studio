@@ -169,10 +169,15 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                 member.NeedsMutator = true;
                 _instances[member.Method] = instance;
                 if (member.Body.Declaration is MethodDeclarationSyntax declaration)
+                {
+                    var type = member.Written(
+                        TypeNames.Written(FullName, declaration.ParameterList, member.File.Semantics, changes.Names)
+                    );
                     member.Replace(
                         declaration.ParameterList,
-                        _ => Parameters(member.File, declaration.ParameterList, member.Mutator, instance, remove)
+                        _ => Parameters(declaration.ParameterList, type, member.Mutator, instance, remove)
                     );
+                }
             }
             foreach (var contract in contracts)
             {
@@ -181,11 +186,15 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                         reference.GetSyntax() is MethodDeclarationSyntax method
                         && files.FirstOrDefault(f => f.Root.SyntaxTree == reference.SyntaxTree) is { } file
                     )
+                    {
+                        var type = TypeNames.Written(FullName, method.ParameterList, file.Semantics, changes.Names);
+                        changes.Import(file, type.Import);
                         changes.Replace(
                             file,
                             method.ParameterList,
-                            Parameters(file, method.ParameterList, "dataMutator", instance, remove)
+                            Parameters(method.ParameterList, type.Name, "dataMutator", instance, remove)
                         );
+                    }
             }
             foreach (var site in sites)
             {
@@ -254,20 +263,21 @@ internal sealed class Mutator(Transition graph, Identity identity, Changes chang
                 }
             }
             changes.Replace(plan.File, declaration, method);
+            foreach (var @namespace in plan.Imports)
+                changes.Import(plan.File, @namespace);
         }
         RemoveClients();
     }
 
-    private ParameterListSyntax Parameters(
-        CSharpFile file,
+    private static ParameterListSyntax Parameters(
         ParameterListSyntax list,
+        TypeSyntax type,
         string name,
         int? index,
         HashSet<int> remove
     )
     {
-        var parameter = Parameter(Identifier(name))
-            .WithType(TypeName.Written(FullName, list, file.Semantics, changes.Names, []).WithTrailingTrivia(Space));
+        var parameter = Parameter(Identifier(name)).WithType(type.WithTrailingTrivia(Space));
         ParameterSyntax? Edit(ParameterSyntax current, int i)
         {
             if (remove.Contains(i))

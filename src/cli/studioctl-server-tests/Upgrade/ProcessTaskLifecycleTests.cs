@@ -62,6 +62,13 @@ public sealed class ProcessTaskLifecycleTests
     private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
         UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new ProcessTaskLifecycle());
 
+    // The usings after the upgrade adds the one for the builder of a pipeline.
+    private static readonly string _usingsWithBuilder = Usings.Replace(
+        "using Altinn.App.Core.Internal.Process.ProcessTasks;",
+        "using Altinn.App.Core.Features.Process;\nusing Altinn.App.Core.Internal.Process.ProcessTasks;",
+        StringComparison.Ordinal
+    );
+
     private static TestApp App(string code) => TestApp.Empty().WithFile(Path, Usings + code);
 
     private static string Stub(string phase, string method, string builder, string exception, string when) =>
@@ -127,7 +134,7 @@ public sealed class ProcessTaskLifecycleTests
         );
 
         Assert.Equal(
-            Usings
+            _usingsWithBuilder
                 + """
                 public class SigningTask : IProcessTask
                 {
@@ -142,7 +149,7 @@ public sealed class ProcessTaskLifecycleTests
                 + Stub(
                     "Abandon",
                     "Abandon",
-                    "global::Altinn.App.Core.Features.Process.PipelineBuilder.Lifecycle",
+                    "PipelineBuilder.Lifecycle",
                     "NotImplementedException",
                     "when the task is abandoned"
                 )
@@ -364,11 +371,11 @@ public sealed class ProcessTaskLifecycleTests
             ),
             compiled
         );
-        var upgraded = first.Text(Path)[Usings.Length..];
+        var upgraded = first.Text(Path);
 
-        var run = await Run(App(upgraded), compiled);
+        var run = await Run(TestApp.Empty().WithFile(Path, upgraded), compiled);
 
-        Assert.Equal(Usings + upgraded, run.Text(Path));
+        Assert.Equal(upgraded, run.Text(Path));
         var finding = Assert.Single(run.Step(Id).Findings);
         Assert.Equal("csharp.rewrite.lifecycle.portToStages", finding.Code);
         Assert.Equal(FindingKind.Manual, finding.Kind);
@@ -397,15 +404,12 @@ public sealed class ProcessTaskLifecycleTests
         );
         var upgraded = string.Join(
             '\n',
-            first
-                .Text(Path)[Usings.Length..]
-                .Split('\n')
-                .Where(line => !line.TrimStart().StartsWith("#error", StringComparison.Ordinal))
+            first.Text(Path).Split('\n').Where(line => !line.TrimStart().StartsWith("#error", StringComparison.Ordinal))
         );
 
-        var run = await Run(App(upgraded), compiled);
+        var run = await Run(TestApp.Empty().WithFile(Path, upgraded), compiled);
 
-        Assert.Equal(Usings + upgraded, run.Text(Path));
+        Assert.Equal(upgraded, run.Text(Path));
         Assert.Contains(
             "DefineEnd still throws",
             Assert.Single(run.Step(Id).Findings).Message,

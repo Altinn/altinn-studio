@@ -120,12 +120,30 @@ internal sealed class PreviewPipelines : IMigration
             foreach (var (file, node) in leftAsItIs)
                 Replace(file, node, node.WithAdditionalAnnotations(PipelineSyntax.LeftAsItIs));
 
-            var shift = PipelinePlanner.LocationShifter(replacements);
+            var imports = rewriters
+                .GroupBy(pair => pair.Key.File)
+                .ToDictionary(group => group.Key, group => group.SelectMany(pair => pair.Value.Imports).ToList());
+            var updated = replacements.ToDictionary(
+                pair => pair.Key,
+                pair =>
+                    UsingDirectives.Add(
+                        pair.Key.Root.ReplaceNodes(pair.Value.Keys, (original, _) => pair.Value[original]),
+                        imports.GetValueOrDefault(pair.Key) ?? []
+                    )
+            );
+            var shift = PipelinePlanner.LocationShifter(
+                replacements,
+                updated.ToDictionary(
+                    pair => pair.Key.Path.Value,
+                    pair => pair.Value.Usings.Count - pair.Key.Root.Usings.Count,
+                    StringComparer.Ordinal
+                )
+            );
             var findings = plannedFindings.Select(build => build(shift)).ToList();
-            foreach (var (file, fileReplacements) in replacements)
+            foreach (var (file, root) in updated)
             {
                 run.Token.ThrowIfCancellationRequested();
-                file.Update(file.Root.ReplaceNodes(fileReplacements.Keys, (original, _) => fileReplacements[original]));
+                file.Update(root);
             }
 
             foreach (var file in tellsBuildersApart ? files : [])

@@ -40,7 +40,13 @@ internal sealed record HookResult(UpgradeRun Run)
                 )
             )
             .ToArray();
-        var compilation = project.WithoutCode.AddSyntaxTrees(trees);
+        // The upgrade brings these namespaces into every file, as global usings of the project.
+        var globalUsings = CSharpSyntaxTree.ParseText(
+            string.Concat(TypeNames.AtHandAfterTheUpgrade.Select(ns => $"global using {ns};\n")),
+            path: "GlobalUsings.g.cs",
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+        var compilation = project.WithoutCode.AddSyntaxTrees(trees.Append(globalUsings));
         if (
             trees.Any(tree =>
                 tree.GetRoot(TestContext.Current.CancellationToken)
@@ -69,7 +75,7 @@ internal static class HookExamples
     public const string OnTaskAbandoningContext = "OnTaskAbandoningContext";
     public const string OnProcessEndedContext = "OnProcessEndedContext";
     public const string HandlerResult = "HandlerResult";
-    public const string IInstanceDataMutator = "global::Altinn.App.Core.Features.IInstanceDataMutator";
+    public const string IInstanceDataMutator = "IInstanceDataMutator";
 
     /// <summary>The usings a fixture's hook class needs; the v8 app template has no implicit usings.</summary>
     public const string Usings = """

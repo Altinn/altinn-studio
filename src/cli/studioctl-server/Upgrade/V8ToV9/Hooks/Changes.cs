@@ -28,14 +28,23 @@ internal sealed class Changes(IReadOnlyList<CSharpFile> files)
         );
     }
 
-    private readonly HashSet<CSharpFile> _importProcess = [];
+    private readonly Dictionary<CSharpFile, SortedSet<string>> _imports = [];
+
+    /// <summary>Has the file import the namespace of a type an edit of it writes.</summary>
+    public void Import(CSharpFile file, string? @namespace)
+    {
+        if (@namespace is null)
+            return;
+        if (!_imports.TryGetValue(file, out var imports))
+            _imports[file] = imports = new SortedSet<string>(StringComparer.Ordinal);
+        imports.Add(@namespace);
+    }
 
     public TypeSyntax ProcessType(CSharpFile file, SyntaxNode at, string name)
     {
-        var type = TypeName.Written($"{Contract.Namespace}.{name}", at, file.Semantics, Names, [Contract.Namespace]);
-        if (type is IdentifierNameSyntax && !Names.Imports(at, Contract.Namespace))
-            _importProcess.Add(file);
-        return type;
+        var type = TypeNames.Written($"{Contract.Namespace}.{name}", at, file.Semantics, Names);
+        Import(file, type.Import);
+        return type.Name;
     }
 
     public void Retarget(CSharpFile file, TypeSyntax reference, string handler) =>
@@ -86,8 +95,7 @@ internal sealed class Changes(IReadOnlyList<CSharpFile> files)
                 .ToList();
             if (removed.Count > 0)
                 root = UnusedPdfFormatters.WithoutLines(root, removed);
-            if (_importProcess.Contains(file))
-                root = UsingDirectives.Add(root, Contract.Namespace);
+            root = UsingDirectives.Add(root, _imports.GetValueOrDefault(file) ?? []);
             file.Replace(root);
             run.Report(
                 Finding.Changed(

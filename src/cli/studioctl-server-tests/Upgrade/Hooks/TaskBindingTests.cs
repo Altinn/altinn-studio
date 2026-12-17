@@ -75,7 +75,7 @@ public sealed class TaskBindingTests
             private async Task UpdateData({{IInstanceDataMutator}} dataMutator, InstanceIdentifier instanceIdentifier, DataElement modelData, AllocatedCaseNumber model)
             {
                 var modelDataId = Guid.Parse(modelData.Id);
-                await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, new {{DataElementIdentifier}}(modelDataId), model);
+                await dataMutator.ReplaceFormData(new {{DataElementIdentifier}}(modelDataId), model);
             }
         }
         """;
@@ -451,7 +451,7 @@ public sealed class TaskBindingTests
             {
                 Instance instance = dataMutator.Instance;
                 var element = instance.Data.First(d => d.DataType == "kvittering");
-                await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, element, new Kvittering { A = "x" });
+                await dataMutator.ReplaceFormData(element, new Kvittering { A = "x" });
             }
         }
         """;
@@ -514,7 +514,7 @@ public sealed class TaskBindingTests
             {
                 Instance instance = dataMutator.Instance;
                 var element = instance.Data.First(d => d.DataType == "kvittering");
-                await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, element, new Kvittering { A = "x" });
+                await dataMutator.ReplaceFormData(element, new Kvittering { A = "x" });
             }
         }
         """;
@@ -560,7 +560,7 @@ public sealed class TaskBindingTests
                 if (taskId == "Task_1")
                 {
                     var element = instance.Data.First(d => d.DataType == "kvittering");
-                    await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, element, new Kvittering { A = "x" });
+                    await dataMutator.ReplaceFormData(element, new Kvittering { A = "x" });
                 }
                 return {{HandlerResult}}.Success();
             }
@@ -599,7 +599,7 @@ public sealed class TaskBindingTests
                 if (taskId == "Task_2")
                 {
                     var element = instance.Data.First(d => d.Id == instance.DataValues!["skjemaId"]);
-                    await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, element, new Skjema { A = "x" });
+                    await dataMutator.ReplaceFormData(element, new Skjema { A = "x" });
                 }
                 return {{HandlerResult}}.Success();
             }
@@ -841,7 +841,7 @@ public sealed class TaskBindingTests
                 {
                     var identifier = new InstanceIdentifier(instance);
                     var model = instance.Data.First(d => d.DataType == "model");
-                    await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, model, new Model { A = "x" });
+                    await dataMutator.ReplaceFormData(model, new Model { A = "x" });
                     var element = instance.Data.First(d => d.Id == instance.DataValues!["formId"]);
                     object form = await dataMutator.GetFormData(element);
                 }

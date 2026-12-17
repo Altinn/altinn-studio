@@ -67,8 +67,15 @@ public sealed class V7RowIdsTests
             """,
             compiled
         );
+        // The alias gives Guid another meaning, so only System.Guid is written from global::.
         Assert.Contains("public global::System.Guid AltinnRowId", run.Text(Path));
-        Assert.Contains("global::System.Xml.Serialization.XmlAttribute", run.Text(Path));
+        Assert.StartsWith(
+            "using Guid = System.String;\nusing System.Text.Json.Serialization;\nusing System.Xml.Serialization;\n",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+        Assert.Contains("[XmlAttribute(\"altinnRowId\")]", run.Text(Path));
+        Assert.Contains("[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]", run.Text(Path));
         Assert.Equal(2, run.Text(Path).Split("ShouldSerializeAltinnRowId").Length);
     }
 

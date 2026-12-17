@@ -188,13 +188,13 @@ internal static partial class PipelinePlanner
     /// Adjusts line numbers shown in messages after earlier methods in the same file grow or shrink. Evidence keeps
     /// its pre-rewrite line.
     /// </summary>
+    /// <param name="replacements">The nodes replaced in each file.</param>
+    /// <param name="addedUsings">How many using directives were added at the top of each file, by its path.</param>
     public static Func<PipelinePlace, PipelinePlace> LocationShifter(
-        Dictionary<CSharpFile, Dictionary<SyntaxNode, SyntaxNode>> replacements
+        Dictionary<CSharpFile, Dictionary<SyntaxNode, SyntaxNode>> replacements,
+        IReadOnlyDictionary<string, int> addedUsings
     )
     {
-        if (replacements.Count == 0)
-            return static site => site;
-
         var shifts = replacements.ToDictionary(
             static pair => pair.Key.Path.Value,
             static pair =>
@@ -209,14 +209,14 @@ internal static partial class PipelinePlanner
                     .ToList(),
             StringComparer.Ordinal
         );
-        if (shifts.Values.All(static changes => changes.Count == 0))
+        if (shifts.Values.All(static changes => changes.Count == 0) && addedUsings.Values.All(added => added == 0))
             return static site => site;
 
         return site =>
         {
             if (!shifts.TryGetValue(site.Path.Value, out var changes))
                 return site;
-            var line = site.Line;
+            var line = site.Line + addedUsings.GetValueOrDefault(site.Path.Value);
             foreach (var (end, grown) in changes)
             {
                 if (end < site.Line)
@@ -661,12 +661,17 @@ internal static partial class PipelinePlanner
                 [targetLocation.Evidence(targetSymbol)]
             )
         );
-        var stub = ProcessTaskLifecycle
-            .Stub(method.Method, phase, callName, method.File.Semantics, csharpNames)
-            .WithTriviaFrom(method.Method);
+        var (stub, imports) = ProcessTaskLifecycle.Stub(
+            method.Method,
+            phase,
+            callName,
+            method.File.Semantics,
+            csharpNames
+        );
         return new PipelineMethodRewriter(PipelineApiNames.LifecycleVariant, returnsVoid: true, returnsChain: false)
         {
-            Replacement = stub,
+            Replacement = stub.WithTriviaFrom(method.Method),
+            Imports = imports,
         };
     }
 

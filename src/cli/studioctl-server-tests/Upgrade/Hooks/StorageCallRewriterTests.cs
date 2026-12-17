@@ -304,7 +304,7 @@ public sealed class StorageCallRewriterTests
                             InstanceIdentifier instanceIdentifier = new(instance);
                             var modelDataId = Guid.Parse(modelData.Id);
                             var model = new AllocatedCaseNumber { CaseNumber = "1" };
-                            await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, new {{DataElementIdentifier}}(modelDataId), model);
+                            await dataMutator.ReplaceFormData(new {{DataElementIdentifier}}(modelDataId), model);
                             return {{HandlerResult}}.Success();
                         }
                     }
@@ -567,7 +567,7 @@ public sealed class StorageCallRewriterTests
 
                         private void Save({{IInstanceDataMutator}} dataMutator, object model, DataElement el)
                         {
-                            {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, el, model).GetAwaiter().GetResult();
+                            dataMutator.ReplaceFormData(el, model).GetAwaiter().GetResult();
                         }
                     }
                     """
@@ -1629,7 +1629,10 @@ public sealed class StorageCallRewriterTests
         var result = await ConvertHooks(app);
 
         Assert.Empty(result.Todos);
-        Assert.Contains(".ReplaceFormData(", result.Text(helper), StringComparison.Ordinal);
+        // The upgrade makes Altinn.App.Core.Features a global using, so the name alone means the mutator.
+        Assert.Contains("IInstanceDataMutator dataMutator", result.Text(helper), StringComparison.Ordinal);
+        Assert.Contains("dataMutator.ReplaceFormData(", result.Text(helper), StringComparison.Ordinal);
+        Assert.DoesNotContain("global::", result.Text(helper), StringComparison.Ordinal);
         result.Compiles(Target.Value);
     }
 
@@ -1657,7 +1660,7 @@ public sealed class StorageCallRewriterTests
         var result = await ConvertHooks(app);
 
         var code = result.Text(HookPath);
-        Assert.Contains("ReplaceFormData(dataMutator, instance.Data[index++], model);", code, StringComparison.Ordinal);
+        Assert.Contains("dataMutator.ReplaceFormData(instance.Data[index++], model);", code, StringComparison.Ordinal);
         Assert.DoesNotContain("GetDataElement", code, StringComparison.Ordinal);
         result.Compiles(Target.Value);
     }

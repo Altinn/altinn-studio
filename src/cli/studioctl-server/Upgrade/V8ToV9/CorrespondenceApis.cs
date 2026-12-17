@@ -73,9 +73,8 @@ internal sealed class CorrespondenceApis : IMigration
                             ? replace(rewritten)
                             : rewritten.WithAdditionalAnnotations(removed)
                 );
-                file.Replace(
-                    root.RemoveNodes(root.GetAnnotatedNodes(removed), SyntaxRemoveOptions.KeepNoTrivia) ?? root
-                );
+                root = root.RemoveNodes(root.GetAnnotatedNodes(removed), SyntaxRemoveOptions.KeepNoTrivia) ?? root;
+                file.Replace(UsingDirectives.Add(root, changes.Imports));
             }
         });
     }
@@ -86,6 +85,16 @@ internal sealed class CorrespondenceApis : IMigration
         public Dictionary<SyntaxNode, Func<SyntaxNode, SyntaxNode>> Replaced { get; } = [];
         public List<SyntaxNode> Removed { get; } = [];
         public List<Finding> Findings { get; } = [];
+
+        // The namespaces of the types the replacements write when they are made, which the file must import.
+        public SortedSet<string> Imports { get; } = new(StringComparer.Ordinal);
+
+        private TypeSyntax Kept(WrittenType type)
+        {
+            if (type.Import is { } @namespace)
+                Imports.Add(@namespace);
+            return type.Name;
+        }
 
         public void Find()
         {
@@ -247,7 +256,7 @@ internal sealed class CorrespondenceApis : IMigration
                             SyntaxFactory
                                 .ObjectCreationExpression(
                                     SyntaxFactory.Token(SyntaxKind.NewKeyword).WithTrailingTrivia(SyntaxFactory.Space),
-                                    stream,
+                                    Kept(stream),
                                     SyntaxFactory.ArgumentList(
                                         SyntaxFactory.SingletonSeparatedList(
                                             SyntaxFactory.Argument(argument.Expression.WithoutTrivia())
@@ -415,7 +424,7 @@ internal sealed class CorrespondenceApis : IMigration
                         [Evidence(given, AuthenticationType)]
                     )
                 );
-                return rewritten => Invoke(method, "Custom", SyntaxFactory.Argument(rewritten.WithoutTrivia()));
+                return rewritten => Invoke(Kept(method), "Custom", SyntaxFactory.Argument(rewritten.WithoutTrivia()));
             }
             if (!meaning.IsMaskinporten(given))
                 return null;
@@ -428,7 +437,7 @@ internal sealed class CorrespondenceApis : IMigration
                     [Evidence(given, Authorisation)]
                 )
             );
-            return _ => Invoke(method, "Default");
+            return _ => Invoke(Kept(method), "Default");
         }
 
         private static InvocationExpressionSyntax Invoke(
@@ -596,7 +605,7 @@ internal sealed class CorrespondenceApis : IMigration
                 _ => Payload.Unknown,
             };
 
-        public TypeSyntax TypeAt(SyntaxNode at, string @namespace, string name) =>
+        public WrittenType TypeAt(SyntaxNode at, string @namespace, string name) =>
             TypeNames.Written($"{@namespace}.{name}", at, semantics, names);
 
         private static bool InNamespace(ISymbol symbol, string @namespace) =>

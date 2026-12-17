@@ -66,7 +66,7 @@ public sealed class V7InterfacesTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WritesQualifiedNamesAndAvoidsAConflictingTarget(bool compiled)
+    public async Task WritesAQualifiedNameAloneAndAvoidsAConflictingTarget(bool compiled)
     {
         var run = await Run(
             """
@@ -78,10 +78,12 @@ public sealed class V7InterfacesTests
             compiled
         );
         Assert.Contains("using Alias = global::Altinn.App.Core.Internal.Data.IDataClient;", run.Text(Path));
+        // The app has a class IDataClient, so only that interface is written from global::.
         Assert.Contains(
-            "Alias a; global::Altinn.App.Core.Internal.Data.IDataClient b; global::Altinn.App.Core.Internal.App.IApplicationClient c;",
+            "Alias a; global::Altinn.App.Core.Internal.Data.IDataClient b; IApplicationClient c;",
             run.Text(Path)
         );
+        Assert.Contains("using Altinn.App.Core.Internal.App;", run.Text(Path));
     }
 
     [Theory]

@@ -21,7 +21,7 @@ internal sealed class V7Gateway : IMigration
             foreach (var file in files)
             {
                 var edits = new Dictionary<MethodDeclarationSyntax, MethodDeclarationSyntax>();
-                bool import = false;
+                string? import = null;
                 foreach (var method in file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>())
                 {
                     if (
@@ -36,10 +36,10 @@ internal sealed class V7Gateway : IMigration
                         method,
                         file.Semantics,
                         names,
-                        [Models]
+                        []
                     );
-                    import |= type is IdentifierNameSyntax && !names.Imports(method, Models);
-                    edits[method] = V7Feature.Append(method, type, "processGatewayInformation");
+                    import ??= type.Import;
+                    edits[method] = V7Feature.Append(method, type.Name, "processGatewayInformation");
                     run.Report(
                         Finding.Changed(
                             "csharp.gatewayInformation",
@@ -51,7 +51,7 @@ internal sealed class V7Gateway : IMigration
                 if (edits.Count == 0)
                     continue;
                 var root = file.Root.ReplaceNodes(edits.Keys, (before, _) => edits[before]);
-                file.Replace(import ? V7Code.Import(root, Models) : root);
+                file.Replace(import is null ? root : UsingDirectives.Add(root, import));
             }
         });
     }

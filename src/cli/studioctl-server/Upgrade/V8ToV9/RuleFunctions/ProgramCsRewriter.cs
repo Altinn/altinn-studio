@@ -14,16 +14,18 @@ internal sealed class ProgramRegistrationUpdater(
     CSharpFile program,
     BlockSyntax originalBody,
     CSharpNames appNames,
-    string dataProcessorType,
-    string dataWriteProcessorType
+    WrittenType dataProcessor,
+    WrittenType dataWriteProcessor,
+    WrittenType serviceDescriptor
 )
 {
     private const string DataProcessorFullName = "Altinn.App.Core.Features.IDataProcessor";
     private const string DataWriteProcessorFullName = "Altinn.App.Core.Features.IDataWriteProcessor";
+    private const string ServiceDescriptorFullName = "Microsoft.Extensions.DependencyInjection.ServiceDescriptor";
 
     private readonly List<string> _registered = [];
+    private readonly SortedSet<string> _imports = new(StringComparer.Ordinal);
     private CompilationUnitSyntax? _updated;
-    private bool _usesShortGeneratedName;
 
     public static ProgramRegistrationUpdater? Create(CSharpFile? program, IReadOnlyList<CSharpFile> files)
     {
@@ -40,21 +42,37 @@ internal sealed class ProgramRegistrationUpdater(
             program,
             body,
             appNames,
-            TypeNames.Written(DataProcessorFullName, body, program.Semantics, allNames).ToString(),
-            TypeNames.Written(DataWriteProcessorFullName, body, program.Semantics, allNames).ToString()
+            TypeNames.Written(DataProcessorFullName, body, program.Semantics, allNames),
+            TypeNames.Written(DataWriteProcessorFullName, body, program.Semantics, allNames),
+            TypeNames.Written(ServiceDescriptorFullName, body, program.Semantics, allNames)
         );
     }
 
     public bool TryRegister(string className)
     {
-        var writtenClass = WrittenGeneratedClass(className, originalBody, program.Semantics, appNames);
-        var rewriter = new Rewriter(className, writtenClass, dataProcessorType, dataWriteProcessorType);
+        // The app's own names only: the generated class is the type the name is to mean.
+        var writtenClass = TypeNames.Written(
+            $"{DataProcessorGenerator.GeneratedNamespace}.{className}",
+            originalBody,
+            program.Semantics,
+            appNames
+        );
+        var rewriter = new Rewriter(
+            className,
+            writtenClass.Name.ToString(),
+            dataProcessor.Name.ToString(),
+            dataWriteProcessor.Name.ToString(),
+            serviceDescriptor.Name.ToString()
+        );
         if (rewriter.Visit(_updated ?? program.Root) is not CompilationUnitSyntax next || !rewriter.RegistrationAdded)
             return false;
 
         _registered.Add(className);
-        if (writtenClass == className)
-            _usesShortGeneratedName = true;
+        foreach (var type in new[] { dataProcessor, dataWriteProcessor, serviceDescriptor, writtenClass })
+        {
+            if (type.Import is { } @namespace)
+                _imports.Add(@namespace);
+        }
         _updated = next;
         return true;
     }
@@ -65,29 +83,12 @@ internal sealed class ProgramRegistrationUpdater(
         if (_updated is null)
             return [];
 
-        var finalRoot = _usesShortGeneratedName ? AddNamespace(_updated) : _updated;
+        var finalRoot = UsingDirectives.Add(_updated, _imports);
         if (finalRoot.ToFullString() == program.Root.ToFullString())
             return [];
 
         program.Replace(finalRoot);
         return _registered;
-    }
-
-    private static string WrittenGeneratedClass(
-        string className,
-        SyntaxNode at,
-        SemanticModel? semantics,
-        CSharpNames names
-    )
-    {
-        var fullName = DataProcessorGenerator.GeneratedNamespace + "." + className;
-        var conflictingSemantic = semantics?.LookupNamespacesAndTypes(at.SpanStart, name: className) switch
-        {
-            [INamedTypeSymbol type] => type.ToDisplayString() != fullName,
-            null or [] => false,
-            _ => true,
-        };
-        return conflictingSemantic || names.Declares(className) ? "global::" + fullName : className;
     }
 
     private static BlockSyntax? FindRegistrationBody(CompilationUnitSyntax root) =>
@@ -100,25 +101,12 @@ internal sealed class ProgramRegistrationUpdater(
             .FirstOrDefault(f => f.Identifier.ValueText == "RegisterCustomAppServices" && f.Body is not null)
             ?.Body;
 
-    private static CompilationUnitSyntax AddNamespace(CompilationUnitSyntax root)
-    {
-        if (root.Usings.Any(directive => directive.Name?.ToString() == DataProcessorGenerator.GeneratedNamespace))
-            return root;
-
-        var directive = UsingDirectives.Create(DataProcessorGenerator.GeneratedNamespace, SyntaxFactory.LineFeed);
-        if (root.Usings.Count == 0)
-            return root.AddUsings(directive);
-        var last = root.Usings[^1];
-        return root.AddUsings(
-            directive.WithLeadingTrivia(last.GetLeadingTrivia()).WithTrailingTrivia(last.GetTrailingTrivia())
-        );
-    }
-
     private sealed class Rewriter(
         string className,
         string writtenClassName,
         string dataProcessorType,
-        string dataWriteProcessorType
+        string dataWriteProcessorType,
+        string serviceDescriptorType
     ) : CSharpSyntaxRewriter
     {
         public bool RegistrationAdded { get; private set; }
@@ -150,8 +138,13 @@ internal sealed class ProgramRegistrationUpdater(
                 statements = guarded.Block.Statements;
                 insertions = final.Statements;
             }
-            var update = CreateRegistrationStatement(0, dataProcessorType, writtenClassName);
-            var create = CreateRegistrationStatement(1, dataWriteProcessorType, writtenClassName);
+            var update = CreateRegistrationStatement(0, serviceDescriptorType, dataProcessorType, writtenClassName);
+            var create = CreateRegistrationStatement(
+                1,
+                serviceDescriptorType,
+                dataWriteProcessorType,
+                writtenClassName
+            );
             if (
                 !statements.Any(statement => !ReferenceEquals(statement, RemoveGeneratedRegistrations(statement)))
                 && insertions.Count(IsGeneratedRegistration) == 2
@@ -246,7 +239,10 @@ internal sealed class ProgramRegistrationUpdater(
                             TypeArgumentList.Arguments: var inserted,
                         },
                     }
-                && factory.ToString() == "global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor"
+                && factory.ToString()
+                    is "ServiceDescriptor"
+                        or ServiceDescriptorFullName
+                        or "global::" + ServiceDescriptorFullName
             )
                 return inserted;
             return
@@ -274,12 +270,13 @@ internal sealed class ProgramRegistrationUpdater(
 
         private static ExpressionStatementSyntax CreateRegistrationStatement(
             int index,
+            string serviceDescriptor,
             string interfaceName,
             string classNameText
         )
         {
             var statement = SyntaxFactory.ParseStatement(
-                $"services.Insert({index}, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<{interfaceName}, {classNameText}>());"
+                $"services.Insert({index}, {serviceDescriptor}.Transient<{interfaceName}, {classNameText}>());"
             );
 
             if (statement is ExpressionStatementSyntax expressionStatement)

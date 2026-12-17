@@ -352,15 +352,6 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
     private const string Switch = """
         _authenticationContext.Current switch
                         {
-                            global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId,
-                            global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId,
-                            _ => null,
-                        }
-        """;
-
-    private const string ShortSwitch = """
-        _authenticationContext.Current switch
-                        {
                             Authenticated.User user => user.UserId,
                             Authenticated.App app => (app.OnBehalfOf as InitiatingClient.User)?.UserId,
                             _ => null,
@@ -372,6 +363,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         using System.Threading.Tasks;
         using Altinn.App.Core.Extensions;
         using Altinn.App.Core.Features;
+        using Altinn.App.Core.Features.Auth;
         using Altinn.App.Core.Internal.Profile;
         using Altinn.App.Models;
         using Altinn.Platform.Profile.Models;
@@ -382,10 +374,10 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         {
             public class InstantiationProcessor : IInstantiationProcessor
             {
-                private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;
+                private readonly IAuthenticationContext _authenticationContext;
                 private readonly IProfileClient _profileClient;
 
-                public InstantiationProcessor(global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext, IProfileClient profileClient)
+                public InstantiationProcessor(IAuthenticationContext authenticationContext, IProfileClient profileClient)
                 {
                     _authenticationContext = authenticationContext;
                     _profileClient = profileClient;
@@ -397,8 +389,8 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
                     {
                         int? userId = _authenticationContext.Current switch
                         {
-                            global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId,
-                            global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId,
+                            Authenticated.User user => user.UserId,
+                            Authenticated.App app => (app.OnBehalfOf as InitiatingClient.User)?.UserId,
                             _ => null,
                         };
                         if (userId is null)
@@ -413,6 +405,14 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
             }
         }
         """;
+
+    // The file imports the namespace of IAuthenticationContext, which the rewrite writes.
+    private static string WithAuthUsing(string code) =>
+        Replace(
+            code,
+            "using Altinn.App.Core.Features;",
+            "using Altinn.App.Core.Features;\nusing Altinn.App.Core.Features.Auth;"
+        );
 
     private static string Rewritten(string runs) =>
         "now reads the user id from IAuthenticationContext instead of the HTTP context. v9 runs "
@@ -547,12 +547,11 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
             Replace(
                 Replace(
                     prefilled,
-                    "private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;",
-                    field
-                        + "\n        private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;"
+                    "private readonly IAuthenticationContext _authenticationContext;",
+                    field + "\n        private readonly IAuthenticationContext _authenticationContext;"
                 ),
-                "(global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext,",
-                "(IHttpContextAccessor httpContextAccessor, global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext,"
+                "(IAuthenticationContext authenticationContext,",
+                "(IHttpContextAccessor httpContextAccessor, IAuthenticationContext authenticationContext,"
             ),
             "            _authenticationContext = authenticationContext;",
             "            _httpContextAccessor = httpContextAccessor;\n"
@@ -613,20 +612,22 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         await AssertRewritten(
             Sdk.V8,
             kept,
-            Replace(
+            WithAuthUsing(
                 Replace(
                     Replace(
-                        Replace(kept, Read, Switch),
-                        "    private readonly IHttpContextAccessor _httpContextAccessor;",
-                        "    private readonly IHttpContextAccessor _httpContextAccessor;\n"
-                            + "        private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;"
+                        Replace(
+                            Replace(kept, Read, Switch),
+                            "    private readonly IHttpContextAccessor _httpContextAccessor;",
+                            "    private readonly IHttpContextAccessor _httpContextAccessor;\n"
+                                + "        private readonly IAuthenticationContext _authenticationContext;"
+                        ),
+                        "            IHttpContextAccessor httpContextAccessor\n",
+                        "            IHttpContextAccessor httpContextAccessor,\n"
+                            + "            IAuthenticationContext authenticationContext\n"
                     ),
-                    "            IHttpContextAccessor httpContextAccessor\n",
-                    "            IHttpContextAccessor httpContextAccessor,\n"
-                        + "            global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext\n"
-                ),
-                "nameof(httpContextAccessor));",
-                "nameof(httpContextAccessor));\n            _authenticationContext = authenticationContext;"
+                    "nameof(httpContextAccessor));",
+                    "nameof(httpContextAccessor));\n            _authenticationContext = authenticationContext;"
+                )
             ),
             ExpectedWarning(kept, Read, Added)
         );
@@ -720,15 +721,6 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
     private const string PrimarySwitch = """
         (authenticationContext.Current switch
                 {
-                    global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId,
-                    global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId,
-                    _ => null,
-                })
-        """;
-
-    private const string PrimaryShortSwitch = """
-        (authenticationContext.Current switch
-                {
                     Authenticated.User user => user.UserId,
                     Authenticated.App app => (app.OnBehalfOf as InitiatingClient.User)?.UserId,
                     _ => null,
@@ -743,10 +735,12 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         await AssertRewritten(
             Sdk.V8,
             PrimaryPrefill,
-            Replace(
-                Replace(PrimaryPrefill, PrimaryRead, PrimarySwitch),
-                PrimaryParameters,
-                "(global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext, IProfileClient profileClient)"
+            WithAuthUsing(
+                Replace(
+                    Replace(PrimaryPrefill, PrimaryRead, PrimarySwitch),
+                    PrimaryParameters,
+                    "(IAuthenticationContext authenticationContext, IProfileClient profileClient)"
+                )
             ),
             ExpectedWarning(PrimaryPrefill, PrimaryRead, Replaced)
         );
@@ -764,10 +758,12 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         await AssertRewritten(
             Sdk.V8,
             source,
-            Replace(
-                Replace(source, PrimaryRead, PrimarySwitch),
-                PrimaryParameters,
-                "(IHttpContextAccessor httpContextAccessor, global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext, IProfileClient profileClient)"
+            WithAuthUsing(
+                Replace(
+                    Replace(source, PrimaryRead, PrimarySwitch),
+                    PrimaryParameters,
+                    "(IHttpContextAccessor httpContextAccessor, IAuthenticationContext authenticationContext, IProfileClient profileClient)"
+                )
             ),
             ExpectedWarning(source, PrimaryRead, Added)
         );
@@ -789,10 +785,12 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         await AssertRewritten(
             Sdk.V8,
             source,
-            Replace(
-                Replace(PrimaryPrefill, PrimaryRead, PrimarySwitch),
-                PrimaryParameters,
-                "(global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext, IProfileClient profileClient)"
+            WithAuthUsing(
+                Replace(
+                    Replace(PrimaryPrefill, PrimaryRead, PrimarySwitch),
+                    PrimaryParameters,
+                    "(IAuthenticationContext authenticationContext, IProfileClient profileClient)"
+                )
             ),
             ExpectedWarning(source, "_" + PrimaryRead, Replaced)
         );
@@ -919,7 +917,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         await AssertRewritten(
             Sdk.V8WithAuthenticationContext,
             source,
-            Replace(source, Read, Replace(ShortSwitch, "_authenticationContext", "_auth")),
+            Replace(source, Read, Replace(Switch, "_authenticationContext", "_auth")),
             ExpectedWarning(source, Read)
         );
     }
@@ -945,7 +943,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         await AssertRewritten(
             Sdk.V8WithAuthenticationContext,
             source,
-            Replace(source, Read, Replace(ShortSwitch, "_authenticationContext", escaped)),
+            Replace(source, Read, Replace(Switch, "_authenticationContext", escaped)),
             ExpectedWarning(source, Read)
         );
     }
@@ -967,11 +965,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
             Sdk.V8WithAuthenticationContext,
             source,
             Replace(
-                Replace(
-                    source,
-                    PrimaryRead,
-                    Replace(PrimaryShortSwitch, "authenticationContext.Current", "auth.Current")
-                ),
+                Replace(source, PrimaryRead, Replace(PrimarySwitch, "authenticationContext.Current", "auth.Current")),
                 ", IHttpContextAccessor httpContextAccessor)",
                 ")"
             ),
@@ -1035,11 +1029,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
             Sdk.V8WithAuthenticationContext,
             source,
             Replace(
-                Replace(
-                    source,
-                    PrimaryRead,
-                    Replace(PrimaryShortSwitch, "authenticationContext.Current", "_auth.Current")
-                ),
+                Replace(source, PrimaryRead, Replace(PrimarySwitch, "authenticationContext.Current", "_auth.Current")),
                 "(IHttpContextAccessor httpContextAccessor, ",
                 "("
             ),
@@ -1079,8 +1069,8 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
                 """
                 await _profileClient.GetUserProfile((_authenticationContext.Current switch
                                 {
-                                    global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId,
-                                    global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId,
+                                    Authenticated.User user => user.UserId,
+                                    Authenticated.App app => (app.OnBehalfOf as InitiatingClient.User)?.UserId,
                                     _ => null,
                                 }).Value);
                 """
@@ -1106,8 +1096,8 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
                 email
                     + traced
                     + "(_authenticationContext.Current switch { "
-                    + "global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId, "
-                    + "global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId, "
+                    + "Authenticated.User user => user.UserId, "
+                    + "Authenticated.App app => (app.OnBehalfOf as InitiatingClient.User)?.UserId, "
                     + "_ => null, })}\";"
             ),
             ExpectedWarning(source, Read, Replaced),
@@ -1144,8 +1134,8 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
 
                             private int UserIdOrZero() => _authenticationContext.Current switch
                             {
-                                global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId,
-                                global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId,
+                                Authenticated.User user => user.UserId,
+                                Authenticated.App app => (app.OnBehalfOf as InitiatingClient.User)?.UserId,
                                 _ => null,
                             } ?? 0;
                     """
@@ -1245,6 +1235,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         using Altinn.App.Core.EFormidling.Interface;
         using Altinn.App.Core.Extensions;
         using Altinn.App.Core.Features;
+        using Altinn.App.Core.Features.Auth;
         using Altinn.App.Core.Features.Payment.Processors;
         using Altinn.App.Core.Features.Signing;
         using Altinn.App.Core.Internal.Profile;
@@ -1257,10 +1248,10 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         {
             public class Hook : IHook
             {
-                private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;
+                private readonly IAuthenticationContext _authenticationContext;
                 private readonly IProfileClient _profileClient;
 
-                public Hook(global::Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext, IProfileClient profileClient)
+                public Hook(IAuthenticationContext authenticationContext, IProfileClient profileClient)
                 {
                     _authenticationContext = authenticationContext;
                     _profileClient = profileClient;
@@ -1272,8 +1263,8 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
                 {
                     int? userId = _authenticationContext.Current switch
                     {
-                        global::Altinn.App.Core.Features.Auth.Authenticated.User user => user.UserId,
-                        global::Altinn.App.Core.Features.Auth.Authenticated.App app => (app.OnBehalfOf as global::Altinn.App.Core.Features.Auth.InitiatingClient.User)?.UserId,
+                        Authenticated.User user => user.UserId,
+                        Authenticated.App app => (app.OnBehalfOf as InitiatingClient.User)?.UserId,
                         _ => null,
                     };
                     if (userId is not null)
@@ -1427,8 +1418,15 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
             $"string claim = {claim};\n                int? userId = int.TryParse(claim, out var id) ? id : null;"
         );
 
-    private const string ClaimSwitch =
-        $"({Switch})?.ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
+    private const string ClaimSwitch = $"({Switch})?.ToString(CultureInfo.InvariantCulture)";
+
+    // The rewrite of a read of the claim, which imports System.Globalization for CultureInfo.
+    private static string ClaimRewritten() =>
+        Replace(
+            FromTheClaim(Prefilled, Switch, ClaimSwitch),
+            "using System.Collections.Generic;",
+            "using System.Collections.Generic;\nusing System.Globalization;"
+        );
 
     [Theory]
     [InlineData("Altinn.App.Core.Helpers.AuthenticationHelper.GetUserId(_httpContextAccessor.HttpContext)")]
@@ -1466,7 +1464,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         await AssertRewritten(
             Sdk.V8,
             source,
-            FromTheClaim(Prefilled, Switch, ClaimSwitch),
+            ClaimRewritten(),
             ExpectedWarning(source, read, Replaced, method: method)
         );
     }
@@ -1860,17 +1858,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
             "using Altinn.App.Core.Features;",
             "using Altinn.App.Core.Features;\nusing Altinn.App.Core.Features.Auth;"
         );
-        var expected = Replace(
-                Replace(
-                    FromTheClaim(Prefilled, Switch, ClaimSwitch),
-                    "using System.Collections.Generic;",
-                    "using System.Collections.Generic;\nusing System.Globalization;"
-                ),
-                "using Altinn.App.Core.Features;",
-                "using Altinn.App.Core.Features;\nusing Altinn.App.Core.Features.Auth;"
-            )
-            .Replace("global::Altinn.App.Core.Features.Auth.", "", StringComparison.Ordinal)
-            .Replace("global::System.Globalization.", "", StringComparison.Ordinal);
+        var expected = ClaimRewritten();
 
         await AssertRewritten(
             Sdk.V8WithAuthenticationContext,
@@ -1911,10 +1899,10 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
         var expectedText = Replace(
             Prefilled,
             old == "private readonly IHttpContextAccessor _httpContextAccessor;"
-                ? "private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext;"
+                ? "private readonly IAuthenticationContext _authenticationContext;"
                 : old,
             old == "private readonly IHttpContextAccessor _httpContextAccessor;"
-                ? "private readonly global::Altinn.App.Core.Features.Auth.IAuthenticationContext _authenticationContext; // brukerens økt"
+                ? "private readonly IAuthenticationContext _authenticationContext; // brukerens økt"
                 : replacement
         );
         Assert.Equal(
@@ -1976,6 +1964,7 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
 
         var run = await Run(Sdk.V8, TestApp.Empty().WithFile(ProcessorPath, source));
 
+        // The class has a property CultureInfo, so the type is written from global::.
         Assert.Contains(
             "?.ToString(global::System.Globalization.CultureInfo.InvariantCulture)",
             run.Text(ProcessorPath),

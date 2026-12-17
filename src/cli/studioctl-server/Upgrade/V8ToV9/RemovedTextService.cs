@@ -68,20 +68,16 @@ internal sealed class RemovedTextService : IMigration
                     .ToList();
                 if (types.Count == 0 && calls.Count == 0)
                     continue;
+                var imports = new SortedSet<string>(StringComparer.Ordinal);
                 var replaced = root.ReplaceSyntax(
                     types,
-                    (original, _) => Retyped(original, names),
+                    (original, _) => Retyped(original, file.Semantics, names, imports),
                     calls.Select(name => name.Identifier),
                     (_, token) => SyntaxFactory.Identifier("GetTexts").WithTriviaFrom(token),
                     [],
                     (_, trivia) => trivia
                 );
-                if (
-                    !names.Declares(ResourcesType)
-                    && types.Any(type => type is IdentifierNameSyntax && !names.Imports(type, Resources))
-                )
-                    replaced = WithUsing(replaced, Resources);
-                file.Replace(replaced);
+                file.Replace(UsingDirectives.Add(replaced, imports));
                 string message = (types.Count, calls.Count) switch
                 {
                     (_, 0) => $"Replaced IText with IAppResources in {file.Path}.",
@@ -113,12 +109,23 @@ internal sealed class RemovedTextService : IMigration
         && !(node.Parent is MemberAccessExpressionSyntax access && access.Name == node)
         && node.Ancestors().All(ancestor => ancestor is not UsingDirectiveSyntax);
 
-    private static SyntaxNode Retyped(SyntaxNode original, CSharpNames names)
+    // A name written with its namespace in front keeps that form.
+    private static SyntaxNode Retyped(
+        SyntaxNode original,
+        SemanticModel? semantics,
+        CSharpNames names,
+        ISet<string> imports
+    )
     {
-        if (original is not QualifiedNameSyntax && !names.Declares(ResourcesType))
-            return SyntaxFactory.IdentifierName(ResourcesType).WithTriviaFrom(original);
-        var global = original.ToString().StartsWith("global::", StringComparison.Ordinal) ? "global::" : "";
-        return SyntaxFactory.ParseName($"{global}{Resources}.{ResourcesType}").WithTriviaFrom(original);
+        if (original is QualifiedNameSyntax)
+        {
+            var global = original.ToString().StartsWith("global::", StringComparison.Ordinal) ? "global::" : "";
+            return SyntaxFactory.ParseName($"{global}{Resources}.{ResourcesType}").WithTriviaFrom(original);
+        }
+        var written = TypeNames.Written($"{Resources}.{ResourcesType}", original, semantics, names);
+        if (written.Import is { } @namespace)
+            imports.Add(@namespace);
+        return written.Name.WithTriviaFrom(original);
     }
 
     // The name of the method a call makes when it is IText.GetText: by the receiver's type when the project is loaded,
@@ -149,18 +156,5 @@ internal sealed class RemovedTextService : IMigration
             ? []
             : CSharpNames.Declarations(receiver);
         return declared.Count > 0 && declared.All(type => type is not null && names.Refers(type, Text)) ? name : null;
-    }
-
-    // Adds a using directive after the others at the top of the file, ended as they are.
-    private static CompilationUnitSyntax WithUsing(CompilationUnitSyntax root, string @namespace)
-    {
-        var endOfLine = UsingDirectives.NewLine(root);
-        var directive = UsingDirectives.Create(@namespace, endOfLine);
-        if (root.Usings.Count > 0)
-            return root.WithUsings(root.Usings.Add(directive));
-
-        var first = root.GetFirstToken(includeZeroWidth: true);
-        var withoutHeader = root.ReplaceToken(first, first.WithLeadingTrivia(endOfLine));
-        return withoutHeader.WithUsings([directive.WithLeadingTrivia(first.LeadingTrivia)]);
     }
 }

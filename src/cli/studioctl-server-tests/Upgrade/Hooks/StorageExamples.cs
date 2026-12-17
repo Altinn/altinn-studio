@@ -19,7 +19,6 @@ internal static class StorageExamples
     public const string OnProcessEndedContext = HookExamples.OnProcessEndedContext;
     public const string HandlerResult = HookExamples.HandlerResult;
     public const string IInstanceDataMutator = "IInstanceDataMutator";
-    public const string IInstanceDataMutatorExtensions = "IInstanceDataMutatorExtensions";
     public const string DataElementIdentifier = "DataElementIdentifier";
     public const string MemoryStreamType = "MemoryStream";
 

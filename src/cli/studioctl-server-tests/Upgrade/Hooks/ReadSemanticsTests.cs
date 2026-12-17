@@ -85,7 +85,7 @@ public sealed class ReadSemanticsTests
                             var dataElement = instance.Data.Find(d => d.DataType == "datamodel")!;
                             var form = await GetForm(dataMutator, instanceOwnerPartyId, dataElement);
                             form.Name = "x";
-                            await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, dataElement, form);
+                            await dataMutator.ReplaceFormData(dataElement, form);
                             return {{HandlerResult}}.Success();
                         }
 
@@ -219,7 +219,7 @@ public sealed class ReadSemanticsTests
                             if (taskId == "Task_1")
                             {
                                 dataModel.B = "b";
-                                await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, dataElement, dataModel);
+                                await dataMutator.ReplaceFormData(dataElement, dataModel);
                             }
                             return {{HandlerResult}}.Success();
                         }
@@ -262,7 +262,7 @@ public sealed class ReadSemanticsTests
                             form.A = "a";
                             if (taskId != "Task_1")
                                 return {{HandlerResult}}.Success();
-                            await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, dataElement, form);
+                            await dataMutator.ReplaceFormData(dataElement, form);
                             return {{HandlerResult}}.Success();
                         }
                     }
@@ -318,7 +318,7 @@ public sealed class ReadSemanticsTests
                             {
                                 s.A = "x";
                                 Validate(s);
-                                await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, el, s);
+                                await dataMutator.ReplaceFormData(el, s);
                             }
                             catch (InvalidOperationException)
                             {

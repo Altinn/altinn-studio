@@ -75,9 +75,12 @@ internal sealed class CancellationTokenParameters : IMigration
                 if (found.Changes(file) is not { } changes)
                     continue;
                 file.Replace(
-                    file.Root.ReplaceNodes(
-                        changes.Keys,
-                        (original, rewritten) => WithToken(rewritten, changes[original])
+                    UsingDirectives.Add(
+                        file.Root.ReplaceNodes(
+                            changes.Keys,
+                            (original, rewritten) => WithToken(rewritten, changes[original].Name)
+                        ),
+                        changes.Values.Select(token => token.Import)
                     )
                 );
             }
@@ -91,9 +94,9 @@ internal sealed class CancellationTokenParameters : IMigration
     private sealed class Found(MigrationRun run, CSharpNames names)
     {
         // The methods of each file that get the parameter, with the type it is written with.
-        private readonly Dictionary<CSharpFile, Dictionary<MethodDeclarationSyntax, TypeSyntax>> _changes = [];
+        private readonly Dictionary<CSharpFile, Dictionary<MethodDeclarationSyntax, WrittenType>> _changes = [];
 
-        public Dictionary<MethodDeclarationSyntax, TypeSyntax>? Changes(CSharpFile file) =>
+        public Dictionary<MethodDeclarationSyntax, WrittenType>? Changes(CSharpFile file) =>
             _changes.GetValueOrDefault(file);
 
         public void Report(Finding finding) => run.Report(finding);

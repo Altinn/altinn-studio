@@ -44,24 +44,24 @@ internal sealed class V7RowIds : IMigration
                     .ToList();
                 if (classes.Count == 0)
                     continue;
-                file.Replace(
-                    file.Root.ReplaceNodes(
-                        classes,
-                        (original, current) =>
-                        {
-                            run.Report(
-                                Finding.Changed(
-                                    "csharp.rowId",
-                                    $"Added AltinnRowId to {original.Identifier} in {file.Path}.",
-                                    [CSharpFile.At(file.Path, original, original.Identifier.ValueText)]
-                                )
-                            );
-                            return current.WithMembers(
-                                current.Members.InsertRange(0, Members(original, file.Semantics, names))
-                            );
-                        }
-                    )
+                var imports = new SortedSet<string>(StringComparer.Ordinal);
+                var root = file.Root.ReplaceNodes(
+                    classes,
+                    (original, current) =>
+                    {
+                        run.Report(
+                            Finding.Changed(
+                                "csharp.rowId",
+                                $"Added AltinnRowId to {original.Identifier} in {file.Path}.",
+                                [CSharpFile.At(file.Path, original, original.Identifier.ValueText)]
+                            )
+                        );
+                        return current.WithMembers(
+                            current.Members.InsertRange(0, Members(original, file.Semantics, names, imports))
+                        );
+                    }
                 );
+                file.Replace(UsingDirectives.Add(root, imports));
             }
         });
     }
@@ -97,20 +97,30 @@ internal sealed class V7RowIds : IMigration
     private static IEnumerable<MemberDeclarationSyntax> Members(
         ClassDeclarationSyntax row,
         SemanticModel? semantics,
-        CSharpNames names
+        CSharpNames names,
+        ISet<string> imports
     )
     {
-        string Written(string full) => TypeName.Written(full, row, semantics, names, []).ToString();
+        string Written(string full)
+        {
+            var written = TypeName.Written(full, row, semantics, names, []);
+            if (written.Import is { } @namespace)
+                imports.Add(@namespace);
+            return written.Name.ToString();
+        }
+        // An attribute without its suffix, unless the app has something of that shorter name, which the compiler
+        // finds by it too.
         string Attribute(string full)
         {
             var simple = full[(full.LastIndexOf('.') + 1)..];
-            if (names.Declares(simple) || names.AliasesOther(row, simple, full + "Attribute"))
-                return "global::" + full + "Attribute";
             var written = Written(full + "Attribute");
-            return written[..^"Attribute".Length];
+            return names.Declares(simple) || names.AliasesOther(row, simple, full + "Attribute")
+                ? written
+                : written[..^"Attribute".Length];
         }
         var xml = Attribute("System.Xml.Serialization.XmlAttribute");
         var json = Attribute("System.Text.Json.Serialization.JsonPropertyName");
+        var ignore = Attribute("System.Text.Json.Serialization.JsonIgnore");
         var condition = Written("System.Text.Json.Serialization.JsonIgnoreCondition");
         var guid = Written("System.Guid");
         var line = UsingDirectives.NewLine(row);
@@ -124,7 +134,7 @@ internal sealed class V7RowIds : IMigration
             $$"""
                 [{{xml}}("altinnRowId")]
                 [{{json}}("altinnRowId")]
-                [System.Text.Json.Serialization.JsonIgnore(Condition = {{condition}}.WhenWritingDefault)]
+                [{{ignore}}(Condition = {{condition}}.WhenWritingDefault)]
                 public {{guid}} AltinnRowId { get; set; }
             """
         );

@@ -168,7 +168,7 @@ public sealed class MutatorThreadingTests
                         {
                             Instance instance = dataMutator.Instance;
                             var dataElement = instance.Data.First(data => data.DataType == dataModelName);
-                            await {{IInstanceDataMutatorExtensions}}.ReplaceFormData(dataMutator, dataElement, dataModel!);
+                            await dataMutator.ReplaceFormData(dataElement, dataModel!);
                         }
                     }
 

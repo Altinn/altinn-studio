@@ -57,6 +57,9 @@ internal sealed class PipelineMethodRewriter(string variant, bool returnsVoid, b
     /// <summary>The whole method in its new shape, when it is replaced rather than rewritten, as a port stub is.</summary>
     public MemberDeclarationSyntax? Replacement { get; init; }
 
+    /// <summary>The namespaces the file must import for the names the replacement writes.</summary>
+    public IReadOnlyList<string> Imports { get; init; } = [];
+
     public MemberDeclarationSyntax Rewrite(MethodDeclarationSyntax method)
     {
         if (Replacement is not null)

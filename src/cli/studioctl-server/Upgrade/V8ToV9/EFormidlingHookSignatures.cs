@@ -75,11 +75,20 @@ internal sealed class EFormidlingHookSignatures : IMigration
             {
                 var file = group.Key;
                 var lineEnding = MethodBody.LineEnding(file.Root);
+                var accessors = group.ToDictionary(
+                    hook => hook,
+                    hook => TypeNames.Written(Accessor, hook.Method, file.Semantics, names)
+                );
                 var rewritten = group.ToDictionary(
                     hook => hook.Method,
-                    hook => Rewritten(hook, AccessorTypeAt(file, hook.Method, names), lineEnding)
+                    hook => Rewritten(hook, accessors[hook].Name, lineEnding)
                 );
-                file.Replace(file.Root.ReplaceNodes(rewritten.Keys, (original, _) => rewritten[original]));
+                file.Replace(
+                    UsingDirectives.Add(
+                        file.Root.ReplaceNodes(rewritten.Keys, (original, _) => rewritten[original]),
+                        accessors.Values.Select(accessor => accessor.Import)
+                    )
+                );
             }
         });
     }
@@ -365,9 +374,6 @@ internal sealed class EFormidlingHookSignatures : IMigration
                 )
             )
             ?.SettingToken.IsKind(SyntaxKind.EnableKeyword) == true;
-
-    private static TypeSyntax AccessorTypeAt(CSharpFile file, MethodDeclarationSyntax method, CSharpNames names) =>
-        TypeNames.Written(Accessor, method, file.Semantics, names);
 
     // The method with the data accessor first, the receiver after it where it had none, and the instance read into a
     // local of the name the parameter had where the body uses that name.

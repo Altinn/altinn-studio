@@ -1,6 +1,5 @@
 using Altinn.Studio.Cli.Upgrade.Forms;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
@@ -15,6 +14,6 @@ internal static class TypeNames
         ImplicitUsings.FeaturesNamespace,
     };
 
-    public static TypeSyntax Written(string fullName, SyntaxNode at, SemanticModel? semantics, CSharpNames names) =>
+    public static WrittenType Written(string fullName, SyntaxNode at, SemanticModel? semantics, CSharpNames names) =>
         TypeName.Written(fullName, at, semantics, names, AtHandAfterTheUpgrade);
 }

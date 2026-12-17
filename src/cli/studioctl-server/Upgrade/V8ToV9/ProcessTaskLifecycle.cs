@@ -33,7 +33,6 @@ internal sealed class ProcessTaskLifecycle : IMigration
     private const string InterfaceType = "IProcessTask";
     private const string BuilderNamespace = "Altinn.App.Core.Features.Process";
     private const string Builder = BuilderNamespace + ".PipelineBuilder";
-    private const string BuilderType = "PipelineBuilder";
     private const string Lifecycle = "Lifecycle";
 
     private static readonly string[] _phases = ["Start", "End", "Abandon"];
@@ -54,13 +53,21 @@ internal sealed class ProcessTaskLifecycle : IMigration
             foreach (var file in files)
             {
                 if (found.Changes(file) is { Count: > 0 } changes)
-                    file.Replace(Apply(file.Root, changes));
+                    file.Replace(
+                        UsingDirectives.Add(
+                            Apply(file.Root, changes),
+                            changes.Values.SelectMany(change => change.Imports ?? [])
+                        )
+                    );
             }
         });
     }
 
     /// <summary>What becomes of a v8 method: deleted, or replaced by the members given.</summary>
-    private sealed record Change(Func<MethodDeclarationSyntax, IEnumerable<MemberDeclarationSyntax>>? Replace);
+    private sealed record Change(
+        Func<MethodDeclarationSyntax, IEnumerable<MemberDeclarationSyntax>>? Replace,
+        IReadOnlyList<string>? Imports = null
+    );
 
     /// <summary>
     /// A v8 method of a task and what the decision about it needs to know.
@@ -226,8 +233,13 @@ internal sealed class ProcessTaskLifecycle : IMigration
             Change(
                 file,
                 method,
-                new Change(current =>
-                    [isExplicit ? MakePrivate(current, kept) : current, Stub(current, name, kept, builder, exception)]
+                new Change(
+                    current =>
+                        [
+                            isExplicit ? MakePrivate(current, kept) : current,
+                            Stub(current, name, kept, builder.Name, exception.Name),
+                        ],
+                    [.. new[] { builder.Import, exception.Import }.OfType<string>()]
                 )
             );
             Report(PortToStages(file, method, name, isExplicit ? kept : null, phase.Task, pending: false));
@@ -701,30 +713,30 @@ internal sealed class ProcessTaskLifecycle : IMigration
     /// The <c>Define</c> port stub for a v8 lifecycle method, indented as <paramref name="method"/> is. Shared with
     /// the preview pipeline migration when it updates an earlier studioctl preview's port stub.
     /// </summary>
-    internal static MemberDeclarationSyntax Stub(
+    internal static (MemberDeclarationSyntax Stub, IReadOnlyList<string> Imports) Stub(
         MethodDeclarationSyntax method,
         string phase,
         string kept,
         SemanticModel? semantics,
         CSharpNames names
-    ) =>
-        Stub(
-            method,
-            phase,
-            kept,
-            BuilderWritten(method, semantics, names),
-            TypeNames.Written("System.NotImplementedException", method, semantics, names)
-        );
-
-    private static TypeSyntax BuilderWritten(SyntaxNode at, SemanticModel? semantics, CSharpNames names)
+    )
     {
-        bool alone =
-            names.Imports(at, BuilderNamespace)
-            && !names.Declares(BuilderType)
-            && (semantics is null || semantics.LookupNamespacesAndTypes(at.SpanStart, name: BuilderType).IsEmpty);
-        return SyntaxFactory.ParseTypeName(
-            (alone ? "" : "global::" + BuilderNamespace + ".") + BuilderType + "." + Lifecycle
+        var builder = BuilderWritten(method, semantics, names);
+        var exception = TypeNames.Written("System.NotImplementedException", method, semantics, names);
+        return (
+            Stub(method, phase, kept, builder.Name, exception.Name),
+            [.. new[] { builder.Import, exception.Import }.OfType<string>()]
         );
+    }
+
+    // PipelineBuilder.Lifecycle, nested in the builder of a pipeline.
+    private static WrittenType BuilderWritten(SyntaxNode at, SemanticModel? semantics, CSharpNames names)
+    {
+        var builder = TypeNames.Written(Builder, at, semantics, names);
+        return builder with
+        {
+            Name = SyntaxFactory.QualifiedName((NameSyntax)builder.Name, SyntaxFactory.IdentifierName(Lifecycle)),
+        };
     }
 
     private static string Instruction(string phase, string method) =>

@@ -234,10 +234,11 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
                 removals.Select(node => Current(rewritten, node)),
                 SyntaxRemoveOptions.KeepUnbalancedDirectives
             ) ?? throw new InvalidOperationException("Failed to remove the IHttpContextAccessor");
-        return rewritten.ReplaceNodes(
+        rewritten = rewritten.ReplaceNodes(
             followers.Select(rewritten.GetCurrentNode).OfType<SyntaxNode>(),
             static (_, node) => node.WithLeadingTrivia(WithoutBlankLines(node.GetLeadingTrivia()))
         );
+        return UsingDirectives.Add(rewritten, plans.SelectMany(static plan => plan.Imports));
     }
 
     private static SyntaxNode? Follower(SyntaxNode removed) =>
@@ -262,6 +263,13 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
     private static SyntaxNode Current(CompilationUnitSyntax root, SyntaxNode original) =>
         root.GetCurrentNode(original) ?? throw new InvalidOperationException("The rewrite lost track of a node");
 
+    private static string Written(WrittenType type, ISet<string> imports)
+    {
+        if (type.Import is { } @namespace)
+            imports.Add(@namespace);
+        return type.Name.ToString();
+    }
+
     /// <summary>
     /// The rewrite of one class: its reads, and the edits that give it the <c>IAuthenticationContext</c> and remove
     /// the accessor.
@@ -282,6 +290,9 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
         public Dictionary<SyntaxNode, SyntaxNode> Replacements { get; } = [];
         public List<(SyntaxNode After, SyntaxNode Node)> Insertions { get; } = [];
         public List<SyntaxNode> Removals { get; } = [];
+
+        /// <summary>The namespaces of the types the edits write, which the file must import.</summary>
+        public SortedSet<string> Imports { get; } = new(StringComparer.Ordinal);
 
         public static Plan? Of(
             CSharpSource file,
@@ -359,7 +370,13 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
             }
 
             foreach (var read in reads)
-                plan.Replacements[read.Expression] = read.Replacement(declaration, dependency, model, names.Value);
+                plan.Replacements[read.Expression] = read.Replacement(
+                    declaration,
+                    dependency,
+                    model,
+                    names.Value,
+                    plan.Imports
+                );
 
             return plan;
         }
@@ -480,15 +497,15 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
         private static bool IsDeclaredWithOthers(ISymbol accessor) =>
             Declaration(accessor)?.Parent is VariableDeclarationSyntax { Variables.Count: > 1 };
 
-        private static ParameterSyntax NewParameter(SyntaxNode at, SemanticModel model, CSharpNames names)
+        private ParameterSyntax NewParameter(SyntaxNode at, SemanticModel model, CSharpNames names)
         {
-            var type = TypeNames.Written(AuthenticationContextName, at, model, names);
+            var type = Written(TypeNames.Written(AuthenticationContextName, at, model, names), Imports);
             return SyntaxFactory.ParseParameterList($"({type} {ParameterName})").Parameters[0];
         }
 
-        private static MemberDeclarationSyntax NewField(SyntaxNode at, SemanticModel model, CSharpNames names)
+        private MemberDeclarationSyntax NewField(SyntaxNode at, SemanticModel model, CSharpNames names)
         {
-            var type = TypeNames.Written(AuthenticationContextName, at, model, names);
+            var type = Written(TypeNames.Written(AuthenticationContextName, at, model, names), Imports);
             return SyntaxFactory.ParseMemberDeclaration($"private readonly {type} {FieldName};")
                 ?? throw new InvalidOperationException("The field does not parse");
         }
@@ -805,15 +822,16 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
             ClassDeclarationSyntax declaration,
             string dependency,
             SemanticModel model,
-            CSharpNames names
+            CSharpNames names,
+            ISet<string> imports
         )
         {
             var (indentation, unit, newLine) = Layout();
             var taken = TakenNames(declaration);
             var user = Free("user", taken);
             var app = Free("app", taken);
-            var authenticated = TypeNames.Written(AuthenticatedName, Expression, model, names);
-            var initiatingClient = TypeNames.Written(InitiatingClientName, Expression, model, names);
+            var authenticated = Written(TypeNames.Written(AuthenticatedName, Expression, model, names), imports);
+            var initiatingClient = Written(TypeNames.Written(InitiatingClientName, Expression, model, names), imports);
             var arms = string.Concat(
                 $"{indentation}{unit}{authenticated}.User {user} => {user}.UserId,{newLine}",
                 $"{indentation}{unit}{authenticated}.App {app} => ",
@@ -825,7 +843,7 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
             {
                 Shape.IntOrZero => $"({userId}) ?? 0",
                 Shape.DigitsOrNull =>
-                    $"({userId})?.ToString({TypeNames.Written(CultureInfoName, Expression, model, names)}.InvariantCulture)",
+                    $"({userId})?.ToString({Written(TypeNames.Written(CultureInfoName, Expression, model, names), imports)}.InvariantCulture)",
                 _ => userId,
             };
             var replacement = SyntaxFactory.ParseExpression(expressionText);

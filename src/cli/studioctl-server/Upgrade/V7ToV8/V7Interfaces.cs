@@ -83,20 +83,13 @@ internal sealed class V7Interfaces : IMigration
             }
 
             var target = _moved[simple];
-            var ns = target[..target.LastIndexOf('.')];
-            // A same-name interface in scope before the upgrade is precisely the one whose import goes away.
-            TypeSyntax written = name switch
-            {
-                QualifiedNameSyntax => SyntaxFactory.ParseName("global::" + target),
-                IdentifierNameSyntax
-                    when target.EndsWith("." + simple, StringComparison.Ordinal)
-                        && !names.Declares(simple)
-                        && !names.AliasesOther(name, simple, target) => name,
-                _ => TypeName.Written(target, name, file.Semantics, names, [ns]),
-            };
-            if (written is IdentifierNameSyntax && !names.Imports(name, ns))
+            // The compiler finds the old interface by its name, and that is the one whose import goes away. So it is
+            // asked only about an interface that has a new name.
+            bool renamed = !target.EndsWith("." + simple, StringComparison.Ordinal);
+            var written = TypeName.Written(target, name, renamed ? file.Semantics : null, names, []);
+            if (written.Import is { } ns)
                 imports.Add(ns);
-            edits.Add(name, written.WithTriviaFrom(name));
+            edits.Add(name, written.Name.WithTriviaFrom(name));
             run.Report(
                 Finding.Changed(
                     "csharp.moveInterface",
@@ -121,8 +114,7 @@ internal sealed class V7Interfaces : IMigration
                 )
             );
         root = root.RemoveNodes(old, SyntaxRemoveOptions.KeepExteriorTrivia) ?? root;
-        foreach (var ns in imports.Order(StringComparer.Ordinal))
-            root = V7Code.Import(root, ns);
+        root = UsingDirectives.Add(root, imports);
         file.Replace(root);
     }
 }
