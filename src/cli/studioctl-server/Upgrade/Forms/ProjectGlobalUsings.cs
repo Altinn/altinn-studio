@@ -24,7 +24,7 @@ internal static class ProjectGlobalUsings
     ];
 
     // Microsoft.NET.Sdk.Web, beside those of Microsoft.NET.Sdk.
-    private static readonly string[] _webSdk =
+    public static IReadOnlyList<string> WebSdk { get; } =
     [
         "System.Net.Http.Json",
         "Microsoft.AspNetCore.Builder",
@@ -54,7 +54,7 @@ internal static class ProjectGlobalUsings
             namespaces.UnionWith(Sdk);
             var sdk = project.Sdk ?? "";
             if (sdk.Contains("Microsoft.NET.Sdk.Web", StringComparison.OrdinalIgnoreCase))
-                namespaces.UnionWith(_webSdk);
+                namespaces.UnionWith(WebSdk);
             else if (sdk.Contains("Microsoft.NET.Sdk.Worker", StringComparison.OrdinalIgnoreCase))
                 namespaces.UnionWith(_workerSdk);
         }
