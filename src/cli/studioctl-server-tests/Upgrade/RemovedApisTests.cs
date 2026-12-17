@@ -974,6 +974,54 @@ public sealed class RemovedApisTests
     }
 
     [Fact]
+    public async Task TheSecretsClientThatTheRewriteLeavesIsFound()
+    {
+        const string code = """
+            using Altinn.App.Core.Internal.Secrets;
+
+            public class Wrapper : ISecretsClient
+            {
+                public Wrapper(Altinn.App.Core.Infrastructure.Clients.KeyVault.SecretsClient inner, SecretsLocalClient local) { }
+            }
+            """;
+
+        Assert.Equal(
+            [
+                At(1, "using Altinn.App.Core.Internal.Secrets"),
+                At(3, "Wrapper : ISecretsClient"),
+                At(5, "Altinn.App.Core.Infrastructure.Clients.KeyVault.SecretsClient"),
+            ],
+            await Places(RemovedKeyVaultApis.SecretsClient, code)
+        );
+    }
+
+    [Fact]
+    public async Task TheAppsOwnKeyVaultConfigurationIsFound()
+    {
+        const string code = """
+            using Azure.Extensions.AspNetCore.Configuration.Secrets;
+
+            public static class Vault
+            {
+                public static void Connect(IConfigurationBuilder config)
+                {
+                    var settings = new KeyVaultSettings();
+                    config.AddAzureKeyVault(new Uri(settings.SecretUri), new ClientSecretCredential("", "", ""));
+                }
+            }
+            """;
+
+        Assert.Equal(
+            [
+                At(1, "using Azure.Extensions.AspNetCore.Configuration.Secrets"),
+                At(7, "KeyVaultSettings"),
+                At(8, "AddAzureKeyVault"),
+            ],
+            await Places(RemovedKeyVaultApis.KeyVaultConfiguration, code)
+        );
+    }
+
+    [Fact]
     public async Task ACommonNameIsTheSdksOnlyWhereTheFileImportsItsNamespace()
     {
         Assert.Empty(
