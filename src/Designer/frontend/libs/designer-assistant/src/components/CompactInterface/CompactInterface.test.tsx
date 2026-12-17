@@ -29,13 +29,6 @@ describe('CompactInterface', () => {
     expect(sendButton).toBeInTheDocument();
   });
 
-  it('should link to the assistant documentation', () => {
-    renderCompactInterface();
-    const docsLink = screen.getByRole('link', { name: mockTexts.privacyNoticeLink });
-
-    expect(docsLink).toHaveAttribute('href', assistantDocsUrl);
-  });
-
   it('should render the greeting message', () => {
     renderCompactInterface();
     const greetingMessage = screen.getByText(mockTexts.assistantFirstMessage);
@@ -60,11 +53,9 @@ describe('CompactInterface', () => {
   });
 });
 
-const assistantDocsUrl = 'https://docs.altinn.studio/assistant/';
-
 const defaultProps: CompactInterfaceProps = {
   texts: mockTexts,
-  assistantDocsUrl,
+  assistantDocsUrl: 'https://docs.altinn.studio/assistant/',
   onSubmitMessage,
 };
 

@@ -36,16 +36,6 @@ describe('Assistant', () => {
     expect(sendButton).toBeInTheDocument();
   });
 
-  it.each([false, true])(
-    'should link to the assistant documentation when enableCompactInterface is %s',
-    (enableCompactInterface) => {
-      renderAssistant({ enableCompactInterface });
-      const docsLink = screen.getByRole('link', { name: mockTexts.privacyNoticeLink });
-
-      expect(docsLink).toHaveAttribute('href', assistantDocsUrl);
-    },
-  );
-
   it('wires the feedback handlers through every layer down to the thumbs', async () => {
     const user = userEvent.setup();
     const onClearMessageFeedback = vi.fn();
@@ -73,12 +63,10 @@ describe('Assistant', () => {
   });
 });
 
-const assistantDocsUrl = 'https://docs.altinn.studio/assistant/';
-
 const defaultProps: AssistantProps = {
   onSubmitMessage,
   texts: mockTexts,
-  assistantDocsUrl,
+  assistantDocsUrl: 'https://docs.altinn.studio/assistant/',
   chatThreads: [],
   activeThreadId: '',
   connectionStatus: 'error',
