@@ -159,20 +159,36 @@ jobs:
           title="chore(template): update the v$MAJOR app template to Altinn.App $VERSION"
           source="${RELEASE_URL:-$RUN_URL}"
 
+          open_pr() {
+            gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$DEFAULT_BRANCH" --state open \
+              --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty'
+          }
+          # A push starts no checks, so a pull request marked ready goes back to draft, and marking it ready again
+          # runs them on the new version.
+          back_to_draft() {
+            local is_draft
+            is_draft="$(gh pr view "$1" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+            if [[ "$is_draft" == "false" ]]; then
+              gh pr ready "$1" --repo "$GITHUB_REPOSITORY" --undo
+            fi
+          }
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- "src/App/template/v$MAJOR"
           git commit -m "$title"
           if [[ -n "$PR" ]]; then
-            # The push starts no checks, so a pull request already marked ready goes back to draft first, and
-            # marking it ready again runs them on the new version.
-            is_draft="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
-            if [[ "$is_draft" == "false" ]]; then
-              gh pr ready "$PR" --repo "$GITHUB_REPOSITORY" --undo
-            fi
+            back_to_draft "$PR"
             git push origin "HEAD:refs/heads/$BRANCH"
           else
-            # No open pull request used the branch, so a branch left from an earlier one can go, but only as the job
+            # A pull request reopened while the job waited keeps the branch's commits, which replacing the branch
+            # would remove. A new run adds the update to that pull request instead.
+            reopened="$(open_pr)"
+            if [[ -n "$reopened" ]]; then
+              echo "::error::#$reopened was reopened for $BRANCH while this run waited. Run the workflow again to add the update to it."
+              exit 1
+            fi
+            # No open pull request uses the branch, so a branch left from an earlier one can go, but only as the job
             # saw it: commits pushed to it since are kept, and the push fails.
             git push --force-with-lease="refs/heads/$BRANCH:$LEASE" origin "HEAD:refs/heads/$BRANCH"
           fi
@@ -183,18 +199,15 @@ jobs:
           This pull request is a draft, so no checks have run on this version. Mark it ready for review to run them. If a check fails, the release needs a change in the template: push the fix to this branch.
           EOF
 
-          # Someone may have reopened a pull request for the branch, or marked it ready, while the job ran.
-          PR="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$DEFAULT_BRANCH" --state open \
-            --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
+          # Someone may have reopened a pull request for the branch, or marked it ready, while the job pushed.
+          PR="$(open_pr)"
           if [[ -z "$PR" ]]; then
             url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$BRANCH" --draft \
               --title "$title" --body-file pr-body.md)"
             PR="${url##*/}"
           else
+            back_to_draft "$PR"
             gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file pr-body.md
-            if [[ "$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == "false" ]]; then
-              gh pr ready "$PR" --repo "$GITHUB_REPOSITORY" --undo
-            fi
           fi
 
           if [[ "$ACTOR" != *"[bot]" ]]; then
