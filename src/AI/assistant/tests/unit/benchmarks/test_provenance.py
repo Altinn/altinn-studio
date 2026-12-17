@@ -1,4 +1,4 @@
-"""Tests for the models axis, the actor_prompt and tools digests, and the provenance of a run."""
+"""Tests for the models axis, the system_prompt and tools hashes, and the provenance of a run."""
 
 from __future__ import annotations
 
@@ -52,41 +52,41 @@ class TestModelsAxisProvenance:
         assert not any("agent" in note for note in state.notes)
 
 
-class TestDigestsCoverEveryAppVersion:
-    """A change to the v9 prompt text or to a skill file must change a digest."""
+class TestHashesCoverEveryAppVersion:
+    """A change to the v9 prompt text or to a skill file must change a hash."""
 
-    def test_the_v9_prompt_text_moves_the_actor_prompt_digest(self, monkeypatch):
-        before = provenance._hash_actor_prompt()
+    def test_the_v9_prompt_text_moves_the_system_prompt_hash(self, monkeypatch):
+        before = provenance._hash_system_prompt()
         changed = replace(app_version.V9_PROFILE, version_rules_prompt="changed")
         monkeypatch.setattr(app_version, "APP_VERSION_PROFILES", (app_version.V8_PROFILE, changed))
 
-        assert provenance._hash_actor_prompt() != before
+        assert provenance._hash_system_prompt() != before
 
-    def test_a_skill_description_moves_the_actor_prompt_digest(self, monkeypatch):
-        before = provenance._hash_actor_prompt()
+    def test_a_skill_description_moves_the_system_prompt_hash(self, monkeypatch):
+        before = provenance._hash_system_prompt()
         monkeypatch.setattr(skills, "format_skill_listing", lambda _skills: "changed")
 
-        assert provenance._hash_actor_prompt() != before
+        assert provenance._hash_system_prompt() != before
 
-    def test_the_final_answer_text_moves_the_actor_prompt_digest(self, monkeypatch):
+    def test_the_final_answer_text_moves_the_system_prompt_hash(self, monkeypatch):
         """`build_system_prompt` adds this section after the stable prefix."""
         from agents.core import context
 
-        before = provenance._hash_actor_prompt()
+        before = provenance._hash_system_prompt()
         monkeypatch.setattr(context, "_FINAL_ANSWER", "changed")
 
-        assert provenance._hash_actor_prompt() != before
+        assert provenance._hash_system_prompt() != before
 
-    def test_the_read_only_final_answer_text_moves_the_actor_prompt_digest(self, monkeypatch):
+    def test_the_read_only_final_answer_text_moves_the_system_prompt_hash(self, monkeypatch):
         from agents.core import context
 
-        before = provenance._hash_actor_prompt()
+        before = provenance._hash_system_prompt()
         monkeypatch.setattr(context, "_FINAL_ANSWER_READ_ONLY", "changed")
 
-        assert provenance._hash_actor_prompt() != before
+        assert provenance._hash_system_prompt() != before
 
-    def test_the_date_of_today_does_not_move_the_actor_prompt_digest(self, monkeypatch):
-        """If the digest changes every day, it cannot compare two runs."""
+    def test_the_date_of_today_does_not_move_the_system_prompt_hash(self, monkeypatch):
+        """If the hash changes every day, it cannot compare two runs."""
         from datetime import date
 
         from agents.core import context
@@ -96,19 +96,19 @@ class TestDigestsCoverEveryAppVersion:
             def today(cls):
                 return cls(2099, 12, 31)
 
-        before = provenance._hash_actor_prompt()
+        before = provenance._hash_system_prompt()
         monkeypatch.setattr(context, "date", LaterDate)
 
-        assert provenance._hash_actor_prompt() == before
+        assert provenance._hash_system_prompt() == before
 
     @pytest.mark.parametrize("reference", ["references/v9.md", "references/task-types.md"])
-    def test_each_reference_file_moves_the_tools_digest(self, example_skill, reference):
+    def test_each_reference_file_moves_the_tools_hash(self, example_skill, reference):
         before = provenance._hash_tools()
         (example_skill / reference).write_text("Changed.\n")
 
         assert provenance._hash_tools() != before
 
-    def test_the_tool_list_moves_the_tools_digest(self, monkeypatch):
+    def test_the_tool_list_moves_the_tools_hash(self, monkeypatch):
         """The tool list is in the agentic loop step, which is not a tools file."""
         from agents.graph.nodes import agentic_loop_node
 
@@ -119,24 +119,24 @@ class TestDigestsCoverEveryAppVersion:
         assert provenance._hash_tools() != before
 
 
-class TestAFailedDigest:
-    """A run records a failed digest as None. The gate also needs the error."""
+class TestAFailedHash:
+    """A run records a failed hash as None. The gate also needs the error."""
 
     def _fail(self):
         raise ImportError("no module named 'agents.core.skills'")
 
-    def test_a_failed_digest_is_none(self, monkeypatch):
-        monkeypatch.setitem(provenance.DIGEST_HASHERS, "tools", self._fail)
+    def test_a_failed_hash_is_none(self, monkeypatch):
+        monkeypatch.setitem(provenance.HASHERS, "tools", self._fail)
 
-        measured = provenance.digests()
+        measured = provenance.hashes()
 
         assert measured["tools"] is None
-        assert measured["actor_prompt"] is not None
+        assert measured["system_prompt"] is not None
 
-    def test_the_caller_gets_the_error_of_a_failed_digest(self, monkeypatch):
-        monkeypatch.setitem(provenance.DIGEST_HASHERS, "tools", self._fail)
+    def test_the_caller_gets_the_error_of_a_failed_hash(self, monkeypatch):
+        monkeypatch.setitem(provenance.HASHERS, "tools", self._fail)
         failures = []
 
-        provenance.digests(on_failure=lambda axis, error: failures.append((axis, str(error))))
+        provenance.hashes(on_failure=lambda axis, error: failures.append((axis, str(error))))
 
         assert failures == [("tools", "no module named 'agents.core.skills'")]

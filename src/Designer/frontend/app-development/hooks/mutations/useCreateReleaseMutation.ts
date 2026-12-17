@@ -9,8 +9,13 @@ export const useCreateReleaseMutation = (owner, app) => {
   const { createRelease } = useServicesContext();
   return useMutation({
     mutationFn: (payload: CreateReleasePayload) => createRelease(owner, app, payload),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: [QueryKey.AppReleases, owner, app] }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: [QueryKey.AppReleases, owner, app] }),
+        // Setting the app status may add a commit to master, also when Studio then refuses the release
+        queryClient.invalidateQueries({ queryKey: [QueryKey.BranchStatus, owner, app] }),
+        queryClient.invalidateQueries({ queryKey: [QueryKey.RepoStatus, owner, app] }),
+      ]),
     meta: {
       // The release form lists why Studio refused the release.
       hideDefaultError: isReleaseRefusedError,

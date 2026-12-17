@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getComponentSelection } from './AddItemUtils';
 import { BASE_CONTAINER_ID } from 'app-shared/constants';
 import { ComponentType } from '@altinn/ux-editor/types/ComponentType';
@@ -9,10 +9,13 @@ import {
   defaultComponents,
   formItemConfigs,
 } from '../../../data/formItemConfig';
+import { getComponentDefinition } from '../../../data/componentCatalog';
 import type { IInternalLayout, IToolbarElement } from '../../../types/global';
 import type { FormContainer } from '../../../types/FormContainer';
 import type { KeyValuePairs } from 'app-shared/types/KeyValuePairs';
 import { customDataPropertiesMock, customRootPropertiesMock } from '../../../testing/layoutMock';
+
+vi.mock('../../../data/componentCatalog', { spy: true });
 
 const buttonGroupId = 'button-group';
 const unconfiguredContainerId = 'unconfigured-container';
@@ -59,12 +62,10 @@ describe('AddItemUtils', () => {
         expect(shouldShowAllComponentsButton).toBe(true);
       });
 
-      it('offers the newly generated component types except beta components', () => {
+      it('offers the newly generated component types', () => {
         const { availableComponents } = getComponentSelection(layout, BASE_CONTAINER_ID);
         const types = availableTypes(availableComponents);
 
-        expect(types).not.toContain(ComponentType.AddToList);
-        expect(types).not.toContain(ComponentType.SimpleTable);
         expect(types).toEqual(
           expect.arrayContaining([
             ComponentType.Audio,
@@ -81,6 +82,25 @@ describe('AddItemUtils', () => {
             ComponentType.Video,
           ]),
         );
+      });
+
+      it('does not offer beta components', () => {
+        const audioDefinition = getComponentDefinition(ComponentType.Audio)!;
+        vi.mocked(getComponentDefinition).mockImplementation((type) =>
+          type === ComponentType.Audio
+            ? {
+                ...audioDefinition,
+                metadata: { ...audioDefinition.metadata, lifecycle: { status: 'beta' } },
+              }
+            : undefined,
+        );
+
+        const { availableComponents } = getComponentSelection(layout, BASE_CONTAINER_ID);
+        vi.mocked(getComponentDefinition).mockRestore();
+
+        const types = availableTypes(availableComponents);
+        expect(types).not.toContain(ComponentType.Audio);
+        expect(types).toContain(ComponentType.Video);
       });
 
       it('limits both lists to the container valid child types', () => {

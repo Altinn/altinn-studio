@@ -40,4 +40,4 @@ pyright
 python -m pytest
 ```
 
-The [benchmark workbench](benchmarks/EVALS.md) measures what a change does to the agent's output.
+The [benchmark](benchmarks/EVALS.md) measures what a change does to the agent's output.

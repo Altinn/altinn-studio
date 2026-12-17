@@ -112,46 +112,92 @@ internal sealed class Transition
 
     public Transition(IReadOnlyList<CSharpFile> files, List<Hook> hooks, Configuration config, CancellationToken token)
     {
-        foreach (var file in files)
+        var scanned = new FileScan?[files.Count];
+        Parallel.For(
+            0,
+            files.Count,
+            new ParallelOptions { CancellationToken = token },
+            index => scanned[index] = ScanFile(files[index], token)
+        );
+        foreach (var item in scanned)
         {
-            token.ThrowIfCancellationRequested();
-            if (file.Semantics is not { } model)
+            if (item is null)
                 continue;
-            foreach (var node in file.Root.DescendantNodes())
+            foreach (var ctor in item.BaseConstructors)
+                BaseConstructors.Add(ctor);
+            foreach (var type in item.Types)
+                Index(type);
+        }
+
+        if (!HasAnyEntry(hooks))
+        {
+            _to = Array.Empty<Edge>().ToLookup<Edge, IMethodSymbol>(e => e.To, SymbolEqualityComparer.Default);
+            _from = Array
+                .Empty<Edge>()
+                .ToLookup<Edge, IMethodSymbol>(e => e.From.Method, SymbolEqualityComparer.Default);
+            return;
+        }
+
+        var fileBodies = new List<Body>?[files.Count];
+        var fileEdges = new List<Edge>?[files.Count];
+        Parallel.For(
+            0,
+            files.Count,
+            new ParallelOptions { CancellationToken = token },
+            index =>
             {
-                if (
-                    node is PrimaryConstructorBaseTypeSyntax baseCall
-                    && model.GetSymbolInfo(baseCall, token).Symbol is IMethodSymbol parent
-                )
-                    BaseConstructors.Add(parent.OriginalDefinition);
-                if (node is TypeDeclarationSyntax type && model.GetDeclaredSymbol(type, token) is { } symbol)
-                    Index(symbol);
-                if (
-                    node
-                    is not (
-                        BaseMethodDeclarationSyntax
-                        or AccessorDeclarationSyntax
-                        or PropertyDeclarationSyntax { ExpressionBody: not null }
-                    )
-                )
-                    continue;
-                var method = model.GetDeclaredSymbol(node, token) switch
+                if (scanned[index] is not { Methods.Count: > 0 } item || files[index].Semantics is not { } model)
+                    return;
+                var bodies = new List<Body>(item.Methods.Count);
+                var edges = new List<Edge>();
+                var seenMethods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+                foreach (var node in item.Methods)
                 {
-                    IMethodSymbol m => m.OriginalDefinition,
-                    IPropertySymbol p => p.GetMethod?.OriginalDefinition,
-                    _ => null,
-                };
-                if (
-                    method != null
-                    && model.GetOperation((node as PropertyDeclarationSyntax)?.ExpressionBody ?? node, token)
-                        is { } operation
-                )
-                    Bodies.TryAdd(method, new(file, method, node, operation));
+                    token.ThrowIfCancellationRequested();
+                    var method = model.GetDeclaredSymbol(node, token) switch
+                    {
+                        IMethodSymbol m => m.OriginalDefinition,
+                        IPropertySymbol p => p.GetMethod?.OriginalDefinition,
+                        _ => null,
+                    };
+                    if (
+                        method is null
+                        || !seenMethods.Add(method)
+                        || model.GetOperation((node as PropertyDeclarationSyntax)?.ExpressionBody ?? node, token)
+                            is not { } operation
+                    )
+                        continue;
+                    var body = new Body(files[index], method, node, operation);
+                    bodies.Add(body);
+                    edges.AddRange(Edges(body));
+                }
+                fileBodies[index] = bodies;
+                fileEdges[index] = edges;
+            }
+        );
+
+        var allEdges = new List<Edge>();
+        for (var i = 0; i < files.Count; i++)
+        {
+            if (fileBodies[i] is not { } bodies)
+                continue;
+            var added = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            foreach (var body in bodies)
+            {
+                if (Bodies.TryAdd(body.Method, body))
+                    added.Add(body.Method);
+            }
+            if (fileEdges[i] is { } edges)
+            {
+                foreach (var edge in edges)
+                {
+                    if (added.Contains(edge.From.Method))
+                        allEdges.Add(edge);
+                }
             }
         }
-        var edges = Bodies.Values.SelectMany(Edges).ToList();
-        _to = edges.ToLookup<Edge, IMethodSymbol>(e => e.To, SymbolEqualityComparer.Default);
-        _from = edges.ToLookup<Edge, IMethodSymbol>(e => e.From.Method, SymbolEqualityComparer.Default);
+        _to = allEdges.ToLookup<Edge, IMethodSymbol>(e => e.To, SymbolEqualityComparer.Default);
+        _from = allEdges.ToLookup<Edge, IMethodSymbol>(e => e.From.Method, SymbolEqualityComparer.Default);
         foreach (var hook in hooks)
             if (Bodies.TryGetValue(hook.Method, out var body))
                 Entries.Add(new(body, hook, false, true));
@@ -208,6 +254,90 @@ internal sealed class Transition
         {
             token.ThrowIfCancellationRequested();
         }
+    }
+
+    private sealed record FileScan(
+        List<IMethodSymbol> BaseConstructors,
+        List<INamedTypeSymbol> Types,
+        List<SyntaxNode> Methods
+    );
+
+    private static FileScan? ScanFile(CSharpFile file, CancellationToken token)
+    {
+        if (file.Semantics is not { } model)
+            return null;
+        var baseConstructors = new List<IMethodSymbol>();
+        var types = new List<INamedTypeSymbol>();
+        var methods = new List<SyntaxNode>();
+        foreach (var node in file.Root.DescendantNodes())
+        {
+            switch (node)
+            {
+                case PrimaryConstructorBaseTypeSyntax baseCall
+                    when model.GetSymbolInfo(baseCall, token).Symbol is IMethodSymbol parent:
+                    baseConstructors.Add(parent.OriginalDefinition);
+                    break;
+                case TypeDeclarationSyntax type when ApiUses.MayHaveBaseTypes(type) || HasOverrideMember(type):
+                    if (model.GetDeclaredSymbol(type, token) is { } symbol)
+                        types.Add(symbol);
+                    break;
+                case BaseMethodDeclarationSyntax method
+                    when method.Body is not null || method.ExpressionBody is not null:
+                case AccessorDeclarationSyntax accessor
+                    when accessor.Body is not null || accessor.ExpressionBody is not null:
+                case PropertyDeclarationSyntax { ExpressionBody: not null }:
+                    methods.Add(node);
+                    break;
+            }
+        }
+        return new FileScan(baseConstructors, types, methods);
+    }
+
+    private static bool HasOverrideMember(TypeDeclarationSyntax type)
+    {
+        foreach (var member in type.Members)
+        {
+            if (member.Modifiers.Any(SyntaxKind.OverrideKeyword))
+                return true;
+        }
+        return false;
+    }
+
+    private bool HasAnyEntry(List<Hook> hooks)
+    {
+        if (hooks.Count > 0)
+            return true;
+        foreach (var contract in Dispatch.Keys)
+        {
+            if (!AppLibrary.Declares(contract))
+                continue;
+            const string features = "Altinn.App.Core.Features.";
+            var type = contract.ContainingType.ToDisplayString();
+            if (
+                (
+                    contract is { Name: "DataCreation", Parameters: [{ Type.Name: "Instance" }, _, _] }
+                    && type == features + "IInstantiationProcessor"
+                )
+                || (
+                    contract is { Name: "Execute", Parameters: [{ Type.Name: "ServiceTaskContext" }] }
+                    && type == "Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks.IServiceTask"
+                )
+                || type
+                    is features + "Validation.IInstanceValidator"
+                        or features + "IInstanceValidator"
+                        or features + "ITaskValidator"
+                        or features + "IDataElementValidator"
+                        or features + "IFormDataValidator"
+                        or features + "IValidator"
+                        or features + "IProcessExclusiveGateway"
+                        or "Altinn.App.Core.EFormidling.Interface.IEFormidlingMetadata"
+                        or "Altinn.App.Core.EFormidling.Interface.IEFormidlingReceivers"
+                || (type == "Altinn.App.Core.Internal.Pdf.IPdfService" && contract.Name == "GenerateAndStorePdf")
+                || (type == features + "IDataProcessor" && contract.Name == "ProcessDataRead")
+            )
+                return true;
+        }
+        return false;
     }
 
     private void Index(INamedTypeSymbol type)
