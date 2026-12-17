@@ -113,7 +113,6 @@ public sealed class V9ProcessGraphTests
         Assert.Equal(["Gw_AfterTask"], graph.ReachableExclusiveGateways("Gw_AfterTask").Select(g => g.Value.Id));
     }
 
-
     private static string Gateway(string id, params string[] outgoing) =>
         $"<bpmn:exclusiveGateway id=\"{id}\">"
         + string.Concat(outgoing.Select(flow => $"<bpmn:outgoing>{flow}</bpmn:outgoing>"))

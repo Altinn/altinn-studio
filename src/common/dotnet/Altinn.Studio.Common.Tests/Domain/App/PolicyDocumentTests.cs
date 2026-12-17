@@ -339,7 +339,6 @@ public sealed class PolicyDocumentTests
         Assert.Throws<ArgumentException>(() => PolicyAllOf.Of());
     }
 
-
     [Theory]
     // Anyone with the role, and the rule names no action.
     [InlineData("role", "ttd", "myapp", null, true)]
@@ -388,7 +387,12 @@ public sealed class PolicyDocumentTests
                     Match("urn:altinn:rolecode", "dagl") + Action("read")
                 )
             ),
-            Rule("unknown", AnyOf(Match("urn:altinn:org", "ttd", Subject, "urn:oasis:names:tc:xacml:1.0:function:string-regexp-match"))),
+            Rule(
+                "unknown",
+                AnyOf(
+                    Match("urn:altinn:org", "ttd", Subject, "urn:oasis:names:tc:xacml:1.0:function:string-regexp-match")
+                )
+            ),
             Rule("owner", AnyOf(Match("urn:altinn:org", "ttd")), AnyOf(Action("sign")))
         );
 

@@ -892,7 +892,6 @@ public sealed class ProcessDocumentTests
         Assert.Equal("confirmation", result.TaskType);
     }
 
-
     private static string Signing(string id, string extension) =>
         $"<bpmn:task id=\"{id}\">\n      <bpmn:extensionElements>\n        <altinn:taskExtension>\n          <altinn:taskType>signing</altinn:taskType>\n{extension}        </altinn:taskExtension>\n      </bpmn:extensionElements>\n    </bpmn:task>";
 

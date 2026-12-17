@@ -400,7 +400,6 @@ public sealed class ApplicationMetadataWriterTests
         Assert.Same(second.Content, secondEdit.ToContent());
     }
 
-
     [Fact]
     public void TheCountsAndTheRequiredActionsOfADataTypeAreReadAsTheAppReadsThem()
     {
@@ -410,7 +409,10 @@ public sealed class ApplicationMetadataWriterTests
         var parser = new V9ApplicationMetadataParser(document);
 
         Assert.True(parser.TryParseAccess(document.DataTypes[0], out var none, out _));
-        Assert.Equal((0, 0, null, null), (none.MinCount, none.MaxCount, none.ActionRequiredToRead, none.ActionRequiredToWrite));
+        Assert.Equal(
+            (0, 0, null, null),
+            (none.MinCount, none.MaxCount, none.ActionRequiredToRead, none.ActionRequiredToWrite)
+        );
         Assert.True(parser.TryParseAccess(document.DataTypes[1], out var written, out _));
         Assert.Equal(
             (1, 3, "read", null),
@@ -458,8 +460,14 @@ public sealed class ApplicationMetadataWriterTests
         Assert.Equal(after.Content.Value, edit.ToContent().Value);
         var parser = new V9ApplicationMetadataParser(after);
         Assert.True(parser.TryParse(after.DataTypes[1], out var added, out _));
-        Assert.Equal(("b", "Task_1", "app:owned"), (added.Id, added.TaskIds!.Value[0], added.AllowedContributors!.Value[0]));
+        Assert.Equal(
+            ("b", "Task_1", "app:owned"),
+            (added.Id, added.TaskIds!.Value[0], added.AllowedContributors!.Value[0])
+        );
         Assert.True(parser.TryParseAccess(after.DataTypes[1], out var access, out _));
-        Assert.Equal((0, 3, "read", "write"), (access.MinCount, access.MaxCount, access.ActionRequiredToRead, access.ActionRequiredToWrite));
+        Assert.Equal(
+            (0, 3, "read", "write"),
+            (access.MinCount, access.MaxCount, access.ActionRequiredToRead, access.ActionRequiredToWrite)
+        );
     }
 }
