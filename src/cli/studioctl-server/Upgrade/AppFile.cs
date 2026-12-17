@@ -62,23 +62,63 @@ internal readonly record struct FilePattern(string Value)
     /// <summary>Whether the pattern names one path with no wildcards.</summary>
     public bool IsLiteral => !Value.AsSpan().ContainsAny('*', '?');
 
-    public bool Matches(AppPath path, bool ignoreCase) => Matches(Value.Split('/'), path.Value.Split('/'), ignoreCase);
+    public bool Matches(AppPath path, bool ignoreCase)
+    {
+        if (IsLiteral)
+            return string.Equals(
+                Value,
+                path.Value,
+                ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+            );
+        return MatchesSpan(Value.AsSpan(), 0, path.Value.AsSpan(), 0, ignoreCase);
+    }
 
     /// <summary>Whether one path can match both patterns. It ignores case.</summary>
     public bool Overlaps(FilePattern other) => Overlap(Value.Split('/'), other.Value.Split('/'));
 
     public override string ToString() => Value;
 
-    private static bool Matches(ReadOnlySpan<string> pattern, ReadOnlySpan<string> path, bool ignoreCase)
+    private static bool MatchesSpan(
+        ReadOnlySpan<char> pattern,
+        int patternStart,
+        ReadOnlySpan<char> path,
+        int pathStart,
+        bool ignoreCase
+    )
     {
-        if (pattern.IsEmpty)
-            return path.IsEmpty;
-        if (pattern[0] == AnyFolders)
-            return Matches(pattern[1..], path, ignoreCase)
-                || (!path.IsEmpty && Matches(pattern, path[1..], ignoreCase));
-        return !path.IsEmpty
-            && FileSystemName.MatchesSimpleExpression(pattern[0], path[0], ignoreCase)
-            && Matches(pattern[1..], path[1..], ignoreCase);
+        var patternEmpty = patternStart > pattern.Length;
+        var pathEmpty = pathStart > path.Length;
+        if (patternEmpty)
+            return pathEmpty;
+
+        var patternSegment = NextSegment(pattern, patternStart, out var nextPatternStart);
+        if (patternSegment.SequenceEqual(AnyFolders))
+        {
+            if (MatchesSpan(pattern, nextPatternStart, path, pathStart, ignoreCase))
+                return true;
+            if (pathEmpty)
+                return false;
+            NextSegment(path, pathStart, out var nextPathStart);
+            return MatchesSpan(pattern, patternStart, path, nextPathStart, ignoreCase);
+        }
+
+        if (pathEmpty)
+            return false;
+        var pathSegment = NextSegment(path, pathStart, out var nextPath);
+        return FileSystemName.MatchesSimpleExpression(patternSegment, pathSegment, ignoreCase)
+            && MatchesSpan(pattern, nextPatternStart, path, nextPath, ignoreCase);
+    }
+
+    private static ReadOnlySpan<char> NextSegment(ReadOnlySpan<char> value, int start, out int nextStart)
+    {
+        var slash = value[start..].IndexOf('/');
+        if (slash < 0)
+        {
+            nextStart = value.Length + 1;
+            return value[start..];
+        }
+        nextStart = start + slash + 1;
+        return value.Slice(start, slash);
     }
 
     private static bool Overlap(ReadOnlySpan<string> left, ReadOnlySpan<string> right)

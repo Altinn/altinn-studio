@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Infrastructure.ApiKeyAuth;
 using Altinn.Studio.Designer.ModelBinding.Constants;
@@ -92,7 +93,7 @@ public class ReleasesController : ControllerBase
 
         try
         {
-            return Created(string.Empty, await _releaseService.CreateAsync(release));
+            return Created(string.Empty, await _releaseService.CreateAsync(release, createRelease.AppStatus));
         }
         catch (ReleaseRefusedException ex)
         {
