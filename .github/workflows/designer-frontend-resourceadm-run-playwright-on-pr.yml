@@ -14,6 +14,10 @@ on:
       - '!**/CONTRIBUTING.md'
       - '!**/CHANGELOG.md'
       - '!**/docs/**'
+      # Unit tests run in their own workflow; Playwright tests are *.spec.ts.
+      - '!src/Designer/frontend/**/*.test.ts'
+      - '!src/Designer/frontend/**/*.test.tsx'
+      - '!src/Designer/frontend/**/__snapshots__/**'
   workflow_dispatch:
 
 concurrency:

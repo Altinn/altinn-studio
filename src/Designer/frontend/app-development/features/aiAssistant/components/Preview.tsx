@@ -6,10 +6,11 @@ import { usePreviewSessionQuery } from 'app-shared/hooks/queries/usePreviewSessi
 import { usePreviewSessionInstanceQuery } from 'app-shared/hooks/queries/usePreviewSessionInstanceQuery';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useCurrentBranchQuery } from 'app-shared/hooks/queries/useCurrentBranchQuery';
-import { MAXIMUM_SUPPORTED_FRONTEND_VERSION, NEXT_V9_VERSION } from 'app-shared/constants';
+import { MAXIMUM_SUPPORTED_FRONTEND_VERSION } from 'app-shared/constants';
 import { isBelowSupportedVersion } from 'app-shared/utils/compareFunctions';
 import { StudioAlert, StudioCenter, StudioSpinner } from '@designer/components';
 import { usePreviewLayoutMetadata } from '../hooks/usePreviewLayoutMetadata/usePreviewLayoutMetadata';
+import { isV9App } from '../utils/appVersionUtils';
 import classes from './Preview.module.css';
 
 export const Preview = (): ReactElement => {
@@ -19,7 +20,7 @@ export const Preview = (): ReactElement => {
   if (versionPending) return <PreviewSpinner />;
 
   // The preview service shows v8 and v9 apps. Older apps keep the notice that preview is turned off.
-  const isV9 = !!version && !isBelowSupportedVersion(version.frontendVersion, NEXT_V9_VERSION);
+  const isV9 = isV9App(version);
   const isV8 =
     !!version &&
     !isV9 &&

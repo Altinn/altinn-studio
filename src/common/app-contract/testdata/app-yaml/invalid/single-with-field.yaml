@@ -1,4 +1,4 @@
-# expect: /spec/scaling/horizontal/single/replicas UnknownField name=replicas known=""
+# expect: /spec/scaling/horizontal/single/replicas 8:9-8:17 UnknownField name=replicas known=""
 apiVersion: altinn.studio/v1
 kind: App
 spec:

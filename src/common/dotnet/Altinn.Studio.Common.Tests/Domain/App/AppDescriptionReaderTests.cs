@@ -62,9 +62,9 @@ public sealed class AppDescriptionReaderTests
         Read(reader, "App/App.csproj", Project("Altinn.App.Api", "9.0.0"));
         Read(reader, "App/ui/Task_2/Settings.json", "{}");
         Read(reader, "App/ui/Task_1/Settings.json", "{}");
-        Assert.False(reader.Needs(TestAppSource.Path("App/ui/Task_1/layouts/Side1.json")));
-        Assert.False(reader.Needs(TestAppSource.Path("App/ui/Settings.json")));
-        Assert.False(reader.Needs(TestAppSource.Path("App/ui/a/b/Settings.json")));
+        Assert.False(reader.Needs(AppPath.Parse("App/ui/Task_1/layouts/Side1.json")));
+        Assert.False(reader.Needs(AppPath.Parse("App/ui/Settings.json")));
+        Assert.False(reader.Needs(AppPath.Parse("App/ui/a/b/Settings.json")));
 
         var description = Assert.IsType<AppDescription.FormsApp.LibraryV9OrLater>(reader.Build());
 
@@ -720,7 +720,7 @@ public sealed class AppDescriptionReaderTests
             "App/App.csproj",
             "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"
         );
-        Assert.False(reader.Needs(TestAppSource.Path("directory.build.props")));
+        Assert.False(reader.Needs(AppPath.Parse("directory.build.props")));
 
         Assert.IsType<AppDescription.Unrecognized>(reader.Build());
     }
@@ -807,7 +807,7 @@ public sealed class AppDescriptionReaderTests
     public void Build_DescribesAnAppWithOnlyASpecFileAsACustomApp()
     {
         var reader = new AppDescriptionReader();
-        Assert.False(reader.Needs(TestAppSource.Path("Dockerfile")));
+        Assert.False(reader.Needs(AppPath.Parse("Dockerfile")));
         Read(reader, AppSpec.FilePath, SpecFile);
 
         var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
@@ -879,7 +879,7 @@ public sealed class AppDescriptionReaderTests
     public void Read_GivesAFileThatIsNotUtf8AsInvalid()
     {
         var reader = new AppDescriptionReader();
-        reader.Read(TestAppSource.Path(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
+        reader.Read(AppPath.Parse(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
 
         var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
 
@@ -1124,31 +1124,6 @@ public sealed class AppDescriptionReaderTests
         Assert.IsType<AppDescription.Unrecognized>(description);
     }
 
-    [Fact]
-    public void Read_GivesTheSameDescriptionFromTextAsFromBytes()
-    {
-        var fromBytes = new AppDescriptionReader();
-        var fromText = new AppDescriptionReader();
-        string bom = "﻿";
-        (string Path, string Content)[] files =
-        [
-            ("App/App.csproj", bom + "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + AppProject),
-            ("App/views/Home/Index.cshtml", Index("4.11.2")),
-            ("Directory.Build.props", "<Project><PropertyGroup><X>1</X></PropertyGroup></Project>"),
-        ];
-
-        foreach ((string path, string content) in files)
-        {
-            Read(fromBytes, path, content);
-            var parsed = TestAppSource.Path(path);
-            Assert.True(fromText.Needs(parsed));
-            fromText.Read(parsed, content);
-        }
-
-        var bytes = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(fromBytes.Build());
-        Assert.Equal<AppDescription>(bytes, fromText.Build());
-    }
-
     // A record compares a list it holds by reference, so the descriptions hold theirs as ValueList.
     [Fact]
     public void Build_GivesEqualDescriptionsOfTheSameFiles()
@@ -1203,7 +1178,7 @@ public sealed class AppDescriptionReaderTests
     [InlineData("App/config/applicationmetadata.json", false)]
     public void Needs_OnlyTheFilesItReads(string path, bool expected)
     {
-        Assert.Equal(expected, new AppDescriptionReader().Needs(TestAppSource.Path(path)));
+        Assert.Equal(expected, new AppDescriptionReader().Needs(AppPath.Parse(path)));
     }
 
     private static (string, string, int) Package(AppDescription description) =>
@@ -1242,6 +1217,36 @@ public sealed class AppDescriptionReaderTests
         Assert.Equal("4", description.FrontendVersion?.Value);
     }
 
+    [Fact]
+    public void ProjectReferenceItems_TryParseMatchesProjectFileRules()
+    {
+        const string xml = """
+            <Project>
+              <ItemGroup>
+                <ProjectReference include="..\Altinn.App.Api\Altinn.App.Api.csproj" />
+                <PackageReference Include="Altinn.App.Core" Version="8.12.0" />
+              </ItemGroup>
+              <Choose>
+                <Otherwise>
+                  <ItemGroup>
+                    <ProjectReference Include="..\Ignored\Ignored.csproj" />
+                  </ItemGroup>
+                </Otherwise>
+              </Choose>
+            </Project>
+            """;
+
+        Assert.True(ProjectReferenceItems.TryParse(Encoding.UTF8.GetBytes(xml), out var items));
+        var project = Assert.Single(items.Projects);
+        Assert.Equal(@"..\Altinn.App.Api\Altinn.App.Api.csproj", project.Name);
+        var package = Assert.Single(items.Packages);
+        Assert.Equal("Altinn.App.Core", package.Name);
+        Assert.Equal("8.12.0", package.Version);
+
+        Assert.False(ProjectReferenceItems.TryParse(Encoding.UTF8.GetBytes("<Project>"), out var invalid));
+        Assert.Null(invalid);
+    }
+
     private static string Project(string package, string version) =>
         $"<Project><ItemGroup><PackageReference Include=\"{package}\" Version=\"{version}\" /></ItemGroup></Project>";
 
@@ -1250,7 +1255,7 @@ public sealed class AppDescriptionReaderTests
 
     private static void Read(AppDescriptionReader reader, string path, string content)
     {
-        var parsed = TestAppSource.Path(path);
+        var parsed = AppPath.Parse(path);
         Assert.True(reader.Needs(parsed));
         reader.Read(parsed, new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(content)));
     }

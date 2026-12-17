@@ -102,6 +102,18 @@ public sealed class PackageVersionRangeTests
         }.Select(NuGetVersion.Parse),
     ];
 
+    [Theory]
+    [InlineData("[8,9.0.0-0)", false)]
+    [InlineData("[8,9)", true)]
+    public void AnExclusiveNextStableMajorStillAllowsPreReleases(string declaration, bool permitsPreview)
+    {
+        var range = Assert.IsType<PackageVersionRange>(PackageVersionRange.Read(declaration));
+
+        Assert.Equal(permitsPreview, VersionRange.Parse(declaration).Satisfies(NuGetVersion.Parse("9.0.0-preview.17")));
+        Assert.Equal(permitsPreview ? null : 8, range.SingleMajor);
+        Assert.Equal(8, range.TargetMajor);
+    }
+
     public static TheoryData<string, string, int> Comparisons()
     {
         using JsonDocument table = JsonDocument.Parse(

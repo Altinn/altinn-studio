@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.ProcessEnd;
 
-internal sealed class OnProcessEndedHook : IWorkflowEngineCommand
+internal sealed class OnProcessEndedHook : IUnitOfWorkCommand
 {
     public static string Key => "OnProcessEndedHook";
 
@@ -17,25 +17,11 @@ internal sealed class OnProcessEndedHook : IWorkflowEngineCommand
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
     }
 
-    public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext parameters)
+    public async Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext parameters)
     {
         List<IOnProcessEndedHandler> onProcessEndedHandlers = _appImplementationFactory
             .GetAll<IOnProcessEndedHandler>()
             .ToList();
-
-        if (onProcessEndedHandlers.Count > 1)
-        {
-            return FailedWorkflowEngineCommandResult.Permanent(
-                $"Multiple {nameof(IOnProcessEndedHandler)} hooks are registered. Only one is allowed.",
-                nameof(InvalidOperationException)
-            );
-        }
-
-        IOnProcessEndedHandler? hook = onProcessEndedHandlers.FirstOrDefault();
-        if (hook == null)
-        {
-            return new SuccessfulWorkflowEngineCommandResult();
-        }
 
         var hookParameters = new OnProcessEndedContext
         {
@@ -45,24 +31,32 @@ internal sealed class OnProcessEndedHook : IWorkflowEngineCommand
             StepId = parameters.Payload.StepId,
         };
 
-        try
+        foreach (IOnProcessEndedHandler hook in onProcessEndedHandlers)
         {
-            HandlerResult result = await hook.Execute(hookParameters);
-
-            return result switch
+            string name = hook.GetType().Name;
+            try
             {
-                SuccessfulHandlerResult => new SuccessfulWorkflowEngineCommandResult(),
-                FailedHandlerResult failed => failed.Kind == FailureKind.Permanent
-                    ? FailedWorkflowEngineCommandResult.Permanent(failed.ErrorMessage)
-                    : FailedWorkflowEngineCommandResult.Retryable(failed.ErrorMessage),
-                _ => throw new InvalidOperationException(
-                    $"Unexpected {nameof(HandlerResult)} type: {result.GetType().Name}"
-                ),
-            };
+                HandlerResult result = await hook.Execute(hookParameters);
+                switch (result)
+                {
+                    case SuccessfulHandlerResult:
+                        continue;
+                    case FailedHandlerResult failed:
+                        return failed.Kind == FailureKind.Permanent
+                            ? FailedWorkflowEngineCommandResult.Permanent($"{name}: {failed.ErrorMessage}")
+                            : FailedWorkflowEngineCommandResult.Retryable($"{name}: {failed.ErrorMessage}");
+                    default:
+                        throw new InvalidOperationException(
+                            $"Unexpected {nameof(HandlerResult)} type: {result.GetType().Name}"
+                        );
+                }
+            }
+            catch (Exception ex)
+            {
+                return FailedWorkflowEngineCommandResult.Retryable(ex, $"{name}: {ex.Message}");
+            }
         }
-        catch (Exception ex)
-        {
-            return FailedWorkflowEngineCommandResult.Retryable(ex);
-        }
+
+        return new SuccessfulWorkflowEngineCommandResult();
     }
 }

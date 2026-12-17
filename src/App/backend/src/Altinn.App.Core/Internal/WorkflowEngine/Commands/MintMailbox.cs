@@ -1,7 +1,7 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
-using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 
@@ -11,34 +11,30 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Request payload for the MintMailbox command: the service task type and the item index of the external stage
 /// whose mailbox this step opens, fixed at enqueue time and never re-derived.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record MintMailboxPayload(string ServiceTaskType, int StageIndex) : CommandRequestPayload;
 
-/// <summary>
-/// Opens the mailbox an external stage's send publishes as its reply address, as its own engine step immediately
-/// before the send. A step of its own because the mint's outcome is durable and the send's is not: a send that
-/// fails or defers re-runs against the mailbox this step published, and this step never runs again. Its
-/// position is load-bearing in both directions — the deadline clock starts here, so nothing may mint before
-/// the stages that precede the send, and the send must never go without an address.
-/// </summary>
+// A separate step starts the deadline just before the send and keeps the address stable across send retries.
 internal sealed class MintMailbox(
     AppImplementationFactory appImplementationFactory,
     IWorkflowEngineClient workflowEngineClient
-) : WorkflowEngineCommandBase<MintMailboxPayload>
+) : ISnapshotCommand<MintMailboxPayload>
 {
     public static string Key => "MintMailbox";
 
-    public override string GetKey() => Key;
+    public string GetKey() => Key;
 
-    public override async Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
-        MintMailboxPayload payload
-    )
+    public async Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context, MintMailboxPayload payload)
     {
         try
         {
-            IServiceTask serviceTask =
-                appImplementationFactory.FindServiceTask(payload.ServiceTaskType)
-                ?? throw new ProcessException($"No service task found for type {payload.ServiceTaskType}");
+            if (appImplementationFactory.FindServiceTask(payload.ServiceTaskType) is not { } serviceTask)
+            {
+                return UnreadableCallback.Defer(
+                    context.Payload,
+                    ExecuteServiceTask.NoServiceTask(payload.ServiceTaskType)
+                );
+            }
 
             ServiceTaskPipeline pipeline = serviceTask.ResolvePipeline();
 
@@ -50,16 +46,6 @@ internal sealed class MintMailbox(
                         + "at that index — stages were inserted, reordered or removed since it was enqueued. Resume "
                         + "the workflow on the code that enqueued it, or abandon it deliberately.",
                     "MailboxDeclarationNotFound"
-                );
-            }
-
-            if (context.Payload.StepId == Guid.Empty)
-            {
-                return FailedWorkflowEngineCommandResult.Permanent(
-                    $"The external stage at index {payload.StageIndex} opens a mailbox, but the workflow engine supplied no "
-                        + "step id to key it on. A mailbox keyed on an empty id would be shared by every task in "
-                        + "this application. Upgrade the workflow engine to a version that sends stepId.",
-                    "MailboxStepIdMissing"
                 );
             }
 

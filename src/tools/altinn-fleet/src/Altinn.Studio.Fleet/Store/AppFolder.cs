@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Collections.Frozen;
-using System.Diagnostics.CodeAnalysis;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -11,7 +10,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Altinn.Studio.Fleet.Store;
 
 /// <summary>A file of an app as the index records it.</summary>
-internal readonly record struct FileRecord(AppFilePath Path, long Size, Sha256Digest Sha256);
+internal readonly record struct FileRecord(AppPath Path, long Size, Sha256Digest Sha256);
 
 /// <summary>The SHA-256 of a file's content, in lower-case hex.</summary>
 internal readonly record struct Sha256Digest
@@ -38,7 +37,7 @@ internal abstract record ArchiveEntryPath
     public sealed record Root : ArchiveEntryPath;
 
     /// <summary>A path inside the app.</summary>
-    public sealed record InApp(AppFilePath Path) : ArchiveEntryPath;
+    public sealed record InApp(AppPath Path) : ArchiveEntryPath;
 
     /// <summary>A name that would land outside the app's folder, or is not a path.</summary>
     public sealed record Rejected(string Reason) : ArchiveEntryPath;
@@ -113,7 +112,7 @@ internal abstract record ArchiveEntryPath
             }
 
             string rest = trimmed[(slash + 1)..];
-            return AppFolder.TryPath(rest, out AppFilePath? path)
+            return AppPath.TryParse(rest, out AppPath? path)
                 ? new InApp(path)
                 : new Rejected("a path outside the archive's folder");
         }
@@ -155,13 +154,9 @@ internal sealed class InvalidArchiveException(string message) : Exception(messag
 /// Writes an app's folder from its source archive, or reads one back from disk, in one pass over the bytes. Each
 /// file is hashed and given to an <see cref="IAppSourceReader"/> as it goes by. One instance serves one app at a time.
 /// </summary>
-internal sealed class AppFolder : AppSource, IDisposable
+internal sealed class AppFolder : IDisposable
 {
     internal const long MaxAppBytes = 1L << 30;
-
-    /// <summary>The path of a file in the archive or the folder, when it stays inside the app.</summary>
-    internal static bool TryPath(string? relativePath, [NotNullWhen(true)] out AppFilePath? path) =>
-        TryCreatePath(relativePath, out path);
 
     internal const int MaxEntries = 100_000;
 
@@ -216,7 +211,7 @@ internal sealed class AppFolder : AppSource, IDisposable
                     continue;
                 }
 
-                AppFilePath path;
+                AppPath path;
                 switch (names.Read(entry.Name))
                 {
                     case ArchiveEntryPath.Rejected rejected:
@@ -343,7 +338,7 @@ internal sealed class AppFolder : AppSource, IDisposable
                     continue;
                 }
 
-                if (!TryPath(relative, out AppFilePath? path))
+                if (!AppPath.TryParse(relative, out AppPath? path))
                 {
                     skipped.Add(new SkippedEntry(relative, "an invalid path"));
                     continue;
@@ -377,7 +372,7 @@ internal sealed class AppFolder : AppSource, IDisposable
         _buffer = [];
     }
 
-    internal static bool IsEnvFile(AppFilePath path) =>
+    internal static bool IsEnvFile(AppPath path) =>
         string.Equals(path.FileName, ".env", StringComparison.OrdinalIgnoreCase);
 
     // Writes an entry with positioned writes on a handle, which costs fewer system calls per file than a stream.
@@ -385,7 +380,7 @@ internal sealed class AppFolder : AppSource, IDisposable
     // ignores case.
     private async Task<FileRecord?> WriteFile(
         TarEntry entry,
-        AppFilePath path,
+        AppPath path,
         string target,
         IAppSourceReader reader,
         CancellationToken cancellationToken
@@ -429,7 +424,7 @@ internal sealed class AppFolder : AppSource, IDisposable
     private async Task<Sha256Digest> CopyEntry(
         Stream? data,
         long length,
-        AppFilePath path,
+        AppPath path,
         IAppSourceReader reader,
         SafeFileHandle destination,
         CancellationToken cancellationToken
@@ -469,7 +464,7 @@ internal sealed class AppFolder : AppSource, IDisposable
     }
 
     // The synchronous twin of CopyEntry, for files on disk.
-    private Sha256Digest ReadFile(Stream data, long length, AppFilePath path, IAppSourceReader reader)
+    private Sha256Digest ReadFile(Stream data, long length, AppPath path, IAppSourceReader reader)
     {
         bool read = length <= MaxReadSize && reader.Needs(path);
         if (read && length >= _buffer.Length)

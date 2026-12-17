@@ -21,17 +21,17 @@ sealed partial class NanoYamlReader
 
         if (IsExplicitKeyIndicator())
         {
-            return Fail("Explicit mapping keys are not supported.", _pos);
+            return Fail(NanoReadErrorKind.Unsupported, "Explicit mapping keys are not supported.", _pos);
         }
 
         char c = _input[_pos];
         if (c is '@' or '`')
         {
-            return Fail($"'{c}' is reserved and cannot start a plain scalar.", _pos);
+            return Fail(NanoReadErrorKind.NeedsQuotes, $"'{c}' is reserved and cannot start a plain scalar.", _pos);
         }
 
         return c is not ('[' or ']' or '{' or '}' or ',' or '%' or '|' or '>')
-            || Fail($"'{c}' cannot start a plain scalar.", _pos);
+            || Fail(NanoReadErrorKind.NeedsQuotes, $"'{c}' cannot start a plain scalar.", _pos);
     }
 
     // Scans the part of a plain scalar that is on this line. It ends before a comment, before the colon of a mapping
@@ -114,7 +114,7 @@ sealed partial class NanoYamlReader
                     SkipSpacesAndTabs();
                     if (!AtEndOfLine)
                     {
-                        return NoNode("Tabs cannot be used for indentation.", tab);
+                        return NoNode(NanoReadErrorKind.TabIndentation, "Tabs cannot be used for indentation.", tab);
                     }
                 }
 
@@ -197,7 +197,7 @@ sealed partial class NanoYamlReader
             }
         }
 
-        return NoNode("Unterminated single-quoted scalar.", start);
+        return NoNode(NanoReadErrorKind.UnterminatedString, "Unterminated single-quoted scalar.", start);
     }
 
     private int FinishSingleQuotedScalar(int start, int textStart, int properties)
@@ -229,7 +229,7 @@ sealed partial class NanoYamlReader
             }
         }
 
-        return NoNode("Unterminated single-quoted scalar.", start);
+        return NoNode(NanoReadErrorKind.UnterminatedString, "Unterminated single-quoted scalar.", start);
     }
 
     private int ReadDoubleQuotedScalar(int properties)
@@ -256,7 +256,7 @@ sealed partial class NanoYamlReader
             }
         }
 
-        return NoNode("Unterminated double-quoted scalar.", start);
+        return NoNode(NanoReadErrorKind.UnterminatedString, "Unterminated double-quoted scalar.", start);
     }
 
     private int FinishDoubleQuotedScalar(int start, int textStart, int properties)
@@ -277,7 +277,11 @@ sealed partial class NanoYamlReader
                 _pos++;
                 if (IsEof)
                 {
-                    return NoNode("Unterminated escape sequence in double-quoted scalar.", _pos);
+                    return NoNode(
+                        NanoReadErrorKind.UnterminatedString,
+                        "Unterminated escape sequence in double-quoted scalar.",
+                        _pos
+                    );
                 }
 
                 if (IsLineBreak(_input[_pos]))
@@ -305,7 +309,7 @@ sealed partial class NanoYamlReader
             }
         }
 
-        return NoNode("Unterminated double-quoted scalar.", start);
+        return NoNode(NanoReadErrorKind.UnterminatedString, "Unterminated double-quoted scalar.", start);
     }
 
     // A line break folds to a space, and to the empty lines after it when there are any.
@@ -391,7 +395,11 @@ sealed partial class NanoYamlReader
 
                 if (codePoint is < 0 or > 0x10FFFF or (>= 0xD800 and <= 0xDFFF))
                 {
-                    return Fail("Invalid Unicode code point in escape sequence.", escapeStart);
+                    return Fail(
+                        NanoReadErrorKind.InvalidEscape,
+                        "Invalid Unicode code point in escape sequence.",
+                        escapeStart
+                    );
                 }
 
                 if (codePoint < 0x10000)
@@ -407,7 +415,7 @@ sealed partial class NanoYamlReader
 
                 return true;
             default:
-                return Fail($"Unknown escape sequence '\\{escape}'.", escapeStart);
+                return Fail(NanoReadErrorKind.InvalidEscape, $"Unknown escape sequence '\\{escape}'.", escapeStart);
         }
     }
 
@@ -418,7 +426,7 @@ sealed partial class NanoYamlReader
         {
             if (IsEof)
             {
-                return Fail("Incomplete hex escape sequence.", escapeStart);
+                return Fail(NanoReadErrorKind.InvalidEscape, "Incomplete hex escape sequence.", escapeStart);
             }
 
             char c = _input[_pos];
@@ -431,7 +439,7 @@ sealed partial class NanoYamlReader
             };
             if (digit < 0)
             {
-                return Fail("Invalid hex digit in escape sequence.", _pos);
+                return Fail(NanoReadErrorKind.InvalidEscape, "Invalid hex digit in escape sequence.", _pos);
             }
 
             value = (value << 4) | digit;

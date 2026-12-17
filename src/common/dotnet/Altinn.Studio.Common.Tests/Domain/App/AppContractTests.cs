@@ -462,24 +462,39 @@ public sealed class AppContractTests
         Assert.Contains("not before", exception.Message, System.StringComparison.Ordinal);
     }
 
+    // The second pair overlaps only for experimental packages, whose versions start at 10.0.0-0.
+    [Theory]
+    [InlineData("11.0.0-0", "10.0.0-0")]
+    [InlineData("10.0.0", "10.0.0-rc.1")]
+    public void Parse_RefusesOverlappingRanges(string nineBefore, string tenFrom)
+    {
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            ParseNineAndTen(nineBefore, tenFrom)
+        );
+
+        Assert.Contains("overlapping", exception.Message, System.StringComparison.Ordinal);
+    }
+
     [Fact]
-    public void Parse_RefusesOverlappingRanges()
+    public void Parse_ReadsRangesThatMeetAtTheFirstPrerelease()
+    {
+        AppContract contract = ParseNineAndTen("10.0.0-0", "10.0.0-rc.1");
+
+        Assert.Equal(2, contract.FormsAppRuntimeVersions.Count);
+    }
+
+    private static AppContract ParseNineAndTen(string nineBefore, string tenFrom)
     {
         string contract = Contract.Replace(
             """{ "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "10.0.0-0" } }""",
-            """
-            { "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "11.0.0-0" } },
-            { "runtimeVersion": 10, "libraryVersions": { "from": "10.0.0-0", "before": "12.0.0-0" } }
+            $$"""
+            { "runtimeVersion": 9, "libraryVersions": { "from": "9.0.0-0", "before": "{{nineBefore}}" } },
+            { "runtimeVersion": 10, "libraryVersions": { "from": "{{tenFrom}}", "before": "12.0.0-0" } }
             """,
             System.StringComparison.Ordinal
         );
         string setup = StartupValues("""{ "name": "A", "deployed": { "value": "x" } }""");
-
-        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
-            AppContract.Parse(contract, new Dictionary<string, string> { ["9.json"] = setup, ["10.json"] = setup })
-        );
-
-        Assert.Contains("overlapping", exception.Message, System.StringComparison.Ordinal);
+        return AppContract.Parse(contract, new Dictionary<string, string> { ["9.json"] = setup, ["10.json"] = setup });
     }
 
     [Theory]

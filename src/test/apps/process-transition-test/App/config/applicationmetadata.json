@@ -73,6 +73,8 @@
     },
     {
       "id": "signature",
+      "actionRequiredToRead": "signature-access",
+      "actionRequiredToWrite": "signature-access",
       "allowedContentTypes": [
         "application/json"
       ],
@@ -82,7 +84,7 @@
       "taskIds": ["Task_Sign"],
       "maxSize": 25,
       "maxCount": 1,
-      "minCount": 0,
+      "minCount": 1,
       "enableFileScan": false,
       "validationErrorOnPendingFileScan": false,
       "enabledFileAnalysers": [],
