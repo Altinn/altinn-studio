@@ -36,6 +36,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` leaves the app untouched when it cannot select a target version, while still reporting independent checks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 - `studioctl app upgrade v9` no longer tells you to register only one `IOnProcessEndedHandler` when it reports `IProcessEnd` or `IAppEvents`, since version 9 now runs every one an app registers. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
+- `studioctl app upgrade` for `frontend-v4`, `backend-v8` and `v9` ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
+    - reports what each step found and changed
+    - summarizes unchanged steps unless you use `--json`
+    - preserves formatting, comments and line endings in unchanged sections
+    - `v9` lists referenced v8 packages without a v9 version for you to update
+    - `v9` warns when your code loses a transitive dependency
 - `studioctl app upgrade v9` reports TODO only for steps you must finish by hand: ([#22616](https://github.com/Altinn/altinn-studio/pull/22616))
     - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
     - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
@@ -64,8 +70,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` builds the app when it is done and lists the build errors as to-dos. Before, it could say the upgrade needed some manual follow-up without saying that the app did not build. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
 - `studioctl app upgrade v9` removes a gateway that routes on `gatewayAction` right after a pdf, subformPdf or eFormidling task the app already had, when it has only a `reject` branch and one other, and names any other such gateway. In v9 those tasks end with no action, and the app did not build with the gateway. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
 - `studioctl app upgrade v9` removes the feedback task after a Fiks Arkiv task, and a gateway after it that sends `reject` where the gateway before it does, and connects what came before it to what came after. Where it cannot, the to-do says how to do it. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
-- `studioctl app upgrade v9` lists the packages still built for v8 after the upgrade: `Altinn.App` packages on a v8 version, and packages that depend on one. Restore gives those the app's v9 version, but they were compiled against v8 and can fail to build or to run. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
 - Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
+- `studioctl app upgrade backend-v8` no longer leaves an app that fails to restore with `NU1605` for `Swashbuckle.AspNetCore`, or to compile because a `using` directive is missing. ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
 
 ## [0.1.0-preview.36] - 2026-12-08
 
