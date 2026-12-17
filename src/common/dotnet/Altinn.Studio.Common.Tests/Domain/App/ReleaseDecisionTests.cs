@@ -178,7 +178,10 @@ public sealed class ReleaseDecisionTests
             )
         );
 
-        Assert.Equal("9-11.0", Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line.Name);
+        var line = Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line;
+        Assert.Equal("9-11.0", line.Name);
+        Assert.Equal("ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0", line.BuildImage);
+        Assert.Equal("ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0", line.RuntimeImage);
     }
 
     [Theory]

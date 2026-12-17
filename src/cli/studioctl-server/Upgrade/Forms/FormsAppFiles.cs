@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.Forms;
@@ -146,6 +147,37 @@ internal static class FormsAppFiles
     public static readonly AppFile<DockerfileDocument> Dockerfile = new(
         AppPaths.Dockerfile,
         DockerfileDocument.TryParse
+    );
+
+    /// <summary>What the container build leaves out of what it copies, beside the Dockerfile at the root.</summary>
+    public static readonly AppFile<DockerignoreDocument> Dockerignore = new(
+        AppPaths.Dockerignore,
+        DockerignoreDocument.TryParse
+    );
+
+    /// <summary>
+    /// The files at the repository's root that MSBuild and NuGet read for the app's project when the build copies
+    /// them: MSBuild's, by their exact names, and NuGet's configuration, which it finds in any case.
+    /// </summary>
+    public static readonly ValueList<RawFiles> RootBuildFiles =
+    [
+        new(AppPaths.BuildPropsName),
+        new(AppPaths.BuildTargetsName),
+        new(AppPaths.PackagesPropsName),
+        new("*.config"),
+        new("*.Config"),
+    ];
+
+    /// <summary>The central package versions for the app's project from its own folder.</summary>
+    public static readonly AppFile<ProjectFileDocument> AppPackagesProps = new(
+        AppPaths.App + "/" + AppPaths.PackagesPropsName,
+        ProjectFileDocument.TryParse
+    );
+
+    /// <summary>The central package versions for the app's project from the repository root.</summary>
+    public static readonly AppFile<ProjectFileDocument> RootPackagesProps = new(
+        AppPaths.PackagesPropsName,
+        ProjectFileDocument.TryParse
     );
 
     /// <summary>An app-folder container build file, when a repository keeps one beside <c>App.csproj</c>.</summary>

@@ -31,18 +31,7 @@ internal sealed class V8ToV9Upgrade(
     private StudioProjects? _studioProjects;
     private ProjectReferenceItems? _parentBuildProps;
 
-    internal static DockerfileImages Dockerfile() =>
-        new(
-            V9Framework.Base,
-            path =>
-                path is null
-                    ? null
-                    : Finding.Manual(
-                        "project.noDotnetImage",
-                        "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
-                        [new Evidence(path)]
-                    )
-        );
+    internal static FormsAppBaseImages Dockerfile() => new();
 
     public async Task<Finding?> Preflight(string appFolder, CancellationToken token)
     {
@@ -261,10 +250,9 @@ internal sealed class V8ToV9Upgrade(
         );
         IMigration[] after =
         [
-            Dockerfile(),
             new DependentProjects(),
-            // After DockerfileImages and DependentProjects so a blocked assembly rename does not keep them
-            // from reporting what they find when project.framework needs manual work.
+            // After DependentProjects so a blocked assembly rename does not keep it
+            // from reporting what it finds when project.framework needs manual work.
             new AssemblyName(),
             .. V9Packages.Removals.Select(removal => new RemovedPackage(removal)),
             new ImplicitUsings(),
@@ -403,6 +391,9 @@ internal sealed class V8ToV9Upgrade(
             new GeneratedFileContentTypes(),
             // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
             new SchemaRefs(usePackageVersion: !useStudioProjects),
+            // Last, so that it asks the domain model about the app as the upgrade leaves it, and compares the Dockerfile
+            // as the assembly rename leaves it.
+            Dockerfile(),
         ];
         // An app must never end up with v9 code or configuration on v8 packages. Checks can still report.
         return [framework, .. after.Select(migration => new Requiring(migration, framework.Id, onlyToEdit: true))];

@@ -13,6 +13,8 @@ internal
 #endif
 sealed record BaseImageLine
 {
+    private const string Images = "ghcr.io/altinn/altinn-studio/";
+
     internal BaseImageLine(int libraryMajor, DotnetTargetFramework framework)
     {
         LibraryMajor = libraryMajor;
@@ -30,4 +32,10 @@ sealed record BaseImageLine
     /// <c>9-11.0</c>.
     /// </summary>
     public string Name => string.Format(CultureInfo.InvariantCulture, "{0}-{1}", LibraryMajor, Framework.Version);
+
+    /// <summary>The image the line builds an app on, with the .NET SDK, such as <c>forms-app-dotnet-build:9-11.0</c>.</summary>
+    public string BuildImage => Images + "forms-app-dotnet-build:" + Name;
+
+    /// <summary>The image the line runs an app on, with ASP.NET Core, such as <c>forms-app-dotnet:9-11.0</c>.</summary>
+    public string RuntimeImage => Images + "forms-app-dotnet:" + Name;
 }
