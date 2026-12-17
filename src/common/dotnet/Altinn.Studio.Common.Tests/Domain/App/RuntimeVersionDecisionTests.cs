@@ -52,6 +52,7 @@ public sealed class RuntimeVersionDecisionTests
     // on, so its experimental packages count from the first prerelease of the range's first release.
     [Theory]
     [InlineData("9.0.0-preview.17.pr.22471.g4918d52e")]
+    [InlineData("9.0.0-preview.18.dev.97")]
     [InlineData("9.0.0-preview.4.pr.1.gabcdef12")]
     [InlineData("9.0.0-pr.1973.branch.bffb1113")]
     [InlineData("9.0.0-0")]
@@ -350,6 +351,47 @@ public sealed class RuntimeVersionDecisionTests
         Assert.IsType<ReleaseDecision.RefusedExportAttributes>(app.AcceptRelease(TestContract.Value));
     }
 
+    // A checkout of the libraries is their newest version, whatever deployment/app.yaml says.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(WithoutRuntimeVersion)]
+    [InlineData(WithRuntimeVersion)]
+    public void DecideRuntimeVersion_GivesAnAppThatBuildsTheLibrariesFromSourceTheNewestRuntimeVersion(string? spec)
+    {
+        AppDescription app = TestAppSource.Describe([
+            FromSource("../../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj"),
+            .. spec is null ? [] : new[] { (AppSpec.FilePath, spec) },
+        ]);
+
+        var decision = Assert.IsType<RuntimeVersionDecision.OnRuntimeVersion>(
+            app.DecideRuntimeVersion(TestContract.Value)
+        );
+
+        Assert.Equal(TestContract.Value.FormsAppRuntimeVersions[^1].Version, decision.Version);
+        Assert.Equal(_nine, decision.Version);
+    }
+
+    // Studio builds an app only with the packages, so a release is refused, though the runtime version is clear.
+    [Theory]
+    [InlineData("../../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj")]
+    [InlineData("..\\..\\app-lib-dotnet\\src\\Altinn.App.Core\\Altinn.App.Core.csproj")]
+    public void Accept_RefusesAnAppThatBuildsTheLibrariesFromSource(string reference)
+    {
+        var refused = Assert.IsType<ReleaseDecision.RefusedLibraryFromSource>(
+            Accept(WithoutRuntimeVersion, FromSource(reference))
+        );
+
+        Assert.Equal(reference, refused.SourceReference);
+    }
+
+    [Fact]
+    public void Accept_RefusesAnInvalidSpecBeforeTheLibrariesFromSource()
+    {
+        Assert.IsType<ReleaseDecision.RefusedSpec>(
+            Accept("spec: [unclosed", FromSource("../../altinn-studio/src/Altinn.App.Api/Altinn.App.Api.csproj"))
+        );
+    }
+
     private static T Refused<T>(ReleaseDecision decision)
         where T : RuntimeVersionRefusal =>
         Assert.IsType<T>(Assert.IsType<ReleaseDecision.RefusedRuntimeVersion>(decision).Refusal);
@@ -380,6 +422,9 @@ public sealed class RuntimeVersionDecisionTests
 
     private static (string Path, string Content) ExperimentalFormsApp(string library) =>
         ("App/App.csproj", Project("Altinn.App.Api.Experimental", library));
+
+    private static (string Path, string Content) FromSource(string reference) =>
+        ("App/App.csproj", $"<Project><ItemGroup><ProjectReference Include=\"{reference}\" /></ItemGroup></Project>");
 
     private static string Project(string package, string version) =>
         $"<Project><ItemGroup><PackageReference Include=\"{package}\" Version=\"{version}\" /></ItemGroup></Project>";

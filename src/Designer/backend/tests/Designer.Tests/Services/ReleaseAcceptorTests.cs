@@ -421,6 +421,21 @@ public class ReleaseAcceptorTests
         Assert.Equal("9-11.0", Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line.Name);
     }
 
+    [Fact]
+    public async Task Accept_RefusesAnAppThatBuildsTheLibrariesFromSource()
+    {
+        const string Reference = "../../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj";
+        _files["App/App.csproj"] =
+            $"<Project><ItemGroup><ProjectReference Include=\"{Reference}\" /></ItemGroup></Project>";
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.LibraryFromSource, ex.Code);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal(nameof(ReleaseProblem.LibraryFromSource), problem.Kind);
+        Assert.Equal(Reference, problem.Values["reference"]);
+    }
+
     [Theory]
     [InlineData("9.0.0", "", "NoBaseImageLine")]
     [InlineData(
