@@ -519,6 +519,26 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Post_WithoutRequestedSendTime_GoesOutNow()
+    {
+        // The app leaves the send time out of an order that is due.
+        DateTimeOffset placed = _clock.Now;
+        var request = Order("order-33", placed, "4");
+        request.Remove("requestedSendTime");
+        request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
+        var order = Body(await _controller.Post(request));
+
+        await _processor.ProcessDueShipments();
+
+        Assert.Equal("Order_Completed", (await Shipment(ShipmentId(order))).GetProperty("status").GetString());
+        Assert.Equal("Order_Registered", (await Shipment(ReminderShipmentId(order))).GetProperty("status").GetString());
+        Assert.Equal(
+            [placed, placed.AddDays(7)],
+            (await MessagesPageOrdersBySendTime()).Select(o => o.RequestedSendTime)
+        );
+    }
+
+    [Fact]
     public async Task Post_UnreadableRequestedSendTime_IsRefused()
     {
         var request = Order("order-9", DateTimeOffset.UtcNow, "4");
