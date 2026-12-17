@@ -112,4 +112,105 @@ public sealed class V9ProcessGraphTests
         );
         Assert.Equal(["Gw_AfterTask"], graph.ReachableExclusiveGateways("Gw_AfterTask").Select(g => g.Value.Id));
     }
+
+    private static string Gateway(string id, params string[] outgoing) =>
+        $"<bpmn:exclusiveGateway id=\"{id}\">"
+        + string.Concat(outgoing.Select(flow => $"<bpmn:outgoing>{flow}</bpmn:outgoing>"))
+        + "</bpmn:exclusiveGateway>";
+
+    [Fact]
+    public void AnElementLeadsToAnotherByTheFlowsTheAppFollows()
+    {
+        // The gateway lists F3 only, so F4 is not followed, and nothing is followed from the end event.
+        var graph = new V9ProcessGraph(
+            Process(
+                "<bpmn:startEvent id=\"Start\" />",
+                Typed("Task_1", "data"),
+                Gateway("Gw", "F3"),
+                Typed("Task_2", "data"),
+                Typed("Task_3", "data"),
+                Typed("Unreached", "data"),
+                "<bpmn:endEvent id=\"End\" />",
+                Flow("F1", "Start", "Task_1"),
+                Flow("F2", "Task_1", "Gw"),
+                Flow("F3", "Gw", "Task_2"),
+                Flow("F4", "Gw", "Task_3"),
+                Flow("F5", "Task_2", "End"),
+                Flow("F6", "End", "Task_3"),
+                Flow("F7", "Unreached", "Task_2")
+            )
+        );
+
+        Assert.True(graph.LeadsTo("Task_1", "Task_2"));
+        Assert.True(graph.LeadsTo("Task_1", "End"));
+        Assert.False(graph.LeadsTo("Task_1", "Task_3"));
+        Assert.False(graph.LeadsTo("Task_2", "Task_1"));
+        Assert.False(graph.LeadsTo("Task_1", "Task_1"));
+
+        // An instance never comes to a task that nothing leads to from a start event.
+        Assert.False(graph.LeadsTo("Unreached", "Task_2"));
+        Assert.False(graph.LeadsToUnlessRejected("Unreached", "Task_2"));
+    }
+
+    [Theory]
+    [InlineData("[\"equals\", [\"gatewayAction\"], \"reject\"]", null, false)]
+    [InlineData("[\"equals\", \"reject\", [\"gatewayAction\"]]", null, false)]
+    [InlineData("[\"equals\", [\"gatewayAction\"], \"sign\"]", null, true)]
+    [InlineData("[\"notEquals\", [\"gatewayAction\"], \"reject\"]", null, true)]
+    [InlineData("not an expression", null, true)]
+    // A gateway takes its default flow without evaluating the condition of it.
+    [InlineData("[\"equals\", [\"gatewayAction\"], \"reject\"]", "F3", true)]
+    public void AFlowThatAGatewayRightAfterATaskTakesForRejectAloneDoesNotLeadOnFromTheTask(
+        string condition,
+        string? defaultFlow,
+        bool leadsOn
+    )
+    {
+        string gateway = Gateway("Gw", "F3", "F4");
+        if (defaultFlow is not null)
+        {
+            gateway = gateway.Replace("id=\"Gw\"", $"id=\"Gw\" default=\"{defaultFlow}\"");
+        }
+
+        var graph = new V9ProcessGraph(
+            Process(
+                "<bpmn:startEvent id=\"Start\" />",
+                Typed("Task_1", "signing"),
+                gateway,
+                Typed("Task_2", "signing"),
+                "<bpmn:endEvent id=\"End\" />",
+                Flow("F1", "Start", "Task_1"),
+                Flow("F2", "Task_1", "Gw"),
+                Flow("F3", "Gw", "Task_2", condition),
+                Flow("F4", "Gw", "End"),
+                Flow("F5", "Task_2", "Task_1")
+            )
+        );
+
+        Assert.True(graph.LeadsTo("Task_1", "Task_2"));
+        Assert.Equal(leadsOn, graph.LeadsToUnlessRejected("Task_1", "Task_2"));
+        Assert.True(graph.LeadsToUnlessRejected("Task_2", "Task_1"));
+    }
+
+    [Fact]
+    public void AFlowForRejectFurtherOnStillLeadsOn()
+    {
+        // Only the gateway right after the task decides how the instance left the task.
+        var graph = new V9ProcessGraph(
+            Process(
+                "<bpmn:startEvent id=\"Start\" />",
+                Typed("Task_1", "signing"),
+                Typed("Task_2", "data"),
+                Gateway("Gw", "F3"),
+                Typed("Task_3", "signing"),
+                Flow("F1", "Start", "Task_1"),
+                Flow("F2", "Task_1", "Task_2"),
+                Flow("F2b", "Task_2", "Gw"),
+                Flow("F3", "Gw", "Task_3", "[\"equals\", [\"gatewayAction\"], \"reject\"]")
+            )
+        );
+
+        Assert.True(graph.LeadsToUnlessRejected("Task_1", "Task_3"));
+        Assert.False(graph.LeadsToUnlessRejected("Task_2", "Task_3"));
+    }
 }
