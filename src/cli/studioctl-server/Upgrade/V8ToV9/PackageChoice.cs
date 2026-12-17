@@ -103,7 +103,7 @@ internal sealed record PackageChoice(Finding Finding, PackageMove? Move = null)
         return [.. needs.Packages.Where(dep => V9Packages.IsAppLibrary(dep.Id)).Select(dep => dep.Versions)];
     }
 
-    private static bool IsBuiltForOlderAppLibrary(PublishedVersion version)
+    internal static bool IsBuiltForOlderAppLibrary(PublishedVersion version)
     {
         var ranges = AppLibraryRanges(version) ?? [.. V9Packages.AppLibrary.SelectMany(version.Accepts)];
         return ranges.Count > 0 && ranges.Any(range => !range.HasLowerBound || range.MinVersion < _firstCompatible);

@@ -34,6 +34,9 @@ internal sealed class VerificationRun(Derivations values, ToolFolder tools, Canc
 
     public T? Get<T>(Derived<T> value)
         where T : class => values.Get(value);
+
+    public T? TryGet<T>(Derived<T> value)
+        where T : class => values.TryGet(value);
 }
 
 /// <summary>The app to upgrade, and the upgrade.</summary>

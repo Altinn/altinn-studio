@@ -15,13 +15,21 @@ internal sealed record PackageMove(string Id, string From, string To)
     public void Write(ProjectFileWriter writer) => writer.SetPackageReferenceVersion(Id, To);
 }
 
+internal sealed record RestoredPlan(
+    AppSnapshot Source,
+    ProjectFile Project,
+    RestoreResult Result,
+    ValueList<FileWrite> LockFiles
+);
+
 internal sealed record V9Packages(
     V9Framework? Framework,
     NuGetVersion? LibraryVersion,
     ValueList<string> MissingLibraries,
     ValueList<PackageMove> LibraryMoves,
     ValueList<PackageChoice> OtherPackages,
-    IReadOnlyDictionary<string, NuGetVersion> Minimums
+    IReadOnlyDictionary<string, NuGetVersion> Minimums,
+    RestoredPlan? Restored = null
 )
 {
     public const string Id = "project.packages";
@@ -53,7 +61,28 @@ internal sealed record V9Packages(
     /// <summary>The first version of v9 that an app can be moved to.</summary>
     public static readonly NuGetVersion First = NuGetVersion.Parse("9.0.0-preview.18");
 
-    public static readonly Derived<V9Packages> Value = Derived.ByTools<V9Packages>(Id, "Package versions", Read);
+    public static readonly Derived<V9Packages> Value = Derived.InIsolatedFolder<V9Packages>(
+        Id,
+        "Package versions",
+        IsRestoreInput,
+        Read
+    );
+
+    internal static bool IsRestoreInput(AppPath path)
+    {
+        var name = path.FileName;
+        return name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".config", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".rsp", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("global.json", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Whether a package ID is one of the two packages of the app library.</summary>
     public static bool IsAppLibrary(string id) =>
@@ -147,14 +176,35 @@ internal sealed record V9Packages(
                 ? project
                 : null;
         var original = document is null ? null : ProjectFile.Read(document);
-        var referenced = (original?.References.Packages ?? [])
-            .Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
-            .Select(item => item.Name)
-            .Where(name => !name.Contains('$', StringComparison.Ordinal));
-        var packages = new List<PublishedPackage>();
-        foreach (var id in AppLibrary.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase))
+        var otherGroups = original is null
+            ? []
+            : PackageVersions
+                .GroupOtherPackages(original.References.Packages)
+                .Where(entry =>
+                    !Removals.Any(removal => removal.PackageId.Equals(entry.Id, StringComparison.OrdinalIgnoreCase))
+                )
+                .ToList();
+
+        var queries = new List<(string Id, Task<(PublishedPackage? Package, ValueList<string> Unread)> Task)>(
+            AppLibrary.Count + otherGroups.Count
+        );
+        foreach (var id in AppLibrary)
+            queries.Add((id, sources.ReadFromVersion(id, First, run.Token)));
+        foreach (var (id, items) in otherGroups)
         {
-            var (package, unread) = await sources.Read(id, run.Token);
+            NuGetVersion? currentVersion =
+                items is [var single] && PackageVersions.TryReadEditable(single, out var parsed, out _) ? parsed : null;
+            queries.Add(
+                (id, sources.ReadForChoice(id, currentVersion, PackageChoice.IsBuiltForOlderAppLibrary, run.Token))
+            );
+        }
+
+        await Task.WhenAll(queries.Select(q => q.Task));
+
+        var packages = new List<PublishedPackage>(queries.Count);
+        foreach (var (id, task) in queries)
+        {
+            var (package, unread) = await task;
             if (package is not null)
                 packages.Add(package);
             else if (unread.Count > 0)
@@ -165,11 +215,13 @@ internal sealed record V9Packages(
                     )
                 );
         }
+
         var plan = Plan(folder.AppFile(folder.File(path)) ?? path, original, new PublishedPackages(packages));
         if (document is null || plan.LibraryVersion is null)
             return plan;
 
-        folder.Replace(path, plan.ForRestore(document));
+        var proposedContent = plan.ForRestore(document);
+        folder.Replace(path, proposedContent);
         var restore = await RestorePlanned(folder, path, run.Token);
         // A restore that stops before NuGet writes the graph still leaves what the app library itself asks for.
         var minimums = new Dictionary<string, NuGetVersion>(plan.Minimums, StringComparer.OrdinalIgnoreCase);
@@ -178,8 +230,59 @@ internal sealed record V9Packages(
             if (!minimums.TryGetValue(id, out var known) || min > known)
                 minimums[id] = min;
         }
-        return plan with { Minimums = minimums };
+
+        RestoredPlan? restored = null;
+        if (restore.Error is null && ProjectFileDocument.TryParse(proposedContent.Encode(), out var restoredDoc, out _))
+        {
+            restored = new RestoredPlan(
+                folder.Snapshot,
+                ProjectFile.Read(restoredDoc),
+                restore,
+                [.. Dotnet.UpdatedLockFiles(folder, folder.Snapshot)]
+            );
+        }
+
+        return plan with
+        {
+            Minimums = minimums,
+            Restored = restored,
+        };
     }
+
+    internal bool MatchesRestored(AppSnapshot after, AppPath projectPath)
+    {
+        if (Restored is not { Result.Error: null } cached)
+            return false;
+
+        var beforeInputs = cached.Source.Paths.Where(p => IsRestoreInput(p) && p != projectPath).ToList();
+        var afterInputs = after.Paths.Where(p => IsRestoreInput(p) && p != projectPath).ToList();
+        if (beforeInputs.Count != afterInputs.Count)
+            return false;
+        for (var i = 0; i < beforeInputs.Count; i++)
+        {
+            if (beforeInputs[i] != afterInputs[i])
+                return false;
+            if (!ReferenceEquals(cached.Source.Find(beforeInputs[i])?.Content, after.Find(afterInputs[i])?.Content))
+                return false;
+        }
+
+        if (after.Find(projectPath)?.Content.Open(FormsAppFiles.Project) is not ProjectFileDocument afterDoc)
+            return false;
+
+        var afterProject = ProjectFile.Read(afterDoc);
+        return cached.Project.ImportsFiles == afterProject.ImportsFiles
+            && cached.Project.Sdk == afterProject.Sdk
+            && cached.Project.References.Packages.SequenceEqual(afterProject.References.Packages)
+            && cached.Project.References.Projects.SequenceEqual(afterProject.References.Projects)
+            && cached.Project.PackageVersions.SequenceEqual(afterProject.PackageVersions)
+            && cached
+                .Project.Properties.Where(p => !IsNonRestoreProperty(p.Name))
+                .SequenceEqual(afterProject.Properties.Where(p => !IsNonRestoreProperty(p.Name)));
+    }
+
+    private static bool IsNonRestoreProperty(string name) =>
+        name.Equals("AssemblyName", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("ImplicitUsings", StringComparison.OrdinalIgnoreCase);
 
     internal static V9Packages Plan(AppPath path, ProjectFile? project, PublishedPackages published)
     {

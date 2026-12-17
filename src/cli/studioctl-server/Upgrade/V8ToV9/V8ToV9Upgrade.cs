@@ -438,6 +438,16 @@ internal sealed class V8ToV9Upgrade(
         if (after.Find(project) is null)
             return new Verification(null);
 
+        if (run.TryGet(V9Packages.Value) is { Restored: { } cached } planned && planned.MatchesRestored(after, project))
+        {
+            if (run.Get(V8Code.Analysis)?.Packages is { } original && cached.Result.Packages is { } result)
+            {
+                foreach (var warning in V9Packages.LostDependencies(original, result, project))
+                    run.Report(warning);
+            }
+            return new Verification(null, cached.LockFiles);
+        }
+
         return await run.Tools.Use(
             after,
             async folder =>
