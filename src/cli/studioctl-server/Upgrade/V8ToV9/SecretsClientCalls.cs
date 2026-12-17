@@ -45,7 +45,12 @@ internal sealed class SecretsClientCalls : IMigration
         migration.Runs(run =>
         {
             var files = run.Open(code);
-            var withNames = files.Where(file => CSharpFileIndex.Of(file.Root).HasAnyIdentifier(_names)).ToList();
+            var withNames = files
+                .Where(file =>
+                    CSharpFileIndex.Of(file.Root) is var index
+                    && (index.HasAnyIdentifier(_names) || index.HasNamespaceTokens(SecretsNamespace))
+                )
+                .ToList();
             if (withNames.Count == 0)
                 return;
 
@@ -151,10 +156,21 @@ internal sealed class SecretsClientCalls : IMigration
             );
         }
 
+        foreach (var finding in manual)
+            run.Report(finding);
         if (types.Count == 0 && calls.Count == 0)
         {
-            foreach (var finding in manual)
-                run.Report(finding);
+            var withoutUsings = WithoutSecretsUsings(file.Root);
+            if (withoutUsings == file.Root)
+                return;
+            file.Replace(withoutUsings);
+            run.Report(
+                Finding.Changed(
+                    "csharp.rewrite.secretsNamespace",
+                    $"Removed the using directive for {SecretsNamespace}, which v9 does not have, from {file.Path}.",
+                    [new Evidence(file.Path)]
+                )
+            );
             return;
         }
 
@@ -169,8 +185,6 @@ internal sealed class SecretsClientCalls : IMigration
         root = WithoutSecretsUsings(root);
         file.Replace(UsingDirectives.Add(root, imports));
 
-        foreach (var finding in manual)
-            run.Report(finding);
         string message = (types.Count, calls.Count) switch
         {
             (_, 0) => $"Replaced ISecretsClient with IConfiguration in {file.Path}.",
@@ -311,9 +325,9 @@ internal sealed class SecretsClientCalls : IMigration
         return null;
     }
 
-    // The name of the secret when it is sure: a constant, or with the project a readonly field or a local that is only
-    // ever given a constant.
-    private static string? SureName(ExpressionSyntax argument, SemanticModel? semantics)
+    // The name of the secret when it is sure: a constant, or with the project a field or a local that is only ever given
+    // a sure name where it is declared.
+    private static string? SureName(ExpressionSyntax argument, SemanticModel? semantics, int depth = 0)
     {
         if (semantics is null)
             return argument is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression)
@@ -321,60 +335,71 @@ internal sealed class SecretsClientCalls : IMigration
                 : null;
         if (semantics.GetConstantValue(argument) is { HasValue: true, Value: string constant })
             return constant;
+        if (depth >= 3)
+            return null;
         return semantics.GetSymbolInfo(argument).Symbol switch
         {
-            IFieldSymbol { IsReadOnly: true, DeclaringSyntaxReferences: [var reference] } field => OnlyInitialized(
+            IFieldSymbol { DeclaringSyntaxReferences: [var reference] } field => OnlyInitialized(
                 field,
                 reference,
-                semantics.Compilation
+                semantics.Compilation,
+                depth
             ),
             ILocalSymbol { DeclaringSyntaxReferences: [var reference] } local => OnlyInitialized(
                 local,
                 reference,
-                semantics.Compilation
+                semantics.Compilation,
+                depth
             ),
             _ => null,
         };
     }
 
-    // The constant a field or local is initialized with, when nothing else is ever assigned to it. A readonly field can
-    // only be assigned in the constructors of its type, and a local only in its member.
-    private static string? OnlyInitialized(ISymbol symbol, SyntaxReference reference, Compilation compilation)
+    // The sure name a field or local is initialized with, when nothing else is ever assigned to it. A readonly field can
+    // only be assigned in the constructors of its type, another field anywhere in the app, and a local only in its
+    // member.
+    private static string? OnlyInitialized(
+        ISymbol symbol,
+        SyntaxReference reference,
+        Compilation compilation,
+        int depth
+    )
     {
         if (reference.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: var value } declarator)
             return null;
         var model = compilation.GetSemanticModel(reference.SyntaxTree);
-        if (model.GetConstantValue(value) is not { HasValue: true, Value: string constant })
+        if (SureName(value, model, depth + 1) is not { } name)
             return null;
-        IEnumerable<(SyntaxNode Node, SemanticModel Model)> scopes = symbol is IFieldSymbol field
-            ? field.ContainingType.DeclaringSyntaxReferences.Select(type =>
-                (type.GetSyntax(), compilation.GetSemanticModel(type.SyntaxTree))
-            )
-            :
-            [
-                (
-                    declarator
-                        .Ancestors()
-                        .First(node =>
-                            node
-                                is BaseMethodDeclarationSyntax
-                                    or AccessorDeclarationSyntax
-                                    or LocalFunctionStatementSyntax
-                                    or AnonymousFunctionExpressionSyntax
-                                    or CompilationUnitSyntax
-                        ),
-                    model
-                ),
-            ];
-        foreach (var (scope, scopeModel) in scopes)
+        IEnumerable<SyntaxNode> scopes = symbol switch
         {
+            IFieldSymbol { IsReadOnly: true } field => field.ContainingType.DeclaringSyntaxReferences.Select(type =>
+                type.GetSyntax()
+            ),
+            IFieldSymbol => compilation.SyntaxTrees.Select(tree => tree.GetRoot()),
+            _ =>
+            [
+                declarator
+                    .Ancestors()
+                    .First(node =>
+                        node
+                            is BaseMethodDeclarationSyntax
+                                or AccessorDeclarationSyntax
+                                or LocalFunctionStatementSyntax
+                                or AnonymousFunctionExpressionSyntax
+                                or CompilationUnitSyntax
+                    ),
+            ],
+        };
+        foreach (var scope in scopes)
+        {
+            var scopeModel = compilation.GetSemanticModel(scope.SyntaxTree);
             foreach (var written in Writes(scope))
             {
                 if (SymbolEqualityComparer.Default.Equals(scopeModel.GetSymbolInfo(written).Symbol, symbol))
                     return null;
             }
         }
-        return constant;
+        return name;
     }
 
     // The expressions code assigns to, or passes by reference.

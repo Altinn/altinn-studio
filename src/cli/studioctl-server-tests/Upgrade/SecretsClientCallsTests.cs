@@ -240,6 +240,81 @@ public sealed class SecretsClientCallsTests
     }
 
     [Fact]
+    public async Task WithTheProjectANameIsSureWhenNothingInTheAppChangesTheFieldOrLocalItIsIn()
+    {
+        var app = App(
+            (
+                "App/logic/Keys.cs",
+                """
+                public static class Keys
+                {
+                    public static string Fixed = "Section--Fixed";
+                    public static string Changed = "Changed";
+                    public static readonly string Chained = Fixed;
+                }
+
+                public static class Changer
+                {
+                    public static void Change() => Keys.Changed = "Other";
+                }
+                """
+            ),
+            (
+                "App/logic/Client.cs",
+                """
+                using Altinn.App.Core.Internal.Secrets;
+
+                public class Client(ISecretsClient secrets)
+                {
+                    public async Task<string> Run()
+                    {
+                        var local = Keys.Chained;
+                        return await secrets.GetSecretAsync(Keys.Fixed)
+                            + await secrets.GetSecretAsync(local)
+                            + await secrets.GetSecretAsync(Keys.Changed);
+                    }
+                }
+                """
+            ),
+            (
+                "App/logic/Unused.cs",
+                """
+                using Altinn.App.Core.Internal.Secrets;
+
+                public class Unused { }
+                """
+            )
+        );
+
+        var run = await Run(app, compiled: true);
+
+        Assert.Equal(
+            """
+            public class Client(IConfiguration secrets)
+            {
+                public async Task<string> Run()
+                {
+                    var local = Keys.Chained;
+                    return secrets["Section:Fixed"]
+                        + secrets["Section:Fixed"]
+                        + await secrets.GetSecretAsync(Keys.Changed);
+                }
+            }
+            """,
+            run.Text("App/logic/Client.cs")
+        );
+        Assert.Equal("public class Unused { }", run.Text("App/logic/Unused.cs"));
+        Assert.Contains(
+            run.Step(Id).Findings,
+            finding => finding.Code == "csharp.rewrite.secretsNamespace" && finding.Kind == FindingKind.Changed
+        );
+        Assert.Contains(
+            run.Step(Id).Findings,
+            finding => finding.Code == Manual && finding.Message.Contains("Keys.Changed", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
     public async Task AFileThatImplementsTheClientIsLeftWhole()
     {
         const string code = """
