@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.StudioctlServer.Studioctl;
+using Microsoft.AspNetCore.Http;
 using Studioctl.Tests.Upgrade;
 
 namespace Studioctl.Tests.Studioctl;
@@ -10,7 +12,7 @@ public sealed class LocalRunAcceptanceTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private LocalRunDecision Decide() => new LocalRunAcceptance().Decide(_app.Root);
+    private LocalRunDecision Decide(int? declared = null) => new LocalRunAcceptance().Decide(_app.Root, declared);
 
     // A project as the template has it, which Studio's default Dockerfile builds.
     private void Library(string version, string assemblyName = "Altinn.Application") =>
@@ -106,6 +108,33 @@ public sealed class LocalRunAcceptanceTests : IDisposable
     }
 
     [Fact]
+    public void A_problem_in_the_spec_file_is_described_where_it_is_with_its_values()
+    {
+        Library("9.0.0");
+        File.WriteAllText(
+            SpecFile(),
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  scaling:\n    horizontal:\n      fixed:\n"
+                + "        replicas: 99\n  colour: blue\n"
+        );
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+
+        Assert.NotNull(decision.Release);
+        Assert.Contains(
+            "/spec/scaling/horizontal/fixed/replicas: 99 is not allowed here. Write a number from 0 to 50.",
+            decision.Release.Details
+        );
+        Assert.Contains(
+            decision.Release.Details,
+            d =>
+                d.StartsWith(
+                    "/spec/colour: The field colour does not belong here. Use one of ",
+                    StringComparison.Ordinal
+                )
+        );
+    }
+
+    [Fact]
     public void A_file_git_ignores_is_not_read()
     {
         Library("9.0.0");
@@ -117,6 +146,111 @@ public sealed class LocalRunAcceptanceTests : IDisposable
         var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
 
         Assert.Null(decision.Release);
+    }
+
+    // The libraries packed from a checkout, as the integration tests reference them, which the files can't place.
+    [Fact]
+    public void An_app_on_a_floating_version_gets_the_runtime_version_the_developer_names()
+    {
+        Library("*-*");
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide(declared: 9));
+
+        Assert.Equal(9, decision.RuntimeVersion);
+        Assert.IsType<LocalRunDecision.WithoutRuntimeVersion>(Decide());
+    }
+
+    [Fact]
+    public void A_v9_app_gets_runtime_version_9_when_the_developer_names_it()
+    {
+        Library("9.0.0");
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide(declared: 9));
+
+        Assert.Equal(9, decision.RuntimeVersion);
+        Assert.Null(decision.Release);
+    }
+
+    [Fact]
+    public void A_v8_app_does_not_run_on_the_runtime_version_the_developer_names()
+    {
+        Library("8.11.0");
+        Dockerfile();
+
+        var decision = Assert.IsType<LocalRunDecision.Refused>(Decide(declared: 9));
+
+        Assert.Equal(
+            "--runtime-version 9 doesn't match Altinn.App.Api 8.11.0, which doesn't run on runtime version 9. "
+                + "Reference a version that does, or leave out --runtime-version.",
+            decision.Release.Reason
+        );
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(8)]
+    [InlineData(0)]
+    public void A_runtime_version_studioctl_does_not_know_is_refused(int declared)
+    {
+        Library("*-*");
+
+        var decision = Assert.IsType<LocalRunDecision.Refused>(Decide(declared));
+
+        Assert.StartsWith(
+            $"--runtime-version {declared} names a runtime version this studioctl doesn't know.",
+            decision.Release.Reason,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_forms_app_that_sets_a_runtime_version_is_refused_with_one_named()
+    {
+        Dockerfile();
+        File.WriteAllText(SpecFile(), "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  runtimeVersion: 9\n");
+
+        var decision = Assert.IsType<LocalRunDecision.Refused>(Decide(declared: 9));
+
+        Assert.Contains("Remove one of them.", decision.Release.Reason, StringComparison.Ordinal);
+        Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+    }
+
+    [Fact]
+    public void The_request_carries_the_runtime_version_the_developer_names()
+    {
+        Library("*-*");
+        var request = JsonSerializer.Deserialize<Endpoints.AcceptLocalRunRequest>(
+            JsonSerializer.Serialize(new { appRoot = _app.Root, runtimeVersion = 9 }),
+            JsonSerializerOptions.Web
+        );
+
+        IResult response = Endpoints.AcceptLocalRun(new LocalRunAcceptance(), request);
+
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode);
+        JsonElement result = JsonSerializer.SerializeToElement(
+            Assert.IsAssignableFrom<IValueHttpResult>(response).Value,
+            JsonSerializerOptions.Web
+        );
+        Assert.Equal("onRuntimeVersion", result.GetProperty("setup").GetString());
+        Assert.Equal(9, result.GetProperty("runtimeVersion").GetInt32());
+    }
+
+    [Fact]
+    public void A_request_without_a_runtime_version_decides_from_the_files()
+    {
+        Library("*-*");
+        var request = JsonSerializer.Deserialize<Endpoints.AcceptLocalRunRequest>(
+            JsonSerializer.Serialize(new { appRoot = _app.Root }),
+            JsonSerializerOptions.Web
+        );
+
+        IResult response = Endpoints.AcceptLocalRun(new LocalRunAcceptance(), request);
+
+        JsonElement result = JsonSerializer.SerializeToElement(
+            Assert.IsAssignableFrom<IValueHttpResult>(response).Value,
+            JsonSerializerOptions.Web
+        );
+        Assert.Equal("withoutRuntimeVersion", result.GetProperty("setup").GetString());
     }
 
     private string SpecFile()

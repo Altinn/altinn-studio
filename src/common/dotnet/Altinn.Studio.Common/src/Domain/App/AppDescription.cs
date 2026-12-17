@@ -71,8 +71,12 @@ abstract record AppDescription
     /// it would be accepted. <see cref="AcceptRelease"/> refuses a release whose runtime version this refuses.
     /// </summary>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
-    public RuntimeVersionDecision DecideRuntimeVersion(AppContract contract) =>
-        RuntimeVersionDecision.Decide(this, contract);
+    /// <param name="declared">
+    /// The runtime version of the forms app library that a developer declares for a local run, for an app whose files
+    /// do not show it, or <c>null</c> to decide from the files alone, as a release is decided.
+    /// </param>
+    public RuntimeVersionDecision DecideRuntimeVersion(AppContract contract, RuntimeVersion? declared = null) =>
+        RuntimeVersionDecision.Decide(this, contract, declared);
 
     // What the app has at deployment/app.yaml, or null for an app that cannot have the file.
     internal AppSpecFile? SpecFileOfApp =>
