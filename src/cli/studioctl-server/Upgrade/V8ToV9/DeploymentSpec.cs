@@ -58,6 +58,9 @@ internal sealed class DeploymentSpec : IMigration
         new("deployment/charts/**/*"),
     ];
 
+    /// <summary>Given each spec the migration writes to <c>deployment/app.yaml</c>, as it decided it.</summary>
+    internal Action<AppSpec>? Wrote { get; init; }
+
     public string Id => MigrationId;
     public string Name => "deployment/app.yaml";
     public string CleanMessage => "The app sets nothing in deployment/values*.yaml that v9 does not do by default";
@@ -105,6 +108,7 @@ internal sealed class DeploymentSpec : IMigration
                     run.Create(spec, TextContent.From(AppSpecWriter.Write(result)));
                 else
                     AppSpecWriter.Replace(existing.Edit, result);
+                Wrote?.Invoke(result);
                 run.Report(Written(result, current, existing?.Path ?? AppPath.Parse(AppPaths.Spec)));
             }
 

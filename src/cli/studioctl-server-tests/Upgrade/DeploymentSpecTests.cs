@@ -1,6 +1,8 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -56,8 +58,71 @@ public sealed class DeploymentSpecTests
             .WithFile("deployment/.helmignore", ".DS_Store\n")
             .WithFile(Values, values);
 
-    private static Task<UpgradeRun> Run(TestApp app, bool compiled = false) =>
-        UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new DeploymentSpec());
+    // Every case runs here, so each app.yaml the upgrade writes is read back, and the upgrade runs again on what it left.
+    private static async Task<UpgradeRun> Run(TestApp app, bool compiled = false)
+    {
+        var written = new List<AppSpec>();
+        var run = await UpgradeRun.Of(
+            V8App.Snapshot(app, compiled, () => _v8.Value),
+            new DeploymentSpec { Wrote = written.Add }
+        );
+
+        if (written is [.., var decided])
+            AssertReadsAs(decided, run.Text(AppYaml));
+        else
+            Assert.Equal(
+                app.Paths.Contains(AppYaml) ? app.ReadText(AppYaml) : null,
+                run.Has(AppYaml) ? run.Text(AppYaml) : null
+            );
+
+        await AssertChangesNothingOnItsOwnResult(run);
+        return run;
+    }
+
+    // The file, read as Designer reads it, gives the spec the upgrade decided: the same record, and the same settings in
+    // each environment, those the spec names and those it does not.
+    private static void AssertReadsAs(AppSpec decided, string text)
+    {
+        var description = AppDescriptionReader.Describe(
+            [AppPath.Parse(AppYaml)],
+            _ => System.Text.Encoding.UTF8.GetBytes(text)
+        );
+        var file = Assert.IsType<AppDescription.CustomApp>(description).SpecFile;
+        if (file is AppSpecFile.Present.Invalid invalid)
+            Assert.Fail(
+                $"The upgrade wrote an app.yaml that is not valid: {string.Join("; ", invalid.Problems.Select(p => $"{p.Path} {p.Message}"))}\n{text}"
+            );
+        var read = Assert.IsType<AppSpecFile.Present.Valid>(file).Spec;
+
+        Assert.Equal(decided.Record(), read.Record());
+        Assert.Equal(decided, read);
+        Assert.Equal(text, AppSpecWriter.Write(read));
+        foreach (
+            var environment in decided
+                .Environments.Select(e => e.Environment)
+                .Concat([RuntimeEnvironment.Production, RuntimeEnvironment.TT02, RuntimeEnvironment.Parse("at22")])
+                .Distinct()
+        )
+            Assert.Equal(decided.ForEnvironment(environment), read.ForEnvironment(environment));
+    }
+
+    // The upgrade runs again on the app it left: it changes no file, and reports only what it reported the first time.
+    private static async Task AssertChangesNothingOnItsOwnResult(UpgradeRun first)
+    {
+        var written = new List<AppSpec>();
+        var second = await UpgradeRun.Of(first.Result, new DeploymentSpec { Wrote = written.Add });
+
+        Assert.Empty(written);
+        Assert.Equal(first.Result.Paths, second.Result.Paths);
+        foreach (var path in first.Result.Paths)
+            Assert.Equal(first.Bytes(path.Value), second.Bytes(path.Value));
+        var before = first.Step(Id).Findings.Select(Line).ToHashSet(StringComparer.Ordinal);
+        var again = second.Step(Id).Findings;
+        Assert.All(again, f => Assert.Contains(Line(f), before));
+
+        static string Line(Finding f) =>
+            $"{f.Kind} {f.Code} {f.Message} {string.Join(",", f.Evidence.Select(e => $"{e.Path.Value}:{e.Line}:{e.Symbol}"))}";
+    }
 
     [Fact]
     public async Task RemovesTheChartWhenV9DoesWhatItAskedFor()
@@ -141,6 +206,168 @@ public sealed class DeploymentSpecTests
         );
     }
 
+    // Each environment sets health checks, shutdown, scaling and identity differently, and app.yaml has an
+    // environment's secrets already.
+    [Fact]
+    public async Task WritesWhatEachEnvironmentSetsDifferently()
+    {
+        var app = App(
+                """
+                readiness:
+                  enabled: true
+                liveness:
+                  enabled: true
+                  periodSeconds: 10
+                  failureThreshold: 3
+                startup:
+                  enabled: true
+                  periodSeconds: 5
+                  failureThreshold: 60
+                autoscaling:
+                  replicas:
+                    min: 2
+                    max: 10
+                resources:
+                  requests:
+                    cpu: 250m
+                    memory: 512Mi
+                serviceAccount:
+                  annotations:
+                    azure.workload.identity/client-id: 0f8fad5b-d9cb-469f-a165-70867728950e
+                podLabels:
+                  azure.workload.identity/use: "true"
+                terminationGracePeriodSeconds: 120
+                """
+            )
+            .WithFile(
+                "deployment/values.tt02.yaml",
+                """
+                liveness:
+                  timeoutSeconds: 5
+                startup:
+                  failureThreshold: 30
+                autoscaling:
+                  enabled: false
+                replicaCount: 1
+                resources:
+                  requests:
+                    memory: 1Gi
+                serviceAccount:
+                  annotations:
+                    azure.workload.identity/client-id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                terminationGracePeriodSeconds: 40
+                """
+            )
+            .WithFile(
+                "deployment/values.production.yaml",
+                """
+                autoscaling:
+                  replicas:
+                    max: 20
+                """
+            )
+            .WithFile(
+                AppYaml,
+                """
+                apiVersion: altinn.studio/v1
+                kind: App
+                spec:
+                  environments:
+                    tt02:
+                      secrets:
+                        names:
+                          - test-api-key
+                """
+            )
+            .WithFile(
+                "App/logic/Client.cs",
+                """
+                using Altinn.App.Core.Internal.Secrets;
+
+                namespace App.Logic;
+
+                public class Client(ISecretsClient secrets)
+                {
+                    public System.Threading.Tasks.Task<string> Key() => secrets.GetSecretAsync("shared-api-key");
+                }
+                """
+            );
+
+        var run = await Run(app);
+
+        Assert.Equal(
+            """
+            apiVersion: altinn.studio/v1
+            kind: App
+            spec:
+              scaling:
+                horizontal:
+                  autoscaling:
+                    min: 2
+                    max: 10
+                vertical:
+                  fixed:
+                    cpu: 250m
+                    memory: 512Mi
+              secrets:
+                names:
+                  - shared-api-key
+              identity:
+                azure:
+                  clientId: 0f8fad5b-d9cb-469f-a165-70867728950e
+              health:
+                startup:
+                  intervalSeconds: 5
+                  failures: 60
+                liveness:
+                  intervalSeconds: 10
+                  failures: 3
+              shutdown:
+                timeoutSeconds: 110
+              environments:
+                production:
+                  scaling:
+                    horizontal:
+                      autoscaling:
+                        min: 2
+                        max: 20
+                tt02:
+                  scaling:
+                    horizontal:
+                      fixed:
+                        replicas: 1
+                    vertical:
+                      fixed:
+                        cpu: 250m
+                        memory: 1Gi
+                  secrets:
+                    names:
+                      - test-api-key
+                  identity:
+                    azure:
+                      clientId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                  health:
+                    startup:
+                      intervalSeconds: 5
+                      failures: 30
+                    liveness:
+                      intervalSeconds: 10
+                      timeoutSeconds: 5
+                      failures: 3
+                  shutdown:
+                    timeoutSeconds: 30
+
+            """,
+            run.Text(AppYaml)
+        );
+        Assert.False(run.Has("deployment/values.tt02.yaml"));
+        Assert.Contains(
+            "environments.tt02.identity, environments.tt02.health, environments.tt02.shutdown",
+            Assert.Single(run.Step(Id).Findings, f => f.Code == "v9.deployment.appYaml").Message,
+            StringComparison.Ordinal
+        );
+    }
+
     // A file with a setting v9 does not apply stays, with the chart, and the person is told what to do instead.
     [Fact]
     public async Task KeepsAFileWithASettingV9DoesNotApply()
@@ -174,10 +401,7 @@ public sealed class DeploymentSpecTests
             StringComparison.Ordinal
         );
         var noEffect = Assert.Single(step.Findings, f => f.Code == "v9.deployment.noEffect");
-        Assert.Equal(
-            [new Evidence(Altinn.Studio.Common.Domain.App.AppPath.Parse(Values), 17, "replicaCount")],
-            noEffect.Evidence
-        );
+        Assert.Equal([new Evidence(AppPath.Parse(Values), 17, "replicaCount")], noEffect.Evidence);
     }
 
     [Fact]
@@ -258,15 +482,7 @@ public sealed class DeploymentSpecTests
         Assert.Equal(FindingKind.Info, hosts.Kind);
         Assert.Contains("/ttd/example-app/ on example-owner.apps.altinn.no", hosts.Message, StringComparison.Ordinal);
         Assert.Equal(
-            [
-                new Evidence(
-                    Altinn.Studio.Common.Domain.App.AppPath.Parse(
-                        "deployment/templates/example-app-ingress-route.yaml"
-                    ),
-                    6,
-                    "spec.routes"
-                ),
-            ],
+            [new Evidence(AppPath.Parse("deployment/templates/example-app-ingress-route.yaml"), 6, "spec.routes")],
             hosts.Evidence
         );
     }
