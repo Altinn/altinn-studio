@@ -233,6 +233,62 @@ public sealed class AppSettingsDocumentTests
         Assert.Null(section);
     }
 
+    [Theory]
+    [InlineData(
+        "{\n  \"Logging\": {\n    \"LogLevel\": { \"Default\": \"Warning\" },\n    \"ApplicationInsights\": {\n      \"LogLevel\": { \"Default\": \"Information\" }\n    }\n  }\n}",
+        "{\n  \"Logging\": {\n    \"LogLevel\": { \"Default\": \"Warning\" }\n  }\n}"
+    )]
+    [InlineData("""{"logging:applicationinsights":{"LogLevel":[]},"Other":1}""", """{"Other":1}""")]
+    [InlineData(
+        """{"Logging":{"ApplicationInsights:LogLevel:Default":"Information"},"Logging:ApplicationInsights":null}""",
+        """{"Logging":{}}"""
+    )]
+    [InlineData(
+        """{"Logging":{"ApplicationInsights":"text","ApplicationInsightsOther":1},"Other":{"ApplicationInsights":1}}""",
+        """{"Logging":{"ApplicationInsightsOther":1},"Other":{"ApplicationInsights":1}}"""
+    )]
+    public void RemoveAllRemovesAKeyWithWhateverItIsGivenAndTheKeysUnderIt(string text, string expected)
+    {
+        var document = Document(text);
+        var edit = document.Edit();
+
+        Assert.True(new AppSettingsWriter(document, edit).RemoveAll("Logging:ApplicationInsights"));
+
+        Assert.Equal(expected, edit.ToContent().Value);
+    }
+
+    [Fact]
+    public void RemoveAllOfAKeyTheFileDoesNotGiveChangesNothing()
+    {
+        var document = Document("""{"Logging":{"Application":{"Insights":1}},"LoggingApplicationInsights":2}""");
+        var edit = document.Edit();
+
+        Assert.False(new AppSettingsWriter(document, edit).RemoveAll("Logging:ApplicationInsights"));
+
+        Assert.Same(document.Content, edit.ToContent());
+    }
+
+    [Fact]
+    public void KeysListsTheKeysGivenAValueAsWrittenInOrder()
+    {
+        var document = Document(
+            """
+            {
+              "OTEL_SERVICE_NAME": "app",
+              "Logging": { "LogLevel": { "Default": "Info" } },
+              "Section:Text": null,
+              "List": [1],
+              "Empty": {}
+            }
+            """
+        );
+
+        Assert.Equal(
+            ["OTEL_SERVICE_NAME", "Logging:LogLevel:Default", "Section:Text"],
+            new AppSettingsParser(document).Keys()
+        );
+    }
+
     [Fact]
     public void SectionsWalksNestedObjectsInOrderAndSkipsArrays()
     {

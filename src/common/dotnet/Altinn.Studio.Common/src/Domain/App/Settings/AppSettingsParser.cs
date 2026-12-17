@@ -37,6 +37,13 @@ sealed class AppSettingsParser
     }
 
     /// <summary>
+    /// Every key the file gives a value that is not an object or a list, as it is written, nested or flattened, in the
+    /// order it is written. Settings that no version of the app library declares are among them, such as those of a
+    /// library the app uses.
+    /// </summary>
+    public ValueList<string> Keys() => [.. _document.Keys];
+
+    /// <summary>
     /// Reads a flag written as a boolean under its named sections, with the exact spelling of each name.
     /// Unlike configuration binding this distinguishes a boolean from a string such as "true".
     /// </summary>
