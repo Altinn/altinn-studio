@@ -14,7 +14,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - `deployment/app.yaml` sets the app's workload identity (`identity`), more paths and host names into the app (`routes`), the timings of its health checks (`healthChecks`), its shutdown grace period (`shutdown`), its outgoing connect timeout (`network`), and a memory target and pace for autoscaling. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 - `activity.SetAlwaysSample()` marks a span so that the runtime's collectors keep its whole trace, for rare work where each case matters. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- The app reads the settings of each service the platform provisions for it as configuration, such as `PostgreSQL:ConnectionString` for a database the runtime made for the app.
+- The app reads the settings of each service the platform provisions for it as configuration, such as `PostgreSQL:ConnectionString` for a database the runtime made for the app. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
 ### Changed
 
@@ -47,7 +47,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The experimental components `SimpleTable` and `AddToList` are removed, with the feature flag `SimpleTableEnabled`. Use `RepeatingGroup` for rows in the data model, or `List` with `secure` and an `IInstanceDataListProvider` for other rows, such as from an external API. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 - Breaking: The Application Insights SDK is removed, with `AppSettings:UseOpenTelemetry`, `AppSettings:UseOpenTelemetryCollector`, the `ApplicationInsights` settings, `IdentityTelemetryFilter` and `HealthTelemetryFilter`. Record telemetry with `ILogger`, `ActivitySource` or `Meter`, and write a telemetry processor as an OpenTelemetry processor. `studioctl app upgrade v9` removes the settings and reports the code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: `LoadAppConfig()` is removed, and so are `RUNTIME_APP_SECRETS_DIR`, its file name variables and the JSON files the app read from that directory. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- Breaking: `ISecretsClient` and `AddAzureKeyVaultAsConfigProvider()` are removed. The runtime puts the app's secrets into its configuration: read the secret `Section--Key` as `configuration["Section:Key"]`. `studioctl app upgrade v9` rewrites the calls it can, and lists the rest.
+- Breaking: `ISecretsClient` and `AddAzureKeyVaultAsConfigProvider()` are removed. The runtime puts the app's secrets into its configuration: read the secret `Section--Key` as `configuration["Section:Key"]`. `studioctl app upgrade v9` rewrites the calls it can, and lists the rest. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
 ### Security
 
