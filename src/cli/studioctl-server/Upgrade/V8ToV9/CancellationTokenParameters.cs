@@ -55,6 +55,7 @@ internal sealed class CancellationTokenParameters : IMigration
     private static readonly Dictionary<string, string[]> _v8Methods = _changed
         .SelectMany(changed => changed.Methods)
         .ToDictionary(method => method.Key, method => method.Value, StringComparer.Ordinal);
+    private static readonly HashSet<string> _v8MethodNames = _v8Methods.Keys.ToHashSet(StringComparer.Ordinal);
 
     public string Id => "csharp.cancellationTokenParameters";
     public string Name => "CancellationToken parameters";
@@ -140,7 +141,7 @@ internal sealed class CancellationTokenParameters : IMigration
             {
                 foreach (var declaration in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
-                    if (semantics.GetDeclaredSymbol(declaration) is not { } type)
+                    if (declaration.BaseList is null || semantics.GetDeclaredSymbol(declaration) is not { } type)
                         continue;
                     foreach (var @interface in type.AllInterfaces)
                     {
@@ -159,9 +160,19 @@ internal sealed class CancellationTokenParameters : IMigration
                         }
                     }
                 }
+            }
+
+            if (implementations.Count == 0)
+                return;
+
+            foreach (var (file, semantics) in _files.Compiled)
+            {
                 foreach (var declaration in file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>())
                 {
-                    if (semantics.GetDeclaredSymbol(declaration) is not { OverriddenMethod: { } overridden } method)
+                    if (
+                        !declaration.Modifiers.Any(SyntaxKind.OverrideKeyword)
+                        || semantics.GetDeclaredSymbol(declaration) is not { OverriddenMethod: { } overridden } method
+                    )
                         continue;
                     if (!overrides.TryGetValue(overridden, out var those))
                         overrides[overridden] = those = [];
@@ -274,6 +285,8 @@ internal sealed class CancellationTokenParameters : IMigration
             var uses = new Dictionary<IMethodSymbol, Place>(SymbolEqualityComparer.Default);
             foreach (var (file, semantics) in _files.Compiled)
             {
+                if (!CSharpFileIndex.Of(file.Root).HasAnyIdentifier(_v8MethodNames))
+                    continue;
                 foreach (var name in file.Root.DescendantNodes().OfType<SimpleNameSyntax>())
                 {
                     if (

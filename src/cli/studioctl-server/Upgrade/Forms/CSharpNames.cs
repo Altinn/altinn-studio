@@ -109,6 +109,9 @@ internal sealed class CSharpNames
         public string[] Declared { get; } = declared;
     }
 
+    /// <summary>Whether any file in the app declares a global <c>using Alias = ...;</c> directive.</summary>
+    public bool HasGlobalAliases => _globalAliases.Count > 0;
+
     /// <summary>Whether the app declares a type of this name.</summary>
     public bool Declares(string name) => _declared.Contains(name);
 

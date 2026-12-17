@@ -40,11 +40,13 @@ internal static class ApiUses
 
     /// <summary>The declarations of types that have one of the names in their base list, as <c>Type : Name</c>.</summary>
     public static IEnumerable<ApiUse> Implementing(CompilationUnitSyntax root, IReadOnlySet<string> names) =>
-        from type in root.DescendantNodes().OfType<TypeDeclarationSyntax>()
-        from listed in type.BaseList?.Types ?? default
-        let name = Simple(listed.Type)
-        where name is not null && names.Contains(name)
-        select new ApiUse(type, $"{type.Identifier.Text} : {name}");
+        !CSharpFileIndex.Of(root).HasAnyIdentifier(names)
+            ? []
+            : from type in root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+            from listed in type.BaseList?.Types ?? default
+            let name = Simple(listed.Type)
+            where name is not null && names.Contains(name)
+            select new ApiUse(type, $"{type.Identifier.Text} : {name}");
 
     /// <summary>
     /// The places a type is named, also as a type argument, in a creation and in <c>nameof</c>. A name after a dot is
@@ -52,75 +54,88 @@ internal static class ApiUses
     /// <see cref="Implementing"/>.
     /// </summary>
     public static IEnumerable<ApiUse> TypeReferences(CompilationUnitSyntax root, IReadOnlySet<string> names) =>
-        from name in root.DescendantNodes().OfType<SimpleNameSyntax>()
-        where
-            names.Contains(name.Identifier.Text)
-            && !(
-                name.Parent is MemberAccessExpressionSyntax access
-                && access.Name == name
-                && !(access.Parent is MemberAccessExpressionSyntax outer && outer.Expression == access)
-            )
-            && !NamesBaseType(name)
-        select new ApiUse(name, name.Identifier.Text);
+        !CSharpFileIndex.Of(root).HasAnyIdentifier(names)
+            ? []
+            : from name in root.DescendantNodes().OfType<SimpleNameSyntax>()
+            where
+                names.Contains(name.Identifier.Text)
+                && !(
+                    name.Parent is MemberAccessExpressionSyntax access
+                    && access.Name == name
+                    && !(access.Parent is MemberAccessExpressionSyntax outer && outer.Expression == access)
+                )
+                && !NamesBaseType(name)
+            select new ApiUse(name, name.Identifier.Text);
 
     /// <summary>The declarations and other places that name one of the types.</summary>
     public static IEnumerable<ApiUse> Types(CompilationUnitSyntax root, IReadOnlySet<string> names) =>
-        Implementing(root, names).Concat(TypeReferences(root, names));
+        !CSharpFileIndex.Of(root).HasAnyIdentifier(names)
+            ? []
+            : Implementing(root, names).Concat(TypeReferences(root, names));
 
     /// <summary>The calls of methods of the names, at the name of the method.</summary>
     public static IEnumerable<(InvocationExpressionSyntax Call, SimpleNameSyntax Method)> NamedCalls(
         CompilationUnitSyntax root,
         IReadOnlySet<string> names
     ) =>
-        from call in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-        let method = Method(call)
-        where method is not null && names.Contains(method.Identifier.Text)
-        select (call, method);
+        !CSharpFileIndex.Of(root).HasAnyIdentifier(names)
+            ? []
+            : from call in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            let method = Method(call)
+            where method is not null && names.Contains(method.Identifier.Text)
+            select (call, method);
 
     public static IEnumerable<ApiUse> Calls(CompilationUnitSyntax root, IReadOnlySet<string> names) =>
         NamedCalls(root, names).Select(pair => new ApiUse(pair.Method, pair.Method.Identifier.Text));
 
     /// <summary>The calls of a method of the name that pass so many arguments.</summary>
     public static IEnumerable<ApiUse> Calls(CompilationUnitSyntax root, string name, int arguments) =>
-        from call in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-        let method = Method(call)
-        where method?.Identifier.Text == name && call.ArgumentList.Arguments.Count == arguments
-        select new ApiUse(method, name);
+        !CSharpFileIndex.Of(root).HasIdentifier(name)
+            ? []
+            : from call in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            let method = Method(call)
+            where method?.Identifier.Text == name && call.ArgumentList.Arguments.Count == arguments
+            select new ApiUse(method, name);
 
     /// <summary>
     /// The calls <c>Receiver.Method(..)</c> of methods of the names on a receiver of a name, for a method whose name
     /// is too common to find alone.
     /// </summary>
-    public static IEnumerable<ApiUse> CallsOn(
-        CompilationUnitSyntax root,
-        string receiver,
-        IReadOnlySet<string> names
-    ) =>
-        from call in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-        where
-            call.Expression is MemberAccessExpressionSyntax access
-            && names.Contains(access.Name.Identifier.Text)
-            && Trailing(access.Expression) == receiver
-        let access = (MemberAccessExpressionSyntax)call.Expression
-        select new ApiUse(access.Name, $"{receiver}.{access.Name.Identifier.Text}");
+    public static IEnumerable<ApiUse> CallsOn(CompilationUnitSyntax root, string receiver, IReadOnlySet<string> names)
+    {
+        var index = CSharpFileIndex.Of(root);
+        if (!index.HasIdentifier(receiver) || !index.HasAnyIdentifier(names))
+            return [];
+        return from call in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            where
+                call.Expression is MemberAccessExpressionSyntax access
+                && names.Contains(access.Name.Identifier.Text)
+                && Trailing(access.Expression) == receiver
+            let access = (MemberAccessExpressionSyntax)call.Expression
+            select new ApiUse(access.Name, $"{receiver}.{access.Name.Identifier.Text}");
+    }
 
     /// <summary>The declarations of a method of the name with so many parameters.</summary>
     public static IEnumerable<ApiUse> MethodDeclarations(CompilationUnitSyntax root, string name, int parameters) =>
-        from method in root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-        where method.Identifier.Text == name && method.ParameterList.Parameters.Count == parameters
-        select new ApiUse(method, name);
+        !CSharpFileIndex.Of(root).HasIdentifier(name)
+            ? []
+            : from method in root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            where method.Identifier.Text == name && method.ParameterList.Parameters.Count == parameters
+            select new ApiUse(method, name);
 
     /// <summary>The reads and writes <c>x.Member</c> and <c>x?.Member</c> of members of the names, whatever x is.</summary>
     public static IEnumerable<ApiUse> MemberReferences(CompilationUnitSyntax root, IReadOnlySet<string> names) =>
-        from node in root.DescendantNodes()
-        let name = node switch
-        {
-            MemberAccessExpressionSyntax access => access.Name,
-            MemberBindingExpressionSyntax binding => binding.Name,
-            _ => null,
-        }
-        where name is not null && names.Contains(name.Identifier.Text)
-        select new ApiUse(name, name.Identifier.Text);
+        !CSharpFileIndex.Of(root).HasAnyIdentifier(names)
+            ? []
+            : from node in root.DescendantNodes()
+            let name = node switch
+            {
+                MemberAccessExpressionSyntax access => access.Name,
+                MemberBindingExpressionSyntax binding => binding.Name,
+                _ => null,
+            }
+            where name is not null && names.Contains(name.Identifier.Text)
+            select new ApiUse(name, name.Identifier.Text);
 
     /// <summary>
     /// The members of the names that an object initializer of a type of the names sets, as <c>Type.Member</c>. For a
@@ -130,14 +145,19 @@ internal static class ApiUses
         CompilationUnitSyntax root,
         IReadOnlySet<string> types,
         IReadOnlySet<string> members
-    ) =>
-        from creation in root.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>()
-        let type = CreatedType(creation)
-        let initializer = creation.Initializer
-        where type is not null && types.Contains(type) && initializer is not null
-        from assignment in initializer.Expressions.OfType<AssignmentExpressionSyntax>()
-        where assignment.Left is IdentifierNameSyntax member && members.Contains(member.Identifier.Text)
-        select new ApiUse(assignment, $"{type}.{((IdentifierNameSyntax)assignment.Left).Identifier.Text}");
+    )
+    {
+        var index = CSharpFileIndex.Of(root);
+        if (!index.HasAnyIdentifier(types) || !index.HasAnyIdentifier(members))
+            return [];
+        return from creation in root.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>()
+            let type = CreatedType(creation)
+            let initializer = creation.Initializer
+            where type is not null && types.Contains(type) && initializer is not null
+            from assignment in initializer.Expressions.OfType<AssignmentExpressionSyntax>()
+            where assignment.Left is IdentifierNameSyntax member && members.Contains(member.Identifier.Text)
+            select new ApiUse(assignment, $"{type}.{((IdentifierNameSyntax)assignment.Left).Identifier.Text}");
+    }
 
     /// <summary>Creations that pass a function or an argument that does not name the expected type.</summary>
     public static IEnumerable<ApiUse> CreationsWithout(
@@ -146,37 +166,45 @@ internal static class ApiUses
         int index,
         string expected
     ) =>
-        from creation in Creations(root, types, index)
-        where
-            creation.Argument is AnonymousFunctionExpressionSyntax
-            || !creation
-                .Argument.DescendantNodesAndSelf()
-                .OfType<SimpleNameSyntax>()
-                .Any(name => name.Identifier.Text == expected)
-        select new ApiUse(creation.Node, $"new {creation.Type}");
+        !CSharpFileIndex.Of(root).HasAnyIdentifier(types)
+            ? []
+            : from creation in Creations(root, types, index)
+            where
+                creation.Argument is AnonymousFunctionExpressionSyntax
+                || !creation
+                    .Argument.DescendantNodesAndSelf()
+                    .OfType<SimpleNameSyntax>()
+                    .Any(name => name.Identifier.Text == expected)
+            select new ApiUse(creation.Node, $"new {creation.Type}");
 
     /// <summary>The using directives of the namespace or a namespace in it, also with an alias.</summary>
     public static IEnumerable<ApiUse> Usings(CompilationUnitSyntax root, string @namespace) =>
-        from directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>()
-        let name = directive.Name?.ToString()
-        where name is not null && Within(WithoutGlobal(name), @namespace)
-        select new ApiUse(directive, $"using {name}");
+        !CSharpFileIndex.Of(root).HasNamespaceTokens(@namespace)
+            ? []
+            : from directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>()
+            let name = directive.Name?.ToString()
+            where name is not null && Within(WithoutGlobal(name), @namespace)
+            select new ApiUse(directive, $"using {name}");
 
     /// <summary>
     /// The using directives of the namespace or a namespace in it that a move of the namespace leaves: one with an
     /// alias, and one written from <c>global::</c>.
     /// </summary>
-    public static IEnumerable<ApiUse> UnmovedUsings(CompilationUnitSyntax root, string @namespace) =>
-        from directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>()
-        let name = directive.Name?.ToString()
-        where
-            name is not null
-            && (directive.Alias is not null || name.StartsWith("global::", StringComparison.Ordinal))
-            && Within(WithoutGlobal(name), @namespace)
-        select new ApiUse(
-            directive,
-            directive.Alias is null ? $"using {name}" : $"using {directive.Alias.Name} = {name}"
-        );
+    public static IEnumerable<ApiUse> UnmovedUsings(CompilationUnitSyntax root, string @namespace)
+    {
+        if (!CSharpFileIndex.Of(root).HasNamespaceTokens(@namespace))
+            return [];
+        return from directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>()
+            let name = directive.Name?.ToString()
+            where
+                name is not null
+                && (directive.Alias is not null || name.StartsWith("global::", StringComparison.Ordinal))
+                && Within(WithoutGlobal(name), @namespace)
+            select new ApiUse(
+                directive,
+                directive.Alias is null ? $"using {name}" : $"using {directive.Alias.Name} = {name}"
+            );
+    }
 
     /// <summary>
     /// The names written with the namespace or a namespace in it in front, as a type or in an expression, outside
@@ -184,20 +212,51 @@ internal static class ApiUses
     /// </summary>
     public static IEnumerable<ApiUse> Qualified(CompilationUnitSyntax root, string @namespace)
     {
+        if (!CSharpFileIndex.Of(root).HasNamespaceTokens(@namespace))
+            return [];
+        var dot = @namespace.IndexOf('.');
+        var first = dot >= 0 ? @namespace[..dot] : @namespace;
         var types =
             from qualified in root.DescendantNodes().OfType<QualifiedNameSyntax>()
             where
                 qualified.Parent is not QualifiedNameSyntax
+                && LeftmostIdentifier(qualified) == first
                 && qualified.FirstAncestorOrSelf<UsingDirectiveSyntax>() is null
             select (SyntaxNode)qualified;
         var expressions =
             from access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-            where !(access.Parent is MemberAccessExpressionSyntax outer && outer.Expression == access)
+            where
+                !(access.Parent is MemberAccessExpressionSyntax outer && outer.Expression == access)
+                && LeftmostIdentifier(access) == first
             select (SyntaxNode)access;
         return from node in types.Concat(expressions)
             let name = node.ToString()
             where WithoutGlobal(name).StartsWith(@namespace + ".", StringComparison.Ordinal)
             select new ApiUse(node, name);
+    }
+
+    private static string? LeftmostIdentifier(SyntaxNode node)
+    {
+        while (true)
+        {
+            switch (node)
+            {
+                case QualifiedNameSyntax qualified:
+                    node = qualified.Left;
+                    break;
+                case MemberAccessExpressionSyntax access:
+                    node = access.Expression;
+                    break;
+                case AliasQualifiedNameSyntax alias:
+                    return alias.Alias.Identifier.Text == "global"
+                        ? alias.Name.Identifier.Text
+                        : alias.Alias.Identifier.Text;
+                case SimpleNameSyntax simple:
+                    return simple.Identifier.Text;
+                default:
+                    return null;
+            }
+        }
     }
 
     /// <summary>The names of types of the app library of the names.</summary>
@@ -206,12 +265,14 @@ internal static class ApiUses
         SemanticModel semantics,
         IReadOnlySet<string> names
     ) =>
-        from name in root.DescendantNodes().OfType<SimpleNameSyntax>()
-        where
-            names.Contains(name.Identifier.Text)
-            && semantics.GetSymbolInfo(name).Symbol is INamedTypeSymbol type
-            && AppLibrary.Declares(type)
-        select new ApiUse(name, name.Identifier.Text);
+        !CSharpFileIndex.Of(root).HasAnyIdentifier(names)
+            ? []
+            : from name in root.DescendantNodes().OfType<SimpleNameSyntax>()
+            where
+                names.Contains(name.Identifier.Text)
+                && semantics.GetSymbolInfo(name).Symbol is INamedTypeSymbol type
+                && AppLibrary.Declares(type)
+            select new ApiUse(name, name.Identifier.Text);
 
     /// <summary>
     /// The calls of methods of the app library of the names, of a type of a name when one is given, and that the
@@ -225,6 +286,8 @@ internal static class ApiUses
         Func<IMethodSymbol, bool>? test = null
     )
     {
+        if (!CSharpFileIndex.Of(root).HasAnyIdentifier(names))
+            yield break;
         foreach (var call in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
             if (Method(call) is not { } name || !names.Contains(name.Identifier.Text))
@@ -247,12 +310,14 @@ internal static class ApiUses
         SemanticModel semantics,
         IReadOnlySet<string> names
     ) =>
-        from name in root.DescendantNodes().OfType<SimpleNameSyntax>()
-        where
-            names.Contains(name.Identifier.Text)
-            && semantics.GetSymbolInfo(name).Symbol is (IPropertySymbol or IFieldSymbol) and var member
-            && AppLibrary.Declares(member)
-        select new ApiUse(name, name.Identifier.Text);
+        !CSharpFileIndex.Of(root).HasAnyIdentifier(names)
+            ? []
+            : from name in root.DescendantNodes().OfType<SimpleNameSyntax>()
+            where
+                names.Contains(name.Identifier.Text)
+                && semantics.GetSymbolInfo(name).Symbol is (IPropertySymbol or IFieldSymbol) and var member
+                && AppLibrary.Declares(member)
+            select new ApiUse(name, name.Identifier.Text);
 
     /// <summary>The name of the method a call calls, where the call is reported.</summary>
     public static SimpleNameSyntax? Method(InvocationExpressionSyntax call) => Method(call.Expression);

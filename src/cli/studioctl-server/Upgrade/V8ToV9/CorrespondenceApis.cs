@@ -45,6 +45,20 @@ internal sealed class CorrespondenceApis : IMigration
         ["CorrespondenceAttachment"] = new(StringComparer.Ordinal) { "DataLocationType" },
     };
 
+    private static readonly HashSet<string> _createdTypes = new(
+        CorrespondenceBuilders.Payloads.Concat(_ignoredProperties.Keys),
+        StringComparer.Ordinal
+    );
+
+    private static readonly HashSet<string> _changedInitializerProperties = new(StringComparer.Ordinal)
+    {
+        "Sender",
+        "AllowSystemDeleteAfter",
+        "RequestedSendTime",
+        "DataLocationType",
+        "CustomRecipient",
+    };
+
     public string Id => "csharp.correspondenceApis";
     public string Name => "Correspondence APIs";
     public string CleanMessage => "No removed Correspondence APIs in use";
@@ -58,7 +72,9 @@ internal sealed class CorrespondenceApis : IMigration
             var names = CSharpNames.Of(files.Select(file => file.Root));
             foreach (var file in files)
             {
-                var changes = new Changes(file, new Meaning(file.Semantics, names));
+                var index = CSharpFileIndex.Of(file.Root);
+                var hasAlias = index.HasUsingAlias || names.HasGlobalAliases;
+                var changes = new Changes(file, new Meaning(file.Semantics, names, hasAlias), index);
                 changes.Find();
                 foreach (var finding in changes.Findings)
                     run.Report(finding);
@@ -80,7 +96,7 @@ internal sealed class CorrespondenceApis : IMigration
     }
 
     /// <summary>What the changes to a file are, found on the tree it was opened with.</summary>
-    private sealed class Changes(CSharpFile file, Meaning meaning)
+    private sealed class Changes(CSharpFile file, Meaning meaning, CSharpFileIndex fileIndex)
     {
         public Dictionary<SyntaxNode, Func<SyntaxNode, SyntaxNode>> Replaced { get; } = [];
         public List<SyntaxNode> Removed { get; } = [];
@@ -98,17 +114,21 @@ internal sealed class CorrespondenceApis : IMigration
 
         public void Find()
         {
+            var checkCalls =
+                fileIndex.HasIdentifier(WithData) || fileIndex.HasAnyIdentifier(CorrespondenceBuilders.IgnoredMethods);
+            var checkSender = fileIndex.HasIdentifier(SenderStep);
             foreach (var node in file.Root.DescendantNodes())
             {
                 switch (node)
                 {
-                    case InvocationExpressionSyntax call:
+                    case InvocationExpressionSyntax call when checkCalls:
                         Call(call);
                         break;
                     case BaseObjectCreationExpressionSyntax creation:
                         Creation(creation);
                         break;
-                    case IdentifierNameSyntax { Identifier.Text: SenderStep } name when meaning.IsSenderStep(name):
+                    case IdentifierNameSyntax { Identifier.Text: SenderStep } name
+                        when checkSender && meaning.IsSenderStep(name):
                         Replaced[name] = _ => SyntaxFactory.IdentifierName(SendersReferenceStep).WithTriviaFrom(name);
                         Findings.Add(
                             Finding.Changed(
@@ -300,6 +320,10 @@ internal sealed class CorrespondenceApis : IMigration
 
         private void Creation(BaseObjectCreationExpressionSyntax creation)
         {
+            var hasTwoArgs = creation.ArgumentList?.Arguments.Count >= 2;
+            var hasRelevantInitializer = HasRelevantInitializer(creation.Initializer);
+            if (!hasTwoArgs && !hasRelevantInitializer)
+                return;
             if (meaning.CreatedType(creation) is not { } type)
                 return;
             var arguments = new Dictionary<int, Func<ExpressionSyntax, ExpressionSyntax>>();
@@ -398,6 +422,21 @@ internal sealed class CorrespondenceApis : IMigration
             };
         }
 
+        private static bool HasRelevantInitializer(InitializerExpressionSyntax? initializer)
+        {
+            if (initializer is null)
+                return false;
+            foreach (var expression in initializer.Expressions)
+            {
+                if (
+                    expression is AssignmentExpressionSyntax { Left: IdentifierNameSyntax property }
+                    && _changedInitializerProperties.Contains(property.Identifier.Text)
+                )
+                    return true;
+            }
+            return false;
+        }
+
         // A creation without its initializer, which ends as the initializer did. A type needs parentheses then.
         private static BaseObjectCreationExpressionSyntax Without(BaseObjectCreationExpressionSyntax creation)
         {
@@ -466,7 +505,7 @@ internal sealed class CorrespondenceApis : IMigration
     }
 
     /// <summary>What the compiler says a name in the file means, or else what the code of the app says.</summary>
-    private sealed class Meaning(SemanticModel? semantics, CSharpNames names)
+    private sealed class Meaning(SemanticModel? semantics, CSharpNames names, bool hasAlias)
     {
         private const int Depth = 4;
 
@@ -485,16 +524,32 @@ internal sealed class CorrespondenceApis : IMigration
         // The name of the Correspondence model a creation creates, such as CorrespondenceRequest.
         public string? CreatedType(BaseObjectCreationExpressionSyntax creation)
         {
+            if (
+                !hasAlias
+                && creation is ObjectCreationExpressionSyntax typed
+                && (SimpleValueText(typed.Type) is not { } writtenName || !_createdTypes.Contains(writtenName))
+            )
+                return null;
             if (semantics?.GetTypeInfo(creation).Type is INamedTypeSymbol { TypeKind: not TypeKind.Error } type)
                 return AppLibrary.Declares(type) && InNamespace(type, Models) ? type.Name : null;
             return
                 ApiUses.CreationTarget(creation) is TypeSyntax written
                 && ApiUses.Simple(written) is { } name
-                && (CorrespondenceBuilders.Payloads.Contains(name) || _ignoredProperties.ContainsKey(name))
+                && _createdTypes.Contains(name)
                 && names.Refers(written, $"{Models}.{name}")
                 ? name
                 : null;
         }
+
+        private static string? SimpleValueText(TypeSyntax type) =>
+            type switch
+            {
+                NullableTypeSyntax nullable => SimpleValueText(nullable.ElementType),
+                QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+                AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+                SimpleNameSyntax simple => simple.Identifier.ValueText,
+                _ => null,
+            };
 
         public bool IsMaskinporten(ExpressionSyntax given)
         {

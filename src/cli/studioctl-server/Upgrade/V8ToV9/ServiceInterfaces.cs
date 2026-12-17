@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade.Forms;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -349,46 +348,59 @@ internal sealed partial class ServiceInterfaces : IMigration
                 .Select(file => (Root: (SyntaxNode)file.File.Root, file.Semantics))
                 .Concat(
                     _outside.Select(root => (Root: root, Semantics: _compilation.GetSemanticModel(root.SyntaxTree)))
-                );
-            foreach (var (root, semantics) in sources)
-            {
-                _token.ThrowIfCancellationRequested();
-                if (
-                    ProvidesContract(root, semantics, contract, removedStatements, _token)
-                    || !UsesOnlyContract(root, semantics, service, contract, _token)
-                    || takesTheUnnamedHttpClient && SetsUpTheHttpClient(root, semantics, type.InterfaceName, _token)
                 )
-                    return null;
-            }
+                .ToArray();
+            var blocked = 0;
+            Parallel.ForEach(
+                sources,
+                new ParallelOptions { CancellationToken = _token },
+                (source, state) =>
+                {
+                    if (Volatile.Read(ref blocked) != 0)
+                    {
+                        state.Stop();
+                        return;
+                    }
+                    if (
+                        ProvidesContract(source.Root, source.Semantics, contract, removedStatements, _token)
+                        || !UsesOnlyContract(source.Root, source.Semantics, service, contract, _token)
+                        || takesTheUnnamedHttpClient
+                            && SetsUpTheHttpClient(source.Root, source.Semantics, type.InterfaceName, _token)
+                    )
+                    {
+                        Volatile.Write(ref blocked, 1);
+                        state.Stop();
+                    }
+                }
+            );
+            if (blocked != 0)
+                return null;
 
             return new Plan(type, retypes, removals);
         }
     }
 
-    private static bool Names(SyntaxNode root, string className) =>
-        root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == className);
+    private static bool Names(SyntaxNode root, string className) => CSharpFileIndex.Of(root).HasIdentifier(className);
 
     /// <summary>
     /// Whether the class or its interface is named in code a preprocessor directive leaves out, which the compiler
     /// cannot check. The text is searched as it stands, because a name inside an interpolated string is no token of its
     /// own there.
     /// </summary>
-    private static bool NamesInDisabledCode(SyntaxNode root, ServiceType type) =>
-        root.DescendantTrivia(descendIntoTrivia: true)
-            .Where(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
-            .Select(trivia => UnicodeEscape().Replace(trivia.ToString(), Unescaped))
-            .Any(text =>
+    private static bool NamesInDisabledCode(SyntaxNode root, ServiceType type)
+    {
+        var index = CSharpFileIndex.Of(root);
+        if (!index.HasDisabledText)
+            return false;
+        foreach (var text in index.UnescapedDisabledTexts)
+        {
+            if (
                 text.Contains(type.ClassName, StringComparison.Ordinal)
                 || text.Contains(type.InterfaceName, StringComparison.Ordinal)
-            );
-
-    [GeneratedRegex(@"\\(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})")]
-    private static partial Regex UnicodeEscape();
-
-    private static string Unescaped(Match escape)
-    {
-        var code = uint.Parse(escape.ValueSpan[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-        return code is > 0x10FFFF or (>= 0xD800 and <= 0xDFFF) ? escape.Value : char.ConvertFromUtf32((int)code);
+            )
+                return true;
+        }
+        return false;
     }
 
     // The class, or one of its constructors, which is what the name in a `new` expression binds to.
@@ -547,11 +559,15 @@ internal sealed partial class ServiceInterfaces : IMigration
         foreach (var declaration in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
         {
             if (
-                semantics.GetDeclaredSymbol(declaration, token) is { } declared
+                declaration.BaseList is not null
+                && semantics.GetDeclaredSymbol(declaration, token) is { } declared
                 && declared.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default)
             )
                 return true;
         }
+
+        if (!CSharpFileIndex.Of(root).HasIdentifier(contract.Name))
+            return false;
 
         foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>())
         {
@@ -646,8 +662,10 @@ internal sealed partial class ServiceInterfaces : IMigration
         CancellationToken token
     )
     {
-        foreach (var expression in root.DescendantNodes().OfType<ExpressionSyntax>())
+        foreach (var node in root.DescendantNodes(ShouldDescendForContractUse))
         {
+            if (node is not ExpressionSyntax expression || CanSkipContractCheck(expression))
+                continue;
             if (
                 !SymbolEqualityComparer.Default.Equals(semantics.GetTypeInfo(expression, token).Type, service)
                 || semantics.GetSymbolInfo(expression, token).Symbol is ITypeSymbol
@@ -659,6 +677,85 @@ internal sealed partial class ServiceInterfaces : IMigration
         }
 
         return true;
+    }
+
+    private static bool ShouldDescendForContractUse(SyntaxNode node) =>
+        node
+            is not (
+                UsingDirectiveSyntax
+                or AttributeListSyntax
+                or BaseListSyntax
+                or TypeParameterListSyntax
+                or TypeParameterConstraintClauseSyntax
+            )
+        && !IsPureTypeSlot(node);
+
+    private static bool IsPureTypeSlot(SyntaxNode node) =>
+        node.Parent switch
+        {
+            BaseNamespaceDeclarationSyntax ns => ns.Name == node,
+            TypeArgumentListSyntax => true,
+            VariableDeclarationSyntax declaration => declaration.Type == node && node is not ArrayTypeSyntax,
+            ParameterSyntax parameter => parameter.Type == node && node is not ArrayTypeSyntax,
+            PropertyDeclarationSyntax property => property.Type == node && node is not ArrayTypeSyntax,
+            EventDeclarationSyntax evt => evt.Type == node && node is not ArrayTypeSyntax,
+            IndexerDeclarationSyntax indexer => indexer.Type == node && node is not ArrayTypeSyntax,
+            MethodDeclarationSyntax method => method.ReturnType == node && node is not ArrayTypeSyntax,
+            DelegateDeclarationSyntax del => del.ReturnType == node && node is not ArrayTypeSyntax,
+            LocalFunctionStatementSyntax local => local.ReturnType == node && node is not ArrayTypeSyntax,
+            ObjectCreationExpressionSyntax creation => creation.Type == node && node is not ArrayTypeSyntax,
+            CastExpressionSyntax cast => cast.Type == node && node is not ArrayTypeSyntax,
+            TypeOfExpressionSyntax typeOf => typeOf.Type == node && node is not ArrayTypeSyntax,
+            DefaultExpressionSyntax def => def.Type == node && node is not ArrayTypeSyntax,
+            _ => false,
+        };
+
+    private static bool CanSkipContractCheck(ExpressionSyntax expression)
+    {
+        if (
+            expression
+                is PredefinedTypeSyntax
+                    or QualifiedNameSyntax
+                    or AliasQualifiedNameSyntax
+                    or NullableTypeSyntax
+                    or ArrayTypeSyntax
+                    or PointerTypeSyntax
+                    or RefTypeSyntax
+                    or FunctionPointerTypeSyntax
+                    or TupleTypeSyntax
+                    or InterpolatedStringExpressionSyntax
+                    or TypeOfExpressionSyntax
+                    or SizeOfExpressionSyntax
+                    or ThisExpressionSyntax
+                    or BaseExpressionSyntax
+                    or AnonymousFunctionExpressionSyntax
+                    or ArrayCreationExpressionSyntax
+                    or ImplicitArrayCreationExpressionSyntax
+                    or CollectionExpressionSyntax
+            || (expression is LiteralExpressionSyntax literal && !literal.IsKind(SyntaxKind.DefaultLiteralExpression))
+            || IsPureTypeSlot(expression)
+        )
+            return true;
+
+        return expression.Parent switch
+        {
+            MemberAccessExpressionSyntax access when access.Name == expression => true,
+            ParenthesizedExpressionSyntax => true,
+            ExpressionStatementSyntax => true,
+            PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } => true,
+            BinaryExpressionSyntax
+            {
+                RawKind: (int)SyntaxKind.CoalesceExpression
+                    or (int)SyntaxKind.EqualsExpression
+                    or (int)SyntaxKind.NotEqualsExpression,
+            } => true,
+            IsPatternExpressionSyntax
+            {
+                Pattern: ConstantPatternSyntax or UnaryPatternSyntax { Pattern: ConstantPatternSyntax },
+            } => true,
+            ConditionalExpressionSyntax conditional when conditional.Condition != expression => true,
+            _ => false,
+        };
     }
 
     private static bool IsContractUse(

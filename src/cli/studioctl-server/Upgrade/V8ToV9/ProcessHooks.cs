@@ -7,6 +7,16 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
 internal sealed class ProcessHooks : IMigration
 {
+    private static readonly HashSet<string> _diRegistrationMethods = new(StringComparer.Ordinal)
+    {
+        "AddTransient",
+        "AddScoped",
+        "AddSingleton",
+        "TryAddTransient",
+        "TryAddScoped",
+        "TryAddSingleton",
+    };
+
     public string Id => "csharp.processHooks";
     public string Name => "Process hooks and Storage calls";
     public string CleanMessage => "No v8 process hooks or Storage calls to port";
@@ -36,28 +46,45 @@ internal sealed class ProcessHooks : IMigration
                 return;
             }
             var changes = new Changes(files);
+            var rawHooks = Hook.Find(files).ToList();
+            var hookMethods =
+                rawHooks.Count > 0 ? rawHooks.Select(h => h.Method.Name).ToHashSet(StringComparer.Ordinal) : null;
             var registrations = new List<Registration>();
             var calls = new Dictionary<IMethodSymbol, string>(SymbolEqualityComparer.Default);
             foreach (var file in files)
             {
                 run.Token.ThrowIfCancellationRequested();
+                var index = CSharpFileIndex.Of(file.Root);
+                var hasDi = index.HasAnyIdentifier(_diRegistrationMethods);
+                var hasHookCall = hookMethods is not null && index.HasAnyIdentifier(hookMethods);
+                if (!hasDi && !hasHookCall)
+                    continue;
                 foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
+                    var name = ApiUses.Method(call)?.Identifier.ValueText;
+                    if (name is null)
+                        continue;
+                    var checkDi = hasDi && _diRegistrationMethods.Contains(name);
+                    var checkCall = hasHookCall && hookMethods is not null && hookMethods.Contains(name);
+                    if (!checkDi && !checkCall)
+                        continue;
                     if (file.Semantics?.GetSymbolInfo(call).Symbol is not IMethodSymbol method)
                         continue;
-                    calls.TryAdd(
-                        (method.ReducedFrom ?? method).OriginalDefinition,
-                        $"{file.Path.Value[4..]}:{CSharpFile.Line(call)}"
-                    );
+                    if (checkCall)
+                        calls.TryAdd(
+                            (method.ReducedFrom ?? method).OriginalDefinition,
+                            $"{file.Path.Value[4..]}:{CSharpFile.Line(call)}"
+                        );
                     if (
-                        method.ContainingNamespace?.Name is "DependencyInjection" or "Extensions"
+                        checkDi
+                        && method.ContainingNamespace?.Name is "DependencyInjection" or "Extensions"
                         && Registration.From(file, call) is { } registration
                     )
                         registrations.Add(registration);
                 }
             }
             var hooks = new List<Hook>();
-            foreach (var hook in Hook.Find(files))
+            foreach (var hook in rawHooks)
             {
                 if (hook.Obstacle(calls) is not { } reason)
                 {
