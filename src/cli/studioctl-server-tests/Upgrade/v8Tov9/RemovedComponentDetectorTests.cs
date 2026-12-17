@@ -61,6 +61,36 @@ public sealed class RemovedComponentDetectorTests : IDisposable
     }
 
     [Fact]
+    public async Task ReportsTheTaskFoldersALayoutSetEndsUpIn()
+    {
+        _app.Write(
+            "ui/layout-sets.json",
+            """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1","Task_2"]}]}"""
+        );
+        _app.Write("ui/form/Settings.json", """{"pages":{"order":["Form"]}}""");
+        _app.Write(
+            "ui/form/layouts/Form.json",
+            """{ "data": { "layout": [{ "id": "people", "type": "SimpleTable", "title": "People", "columns": [] }] } }"""
+        );
+        _app.Write("config/applicationmetadata.json", """{"dataTypes":[{"id":"model"}]}""");
+        _app.Write(
+            "config/process/process.bpmn",
+            BpmnBuilder.Process(BpmnBuilder.Task("Task_1", "data"), BpmnBuilder.Task("Task_2", "data"))
+        );
+        var report = new UpgradeReport();
+
+        await _app.Pipeline(report, TestContext.Current.CancellationToken).Run(new LayoutMigrations(_app.Root).Rules());
+
+        Assert.False(Directory.Exists(Path.Combine(_app.Root, "App", "ui", "form")));
+        var finding = Assert.Single(report.Findings, f => f.Code == "layouts.removedComponent");
+        Assert.Contains(
+            "`SimpleTable`: Task_1/layouts/Form.json ('people'), Task_2/layouts/Form.json ('people').",
+            finding.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task ReportsNothingForComponentsV9Has()
     {
         _app.Write(

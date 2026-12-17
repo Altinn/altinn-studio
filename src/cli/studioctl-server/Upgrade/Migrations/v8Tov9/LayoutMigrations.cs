@@ -59,6 +59,17 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
             context => MoveToTasks(context, Retained()),
             "No layout-sets.json found"
         );
+        // After the folder moves, so that the paths it reports are the ones the app ends up with.
+        yield return Migration.Define(
+            "layouts.removedComponents",
+            "Removed components",
+            async context => new MigrationResult(
+                await LayoutMigrationWorkspace.Load(projectFolder, context.CancellationToken) is { } workspace
+                    ? RemovedComponentDetector.Detect(workspace)
+                    : []
+            ),
+            "No removed components found"
+        );
 
         LegacyRuleInputs Inputs(MigrationContext context) => inputs ??= new LegacyRuleInputs(context.App);
 
@@ -100,7 +111,6 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
         DatepickerTimeStampMigrator.Apply(workspace);
         HeadingLayoutMigration.Apply(workspace);
         FileUploadWithTagLayoutMigration.Apply(workspace);
-        var removedComponents = RemovedComponentDetector.Detect(workspace);
         var properties = ComponentFormPropertiesMigration.Apply(workspace);
         var optionSources = OptionSourceMigration.Apply(workspace);
         var unreadProperties = UnreadLayoutPropertiesMigration.Apply(workspace);
@@ -131,7 +141,6 @@ internal sealed class LayoutMigrations(string projectFolder, CSharpSourceScanner
                     [.. rules.Counts.Select(rule => UpgradeEvidence.File(rule.File))]
                 )
             );
-        pages.AddRange(removedComponents);
         pages.AddRange(properties.Report.Findings);
         pages.AddRange(optionSources.Report.Findings);
         pages.AddRange(unreadProperties.Report.Findings);
