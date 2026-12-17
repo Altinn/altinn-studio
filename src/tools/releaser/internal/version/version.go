@@ -2,6 +2,7 @@
 package version
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -69,4 +70,59 @@ func (v *Version) String() string {
 // Prerelease versions are never considered patch releases regardless of patch number.
 func (v *Version) IsPatchRelease() bool {
 	return !v.IsPrerelease && v.Patch > 0
+}
+
+// Compare orders two versions by semver 2.0 precedence. It returns a negative number when v
+// precedes other, zero when they have the same precedence and a positive number otherwise.
+func (v *Version) Compare(other *Version) int {
+	if c := cmp.Compare(v.Major, other.Major); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(v.Minor, other.Minor); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(v.Patch, other.Patch); c != 0 {
+		return c
+	}
+	return comparePrerelease(v.Prerelease, other.Prerelease)
+}
+
+// comparePrerelease orders prerelease identifiers, where a release without one comes last.
+func comparePrerelease(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == "":
+		return 1
+	case b == "":
+		return -1
+	}
+
+	aParts := strings.Split(a, ".")
+	bParts := strings.Split(b, ".")
+	for i := range min(len(aParts), len(bParts)) {
+		if c := compareIdentifier(aParts[i], bParts[i]); c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(aParts), len(bParts))
+}
+
+// compareIdentifier orders numeric identifiers numerically and below alphanumeric ones, which
+// are ordered as ASCII text.
+func compareIdentifier(a, b string) int {
+	aNum, aErr := strconv.Atoi(a)
+	bNum, bErr := strconv.Atoi(b)
+	aIsNum := aErr == nil
+	bIsNum := bErr == nil
+	switch {
+	case aIsNum && bIsNum:
+		return cmp.Compare(aNum, bNum)
+	case aIsNum:
+		return -1
+	case bIsNum:
+		return 1
+	default:
+		return strings.Compare(a, b)
+	}
 }

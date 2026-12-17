@@ -231,3 +231,58 @@ func TestPrereleaseVersionFields(t *testing.T) {
 		t.Error("IsPrerelease = false, want true")
 	}
 }
+
+func TestCompare(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{a: "v9.0.0", b: "v9.0.0", want: 0},
+		{a: "v9.0.0-preview.18", b: "v9.0.0-preview.18", want: 0},
+		{a: "v9.0.0", b: "v10.0.0", want: -1},
+		{a: "v9.1.0", b: "v9.0.9", want: 1},
+		{a: "v9.0.1", b: "v9.0.2", want: -1},
+		// Numeric identifiers compare as numbers, not text.
+		{a: "v9.0.0-preview.9", b: "v9.0.0-preview.18", want: -1},
+		// A release comes after its prereleases.
+		{a: "v9.0.0", b: "v9.0.0-rc.1", want: 1},
+		{a: "v9.0.0-preview.18", b: "v9.0.0", want: -1},
+		// Alphanumeric identifiers compare as ASCII text.
+		{a: "v9.0.0-rc.1", b: "v9.0.0-preview.18", want: 1},
+		// A numeric identifier comes before an alphanumeric one.
+		{a: "v9.0.0-1", b: "v9.0.0-alpha", want: -1},
+		// More identifiers come after fewer when the shared ones are equal.
+		{a: "v9.0.0-preview", b: "v9.0.0-preview.1", want: -1},
+		// The patch decides before any prerelease does.
+		{a: "v9.0.1-preview.1", b: "v9.0.0", want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.a+" vs "+tt.b, func(t *testing.T) {
+			a, err := version.Parse(tt.a)
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", tt.a, err)
+			}
+			b, err := version.Parse(tt.b)
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", tt.b, err)
+			}
+			if got := sign(a.Compare(b)); got != tt.want {
+				t.Errorf("Compare(%s, %s) = %d, want %d", tt.a, tt.b, got, tt.want)
+			}
+			if got := sign(b.Compare(a)); got != -tt.want {
+				t.Errorf("Compare(%s, %s) = %d, want %d", tt.b, tt.a, got, -tt.want)
+			}
+		})
+	}
+}
+
+func sign(n int) int {
+	switch {
+	case n < 0:
+		return -1
+	case n > 0:
+		return 1
+	default:
+		return 0
+	}
+}
