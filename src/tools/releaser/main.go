@@ -427,35 +427,6 @@ Options:
 	return nil
 }
 
-func shouldPromptPrepare(dryRun, assumeYes, interactive bool) bool {
-	return !dryRun && !assumeYes && interactive
-}
-
-func isInteractiveInput(in *os.File) bool {
-	if in == nil {
-		return false
-	}
-	info, err := in.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
-}
-
-func validateWorkflowExecutionContext(dryRun bool) error {
-	if dryRun {
-		return nil
-	}
-	if isCIEnvironment() {
-		return nil
-	}
-	return errWorkflowRequiresCI
-}
-
-func isCIEnvironment() bool {
-	return os.Getenv("CI") == "true"
-}
-
 func runUpdateAppTemplate(args []string) error {
 	fs := flag.NewFlagSet("update-app-template", flag.ExitOnError)
 	release := fs.String("version", "", "Released app version (e.g., 9.0.0-preview.19)")
@@ -494,4 +465,33 @@ Options:
 	}
 	fmt.Printf("Left %s as it is: %s\n", update.TemplateDir, update.Reason)
 	return nil
+}
+
+func shouldPromptPrepare(dryRun, assumeYes, interactive bool) bool {
+	return !dryRun && !assumeYes && interactive
+}
+
+func isInteractiveInput(in *os.File) bool {
+	if in == nil {
+		return false
+	}
+	info, err := in.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
+}
+
+func validateWorkflowExecutionContext(dryRun bool) error {
+	if dryRun {
+		return nil
+	}
+	if isCIEnvironment() {
+		return nil
+	}
+	return errWorkflowRequiresCI
+}
+
+func isCIEnvironment() bool {
+	return os.Getenv("CI") == "true"
 }
