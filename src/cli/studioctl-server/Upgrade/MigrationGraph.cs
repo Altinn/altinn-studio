@@ -71,12 +71,7 @@ internal sealed class MigrationGraph
 /// <param name="Required">Whether the migration requires the earlier one to have completed.</param>
 /// <param name="LeftFiles">
 /// Files the earlier one edits that the migration reads or edits, so that it works on what the earlier one left.
-/// <c>null</c> when there are none. A migration that neither requires the earlier one nor works on what it left
-/// waits only so that the earlier one has read the files before they are edited, and how the earlier one ended
-/// makes no difference to it.
+/// <c>null</c> when there are none. How the earlier one ended makes a difference only to a migration that requires
+/// it: one that works on what a required migration left does not run when that migration did not.
 /// </param>
-internal sealed record Wait(int Migration, bool Required, FilePattern? LeftFiles)
-{
-    /// <summary>Whether how the earlier migration ended decides what the migration can do.</summary>
-    public bool DependsOnIt => Required || LeftFiles is not null;
-}
+internal sealed record Wait(int Migration, bool Required, FilePattern? LeftFiles);

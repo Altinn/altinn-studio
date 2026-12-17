@@ -33,7 +33,10 @@ internal sealed class TaskFolders : IMigration
     private const string SubformType = "subform";
     private const string ReceiptType = "receipt";
 
-    public string Id => "layouts.tasks";
+    /// <summary>The ID of the move, which the migrations that work in task folders require.</summary>
+    public const string MigrationId = "layouts.tasks";
+
+    public string Id => MigrationId;
     public string Name => "Task folders";
     public string CleanMessage => "The app has no layout sets";
 

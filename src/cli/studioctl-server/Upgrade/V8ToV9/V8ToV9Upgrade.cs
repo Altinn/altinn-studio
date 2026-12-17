@@ -366,16 +366,18 @@ internal sealed class V8ToV9Upgrade(
             new DataProcessing(),
             new RuleFiles(),
             new TaskFolders(),
-            new SubformPdfConfig(),
-            new InvalidValidationMasks(),
-            new ServiceTaskPages(),
+            // These work in the task folders, and wait until every UI folder is in one.
+            InTaskFolders(new SubformPdfConfig()),
+            InTaskFolders(new InvalidValidationMasks()),
+            InTaskFolders(new ServiceTaskPages()),
             new IndexCshtml(),
             // After TaskFolders so findings name the final task folder paths and read migrated App/ui/Settings.json.
             new NavigationValidation(),
             new DataTypeTaskIds(),
-            new PdfServiceTasks(),
+            InTaskFolders(new PdfServiceTasks()),
             new ServiceOwnerPolicy(),
-            new EFormidlingServiceTasks(),
+            // Puts its task after the PDF task inserted for the same task.
+            InTaskFolders(new EFormidlingServiceTasks()),
             // After the migrations that put PDF and eFormidling service tasks into the process.
             new InsertedServiceTaskPolicy(),
             new FeedbackTasksBehindServiceTasks(),
@@ -389,10 +391,12 @@ internal sealed class V8ToV9Upgrade(
             // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
             new SchemaRefs(usePackageVersion: !useStudioProjects),
         ];
+        // An app must never end up with v9 code or configuration on v8 packages. Checks can still report.
         return [framework, .. after.Select(migration => new Requiring(migration, framework.Id))];
     }
 
-    // An app must never end up with v9 code or configuration on v8 packages. Checks can still report.
+    private static Requiring InTaskFolders(IMigration migration) => new(migration, TaskFolders.MigrationId);
+
     private sealed class Requiring(IMigration inner, string requiredId) : IMigration
     {
         public string Id => inner.Id;

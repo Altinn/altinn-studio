@@ -150,7 +150,7 @@ public sealed class SchedulerTests
     }
 
     [Fact]
-    public async Task AFailedMigrationChangesNothingAndBlocksOnlyWhatWaitsForIt()
+    public async Task AFailedMigrationChangesNothingAndBlocksOnlyWhatRequiresIt()
     {
         var fails = new TestMigration(
             "fails",
@@ -165,25 +165,36 @@ public sealed class SchedulerTests
             }
         );
 
+        var requiresIt = new TestMigration(
+            "requires it",
+            migration =>
+            {
+                migration.Requires("fails");
+                var edit = migration.Edits(Names.A);
+                migration.Runs(run =>
+                    Names.Add(run.Open(edit) ?? throw new InvalidOperationException("No file."), "requires it")
+                );
+            }
+        );
+
         var run = await UpgradeRun.Of(
             Names.App("a.json", "b.json"),
             fails,
             Names.Adds("after it", Names.A),
-            Names.Adds("after that", Names.A),
+            requiresIt,
             Names.Adds("beside it", Names.B)
         );
 
-        Assert.Empty(Names.In(run, "a.json"));
         var failed = run.Step("fails");
         Assert.Equal(StepStatus.Failed, failed.Status);
         Assert.Empty(failed.ChangedFiles);
         Assert.Equal(("migration.failed", "It went wrong."), (failed.Findings[0].Code, failed.Findings[0].Message));
-        foreach (var blocked in new[] { run.Step("after it"), run.Step("after that") })
-        {
-            Assert.Equal(StepStatus.Blocked, blocked.Status);
-            Assert.Equal(["fails"], blocked.BlockedBy);
-            Assert.Empty(blocked.Findings);
-        }
+        Assert.Equal(StepStatus.Completed, run.Step("after it").Status);
+        Assert.Equal(["after it"], Names.In(run, "a.json"));
+        var blocked = run.Step("requires it");
+        Assert.Equal(StepStatus.Blocked, blocked.Status);
+        Assert.Equal(["fails"], blocked.BlockedBy);
+        Assert.Empty(blocked.Findings);
         Assert.Equal(StepStatus.Completed, run.Step("beside it").Status);
         Assert.Equal(["beside it"], Names.In(run, "b.json"));
     }
@@ -323,7 +334,7 @@ public sealed class SchedulerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AMigrationThatOnlyReadAFileDoesNotBlockALaterOneThatEditsIt(bool fails)
+    public async Task AMigrationThatDidNotApplyDoesNotBlockALaterOneThatOnlySharesItsFiles(bool fails)
     {
         var manual = new TestMigration(
             "manual",
@@ -357,10 +368,8 @@ public sealed class SchedulerTests
         Assert.Equal(fails ? StepStatus.Failed : StepStatus.Blocked, run.Step("reads").Status);
         Assert.Equal(StepStatus.Completed, run.Step("edits what was read").Status);
         Assert.Equal(["edits what was read"], Names.In(run, "a.json"));
-        var blocked = run.Step("edits what was edited");
-        Assert.Equal(StepStatus.Blocked, blocked.Status);
-        Assert.Equal([fails ? "reads" : "manual"], blocked.BlockedBy);
-        Assert.Empty(Names.In(run, "b.json"));
+        Assert.Equal(StepStatus.Completed, run.Step("edits what was edited").Status);
+        Assert.Equal(["edits what was edited"], Names.In(run, "b.json"));
     }
 
     [Theory]

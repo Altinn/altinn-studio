@@ -145,8 +145,17 @@ public sealed class AppUpgradeEndpointsTests
                 migration.Runs(_ => { });
             }
         );
+        var process = new TestMigration(
+            "process",
+            migration =>
+            {
+                migration.Requires("move");
+                migration.Edits(Names.A);
+                migration.Runs(_ => { });
+            }
+        );
         using var app = new TestAppFolder(Names.App("a.json"));
-        using var service = new AppUpgradeService(_ => new TestUpgrade(manual, move, Names.Adds("process", Names.A)));
+        using var service = new AppUpgradeService(_ => new TestUpgrade(manual, move, process));
         var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true);
 
         var result = await service.RunAsync(request, TestContext.Current.CancellationToken);

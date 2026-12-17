@@ -35,6 +35,68 @@ public sealed class TaskFoldersTests
     private static IEnumerable<string> Found(UpgradeRun run) =>
         run.Step("layouts.tasks").Findings.Select(finding => finding.Code);
 
+    private const string RuleFile = "App/ui/form/RuleConfiguration.json";
+
+    // A v8 app with PDF on, whose one show/hide rule the upgrade cannot convert, or without that rule.
+    private static TestApp WithPdfAndARule(bool ruleLeft) =>
+        TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]}]}""")
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile(RuleFile, Rules(ruleLeft))
+            .WithFile("App/ui/form/RuleHandler.js", "var conditionalRuleHandlerObject = { today: () => new Date() };")
+            .WithFile(
+                AppPaths.Metadata,
+                """{"$schema":"https://altinncdn.no/schemas/json/application/application-metadata.schema.v1.json","dataTypes":[{"id":"model"}],"enablePdfCreation":true}"""
+            )
+            .WithFile(AppPaths.Process, Process(("Task_1", "data")));
+
+    private static string Rules(bool ruleLeft) =>
+        ruleLeft
+            ? """{"data":{"conditionalRendering":{"legacy-rule":{"selectedFunction":"today","inputParams":{"value":"model.value"},"selectedAction":"Hide","selectedFields":{"target":"name"}}}}}"""
+            : """{"data":{"conditionalRendering":{}}}""";
+
+    [Fact]
+    public async Task AWaitingMoveHoldsBackOnlyTheMigrationsThatWorkInTaskFolders()
+    {
+        var run = await UpgradeRun.Of(
+            V8App.Upgradable(WithPdfAndARule(ruleLeft: true)),
+            [.. new V8ToV9Upgrade().Migrations()]
+        );
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.conditionalRendering").Status);
+        Assert.Equal(StepStatus.Blocked, run.Step("layouts.tasks").Status);
+        var pdf = run.Step("app.pdfServiceTasks");
+        Assert.Equal(StepStatus.Blocked, pdf.Status);
+        Assert.Equal(["layouts.conditionalRendering"], pdf.BlockedBy);
+        Assert.Contains("\"enablePdfCreation\":true", run.Text(AppPaths.Metadata), StringComparison.Ordinal);
+        Assert.Equal(StepStatus.Completed, run.Step("app.schemaRefs").Status);
+        Assert.Contains(
+            "https://altinn.studio/designer/app-dist/9.0.0/schemas/json/application/application-metadata.schema.v1.json",
+            run.Text(AppPaths.Metadata),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task UpgradingAgainAfterTheWorkAWaitingMoveNeedsGivesWhatOneUpgradeOfTheFinishedAppGives()
+    {
+        var upgrade = new V8ToV9Upgrade();
+        var first = await UpgradeRun.Of(V8App.Upgradable(WithPdfAndARule(ruleLeft: true)), [.. upgrade.Migrations()]);
+        var worked = first.Result.With(
+            AppPath.Parse(RuleFile),
+            new AppFileContent(TextContent.From(Rules(ruleLeft: false)))
+        );
+
+        var again = await UpgradeRun.Of(worked, [.. upgrade.Migrations()]);
+        var once = await UpgradeRun.Of(V8App.Upgradable(WithPdfAndARule(ruleLeft: false)), [.. upgrade.Migrations()]);
+
+        Assert.Equal(StepStatus.Completed, again.Step("app.pdfServiceTasks").Status);
+        Assert.Equal(once.Result.Paths.ToArray(), again.Result.Paths.ToArray());
+        foreach (var path in once.Result.Paths)
+            Assert.Equal(once.Text(path.Value), again.Text(path.Value));
+    }
+
     [Fact]
     public async Task ATaskFolderWithADeclaredDefaultDataTypeNeedsNoMappingOnTheNextUpgrade()
     {

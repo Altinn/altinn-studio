@@ -46,7 +46,6 @@ public sealed class MigrationGraphTests
             [new Wait(0, Required: false, new FilePattern("a.json")), new Wait(1, Required: false, null)],
             graph.WaitsFor(2)
         );
-        Assert.Equal([true, false], graph.WaitsFor(2).Select(wait => wait.DependsOnIt));
     }
 
     [Fact]
