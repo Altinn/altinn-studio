@@ -38,9 +38,6 @@ env:
   DESIGNER_SERVER_PARAMETERS: resolve
   REPOS_HOST: altinn-repositories-public.default.svc.cluster.local
   PREVIEW_SERVICE_HOST: altinn-preview.default.svc.cluster.local
-  # nginx resolves this name when loading its config. The startup probe separately
-  # checks that nginx has discovered an upstream.
-  RESOLVER: kube-dns.kube-system.svc.cluster.local
   LISTEN_DIRECTIVE: "443 ssl"
   OTEL_ENDPOINT: http://otel-router.observability.svc.cluster.local:4317
   OTEL_SERVICE_NAME: studio-loadbalancer
