@@ -7,7 +7,8 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// <summary>
 /// Removes the settings that v9 takes from the runtime, or from studioctl for a local run. The runtime's values
 /// override the app's files, so a value in a file is never read and only goes stale. A file that gave one of them
-/// another value than v8 gave the app is named, since the app may have depended on it.
+/// another value than v8 gave the app is named, since the app may have depended on it. A section that the removal
+/// leaves with nothing in it goes too.
 /// </summary>
 internal sealed class RuntimeSettings : IMigration
 {
@@ -32,13 +33,15 @@ internal sealed class RuntimeSettings : IMigration
                     var key = setting.Setting.Key;
                     // A text parses whatever it says.
                     _ = parser.TryParse(setting.Setting, out var value, out _);
-                    if (writer.Remove(setting.Setting))
+                    if (parser.IsConfigured(setting.Setting))
                         (value is null || setting.IsV8Value(value.Value) ? v8 : own).Add(
                             new Evidence(file.Path, value?.Range.Start.Line ?? 0, key)
                         );
                     else if (HoldsMore(parser, key))
                         kept.Add(new Evidence(file.Path, Symbol: key));
                 }
+
+                writer.RemoveWithEmptiedSections(V8Settings.RuntimeSettings.Select(setting => setting.Setting));
 
                 Report(
                     v8,

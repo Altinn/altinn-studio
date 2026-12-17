@@ -100,14 +100,36 @@ public sealed class AppSettingsDocumentTests
         Assert.Equal(expected, edit.ToContent().Value);
     }
 
+    [Theory]
+    [InlineData(
+        "{\n  \"Section\": {\n    \"Text\": \"a\",\n    \"Inner\": { \"Flag\": true }\n  },\n  \"Other\": 1\n}",
+        "{\n  \"Other\": 1\n}"
+    )]
+    [InlineData("""{"Section":{"Text":"a","Inner":{"Flag":true,"Kept":1}}}""", """{"Section":{"Inner":{"Kept":1}}}""")]
+    [InlineData("""{"Section":{"Text":"a","Empty":{}},"Before":{}}""", """{"Section":{"Empty":{}},"Before":{}}""")]
+    [InlineData("""{"Section":{"Text":"a","List":[]}}""", """{"Section":{"List":[]}}""")]
+    [InlineData("""{"Section:Inner":{"Flag":false},"Section":{"Text":null}}""", """{}""")]
+    public void SettingsAreRemovedWithTheSectionsThatAreLeftWithNothingInThem(string text, string expected)
+    {
+        var document = Document(text);
+        var edit = document.Edit();
+
+        Assert.True(
+            new AppSettingsWriter(document, edit).RemoveWithEmptiedSections([_text, AppSetting.Text(_flag.Key)])
+        );
+
+        Assert.Equal(expected, edit.ToContent().Value);
+    }
+
     [Fact]
     public void RemovingASettingTheFileDoesNotGiveChangesNothing()
     {
-        var document = Document("""{"Section":{"Text":{"Nested":1}}}""");
+        var document = Document("""{"Section":{"Text":{"Nested":1}},"Empty":{}}""");
         var edit = document.Edit();
 
         Assert.False(new AppSettingsWriter(document, edit).Remove(_text));
         Assert.False(new AppSettingsWriter(document, edit).Remove(_flag));
+        Assert.False(new AppSettingsWriter(document, edit).RemoveWithEmptiedSections([_text]));
 
         Assert.Same(document.Content, edit.ToContent());
         Assert.Throws<ArgumentException>(() => new AppSettingsWriter(Document("{}"), edit));

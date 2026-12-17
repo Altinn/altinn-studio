@@ -54,8 +54,6 @@ public sealed class RuntimeSettingsTests
               },
               "PlatformSettings": {
                 "SubscriptionKey": "retrieved from environment at runtime"
-              },
-              "EFormidlingClientSettings": {
               }
             }
             """,
@@ -114,16 +112,8 @@ public sealed class RuntimeSettingsTests
 
         var run = await UpgradeRun.Of(app, new RuntimeSettings());
 
-        Assert.Equal(
-            """
-            {
-              "generalSettings": {
-              }
-            }
-            """,
-            run.Text(Development)
-        );
-        Assert.Equal("""{"GeneralSettings":{}}""", run.Text(Settings));
+        Assert.Equal("{\n}", run.Text(Development));
+        Assert.Equal("{}", run.Text(Settings));
         Assert.Equal(
             [("runtimeSettings.review", Development), ("runtimeSettings.removed", Settings)],
             run.Step(Id).Findings.Select(finding => (finding.Code, finding.Evidence[0].Path.Value))
@@ -135,6 +125,115 @@ public sealed class RuntimeSettingsTests
         );
         Assert.DoesNotContain("altinn3local", review.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("tt02", review.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RemovesTheAddressKestrelListensOnAndTheSectionsThatLeavesEmpty()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Settings,
+                """
+                {
+                  "Kestrel": {
+                    "EndPoints": {
+                      "Http": {
+                        "Url": "http://*:5005"
+                      }
+                    }
+                  },
+                  "AppSettings": {
+                    "RegisterEventsWithEventsComponent": false
+                  }
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new RuntimeSettings());
+
+        Assert.Equal(
+            """
+            {
+              "AppSettings": {
+                "RegisterEventsWithEventsComponent": false
+              }
+            }
+            """,
+            run.Text(Settings)
+        );
+        var removed = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal("runtimeSettings.removed", removed.Code);
+        Assert.Equal("Kestrel:EndPoints:Http:Url", Assert.Single(removed.Evidence).Symbol);
+    }
+
+    [Fact]
+    public async Task NamesAFileWhereKestrelListenedElsewhereAndKeepsItsOtherEndpoints()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Settings,
+                """
+                {
+                  "Kestrel": {
+                    "EndPoints": {
+                      "Http": {
+                        "Url": "http://*:0"
+                      },
+                      "Admin": {
+                        "Url": "http://*:5006"
+                      }
+                    }
+                  }
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new RuntimeSettings());
+
+        Assert.Equal(
+            """
+            {
+              "Kestrel": {
+                "EndPoints": {
+                  "Admin": {
+                    "Url": "http://*:5006"
+                  }
+                }
+              }
+            }
+            """,
+            run.Text(Settings)
+        );
+        var review = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal("runtimeSettings.review", review.Code);
+        Assert.Equal("Kestrel:EndPoints:Http:Url", Assert.Single(review.Evidence).Symbol);
+    }
+
+    [Fact]
+    public async Task KeepsASectionThatHadNothingInItBefore()
+    {
+        const string settings = """{"Kestrel":{},"GeneralSettings":{"HostName":"local.altinn.cloud","Empty":{}}}""";
+
+        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(Settings, settings), new RuntimeSettings());
+
+        Assert.Equal("""{"Kestrel":{},"GeneralSettings":{"Empty":{}}}""", run.Text(Settings));
+    }
+
+    [Fact]
+    public async Task RemovesASectionThatTheObsoleteSettingsAndTheseLeaveEmptyTogether()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Settings,
+                """{"AppSettings":{"EnforceDataTypeTaskId":true,"RuntimeCookieName":"AltinnStudioRuntime"},"Other":1}"""
+            );
+
+        var run = await UpgradeRun.Of(app, new ObsoleteSettings(), new RuntimeSettings());
+
+        Assert.Equal("""{"Other":1}""", run.Text(Settings));
     }
 
     [Fact]
@@ -177,7 +276,7 @@ public sealed class RuntimeSettingsTests
         var run = await UpgradeRun.Of(app, new RuntimeSettings());
 
         Assert.Equal(settings, run.Text(Settings));
-        Assert.Equal("""{"GeneralSettings":{}}""", run.Text(Development));
+        Assert.Equal("{}", run.Text(Development));
         var warning = Assert.Single(run.Step(Id).Findings, finding => finding.Code == "runtimeSettings.remove");
         Assert.Equal(FindingKind.Warning, warning.Kind);
         Assert.Equal("GeneralSettings:HostName", Assert.Single(warning.Evidence).Symbol);

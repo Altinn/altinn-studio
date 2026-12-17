@@ -47,13 +47,19 @@ public sealed class V8SettingsTests
     }
 
     [Fact]
-    public void TheRuntimeSettingsAreTheKeysOfTheV9RuntimeConfiguration()
+    public void TheRuntimeSettingsAreTheKeysThatV9GetsFromTheRuntime()
     {
         RuntimeVersionSetup nine = TestContract.Value.RuntimeVersions.Single(version => version.Version.Number == 9);
+        // An environment variable names a configuration key with __ where the key has :.
+        var startupKeys = nine
+            .StartupValues.Where(value => value.Name.Contains("__", StringComparison.Ordinal))
+            .Select(value => value.Name.Replace("__", ":", StringComparison.Ordinal));
 
+        Assert.Contains("Kestrel:EndPoints:Http:Url", startupKeys);
         Assert.Equal(
             nine.RuntimeConfiguration.Concat(nine.FormsApp.RuntimeConfiguration)
                 .Select(key => key.Name)
+                .Concat(startupKeys)
                 .OrderBy(key => key, StringComparer.Ordinal),
             V8Settings
                 .RuntimeSettings.Select(setting => setting.Setting.Key)

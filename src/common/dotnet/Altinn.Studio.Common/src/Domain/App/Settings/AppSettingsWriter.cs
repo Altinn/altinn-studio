@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using Altinn.Studio.Common.Serialization;
 
@@ -82,6 +83,73 @@ sealed class AppSettingsWriter
         }
 
         return removed;
+    }
+
+    /// <summary>
+    /// Removes settings, whatever they are given, and each section that this leaves with nothing in it. A section that
+    /// had nothing in it before stays. Returns whether the file gave any of them a value, which includes <c>null</c>.
+    /// </summary>
+    public bool RemoveWithEmptiedSections<T>(IEnumerable<AppSetting<T>> settings)
+    {
+        SerializationCompat.ThrowIfNull(settings, nameof(settings));
+        var removed = new HashSet<int>();
+        foreach (AppSetting<T> setting in settings)
+        {
+            SerializationCompat.ThrowIfNull(setting, nameof(settings));
+            if (_document.TryFind(setting.Key, out AppSettingsDocument.Place place))
+            {
+                removed.Add(place.Property.Key.Start);
+            }
+        }
+
+        if (removed.Count == 0)
+        {
+            return false;
+        }
+
+        RemoveFrom(_document.Root, removed);
+        return true;
+    }
+
+    // Removes from an object what goes, and from each object in it that stays what goes there. The edit cannot remove
+    // a property inside one it removes.
+    private void RemoveFrom(NanoJsonValue container, HashSet<int> removed)
+    {
+        foreach (NanoJsonProperty property in container.EnumerateObject())
+        {
+            if (Goes(property, removed))
+            {
+                _edit.Json.Remove(container, property);
+            }
+            else if (property.Value.Type == NanoJsonType.Object)
+            {
+                RemoveFrom(property.Value, removed);
+            }
+        }
+    }
+
+    // Whether a property is a value to remove, or an object with something in it of which nothing stays.
+    private static bool Goes(NanoJsonProperty property, HashSet<int> removed)
+    {
+        if (property.Value.Type != NanoJsonType.Object)
+        {
+            return removed.Contains(property.Key.Start);
+        }
+
+        if (property.Value.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (NanoJsonProperty member in property.Value.EnumerateObject())
+        {
+            if (!Goes(member, removed))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

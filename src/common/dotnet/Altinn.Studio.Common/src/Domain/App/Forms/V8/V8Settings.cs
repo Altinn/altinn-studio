@@ -111,7 +111,8 @@ static class V8Settings
 
     /// <summary>
     /// The settings that v9 takes from the runtime, or from studioctl for a local run, with what v8 gave an app for each.
-    /// The runtime's values override the app's files, so v9 never reads one of these from them.
+    /// The runtime gives them as runtime configuration, or as an environment variable for the address the app listens
+    /// on. Both override the app's files, so v9 never reads one of these from them.
     /// </summary>
     public static ValueList<V8RuntimeSetting> RuntimeSettings { get; } =
     [
@@ -156,6 +157,7 @@ static class V8Settings
         new("PlatformFrontendSettings:ArbeidsflatePartiesUrl", null),
         new("PlatformFrontendSettings:BrokerApiBaseUrl", null),
         new("AppSettings:AppFrontendAssetBaseUrl", null),
+        new("Kestrel:EndPoints:Http:Url", "http://*:5005"),
     ];
 
     /// <summary>The settings that told v8 where in the app its folders and files are.</summary>
