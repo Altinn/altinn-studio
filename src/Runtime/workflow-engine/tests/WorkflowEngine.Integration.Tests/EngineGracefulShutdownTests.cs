@@ -22,7 +22,7 @@ namespace WorkflowEngine.Integration.Tests;
 /// Each test creates its own <see cref="EngineWebApplicationFactory{TProgram}"/> because shutdown is destructive.
 /// The Postgres container and WireMock server are shared across all tests in this class.
 /// </summary>
-public sealed class EngineGracefulShutdownTests : IAsyncLifetime
+public sealed class EngineGracefulShutdownTests : IAsyncLifetime, IEngineDatabaseFixture
 {
     private const string TestNamespace = "ttd:shutdown-tests";
     private const string CollectionKey = "shutdown-collection";
@@ -30,6 +30,8 @@ public sealed class EngineGracefulShutdownTests : IAsyncLifetime
     private static string WorkflowsPath => $"/api/v1/{Uri.EscapeDataString(TestNamespace)}/workflows";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
+
+    public string EngineConnectionString => _postgres.GetConnectionString();
     private WireMockServer _wireMock = null!;
 
     public async ValueTask InitializeAsync()
