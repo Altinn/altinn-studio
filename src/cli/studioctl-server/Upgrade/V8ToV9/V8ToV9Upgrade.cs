@@ -317,6 +317,9 @@ internal sealed class V8ToV9Upgrade(
             // Before RemovedApis, which then reports only the Application Insights code that is left.
             new UnusedApplicationInsightsUsings(),
             new AppConfigurationCalls(),
+            new SubscriptionKeyHeaders(),
+            // After the migrations that remove code, so that a using directive they leave unused goes.
+            new AuthenticationPackageApis(),
             new RedundantUsings(),
             // Reports what the C# migrations leave, so it waits for them as they wait for the framework.
             new Requiring(new RemovedApis(), ProjectFramework.MigrationId, onlyToEdit: false),
@@ -335,7 +338,8 @@ internal sealed class V8ToV9Upgrade(
             new ObsoletePathSettings(),
             new ObsoleteSettings(),
             new TelemetrySettings(),
-            // After ObsoleteSettings and TelemetrySettings, so that a section they leave with nothing in it goes.
+            new PlatformCredentialSettings(),
+            // After the migrations of settings before it, so that a section they leave with nothing in it goes.
             new RuntimeSettings(),
             new AppFileNameCase(),
             new LaunchSettings(),

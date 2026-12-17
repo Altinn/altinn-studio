@@ -70,6 +70,18 @@ static class V8Settings
         AppSetting.Text(ApplicationInsightsLogging + ":LogLevel:Default");
 
     /// <summary>
+    /// The app's APIM subscription key, which v8 sends with each call to the platform. v9 sends none, since the
+    /// platform proxy adds the app's own.
+    /// </summary>
+    public static AppSetting<string> SubscriptionKey { get; } = AppSetting.Text("PlatformSettings:SubscriptionKey");
+
+    /// <summary>
+    /// The section of the settings v8 signs the app's platform access token with. v9 signs none, since the platform
+    /// proxy adds the token.
+    /// </summary>
+    public const string AccessTokenSettingsSection = "AccessTokenSettings";
+
+    /// <summary>
     /// What the keys of the OpenTelemetry SDK's own settings start with, ignoring case. The SDK reads them from the root
     /// of the configuration, where they are usually environment variables.
     /// </summary>
