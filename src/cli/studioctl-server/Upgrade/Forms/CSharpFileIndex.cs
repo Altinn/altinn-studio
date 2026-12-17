@@ -21,26 +21,17 @@ internal sealed partial class CSharpFileIndex
     private string[]? _unescapedDisabledTexts;
     private bool? _hasXmlCref;
 
-    private CSharpFileIndex(
-        SyntaxNode root,
-        HashSet<string> identifiers,
-        bool hasUsingAlias,
-        bool hasImplicitObjectCreation
-    )
+    private CSharpFileIndex(SyntaxNode root, HashSet<string> identifiers, bool hasUsingAlias)
     {
         _root = root;
         _identifiers = identifiers;
         HasUsingAlias = hasUsingAlias;
-        HasImplicitObjectCreation = hasImplicitObjectCreation;
     }
 
     public static CSharpFileIndex Of(SyntaxNode root) => _cache.GetValue(root, Scan);
 
     /// <summary>Whether the file declares any aliased <c>using Alias = ...;</c> directive.</summary>
     public bool HasUsingAlias { get; }
-
-    /// <summary>Whether the tree contains any target-typed <c>new(...)</c> expression.</summary>
-    public bool HasImplicitObjectCreation { get; }
 
     /// <summary>Whether the syntax tree contains any identifier token with <paramref name="name"/> as its value text.</summary>
     public bool HasIdentifier(string name) => _identifiers.Contains(name);
@@ -164,18 +155,12 @@ internal sealed partial class CSharpFileIndex
     private static CSharpFileIndex Scan(SyntaxNode root)
     {
         var identifiers = new HashSet<string>(StringComparer.Ordinal);
-        var prevWasNew = false;
-        var hasImplicitNew = false;
         foreach (var token in root.DescendantTokens())
         {
-            var kind = token.Kind();
-            if (kind == SyntaxKind.IdentifierToken)
+            if (token.IsKind(SyntaxKind.IdentifierToken))
                 identifiers.Add(token.ValueText);
-            else if (prevWasNew && kind == SyntaxKind.OpenParenToken)
-                hasImplicitNew = true;
-            prevWasNew = kind == SyntaxKind.NewKeyword;
         }
-        return new CSharpFileIndex(root, identifiers, FindUsingAlias(root), hasImplicitNew);
+        return new CSharpFileIndex(root, identifiers, FindUsingAlias(root));
     }
 
     private static bool FindUsingAlias(SyntaxNode node)

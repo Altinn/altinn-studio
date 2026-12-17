@@ -1015,4 +1015,57 @@ public sealed class ServiceInterfacesTests
 
         AssertUnchanged(run, (Handler, handler));
     }
+
+    [Fact]
+    public async Task KeepsTheClassWhenAnInheritedCollectionInitializerWouldBecomeAmbiguous()
+    {
+        const string consumer = "App/logic/Consumer.cs";
+        var handler =
+            Usings
+            + """
+                public class Bag : System.Collections.IEnumerable
+                {
+                    public void Add(DataClient client) { }
+                    public System.Collections.IEnumerator GetEnumerator() => throw new NotImplementedException();
+                }
+
+                public class Child : Bag { }
+                """;
+        const string consumerCode = """
+            public static class Consumer
+            {
+                public static Child Create(DataClientBox box) => new Child { box };
+            }
+            """;
+        AssertCompilesAgainstV8(_v8WithConverters.Value, (Handler, handler), (consumer, consumerCode));
+
+        var run = await Upgrade(Compiled(App((Handler, handler), (consumer, consumerCode)), _v8WithConverters.Value));
+
+        AssertUnchanged(run, (Handler, handler), (consumer, consumerCode));
+    }
+
+    [Fact]
+    public async Task KeepsTheConcreteTypeInAGenericCallInPrimaryConstructorBaseArguments()
+    {
+        var handler =
+            Usings
+            + """
+                public static class Generic
+                {
+                    public static Type Get<T>(T value) => typeof(T);
+                }
+
+                public class Root(Type type)
+                {
+                    public Type Value { get; } = type;
+                }
+
+                public class Handler(DataClient client) : Root(Generic.Get(client)) { }
+                """;
+        AssertCompilesAgainstV8(_v8.Value, (Handler, handler));
+
+        var run = await Upgrade((Handler, handler));
+
+        AssertUnchanged(run, (Handler, handler));
+    }
 }

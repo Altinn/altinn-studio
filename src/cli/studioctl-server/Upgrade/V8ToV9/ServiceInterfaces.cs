@@ -123,11 +123,12 @@ internal sealed partial class ServiceInterfaces : IMigration
                     compiled,
                     (current, pair) => current.ReplaceSyntaxTree(trees[pair.Key], pair.Value)
                 );
-                // The interface is public in v8 too, so code that is right with it compiles as before.
-                if (AffectedTrees(plan, compiled, editedTrees, trees, names) is { } scope)
+                // A collection initializer can call an inherited Add without naming the member or declaring type.
+                // Only changes inside a body can safely be checked in isolation.
+                if (plan.Retypes.All(edit => IsBodyLocal(edit.Node)))
                 {
-                    var beforeScope = ErrorsFor(compiled, scope.Before, run.Token);
-                    var afterScope = ErrorsFor(candidate, scope.After, run.Token);
+                    var beforeScope = ErrorsFor(compiled, [.. editedTrees.Keys.Select(file => trees[file])], run.Token);
+                    var afterScope = ErrorsFor(candidate, [.. editedTrees.Values], run.Token);
                     if (afterScope.Any(error => error.Value > beforeScope.GetValueOrDefault(error.Key)))
                         continue;
                     fullErrors = null;
@@ -287,107 +288,6 @@ internal sealed partial class ServiceInterfaces : IMigration
         return counts;
     }
 
-    /// <summary>
-    /// Computes the subset of syntax trees whose compile errors can be affected by <paramref name="plan"/>, or
-    /// <c>null</c> to fall back to full compilation diagnostics when any non-local signature change is too general to
-    /// narrow safely.
-    /// </summary>
-    private static (SyntaxTree[] Before, SyntaxTree[] After)? AffectedTrees(
-        Plan plan,
-        Compilation compiled,
-        Dictionary<CSharpFile, SyntaxTree> editedTrees,
-        Dictionary<CSharpFile, SyntaxTree> currentTrees,
-        CSharpNames names
-    )
-    {
-        var editedOld = new HashSet<SyntaxTree>(editedTrees.Keys.Select(file => currentTrees[file]));
-        HashSet<string>? externalNames = null;
-        var hasNonPrivateConstructor = false;
-
-        foreach (var (_, node) in plan.Retypes)
-        {
-            if (IsBodyLocal(node))
-                continue;
-
-            var owner = node.FirstAncestorOrSelf<TypeDeclarationSyntax>();
-            if (owner is null or InterfaceDeclarationSyntax)
-                return null;
-
-            var member = EnclosingMember(node);
-            if (member is null)
-                return null;
-
-            if (IsStrictlyPrivate(member, owner))
-                continue;
-
-            if (names.HasGlobalAliases)
-                return null;
-
-            if (
-                member.Modifiers.Any(SyntaxKind.VirtualKeyword)
-                || member.Modifiers.Any(SyntaxKind.AbstractKeyword)
-                || member.Modifiers.Any(SyntaxKind.OverrideKeyword)
-            )
-                return null;
-
-            externalNames ??= new HashSet<string>(StringComparer.Ordinal);
-            externalNames.Add(owner.Identifier.ValueText);
-            switch (member)
-            {
-                case ConstructorDeclarationSyntax:
-                    hasNonPrivateConstructor = true;
-                    break;
-                case TypeDeclarationSyntax:
-                    // Primary constructor parameter on the type declaration itself.
-                    hasNonPrivateConstructor = true;
-                    break;
-                case FieldDeclarationSyntax field:
-                    foreach (var variable in field.Declaration.Variables)
-                        externalNames.Add(variable.Identifier.ValueText);
-                    break;
-                case PropertyDeclarationSyntax property:
-                    externalNames.Add(property.Identifier.ValueText);
-                    break;
-                case MethodDeclarationSyntax method:
-                    externalNames.Add(method.Identifier.ValueText);
-                    break;
-                default:
-                    return null;
-            }
-        }
-
-        if (externalNames is null)
-        {
-            return ([.. editedTrees.Keys.Select(file => currentTrees[file])], [.. editedTrees.Values]);
-        }
-
-        var beforeList = new List<SyntaxTree>(editedTrees.Count);
-        var afterList = new List<SyntaxTree>(editedTrees.Count);
-        foreach (var (file, afterTree) in editedTrees)
-        {
-            beforeList.Add(currentTrees[file]);
-            afterList.Add(afterTree);
-        }
-
-        foreach (var tree in compiled.SyntaxTrees)
-        {
-            if (editedOld.Contains(tree))
-                continue;
-            var index = CSharpFileIndex.Of(tree.GetRoot());
-            if (
-                index.HasAnyIdentifier(externalNames)
-                || index.HasUsingAlias
-                || (hasNonPrivateConstructor && index.HasImplicitObjectCreation)
-            )
-            {
-                beforeList.Add(tree);
-                afterList.Add(tree);
-            }
-        }
-
-        return ([.. beforeList], [.. afterList]);
-    }
-
     private static bool IsBodyLocal(TypeSyntax node)
     {
         for (var current = node.Parent; current is not null; current = current.Parent)
@@ -404,29 +304,6 @@ internal sealed partial class ServiceInterfaces : IMigration
             }
         }
         return false;
-    }
-
-    private static MemberDeclarationSyntax? EnclosingMember(TypeSyntax node)
-    {
-        for (var current = node.Parent; current is not null; current = current.Parent)
-        {
-            if (current is MemberDeclarationSyntax member)
-                return member;
-        }
-        return null;
-    }
-
-    private static bool IsStrictlyPrivate(MemberDeclarationSyntax member, TypeDeclarationSyntax owner)
-    {
-        if (owner.Modifiers.Any(SyntaxKind.PartialKeyword))
-            return false;
-        if (member == owner)
-            return false;
-        if (member.Modifiers.Any(SyntaxKind.PrivateKeyword))
-            return !member.Modifiers.Any(SyntaxKind.ProtectedKeyword);
-        return !member.Modifiers.Any(SyntaxKind.PublicKeyword)
-            && !member.Modifiers.Any(SyntaxKind.InternalKeyword)
-            && !member.Modifiers.Any(SyntaxKind.ProtectedKeyword);
     }
 
     /// <summary>The code of the app as the compiler sees it, and what this can tell from it.</summary>
@@ -865,7 +742,7 @@ internal sealed partial class ServiceInterfaces : IMigration
             is not (
                 UsingDirectiveSyntax
                 or AttributeListSyntax
-                or BaseListSyntax
+                or SimpleBaseTypeSyntax
                 or TypeParameterListSyntax
                 or TypeParameterConstraintClauseSyntax
             )
@@ -875,6 +752,7 @@ internal sealed partial class ServiceInterfaces : IMigration
         node.Parent switch
         {
             BaseNamespaceDeclarationSyntax ns => ns.Name == node,
+            PrimaryConstructorBaseTypeSyntax parent => parent.Type == node,
             TypeArgumentListSyntax => true,
             VariableDeclarationSyntax declaration => declaration.Type == node && node is not ArrayTypeSyntax,
             ParameterSyntax parameter => parameter.Type == node && node is not ArrayTypeSyntax,

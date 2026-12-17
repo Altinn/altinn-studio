@@ -90,21 +90,6 @@ public sealed class CSharpFileIndexTests
         Assert.Equal(expected, index.HasUsingAlias);
     }
 
-    [Theory]
-    [InlineData("class C { object x = new(); }", true)]
-    [InlineData("class C { string s = new('a', 3); }", true)]
-    [InlineData("class C { object x = new object(); }", false)]
-    [InlineData("class C { int[] a = new int[1]; }", false)]
-    [InlineData("class C { int[] a = new[] { 1 }; }", false)]
-    [InlineData("class C { object a = new { X = 1 }; }", false)]
-    [InlineData("class Base { public void M() { } }\nclass Sub : Base { public new void M() { } }", false)]
-    public void HasImplicitObjectCreationMatchesOnlyTargetTypedNew(string code, bool expected)
-    {
-        var index = CSharpFileIndex.Of(Parse(code));
-
-        Assert.Equal(expected, index.HasImplicitObjectCreation);
-    }
-
     [Fact]
     public void DisabledTextDecodesValidUnicodeEscapesAndPreservesInvalidCodePoints()
     {
