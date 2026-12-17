@@ -170,7 +170,7 @@ jobs:
           cat > pr-body.md <<EOF
           Moves the v$MAJOR app template to Altinn.App $VERSION ($source). Designer copies the template into every new app, so new v$MAJOR apps start on this version once this merges.
 
-          A workflow opened this pull request as a draft, so no checks have run. Mark it ready for review to run them. If a check fails, the release needs a change in the template: push the fix to this branch.
+          This pull request is a draft, so no checks have run on this version. Mark it ready for review to run them. If a check fails, the release needs a change in the template: push the fix to this branch.
           EOF
 
           if [[ -z "$PR" ]]; then
