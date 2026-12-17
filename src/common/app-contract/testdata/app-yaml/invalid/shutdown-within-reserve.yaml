@@ -1,6 +1,0 @@
-# expect: /spec/shutdown/gracePeriodSeconds 6:25-6:27 OutOfRange value=10 min=11 max=3600
-apiVersion: altinn.studio/v1
-kind: App
-spec:
-  shutdown:
-    gracePeriodSeconds: 10

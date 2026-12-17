@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,6 +71,9 @@ type Deployment struct {
 	Environment environment.Runtime `json:"environment"`
 	// StudioEnvironment is the Studio environment that deploys the app: dev, staging or prod.
 	StudioEnvironment string `json:"studioEnvironment"`
+	// ServiceOwnerHostNames are the service owner's other names, each the first part of a host in the environment's
+	// domain, on which every app of the service owner answers on its own path. The deploy's configuration has them.
+	ServiceOwnerHostNames []string `json:"serviceOwnerHostNames,omitempty"`
 }
 
 type Image struct {
@@ -113,7 +117,26 @@ func (s Deployment) validate() error {
 	if len(missing) > 0 {
 		return fmt.Errorf("%w: %s missing", errInvalidReleaseDeployment, strings.Join(missing, ", "))
 	}
+	for _, name := range s.ServiceOwnerHostNames {
+		if !isHostName(name) || name == s.Org.String() {
+			return fmt.Errorf("%w: %q is not another name of the service owner", errInvalidReleaseDeployment, name)
+		}
+	}
 	return nil
+}
+
+// isHostName is whether a name is a DNS label in lower case: 1 to 63 letters, digits and hyphens, with no hyphen first
+// or last. So it cannot end the gateway rule's quotes.
+func isHostName(name string) bool {
+	if len(name) == 0 || len(name) > 63 || name[0] == '-' || name[len(name)-1] == '-' {
+		return false
+	}
+	for _, c := range name {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // Render gives the app's HelmRelease. Its name, labels and annotations are those of a v8 app's, which the gateway,
@@ -216,36 +239,38 @@ func hostName(in environment.Runtime) string {
 
 // routeMatch is the gateway's rule for the routes: each path with what follows it, and the path without its last
 // slash. All of them lead to one port, the one the app's Service leads to. The app's own routes, on its service
-// owner's host, come first. Then come the hosts and paths the app spec adds: each of the app's paths on each of its
-// hosts. The model refuses a host name or path that could end the rule's quotes.
+// owner's host, come first, then the paths the app spec adds there, and then the app's own routes on each of the
+// service owner's other names. The models refuse a name or path that could end the rule's quotes.
 func routeMatch(setup app.RuntimeVersionSetup, spec Deployment, routes *app.Routes) (string, int, error) {
 	if len(setup.Routes) == 0 {
 		return "", 0, fmt.Errorf("%w: runtime version %d has no route", errInvalidReleaseDeployment, setup.Version)
 	}
 	domain := hostName(spec.Environment)
-	hosts := []string{fmt.Sprintf("%s.apps.%s", spec.Org, domain)}
 	placeholders := strings.NewReplacer("{org}", spec.Org.String(), "{app}", spec.App.String())
-	paths := make([]string, 0, len(setup.Routes))
+	own := make([]string, 0, len(setup.Routes))
 	for _, route := range setup.Routes {
 		if route.Port != setup.Routes[0].Port {
 			return "", 0, fmt.Errorf("%w: the routes lead to more than one port", errInvalidReleaseDeployment)
 		}
-		paths = append(paths, placeholders.Replace(route.Path))
+		own = append(own, placeholders.Replace(route.Path))
 	}
+	paths := own
 	if routes != nil {
-		for _, name := range routes.HostNames {
-			hosts = append(hosts, fmt.Sprintf("%s.apps.%s", name, domain))
-		}
-		paths = append(paths, routes.Paths...)
+		paths = append(slices.Clip(own), routes.Paths...)
 	}
-	rules := make([]string, 0, 2*len(hosts)*len(paths))
-	for _, host := range hosts {
+	var rules []string
+	add := func(name string, paths []string) {
+		host := fmt.Sprintf("%s.apps.%s", name, domain)
 		for _, path := range paths {
 			rules = append(rules,
 				fmt.Sprintf("Host(`%s`)&&PathPrefix(`%s`)", host, path),
 				fmt.Sprintf("Host(`%s`)&&Path(`%s`)", host, strings.TrimSuffix(path, "/")),
 			)
 		}
+	}
+	add(spec.Org.String(), paths)
+	for _, name := range spec.ServiceOwnerHostNames {
+		add(name, own)
 	}
 	for _, port := range setup.Ports {
 		if port.Name == setup.Routes[0].Port {
@@ -327,7 +352,7 @@ func values(
 	return result, nil
 }
 
-// addRuntimeSettings sets the chart's values for the app's identity, health checks, shutdown and network.
+// addRuntimeSettings sets the chart's values for the app's identity, health checks and shutdown.
 func addRuntimeSettings(result map[string]any, settings app.Settings) {
 	if identity := settings.Identity; identity != nil && identity.Azure != nil {
 		// Azure Workload Identity's webhook gives the pods of a ServiceAccount with the client id a token for the
@@ -337,7 +362,7 @@ func addRuntimeSettings(result map[string]any, settings app.Settings) {
 		}
 		result["podLabels"] = map[string]any{"azure.workload.identity/use": "true"}
 	}
-	if checks := settings.HealthChecks; checks != nil {
+	if checks := settings.Health; checks != nil {
 		probes := map[string]any{}
 		for name, timing := range map[string]*app.HealthCheckTiming{
 			"startup": checks.Startup, "readiness": checks.Readiness, "liveness": checks.Liveness,
@@ -355,13 +380,9 @@ func addRuntimeSettings(result map[string]any, settings app.Settings) {
 		result["probes"] = probes
 	}
 	if settings.Shutdown != nil {
-		result["terminationGracePeriodSeconds"] = settings.Shutdown.GracePeriodSeconds
-	}
-	if settings.Network != nil {
-		annotations, _ := result["podAnnotations"].(map[string]any)
-		annotations["config.linkerd.io/proxy-outbound-connect-timeout"] = fmt.Sprintf(
-			"%ds", settings.Network.ConnectTimeoutSeconds,
-		)
+		// Kubernetes waits for the whole pod, whose network proxy stops after the app. The chart gives the proxy the
+		// time after the app's.
+		result["terminationGracePeriodSeconds"] = settings.Shutdown.TimeoutSeconds + app.ShutdownProxySeconds
 	}
 }
 
@@ -386,61 +407,19 @@ func addScaling(result map[string]any, scaling app.Scaling) {
 			"replicas": map[string]any{"min": horizontal.Autoscaling.Min, "max": horizontal.Autoscaling.Max},
 		}
 		setInt(autoscaling, "avgCpuUtilization", horizontal.Autoscaling.CPUUtilization)
-		setInt(autoscaling, "avgMemoryUtilization", horizontal.Autoscaling.MemoryUtilization)
-		behavior := map[string]any{}
-		for name, pace := range map[string]*app.ScalingPace{
-			"scaleUp": horizontal.Autoscaling.ScaleUp, "scaleDown": horizontal.Autoscaling.ScaleDown,
-		} {
-			if pace == nil {
-				continue
-			}
-			// The chart's behavior keeps its default for what the spec leaves out of a direction.
-			direction := map[string]any{}
-			setInt(direction, "stabilizationWindowSeconds", pace.WaitSeconds)
-			if pace.Rate != nil {
-				direction["policies"] = []any{map[string]any{
-					"type": "Pods", "value": pace.Rate.Replicas, "periodSeconds": pace.Rate.PeriodSeconds,
-				}}
-			}
-			behavior[name] = direction
-		}
-		if len(behavior) > 0 {
-			autoscaling["behavior"] = behavior
-		}
 		result["autoscaling"] = autoscaling
 	}
+	// The amounts each replica is guaranteed are its requests. An amount the spec leaves out keeps the chart's default.
 	if vertical := scaling.Vertical; vertical != nil && vertical.Fixed != nil {
-		requests, limits := computeResources(vertical.Fixed.Requests), computeResources(vertical.Fixed.Limits)
-		// A limit without a request removes the chart's default request, so Kubernetes takes the limit as the request,
-		// as it does for a container that sets only a limit. The default could be above the limit.
-		for name := range limits {
-			if _, ok := requests[name]; !ok {
-				requests[name] = nil
-			}
+		requests := map[string]any{}
+		if vertical.Fixed.CPU != "" {
+			requests["cpu"] = vertical.Fixed.CPU
 		}
-		resources := map[string]any{}
-		if vertical.Fixed.Requests != nil || len(requests) > 0 {
-			resources["requests"] = requests
+		if vertical.Fixed.Memory != "" {
+			requests["memory"] = vertical.Fixed.Memory
 		}
-		if vertical.Fixed.Limits != nil {
-			resources["limits"] = limits
-		}
-		result["resources"] = resources
+		result["resources"] = map[string]any{"requests": requests}
 	}
-}
-
-func computeResources(amounts *app.ComputeResources) map[string]any {
-	set := map[string]any{}
-	if amounts == nil {
-		return set
-	}
-	if amounts.CPU != "" {
-		set["cpu"] = amounts.CPU
-	}
-	if amounts.Memory != "" {
-		set["memory"] = amounts.Memory
-	}
-	return set
 }
 
 // ReadAppReleaseDeployment reads the app release deployment from a HelmRelease that Render wrote.

@@ -68,10 +68,19 @@ public sealed class V8DeploymentTests
         );
 
         Assert.Equal(
-            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":3}},"vertical":{"fixed":{"requests":{"cpu":"0.5","memory":"512Mi"},"limits":{"memory":"1Gi"}}}}}}""",
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"fixed":{"replicas":3}},"vertical":{"fixed":{"cpu":"0.5","memory":"512Mi"}}}}}""",
             deployment.Spec.Record()
         );
-        Assert.All(deployment.Settings, s => Assert.Equal(V8SettingOutcome.Carried, s.Outcome));
+        Assert.Equal(
+            [
+                "autoscaling.enabled Carried",
+                "replicaCount Carried",
+                "resources.requests.cpu Carried",
+                "resources.requests.memory Carried",
+                "resources.limits.memory NotApplied Limit",
+            ],
+            Outcomes(deployment)
+        );
     }
 
     // An environment's file merges with values.yaml, and the spec's environment replaces what differs as a whole.
@@ -93,8 +102,8 @@ public sealed class V8DeploymentTests
         Assert.Equal(V8SettingOutcome.NoEffect, prod.Outcome);
     }
 
-    // The chart reads the replica count only without autoscaling, and drops from the behavior what autoscaling/v2
-    // does not have.
+    // The chart reads the replica count only without autoscaling, no memory target, and drops from the behavior what
+    // autoscaling/v2 does not have.
     [Fact]
     public void Read_LeavesOutWhatTheV8ChartNeverRead()
     {
@@ -110,27 +119,58 @@ public sealed class V8DeploymentTests
                     stabilizationWindowSeconds:
                       scaleDown: 120
                     scaleDown:
-                      stabilizationWindowSeconds: 60
-                      policies:
-                        - type: Pods
-                          value: 2
-                          periodSeconds: 30
+                      waitSeconds: 60
                 """
             )
         );
 
-        Assert.Equal(
-            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"autoscaling":{"min":2,"max":6,"scaleDown":{"waitSeconds":60,"rate":{"replicas":2,"periodSeconds":30}}}}}}}""",
-            deployment.Spec.Record()
-        );
+        Assert.Equal(AppSpec.Default, deployment.Spec);
         Assert.Equal(
             [
                 "replicaCount NoEffect",
                 "autoscaling.minReplicas NoEffect",
                 "autoscaling.targetMemoryUtilizationPercentage NoEffect",
                 "autoscaling.behavior.stabilizationWindowSeconds.scaleDown NoEffect",
-                "autoscaling.behavior.scaleDown.stabilizationWindowSeconds Carried",
-                "autoscaling.behavior.scaleDown.policies Carried",
+                "autoscaling.behavior.scaleDown.waitSeconds NoEffect",
+            ],
+            Outcomes(deployment)
+        );
+    }
+
+    // v9 decides how fast autoscaling adds and removes replicas, as the v8 chart does by default.
+    [Fact]
+    public void Read_DoesNotApplyAnotherPaceOfAutoscaling()
+    {
+        V8Deployment deployment = Read(
+            (
+                "deployment/values.yaml",
+                """
+                autoscaling:
+                  replicas:
+                    max: 10
+                  behavior:
+                    scaleUp:
+                      selectPolicy: Max
+                    scaleDown:
+                      stabilizationWindowSeconds: 300
+                      policies:
+                        - type: Pods
+                          value: 2
+                          periodSeconds: 60
+                """
+            )
+        );
+
+        Assert.Equal(
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"autoscaling":{"min":2,"max":10}}}}}""",
+            deployment.Spec.Record()
+        );
+        Assert.Equal(
+            [
+                "autoscaling.replicas.max Carried",
+                "autoscaling.behavior.scaleUp.selectPolicy NotApplied AutoscalingBehavior",
+                "autoscaling.behavior.scaleDown.stabilizationWindowSeconds LeftOut",
+                "autoscaling.behavior.scaleDown.policies NotApplied AutoscalingBehavior",
             ],
             Outcomes(deployment)
         );
@@ -149,8 +189,6 @@ public sealed class V8DeploymentTests
                     azure.workload.identity/client-id: 0F8FAD5B-D9CB-469F-A165-70867728950E
                 podLabels:
                   azure.workload.identity/use: "true"
-                podAnnotations:
-                  config.linkerd.io/proxy-outbound-connect-timeout: 3000ms
                 startup:
                   enabled: true
                   failureThreshold: 30
@@ -167,7 +205,7 @@ public sealed class V8DeploymentTests
         );
 
         Assert.Equal(
-            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"identity":{"azure":{"clientId":"0f8fad5b-d9cb-469f-a165-70867728950e"}},"healthChecks":{"startup":{"intervalSeconds":10,"failures":30},"readiness":{"timeoutSeconds":5}},"shutdown":{"gracePeriodSeconds":300},"network":{"connectTimeoutSeconds":3}}}""",
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"identity":{"azure":{"clientId":"0f8fad5b-d9cb-469f-a165-70867728950e"}},"health":{"startup":{"intervalSeconds":10,"failures":30},"readiness":{"timeoutSeconds":5}},"shutdown":{"timeoutSeconds":290}}}""",
             deployment.Spec.Record()
         );
         Assert.DoesNotContain(deployment.Settings, s => s.Outcome == V8SettingOutcome.NotApplied);
@@ -182,13 +220,18 @@ public sealed class V8DeploymentTests
                 "deployment/values.yaml",
                 """
                 serviceAccountName: own-account
+                terminationGracePeriodSeconds: 10
                 podLabels:
                   azure.workload.identity/use: "true"
                   team: forms
+                podAnnotations:
+                  config.linkerd.io/proxy-outbound-connect-timeout: 30s
                 resources:
                   requests:
                     cpu: 0
                     memory: 1G
+                  limits:
+                    cpu: 1
                 readiness:
                   enabled: true
                   initialDelaySeconds: 600
@@ -208,10 +251,13 @@ public sealed class V8DeploymentTests
         Assert.Equal(
             [
                 "serviceAccountName NotApplied ServiceAccount",
+                "terminationGracePeriodSeconds NotApplied ShutdownTime",
                 "podLabels.azure.workload.identity/use NotApplied ServiceAccount",
                 "podLabels.team NotApplied PodLabel",
+                "podAnnotations.config.linkerd.io/proxy-outbound-connect-timeout NotApplied PodAnnotation",
                 "resources.requests.cpu NotApplied Quantity",
                 "resources.requests.memory NotApplied Quantity",
+                "resources.limits.cpu NotApplied Limit",
                 "readiness.enabled LeftOut",
                 "readiness.initialDelaySeconds NotApplied InitialDelay",
                 "image.environment LeftOut",
@@ -241,8 +287,9 @@ public sealed class V8DeploymentTests
         Assert.Equal(AppSpec.Default, deployment.Spec);
     }
 
-    // The fleet's two kinds of route: the app's own path on another name of its service owner, and other paths on its
-    // service owner's host. A route carries over to the environment of its host, the only one it leads anywhere in.
+    // The fleet's two kinds of route: the app's own path on another name of its service owner, which v9 serves for every
+    // app of the service owner, and other paths on its service owner's host. A route carries over to the environment of
+    // its host, the only one it leads anywhere in.
     [Fact]
     public void Read_CarriesOverRoutesToTheAppsOwnService()
     {
@@ -286,14 +333,40 @@ public sealed class V8DeploymentTests
         );
 
         Assert.Equal(
-            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"environments":{"production":{"routes":{"hostNames":[],"paths":["/example/api/"]}},"tt02":{"routes":{"hostNames":[],"paths":["/example/api/"]}}}}}""",
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"environments":{"production":{"routes":{"paths":["/example/api/"]}},"tt02":{"routes":{"paths":["/example/api/"]}}}}}""",
             deployment.Spec.Record()
         );
-        Assert.Equal(
-            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"environments":{"production":{"routes":{"hostNames":["example-owner"],"paths":[]}}}}}""",
-            template.Spec.Record()
+        Assert.Equal(["customIngressRoutes Carried"], Outcomes(deployment));
+        Assert.Empty(deployment.ServiceOwnerHosts);
+        Assert.Equal(AppSpec.Default, template.Spec);
+        Assert.Equal(["spec.routes LeftOut"], Outcomes(template));
+        Assert.Equal(["example-owner.apps.altinn.no"], template.ServiceOwnerHosts);
+        Assert.True(template.IsCarriedOver(AppPath.Parse("deployment/templates/example-app-ingress-route.yaml")));
+    }
+
+    // Another name of the service owner leads to every app's own path, and to no other.
+    [Fact]
+    public void Read_DoesNotApplyAnotherPathOnAnotherNameOfTheServiceOwner()
+    {
+        V8Deployment deployment = Read(
+            (
+                "deployment/values.yaml",
+                """
+                customIngressRoutes:
+                  - name: example-api-route
+                    routes:
+                      - kind: Rule
+                        match: Host(`example-owner.apps.altinn.no`)&&PathPrefix(`/api/`)||Host(`example-owner.apps.altinn.no`)&&Path(`/api`)
+                        services:
+                          - name: ttd-example-app-deployment
+                            port: 80
+                """
+            )
         );
-        Assert.Equal(["spec.routes Carried"], Outcomes(template));
+
+        Assert.Equal(["customIngressRoutes NotApplied Route"], Outcomes(deployment));
+        Assert.Equal(AppSpec.Default, deployment.Spec);
+        Assert.Empty(deployment.ServiceOwnerHosts);
     }
 
     [Theory]
@@ -327,17 +400,6 @@ public sealed class V8DeploymentTests
 
         Assert.Equal(["customIngressRoutes NotApplied Route"], Outcomes(deployment));
         Assert.Equal(AppSpec.Default, deployment.Spec);
-    }
-
-    [Theory]
-    [InlineData("30s", 30)]
-    [InlineData("3000ms", 3)]
-    [InlineData("1m", 60)]
-    [InlineData("1500ms", null)]
-    [InlineData("30", null)]
-    public void Seconds_ReadsWholeSecondsOfADuration(string duration, int? seconds)
-    {
-        Assert.Equal(seconds, V8ValuesReader.Seconds(duration));
     }
 
     [Fact]

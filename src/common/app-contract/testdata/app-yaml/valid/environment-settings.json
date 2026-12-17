@@ -8,21 +8,17 @@
       }
     },
     "routes": {
-      "hostNames": [],
       "paths": [
         "/example-app/api/"
       ]
     },
-    "healthChecks": {
+    "health": {
       "startup": {
         "failures": 300
       },
       "readiness": {
         "intervalSeconds": 10
       }
-    },
-    "shutdown": {
-      "gracePeriodSeconds": 60
     },
     "environments": {
       "tt02": {
@@ -32,16 +28,15 @@
           }
         },
         "routes": {
-          "hostNames": [],
           "paths": []
         },
-        "healthChecks": {
+        "health": {
           "readiness": {
             "failures": 5
           }
         },
-        "network": {
-          "connectTimeoutSeconds": 10
+        "shutdown": {
+          "timeoutSeconds": 50
         }
       }
     }

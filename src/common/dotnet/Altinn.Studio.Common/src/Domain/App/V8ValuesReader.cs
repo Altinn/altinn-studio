@@ -48,7 +48,6 @@ internal static class V8ValuesReader
 
     private const string ClientIdAnnotation = "azure.workload.identity/client-id";
     private const string UseLabel = "azure.workload.identity/use";
-    private const string ConnectTimeoutAnnotation = "config.linkerd.io/proxy-outbound-connect-timeout";
 
     // The values the v8 chart reads, and those under them. The pipeline replaces some of them with its own, which are
     // left out here, since an app's value there has no effect.
@@ -103,7 +102,7 @@ internal static class V8ValuesReader
         WorkloadIdentity? identity = Identity(values, result);
         HealthCheckTimings? checks = HealthChecks(values, result);
         Shutdown? shutdown = ShutdownOf(values, result);
-        Network? network = Annotations(values, result);
+        Annotations(values, result);
         result.Routes = routes.Read(values, result);
         Volumes(values, result);
         Owned(values, result);
@@ -111,9 +110,8 @@ internal static class V8ValuesReader
         result.Settings = new DeploymentSettings(new Scaling(horizontal, vertical), null)
         {
             Identity = identity,
-            HealthChecks = checks,
+            Health = checks,
             Shutdown = shutdown,
-            Network = network,
         };
         return result;
     }
@@ -165,19 +163,16 @@ internal static class V8ValuesReader
         result.Set("autoscaling.enabled", V8SettingOutcome.LeftOut);
         // The chart drops what autoscaling/v2 does not have in a behavior.
         result.SetUnder("autoscaling.behavior", V8SettingOutcome.NoEffect);
+        if (autoscaling["behavior"] is YamlNode.Mapping behavior)
+        {
+            Behavior(behavior, result);
+        }
+
         bool valid = true;
         int? min = Number("autoscaling.replicas.min", 1, HorizontalScaling.MaxReplicas);
         int? max = Number("autoscaling.replicas.max", 1, HorizontalScaling.MaxReplicas);
         int? cpu = Number("autoscaling.avgCpuUtilization", 1, HorizontalScaling.MaxCpuUtilization);
-        ScalingPace? up = null;
-        ScalingPace? down = null;
-        if (autoscaling["behavior"] is YamlNode.Mapping behavior)
-        {
-            up = Pace(behavior, "scaleUp", result);
-            down = Pace(behavior, "scaleDown", result);
-        }
-
-        if (!valid || (min is null && max is null && cpu is null && up is null && down is null))
+        if (!valid || (min is null && max is null && cpu is null))
         {
             return null;
         }
@@ -191,7 +186,7 @@ internal static class V8ValuesReader
             return null;
         }
 
-        return new HorizontalScaling.Autoscaling(fewest, most, cpu, null, up, down);
+        return new HorizontalScaling.Autoscaling(fewest, most, cpu);
 
         int? Number(string key, int lowest, int highest)
         {
@@ -213,63 +208,45 @@ internal static class V8ValuesReader
         }
     }
 
-    // A direction of the chart's behavior, which reads the fields that autoscaling/v2 has and drops the rest.
-    private static ScalingPace? Pace(YamlNode.Mapping behavior, string direction, Result result)
+    // The chart's behavior, which reads the fields that autoscaling/v2 has in each direction and drops the rest. v9
+    // decides how fast autoscaling adds and removes replicas, so a field that is not the chart's default is not
+    // applied.
+    private static void Behavior(YamlNode.Mapping behavior, Result result)
     {
-        if (behavior[direction] is not YamlNode.Mapping rules)
+        foreach ((string direction, int wait, int period) in new[] { ("scaleUp", 0, 15), ("scaleDown", 300, 60) })
         {
-            return null;
-        }
+            if (behavior[direction] is not YamlNode.Mapping rules)
+            {
+                continue;
+            }
 
-        string key = "autoscaling.behavior." + direction;
-        int? wait = null;
-        if (rules["stabilizationWindowSeconds"] is { } waitNode)
-        {
-            if (V8Deployment.Integer(waitNode) is { } seconds and >= 0 and <= ScalingPace.MaxWaitSeconds)
+            string key = "autoscaling.behavior." + direction;
+            foreach (YamlField field in rules.Fields)
             {
-                wait = seconds;
-                result.Set(key + ".stabilizationWindowSeconds", V8SettingOutcome.Carried);
-            }
-            else
-            {
-                result.NotApplied(key + ".stabilizationWindowSeconds", V8SettingReason.Value);
-            }
-        }
-
-        ScalingRate? rate = null;
-        if (rules["policies"] is { } policies)
-        {
-            if (
-                policies is YamlNode.Sequence { Items.Count: 1 } list
-                && list.Items[0] is YamlNode.Mapping policy
-                && policy["type"] is YamlNode.Scalar { Text: "Pods" }
-                && V8Deployment.Integer(policy["value"]) is { } replicas and >= 1 and <= HorizontalScaling.MaxReplicas
-                && V8Deployment.Integer(policy["periodSeconds"])
-                    is { } period
-                        and >= 1
-                        and <= ScalingRate.MaxPeriodSeconds
-            )
-            {
-                rate = new ScalingRate(replicas, period);
-                result.Set(key + ".policies", V8SettingOutcome.Carried);
-            }
-            else
-            {
-                result.NotApplied(key + ".policies", V8SettingReason.AutoscalingBehavior);
+                bool? isDefault = field.Name switch
+                {
+                    "stabilizationWindowSeconds" => V8Deployment.Integer(field.Value) == wait,
+                    "policies" => field.Value is YamlNode.Sequence { Items.Count: 1 } list
+                        && list.Items[0] is YamlNode.Mapping policy
+                        && policy["type"] is YamlNode.Scalar { Text: "Pods" }
+                        && V8Deployment.Integer(policy["value"]) == 1
+                        && V8Deployment.Integer(policy["periodSeconds"]) == period,
+                    "selectPolicy" or "tolerance" => false,
+                    _ => null,
+                };
+                if (isDefault is { } read)
+                {
+                    result.Set(
+                        $"{key}.{field.Name}",
+                        read ? V8SettingOutcome.LeftOut : V8SettingOutcome.NotApplied,
+                        V8SettingReason.AutoscalingBehavior
+                    );
+                }
             }
         }
-
-        foreach (string other in new[] { "selectPolicy", "tolerance" })
-        {
-            if (rules[other] is not null)
-            {
-                result.NotApplied($"{key}.{other}", V8SettingReason.AutoscalingBehavior);
-            }
-        }
-
-        return wait is null && rate is null ? null : new ScalingPace(wait, rate);
     }
 
+    // The requests, which are what each replica is guaranteed. v9 sets no limits from the app.
     private static VerticalScaling.Fixed? Vertical(YamlNode.Mapping values, Result result)
     {
         if (values["resources"] is not YamlNode.Mapping resources)
@@ -277,31 +254,15 @@ internal static class V8ValuesReader
             return null;
         }
 
-        ComputeResources? requests = Resources(resources, "requests", result);
-        ComputeResources? limits = Resources(resources, "limits", result);
-        if (
-            (requests?.Cpu, limits?.Cpu) is ({ } cpuRequest, { } cpuLimit)
-            && cpuRequest.Millicores > cpuLimit.Millicores
-        )
+        if (resources["limits"] is YamlNode.Mapping limits)
         {
-            result.NotApplied("resources.requests.cpu", V8SettingReason.Value);
-            result.NotApplied("resources.limits.cpu", V8SettingReason.Value);
-            requests = ComputeResources.Of(null, requests?.Memory);
-            limits = ComputeResources.Of(null, limits?.Memory);
+            foreach (YamlField field in limits.Fields)
+            {
+                result.NotApplied("resources.limits." + field.Name, V8SettingReason.Limit);
+            }
         }
 
-        if (
-            (requests?.Memory, limits?.Memory) is ({ } memoryRequest, { } memoryLimit)
-            && memoryRequest.Mebibytes > memoryLimit.Mebibytes
-        )
-        {
-            result.NotApplied("resources.requests.memory", V8SettingReason.Value);
-            result.NotApplied("resources.limits.memory", V8SettingReason.Value);
-            requests = ComputeResources.Of(requests?.Cpu, null);
-            limits = ComputeResources.Of(limits?.Cpu, null);
-        }
-
-        return requests is null && limits is null ? null : new VerticalScaling.Fixed(requests, limits);
+        return Resources(resources, "requests", result) is { } amounts ? new VerticalScaling.Fixed(amounts) : null;
     }
 
     private static ComputeResources? Resources(YamlNode.Mapping resources, string name, Result result)
@@ -400,65 +361,18 @@ internal static class V8ValuesReader
     private static string Lower(string text) =>
         new([.. text.Select(c => c is >= 'A' and <= 'Z' ? (char)(c + ('a' - 'A')) : c)]);
 
-    // The pod annotations, of which the network proxy's connect timeout is a setting of the app.
-    private static Network? Annotations(YamlNode.Mapping values, Result result)
+    // The pod annotations, which v9 sets.
+    private static void Annotations(YamlNode.Mapping values, Result result)
     {
         if (values["podAnnotations"] is not YamlNode.Mapping annotations)
         {
-            return null;
+            return;
         }
 
-        Network? network = null;
         foreach (YamlField field in annotations.Fields)
         {
-            string key = "podAnnotations." + field.Name;
-            if (field.Name != ConnectTimeoutAnnotation)
-            {
-                result.NotApplied(key, V8SettingReason.PodAnnotation);
-            }
-            else if (
-                field.Value is YamlNode.Scalar scalar
-                && Seconds(scalar.Text) is { } seconds and >= 1 and <= Network.MaxConnectTimeoutSeconds
-            )
-            {
-                network = new Network(seconds);
-                result.Set(key, V8SettingOutcome.Carried);
-            }
-            else
-            {
-                result.NotApplied(key, V8SettingReason.Value);
-            }
+            result.NotApplied("podAnnotations." + field.Name, V8SettingReason.PodAnnotation);
         }
-
-        return network;
-    }
-
-    // Whole seconds of a duration such as 30s, 3000ms or 1m, or null for another value.
-    internal static int? Seconds(string duration)
-    {
-        (string unit, int perSecond, int seconds)[] units = [("ms", 1000, 0), ("s", 1, 1), ("m", 0, 60)];
-        foreach ((string unit, int perSecond, int multiplier) in units)
-        {
-            if (
-                duration.EndsWith(unit, StringComparison.Ordinal)
-                && int.TryParse(
-                    duration.Remove(duration.Length - unit.Length),
-                    NumberStyles.None,
-                    CultureInfo.InvariantCulture,
-                    out int amount
-                )
-            )
-            {
-                if (multiplier > 0)
-                {
-                    return amount * multiplier;
-                }
-
-                return amount % perSecond == 0 ? amount / perSecond : null;
-            }
-        }
-
-        return null;
     }
 
     private static HealthCheckTimings? HealthChecks(YamlNode.Mapping values, Result result)
@@ -527,6 +441,7 @@ internal static class V8ValuesReader
         }
     }
 
+    // The app's own time to stop: what Kubernetes waits for, less the network proxy's time after the app, which v9 adds.
     private static Shutdown? ShutdownOf(YamlNode.Mapping values, Result result)
     {
         if (values["terminationGracePeriodSeconds"] is not { } node)
@@ -534,17 +449,17 @@ internal static class V8ValuesReader
             return null;
         }
 
-        if (
-            V8Deployment.Integer(node) is { } seconds
-            && seconds >= Shutdown.MinGracePeriodSeconds
-            && seconds <= Shutdown.MaxGracePeriodSeconds
-        )
+        int? seconds = V8Deployment.Integer(node);
+        if (seconds - Shutdown.ProxySeconds is { } own and >= 1 and <= Shutdown.MaxTimeoutSeconds)
         {
             result.Set("terminationGracePeriodSeconds", V8SettingOutcome.Carried);
-            return new Shutdown(seconds);
+            return new Shutdown(own);
         }
 
-        result.NotApplied("terminationGracePeriodSeconds", V8SettingReason.Value);
+        result.NotApplied(
+            "terminationGracePeriodSeconds",
+            seconds is { } some && some <= Shutdown.ProxySeconds ? V8SettingReason.ShutdownTime : V8SettingReason.Value
+        );
         return null;
     }
 

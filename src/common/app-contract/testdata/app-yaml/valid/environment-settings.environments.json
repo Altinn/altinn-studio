@@ -6,10 +6,9 @@
       }
     },
     "routes": {
-      "hostNames": [],
       "paths": []
     },
-    "healthChecks": {
+    "health": {
       "startup": {
         "failures": 300
       },
@@ -18,10 +17,7 @@
       }
     },
     "shutdown": {
-      "gracePeriodSeconds": 60
-    },
-    "network": {
-      "connectTimeoutSeconds": 10
+      "timeoutSeconds": 50
     }
   },
   "production": {
@@ -31,21 +27,17 @@
       }
     },
     "routes": {
-      "hostNames": [],
       "paths": [
         "/example-app/api/"
       ]
     },
-    "healthChecks": {
+    "health": {
       "startup": {
         "failures": 300
       },
       "readiness": {
         "intervalSeconds": 10
       }
-    },
-    "shutdown": {
-      "gracePeriodSeconds": 60
     }
   }
 }

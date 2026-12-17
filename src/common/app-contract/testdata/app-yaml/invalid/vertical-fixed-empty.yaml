@@ -1,4 +1,4 @@
-# expect: /spec/scaling/vertical/fixed 7:14-7:16 NoneSet fields=requests,limits
+# expect: /spec/scaling/vertical/fixed 7:14-7:16 NoneSet fields=cpu,memory
 apiVersion: altinn.studio/v1
 kind: App
 spec:

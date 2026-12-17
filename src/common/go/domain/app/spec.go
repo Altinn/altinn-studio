@@ -48,13 +48,12 @@ type specBody struct {
 // Settings are the settings an environment can set differently. In the spec, a nil field gets the runtime's default.
 // In an environment, a nil field keeps the spec's setting.
 type Settings struct {
-	Scaling      *Scaling            `json:"scaling,omitempty"`
-	Secrets      *Secrets            `json:"secrets,omitempty"`
-	Identity     *WorkloadIdentity   `json:"identity,omitempty"`
-	Routes       *Routes             `json:"routes,omitempty"`
-	HealthChecks *HealthCheckTimings `json:"healthChecks,omitempty"`
-	Shutdown     *Shutdown           `json:"shutdown,omitempty"`
-	Network      *Network            `json:"network,omitempty"`
+	Scaling  *Scaling            `json:"scaling,omitempty"`
+	Secrets  *Secrets            `json:"secrets,omitempty"`
+	Identity *WorkloadIdentity   `json:"identity,omitempty"`
+	Routes   *Routes             `json:"routes,omitempty"`
+	Health   *HealthCheckTimings `json:"health,omitempty"`
+	Shutdown *Shutdown           `json:"shutdown,omitempty"`
 }
 
 // WorkloadIdentity is the identity the app has in the cloud. One field is set.
@@ -68,11 +67,9 @@ type AzureIdentity struct {
 	ClientID string `json:"clientId"`
 }
 
-// Routes are more ways into the app than its own path on its service owner's host. The app answers on each of its
-// hosts under each of its paths. Designer writes both lists, also when one is empty.
+// Routes are more paths into the app than its own, on its service owner's host. Designer writes the list also when
+// it is empty.
 type Routes struct {
-	// HostNames are other names of the service owner, each the first part of a host in the environment's domain.
-	HostNames []string `json:"hostNames"`
 	// Paths are other paths, such as /api/, each with everything under it.
 	Paths []string `json:"paths"`
 }
@@ -92,16 +89,14 @@ type HealthCheckTiming struct {
 	Failures        *int `json:"failures,omitempty"`
 }
 
-// Shutdown is how the app stops: how long it has from when it is asked to stop until it is killed. The runtime keeps
-// the last 10 seconds of it for the network proxy.
+// Shutdown is how the app stops: how long it has from when it is asked to stop until it is killed. The runtime adds
+// ShutdownProxySeconds for the network proxy, which stops after the app.
 type Shutdown struct {
-	GracePeriodSeconds int `json:"gracePeriodSeconds"`
+	TimeoutSeconds int `json:"timeoutSeconds"`
 }
 
-// Network is how the app's connections behave: how long a connection it opens may take to open.
-type Network struct {
-	ConnectTimeoutSeconds int `json:"connectTimeoutSeconds"`
-}
+// ShutdownProxySeconds is what the runtime adds to the app's time to stop for the network proxy.
+const ShutdownProxySeconds = 10
 
 // Scaling is how the app scales. A nil direction gets the runtime's default.
 type Scaling struct {
@@ -126,29 +121,11 @@ type FixedReplicas struct {
 	Replicas int `json:"replicas"`
 }
 
-// Autoscaling is between Min and Max replicas, by the app's CPU use in percent of the CPU it requests, and by its
-// memory use in percent of the memory it requests when MemoryUtilization is set.
+// Autoscaling is between Min and Max replicas, by the app's CPU use in percent of the CPU it requests.
 type Autoscaling struct {
-	CPUUtilization    *int         `json:"cpuUtilization,omitempty"`
-	MemoryUtilization *int         `json:"memoryUtilization,omitempty"`
-	ScaleUp           *ScalingPace `json:"scaleUp,omitempty"`
-	ScaleDown         *ScalingPace `json:"scaleDown,omitempty"`
-	Min               int          `json:"min"`
-	Max               int          `json:"max"`
-}
-
-// ScalingPace is how fast autoscaling changes the number of replicas in one direction: how long the app's use has to
-// ask for a change before it is made, and the most replicas changed in a period. A nil field gets the runtime's
-// default.
-type ScalingPace struct {
-	WaitSeconds *int         `json:"waitSeconds,omitempty"`
-	Rate        *ScalingRate `json:"rate,omitempty"`
-}
-
-// ScalingRate is at most Replicas replicas in PeriodSeconds seconds.
-type ScalingRate struct {
-	Replicas      int `json:"replicas"`
-	PeriodSeconds int `json:"periodSeconds"`
+	CPUUtilization *int `json:"cpuUtilization,omitempty"`
+	Min            int  `json:"min"`
+	Max            int  `json:"max"`
 }
 
 // VerticalScaling is how much CPU and memory each replica has. One field is set.
@@ -156,15 +133,10 @@ type VerticalScaling struct {
 	Fixed *FixedResources `json:"fixed,omitempty"`
 }
 
-// FixedResources are the same requests and limits all the time. A nil field gets the runtime's default.
+// FixedResources are the same amounts all the time: what each replica is guaranteed, which the cluster sets aside for
+// it. CPU is in millicores such as 250m or in cores such as 0.5, and memory in Mi or Gi such as 512Mi. An empty field
+// gets the runtime's default, and Designer writes at least one.
 type FixedResources struct {
-	Requests *ComputeResources `json:"requests,omitempty"`
-	Limits   *ComputeResources `json:"limits,omitempty"`
-}
-
-// ComputeResources are an amount of CPU, in millicores such as 250m or in cores such as 0.5, and of memory, in Mi or
-// Gi such as 512Mi. An empty field gets the runtime's default.
-type ComputeResources struct {
 	CPU    string `json:"cpu,omitempty"`
 	Memory string `json:"memory,omitempty"`
 }
@@ -225,7 +197,7 @@ func (s Spec) RuntimeVersion() (RuntimeVersion, bool) {
 }
 
 // ForEnvironment returns the settings in an environment. A setting the environment has replaces the same setting as a
-// whole: horizontal, vertical, secrets, identity, routes, shutdown or network, and each health check. The settings
+// whole: horizontal, vertical, secrets, identity, routes or shutdown, and each health check. The settings
 // are a copy, so changing them does not change the spec.
 func (s Spec) ForEnvironment(in environment.Runtime) Settings {
 	return copySettings(s.body.forEnvironment(in))
@@ -259,27 +231,24 @@ func (s specBody) forEnvironment(in environment.Runtime) Settings {
 	if override.Routes != nil {
 		settings.Routes = override.Routes
 	}
-	if override.HealthChecks != nil {
+	if override.Health != nil {
 		checks := HealthCheckTimings{}
-		if settings.HealthChecks != nil {
-			checks = *settings.HealthChecks
+		if settings.Health != nil {
+			checks = *settings.Health
 		}
-		if override.HealthChecks.Startup != nil {
-			checks.Startup = override.HealthChecks.Startup
+		if override.Health.Startup != nil {
+			checks.Startup = override.Health.Startup
 		}
-		if override.HealthChecks.Readiness != nil {
-			checks.Readiness = override.HealthChecks.Readiness
+		if override.Health.Readiness != nil {
+			checks.Readiness = override.Health.Readiness
 		}
-		if override.HealthChecks.Liveness != nil {
-			checks.Liveness = override.HealthChecks.Liveness
+		if override.Health.Liveness != nil {
+			checks.Liveness = override.Health.Liveness
 		}
-		settings.HealthChecks = &checks
+		settings.Health = &checks
 	}
 	if override.Shutdown != nil {
 		settings.Shutdown = override.Shutdown
-	}
-	if override.Network != nil {
-		settings.Network = override.Network
 	}
 	return settings
 }

@@ -116,11 +116,10 @@ public sealed class DeploymentSpecTests
                     cpuUtilization: 70
                 vertical:
                   fixed:
-                    requests:
-                      cpu: 250m
-                      memory: 512Mi
+                    cpu: 250m
+                    memory: 512Mi
               shutdown:
-                gracePeriodSeconds: 120
+                timeoutSeconds: 110
               environments:
                 tt02:
                   scaling:
@@ -185,7 +184,7 @@ public sealed class DeploymentSpecTests
     public async Task KeepsWhatAppYamlSetsAlready()
     {
         var app = App(
-                $"{TemplateValues}\nreplicaCount: 3\nautoscaling:\n  enabled: false\nresources:\n  limits:\n    memory: 1Gi\n"
+                $"{TemplateValues}\nreplicaCount: 3\nautoscaling:\n  enabled: false\nresources:\n  requests:\n    memory: 1Gi\n  limits:\n    memory: 2Gi\n"
             )
             .WithFile(
                 AppYaml,
@@ -204,21 +203,25 @@ public sealed class DeploymentSpecTests
                   single: {}
                 vertical:
                   fixed:
-                    limits:
-                      memory: 1Gi
+                    memory: 1Gi
 
             """,
             run.Text(AppYaml)
         );
+        var findings = run.Step(Id).Findings;
         Assert.Contains(
             "Added scaling.vertical to deployment/app.yaml",
-            Assert.Single(run.Step(Id).Findings, f => f.Code == "v9.deployment.appYaml").Message,
+            Assert.Single(findings, f => f.Code == "v9.deployment.appYaml").Message,
             StringComparison.Ordinal
         );
+        var limit = Assert.Single(findings, f => f.Code == "v9.deployment.notApplied");
+        Assert.Equal(FindingKind.Warning, limit.Kind);
+        Assert.Contains("v9 does not apply resources.limits.memory", limit.Message, StringComparison.Ordinal);
     }
 
+    // v9 serves the app's own path on each other name of its service owner, so a route that leads only there goes.
     [Fact]
-    public async Task CarriesOverTheIngressRouteInTheTemplates()
+    public async Task RemovesTheIngressRouteToAnotherNameOfTheServiceOwner()
     {
         var app = App()
             .WithFile(
@@ -246,23 +249,26 @@ public sealed class DeploymentSpecTests
 
         var run = await Run(app);
 
-        Assert.Equal(
-            """
-            apiVersion: altinn.studio/v1
-            kind: App
-            spec:
-              environments:
-                production:
-                  routes:
-                    hostNames:
-                      - example-owner
-                    paths: []
-
-            """,
-            run.Text(AppYaml)
-        );
+        Assert.False(run.Has(AppYaml));
         Assert.False(run.Has("deployment/templates/example-app-ingress-route.yaml"));
         Assert.False(run.Has("deployment/Chart.yaml"));
+        var step = run.Step(Id);
+        Assert.Equal(StepStatus.Completed, step.Status);
+        var hosts = Assert.Single(step.Findings, f => f.Code == "v9.deployment.serviceOwnerHosts");
+        Assert.Equal(FindingKind.Info, hosts.Kind);
+        Assert.Contains("/ttd/example-app/ on example-owner.apps.altinn.no", hosts.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                new Evidence(
+                    Altinn.Studio.Common.Domain.App.AppPath.Parse(
+                        "deployment/templates/example-app-ingress-route.yaml"
+                    ),
+                    6,
+                    "spec.routes"
+                ),
+            ],
+            hosts.Evidence
+        );
     }
 
     // The code read as v8 compiled it: a name the compiler knows as a constant is listed. Without the compiler, only a

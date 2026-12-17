@@ -550,48 +550,6 @@ abstract record AppSpecProblem
         public override string Message => $"min ({Min}) is more than max ({Max}). Lower min, or raise max.";
     }
 
-    /// <summary>The CPU request is more than the CPU limit.</summary>
-    public sealed record CpuRequestAboveLimit : AppSpecProblem
-    {
-        internal CpuRequestAboveLimit(string path, TextRange? range, string request, string limit)
-            : base(path, range)
-        {
-            Request = request;
-            Limit = limit;
-        }
-
-        /// <summary>The request, as written.</summary>
-        public string Request { get; }
-
-        /// <summary>The limit, as written.</summary>
-        public string Limit { get; }
-
-        /// <inheritdoc />
-        public override string Message =>
-            $"The CPU request ({Request}) is more than the CPU limit ({Limit}). Lower the request, or raise the limit.";
-    }
-
-    /// <summary>The memory request is more than the memory limit.</summary>
-    public sealed record MemoryRequestAboveLimit : AppSpecProblem
-    {
-        internal MemoryRequestAboveLimit(string path, TextRange? range, string request, string limit)
-            : base(path, range)
-        {
-            Request = request;
-            Limit = limit;
-        }
-
-        /// <summary>The request, as written.</summary>
-        public string Request { get; }
-
-        /// <summary>The limit, as written.</summary>
-        public string Limit { get; }
-
-        /// <inheritdoc />
-        public override string Message =>
-            $"The memory request ({Request}) is more than the memory limit ({Limit}). Lower the request, or raise the limit.";
-    }
-
     /// <summary>A value that is not an amount of CPU, such as <c>250m</c> or <c>0.5</c>.</summary>
     public sealed record NotACpuQuantity : AppSpecProblem
     {
@@ -687,27 +645,6 @@ abstract record AppSpecProblem
         public override string Message =>
             $"{Value} is not a client id. Write the client id of the identity in Microsoft Entra ID in lower case, such as "
             + "0f8fad5b-d9cb-469f-a165-70867728950e.";
-    }
-
-    /// <summary>
-    /// A value that is not the first part of a host: 1 to 63 lower case letters, digits and hyphens, with no hyphen
-    /// first or last.
-    /// </summary>
-    public sealed record NotAHostName : AppSpecProblem
-    {
-        internal NotAHostName(string path, TextRange? range, string value)
-            : base(path, range)
-        {
-            Value = value;
-        }
-
-        /// <summary>The value as written.</summary>
-        public string Value { get; }
-
-        /// <inheritdoc />
-        public override string Message =>
-            $"{Value} is not a host name. Write only the first part of the host, such as example-owner for "
-            + "example-owner.apps.altinn.no, in lower case letters, digits and hyphens.";
     }
 
     /// <summary>

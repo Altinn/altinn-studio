@@ -114,7 +114,6 @@ spec:
         altinn.studio/build-id: "1"
         altinn.studio/deployment-id: deployment-id
         altinn.studio/source-environment: prod
-        config.linkerd.io/proxy-outbound-connect-timeout: 30s
         linkerd.io/inject: enabled
         cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
         config.linkerd.io/skip-outbound-ports: "443"
@@ -161,7 +160,7 @@ spec:
           resources:
             requests:
               cpu: 50m
-              memory: 256Mi
+              memory: 512Mi
           securityContext:
             # Microsoft's .NET images run as their user app, 1654. The chart names the uid, so that Kubernetes can check
             # runAsNonRoot also for an image whose USER is a name, such as dotnet.
@@ -266,24 +265,18 @@ spec:
       target:
         type: Utilization
         averageUtilization: 75
-  - type: Resource
-    resource:
-      name: memory
-      target:
-        type: Utilization
-        averageUtilization: 80
   behavior:
     scaleDown:
       policies:
       - periodSeconds: 60
         type: Pods
         value: 1
-      stabilizationWindowSeconds: 120
+      stabilizationWindowSeconds: 300
     scaleUp:
       policies:
       - periodSeconds: 15
         type: Pods
-        value: 4
+        value: 1
       stabilizationWindowSeconds: 0
 ---
 # Source: deployment/templates/ingressRoute.yaml
@@ -296,7 +289,7 @@ spec:
   - http
   - https
   routes:
-  - match: Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/runtime-version-9-settings/`)||Host(`ttd.apps.tt02.altinn.no`)&&Path(`/ttd/runtime-version-9-settings`)||Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/api/`)||Host(`ttd.apps.tt02.altinn.no`)&&Path(`/api`)||Host(`example-owner.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/runtime-version-9-settings/`)||Host(`example-owner.apps.tt02.altinn.no`)&&Path(`/ttd/runtime-version-9-settings`)||Host(`example-owner.apps.tt02.altinn.no`)&&PathPrefix(`/api/`)||Host(`example-owner.apps.tt02.altinn.no`)&&Path(`/api`)
+  - match: Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/runtime-version-9-settings/`)||Host(`ttd.apps.tt02.altinn.no`)&&Path(`/ttd/runtime-version-9-settings`)||Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/api/`)||Host(`ttd.apps.tt02.altinn.no`)&&Path(`/api`)||Host(`example-owner.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/runtime-version-9-settings/`)||Host(`example-owner.apps.tt02.altinn.no`)&&Path(`/ttd/runtime-version-9-settings`)
     kind: Rule
     services:
     - name: ttd-runtime-version-9-settings-deployment
