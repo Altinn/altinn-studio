@@ -183,6 +183,23 @@ public sealed class CorrespondenceApisTests
     private static List<string> Codes(UpgradeRun run) =>
         [.. run.Step(Id).Findings.Select(finding => $"{finding.Code}:{finding.Evidence[0].Line}")];
 
+    [Fact]
+    public async Task RecognizesRequestThroughAGlobalAliasOutsideTheApp()
+    {
+        var project = _v8.Value.WithLinkedSource(
+            "global using Request = Altinn.App.Core.Features.Correspondence.Models.CorrespondenceRequest;"
+        );
+
+        var run = await Run(
+            """class Send { Request Build() => new Request { Sender = "org", SendersReference = "ref" }; }""",
+            compiled: true,
+            project
+        );
+
+        Assert.DoesNotContain("Sender =", run.Text(Path), StringComparison.Ordinal);
+        Assert.Contains("SendersReference =", run.Text(Path), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

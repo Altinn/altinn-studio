@@ -47,17 +47,20 @@ internal sealed record RemovableHook(
 
     private static ClassDeclarationSyntax? SoleClass(CompilationUnitSyntax root)
     {
-        if (
-            root.AttributeLists.Count != 0
-            || root.Usings.Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
-            || root.DescendantTrivia().Any(t => t.IsKind(SyntaxKind.DisabledTextTrivia))
-        )
+        if (root.AttributeLists.Count != 0)
             return null;
 
         var members = root.Members;
         while (members is [BaseNamespaceDeclarationSyntax ns])
             members = ns.Members;
-        return members is [ClassDeclarationSyntax only] ? only : null;
+        if (
+            members is not [ClassDeclarationSyntax { BaseList.Types.Count: > 0 } only]
+            || root.Usings.Any(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+            || CSharpFileIndex.Of(root).HasDisabledText
+        )
+            return null;
+
+        return only;
     }
 
     private static bool TryReadMethods(
@@ -130,7 +133,7 @@ internal sealed record RemovableHook(
         (CSharpSource, ExpressionStatementSyntax)? found = null;
         foreach (var file in files)
         {
-            if (file.Semantics is not { } model)
+            if (file.Semantics is not { } model || !CSharpFileIndex.Of(file.Root).HasIdentifier(type.Name))
                 continue;
             foreach (var name in file.Root.DescendantNodes().OfType<SimpleNameSyntax>())
             {

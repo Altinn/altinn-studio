@@ -96,7 +96,7 @@ internal sealed class UnlockWriteRelockInProcessDataRead : IKnownScenario
     }
 
     private static IEnumerable<Run> FindRuns(CSharpSource file) =>
-        file.Semantics is { } model
+        file.Semantics is { } model && CSharpFileIndex.Of(file.Root).HasIdentifier("UnlockDataElement")
             ? file
                 .Root.DescendantNodes()
                 .OfType<MethodDeclarationSyntax>()
@@ -129,12 +129,17 @@ internal sealed class UnlockWriteRelockInProcessDataRead : IKnownScenario
         {
             if (
                 declaration.Body is not { } block
+                || declaration.Identifier.ValueText != "ProcessDataRead"
+                || declaration.ParameterList.Parameters.Count < 3
                 || semanticModel.GetDeclaredSymbol(declaration)
                     is not { Parameters: [var first, var second, var third, ..] } method
                 || !AppLibrary.Implements(method, DataProcessorName, "ProcessDataRead")
-                || block
-                    .DescendantTrivia(descendIntoTrivia: true)
-                    .Any(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+                || (
+                    block.ContainsDirectives
+                    && block
+                        .DescendantTrivia(descendIntoTrivia: true)
+                        .Any(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+                )
             )
             {
                 return null;

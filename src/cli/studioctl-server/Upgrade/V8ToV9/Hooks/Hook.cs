@@ -94,7 +94,7 @@ internal sealed record Hook(
         {
             foreach (var owner in file.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                if (file.Semantics?.GetDeclaredSymbol(owner) is not { } type)
+                if (!ApiUses.MayHaveBaseTypes(owner) || file.Semantics?.GetDeclaredSymbol(owner) is not { } type)
                     continue;
                 foreach (var service in type.AllInterfaces)
                 {

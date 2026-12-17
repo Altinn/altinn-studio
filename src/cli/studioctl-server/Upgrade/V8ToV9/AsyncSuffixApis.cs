@@ -91,6 +91,8 @@ internal sealed class AsyncSuffixApis : IMigration
         [RemoveHiddenDataAsync] = new(RemoveHiddenData, Static: [LayoutEvaluator]),
     };
 
+    private static readonly HashSet<string> _renamedKeys = _renamed.Keys.ToHashSet(StringComparer.Ordinal);
+
     private static readonly ArgumentSyntax _evaluateRemoveWhenHidden = SyntaxFactory
         .ParseArgumentList("(evaluateRemoveWhenHidden: false)")
         .Arguments[0];
@@ -108,25 +110,33 @@ internal sealed class AsyncSuffixApis : IMigration
             var names = CSharpNames.Of(files.Select(file => file.Root));
             foreach (var file in files)
             {
+                var index = CSharpFileIndex.Of(file.Root);
+                var hasRenamed = index.HasAnyIdentifier(_renamedKeys);
+                var hasSyncRemoveHidden = index.HasIdentifier(RemoveHiddenData);
+                if (!hasRenamed && !hasSyncRemoveHidden)
+                    continue;
+
                 var found = new Found();
-                var mentioned = file
-                    .Root.DescendantNodes()
-                    .OfType<IdentifierNameSyntax>()
-                    .Select(name => name.Identifier.Text)
-                    .ToHashSet(StringComparer.Ordinal);
-                foreach (var token in file.Root.DescendantTokens())
+                HashSet<string>? mentioned = null;
+                if (hasRenamed)
                 {
-                    if (
-                        token.IsKind(SyntaxKind.IdentifierToken)
-                        && _renamed.TryGetValue(token.ValueText, out var renamed)
-                        && token.Parent is SimpleNameSyntax or MethodDeclarationSyntax
-                    )
-                        Decide(file, names, mentioned, token, renamed, found);
+                    foreach (var token in file.Root.DescendantTokens())
+                    {
+                        if (
+                            token.IsKind(SyntaxKind.IdentifierToken)
+                            && _renamed.TryGetValue(token.ValueText, out var renamed)
+                            && token.Parent is SimpleNameSyntax or MethodDeclarationSyntax
+                        )
+                            Decide(file, names, ref mentioned, token, renamed, found);
+                    }
                 }
-                foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                if (hasSyncRemoveHidden)
                 {
-                    if (IsSynchronousRemoveHiddenData(call, file.Semantics, names))
-                        (CanAwait(call) ? found.Awaited : found.Synchronous).Add(call);
+                    foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    {
+                        if (IsSynchronousRemoveHiddenData(call, file.Semantics, names))
+                            (CanAwait(call) ? found.Awaited : found.Synchronous).Add(call);
+                    }
                 }
                 Report(run, file.Path, found);
                 if (found.Changes)
@@ -139,7 +149,7 @@ internal sealed class AsyncSuffixApis : IMigration
     private static void Decide(
         CSharpFile file,
         CSharpNames names,
-        HashSet<string> mentioned,
+        ref HashSet<string>? mentioned,
         SyntaxToken token,
         Renamed renamed,
         Found found
@@ -163,12 +173,15 @@ internal sealed class AsyncSuffixApis : IMigration
             )
                 found.Completed.Add(call);
         }
-        else if (
-            file.Semantics is null
-            && renamed.Declaring.Any(type => mentioned.Contains(type[(type.LastIndexOf('.') + 1)..]))
-        )
+        else if (file.Semantics is null)
         {
-            found.NotKnown.Add(token);
+            var namesInFile = mentioned ??= file
+                .Root.DescendantNodes()
+                .OfType<IdentifierNameSyntax>()
+                .Select(name => name.Identifier.Text)
+                .ToHashSet(StringComparer.Ordinal);
+            if (renamed.Declaring.Any(type => namesInFile.Contains(type[(type.LastIndexOf('.') + 1)..])))
+                found.NotKnown.Add(token);
         }
     }
 
@@ -210,6 +223,7 @@ internal sealed class AsyncSuffixApis : IMigration
         if (semantics is not null)
         {
             return call.Expression is SimpleNameSyntax or MemberAccessExpressionSyntax
+                && ApiUses.Method(call)?.Identifier.ValueText == RemoveHiddenData
                 && AppLibrary.Calls(semantics, call, "LayoutEvaluator", RemoveHiddenData);
         }
         return call.Expression switch

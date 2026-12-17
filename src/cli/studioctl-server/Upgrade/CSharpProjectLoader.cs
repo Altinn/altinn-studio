@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Platform;
@@ -11,8 +12,27 @@ namespace Altinn.Studio.Cli.Upgrade;
 // A project on a newer app library can compile even when its semantics cannot guide the migrations.
 internal sealed record ProjectAnalysis(CSharpProject? Project, PackageUsage? Packages);
 
-internal sealed record PackageUsage(ResolvedPackages Graph, ILookup<string, string> UsedAssemblies)
+internal sealed class PackageUsage
 {
+    private readonly ILookup<string, string>? _precomputed;
+    private readonly CSharpCompilation? _compilation;
+    private readonly IReadOnlyList<SyntaxTree>? _appCode;
+
+    public PackageUsage(ResolvedPackages graph, ILookup<string, string> usedAssemblies)
+    {
+        Graph = graph;
+        _precomputed = usedAssemblies;
+    }
+
+    private PackageUsage(ResolvedPackages graph, CSharpCompilation compilation, IReadOnlyList<SyntaxTree> appCode)
+    {
+        Graph = graph;
+        _compilation = compilation;
+        _appCode = appCode;
+    }
+
+    public ResolvedPackages Graph { get; }
+
     internal static PackageUsage? From(
         ResolvedPackages? packages,
         CSharpCompilation compilation,
@@ -20,39 +40,81 @@ internal sealed record PackageUsage(ResolvedPackages Graph, ILookup<string, stri
         CancellationToken token
     )
     {
-        if (packages is null)
-            return null;
+        token.ThrowIfCancellationRequested();
+        return packages is null ? null : new PackageUsage(packages, compilation, [.. appCode]);
+    }
+
+    /// <summary>
+    /// Finds which assemblies from <paramref name="candidatePackages"/> (not already present in
+    /// <paramref name="retainedAssemblies"/>) the app's source code binds to. Avoids scanning all trees when no
+    /// transitive packages are candidates for being lost.
+    /// </summary>
+    internal ILookup<string, string> FindUsedAssemblies(
+        IReadOnlySet<string> candidatePackages,
+        IReadOnlySet<string> retainedAssemblies,
+        CancellationToken token
+    )
+    {
+        if (_precomputed is not null)
+            return _precomputed;
+        if (candidatePackages.Count == 0 || _compilation is null || _appCode is null || _appCode.Count == 0)
+            return EmptyLookup();
 
         var assemblies = new Dictionary<IAssemblySymbol, (string Package, string File)>(SymbolEqualityComparer.Default);
-        foreach (var reference in compilation.References.OfType<PortableExecutableReference>())
+        foreach (var reference in _compilation.References.OfType<PortableExecutableReference>())
         {
             if (
                 reference.FilePath is { } path
-                && packages.CompileAssets.TryGetValue(path, out var id)
-                && compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly
+                && Graph.CompileAssets.TryGetValue(path, out var id)
+                && candidatePackages.Contains(id)
+                && !retainedAssemblies.Contains(Path.GetFileName(path))
+                && _compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly
             )
                 assemblies[assembly] = (id, Path.GetFileName(path));
         }
 
+        if (assemblies.Count == 0)
+            return EmptyLookup();
+
         // Even if the app has compile errors, individual names can still bind to a package assembly.
-        var used = new HashSet<(string Package, string File)>();
-        foreach (var tree in appCode)
-        {
-            var model = compilation.GetSemanticModel(tree);
-            foreach (var name in tree.GetRoot(token).DescendantNodes().OfType<SimpleNameSyntax>())
+        var used = new ConcurrentDictionary<(string Package, string File), byte>();
+        Parallel.ForEach(
+            _appCode,
+            new ParallelOptions { CancellationToken = token },
+            (tree, state) =>
             {
-                if (
-                    model.GetSymbolInfo(name, token).Symbol?.ContainingAssembly is { } assembly
-                    && assemblies.TryGetValue(assembly, out var asset)
-                )
-                    used.Add(asset);
+                if (used.Count == assemblies.Count)
+                {
+                    state.Stop();
+                    return;
+                }
+
+                var model = _compilation.GetSemanticModel(tree);
+                foreach (var name in tree.GetRoot(token).DescendantNodes().OfType<SimpleNameSyntax>())
+                {
+                    if (
+                        model.GetSymbolInfo(name, token).Symbol?.ContainingAssembly is { } assembly
+                        && assemblies.TryGetValue(assembly, out var asset)
+                    )
+                    {
+                        used.TryAdd(asset, 0);
+                        if (used.Count == assemblies.Count)
+                        {
+                            state.Stop();
+                            return;
+                        }
+                    }
+                }
             }
-        }
-        return new PackageUsage(
-            packages,
-            used.ToLookup(asset => asset.Package, asset => asset.File, StringComparer.OrdinalIgnoreCase)
         );
+
+        return used.Keys.ToLookup(asset => asset.Package, asset => asset.File, StringComparer.OrdinalIgnoreCase);
     }
+
+    private static ILookup<string, string> EmptyLookup() =>
+        Array
+            .Empty<(string Package, string File)>()
+            .ToLookup(a => a.Package, a => a.File, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -117,13 +179,25 @@ internal static class CSharpProjectLoader
         var notCompiled = folder
             .Files.Where(path => code.Matches(path, ignoreCase: true) && !compiled.Contains(path))
             .ToHashSet();
+        var sourceTrees = new Dictionary<AppPath, (AppFileContent Content, SyntaxTree Tree)>(appCode.Count);
+        foreach (var (tree, path) in appCode)
+        {
+            if (
+                path is not null
+                && folder.Snapshot.Find(path)?.Content is { } content
+                && CSharpDocument.IsUnicode(content.Bytes.Span)
+            )
+                sourceTrees[path] = (content, tree.WithFilePath(path.Value));
+        }
+
         return new LoadedCSharpProject(
             compilation,
             new ProjectAnalysis(
                 new CSharpProject(
                     project.ParseOptions as CSharpParseOptions ?? CSharpDocument.WithoutProject,
                     compilation.RemoveSyntaxTrees(appCode.Select(file => file.Tree)),
-                    notCompiled
+                    notCompiled,
+                    sourceTrees
                 ),
                 PackageUsage.From(restore.Packages, compilation, appCode.Select(file => file.Tree), token)
             ),
