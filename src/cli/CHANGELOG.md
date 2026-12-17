@@ -52,7 +52,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
     - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
 - `studioctl app run` and `studioctl app env` give the app its login page, `PlatformFrontendSettings:LoginUrl`, on localtest.
-- `studioctl app run` and `studioctl app env` give the app the setup a deploy of it gets, by the rules Studio releases it by. A v8 app gets the variables it has today. An app on runtime version 9 gets its runtime directory, named in `ALTINN_RUNTIME_DIRECTORY`, with the runtime configuration, and the startup values of version 9 instead. `--runtime-version N` gives an app version N's setup without asking the rules, such as an app that references the libraries from a checkout. studioctl refuses to run an app whose runtime version is not clear, and warns about anything else that would stop Studio from releasing it. The Maskinporten client and app codes move into the runtime directory, where a v8 app still finds them through `RUNTIME_APP_SECRETS_DIR`.
+- `studioctl app run` and `studioctl app env` give the app the setup a deploy of it gets. A v8 app gets the variables it has today. An app on runtime version 9 gets its runtime directory, named in `ALTINN_RUNTIME_DIRECTORY`, and version 9's startup values. `--runtime-version N` gives version N's setup without asking, such as for an app that references the libraries from a checkout.
+- studioctl refuses to run an app whose runtime version is not clear, and warns about anything else that would stop Studio from releasing it. The Maskinporten client and app codes move into the runtime directory, where a v8 app still finds them through `RUNTIME_APP_SECRETS_DIR`.
 
 ### Fixed
 
