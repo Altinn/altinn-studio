@@ -3,6 +3,7 @@ using System.Text.Json;
 using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
@@ -145,7 +146,7 @@ public sealed class DataControllerRowIdTests : ApiTestBase
             .Returns(Task.CompletedTask);
 
         using HttpClient client = CreateClient(dataClient, CreateInstanceClient(state), dataProcessor);
-        client.DefaultRequestHeaders.Add("X-Altinn-IsPdf", "true");
+        client.DefaultRequestHeaders.Add("Cookie", $"{PdfGeneratorClient.RenderCookieName}=true");
         Skjema response = await GetModel(client, state, includeRowId);
 
         Assert.Equal("from-read-hook", response.Melding!.Name);

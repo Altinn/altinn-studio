@@ -357,7 +357,7 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <param name="headers">Request headers attached to the span</param>
     /// <returns></returns>
-    internal static bool IsPdfGeneratorRequest(IHeaderDictionary headers) => headers.ContainsKey("X-Altinn-IsPdf");
+    private static bool IsPdfGeneratorRequest(IHeaderDictionary headers) => headers.ContainsKey("X-Altinn-IsPdf");
 
     // This makes ASP.NET Core request spans start as root spans so callers cannot control app trace size.
     // ASP.NET Core copies DistributedContextPropagator.Current into DI during WebApplication.CreateBuilder,

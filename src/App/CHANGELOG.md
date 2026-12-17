@@ -13,6 +13,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Changed
 
 - The preview of a `pdf` or `subformPdf` task shows what the service owner can see, like the PDF the task stores, when the user may read the stored PDFs (`ref-data-as-pdf`). Other previews, such as the preview button in a form task, still show what the user can see. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- Breaking: the `PdfController` constructor takes an `IAppMetadata` and an `IDataElementAccessChecker`. Pass both if your code creates or extends the controller. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 
 ### Fixed
 

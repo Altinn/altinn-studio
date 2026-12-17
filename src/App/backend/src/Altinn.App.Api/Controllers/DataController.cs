@@ -12,6 +12,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
+using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
@@ -947,9 +948,7 @@ public class DataController : ControllerBase
             includeRowId: includeRowId,
             language: language,
             // A PDF preview can be rendered as the service owner, who may change more than the user
-            persistFormData: Extensions.ServiceCollectionExtensions.IsPdfGeneratorRequest(Request.Headers)
-                ? null
-                : persistFormData
+            persistFormData: Request.Cookies.ContainsKey(PdfGeneratorClient.RenderCookieName) ? null : persistFormData
         );
 
         // This is likely not required as the instance is already read
