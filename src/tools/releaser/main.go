@@ -86,6 +86,9 @@ func runWorkflow(args []string) error {
 	baseBranch := fs.String("base-branch", "", "Base branch (main or release/<component>/vX.Y)")
 	dryRun := fs.Bool("dry-run", false, "Validate without creating tags/releases")
 	skipBranchCheck := fs.Bool("skip-branch-check", false, "Skip branch requirement (unsafe)")
+	phaseName := fs.String("phase", "all", "Part of the workflow to run: all, build, or publish")
+	toSignDir := fs.String("to-sign", "", "Build phase: directory to copy the files to sign to")
+	signedDir := fs.String("signed", "", "Publish phase: directory with the signed files")
 	fs.Usage = func() {
 		fmt.Print(`Usage: releaser workflow [options]
 
@@ -99,6 +102,11 @@ Then it:
   3. Builds release artifacts (if component has a builder)
   4. Creates GitHub release (tag created automatically)
 
+To sign files in a separate job, run it in two phases. Both validate the release.
+  - build stages the artifacts and copies the files to sign to -to-sign
+  - publish finishes the staged artifacts with the files in -signed and
+    creates the release
+
 Options:
 `)
 		fs.PrintDefaults()
@@ -106,6 +114,7 @@ Options:
 Examples:
   releaser workflow -component studioctl -base-branch main
   releaser workflow -component studioctl -base-branch release/studioctl/v1.2
+  releaser workflow -component studioctl -base-branch main -phase build -to-sign ../../../build/to-sign
 `)
 	}
 	if err := fs.Parse(args); err != nil {
@@ -119,6 +128,10 @@ Examples:
 		fs.Usage()
 		return errBaseBranchRequired
 	}
+	phase, err := internal.ParseWorkflowPhase(*phaseName)
+	if err != nil {
+		return fmt.Errorf("parse phase: %w", err)
+	}
 
 	if err := validateWorkflowExecutionContext(*dryRun); err != nil {
 		return fmt.Errorf("validate workflow execution context: %w", err)
@@ -130,6 +143,9 @@ Examples:
 	req := internal.WorkflowRequest{
 		Component:             *component,
 		BaseBranch:            *baseBranch,
+		Phase:                 phase,
+		ToSignDir:             *toSignDir,
+		SignedDir:             *signedDir,
 		DryRun:                *dryRun,
 		Draft:                 true,
 		UnsafeSkipBranchCheck: *skipBranchCheck,
