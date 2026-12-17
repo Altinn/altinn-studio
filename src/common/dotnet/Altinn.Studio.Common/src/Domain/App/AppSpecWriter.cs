@@ -33,6 +33,19 @@ static class AppSpecWriter
         return text.ToString();
     }
 
+    /// <summary>Replaces the text of the file with the spec's.</summary>
+    /// <exception cref="ArgumentException">The changes are not to <c>deployment/app.yaml</c>.</exception>
+    public static void Replace(AppFileEdit edit, AppSpec spec)
+    {
+        SerializationCompat.ThrowIfNull(edit, nameof(edit));
+        if (edit.Document is not AppSpecDocument document)
+        {
+            throw new ArgumentException("The changes are not to deployment/app.yaml.", nameof(edit));
+        }
+
+        edit.Text.Replace(0, document.Content.Value.Length, Write(spec));
+    }
+
     private static void Fields(StringBuilder text, NanoJsonValue mapping, int depth)
     {
         foreach (NanoJsonProperty field in mapping.EnumerateObject())

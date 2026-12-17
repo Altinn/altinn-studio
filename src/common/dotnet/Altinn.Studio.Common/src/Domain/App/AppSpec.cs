@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
@@ -61,6 +62,71 @@ sealed record AppSpec
 
     /// <summary>What each environment sets differently, in the order of the environments' names.</summary>
     public ValueList<EnvironmentSettings> Environments { get; }
+
+    /// <summary>The spec, with the shared secrets the app reads in every environment.</summary>
+    public AppSpec WithSecrets(SecretAccess? secrets) =>
+        new(RuntimeVersion, Settings with { Secrets = secrets }, Environments);
+
+    /// <summary>
+    /// This spec, with each setting it leaves out taken from <paramref name="other"/>, in every environment. Health
+    /// checks are taken one check at a time.
+    /// </summary>
+    public AppSpec AddingFrom(AppSpec other)
+    {
+        SerializationCompat.ThrowIfNull(other, nameof(other));
+        var environments = new List<EnvironmentSettings>();
+        foreach (
+            RuntimeEnvironment environment in Environments
+                .Concat(other.Environments)
+                .Select(e => e.Environment)
+                .Distinct()
+        )
+        {
+            EnvironmentSettings? mine = Environments.FirstOrDefault(e => e.Environment == environment);
+            EnvironmentSettings? theirs = other.Environments.FirstOrDefault(e => e.Environment == environment);
+            environments.Add(
+                (mine, theirs) switch
+                {
+                    ({ } kept, { } added) => new EnvironmentSettings(
+                        environment,
+                        kept.Horizontal ?? added.Horizontal,
+                        kept.Vertical ?? added.Vertical,
+                        kept.Secrets ?? added.Secrets
+                    )
+                    {
+                        Identity = kept.Identity ?? added.Identity,
+                        Routes = kept.Routes ?? added.Routes,
+                        HealthChecks = HealthCheckTimings.Merge(added.HealthChecks, kept.HealthChecks),
+                        Shutdown = kept.Shutdown ?? added.Shutdown,
+                        Network = kept.Network ?? added.Network,
+                    },
+                    ({ } kept, null) => kept,
+                    (null, { } added) => added,
+                    _ => throw new InvalidOperationException("An environment is in neither spec."),
+                }
+            );
+        }
+
+        DeploymentSettings settings = new DeploymentSettings(
+            new Scaling(
+                Settings.Scaling.Horizontal ?? other.Settings.Scaling.Horizontal,
+                Settings.Scaling.Vertical ?? other.Settings.Scaling.Vertical
+            ),
+            Settings.Secrets ?? other.Settings.Secrets
+        )
+        {
+            Identity = Settings.Identity ?? other.Settings.Identity,
+            Routes = Settings.Routes ?? other.Settings.Routes,
+            HealthChecks = HealthCheckTimings.Merge(other.Settings.HealthChecks, Settings.HealthChecks),
+            Shutdown = Settings.Shutdown ?? other.Settings.Shutdown,
+            Network = Settings.Network ?? other.Settings.Network,
+        };
+        return new AppSpec(
+            RuntimeVersion ?? other.RuntimeVersion,
+            settings,
+            [.. environments.OrderBy(e => e.Environment.RegistryName, StringComparer.Ordinal)]
+        );
+    }
 
     /// <summary>
     /// The settings in an environment. A setting the environment has replaces the same setting of
@@ -552,6 +618,26 @@ abstract record SecretAccess
         /// <summary>The names, each once, in the order the file lists them. There is at least one.</summary>
         public ValueList<string> Names { get; }
     }
+
+    /// <summary>Every secret in the service owner's vault.</summary>
+    public static SecretAccess Everything { get; } = new All();
+
+    /// <summary>The secrets with these names, each once in the order given, or none when there are none.</summary>
+    /// <exception cref="ArgumentException">A name is not a secret's.</exception>
+    public static SecretAccess Of(IEnumerable<string> names)
+    {
+        SerializationCompat.ThrowIfNull(names, nameof(names));
+        string[] distinct = [.. names.Distinct(StringComparer.Ordinal)];
+        if (distinct.FirstOrDefault(name => !IsName(name)) is { } invalid)
+        {
+            throw new ArgumentException($"{invalid} is not the name of a secret.", nameof(names));
+        }
+
+        return distinct.Length == 0 ? new None() : new Named(distinct[0], distinct.Skip(1));
+    }
+
+    /// <summary>Whether a name is a secret's: 1 to 127 letters, digits and hyphens, as Azure Key Vault allows.</summary>
+    public static bool IsName(string name) => name is not null && IsSecretName(name);
 
     /// <summary>Every secret in the service owner's vault, as v8 apps can read today.</summary>
     public sealed record All : SecretAccess
