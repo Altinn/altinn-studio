@@ -104,7 +104,9 @@ internal sealed class SigningSetup : IMigration
         private readonly HashSet<string> _processTaskIds = new(StringComparer.Ordinal);
 
         // The ids of the data types the app can not be seen to read, which are left as they are.
-        private readonly HashSet<string> _unread = new(StringComparer.Ordinal);
+        // The data types the step cannot read, each with what it could not read. Null for what the data types step
+        // reports.
+        private readonly Dictionary<string, AppFileProblem?> _unread = new(StringComparer.Ordinal);
 
         public Setup(
             MigrationRun run,
@@ -237,14 +239,17 @@ internal sealed class SigningSetup : IMigration
 
             foreach (var entry in _process.Document.Tasks)
             {
-                if (
-                    !v9.TryParse(entry, out var task, out _)
-                    || !v9.TryParseSignatureConfig(entry, out var config, out _)
-                    || config is null
-                )
+                if (!v9.TryParse(entry, out var task, out _))
+                    continue;
+
+                if (!v9.TryParseSignatureConfig(entry, out var config, out var problem))
                 {
+                    _run.Report(Finding.Unreadable(_process.Path, problem));
                     continue;
                 }
+
+                if (config is null)
+                    continue;
 
                 if (task.TaskType != Signing)
                 {
@@ -280,9 +285,15 @@ internal sealed class SigningSetup : IMigration
                     continue;
                 if (!ids.Add(read.Id))
                     continue;
-                if (!v8.TryParse(entry, out var legacy, out _) || !v9.TryParseAccess(entry, out var access, out _))
+                if (!v8.TryParse(entry, out var legacy, out _))
                 {
-                    _unread.Add(read.Id);
+                    _unread.Add(read.Id, null);
+                    continue;
+                }
+
+                if (!v9.TryParseAccess(entry, out var access, out var problem))
+                {
+                    _unread.Add(read.Id, problem);
                     continue;
                 }
 
@@ -321,10 +332,8 @@ internal sealed class SigningSetup : IMigration
             // would become the one that is named there.
             var taken = _dataTypes
                 .Select(dataType => dataType.Id)
-                .Concat(_unread)
-                .Concat(_tasks.SelectMany(task => new[] { task.SignatureDataType, task.SigneeStatesDataType }))
-                .Concat(_others.Select(task => task.SignatureDataType))
-                .OfType<string>()
+                .Concat(_unread.Keys)
+                .Concat(_process.Document.ExtensionValues())
                 .ToHashSet(StringComparer.Ordinal);
             var sharedTypes = _tasks
                 .Where(task => task.SignatureDataType is not null)
@@ -576,11 +585,7 @@ internal sealed class SigningSetup : IMigration
                         + "and has a minCount of the number of signatures the task needs, unless a validator of the "
                         + "app's own requires the signatures.";
                 }
-                else if (
-                    (task.NeedsListing || task.AddsValidator)
-                    && task.Signatures.TaskIds is { Count: > 0 } listed
-                    && !listed.Contains(task.Task.Id)
-                )
+                else if (task.Signatures.TaskIds is { Count: > 0 } listed && !listed.Contains(task.Task.Id))
                 {
                     var listedTasks = string.Join(", ", listed.Select(id => $"'{id}'"));
                     task.LeftBecause =
@@ -972,10 +977,18 @@ internal sealed class SigningSetup : IMigration
                         )
                     )
                 );
+            var reported = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (task, setting, id, where) in named)
             {
-                if (id is null || Find(id) is not null || _unread.Contains(id))
+                if (id is null || Find(id) is not null)
                     continue;
+
+                if (_unread.TryGetValue(id, out var problem))
+                {
+                    if (problem is not null && reported.Add(id))
+                        _run.Report(Finding.Unreadable(_metadata.Path, problem));
+                    continue;
+                }
 
                 _run.Report(
                     Finding.Manual(

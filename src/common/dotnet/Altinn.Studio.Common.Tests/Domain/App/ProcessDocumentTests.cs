@@ -985,4 +985,19 @@ public sealed class ProcessDocumentTests
         Assert.Throws<InvalidOperationException>(() => writer.SetRunDefaultValidator(document.Tasks[2]));
         Assert.Throws<InvalidOperationException>(() => writer.SetSignatureDataType(document.Tasks[2], "a"));
     }
+
+    [Fact]
+    public void TheValuesOfTheAltinnExtensionElementsAreGivenWhereverTheyAreWritten()
+    {
+        var document = Process(
+            Signing(
+                "Task_1",
+                "          <altinn:actions><altinn:action> sign </altinn:action></altinn:actions>\n"
+                    + "          <altinn:signatureConfig><altinn:signatureDataType><![CDATA[signatures]]></altinn:signatureDataType><altinn:dataTypesToSign><altinn:dataType>model</altinn:dataType></altinn:dataTypesToSign><altinn:signeeProviderId /></altinn:signatureConfig>\n"
+            ),
+            "<bpmn:exclusiveGateway id=\"Gw\"><bpmn:extensionElements><altinn:connectedDataTypeId>model-2</altinn:connectedDataTypeId></bpmn:extensionElements><bpmn:outgoing>Flow_1</bpmn:outgoing></bpmn:exclusiveGateway>"
+        );
+
+        Assert.Equal(["signing", "sign", "signatures", "model", "model-2"], document.ExtensionValues());
+    }
 }
