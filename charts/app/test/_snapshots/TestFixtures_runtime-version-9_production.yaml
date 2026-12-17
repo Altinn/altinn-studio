@@ -190,21 +190,21 @@ spec:
               mountPath: /tmp
           startupProbe:
             httpGet:
-              path: /health
+              path: /health/startup
               port: http
             failureThreshold: 120
             periodSeconds: 1
             timeoutSeconds: 1
           readinessProbe:
             httpGet:
-              path: /health
+              path: /health/ready
               port: http
             failureThreshold: 3
             periodSeconds: 3
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
-              path: /health
+              path: /health/live
               port: http
             failureThreshold: 3
             periodSeconds: 10

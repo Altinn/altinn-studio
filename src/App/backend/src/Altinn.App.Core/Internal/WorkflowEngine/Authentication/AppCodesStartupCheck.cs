@@ -1,0 +1,39 @@
+using Altinn.App.Core.Infrastructure.Clients.Secrets;
+using Altinn.App.Core.Internal.ProvisionedSecrets;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Altinn.App.Core.Internal.WorkflowEngine.Authentication;
+
+/// <summary>
+/// <para>Reads the app's callback verification codes at host startup, so that codes
+/// <see cref="WorkflowCallbackAppCodesValidator"/> refuses stop the host rather than the first callback.</para>
+/// <para>A deployed app whose codes the platform has not written yet starts without them and is not ready until they
+/// are there (see <see cref="ProvisionedSecretsWait"/>). A local run gets its codes from studioctl, and does not start
+/// without them.</para>
+/// </summary>
+/// <param name="options">The monitor the codes are bound through.</param>
+/// <param name="wait">Whether the app waits for the platform to provision the codes.</param>
+/// <param name="logger">Logger interface.</param>
+internal sealed class AppCodesStartupCheck(
+    IOptionsMonitor<AppCodesSettings> options,
+    ProvisionedSecretsWait wait,
+    ILogger<AppCodesStartupCheck> logger
+) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (wait.WaitsFor(ProvisionedSecretFiles.AppCodes))
+        {
+            logger.LogInformation("{Wait}", wait.Describe([ProvisionedSecretFiles.AppCodes]));
+            return Task.CompletedTask;
+        }
+
+        // The validator's failure is what stops the host, and its message says what is wrong with the codes.
+        _ = options.CurrentValue;
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}

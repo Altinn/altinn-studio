@@ -30,8 +30,11 @@ public class ProbeTelemetryTests : ApiTestBase
         };
         using var client = GetRootedClient("tdd", "contributer-restriction");
 
-        using var probe = await client.GetAsync("/health");
-        Assert.True(probe.IsSuccessStatusCode);
+        foreach (string path in (string[])["/health", "/health/startup", "/health/ready", "/health/live"])
+        {
+            using var probe = await client.GetAsync(path);
+            Assert.True(probe.IsSuccessStatusCode, path);
+        }
         using var request = await client.GetAsync("/tdd/contributer-restriction/api/v1/applicationmetadata");
         Assert.True(request.IsSuccessStatusCode);
 

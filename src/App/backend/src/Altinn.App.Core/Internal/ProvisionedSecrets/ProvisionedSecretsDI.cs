@@ -16,6 +16,7 @@ internal static class ProvisionedSecretsDI
     public static IServiceCollection AddProvisionedSecrets(this IServiceCollection services)
     {
         services.TryAddSingleton(sp => ProvisionedSecrets.FromConfiguration(sp.GetRequiredService<IConfiguration>()));
+        services.TryAddSingleton<ProvisionedSecretsWait>();
 
         // Building the channel is what reads the variables that say where the secrets are, and a tenant only
         // builds it when something asks for its secret - which for Maskinporten can be hours into the app's

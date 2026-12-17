@@ -190,19 +190,57 @@ public sealed class MaskinportenSettingsProvisioningTests
     }
 
     /// <summary>
-    /// Studio provisions every app's Maskinporten client, so a deployed app with none does not start: that is
-    /// a deployment an operator has to see, not a token request that fails hours in.
+    /// The platform can write the client after a deployed app has started, so the app starts without one, says what
+    /// it waits for, and is not ready until the file is there.
     /// </summary>
     [Fact]
-    public async Task Host_DoesNotStart_WhenNothingIsProvisionedOnThePlatform()
+    public async Task Host_Starts_WhenNothingIsProvisionedOnThePlatformYet()
     {
         using var tempDirectory = new TempDirectory();
+        using IHost host = BuildAppHost(_platformHostName, tempDirectory.Path);
+
+        await host.StartAsync();
+        await host.StopAsync();
+
+        FakeLogRecord startupLine = Assert.Single(
+            host.Services.GetFakeLogCollector().GetSnapshot(),
+            log => log.Level == LogLevel.Information && log.Message.Contains(_fileName, StringComparison.Ordinal)
+        );
+        Assert.Contains(tempDirectory.Path, startupLine.Message, StringComparison.Ordinal);
+        Assert.Contains("is not ready until it has", startupLine.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            [_file],
+            host.Services.GetRequiredService<ProvisionedSecretsWait>().Missing().Where(file => file == _file)
+        );
+    }
+
+    /// <summary>
+    /// Studio provisions every app's Maskinporten client, so a deployed app with an incomplete one does not start:
+    /// that is a deployment an operator has to see, not a token request that fails hours in.
+    /// </summary>
+    [Fact]
+    public async Task Host_DoesNotStart_WhenTheProvisionedClientIsIncompleteOnThePlatform()
+    {
+        using var tempDirectory = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Join(tempDirectory.Path, _fileName), "{}");
         using IHost host = BuildAppHost(_platformHostName, tempDirectory.Path);
 
         var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
 
         Assert.Contains(Path.Join(tempDirectory.Path, _fileName), exception.Message, StringComparison.Ordinal);
         Assert.Contains("where the platform provisions them", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A local run waits for nothing: what it lacks, the developer stores.
+    /// </summary>
+    [Fact]
+    public async Task Wait_IsForNothing_InALocalRun()
+    {
+        using var tempDirectory = new TempDirectory();
+        await using var serviceProvider = BuildAppProvider(_localtestHostName, tempDirectory.Path);
+
+        Assert.Empty(serviceProvider.GetRequiredService<ProvisionedSecretsWait>().Missing());
     }
 
     /// <summary>

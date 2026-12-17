@@ -136,6 +136,12 @@ try {
   });
   for (const { name, value } of runtimeConfiguration(deploy.environment))
     environment[name.replaceAll(':', '__')] = value;
+  // The libraries before 9.0.0-rc.1 answer the health checks only on /health. Remove it with the setup above.
+  const startupPath = /"Altinn\.App\.Api" Version="9\.0\.0-preview\./.test(
+    readFileSync(join(work, 'app', 'App', 'App.csproj'), 'utf8'),
+  )
+    ? '/health'
+    : setup.health.startup.path;
 
   const port = setup.ports.find((candidate) => candidate.name === 'http').port;
   run(
@@ -161,15 +167,15 @@ try {
     .split('\n')[0]
     .split(':')
     .at(-1);
-  if (!(await answers(`http://127.0.0.1:${published}${setup.health.startup.path}`))) {
+  if (!(await answers(`http://127.0.0.1:${published}${startupPath}`))) {
     run(['logs', app], { check: false });
-    throw new Error(`The template app did not answer ${setup.health.startup.path}.`);
+    throw new Error(`The template app did not answer ${startupPath}.`);
   }
   const log = run(['logs', app], { capture: true });
   if (log.includes('Overriding'))
     throw new Error(`Kestrel warned about the address the template app listens on:\n${log}`);
   console.log(
-    `The template app answers ${setup.health.startup.path} on the base images, without a warning from Kestrel.`,
+    `The template app answers ${startupPath} on the base images, without a warning from Kestrel.`,
   );
 } finally {
   run(['rm', '--force', app], { capture: true, check: false });

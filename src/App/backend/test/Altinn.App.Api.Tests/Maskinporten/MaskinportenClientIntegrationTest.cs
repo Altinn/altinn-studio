@@ -68,14 +68,40 @@ public class MaskinportenClientIntegrationTests
     }
 
     /// <summary>
-    /// Studio provisions every app's Maskinporten client, so a deployed app given none does not start at all:
-    /// an operator sees a deployment that failed, rather than a token request that fails hours later.
+    /// The platform can write the client after a deployed app has started, so the app starts without one and is
+    /// not ready until it is there. HealthPathsTests checks the readiness path.
     /// </summary>
     [Fact]
-    public async Task Host_DoesNotStart_WhenNoClientIsProvisionedOnThePlatform()
+    public async Task Host_Starts_WhenNoClientIsProvisionedOnThePlatformYet()
     {
         using var secretsDirectory = new TempDirectory();
         RuntimeDirectoryTestEnvironment.WriteAppCodes(secretsDirectory.Path);
+
+        await using var app = AppBuilder.Build(
+            HostBuilder(),
+            configData: HostConfiguration(secretsDirectory.Path, _platformHostName)
+        );
+
+        await app.StartAsync();
+        await app.StopAsync();
+    }
+
+    /// <summary>
+    /// Studio provisions every app's Maskinporten client, so a deployed app given an incomplete one does not start at
+    /// all: an operator sees a deployment that failed, rather than a token request that fails hours later.
+    /// </summary>
+    [Fact]
+    public async Task Host_DoesNotStart_WhenTheProvisionedClientIsIncomplete()
+    {
+        using var secretsDirectory = new TempDirectory();
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(secretsDirectory.Path);
+        await File.WriteAllTextAsync(
+            Path.Join(
+                RuntimeDirectoryTestEnvironment.ProvisionedSecretsOf(secretsDirectory.Path),
+                ProvisionedSecretFiles.Maskinporten.FileName
+            ),
+            "{}"
+        );
 
         await using var app = AppBuilder.Build(
             HostBuilder(),

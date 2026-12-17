@@ -102,7 +102,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<RuntimeConfigurationCheck>();
 
         services.AddMemoryCache();
-        services.AddHealthChecks().AddCheck<HealthCheck>("default_health_check");
+        HealthPaths.AddHealthChecks(services);
 
         services.AddPlatformServices(config, env);
         services.AddAppServices(config, env);
@@ -152,9 +152,10 @@ public static class ServiceCollectionExtensions
     internal const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
 
     /// <summary>
-    /// The path the runtime's probes call. Probes are not traffic, so they stay out of traces and request metrics.
+    /// The path the runtime's probes call, and every path under it. Probes are not traffic, so they stay out of traces
+    /// and request metrics.
     /// </summary>
-    internal const string ProbePath = "/health";
+    internal const string ProbePath = HealthPaths.Health;
 
     // The libraries' meter for what belongs to the process, not to one host, so that every meter provider in the
     // process, as in tests with several hosts, sees one start time. The runtime's collectors keep an app's metrics only
