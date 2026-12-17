@@ -31,6 +31,11 @@ public sealed class RemovedTextServiceTests
                 V9Library
                     + """
 
+                    namespace Altinn.App.Core.Interface
+                    {
+                        public interface IAppResources { }
+                    }
+
                     namespace Altinn.App.Core.Internal.Texts
                     {
                         public interface IText
@@ -223,6 +228,23 @@ public sealed class RemovedTextServiceTests
 
         Assert.Empty(run.Step(Id).Findings);
         Assert.Empty(run.Step(Id).ChangedFiles);
+    }
+
+    [Fact]
+    public async Task TheIAppResourcesOfV8DoesNotKeepTheNameFromStandingAlone()
+    {
+        var run = await Upgrade(
+            compiled: true,
+            (
+                "App/A.cs",
+                "using Altinn.App.Core.Interface;\nusing Altinn.App.Core.Internal.Texts;\n\nclass A(IText text) { }\n"
+            )
+        );
+
+        Assert.Equal(
+            "using Altinn.App.Core.Interface;\nusing Altinn.App.Core.Internal.App;\nusing Altinn.App.Core.Internal.Texts;\n\nclass A(IAppResources text) { }\n",
+            run.Text("App/A.cs")
+        );
     }
 
     [Fact]

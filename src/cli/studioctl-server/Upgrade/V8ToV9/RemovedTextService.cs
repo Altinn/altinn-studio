@@ -71,7 +71,7 @@ internal sealed class RemovedTextService : IMigration
                 var imports = new SortedSet<string>(StringComparer.Ordinal);
                 var replaced = root.ReplaceSyntax(
                     types,
-                    (original, _) => Retyped(original, file.Semantics, names, imports),
+                    (original, _) => Retyped(original, names, imports),
                     calls.Select(name => name.Identifier),
                     (_, token) => SyntaxFactory.Identifier("GetTexts").WithTriviaFrom(token),
                     [],
@@ -110,19 +110,16 @@ internal sealed class RemovedTextService : IMigration
         && node.Ancestors().All(ancestor => ancestor is not UsingDirectiveSyntax);
 
     // A name written with its namespace in front keeps that form.
-    private static SyntaxNode Retyped(
-        SyntaxNode original,
-        SemanticModel? semantics,
-        CSharpNames names,
-        ISet<string> imports
-    )
+    private static SyntaxNode Retyped(SyntaxNode original, CSharpNames names, ISet<string> imports)
     {
         if (original is QualifiedNameSyntax)
         {
             var global = original.ToString().StartsWith("global::", StringComparison.Ordinal) ? "global::" : "";
             return SyntaxFactory.ParseName($"{global}{Resources}.{ResourcesType}").WithTriviaFrom(original);
         }
-        var written = TypeNames.Written($"{Resources}.{ResourcesType}", original, semantics, names);
+        // Decided without the compiler: v8 has an IAppResources of its own in Altinn.App.Core.Interface, which v9 does
+        // not, so the one the compiler finds there is no conflict.
+        var written = TypeNames.Written($"{Resources}.{ResourcesType}", original, semantics: null, names);
         if (written.Import is { } @namespace)
             imports.Add(@namespace);
         return written.Name.WithTriviaFrom(original);
