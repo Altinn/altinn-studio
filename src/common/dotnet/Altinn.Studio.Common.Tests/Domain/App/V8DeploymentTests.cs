@@ -242,7 +242,7 @@ public sealed class V8DeploymentTests
     }
 
     // The fleet's two kinds of route: the app's own path on another name of its service owner, and other paths on its
-    // service owner's host in each environment.
+    // service owner's host. A route carries over to the environment of its host, the only one it leads anywhere in.
     [Fact]
     public void Read_CarriesOverRoutesToTheAppsOwnService()
     {
@@ -286,11 +286,11 @@ public sealed class V8DeploymentTests
         );
 
         Assert.Equal(
-            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"routes":{"hostNames":[],"paths":["/example/api/"]}}}""",
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"environments":{"production":{"routes":{"hostNames":[],"paths":["/example/api/"]}},"tt02":{"routes":{"hostNames":[],"paths":["/example/api/"]}}}}}""",
             deployment.Spec.Record()
         );
         Assert.Equal(
-            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"routes":{"hostNames":["example-owner"],"paths":[]}}}""",
+            """{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"environments":{"production":{"routes":{"hostNames":["example-owner"],"paths":[]}}}}}""",
             template.Spec.Record()
         );
         Assert.Equal(["spec.routes Carried"], Outcomes(template));

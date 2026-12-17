@@ -104,14 +104,13 @@ internal static class V8ValuesReader
         HealthCheckTimings? checks = HealthChecks(values, result);
         Shutdown? shutdown = ShutdownOf(values, result);
         Network? network = Annotations(values, result);
-        AppRoutes? appRoutes = routes.Read(values, result);
+        result.Routes = routes.Read(values, result);
         Volumes(values, result);
         Owned(values, result);
 
         result.Settings = new DeploymentSettings(new Scaling(horizontal, vertical), null)
         {
             Identity = identity,
-            Routes = appRoutes,
             HealthChecks = checks,
             Shutdown = shutdown,
             Network = network,
@@ -642,6 +641,9 @@ internal static class V8ValuesReader
         public DeploymentSettings Settings { get; set; } = new(new Scaling(null, null), null);
 
         public bool MountsAppSettingsSecret { get; set; }
+
+        // The routes, which carry over to the environments of their hosts.
+        public Dictionary<RuntimeEnvironment, AppRoutes> Routes { get; set; } = [];
 
         public void Set(string key, V8SettingOutcome outcome, V8SettingReason? reason = null)
         {

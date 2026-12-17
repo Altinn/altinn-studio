@@ -80,13 +80,13 @@ sealed record V8Deployment
 
         AppPath baseFile = AppPath.Parse(ValuesFile);
         YamlNode.Mapping shared = Normalized(files.FirstOrDefault(f => f.Path == baseFile).Document);
-        var routes = new V8RouteReader(app);
+        var routeReader = new V8RouteReader(app);
         foreach ((AppPath path, YamlDocument document) in templates.OrderBy(t => t.Path.Value, StringComparer.Ordinal))
         {
-            routes.ReadTemplate(path, document.Root);
+            routeReader.ReadTemplate(path, document.Root);
         }
 
-        V8ValuesReader.Result sharedResult = V8ValuesReader.Read(shared, routes);
+        V8ValuesReader.Result sharedResult = V8ValuesReader.Read(shared, routeReader);
         bool mounts = sharedResult.MountsAppSettingsSecret;
         if (files.Any(f => f.Path == baseFile))
         {
@@ -94,6 +94,7 @@ sealed record V8Deployment
         }
 
         var environments = new List<EnvironmentSettings>();
+        var routes = new Dictionary<RuntimeEnvironment, AppRoutes>(sharedResult.Routes);
         foreach ((AppPath path, YamlDocument document) in files.OrderBy(f => f.Path.Value, StringComparer.Ordinal))
         {
             if (path == baseFile)
@@ -111,7 +112,16 @@ sealed record V8Deployment
                 continue;
             }
 
-            V8ValuesReader.Result result = V8ValuesReader.Read(V8Values.Merge(shared, own), routes);
+            V8ValuesReader.Result result = V8ValuesReader.Read(V8Values.Merge(shared, own), routeReader);
+            if (result.Routes.TryGetValue(environment, out AppRoutes? ownRoutes))
+            {
+                routes[environment] = ownRoutes;
+            }
+            else
+            {
+                routes.Remove(environment);
+            }
+
             mounts |= result.MountsAppSettingsSecret;
             settings.AddRange(result.Outcomes(path, own));
             if (Differences(environment, sharedResult.Settings, result.Settings) is { } differs)
@@ -120,7 +130,20 @@ sealed record V8Deployment
             }
         }
 
-        settings.AddRange(routes.Outcomes);
+        settings.AddRange(routeReader.Outcomes);
+        foreach (KeyValuePair<RuntimeEnvironment, AppRoutes> route in routes)
+        {
+            int index = environments.FindIndex(e => e.Environment == route.Key);
+            if (index < 0)
+            {
+                environments.Add(new EnvironmentSettings(route.Key, null, null, null) { Routes = route.Value });
+            }
+            else
+            {
+                environments[index] = environments[index] with { Routes = route.Value };
+            }
+        }
+
         var spec = new AppSpec(
             null,
             sharedResult.Settings,

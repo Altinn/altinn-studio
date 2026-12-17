@@ -247,7 +247,18 @@ public sealed class DeploymentSpecTests
         var run = await Run(app);
 
         Assert.Equal(
-            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    hostNames:\n      - example-owner\n    paths: []\n",
+            """
+            apiVersion: altinn.studio/v1
+            kind: App
+            spec:
+              environments:
+                production:
+                  routes:
+                    hostNames:
+                      - example-owner
+                    paths: []
+
+            """,
             run.Text(AppYaml)
         );
         Assert.False(run.Has("deployment/templates/example-app-ingress-route.yaml"));

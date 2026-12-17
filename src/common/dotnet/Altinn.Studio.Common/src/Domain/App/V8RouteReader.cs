@@ -9,20 +9,21 @@ namespace Altinn.Studio.Common.Domain.App;
 // chart's customIngressRoutes in place of the values', or else customIngressRoutes in the values. Each route carries
 // over when it leads to the app's own Service, on hosts of the environments' domains, under paths that
 // deployment/app.yaml takes, by the gateway's rule for a path: the path with what follows it, or the path without its
-// last slash.
+// last slash. A host is in one environment's domain, and every environment deploys the same routes, so a route leads
+// anywhere only in the environment of its host. It carries over to that environment.
 internal sealed class V8RouteReader(AppIdentifier? identifier)
 {
     private const string HstsMiddleware = "hsts-header";
 
     // A host of an environment: the service owner's name, apps, and the environment's domain.
     private static readonly Regex _host = new(
-        @"^(?<name>[a-z0-9-]+)\.apps\.(altinn\.no|tt02\.altinn\.no|[a-z0-9]+\.altinn\.cloud)$",
+        @"^(?<name>[a-z0-9-]+)\.apps\.((?<production>altinn\.no)|(?<environment>tt02)\.altinn\.no|(?<environment>[a-z0-9]+)\.altinn\.cloud)$",
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1)
     );
 
     private readonly List<V8Setting> _outcomes = [];
-    private (AppRoutes? Routes, bool Carried)? _template;
+    private (Dictionary<RuntimeEnvironment, AppRoutes> Routes, bool Carried)? _template;
 
     // What became of the template, which every environment reads.
     public IEnumerable<V8Setting> Outcomes => _outcomes;
@@ -40,8 +41,9 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
             return;
         }
 
-        AppRoutes? routes = Route(document["spec"] as YamlNode.Mapping, out bool carried);
-        _template = (routes, carried);
+        List<Pair>? pairs = Route(document["spec"] as YamlNode.Mapping);
+        bool carried = pairs is not null;
+        _template = (ByEnvironment(pairs ?? []), carried);
         _outcomes.Add(
             new V8Setting(
                 path,
@@ -53,7 +55,8 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
         );
     }
 
-    public AppRoutes? Read(YamlNode.Mapping values, V8ValuesReader.Result result)
+    // The routes each environment gets, by the environment.
+    public Dictionary<RuntimeEnvironment, AppRoutes> Read(YamlNode.Mapping values, V8ValuesReader.Result result)
     {
         if (_template is { } template)
         {
@@ -67,24 +70,22 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
 
         if (values["customIngressRoutes"] is not { } node)
         {
-            return null;
+            return [];
         }
 
         if (node is YamlNode.Sequence { Items.Count: 0 })
         {
             result.Set("customIngressRoutes", V8SettingOutcome.LeftOut);
-            return null;
+            return [];
         }
 
-        var hostNames = new List<string>();
-        var paths = new List<string>();
-        bool carried = node is YamlNode.Sequence routes;
+        var pairs = new List<Pair>();
+        bool carried = node is YamlNode.Sequence;
         foreach (YamlNode item in (node as YamlNode.Sequence)?.Items ?? [])
         {
-            AppRoutes? route = Route(item as YamlNode.Mapping, out bool one);
-            carried &= one;
-            hostNames.AddRange(route?.HostNames ?? []);
-            paths.AddRange(route?.Paths ?? []);
+            List<Pair>? route = Route(item as YamlNode.Mapping);
+            carried &= route is not null;
+            pairs.AddRange(route ?? []);
         }
 
         result.Set(
@@ -92,15 +93,17 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
             carried ? V8SettingOutcome.Carried : V8SettingOutcome.NotApplied,
             V8SettingReason.Route
         );
-        return carried ? Of(hostNames, paths) : null;
+        return carried ? ByEnvironment(pairs) : [];
     }
 
-    // The hosts and paths of an IngressRoute's spec, or of an item of customIngressRoutes, which have the same
-    // fields: entry points, and routes with a rule, services and middlewares. Null with carried when it leads only
-    // where the app's own route does.
-    private AppRoutes? Route(YamlNode.Mapping? spec, out bool carried)
+    // Where a route leads: in an environment, on another name of the service owner or under another path than the
+    // app's own, or both.
+    private readonly record struct Pair(RuntimeEnvironment Environment, string? HostName, string? Path);
+
+    // Where the routes of an IngressRoute's spec, or of an item of customIngressRoutes, lead, which have the same
+    // fields: entry points, and routes with a rule, services and middlewares. Null when one does not carry over.
+    private List<Pair>? Route(YamlNode.Mapping? spec)
     {
-        carried = false;
         if (identifier is not { } app)
         {
             return null;
@@ -112,8 +115,8 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
         }
 
         string release = $"{app.Org}-{app.App}";
-        var hostNames = new List<string>();
-        var paths = new List<string>();
+        string ownPath = $"/{app.Org}/{app.App}/";
+        var pairs = new List<Pair>();
         foreach (YamlNode item in routes.Items)
         {
             if (
@@ -127,51 +130,75 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
                 || V8Deployment.Integer(service["port"]) != 80
                 || !Middlewares(route["middlewares"], release + "-deployment")
                 || route["match"] is not YamlNode.Scalar { Kind: YamlScalarKind.Text } match
-                || Rule(match.Text) is not { } pairs
+                || Rule(match.Text) is not { } rule
             )
             {
                 return null;
             }
 
-            foreach ((string host, string path) in pairs)
+            foreach ((string host, string path) in rule)
             {
-                if (_host.Match(host) is not { Success: true } hostMatch)
+                if (
+                    _host.Match(host) is not { Success: true } hostMatch
+                    || EnvironmentOf(hostMatch) is not { } environment
+                    || (path != ownPath && !AppRoutes.IsPath(path))
+                )
                 {
                     return null;
                 }
 
                 string hostName = hostMatch.Groups["name"].Value;
-                if (hostName != app.Org.ToString() && AppRoutes.IsHostName(hostName))
-                {
-                    hostNames.Add(hostName);
-                }
-                else if (hostName != app.Org.ToString())
+                if (hostName != app.Org.ToString() && !AppRoutes.IsHostName(hostName))
                 {
                     return null;
                 }
 
-                if (path != $"/{app.Org}/{app.App}/" && AppRoutes.IsPath(path))
-                {
-                    paths.Add(path);
-                }
-                else if (path != $"/{app.Org}/{app.App}/")
-                {
-                    return null;
-                }
+                pairs.Add(
+                    new Pair(
+                        environment,
+                        hostName == app.Org.ToString() ? null : hostName,
+                        path == ownPath ? null : path
+                    )
+                );
             }
         }
 
-        carried = true;
-        return Of(hostNames, paths);
+        return pairs;
     }
 
-    private static AppRoutes? Of(List<string> hostNames, List<string> paths) =>
-        hostNames.Count == 0 && paths.Count == 0
-            ? null
-            : new AppRoutes(
-                [.. hostNames.Distinct(StringComparer.Ordinal)],
-                [.. paths.Distinct(StringComparer.Ordinal)]
-            );
+    private static RuntimeEnvironment? EnvironmentOf(Match host)
+    {
+        if (host.Groups["production"].Success)
+        {
+            return RuntimeEnvironment.Production;
+        }
+
+        string name = host.Groups["environment"].Value;
+        return name != "prod" && RuntimeEnvironment.TryParse(name, out RuntimeEnvironment environment)
+            ? environment
+            : null;
+    }
+
+    // The routes of each environment: its other names and paths. An environment whose routes lead only where the
+    // app's own route does has none.
+    private static Dictionary<RuntimeEnvironment, AppRoutes> ByEnvironment(List<Pair> pairs)
+    {
+        var routes = new Dictionary<RuntimeEnvironment, AppRoutes>();
+        foreach (IGrouping<RuntimeEnvironment, Pair> environment in pairs.GroupBy(p => p.Environment))
+        {
+            string[] hostNames =
+            [
+                .. environment.Select(p => p.HostName).OfType<string>().Distinct(StringComparer.Ordinal),
+            ];
+            string[] paths = [.. environment.Select(p => p.Path).OfType<string>().Distinct(StringComparer.Ordinal)];
+            if (hostNames.Length > 0 || paths.Length > 0)
+            {
+                routes[environment.Key] = new AppRoutes([.. hostNames], [.. paths]);
+            }
+        }
+
+        return routes;
+    }
 
     private static bool EntryPoints(YamlNode? node) =>
         node is null
