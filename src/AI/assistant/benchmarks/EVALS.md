@@ -20,18 +20,18 @@ the items.
 
 The benchmark, its output and these docs use each of these words with one meaning only.
 
-| Word         | Meaning                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------ |
-| behavior     | One thing that the assistant must do. [manifest.py](manifest.py) declares the behaviors.                     |
-| eval         | A dataset and the code that gives a score to each output.                                                    |
-| tested       | A behavior that an eval gives a score to. A behavior that no eval tests is a **gap**.                        |
-| run          | One `runner check`. Its **run id** names it, such as `20261216T133731Z-my-change-b48a`.                      |
-| baseline     | The run that `BASELINE.json` names. `check` compares each new run with it.                                   |
-| setting      | One thing that a run records because it can change a score, such as the commit, the models or the test data. |
-| test data    | The datasets, and the files that the items send to the model.                                                |
-| scoring code | The evaluators, and the other code that gives the scores.                                                    |
-| hash         | A short hex value of a text, such as the system prompt. Two runs with the same hash had the same text.       |
-| noise        | A score change that the model causes, not the code.                                                          |
+| Word         | Meaning                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| behavior     | One thing that the assistant must do. [manifest.py](manifest.py) declares the behaviors.               |
+| eval         | A dataset and the code that gives a score to each output.                                              |
+| tested       | A behavior that an eval gives a score to. A behavior that no eval tests is a **gap**.                  |
+| run          | One `runner check`. Its **run id** names it, such as `20261216T133731Z-my-change-b48a`.                |
+| baseline     | The run that `BASELINE.json` names. `check` compares each new run with it.                             |
+| axis         | One thing that can change the scores, such as the system prompt or the judge. A run records each axis. |
+| test data    | The datasets, and the files that the items send to the model.                                          |
+| scoring code | The evaluators, and the other code that gives the scores.                                              |
+| hash         | A short hex value of a text, such as the system prompt. Two runs with the same hash had the same text. |
+| noise        | A score change that the model causes, not the code.                                                    |
 
 ## The manifest
 
@@ -52,19 +52,19 @@ Two rules keep the manifest useful:
   what it cannot see, and a reviewer reads it in a pull request. The numbers in a prompt come from the run, so they
   cannot go stale.
 
-## A run records its settings
+## A run records its axes
 
-A run records its settings, such as the commit, the models, the environment, the test data, and a hash of the system
-prompt and of the tool schemas. [provenance.py](provenance.py) declares them. Some settings block a comparison. When
-one of them is different and you did not name it with `--changed`, `check` shows no score changes. Without that rule,
-nobody could say which change caused a score change.
+A run records the value of each axis, such as the commit, the models, the environment, the test data, and a hash of
+the system prompt and of the tool schemas. [provenance.py](provenance.py) declares them. Some axes block a comparison.
+When one of them is different and you did not name it with `--changed`, `check` shows no score changes. Without that
+rule, nobody could say which change caused a score change.
 
 ```bash
 python -m benchmarks.runner check --include-e2e --label "new loop prompt" --changed prompts
 ```
 
 The evals run the models that the service reads from its configuration. To measure another model, set its variable
-for the run, such as `LLM_MODEL_PLANNER`, as a deployment would. The run records it in the models setting.
+for the run, such as `LLM_MODEL_PLANNER`, as a deployment would. The run records it on the models axis.
 
 ## Scores are not the whole answer
 
@@ -79,11 +79,11 @@ read a score change as noise until it is large, and read the comments on the sco
 
 ## The runs and the baseline
 
-The runs are in Langfuse. Each dataset run of one `check` has the same run id in its metadata, with all the settings.
+The runs are in Langfuse. Each dataset run of one `check` has the same run id in its metadata, with all the axes.
 A computer that never ran the benchmark can get a run and compare with it. `benchmarks/runs/` is only a local copy.
 
 `BASELINE.json` in git names the baseline. To make a run the baseline is a decision, and a decision belongs in a
-reviewed commit. The file also records the settings of the run, so a reviewer sees a manual edit.
+reviewed commit. The file also records the axes of the run, so a reviewer sees a manual edit.
 
 ```bash
 python -m benchmarks.runner baseline --list
@@ -94,7 +94,7 @@ python -m benchmarks.runner baseline <run id> --why "made with the model change,
 
 | Result         | What to do                                                                                     |
 | -------------- | ---------------------------------------------------------------------------------------------- |
-| CANNOT COMPARE | A setting is different, and you did not name it. Do the steps that the result shows.           |
+| CANNOT COMPARE | An axis is different, and you did not name it. Do the steps that the result shows.             |
 | INCOMPLETE RUN | Tested behaviors got no score. Run the full check with `--include-e2e`, not with `--only`.     |
 | NOT READY      | A score is worse, fails or is missing. Use the prompt in the report, then run the check again. |
 | NO REGRESSIONS | Read the blind spots and the gaps. If you merge the change, make the run the baseline.         |
@@ -112,11 +112,8 @@ it, and a run costs money and needs secrets. Instead, the job **Benchmark baseli
 [assistant-evals.yaml](../../../../.github/workflows/assistant-evals.yaml) makes sure that a pull request has a new
 `BASELINE.json` when it needs one. The job does not block a merge.
 
-A pull request needs a new baseline when it changes one of these, because then old and new scores do not compare:
-
-- the test data or the scoring code
-- a prompt in `agents/prompts`
-- the system prompt of the assistant, its tool schemas or its skills
+A pull request needs a new baseline when it changes the test data, the scoring code, a prompt in `agents/prompts`, or
+the system prompt, tool schemas or skills of the assistant. Then old and new scores do not compare.
 
 [impact.py](impact.py) declares which files are test data, scoring code or prompts. For the system prompt, the tools
 and the skills, the job calculates their hashes and compares them with `BASELINE.json`. So it finds a change in any
@@ -126,9 +123,7 @@ different. Then the baseline is already out of date, and your pull request recor
 A change to other code of the assistant needs no new baseline, because the old baseline is still a correct comparison.
 Run `check --include-e2e` before you merge it. A change to only comments, formatting or docstrings changes no score.
 
-When the job fails, its log shows the steps to record a new baseline and a link to this section. If the job cannot
-calculate a hash, the log shows the error. Usually an import of the assistant code failed. Fix the error and push
-again. To get the result before you push, do the same check on your computer:
+When the job fails, its log shows what to do. To get the result before you push, run the same check on your computer:
 
 ```bash
 python -m benchmarks.runner impact

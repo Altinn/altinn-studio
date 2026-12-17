@@ -120,13 +120,13 @@ class Comparison:
 
     @property
     def unrecorded(self) -> tuple[str, ...]:
-        """The blocking settings that one of the runs did not record."""
+        """The blocking axes that one of the runs did not record."""
         missing = unverifiable(self.baseline.provenance, self.candidate.provenance)
-        return tuple(setting for setting in self.blocking if setting in missing)
+        return tuple(axis for axis in self.blocking if axis in missing)
 
     @property
     def remedy(self) -> tuple[str, ...]:
-        """What to do when settings stop the comparison."""
+        """What to do when axes stop the comparison."""
         return remedy(self.blocking, self.unrecorded) if self.blocking else ()
 
     def by_verdict(self, verdict: str) -> tuple[BehaviorChange, ...]:
@@ -187,8 +187,8 @@ def _item_changes(baseline: Run, candidate: Run, behavior_id: str) -> tuple[Item
 
 
 def compare(baseline: Run, candidate: Run) -> Comparison:
-    """Compare the baseline with the candidate. A setting that is different and not named with --changed stops it."""
-    blocking = blocking_differences(baseline.provenance, candidate.provenance, candidate.changed_settings)
+    """Compare the baseline with the candidate. An axis that is different and not named with --changed stops it."""
+    blocking = blocking_differences(baseline.provenance, candidate.provenance, candidate.changed_axes)
     changes = []
     for behavior in manifest.BEHAVIORS:
         before = baseline.behavior(behavior.id)

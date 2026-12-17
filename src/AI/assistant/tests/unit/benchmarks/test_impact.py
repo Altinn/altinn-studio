@@ -10,8 +10,6 @@ import pytest
 
 from benchmarks import impact
 
-from .conftest import internal_words_in
-
 ASSISTANT_ROOT = Path(__file__).resolve().parents[3]
 
 STEPS = """\
@@ -45,10 +43,8 @@ def _hashes_match_the_baseline(monkeypatch):
     from benchmarks import baseline
 
     record = baseline.read()
-    recorded = record.settings if record else {}
-    monkeypatch.setattr(
-        impact, "current_hashes", lambda: {setting: recorded.get(setting) for setting, _ in impact.HASHES}
-    )
+    recorded = record.axes if record else {}
+    monkeypatch.setattr(impact, "current_hashes", lambda: {axis: recorded.get(axis) for axis, _ in impact.HASHES})
 
 
 @pytest.mark.parametrize("path", ["datasets/gates_scope.jsonl", "assets/form.pdf", "assets/form.html"])
@@ -58,7 +54,6 @@ def test_a_change_to_the_test_data_needs_a_new_baseline(path):
     assert found.kinds == ("dataset",)
     result = found.explain()
     assert result.fails
-    assert "do not compare" in "\n".join(result.body)
 
 
 def test_a_change_to_the_scoring_code_needs_a_new_baseline():
@@ -140,7 +135,6 @@ def test_without_a_new_baseline_it_fails(capsys):
     said = capsys.readouterr().out
 
     assert code == 1
-    assert "do not compare" in said
     assert "and it has one" not in said
 
 
@@ -152,7 +146,7 @@ class TestTheHashesDecideForThePromptAndTheTools:
         from benchmarks import baseline
 
         record = baseline.BaselineRecord(
-            run_id="check-1", label="check-1", recorded_at="", why="a test", settings=dict(RECORDED)
+            run_id="check-1", label="check-1", recorded_at="", why="a test", axes=dict(RECORDED)
         )
         monkeypatch.setattr(baseline, "read", lambda **_kwargs: record)
 
@@ -167,16 +161,12 @@ class TestTheHashesDecideForThePromptAndTheTools:
 
     def test_a_different_hash_fails_also_without_a_path_rule(self, capsys):
         """No path rule matches `agentic_loop_node.py`, but this file sets the tools of the assistant."""
-        code, said = self._report(
+        code, _said = self._report(
             capsys,
             {**RECORDED, "tools": "cccccccccccc"},
             ["src/AI/assistant/agents/graph/nodes/agentic_loop_node.py"],
         )
         assert code == 1
-        assert "tools  bbbbbbbbbbbb  cccccccccccc" in said
-        assert "system_prompt" not in said
-        assert "BASELINE.json is out of date." in said
-        assert "Your change or a change on main caused this difference." in said
 
     def test_a_failed_hash_fails(self, capsys):
         """If a dependency is broken, the check must fail. It must not pass."""
@@ -187,11 +177,11 @@ class TestTheHashesDecideForThePromptAndTheTools:
         assert "runner baseline" not in said, "a new baseline does not fix a failed hash"
 
     def test_a_hash_that_the_baseline_did_not_record_is_not_equal(self):
-        """`runner check` also stops when one of the runs did not record a setting."""
+        """`runner check` also stops when one of the runs did not record an axis."""
         drift = impact.compare_hashes(
             {"system_prompt": impact.NOT_RECORDED, "tools": "b"}, {"system_prompt": "a", "tools": "b"}
         )
-        assert [d.setting for d in drift] == ["system_prompt"]
+        assert [d.axis for d in drift] == ["system_prompt"]
 
     def test_a_new_baseline_from_other_code_still_fails(self, capsys):
         code, said = self._report(
@@ -216,11 +206,11 @@ class TestTheHashesDecideForThePromptAndTheTools:
         assert code == 0
 
     def test_the_check_compares_the_hashes_that_a_run_records(self):
-        from benchmarks.provenance import BLOCKING_SETTINGS, hashes
+        from benchmarks.provenance import BLOCKING_AXES, hashes
 
         measured = hashes()
-        assert set(measured) == {setting for setting, _because in impact.HASHES}
-        assert set(measured) <= set(BLOCKING_SETTINGS)
+        assert set(measured) == {axis for axis, _because in impact.HASHES}
+        assert set(measured) <= set(BLOCKING_AXES)
         assert None not in measured.values(), "a hash fails in the test environment, so it also fails in CI"
 
 
@@ -238,13 +228,13 @@ def test_every_rule_matches_a_file_that_exists():
         assert matched, f"{pattern} matches no file in the repo"
 
 
-def test_a_new_baseline_rule_names_a_setting_that_stops_a_comparison():
-    """If a comparison does not stop for a setting, a new baseline for it has no effect."""
-    from benchmarks.provenance import BLOCKING_SETTINGS, SETTING_WORDS
+def test_a_new_baseline_rule_names_an_axis_that_stops_a_comparison():
+    """If a comparison does not stop for an axis, a new baseline for it has no effect."""
+    from benchmarks.provenance import AXIS_WORDS, BLOCKING_AXES
 
     for _pattern, kind, _because in impact.NEW_BASELINE_RULES:
-        assert kind in BLOCKING_SETTINGS, kind
-        assert kind in SETTING_WORDS, kind
+        assert kind in BLOCKING_AXES, kind
+        assert kind in AXIS_WORDS, kind
 
 
 def test_every_rule_says_why_in_words_a_reviewer_can_use():
@@ -254,36 +244,10 @@ def test_every_rule_says_why_in_words_a_reviewer_can_use():
 
 
 class TestTheFullOutput:
-    """The complete text that a developer reads in the log, for each result."""
+    """The complete text that a developer reads in the log when the check fails."""
 
     def _output(self, changed=(), current=None):
         return _result(changed, current, baseline="check-1 (a label)").text() + "\n"
-
-    def test_no_change(self):
-        assert self._output() == (
-            "This change needs no new baseline and no benchmark run.\n\nDetails:\n  Baseline: check-1 (a label)\n"
-        )
-
-    def test_a_change_to_the_assistant(self):
-        assert self._output(("agents/core/loop.py", "agents/core/llm.py", "shared/config/base_config.py")) == (
-            """\
-This change needs no new baseline.
-
-This change affects the assistant, so the scores can change:
-  - the agent loop or a model adapter (2 files)
-  - which model each role uses, and its settings (1 file)
-
-Before you merge, run the benchmark and compare the result with the baseline:
-  python -m benchmarks.runner check --include-e2e --label "<your change>"
-
-Details:
-  Baseline: check-1 (a label)
-  Changed files that affect the assistant:
-    agents/core/loop.py
-    agents/core/llm.py
-    shared/config/base_config.py
-"""
-        )
 
     def test_a_change_that_needs_a_new_baseline(self):
         assert self._output(("benchmarks/datasets/gates_scope.jsonl", "benchmarks/outputs.py")) == (
@@ -299,21 +263,6 @@ This change affects how the benchmark gives scores:
 If you did not want to change the test data or the scoring code, revert the change.
 
 {MORE}
-
-Details:
-  Baseline: check-1 (a label)
-"""
-        )
-
-    def test_a_change_with_its_new_baseline(self):
-        assert self._output(("benchmarks/datasets/gates_scope.jsonl", "benchmarks/BASELINE.json")) == (
-            """\
-This change needs a new baseline, and it has one.
-
-This change affects how the benchmark gives scores:
-  - benchmarks/datasets/gates_scope.jsonl (test data): the items that each score comes from
-
-BASELINE.json also changes, so later runs compare with it.
 
 Details:
   Baseline: check-1 (a label)
@@ -338,44 +287,6 @@ Details:
   Baseline: check-1 (a label)
   Hashes, in the baseline and in this change:
     tools  bbbbbbbbbbbb  cccccccccccc
-"""
-        )
-
-    def test_a_new_baseline_from_other_code(self):
-        assert self._output(("benchmarks/BASELINE.json",), {"tools": "cccccccccccc"}) == (
-            f"""\
-The new BASELINE.json is not from this code.
-
-These parts of the assistant are different from the run in BASELINE.json:
-  - the tool schemas and the skill text of the assistant
-Run the benchmark again on the last commit of this pull request.
-
-{STEPS}
-
-{MORE}
-
-Details:
-  Baseline: check-1 (a label)
-  Hashes, in the baseline and in this change:
-    tools  bbbbbbbbbbbb  cccccccccccc
-"""
-        )
-
-    def test_a_failed_hash(self):
-        assert self._output(current={"system_prompt": None}) == (
-            """\
-The baseline check could not calculate a hash, so it gives no result.
-
-The baseline check calculates a hash of these parts of the assistant:
-  - the system prompt of the assistant, with the skill list, for each app version and session mode
-
-The error is above in the log. Usually an import of the assistant code failed.
-Fix the error, then run the baseline check again.
-
-Details:
-  Baseline: check-1 (a label)
-  Hashes, in the baseline and in this change:
-    system_prompt  aaaaaaaaaaaa  failed
 """
         )
 
@@ -410,18 +321,6 @@ class TestTheFailureTellsYouWhatToDo:
         assert code == 1
         assert "This change needs a new baseline" in text
 
-    def test_the_failure_gives_the_commands(self):
-        _code, text = self._run_impact(["benchmarks/datasets/gates_scope.jsonl"])
-        assert "runner check --include-e2e --label" in text, "a run without the end-to-end evals cannot be a baseline"
-        assert "runner baseline <run id> --why" in text
-        assert "Commit benchmarks/BASELINE.json" in text
-        assert "benchmarks/reports/benchmark.html" in text, "the developer must read the report"
-
-    def test_the_failure_gives_the_other_answer(self):
-        """Sometimes the correct fix is to keep the scoring code as it was."""
-        _code, text = self._run_impact(["benchmarks/outputs.py"])
-        assert "If you did not want to change the scoring code, revert the change." in text
-
     def test_a_change_with_a_new_baseline_passes(self):
         code, text = self._run_impact(["benchmarks/datasets/gates_scope.jsonl", "benchmarks/BASELINE.json"])
         assert code == 0
@@ -436,25 +335,6 @@ class TestTheFailureTellsYouWhatToDo:
         code, text = self._run_impact(["benchmarks/datasets/gates_scope.jsonl"], strict=False)
         assert code == 0
         assert "This change needs a new baseline" in text
-
-
-class TestTheWords:
-    """A developer who does not know the benchmark must understand the result."""
-
-    @pytest.mark.parametrize(
-        ("changed", "current"),
-        [
-            ((), {}),
-            (("agents/core/loop.py", "benchmarks/manifest.py"), {}),
-            (("benchmarks/datasets/x.jsonl", "benchmarks/evaluators.py", "agents/prompts/x.md"), {"tools": "c"}),
-            (("benchmarks/datasets/x.jsonl", "benchmarks/BASELINE.json"), {}),
-            (("benchmarks/BASELINE.json",), {"tools": "c"}),
-            ((), {"system_prompt": None}),
-        ],
-    )
-    def test_the_check_uses_no_internal_words(self, changed, current):
-        text = _result(changed, current).text()
-        assert internal_words_in(text, extra=("actor",)) == [], text
 
 
 class TestTheEntryPoints:

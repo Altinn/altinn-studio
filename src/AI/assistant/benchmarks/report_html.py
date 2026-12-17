@@ -10,7 +10,7 @@ from benchmarks import manifest
 from benchmarks.baseline import BASELINE_COMMAND
 from benchmarks.diff import NOISE_FLOOR
 from benchmarks.outputs import IDENTIFIER_MAX_CHARS
-from benchmarks.provenance import NOT_RECORDED, SETTING_WORDS, setting_text
+from benchmarks.provenance import AXIS_WORDS, NOT_RECORDED, axis_text
 from benchmarks.report import TALLY, VERDICT_CLASS, VERDICT_WORDS, Report, shape_of
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -132,7 +132,7 @@ def _payload(report: Report) -> dict:
                 "label": run.label,
                 "name": run.name,
                 "recorded": run.provenance.recorded_at,
-                "settings": {k: setting_text(v) for k, v in run.provenance.settings().items()},
+                "axes": {k: axis_text(v) for k, v in run.provenance.axes().items()},
                 "notes": list(run.provenance.notes),
             }
             if run
@@ -147,7 +147,7 @@ def _payload(report: Report) -> dict:
                 "recorded": r.recorded,
                 "kind": r.kind,
                 "remedy": list(r.remedy),
-                "settings": r.settings,
+                "axes": r.axes,
                 "blocking": list(r.blocking),
                 "unrecorded": list(r.unrecorded),
                 "counts": r.counts,
@@ -162,7 +162,7 @@ def _payload(report: Report) -> dict:
         "identifier_max_chars": IDENTIFIER_MAX_CHARS,
         "scored_items": len({row.item_id for view in report.behaviors for row in view.rows()}),
         "verdict_words": VERDICT_WORDS,
-        "setting_words": SETTING_WORDS,
+        "axis_words": AXIS_WORDS,
         "not_recorded": NOT_RECORDED,
         "baseline_command": BASELINE_COMMAND,
         "verdict_class": VERDICT_CLASS,
@@ -170,7 +170,7 @@ def _payload(report: Report) -> dict:
         "generated_at": report.generated_at,
         "noise_floor": NOISE_FLOOR,
         "blocking": list(report.comparison.blocking) if report.comparison else [],
-        "changed_settings": list(report.current.changed_settings),
+        "changed_axes": list(report.current.changed_axes),
         "duration": report.current.duration_seconds,
         "counts": report.counts(),
         "components": components,
@@ -315,16 +315,16 @@ section{margin-top:26px}
 .guide dd b{color:var(--ink-2);font-weight:600}
 .guide dd code{font-family:var(--mono);font-size:11px}
 .guide dd i{font-style:normal;color:var(--ink-2)}
-.setting-row{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) minmax(0,1fr) minmax(0,132px);gap:14px;align-items:center;
+.axis-row{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) minmax(0,1fr) minmax(0,132px);gap:14px;align-items:center;
 padding:9px 16px;border-bottom:1px solid var(--rule-2);font-size:12.5px}
-.setting-row:last-child{border-bottom:0}.setting-row .name{color:var(--ink-2)}
-.setting-row .val{font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.setting-row.differs .val.a{color:var(--ink)}
-.setting-flag{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.07em;
+.axis-row:last-child{border-bottom:0}.axis-row .name{color:var(--ink-2)}
+.axis-row .val{font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.axis-row.differs .val.a{color:var(--ink)}
+.axis-flag{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.07em;
 text-transform:uppercase;text-align:right;color:var(--muted)}
-.setting-row.differs .setting-flag{color:var(--moved)}
-.setting-row.changed{background:var(--panel-2)}.setting-row.changed .setting-flag{color:var(--accent)}
-.setting-row.blocking .setting-flag{color:var(--broken)}
+.axis-row.differs .axis-flag{color:var(--moved)}
+.axis-row.changed{background:var(--panel-2)}.axis-row.changed .axis-flag{color:var(--accent)}
+.axis-row.blocking .axis-flag{color:var(--broken)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding:10px 16px;border-bottom:1px solid var(--rule-2);
 background:var(--panel-2)}
 .legend span{font-family:var(--mono);font-size:10.5px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
@@ -376,7 +376,7 @@ padding:3px 8px;border-radius:3px;white-space:nowrap}
 .intro p:last-child{margin-bottom:0}
 .intro code{font-family:var(--mono);font-size:11.5px}
 .intro-do{color:var(--ink)}
-.settingintro{margin:0;padding:0 16px 14px;font-size:12.5px;color:var(--ink-2);max-width:80ch}
+.axisintro{margin:0;padding:0 16px 14px;font-size:12.5px;color:var(--ink-2);max-width:80ch}
 .lede{margin:2px 16px 14px;font-size:13px;color:var(--ink-2);max-width:80ch}
 .beh-body{padding:0 16px 18px}
 .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1px;background:var(--rule-2);
@@ -417,7 +417,7 @@ background:var(--panel-2)}
 text-transform:uppercase;color:var(--muted)}
 .refbtn[aria-pressed="true"] em{color:var(--accent-br)}
 .refbtn .rd{font-family:var(--mono);font-size:11px;color:var(--muted)}
-.setting-row.unknown .setting-flag{color:var(--unknown)}
+.axis-row.unknown .axis-flag{color:var(--unknown)}
 .same-as{color:var(--muted)}
 .fx{display:grid;align-items:baseline;width:100%;padding:8px 12px;background:none;
 border:0;border-bottom:1px solid var(--rule-2);text-align:left;font:inherit;color:inherit;cursor:pointer;
@@ -616,21 +616,21 @@ the function in the code that produced the score.</dd></div>
 __VERDICT_GUIDE__
 </dl></div></section>
 <section><div class="panel"><div class="panel-head"><h3>How the two runs were configured</h3>
-<span class="panel-note" id="settingnote"></span></div>
-<p class="settingintro">A <b>setting</b> is one thing about a run that can change a score: the
+<span class="panel-note" id="axisnote"></span></div>
+<p class="axisintro">An <b>axis</b> is one thing about a run that can change a score: the
 code, the models, the prompts, the test data or the scoring code. Each run records all ten.
 Seven of them block a comparison: if one of them is different and nobody declared it with
 <code>--changed</code>, the page cannot say what caused a score change, so it shows no
 changes. A value that is a short hex string is a hash. When two runs have the same hash, the
 text behind it is the same.</p>
-<div id="settings"></div></div></section>
+<div id="axes"></div></div></section>
 <div class="cmd"><div class="eyebrow">How this page was produced</div><pre id="cmd"></pre></div>
 <p class="foot" id="foot"></p>
 </div>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const D = JSON.parse(document.getElementById("data").textContent);
-const SETTING_LABELS = Object.fromEntries(Object.entries(D.setting_words).map(
+const AXIS_LABELS = Object.fromEntries(Object.entries(D.axis_words).map(
   ([k, v]) => [k, v.replace(/^./, c => c.toUpperCase())]));
 // Emitted from Python so a verdict cannot be worded two ways.
 const CLS = D.verdict_class;
@@ -790,14 +790,14 @@ function refbar() {
     return;
   }
   const r = reference();
-  const keys = Object.keys(D.runs.current.settings);
-  const differ = r ? keys.filter(k => (r.settings[k] || D.not_recorded) !== D.runs.current.settings[k]) : [];
+  const keys = Object.keys(D.runs.current.axes);
+  const differ = r ? keys.filter(k => (r.axes[k] || D.not_recorded) !== D.runs.current.axes[k]) : [];
   const sentence = r
     ? "Every score below is read against <b>" + esc(r.label) + "</b>, " +
       esc(REF_KIND[r.kind] || r.kind) + ", recorded " +
       esc(r.recorded.slice(0, 16).replace("T", " ")) + ". " +
       (differ.length
-        ? differ.length + " of the " + keys.length + " recorded settings" +
+        ? differ.length + " of the " + keys.length + " recorded axes" +
           (differ.length === 1 ? " differs" : " differ") +
           " between the two runs, listed at the foot of this page."
         : "The two runs were configured identically.")
@@ -821,11 +821,11 @@ function refbar() {
 
 function header() {
   const cur = D.runs.current, base = D.runs.baseline;
-  const dirty = / dirty$/.test(cur.settings.code);
+  const dirty = / dirty$/.test(cur.axes.code);
   document.getElementById("sources").innerHTML =
-    "<span>assistant code <b>" + esc(cur.settings.code.replace(/ dirty$/, "")) + "</b>" +
+    "<span>assistant code <b>" + esc(cur.axes.code.replace(/ dirty$/, "")) + "</b>" +
       (dirty ? ", plus changes that were never committed" : "") + "</span>" +
-    "<span>ran on <b>" + esc(cur.settings.environment) + "</b></span>" +
+    "<span>ran on <b>" + esc(cur.axes.environment) + "</b></span>" +
     "<span>this run <b>" + esc(cur.label) + "</b> " + esc(cur.recorded) + "</span>" +
     (base ? "<span>baseline <b>" + esc(base.label) + "</b></span>"
           : "<span><b>no baseline yet</b></span>");
@@ -870,7 +870,7 @@ function verdict() {
       chosen.remedy.map(line => "<p>" + esc(line).replace(/`([^`]+)`/g, "<code>$1</code>") + "</p>").join("") +
       '<div class="tally">' + blocking.map(k =>
         '<span class="chip ' + (chosen.unrecorded.indexOf(k) < 0 ? "broken" : "unknown") + '">' +
-        esc(SETTING_LABELS[k] || k) + "</span>").join("") + "</div>";
+        esc(AXIS_LABELS[k] || k) + "</span>").join("") + "</div>";
     return;
   }
   el.className = "verdict";
@@ -897,42 +897,42 @@ function verdict() {
     esc(chosen.label) + " &rarr; " + esc(D.runs.current.label) +
     "</div><h2>" + down + " regressed, " + up + " improved, " + silent +
     " with a changed output and the same score</h2><p>" +
-    (D.changed_settings.length
-      ? "Changed on purpose (--changed): " + D.changed_settings.map(esc).join(", ") + ". "
-      : "No setting was named with --changed. ") +
+    (D.changed_axes.length
+      ? "Changed on purpose (--changed): " + D.changed_axes.map(esc).join(", ") + ". "
+      : "No axis was named with --changed. ") +
     failing + " behavior" + (failing === 1 ? " is" : "s are") +
     " failing on both runs, which a comparison between two models alone would report as no change.</p>" +
     tally(counts);
 }
 
-function settings() {
+function axes() {
   const cur = D.runs.current, base = reference();
-  const settingKeys = Object.keys(cur.settings);
-  const blank = settingKeys.filter(k => cur.settings[k] === D.not_recorded);
-  document.getElementById("settingnote").textContent =
-    settingKeys.length + " settings recorded for each run" +
+  const axisKeys = Object.keys(cur.axes);
+  const blank = axisKeys.filter(k => cur.axes[k] === D.not_recorded);
+  document.getElementById("axisnote").textContent =
+    axisKeys.length + " axes recorded for each run" +
     (blank.length
       ? ". " + blank.length + " were not captured, so they cannot be compared: " +
-        blank.map(k => SETTING_LABELS[k] || k).join(", ")
+        blank.map(k => AXIS_LABELS[k] || k).join(", ")
       : ". All captured.");
   if (!base) {
-    document.getElementById("settings").innerHTML =
+    document.getElementById("axes").innerHTML =
       '<div class="gap"><p>Nothing selected to compare against. Pick a run above, or ' +
       "make one the baseline with <code>" + esc(D.baseline_command) + "</code>.</p></div>";
     return;
   }
-  document.getElementById("settings").innerHTML = Object.keys(cur.settings).map(k => {
-    const a = base.settings[k] || D.not_recorded, z = cur.settings[k], differs = a !== z;
+  document.getElementById("axes").innerHTML = Object.keys(cur.axes).map(k => {
+    const a = base.axes[k] || D.not_recorded, z = cur.axes[k], differs = a !== z;
     // Neither side recorded it, so it was not verified identical.
     const blind = a === D.not_recorded || z === D.not_recorded;
-    const cls = ["setting-row", blind ? "unknown" : differs ? "differs" : "same"];
+    const cls = ["axis-row", blind ? "unknown" : differs ? "differs" : "same"];
     let flag = blind ? "not compared" : differs ? "differs" : "same";
-    if (differs && D.changed_settings.indexOf(k) >= 0) { cls.push("changed"); flag = "--changed"; }
+    if (differs && D.changed_axes.indexOf(k) >= 0) { cls.push("changed"); flag = "--changed"; }
     if (refBlocking().indexOf(k) >= 0) { cls.push("blocking"); flag = "blocks the comparison"; }
-    return '<div class="' + cls.join(" ") + '"><div class="name">' + esc(SETTING_LABELS[k] || k) + "</div>" +
+    return '<div class="' + cls.join(" ") + '"><div class="name">' + esc(AXIS_LABELS[k] || k) + "</div>" +
       '<div class="val">' + esc(a) + '</div><div class="val a">' +
       (differs || blind ? esc(z) : '<span class="same-as">identical</span>') + "</div>" +
-      '<div class="setting-flag">' + flag + "</div></div>";
+      '<div class="axis-flag">' + flag + "</div></div>";
   }).join("");
 }
 
@@ -1252,7 +1252,7 @@ function behaviors() {
   }));
 }
 
-function render() { refbar(); header(); verdict(); coverage(); failures(); settings(); behaviors(); }
+function render() { refbar(); header(); verdict(); coverage(); failures(); axes(); behaviors(); }
 render();
 </script></body></html>
 """

@@ -49,23 +49,23 @@ Code: `src/AI/assistant/benchmarks/runner.py`, `src/AI/assistant/benchmarks/chec
 flowchart TD
   A["Select the evals of the tested behaviors"] --> B["Run each eval as a Langfuse experiment"]
   B --> C["Map the item scores onto behaviors"]
-  C --> D["Record the settings"]
+  C --> D["Record the axes"]
   D --> E["Compare and write benchmark.html"]
 ```
 
 _The steps of `runner check`._
 
-## Settings, baseline and results
+## Axes, baseline and results
 
 Code: `src/AI/assistant/benchmarks/provenance.py`, `src/AI/assistant/benchmarks/runstore.py`, `src/AI/assistant/benchmarks/diff.py`, `src/AI/assistant/benchmarks/remote.py`
 
-Each run records its settings, for example the code commit, the models, the prompt versions and hashes of the system prompt and the tool schemas. Some settings block a comparison. If one of them is different and the developer did not name it with `--changed`, the comparison stops. `BLOCKING_SETTINGS` in `src/AI/assistant/benchmarks/provenance.py` lists them.
+Each run records its axes. An axis is one thing that can change the scores of a run, for example the code commit, the models, the prompt versions and hashes of the system prompt and the tool schemas. Some axes block a comparison. If one of them is different and the developer did not name it with `--changed`, the comparison stops. `BLOCKING_AXES` in `src/AI/assistant/benchmarks/provenance.py` lists them.
 
 The runs live in Langfuse. The folder `src/AI/assistant/benchmarks/runs/` is only a local cache. The choice of baseline lives in git, in `BASELINE.json`. The reason: to make a run the baseline is a decision, and a decision must be in a reviewed commit. A score change smaller than 0.02 is noise. The report also shows when an output changed but the score did not.
 
 ```mermaid
 flowchart TD
-  A{"Undeclared blocking setting differs?"} -- Yes --> R["CANNOT COMPARE"]
+  A{"Undeclared blocking axis differs?"} -- Yes --> R["CANNOT COMPARE"]
   A -- No --> B{"Regression, failure or no score?"}
   B -- Yes --> N["NOT READY"]
   B -- No --> O["NO REGRESSIONS"]

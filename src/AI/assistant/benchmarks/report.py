@@ -10,7 +10,7 @@ from typing import Any
 
 from benchmarks import manifest
 from benchmarks.diff import NOISE_FLOOR, Comparison, compare
-from benchmarks.provenance import setting_text
+from benchmarks.provenance import axis_text
 from benchmarks.runstore import BehaviorResult, ItemResult, Run, load, series
 
 VERDICT_WORDS = {
@@ -321,7 +321,7 @@ class Reference:
     label: str
     recorded: str
     kind: str
-    settings: dict[str, str]
+    axes: dict[str, str]
     blocking: tuple[str, ...]
     unrecorded: tuple[str, ...]
     remedy: tuple[str, ...]
@@ -673,7 +673,7 @@ def _as_reference(built: Report, kind: str) -> Reference:
         label=reference.label,
         recorded=reference.provenance.recorded_at,
         kind=kind,
-        settings={k: setting_text(v) for k, v in reference.provenance.settings().items()},
+        axes={k: axis_text(v) for k, v in reference.provenance.axes().items()},
         blocking=built.comparison.blocking if built.comparison else (),
         unrecorded=built.comparison.unrecorded if built.comparison else (),
         remedy=built.comparison.remedy if built.comparison else (),
@@ -766,10 +766,10 @@ def judge_payload(report: Report) -> dict[str, Any]:
             "previous": report.previous.label if report.previous else None,
             "current": report.current.label,
         },
-        "changed_settings": list(report.current.changed_settings),
-        "settings": {
-            "current": report.current.provenance.settings(),
-            "baseline": report.baseline.provenance.settings() if report.baseline else None,
+        "changed_axes": list(report.current.changed_axes),
+        "axes": {
+            "current": report.current.provenance.axes(),
+            "baseline": report.baseline.provenance.axes() if report.baseline else None,
         },
         "blocked_by": list(report.comparison.blocking) if report.comparison else [],
         "behaviors": [

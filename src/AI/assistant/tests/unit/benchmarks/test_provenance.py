@@ -1,4 +1,4 @@
-"""Tests for the models setting, the system_prompt and tools hashes, and the provenance of a run."""
+"""Tests for the models axis, the system_prompt and tools hashes, and the provenance of a run."""
 
 from __future__ import annotations
 
@@ -137,6 +137,6 @@ class TestAFailedHash:
         monkeypatch.setitem(provenance.HASHERS, "tools", self._fail)
         failures = []
 
-        provenance.hashes(on_failure=lambda setting, error: failures.append((setting, str(error))))
+        provenance.hashes(on_failure=lambda axis, error: failures.append((axis, str(error))))
 
         assert failures == [("tools", "no module named 'agents.core.skills'")]

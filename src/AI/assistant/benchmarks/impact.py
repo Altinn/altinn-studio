@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from benchmarks.baseline import BASELINE_COMMAND
-from benchmarks.provenance import NOT_RECORDED, SETTING_WORDS
+from benchmarks.provenance import AXIS_WORDS, NOT_RECORDED
 
 ASSISTANT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,7 +22,7 @@ DEFAULT_BASE_REF = "origin/main"
 # Gets an assistant-relative path. Returns None if the file does not exist.
 SourceReader = Callable[[str], str | None]
 
-# Returns the hash of each setting in HASHES. None means that the hash failed.
+# Returns the hash of each axis in HASHES. None means that the hash failed.
 Measure = Callable[[], dict[str, str | None]]
 
 # `runner check` records the same hashes, so the two cannot disagree.
@@ -35,7 +35,7 @@ EVALS_URL = "https://github.com/Altinn/altinn-studio/blob/main/src/AI/assistant/
 CHECK_COMMAND = 'python -m benchmarks.runner check --include-e2e --label "<your change>"'
 
 # The paths are assistant-relative, and the first rule that matches applies. The second value is a
-# key of SETTING_WORDS. The system prompt and the tools have no path rule, because the check
+# key of AXIS_WORDS. The system prompt and the tools have no path rule, because the check
 # compares their hashes with BASELINE.json.
 NEW_BASELINE_RULES: tuple[tuple[str, str, str], ...] = (
     (
@@ -122,7 +122,7 @@ ASSISTANT_RULES: tuple[tuple[str, str, str], ...] = (
     (
         "shared/config/base_config.py",
         "models",
-        "which model each role uses, and its settings",
+        "which model each role uses, and its reasoning effort",
     ),
     (
         "agents/core/*",
@@ -173,7 +173,7 @@ class Hit:
 
 @dataclass(frozen=True)
 class Drift:
-    setting: str
+    axis: str
     baseline: str
     # None if the hash failed.
     current: str | None
@@ -206,7 +206,7 @@ class Impact:
 
     @property
     def kinds(self) -> tuple[str, ...]:
-        return tuple(sorted({h.kind for h in self.hits} | {d.setting for d in self.drift}))
+        return tuple(sorted({h.kind for h in self.hits} | {d.axis for d in self.drift}))
 
     def explain(self, *, has_new_baseline_file: bool = False, baseline_label: str | None = None) -> CheckResult:
         """Say what the change means for the baseline. `baseline_label` names the run in BASELINE.json."""
@@ -231,9 +231,9 @@ class Impact:
         if baseline_label:
             details.append(f"Baseline: {baseline_label}")
         if self.drift:
-            width = max(len(d.setting) for d in self.drift)
+            width = max(len(d.axis) for d in self.drift)
             details.append("Hashes, in the baseline and in this change:")
-            details.extend(f"  {d.setting:<{width}}  {d.baseline}  {d.current or 'failed'}" for d in self.drift)
+            details.extend(f"  {d.axis:<{width}}  {d.baseline}  {d.current or 'failed'}" for d in self.drift)
         if self.assistant_hits:
             details.append("Changed files that affect the assistant:")
             details.extend(f"  {hit.path}" for hit in self.assistant_hits)
@@ -260,7 +260,7 @@ class Impact:
         lines: list[str] = []
         if self.baseline_hits:
             lines.append("This change affects how the benchmark gives scores:")
-            lines.extend(f"  - {h.path} ({SETTING_WORDS[h.kind]}): {h.because}" for h in self.baseline_hits)
+            lines.extend(f"  - {h.path} ({AXIS_WORDS[h.kind]}): {h.because}" for h in self.baseline_hits)
         if self.drift:
             if lines:
                 lines.append("")
@@ -293,7 +293,7 @@ class Impact:
             "  4. Commit benchmarks/BASELINE.json in this pull request.",
         ]
         if self.baseline_hits:
-            changed = " or the ".join(dict.fromkeys(SETTING_WORDS[h.kind] for h in self.baseline_hits))
+            changed = " or the ".join(dict.fromkeys(AXIS_WORDS[h.kind] for h in self.baseline_hits))
             body += ["", f"If you did not want to change the {changed}, revert the change."]
         body += ["", f"More information: {EVALS_URL}"]
         return CheckResult(headline, body=tuple(body), details=details, fails=True)
@@ -334,7 +334,7 @@ def report(
     record = baseline_file.read()
     found = analyze(changed, before=before)
     if record:
-        found = replace(found, drift=compare_hashes(record.settings, (measure or current_hashes)()))
+        found = replace(found, drift=compare_hashes(record.axes, (measure or current_hashes)()))
     has_new_baseline_file = any(path.endswith("BASELINE.json") for path in changed)
     baseline_name = f"{record.run_id} ({record.label})" if record else None
     result = found.explain(has_new_baseline_file=has_new_baseline_file, baseline_label=baseline_name)
@@ -349,8 +349,8 @@ def current_hashes() -> dict[str, str | None]:
     return provenance.hashes(on_failure=print_hash_failure)
 
 
-def print_hash_failure(setting: str, error: Exception) -> None:
-    print(f"The baseline check could not calculate the {setting} hash:", file=sys.stderr)
+def print_hash_failure(axis: str, error: Exception) -> None:
+    print(f"The baseline check could not calculate the {axis} hash:", file=sys.stderr)
     traceback.print_exception(error, file=sys.stderr)
 
 
@@ -360,11 +360,11 @@ def compare_hashes(recorded: dict[str, str], current: dict[str, str | None]) -> 
     A hash that failed, or that the baseline did not record, is not equal.
     """
     drift: list[Drift] = []
-    for setting, because in HASHES:
-        baseline = recorded.get(setting, NOT_RECORDED)
-        value = current.get(setting)
+    for axis, because in HASHES:
+        baseline = recorded.get(axis, NOT_RECORDED)
+        value = current.get(axis)
         if value != baseline:
-            drift.append(Drift(setting, baseline, value, because))
+            drift.append(Drift(axis, baseline, value, because))
     return tuple(drift)
 
 

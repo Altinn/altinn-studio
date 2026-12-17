@@ -4,12 +4,12 @@ decide if the change is safe to merge.
 You get this data as JSON:
 
 - `runs`: the labels of the baseline run, the previous run and the current run.
-- `changed_settings`: the settings that the developer says they changed. A score change
-  that comes from a different setting is not from their change.
-- `settings`: the settings that each run recorded, such as the models, the prompts and
+- `changed_axes`: the axes that the developer says they changed. A score change
+  that comes from a different axis is not from their change.
+- `axes`: the axes that each run recorded, such as the models, the prompts and
   the test data.
-- `blocked_by`: the settings that are different in the runs and that the developer
-  did not name in `changed_settings`. If this list is not empty, no score in the data
+- `blocked_by`: the axes that are different in the runs and that the developer
+  did not name in `changed_axes`. If this list is not empty, no score in the data
   compares with the baseline, and that is your only finding.
 - `noise_floor`: a score change smaller than this is noise.
 - `behaviors`: what the agent must do. Each behavior has `checks` (what the eval checks),

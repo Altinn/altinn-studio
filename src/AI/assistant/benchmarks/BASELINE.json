@@ -2,7 +2,7 @@
   "label": "navigation warning instead of a stop, 22624, second run",
   "recorded_at": "2026-12-16T13:46:34+00:00",
   "run_id": "20261216T133731Z-navigation-warning-instead-of-a-stop-22624-second-run-b48a",
-  "settings": {
+  "axes": {
     "code": "dce7ff1 clean",
     "dataset": "85 items b5d6e6c052b2",
     "environment": "local",

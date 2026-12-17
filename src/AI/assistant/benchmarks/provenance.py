@@ -13,11 +13,11 @@ from pathlib import Path
 
 ASSISTANT_ROOT = Path(__file__).resolve().parents[1]
 
-SETTING_WORDS: dict[str, str] = {
+AXIS_WORDS: dict[str, str] = {
     "code": "assistant code",
     "environment": "environment",
     "models": "models",
-    "sampling": "sampling settings",
+    "sampling": "sampling",
     "prompts": "Langfuse prompts",
     "system_prompt": "system prompt",
     "tools": "tools and skills",
@@ -26,13 +26,12 @@ SETTING_WORDS: dict[str, str] = {
     "judge": "judge model",
 }
 
-# Runs in Langfuse, local runs and BASELINE.json files from before the rename use the old names.
+# Runs in Langfuse and local runs from before the rename use the old names.
 OLD_NAMES = {
     "actor_prompt": "system_prompt",
-    "axes": "settings",
     "check_id": "run_id",
     "check_label": "run_label",
-    "under_test": "changed_settings",
+    "under_test": "changed_axes",
 }
 
 NOT_RECORDED = "not recorded"
@@ -43,8 +42,8 @@ def renamed(values: dict) -> dict:
     return {OLD_NAMES.get(key, key): value for key, value in values.items()}
 
 
-def setting_text(value: object) -> str:
-    """Write a setting as one line of text."""
+def axis_text(value: object) -> str:
+    """Write an axis as one line of text."""
     if value is None:
         return NOT_RECORDED
     if isinstance(value, dict):
@@ -53,7 +52,7 @@ def setting_text(value: object) -> str:
 
 
 # code is deliberately not blocking.
-BLOCKING_SETTINGS = (
+BLOCKING_AXES = (
     "environment",
     "prompts",
     "system_prompt",
@@ -100,7 +99,7 @@ class Code:
 
 @dataclass(frozen=True)
 class Provenance:
-    """The state a run ran against. Compared setting by setting, never as a whole."""
+    """The state a run ran against. Compared axis by axis, never as a whole."""
 
     recorded_at: str
     environment: str
@@ -115,12 +114,12 @@ class Provenance:
     judge: str | None
     notes: tuple[str, ...] = field(default_factory=tuple)
 
-    def setting(self, name: str) -> object:
+    def axis(self, name: str) -> object:
         if name == "code":
             return str(self.code)
         return getattr(self, name)
 
-    def settings(self) -> dict[str, object]:
+    def axes(self) -> dict[str, object]:
         return {
             "code": str(self.code),
             "environment": self.environment,
@@ -135,15 +134,15 @@ class Provenance:
         }
 
     def differs_from(self, other: Provenance) -> tuple[str, ...]:
-        return tuple(name for name, value in self.settings().items() if other.settings()[name] != value)
+        return tuple(name for name, value in self.axes().items() if other.axes()[name] != value)
 
     def missing(self) -> tuple[str, ...]:
-        """Settings we could not collect. An unrecorded setting is not a matching one."""
-        return tuple(name for name, value in self.settings().items() if value in (None, {}, ""))
+        """Axes we could not collect. An unrecorded axis is not a matching one."""
+        return tuple(name for name, value in self.axes().items() if value in (None, {}, ""))
 
     def never_collected(self) -> tuple[str, ...]:
-        """Settings with no value at all. An empty dict is a collected, empty answer."""
-        return tuple(name for name, value in self.settings().items() if value is None)
+        """Axes with no value at all. An empty dict is a collected, empty answer."""
+        return tuple(name for name, value in self.axes().items() if value is None)
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -158,7 +157,7 @@ class Provenance:
         return cls(**payload)
 
     def as_langfuse_metadata(self) -> dict[str, str]:
-        """Langfuse run metadata is a flat string map, so nested settings are encoded."""
+        """Langfuse run metadata is a flat string map, so nested axes are encoded."""
         flat: dict[str, str] = {
             "environment": self.environment,
             "code": str(self.code),
@@ -252,15 +251,15 @@ HASHERS: dict[str, Callable[[], str]] = {
 
 
 def hashes(*, on_failure: Callable[[str, Exception], None] | None = None) -> dict[str, str | None]:
-    """Hash the settings that do not need a run. A None value means that the hash failed."""
+    """Hash the axes that do not need a run. A None value means that the hash failed."""
     measured: dict[str, str | None] = {}
-    for setting, hash_setting in HASHERS.items():
+    for axis, hash_axis in HASHERS.items():
         try:
-            measured[setting] = hash_setting()
+            measured[axis] = hash_axis()
         except Exception as error:
-            measured[setting] = None
+            measured[axis] = None
             if on_failure:
-                on_failure(setting, error)
+                on_failure(axis, error)
     return measured
 
 
@@ -304,10 +303,10 @@ def collect(
     notes = []
     missing = provenance.missing()
     if missing:
-        notes.append(f"settings not recorded: {', '.join(missing)}")
+        notes.append(f"axes not recorded: {', '.join(missing)}")
     if agent_roles:
         notes.append(
-            f"models setting for {', '.join(agent_roles)} came from the agent that built the app, not this checkout"
+            f"models axis for {', '.join(agent_roles)} came from the agent that built the app, not this checkout"
         )
     if notes:
         provenance = Provenance(
@@ -320,38 +319,38 @@ def collect(
     return provenance
 
 
-NEW_BASELINE_SETTINGS = ("prompts", "system_prompt", "tools", "dataset", "evaluators")
+NEW_BASELINE_AXES = ("prompts", "system_prompt", "tools", "dataset", "evaluators")
 
 
-def blocking_differences(left: Provenance, right: Provenance, changed_settings: tuple[str, ...]) -> tuple[str, ...]:
-    """Settings that differ, or that neither run recorded, and were not declared as the change."""
+def blocking_differences(left: Provenance, right: Provenance, changed_axes: tuple[str, ...]) -> tuple[str, ...]:
+    """Axes that differ, or that neither run recorded, and were not declared as the change."""
     suspect = set(left.differs_from(right)) | set(unverifiable(left, right))
-    return tuple(a for a in BLOCKING_SETTINGS if a in suspect and a not in changed_settings)
+    return tuple(a for a in BLOCKING_AXES if a in suspect and a not in changed_axes)
 
 
 def unverifiable(left: Provenance, right: Provenance) -> tuple[str, ...]:
-    """Blocking settings one side never recorded, so equality was never established."""
+    """Blocking axes one side never recorded, so equality was never established."""
     blind = set(left.never_collected()) | set(right.never_collected())
-    return tuple(a for a in BLOCKING_SETTINGS if a in blind)
+    return tuple(a for a in BLOCKING_AXES if a in blind)
 
 
 def remedy(blocking: tuple[str, ...], unrecorded: tuple[str, ...] = ()) -> tuple[str, ...]:
-    """What to do when settings block a comparison. `unrecorded` are the ones that a run did not record."""
+    """What to do when axes block a comparison. `unrecorded` are the ones that a run did not record."""
     different = [s for s in blocking if s not in unrecorded]
     missing = [s for s in blocking if s in unrecorded]
     lines: list[str] = []
     if different:
-        lines.append("Different in the two runs: " + ", ".join(SETTING_WORDS[s] for s in different) + ".")
+        lines.append("Different in the two runs: " + ", ".join(AXIS_WORDS[s] for s in different) + ".")
     if missing:
-        lines.append("Not recorded by one of the runs: " + ", ".join(SETTING_WORDS[s] for s in missing) + ".")
-    if any(s in NEW_BASELINE_SETTINGS for s in blocking):
+        lines.append("Not recorded by one of the runs: " + ", ".join(AXIS_WORDS[s] for s in missing) + ".")
+    if any(s in NEW_BASELINE_AXES for s in blocking):
         lines.append("The scores of the baseline do not compare with the scores of this run.")
         if "dataset" in different:
             lines.append(
                 "If this run left out evals, such as the end-to-end evals, run the check with `--include-e2e`."
             )
         lines.append(
-            "If your change or a change on main changed these settings, record a new baseline in your pull request."
+            "If your change or a change on main changed these axes, record a new baseline in your pull request."
         )
         lines.append("`python -m benchmarks.runner impact` shows the steps.")
     if "environment" in different:
@@ -361,7 +360,7 @@ def remedy(blocking: tuple[str, ...], unrecorded: tuple[str, ...] = ()) -> tuple
             "The judge model is different, so its scores do not compare. Run the baseline again with the new judge model."
         )
     lines.append(
-        "If you changed a setting on purpose and want to compare anyway, add `"
+        "If you changed an axis on purpose and want to compare anyway, add `"
         + " ".join(f"--changed {s}" for s in blocking)
         + "`."
     )

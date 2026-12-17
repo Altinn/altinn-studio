@@ -346,7 +346,7 @@ def evals_to_run(*, include_slow: bool, only: tuple[str, ...] = ()) -> tuple[reg
 def run(
     *,
     label: str,
-    changed_settings: tuple[str, ...] = (),
+    changed_axes: tuple[str, ...] = (),
     include_slow: bool = False,
     only: tuple[str, ...] = (),
     run_eval,
@@ -386,7 +386,7 @@ def run(
         label=label,
         provenance=state,
         behaviors=_behavior_results(outcomes),
-        changed_settings=changed_settings,
+        changed_axes=changed_axes,
         duration_seconds=round(time.monotonic() - started, 1),
     )
 
@@ -435,7 +435,7 @@ def langfuse_runner(args, *, run_id: str = "", label: str = "", agent_models=Non
         _warn_if_stale(entry, len(items))
         started = time.monotonic()
         concurrency = E2E_MAX_CONCURRENCY if entry.kind in SLOW_KINDS else getattr(args, "max_concurrency", 5)
-        # Langfuse cannot change the metadata later, and a blocking setting that `remote.fetch` cannot read makes
+        # Langfuse cannot change the metadata later, and a blocking axis that `remote.fetch` cannot read makes
         # every comparison with this run fail on a machine without the local copy.
         state = provenance.collect(agent_models=getattr(task, "role_models", None), judge=_judge_model())
         result = client.run_experiment(

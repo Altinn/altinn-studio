@@ -108,7 +108,7 @@ def _provenance_from(metadata: dict, items_by_eval: dict[str, dict[str, ItemResu
         else item_set_hash(items_by_eval),
         evaluators=decode("evaluators"),
         judge=metadata.get("judge") if metadata.get("judge") not in ("none", None) else None,
-        notes=("reconstructed from Langfuse, so the code setting carries no branch",),
+        notes=("reconstructed from Langfuse, so the code axis carries no branch",),
     )
 
 

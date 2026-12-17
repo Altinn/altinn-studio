@@ -6,7 +6,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from benchmarks.provenance import renamed, setting_text
+from benchmarks.provenance import axis_text
 
 PATH = Path(__file__).parent / "BASELINE.json"
 
@@ -19,7 +19,7 @@ class BaselineRecord:
     label: str
     recorded_at: str
     why: str
-    settings: dict[str, str]
+    axes: dict[str, str]
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2, sort_keys=True) + "\n"
@@ -29,14 +29,14 @@ def read(*, path: Path | None = None) -> BaselineRecord | None:
     target = path or PATH
     if not target.exists():
         return None
-    data = renamed(json.loads(target.read_text(encoding="utf-8")))
+    data = json.loads(target.read_text(encoding="utf-8"))
     run_id = data["run_id"]
     return BaselineRecord(
         run_id=run_id,
         label=data.get("label", run_id),
         recorded_at=data.get("recorded_at", ""),
         why=data.get("why", ""),
-        settings=renamed(data.get("settings") or {}),
+        axes=data.get("axes") or {},
     )
 
 
@@ -47,12 +47,12 @@ def write(record: BaselineRecord, *, path: Path | None = None) -> Path:
 
 
 def from_run(run, why: str) -> BaselineRecord:
-    """Make the record of a run, with its settings, so that a later change to a setting shows."""
+    """Make the record of a run, with its axes, so that a later change to an axis shows."""
     assert why.strip(), "a baseline must have a reason"
     return BaselineRecord(
         run_id=run.name,
         label=run.label,
         recorded_at=run.provenance.recorded_at,
         why=why.strip(),
-        settings={k: setting_text(v) for k, v in run.provenance.settings().items()},
+        axes={k: axis_text(v) for k, v in run.provenance.axes().items()},
     )

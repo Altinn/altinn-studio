@@ -13,7 +13,7 @@ from shared.config.base_config import ROLE_MODEL_CONFIG_KEYS
 from . import app_checks, build_check, impact, manifest, runstore
 from .baseline import BASELINE_COMMAND
 from .lf_api import LangfuseApi
-from .provenance import BLOCKING_SETTINGS
+from .provenance import BLOCKING_AXES
 from .rubric import build_rubric_from_dir
 
 REPORTS_DIR = Path(__file__).parent / "reports"
@@ -152,7 +152,7 @@ def cmd_check(args: argparse.Namespace) -> None:
     quiet.apply()
 
     label = args.label or "working tree"
-    changed_settings = tuple(args.changed_settings or ())
+    changed_axes = tuple(args.changed_axes or ())
     only = tuple(args.only or ())
 
     planned = checker.evals_to_run(include_slow=args.include_e2e, only=only)
@@ -165,7 +165,7 @@ def cmd_check(args: argparse.Namespace) -> None:
     run = checker.run(
         name=name,
         label=label,
-        changed_settings=changed_settings,
+        changed_axes=changed_axes,
         include_slow=args.include_e2e,
         only=only,
         agent_models=agent_models,
@@ -540,10 +540,10 @@ def _parser() -> argparse.ArgumentParser:
     check_parser.add_argument(
         "--changed",
         action="append",
-        dest="changed_settings",
-        choices=BLOCKING_SETTINGS,
-        metavar="SETTING",
-        help="a setting that you changed on purpose, so the comparison continues: " + ", ".join(BLOCKING_SETTINGS),
+        dest="changed_axes",
+        choices=BLOCKING_AXES,
+        metavar="AXIS",
+        help="an axis that you changed on purpose, so the comparison continues: " + ", ".join(BLOCKING_AXES),
     )
     check_parser.add_argument("--only", action="append", help="limit to one eval, repeatable")
     check_parser.add_argument("--include-e2e", action="store_true", help="also run the slow builds")

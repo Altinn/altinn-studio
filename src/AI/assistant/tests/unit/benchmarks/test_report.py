@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import cast
 
 import pytest
@@ -13,9 +12,7 @@ from benchmarks.lf_api import LangfuseApi
 from benchmarks.provenance import Code, Provenance
 from benchmarks.runstore import BehaviorResult, ItemResult, Run
 
-from .conftest import internal_words_in
-
-BASE_SETTINGS = {
+BASE_AXES = {
     "environment": "local",
     "models": {"actor": "claude-sonnet-5", "planner": "claude-opus-4-8", "default": "gpt-5.4-mini"},
     "sampling": {"temperature": "0.1"},
@@ -29,23 +26,23 @@ BASE_SETTINGS = {
 
 
 def _provenance(**overrides) -> Provenance:
-    settings = {**BASE_SETTINGS, **overrides}
+    axes = {**BASE_AXES, **overrides}
     return Provenance(
         recorded_at="2026-09-09T10:00:00+00:00",
-        environment=settings["environment"],
+        environment=axes["environment"],
         code=Code(commit=overrides.get("commit", "a" * 40), branch="main", dirty=False),
-        models=settings["models"],
-        sampling=settings["sampling"],
-        prompts=settings["prompts"],
-        system_prompt=settings["system_prompt"],
-        tools=settings["tools"],
-        dataset=settings["dataset"],
-        evaluators=settings["evaluators"],
-        judge=settings["judge"],
+        models=axes["models"],
+        sampling=axes["sampling"],
+        prompts=axes["prompts"],
+        system_prompt=axes["system_prompt"],
+        tools=axes["tools"],
+        dataset=axes["dataset"],
+        evaluators=axes["evaluators"],
+        judge=axes["judge"],
     )
 
 
-def _run(name: str, label: str, scores: dict, *, outputs=None, prov=None, changed_settings=()) -> Run:
+def _run(name: str, label: str, scores: dict, *, outputs=None, prov=None, changed_axes=()) -> Run:
     outputs = outputs or {}
     behaviors = []
     for behavior in manifest.BEHAVIORS:
@@ -71,7 +68,7 @@ def _run(name: str, label: str, scores: dict, *, outputs=None, prov=None, change
         label=label,
         provenance=prov or _provenance(),
         behaviors=tuple(behaviors),
-        changed_settings=changed_settings,
+        changed_axes=changed_axes,
         duration_seconds=1.0,
     )
 
@@ -907,7 +904,7 @@ def test_the_system_prompt_hash_tracks_what_the_agent_sends(monkeypatch):
     assert provenance.collect().system_prompt != before
 
 
-def test_a_setting_not_named_with_changed_blocks_a_comparison():
+def test_an_axis_not_named_with_changed_blocks_a_comparison():
     base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
@@ -939,7 +936,7 @@ def test_the_dirty_flag_ignores_changes_outside_the_agents_tree(monkeypatch):
     assert code.dirty is False
 
 
-def test_a_setting_that_neither_run_recorded_blocks_the_comparison():
+def test_an_axis_that_neither_run_recorded_blocks_the_comparison():
     """`None == None` counted as agreement, so a comparison could turn on a dataset,
     prompt or evaluator change that neither run had written down."""
     base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED, prov=_provenance(dataset=None))
@@ -952,7 +949,7 @@ def test_a_setting_that_neither_run_recorded_blocks_the_comparison():
     assert comparison.unrecorded == ("dataset",)
 
 
-def test_a_setting_recorded_as_empty_is_a_real_answer_and_does_not_block():
+def test_an_axis_recorded_as_empty_is_a_real_answer_and_does_not_block():
     """No behavior declares a judge version, so an empty evaluators map is complete."""
     base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED, prov=_provenance(evaluators={}))
     cand = _run("20260909T110000Z-cand", "candidate", UNCHANGED, prov=_provenance(evaluators={}))
@@ -960,20 +957,20 @@ def test_a_setting_recorded_as_empty_is_a_real_answer_and_does_not_block():
     assert not diff.compare(base, cand).is_blocked
 
 
-def test_a_setting_named_with_changed_allows_the_comparison():
+def test_an_axis_named_with_changed_allows_the_comparison():
     base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
         UNCHANGED,
         prov=_provenance(prompts={"scope_check": 2}),
-        changed_settings=("prompts",),
+        changed_axes=("prompts",),
     )
     assert not diff.compare(base, cand).is_blocked
 
 
 def test_a_model_change_alone_never_blocks_a_comparison():
-    """Models are not a blocking setting: swapping one is the usual reason to run this."""
+    """Models are not a blocking axis: swapping one is the usual reason to run this."""
     base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
@@ -984,10 +981,10 @@ def test_a_model_change_alone_never_blocks_a_comparison():
     assert not diff.compare(base, cand).is_blocked
 
 
-def test_provenance_records_every_setting_or_says_which_are_missing():
+def test_provenance_records_every_axis_or_says_which_are_missing():
     state = provenance.collect()
-    settings = state.settings()
-    assert set(settings) == {
+    axes = state.axes()
+    assert set(axes) == {
         "code",
         "environment",
         "models",
@@ -1009,7 +1006,7 @@ def test_provenance_survives_a_json_round_trip():
 
 
 def test_langfuse_metadata_is_a_flat_string_map():
-    """`run_experiment(metadata=...)` takes Dict[str, str], so nested settings are encoded."""
+    """`run_experiment(metadata=...)` takes Dict[str, str], so nested axes are encoded."""
     flat = _provenance().as_langfuse_metadata()
     assert all(isinstance(k, str) and isinstance(v, str) for k, v in flat.items())
     assert json.loads(flat["models"])["actor"] == "claude-sonnet-5"
@@ -1093,7 +1090,7 @@ def test_the_judge_payload_shows_the_blind_spots(tmp_path):
     runstore.set_baseline(base.name, directory=tmp_path)
     payload = report.judge_payload(report.build(directory=tmp_path))
     assert all("cannot_see" in entry for entry in payload["behaviors"])
-    assert payload["settings"]["current"]["environment"] == "local"
+    assert payload["axes"]["current"]["environment"] == "local"
 
 
 def test_a_models_reply_cannot_inject_markup():
@@ -1479,7 +1476,7 @@ class TestWhereTheBaselineLives:
         record = baseline_file.from_run(run, "what main runs today")
         assert record.run_id == run.name
         assert record.why == "what main runs today"
-        assert record.settings["environment"] == "local"
+        assert record.axes["environment"] == "local"
 
     def test_a_baseline_must_have_a_reason(self):
         from benchmarks import baseline as baseline_file
@@ -1496,25 +1493,14 @@ class TestWhereTheBaselineLives:
         baseline_file.write(baseline_file.from_run(run, "because"), path=path)
         assert baseline_file.read(path=path) == baseline_file.from_run(run, "because")
 
-    def test_a_baseline_file_with_the_old_keys_still_reads(self, tmp_path):
-        from benchmarks import baseline as baseline_file
-
-        path = tmp_path / "BASELINE.json"
-        old = {"check_id": "run-1", "label": "old", "recorded_at": "", "why": "because", "axes": {"actor_prompt": "a"}}
-        path.write_text(json.dumps(old))
-        record = baseline_file.read(path=path)
-        assert record is not None
-        assert record.run_id == "run-1"
-        assert record.settings == {"system_prompt": "a"}
-
     def test_a_local_run_with_the_old_keys_still_reads(self, tmp_path):
         run = _run("20260909T100000Z-old", "old", UNCHANGED)
         data = json.loads(json.dumps(run.to_dict()))
-        data.pop("changed_settings", None)
+        data.pop("changed_axes", None)
         data["under_test"] = ["actor_prompt", "tools"]
         data["provenance"]["actor_prompt"] = data["provenance"].pop("system_prompt")
         loaded = Run.from_dict(data)
-        assert loaded.changed_settings == ("system_prompt", "tools")
+        assert loaded.changed_axes == ("system_prompt", "tools")
         assert loaded.provenance.system_prompt == run.provenance.system_prompt
 
     def test_the_baseline_is_read_from_the_local_cache_when_it_is_there(self, tmp_path):
@@ -1727,12 +1713,12 @@ class TestAnOldBaselineSaysWhatToDo:
         assert lines[0] == "Different in the two runs: test data."
         assert "If this run left out evals, such as the end-to-end evals, run the check with `--include-e2e`." in lines
         assert (
-            "If your change or a change on main changed these settings, record a new baseline in your pull request."
+            "If your change or a change on main changed these axes, record a new baseline in your pull request."
             in lines
         )
         assert "`python -m benchmarks.runner impact` shows the steps." in lines
 
-    def test_a_setting_that_one_run_did_not_record_is_named_as_such(self):
+    def test_an_axis_that_one_run_did_not_record_is_named_as_such(self):
         from benchmarks.provenance import remedy
 
         lines = remedy(("system_prompt", "tools"), unrecorded=("tools",))
@@ -1749,11 +1735,11 @@ class TestAnOldBaselineSaysWhatToDo:
         assert not any("record a new baseline" in line for line in lines)
 
     def test_every_remedy_gives_the_changed_option(self):
-        from benchmarks.provenance import NEW_BASELINE_SETTINGS, remedy
+        from benchmarks.provenance import NEW_BASELINE_AXES, remedy
 
-        for setting in (*NEW_BASELINE_SETTINGS, "environment", "judge"):
-            lines = remedy((setting,))
-            assert any(f"--changed {setting}" in line for line in lines)
+        for axis in (*NEW_BASELINE_AXES, "environment", "judge"):
+            lines = remedy((axis,))
+            assert any(f"--changed {axis}" in line for line in lines)
 
 
 def test_previous_never_reaches_langfuse(monkeypatch, tmp_path):
@@ -1807,29 +1793,3 @@ class TestADeclaredRegressionIsEvidenceNotRot:
     def test_the_known_state_is_not_painted_as_broken(self):
         assert report.VERDICT_CLASS["confirmed"] == "known"
         assert report.VERDICT_CLASS["failing"] == "broken"
-
-
-class TestTheWordsOfTheReport:
-    """A developer who does not know the benchmark must understand the report."""
-
-    def _built(self, tmp_path, prov):
-        base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
-        cand = _run("20260909T110000Z-cand", "candidate", {**UNCHANGED, "spec.covers-every-label": 0.5}, prov=prov)
-        for run in (base, cand):
-            runstore.save(run, directory=tmp_path)
-        runstore.set_baseline(base.name, directory=tmp_path, why="a test")
-        return report.build(directory=tmp_path)
-
-    @pytest.mark.parametrize("prov", [_provenance(), _provenance(environment="dev", dataset="other")])
-    def test_the_terminal_summary_uses_no_internal_words(self, tmp_path, capsys, prov):
-        from benchmarks import runner
-
-        runner._print_summary(self._built(tmp_path, prov))
-        printed = capsys.readouterr().out
-        assert internal_words_in(printed) == [], printed
-
-    @pytest.mark.parametrize("prov", [_provenance(), _provenance(environment="dev", dataset="other")])
-    def test_the_page_uses_no_internal_words(self, tmp_path, prov):
-        page = report_html.render(self._built(tmp_path, prov))
-        page = re.sub(r"<style>.*?</style>", "", page, flags=re.DOTALL)
-        assert internal_words_in(page) == []

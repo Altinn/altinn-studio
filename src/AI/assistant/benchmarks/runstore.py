@@ -107,7 +107,7 @@ class Run:
     label: str
     provenance: Provenance
     behaviors: tuple[BehaviorResult, ...]
-    changed_settings: tuple[str, ...] = field(default_factory=tuple)
+    changed_axes: tuple[str, ...] = field(default_factory=tuple)
     duration_seconds: float | None = None
     judge_note: str | None = None
 
@@ -126,7 +126,7 @@ class Run:
             "name": self.name,
             "label": self.label,
             "provenance": self.provenance.to_dict(),
-            "changed_settings": list(self.changed_settings),
+            "changed_axes": list(self.changed_axes),
             "duration_seconds": self.duration_seconds,
             "judge_note": self.judge_note,
             "behaviors": [
@@ -145,7 +145,7 @@ class Run:
             name=data["name"],
             label=data["label"],
             provenance=Provenance.from_dict(data["provenance"]),
-            changed_settings=tuple(OLD_NAMES.get(str(name), str(name)) for name in data.get("changed_settings", ())),
+            changed_axes=tuple(OLD_NAMES.get(str(name), str(name)) for name in data.get("changed_axes", ())),
             duration_seconds=data.get("duration_seconds"),
             judge_note=data.get("judge_note"),
             behaviors=tuple(
