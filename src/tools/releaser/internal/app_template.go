@@ -22,9 +22,11 @@ var (
 	errAppTemplatePackagesDisagree = errors.New("the Altinn.App package references name different versions")
 )
 
-// appTemplatePackagePattern matches an Altinn.App package reference, capturing its version.
+// appTemplatePackagePattern matches an Altinn.App package reference on one line, capturing its version. The
+// workflow that runs UpdateAppTemplate finds the packages to wait for in the changed lines, so a reference split
+// across lines is refused rather than updated.
 var appTemplatePackagePattern = regexp.MustCompile(
-	`(<PackageReference\s+Include="Altinn\.App\.[^"]+"\s+Version=")([^"]+)(")`,
+	`(<PackageReference[ \t]+Include="Altinn\.App\.[^"]+"[ \t]+Version=")([^"]+)(")`,
 )
 
 // appTemplatePackageReferencePattern matches any Altinn.App package reference, whatever its form.
