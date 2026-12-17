@@ -326,6 +326,7 @@ internal sealed class V8ToV9Upgrade(
             new RemovedTextService(),
             new AppMetadataProperties(),
             new AppResourcesParameterNames(),
+            new AppConfigurationCalls(),
             new RedundantUsings(),
             // Reports what the C# migrations leave, so it waits for them as they wait for the framework.
             new Requiring(new RemovedApis(), ProjectFramework.MigrationId, onlyToEdit: false),
