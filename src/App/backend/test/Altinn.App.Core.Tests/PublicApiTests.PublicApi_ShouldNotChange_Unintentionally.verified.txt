@@ -68,17 +68,6 @@ namespace Altinn.App.Core.Configuration
 }
 namespace Altinn.App.Core.Constants
 {
-    public static class AltinnClaimTypes
-    {
-        public const string AuthenticationLevel = "urn:altinn:authlevel";
-        public const string AuthenticationMethod = "urn:altinn:authenticatemethod";
-        public const string Org = "urn:altinn:org";
-        public const string OrgNumber = "urn:altinn:orgNumber";
-        public const string PartyId = "urn:altinn:partyid";
-        public const string RepresentingPartyId = "urn:altinn:representingpartyid";
-        public const string UserId = "urn:altinn:userid";
-        public const string UserName = "urn:altinn:username";
-    }
     public static class AuthzConstants
     {
         public const string POLICY_INSTANCE_COMPLETE = "InstanceComplete";

@@ -1,11 +1,10 @@
 namespace Altinn.App.Core.Constants;
 
 /// <summary>
-/// The types of the claims Altinn Authentication puts in the tokens an app receives, such as the user's id. Read the
-/// caller through <see cref="Features.Auth.IAuthenticationContext"/> where you can. These are for code that reads or
-/// writes the claims themselves, such as a test that makes a principal.
+/// The types of the claims Altinn Authentication puts in the tokens an app receives, such as the user's id. The
+/// libraries read them to make <see cref="Features.Auth.Authenticated"/>, through which apps read the caller.
 /// </summary>
-public static class AltinnClaimTypes
+internal static class AltinnClaimTypes
 {
     /// <summary>The user's id.</summary>
     public const string UserId = "urn:altinn:userid";
@@ -15,9 +14,6 @@ public static class AltinnClaimTypes
 
     /// <summary>The party id of the user or organization the token is for.</summary>
     public const string PartyId = "urn:altinn:partyid";
-
-    /// <summary>The party id of the party the user represents.</summary>
-    public const string RepresentingPartyId = "urn:altinn:representingpartyid";
 
     /// <summary>The authentication level, from 0 to 4.</summary>
     public const string AuthenticationLevel = "urn:altinn:authlevel";

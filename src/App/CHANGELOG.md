@@ -33,7 +33,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - request counts are those of the kept traces: count with metrics
   - request names start with `/`, as in `POST /{org}/{app}/instances`
   - the role name stays the app's name
-- The libraries no longer log `Successfully validated the token.` for each request. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Fixed
 
@@ -47,8 +46,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The Application Insights SDK is removed, with `AppSettings:UseOpenTelemetry`, `AppSettings:UseOpenTelemetryCollector`, the `ApplicationInsights` settings, `IdentityTelemetryFilter` and `HealthTelemetryFilter`. Record telemetry with `ILogger`, `ActivitySource` or `Meter`, and write a telemetry processor as an OpenTelemetry processor. `studioctl app upgrade v9` removes the settings and reports the code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: `LoadAppConfig()` is removed, with `RUNTIME_APP_SECRETS_DIR` and the JSON files the app read from it, since v9 sets up the app's configuration itself. `studioctl app upgrade v9` removes the call. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: `ISecretsClient` and `AddAzureKeyVaultAsConfigProvider()` are removed. The runtime puts the app's secrets into its configuration: read the secret `Section--Key` as `configuration["Section:Key"]`. `studioctl app upgrade v9` rewrites the calls it can, and lists the rest. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
-- Breaking: Apps send no subscription key or platform access token to the platform, since the platform proxy adds both. `PlatformSettings.SubscriptionKey`, `General.SubscriptionKeyHeaderName`, `IAccessTokenGenerator` and the `platformAccessToken` parameters of the `HttpClient` extensions are removed. `studioctl app upgrade v9` removes the settings and reports the code. ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
-- Breaking: The libraries no longer bring in `JWTCookieAuthentication` or `Altinn.Common.AccessTokenClient`, nor `Microsoft.Azure.KeyVault` with them. Use `AltinnClaimTypes` for claim types and `IAuthenticationContext` for the caller and its token. `studioctl app upgrade v9` rewrites the claim types and reports the rest. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: Apps no longer have access to the subscription key or the platform access token, since the platform proxy adds them to calls to the platform. `studioctl app upgrade v9` removes the settings and reports the code that uses them. ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
+- Breaking: `JWTCookieAuthentication` is no longer part of the libraries. Read the caller and its token through `IAuthenticationContext`. `studioctl app upgrade v9` reports the code that reads claims or tokens itself. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Security
 
