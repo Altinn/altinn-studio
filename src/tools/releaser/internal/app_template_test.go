@@ -280,6 +280,21 @@ func TestUpdateAppTemplate_RefusesProjectItCannotRead(t *testing.T) {
 </ItemGroup></Project>`,
 		},
 		{
+			// MSBuild reads XML, so single quotes name the same package; the guard must see it too.
+			name: "attributes in single quotes",
+			project: `<Project><ItemGroup>
+<PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.15" />
+<PackageReference Include='Altinn.App.Core' Version='9.0.0-preview.15' />
+</ItemGroup></Project>`,
+		},
+		{
+			name: "spaces around the equals sign",
+			project: `<Project><ItemGroup>
+<PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.15" />
+<PackageReference Include = "Altinn.App.Core" Version = "9.0.0-preview.15" />
+</ItemGroup></Project>`,
+		},
+		{
 			name:    "version that is not semver",
 			project: `<Project><ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.*" /></ItemGroup></Project>`,
 		},
