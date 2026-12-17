@@ -244,6 +244,8 @@ func TestCompare(t *testing.T) {
 		{a: "v9.0.1", b: "v9.0.2", want: -1},
 		// Numeric identifiers compare as numbers, not text.
 		{a: "v9.0.0-preview.9", b: "v9.0.0-preview.18", want: -1},
+		// Numeric identifiers past the range of int still compare as numbers.
+		{a: "v9.0.0-preview.99999999999999999999", b: "v9.0.0-preview.100000000000000000000", want: -1},
 		// A release comes after its prereleases.
 		{a: "v9.0.0", b: "v9.0.0-rc.1", want: 1},
 		{a: "v9.0.0-preview.18", b: "v9.0.0", want: -1},
@@ -251,6 +253,8 @@ func TestCompare(t *testing.T) {
 		{a: "v9.0.0-rc.1", b: "v9.0.0-preview.18", want: 1},
 		// A numeric identifier comes before an alphanumeric one.
 		{a: "v9.0.0-1", b: "v9.0.0-alpha", want: -1},
+		// "-1" holds a hyphen, so it is alphanumeric and comes after the numeric "1".
+		{a: "v9.0.0-alpha.-1", b: "v9.0.0-alpha.1", want: 1},
 		// More identifiers come after fewer when the shared ones are equal.
 		{a: "v9.0.0-preview", b: "v9.0.0-preview.1", want: -1},
 		// The patch decides before any prerelease does.
@@ -271,35 +275,6 @@ func TestCompare(t *testing.T) {
 			}
 			if got := sign(b.Compare(a)); got != -tt.want {
 				t.Errorf("Compare(%s, %s) = %d, want %d", tt.b, tt.a, got, -tt.want)
-			}
-		})
-	}
-}
-
-// Semver 2.0: identifiers "with letters or hyphens are compared lexically", and only digits make a numeric one,
-// whatever its size. Parse accepts both forms below.
-func TestCompare_IdentifierKinds(t *testing.T) {
-	tests := []struct {
-		a, b string
-		want int
-	}{
-		// "-1" holds a hyphen, so it is alphanumeric and comes after the numeric "1".
-		{a: "v9.0.0-alpha.-1", b: "v9.0.0-alpha.1", want: 1},
-		// Numeric identifiers past the range of int still compare as numbers.
-		{a: "v9.0.0-preview.99999999999999999999", b: "v9.0.0-preview.100000000000000000000", want: -1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.a+" vs "+tt.b, func(t *testing.T) {
-			a, err := version.Parse(tt.a)
-			if err != nil {
-				t.Fatalf("Parse(%q): %v", tt.a, err)
-			}
-			b, err := version.Parse(tt.b)
-			if err != nil {
-				t.Fatalf("Parse(%q): %v", tt.b, err)
-			}
-			if got := sign(a.Compare(b)); got != tt.want {
-				t.Errorf("Compare(%s, %s) = %d, want %d", tt.a, tt.b, got, tt.want)
 			}
 		})
 	}
