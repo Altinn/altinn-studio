@@ -6,6 +6,7 @@ using WorkflowEngine.Data;
 using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -266,6 +267,7 @@ public sealed class MailboxDashboardTests(PostgresFixture fixture) : IAsyncLifet
         Assert.Null(behindPosition.ReleasedAt);
     }
 
+    [BreaksEngineInvariants("Breaks the log's counter to show the dashboard reads the rows.")]
     [Fact]
     public async Task PositionsComeFromTheRows_SoALogThatDisagreesWithItsCounterShowsTheRows()
     {
