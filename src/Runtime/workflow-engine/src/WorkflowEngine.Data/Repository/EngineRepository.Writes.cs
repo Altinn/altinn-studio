@@ -1563,7 +1563,7 @@ internal sealed partial class EngineRepository
         using var slot = await limiter.AcquireDbSlot(activity?.Context, cancellationToken);
 
         var now = timeProvider.GetUtcNow();
-        var updatedBefore = now - staleThreshold;
+        var recentSince = now - staleThreshold;
 
         var ids = new Guid[leases.Count];
         var tokens = new Guid[leases.Count];
@@ -1584,6 +1584,8 @@ internal sealed partial class EngineRepository
                     // same row — ANY(@ids) + ANY(@tokens) would accept any cross-product.
                     // A row that no longer carries the caller's lease gets no heartbeat and keeps aging, and the
                     // SELECT names it, so the caller can stop running a workflow it no longer holds.
+                    // A recent updated_at alone does not skip the heartbeat, since a cancel request moves it and says
+                    // nothing about the worker. Nor does a recent heartbeat_at, or each beat could skip the next.
                     // The SELECT is its own statement because the UPDATE can wait on another write to the row. Under
                     // read committed only a new snapshot sees that write: a reclaim that took the lease, or the
                     // worker's own write-back, which makes the UPDATE skip a row whose lease still holds.
@@ -1594,7 +1596,7 @@ internal sealed partial class EngineRepository
                         WHERE w.id = i.id
                           AND w.lease_token = i.lease_token
                           AND w.status = @status
-                          AND w.updated_at < @updatedBefore;
+                          AND (w.updated_at < @recentSince OR w.heartbeat_at < @recentSince);
 
                         SELECT i.id
                         FROM unnest(@ids, @lease_tokens) AS i(id, lease_token)
@@ -1611,7 +1613,7 @@ internal sealed partial class EngineRepository
                     cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", ids));
                     cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("lease_tokens", tokens));
                     cmd.Parameters.Add(new NpgsqlParameter<int>("status", (int)PersistentItemStatus.Processing));
-                    cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("updatedBefore", updatedBefore));
+                    cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("recentSince", recentSince));
 
                     var found = new List<Guid>();
                     await using var reader = await cmd.ExecuteReaderAsync(ct);

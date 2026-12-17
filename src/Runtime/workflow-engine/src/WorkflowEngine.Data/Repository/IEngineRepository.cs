@@ -221,8 +221,8 @@ internal interface IEngineRepository
     /// <summary>
     /// Batch-updates HeartbeatAt for all specified workflow leases, then reads which of them are lost.
     /// Used by the processor to prove liveness of in-flight workers.
-    /// Skips workflows whose <c>UpdatedAt</c> is newer than <paramref name="staleThreshold"/> —
-    /// a recent status write already proves liveness.
+    /// Skips workflows whose <c>UpdatedAt</c> and <c>HeartbeatAt</c> are both newer than
+    /// <paramref name="staleThreshold"/> — a recent claim or write-back stamped both and already proves liveness.
     /// Rows are only updated when the caller's <c>LeaseToken</c> matches the current value on the row;
     /// stale-token heartbeats silently no-op so a reclaimed row goes back to <c>HeartbeatAt</c> aging
     /// and remains stale-recoverable.

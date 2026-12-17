@@ -237,6 +237,11 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
         var repo = fixture.CreateRepository();
 
         var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET updated_at = now() WHERE id = {wf.DatabaseId}",
+            TestContext.Current.CancellationToken
+        );
+        var before = await fixture.GetWorkflow(wf.DatabaseId);
 
         var lost = await repo.BatchUpdateHeartbeats(
             [(wf.DatabaseId, wf.LeaseToken!.Value)],
@@ -245,6 +250,35 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
         );
 
         Assert.Empty(lost);
+        var after = await fixture.GetWorkflow(wf.DatabaseId);
+        Assert.NotNull(before?.HeartbeatAt);
+        Assert.Equal(before.HeartbeatAt, after?.HeartbeatAt);
+    }
+
+    [Fact]
+    public async Task BatchUpdateHeartbeats_AfterACancelRequest_StillUpdatesHeartbeat()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        var pastTime = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET heartbeat_at = {pastTime}, updated_at = {pastTime} WHERE id = {wf.DatabaseId}",
+            ct
+        );
+        Assert.True(await repo.RequestCancellation(wf.DatabaseId, wf.Namespace, DateTimeOffset.UtcNow, ct));
+
+        var lost = await repo.BatchUpdateHeartbeats(
+            [(wf.DatabaseId, wf.LeaseToken!.Value)],
+            TimeSpan.FromSeconds(10),
+            ct
+        );
+
+        Assert.Empty(lost);
+        var dbWf = await fixture.GetWorkflow(wf.DatabaseId);
+        Assert.NotNull(dbWf);
+        Assert.True(dbWf.HeartbeatAt > pastTime.AddMinutes(1));
     }
 
     [Fact]

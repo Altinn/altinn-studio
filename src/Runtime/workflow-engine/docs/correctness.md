@@ -108,19 +108,14 @@ long as, for every worker:
 > 2 × the heartbeat interval + 2 × the longest heartbeat write + the longest pause + the clock skew between pods <
 > `StaleWorkflowThreshold`
 
-A heartbeat skips its write when the row was written within the last interval, because a claim or a write-back stamps
-the heartbeat too. When such a write lands just after a heartbeat, the next heartbeat skips, and the one after it writes
-almost two intervals after that stamp. A heartbeat also stamps its time before it waits for a database connection, and
-keeps that time through retries, and the next one starts an interval after the previous one returns, so the longest
-heartbeat counts twice. A write-back stamps its time just as early, but no write moves `heartbeat_at` back, so a
-write-back that lands late does not undo a newer heartbeat. A pause is anything else that stops heartbeats from landing
-while the worker keeps running: a long garbage collection, a starved CPU, or a lost database connection.
-
-A cancel request is the exception: the inequality does not cover it. It counts as a recent write but does not stamp the
-heartbeat, so one more heartbeat can skip. With the defaults that uses up the whole margin, and the sweep can reclaim
-the workflow of a live worker. The worker that claims it next marks it `Canceled` without running a command, but if the
-workflow has reached `MaxReclaimCount`, the sweep marks it `Failed` instead. A command that ignores cancellation can
-still be running if a caller then resumes the workflow.
+A heartbeat skips its write when the row's last write and its last heartbeat are both within the last interval, because
+a claim or a write-back stamps the heartbeat too. When such a write lands just after a heartbeat, the next heartbeat
+skips, and the one after it writes almost two intervals after that stamp. A heartbeat also stamps its time before it
+waits for a database connection, and keeps that time through retries, and the next one starts an interval after the
+previous one returns, so the longest heartbeat counts twice. A write-back stamps its time just as early, but no write
+moves `heartbeat_at` back, so a write-back that lands late does not undo a newer heartbeat. A pause is anything else
+that stops heartbeats from landing while the worker keeps running: a long garbage collection, a starved CPU, or a lost
+database connection.
 
 Because no write moves `heartbeat_at` back, a heartbeat stamped while the worker's clock ran ahead stays ahead after the
 clock is corrected. If that worker then dies, the sweep reclaims its workflows later by as much as the clock was ahead.

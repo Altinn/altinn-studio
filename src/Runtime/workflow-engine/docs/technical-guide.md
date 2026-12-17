@@ -270,8 +270,9 @@ and `WorkflowHandler` marks them `Canceled`. Cancellation is idempotent: a repea
 
 ### Immediate vs. distributed cancellation
 
-The flag guarantees that the workflow will be canceled. When it stops depends on where it runs, and
-`canceledImmediately` in the response says which path the call took:
+The flag guarantees that the workflow stops, as `Canceled` unless it finishes first or fails at `MaxReclaimCount`
+because its worker died. When it stops depends on where it runs, and `canceledImmediately` in the response says which
+path the call took:
 
 - **`true`**: the pod that received the request runs the workflow. It cancels the token before it answers, which
   aborts the running step's in-flight work, such as its HTTP call, as fast as the command honors the token.
