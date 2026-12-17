@@ -1,7 +1,9 @@
+using System.Text;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
+using NuGet.Versioning;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -115,5 +117,249 @@ public sealed class V8ToV9VerifyTests
 
         Assert.Null(upgrade.VerifyProject(projectRef, projectRef));
         Assert.Null(upgrade.VerifyProject(propertyVersion, propertyVersion));
+    }
+
+    private static AppFileContent Content(string text) => new(() => Encoding.UTF8.GetBytes(text));
+
+    private static V9Packages WithRestored(AppSnapshot source, string? restoredProjectXml = null, string? error = null)
+    {
+        var projectPath = AppPath.Parse(AppPaths.Project);
+        var projectBytes = restoredProjectXml is not null
+            ? Encoding.UTF8.GetBytes(restoredProjectXml)
+            : source.Find(projectPath)?.Content.Bytes.ToArray()
+                ?? throw new InvalidOperationException("Missing project file.");
+        Assert.True(ProjectFileDocument.TryParse(projectBytes, out var doc, out _));
+        var restored = new RestoredPlan(
+            source,
+            ProjectFile.Read(doc),
+            new RestoreResult(new Dictionary<string, NuGetVersion>(), error, null),
+            []
+        );
+        return new V9Packages(null, null, [], [], [], new Dictionary<string, NuGetVersion>(), restored);
+    }
+
+    [Fact]
+    public void MatchesRestoredReturnsFalseWhenRestoredPlanIsMissingOrFailed()
+    {
+        var projectPath = AppPath.Parse(AppPaths.Project);
+        const string xml = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0" /></ItemGroup>
+            </Project>
+            """;
+        var source = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, xml));
+
+        var missing = new V9Packages(null, null, [], [], [], new Dictionary<string, NuGetVersion>());
+        var failed = WithRestored(source, error: "NU1101: package not found");
+
+        Assert.False(missing.MatchesRestored(source, projectPath));
+        Assert.False(failed.MatchesRestored(source, projectPath));
+    }
+
+    [Fact]
+    public void MatchesRestoredIgnoresNonRestoreProjectPropertiesAndRejectsRestoreAffectingChanges()
+    {
+        var projectPath = AppPath.Parse(AppPaths.Project);
+        const string baseXml = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0" />
+              </ItemGroup>
+            </Project>
+            """;
+        var source = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, baseXml));
+        var packages = WithRestored(source);
+
+        var withNonRestoreProps = source.With(
+            projectPath,
+            Content(
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <AssemblyName>MyCustomApp</AssemblyName>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                    <NoWarn>$(NoWarn);1591;1998</NoWarn>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Altinn.App.Api" Version="9.0.0" />
+                  </ItemGroup>
+                </Project>
+                """
+            )
+        );
+        Assert.True(packages.MatchesRestored(withNonRestoreProps, projectPath));
+
+        var withChangedTfm = source.With(
+            projectPath,
+            Content(baseXml.Replace("net10.0", "net11.0", StringComparison.Ordinal))
+        );
+        Assert.False(packages.MatchesRestored(withChangedTfm, projectPath));
+
+        var withChangedPackage = source.With(
+            projectPath,
+            Content(baseXml.Replace("9.0.0", "9.0.1", StringComparison.Ordinal))
+        );
+        Assert.False(packages.MatchesRestored(withChangedPackage, projectPath));
+
+        var withRestoreProperty = source.With(
+            projectPath,
+            Content(
+                baseXml.Replace(
+                    "</PropertyGroup>",
+                    "<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile></PropertyGroup>",
+                    StringComparison.Ordinal
+                )
+            )
+        );
+        Assert.False(packages.MatchesRestored(withRestoreProperty, projectPath));
+
+        var withDifferentSdk = source.With(
+            projectPath,
+            Content(baseXml.Replace("Microsoft.NET.Sdk.Web", "Microsoft.NET.Sdk", StringComparison.Ordinal))
+        );
+        Assert.False(packages.MatchesRestored(withDifferentSdk, projectPath));
+
+        var withImport = source.With(
+            projectPath,
+            Content(
+                baseXml.Replace(
+                    "</Project>",
+                    """<Import Project="extra.props" /></Project>""",
+                    StringComparison.Ordinal
+                )
+            )
+        );
+        Assert.False(packages.MatchesRestored(withImport, projectPath));
+
+        Assert.False(packages.MatchesRestored(source.Without(projectPath), projectPath));
+    }
+
+    [Fact]
+    public void MatchesRestoredIgnoresSiblingProjectsUnlessAppHasProjectReferences()
+    {
+        var projectPath = AppPath.Parse(AppPaths.Project);
+        var siblingPath = AppPath.Parse("Tests/Tests.csproj");
+
+        const string withoutRefXml = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0" /></ItemGroup>
+            </Project>
+            """;
+        var sourceWithoutRef = UpgradeRun.Snapshot(
+            TestApp.Empty().WithFile(AppPaths.Project, withoutRefXml).WithFile(siblingPath.Value, "<Project />")
+        );
+        var packagesWithoutRef = WithRestored(sourceWithoutRef);
+
+        Assert.True(
+            packagesWithoutRef.MatchesRestored(
+                sourceWithoutRef
+                    .With(
+                        siblingPath,
+                        Content(
+                            "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
+                        )
+                    )
+                    .With(AppPath.Parse("Other/Lib.fsproj"), Content("<Project />")),
+                projectPath
+            )
+        );
+
+        const string withRefXml = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0" />
+                <ProjectReference Include="../Tests/Tests.csproj" />
+              </ItemGroup>
+            </Project>
+            """;
+        var sourceWithRef = UpgradeRun.Snapshot(
+            TestApp.Empty().WithFile(AppPaths.Project, withRefXml).WithFile(siblingPath.Value, "<Project />")
+        );
+        var packagesWithRef = WithRestored(sourceWithRef);
+
+        Assert.True(packagesWithRef.MatchesRestored(sourceWithRef, projectPath));
+        Assert.False(
+            packagesWithRef.MatchesRestored(
+                sourceWithRef.With(siblingPath, Content("<Project Sdk=\"Microsoft.NET.Sdk\" />")),
+                projectPath
+            )
+        );
+        Assert.False(packagesWithRef.MatchesRestored(sourceWithRef.Without(siblingPath), projectPath));
+    }
+
+    [Fact]
+    public void MatchesRestoredIgnoresSolutionAndNonNuGetConfigFilesAndRejectsRestoreConfigChanges()
+    {
+        var projectPath = AppPath.Parse(AppPaths.Project);
+        const string xml = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0" /></ItemGroup>
+            </Project>
+            """;
+        var source = UpgradeRun.Snapshot(
+            TestApp
+                .Empty()
+                .WithFile(AppPaths.Project, xml)
+                .WithFile("App.sln", "sln-v1")
+                .WithFile("App.slnx", "<Solution />")
+                .WithFile("App/web.config", "<configuration />")
+                .WithFile("NuGet.Config", "<configuration />")
+                .WithFile("Directory.Build.props", "<Project />")
+                .WithFile("App/packages.lock.json", "{}")
+        );
+        var packages = WithRestored(source);
+
+        var onlyNonRestoreEdits = source
+            .With(AppPath.Parse("App.sln"), Content("sln-v2"))
+            .With(AppPath.Parse("App.slnx"), Content("<Solution><Project Path=\"App/App.csproj\" /></Solution>"))
+            .With(AppPath.Parse("App/web.config"), Content("<configuration><system.webServer /></configuration>"))
+            .With(AppPath.Parse("App/Program.cs"), Content("// edited"));
+        Assert.True(packages.MatchesRestored(onlyNonRestoreEdits, projectPath));
+
+        Assert.False(
+            packages.MatchesRestored(
+                source.With(
+                    AppPath.Parse("NuGet.Config"),
+                    Content("<configuration><packageSources /></configuration>")
+                ),
+                projectPath
+            )
+        );
+        Assert.False(
+            packages.MatchesRestored(
+                source.With(AppPath.Parse("App/nuget.config"), Content("<configuration />")),
+                projectPath
+            )
+        );
+        Assert.False(
+            packages.MatchesRestored(
+                source.With(AppPath.Parse("Directory.Build.props"), Content("<Project><PropertyGroup /></Project>")),
+                projectPath
+            )
+        );
+        Assert.False(
+            packages.MatchesRestored(
+                source.With(AppPath.Parse("App/packages.lock.json"), Content("{\"version\":1}")),
+                projectPath
+            )
+        );
+        Assert.False(
+            packages.MatchesRestored(
+                source.With(AppPath.Parse("Directory.Build.targets"), Content("<Project />")),
+                projectPath
+            )
+        );
+        Assert.False(packages.MatchesRestored(source.With(AppPath.Parse("global.json"), Content("{}")), projectPath));
+        Assert.False(
+            packages.MatchesRestored(source.With(AppPath.Parse("Directory.Build.rsp"), Content("-p:A=1")), projectPath)
+        );
     }
 }

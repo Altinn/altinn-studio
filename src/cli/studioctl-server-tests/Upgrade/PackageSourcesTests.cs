@@ -297,6 +297,276 @@ public sealed class PackageSourcesTests
         Assert.Equal([rootUrl], fallbackSources);
     }
 
+    [Fact]
+    public async Task ReadFromVersionSkipsPagesBelowMinimumAndFetchesMissingOrMalformedBounds()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/altinn.app.api/index.json"] = """
+                {"items":[
+                  {"@id":"https://packages.test/registration/altinn.app.api/page/1.json","lower":"1.0.0","upper":"8.9.9"},
+                  {"@id":"https://packages.test/registration/altinn.app.api/page/2.json","lower":"9.0.0-preview.1","upper":"9.0.0"},
+                  {"@id":"https://packages.test/registration/altinn.app.api/page/3.json"},
+                  {"@id":"https://packages.test/registration/altinn.app.api/page/4.json","lower":"bad","upper":"not-a-version"}
+                ]}
+                """,
+                ["https://packages.test/registration/altinn.app.api/page/1.json"] =
+                    $$"""{"items":[{{Leaf("8.12.0")}}]}""",
+                ["https://packages.test/registration/altinn.app.api/page/2.json"] =
+                    $$"""{"items":[{{Leaf("9.0.0-preview.18")}},{{Leaf("9.0.0")}}]}""",
+                ["https://packages.test/registration/altinn.app.api/page/3.json"] =
+                    $$"""{"items":[{{Leaf("9.1.0")}}]}""",
+                ["https://packages.test/registration/altinn.app.api/page/4.json"] =
+                    $$"""{"items":[{{Leaf("9.2.0")}}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).ReadFromVersion(
+            "Altinn.App.Api",
+            NuGetVersion.Parse("9.0.0-preview.18"),
+            token
+        );
+
+        Assert.Empty(unread);
+        Assert.NotNull(package);
+        Assert.Equal(
+            ["9.0.0-preview.18", "9.0.0", "9.1.0", "9.2.0"],
+            package.Versions.Select(version => version.Version.ToString())
+        );
+        Assert.DoesNotContain("https://packages.test/registration/altinn.app.api/page/1.json", source.Asked);
+        Assert.Contains("https://packages.test/registration/altinn.app.api/page/2.json", source.Asked);
+        Assert.Contains("https://packages.test/registration/altinn.app.api/page/3.json", source.Asked);
+        Assert.Contains("https://packages.test/registration/altinn.app.api/page/4.json", source.Asked);
+    }
+
+    [Fact]
+    public async Task ReadFromVersionReturnsEmptyPackageWhenAllPagesAreBelowMinimum()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/altinn.app.api/index.json"] = """
+                {"items":[
+                  {"@id":"https://packages.test/registration/altinn.app.api/page/1.json","lower":"1.0.0","upper":"8.12.0"}
+                ]}
+                """,
+                ["https://packages.test/registration/altinn.app.api/page/1.json"] =
+                    $$"""{"items":[{{Leaf("8.12.0")}}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).ReadFromVersion(
+            "Altinn.App.Api",
+            NuGetVersion.Parse("9.0.0-preview.18"),
+            token
+        );
+
+        Assert.Empty(unread);
+        Assert.NotNull(package);
+        Assert.Empty(package.Versions);
+        Assert.DoesNotContain("https://packages.test/registration/altinn.app.api/page/1.json", source.Asked);
+    }
+
+    [Fact]
+    public async Task ReadFromVersionReturnsNullAndReportsUnreadWhenMatchingPageFails()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/altinn.app.api/index.json"] = """
+                {"items":[
+                  {"@id":"https://packages.test/registration/altinn.app.api/page/1.json","lower":"9.0.0","upper":"9.1.0"}
+                ]}
+                """,
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).ReadFromVersion(
+            "Altinn.App.Api",
+            NuGetVersion.Parse("9.0.0-preview.18"),
+            token
+        );
+
+        Assert.Null(package);
+        Assert.StartsWith($"{Source}: ", Assert.Single(unread), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ReadForChoiceStopsAfterCurrentPageWhenCurrentVersionDoesNotNeedUpgrade()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/some.package/index.json"] = """
+                {"items":[
+                  {"@id":"https://packages.test/registration/some.package/page/1.json","lower":"1.0.0","upper":"1.9.9"},
+                  {"@id":"https://packages.test/registration/some.package/page/2.json","lower":"2.0.0","upper":"2.9.9"},
+                  {"@id":"https://packages.test/registration/some.package/page/3.json","lower":"3.0.0","upper":"3.9.9"}
+                ]}
+                """,
+                ["https://packages.test/registration/some.package/page/1.json"] = $$"""{"items":[{{Leaf("1.0.0")}}]}""",
+                ["https://packages.test/registration/some.package/page/2.json"] = $$"""{"items":[{{Leaf("2.5.0")}}]}""",
+                ["https://packages.test/registration/some.package/page/3.json"] = $$"""{"items":[{{Leaf("3.0.0")}}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).ReadForChoice(
+            "Some.Package",
+            NuGetVersion.Parse("2.5.0"),
+            PackageChoice.IsBuiltForOlderAppLibrary,
+            token
+        );
+
+        Assert.Empty(unread);
+        Assert.NotNull(package);
+        Assert.Equal(["2.5.0"], package.Versions.Select(version => version.Version.ToString()));
+        Assert.DoesNotContain("https://packages.test/registration/some.package/page/1.json", source.Asked);
+        Assert.Contains("https://packages.test/registration/some.package/page/2.json", source.Asked);
+        Assert.DoesNotContain("https://packages.test/registration/some.package/page/3.json", source.Asked);
+    }
+
+    [Fact]
+    public async Task ReadForChoiceFetchesHigherPagesOnlyWhenCurrentVersionNeedsUpgrade()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/some.package/index.json"] = """
+                {"items":[
+                  {"@id":"https://packages.test/registration/some.package/page/1.json","lower":"1.0.0","upper":"1.9.9"},
+                  {"@id":"https://packages.test/registration/some.package/page/2.json","lower":"2.0.0","upper":"2.9.9"},
+                  {"@id":"https://packages.test/registration/some.package/page/3.json","lower":"3.0.0","upper":"3.9.9"},
+                  {"@id":"https://packages.test/registration/some.package/page/4.json","lower":"4.0.0"}
+                ]}
+                """,
+                ["https://packages.test/registration/some.package/page/1.json"] = $$"""{"items":[{{Leaf("1.0.0")}}]}""",
+                ["https://packages.test/registration/some.package/page/2.json"] =
+                    $$"""{"items":[{{Leaf("2.5.0", Needs("net8.0", "Altinn.App.Core", "8.0.0"))}}]}""",
+                ["https://packages.test/registration/some.package/page/3.json"] =
+                    $$"""{"items":[{{Leaf("3.0.0", Needs("net11.0", "Altinn.App.Core", "9.0.0"))}}]}""",
+                ["https://packages.test/registration/some.package/page/4.json"] = $$"""{"items":[{{Leaf("4.0.0")}}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).ReadForChoice(
+            "Some.Package",
+            NuGetVersion.Parse("2.5.0"),
+            PackageChoice.IsBuiltForOlderAppLibrary,
+            token
+        );
+
+        Assert.Empty(unread);
+        Assert.NotNull(package);
+        Assert.Equal(["2.5.0", "3.0.0", "4.0.0"], package.Versions.Select(version => version.Version.ToString()));
+        Assert.DoesNotContain("https://packages.test/registration/some.package/page/1.json", source.Asked);
+        Assert.Single(source.Asked, url => url == "https://packages.test/registration/some.package/page/2.json");
+        Assert.Single(source.Asked, url => url == "https://packages.test/registration/some.package/page/3.json");
+        Assert.Single(source.Asked, url => url == "https://packages.test/registration/some.package/page/4.json");
+    }
+
+    [Fact]
+    public async Task ReadForChoiceFetchesRemainingPagesWhenCurrentVersionIsNotFoundInInitialPass()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/some.package/index.json"] = """
+                {"items":[
+                  {"@id":"https://packages.test/registration/some.package/page/1.json","lower":"1.0.0","upper":"1.9.9"},
+                  {"@id":"https://packages.test/registration/some.package/page/2.json","lower":"2.0.0","upper":"2.9.9"}
+                ]}
+                """,
+                ["https://packages.test/registration/some.package/page/1.json"] = $$"""{"items":[{{Leaf("1.5.0")}}]}""",
+                ["https://packages.test/registration/some.package/page/2.json"] = $$"""{"items":[{{Leaf("2.1.0")}}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).ReadForChoice(
+            "Some.Package",
+            NuGetVersion.Parse("2.5.0"),
+            _ => false,
+            token
+        );
+
+        Assert.Empty(unread);
+        Assert.NotNull(package);
+        Assert.Equal(["1.5.0", "2.1.0"], package.Versions.Select(version => version.Version.ToString()));
+        Assert.Contains("https://packages.test/registration/some.package/page/1.json", source.Asked);
+        Assert.Contains("https://packages.test/registration/some.package/page/2.json", source.Asked);
+    }
+
+    [Fact]
+    public async Task ReadForChoiceHandlesPartialFeedOutagesWithoutLeakingFailedSourcePages()
+    {
+        var token = TestContext.Current.CancellationToken;
+        const string broken = "https://broken.test/v3/index.json";
+        var source = new FakeSource(
+            new()
+            {
+                [broken] =
+                    """{"resources":[{"@id":"https://broken.test/reg/","@type":"RegistrationsBaseUrl/3.6.0"}]}""",
+                ["https://broken.test/reg/some.package/index.json"] = """
+                {"items":[
+                  {"@id":"https://broken.test/reg/some.package/page/1.json","lower":"2.0.0","upper":"2.9.9"},
+                  {"@id":"https://broken.test/reg/some.package/page/2.json","lower":"3.0.0","upper":"3.9.9"}
+                ]}
+                """,
+                ["https://broken.test/reg/some.package/page/1.json"] =
+                    $$"""{"items":[{{Leaf("2.5.0", Needs("net8.0", "Altinn.App.Core", "8.0.0"))}}]}""",
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/some.package/index.json"] = """
+                {"items":[
+                  {"@id":"https://packages.test/registration/some.package/page/1.json","lower":"2.0.0","upper":"2.9.9"},
+                  {"@id":"https://packages.test/registration/some.package/page/2.json","lower":"3.0.0","upper":"3.9.9"}
+                ]}
+                """,
+                ["https://packages.test/registration/some.package/page/1.json"] =
+                    $$"""{"items":[{{Leaf("2.5.0", Needs("net8.0", "Altinn.App.Core", "8.0.0"))}}]}""",
+                ["https://packages.test/registration/some.package/page/2.json"] =
+                    $$"""{"items":[{{Leaf("3.0.0", Needs("net11.0", "Altinn.App.Core", "9.0.0"))}}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (onlyBroken, brokenUnread) = await new PackageSources([broken], http).ReadForChoice(
+            "Some.Package",
+            NuGetVersion.Parse("2.5.0"),
+            PackageChoice.IsBuiltForOlderAppLibrary,
+            token
+        );
+        Assert.Null(onlyBroken);
+        Assert.StartsWith($"{broken}: ", Assert.Single(brokenUnread), StringComparison.Ordinal);
+
+        var (combined, combinedUnread) = await new PackageSources([broken, Source], http).ReadForChoice(
+            "Some.Package",
+            NuGetVersion.Parse("2.5.0"),
+            PackageChoice.IsBuiltForOlderAppLibrary,
+            token
+        );
+        Assert.NotNull(combined);
+        Assert.Equal(["2.5.0", "3.0.0"], combined.Versions.Select(version => version.Version.ToString()));
+        Assert.StartsWith($"{broken}: ", Assert.Single(combinedUnread), StringComparison.Ordinal);
+    }
+
     private static PublishedPackage Package(string id, string[] versions) =>
         new(id, [.. versions.Select(version => new PublishedVersion(NuGetVersion.Parse(version), []))]);
 }
