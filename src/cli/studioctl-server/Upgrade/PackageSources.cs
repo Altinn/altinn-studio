@@ -16,13 +16,19 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// </remarks>
 internal sealed class PackageSources
 {
+    private const int ConnectionsPerServer = 16;
     private static readonly HttpClient _shared = new(
-        new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, MaxConnectionsPerServer = 16 }
+        new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            MaxConnectionsPerServer = ConnectionsPerServer,
+        }
     )
     {
         Timeout = TimeSpan.FromSeconds(30),
     };
 
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _requests = new(StringComparer.OrdinalIgnoreCase);
     private readonly HttpMessageInvoker _http;
     private readonly ValueList<string> _sources;
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _registrations = new(StringComparer.Ordinal);
@@ -196,12 +202,26 @@ internal sealed class PackageSources
     // What is at an address, or null when the source answers that nothing is.
     private async Task<JsonDocument?> Find(Uri address, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, address);
-        using var response = await _http.SendAsync(request, token);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-            return null;
-        response.EnsureSuccessStatusCode();
-        await using var content = await response.Content.ReadAsStreamAsync(token);
-        return await JsonDocument.ParseAsync(content, cancellationToken: token);
+        // HttpClient counts time in its connection queue against the timeout. Wait outside it, sharing
+        // the slots for a server across package indexes and all their pages in this discovery.
+        var slots = _requests.GetOrAdd(
+            address.Authority,
+            static _ => new SemaphoreSlim(ConnectionsPerServer, ConnectionsPerServer)
+        );
+        await slots.WaitAsync(token);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            using var response = await _http.SendAsync(request, token);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return null;
+            response.EnsureSuccessStatusCode();
+            await using var content = await response.Content.ReadAsStreamAsync(token);
+            return await JsonDocument.ParseAsync(content, cancellationToken: token);
+        }
+        finally
+        {
+            slots.Release();
+        }
     }
 }

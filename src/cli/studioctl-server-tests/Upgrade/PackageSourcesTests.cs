@@ -434,6 +434,41 @@ public sealed class PackageSourcesTests
     }
 
     [Fact]
+    public async Task PagesAndPackageIndexesWaitForAConnectionBeforeStartingTheirHttpTimeout()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pages = Enumerable.Range(1, 17).Select(i => $$"""{"@id":"https://packages.test/page/{{i}}"}""");
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/example/index.json"] =
+                    $$"""{"items":[{{string.Join(",", pages)}}]}""",
+            },
+            async _ =>
+            {
+                await release.Task.WaitAsync(token);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"items":[]}""") };
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+        var sources = new PackageSources([Source], http);
+        var reading = sources.Read("Example", token);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var queued = sources.Read("Another", cancellation.Token);
+        await cancellation.CancelAsync();
+        var started = source.Asked.ToArray();
+        release.SetResult();
+
+        Assert.Equal(16, started.Count(address => address.Contains("/page/", StringComparison.Ordinal)));
+        Assert.DoesNotContain("https://packages.test/registration/another/index.json", started);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
+        Assert.Empty((await reading).Unread);
+        Assert.Contains("https://packages.test/page/17", source.Asked);
+    }
+
+    [Fact]
     public async Task ANewDiscoveryReadsTheServiceIndexAgain()
     {
         var documents = new Dictionary<string, string>
