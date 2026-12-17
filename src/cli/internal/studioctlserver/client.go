@@ -523,9 +523,18 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 	return result, nil
 }
 
-// AcceptLocalRun asks studioctl-server for the setup a local run of the app in appRoot gets.
-func (c *Client) AcceptLocalRun(ctx context.Context, appRoot string) (LocalRunAcceptance, error) {
-	body, err := json.Marshal(map[string]string{"appRoot": appRoot})
+// LocalRun is the app whose local run studioctl-server decides the setup of.
+type LocalRun struct {
+	// AppRoot is the folder with App/ in it.
+	AppRoot string `json:"appRoot"`
+	// RuntimeVersion is the runtime version of the app's libraries that the developer names with --runtime-version,
+	// or zero when they name none. studioctl-server decides with it.
+	RuntimeVersion int `json:"runtimeVersion,omitempty"`
+}
+
+// AcceptLocalRun asks studioctl-server for the setup a local run of the app gets.
+func (c *Client) AcceptLocalRun(ctx context.Context, run LocalRun) (LocalRunAcceptance, error) {
+	body, err := json.Marshal(run)
 	if err != nil {
 		return LocalRunAcceptance{}, fmt.Errorf("encode local run request: %w", err)
 	}

@@ -9,18 +9,34 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 /// the files of the working copy. A local run gets the setup a deploy of the same app would get, from
 /// <see cref="AppDescription.DecideRuntimeVersion"/>, and is refused only when the model gives it none. What else would
 /// refuse a release, from <see cref="AppDescription.AcceptRelease"/>, is a warning, so a developer meets it before
-/// releasing.
+/// releasing. A runtime version the developer names with <c>--runtime-version</c> goes to the model, which decides with
+/// it, and a release is still decided from the files alone.
 /// </summary>
 internal sealed class LocalRunAcceptance
 {
     private readonly AppContract _contract = AppContractResources.Read(typeof(LocalRunAcceptance).Assembly);
 
     /// <summary>Decides for the app in <paramref name="appRoot"/>, the folder with <c>App/</c> in it.</summary>
-    public LocalRunDecision Decide(string appRoot)
+    /// <param name="appRoot">The folder with <c>App/</c> in it.</param>
+    /// <param name="declared">
+    /// The runtime version of the app's library that the developer names, or <c>null</c> when they name none.
+    /// </param>
+    public LocalRunDecision Decide(string appRoot, int? declared = null)
     {
+        RuntimeVersion? version = null;
+        if (declared is { } number)
+        {
+            if (!RuntimeVersion.TryCreate(number, out RuntimeVersion created))
+            {
+                return new LocalRunDecision.Refused(new ReleaseRefusal(UnknownDeclared(number), []));
+            }
+
+            version = created;
+        }
+
         AppDescription app = WorkingCopy.Read(appRoot);
         ReleaseRefusal? release = Describe(app.AcceptRelease(_contract));
-        return app.DecideRuntimeVersion(_contract) switch
+        return app.DecideRuntimeVersion(_contract, version) switch
         {
             RuntimeVersionDecision.OnRuntimeVersion on => new LocalRunDecision.OnRuntimeVersion(
                 on.Version.Number,
@@ -46,11 +62,6 @@ internal sealed class LocalRunAcceptance
             ReleaseDecision.RefusedSpec refused => new ReleaseRefusal(
                 $"{AppSpec.FilePath} is not valid.",
                 [.. refused.Problems.Select(Describe)]
-            ),
-            ReleaseDecision.RefusedLibraryFromSource refused => new ReleaseRefusal(
-                $"The app builds the Altinn.App libraries from their source, {refused.SourceReference}, and Studio "
-                    + "builds an app only with the Altinn.App packages. Reference Altinn.App.Api before releasing the app.",
-                []
             ),
             ReleaseDecision.RefusedRuntimeVersion refused => new ReleaseRefusal(Describe(refused.Refusal), []),
             ReleaseDecision.RefusedDockerfile refused => new ReleaseRefusal(Describe(refused.Refusal), []),
@@ -108,12 +119,30 @@ internal sealed class LocalRunAcceptance
                 $"{AppSpec.FilePath} sets no spec.runtimeVersion, which an app that is not a forms app has to.",
             RuntimeVersionRefusal.SpecFileNotValid =>
                 $"{AppSpec.FilePath} is not valid, so the runtime version the app sets there is not known.",
+            RuntimeVersionRefusal.OfDeclaredVersion.Unknown r => UnknownDeclared(r.Declared.Number),
+            RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary r => r.Implied is { } implied
+                ? $"--runtime-version {r.Declared.Number} doesn't match {r.Library.Name} {r.Library.Version}, which "
+                    + $"runs on runtime version {implied.Number}. Leave out --runtime-version."
+                : $"--runtime-version {r.Declared.Number} doesn't match {r.Library.Name} {r.Library.Version}, which "
+                    + $"doesn't run on runtime version {r.Declared.Number}. Reference a version that does, or leave out "
+                    + "--runtime-version.",
+            RuntimeVersionRefusal.OfDeclaredVersion.SetInSpecFile r =>
+                $"{AppSpec.FilePath} sets spec.runtimeVersion {r.InSpecFile.Number}, which only an app that isn't a "
+                    + $"forms app sets, and --runtime-version {r.Declared.Number} names the runtime version of a forms "
+                    + "app's library. Remove one of them.",
+            RuntimeVersionRefusal.OfDeclaredVersion.FrontendOfV8 r =>
+                $"--runtime-version {r.Declared.Number} names a runtime version, but the index page loads app frontend "
+                    + $"{r.Frontend.Value}, which goes with v8. Load the app frontend that goes with the library.",
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 
     // Where in the file the problem is, and what it is.
     private static string Describe(AppSpecProblem problem) =>
         string.IsNullOrEmpty(problem.Path) ? problem.Message : $"{problem.Path}: {problem.Message}";
+
+    private static string UnknownDeclared(int declared) =>
+        $"--runtime-version {declared} names a runtime version this studioctl doesn't know. Update studioctl, or name "
+        + "one that exists.";
 
     /// <summary>
     /// The files of an app's working copy, as a commit of it would have them: every file that git does not ignore,

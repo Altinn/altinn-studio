@@ -17,8 +17,7 @@ namespace Altinn.Studio.Common.Domain.App;
 /// central package versions of the nearest <c>Directory.Packages.props</c>, as MSBuild imports them. The app's
 /// library is the first of <see cref="FormsAppLibrary.PackageNames"/> that
 /// <see cref="AppDescription.AppProject"/> references, or else the first that the nearest projects it references do,
-/// since the app's project may get it through a library project of its own. A reference out of the app to the
-/// libraries' source among them makes the app one that builds the libraries from source. When those projects reference different
+/// since the app's project may get it through a library project of its own. When those projects reference different
 /// versions, which one the app gets is NuGet's to say. A version that comes from a property or a central version is
 /// not known when a file it is read from imports another. A project that the app's project does not reference, such
 /// as its tests, says that the app is a forms app but not which generation it is written for.
@@ -154,21 +153,16 @@ sealed class AppDescriptionReader : IAppSourceReader
 
         ProjectDescription? appProject = appProjectPath is null ? null : described[appProjectPath];
         ValueList<ProjectDescription> all = [.. projects];
-        (PackageReference? reference, bool disagree, string? source) = FindLibraryReference(appProject, described);
-        AppFrontendVersion? frontend = _frontendVersion;
-        AppSpecFile spec = _specFile;
-        if (source is not null)
-        {
-            return new AppDescription.FormsApp.LibraryFromSource(appProject, all, frontend, spec, source);
-        }
-
+        (PackageReference? reference, bool disagree) = FindLibraryReference(appProject, described);
         FormsAppLibrary? package = null;
         _ = reference is not null && !disagree && FormsAppLibrary.TryParse(reference, out package);
+        AppFrontendVersion? frontend = _frontendVersion;
         bool frontendOfV8 = frontend is { Major: <= AppDescription.FormsApp.LastV8FrontendMajor };
 
         // The package says which generation the app is written for. A page that loads an app frontend of v8
         // contradicts a package of v9, and is the proof of v8 when the repository has no reference to Altinn.App at
         // all.
+        AppSpecFile spec = _specFile;
         if (reference is not null && package is { Major: > LastV8Major })
         {
             return frontend is not null && frontendOfV8
@@ -342,13 +336,7 @@ sealed class AppDescriptionReader : IAppSourceReader
             );
         }
 
-        List<AppPath>? projectReferences = ProjectReferences(
-            path,
-            project,
-            projectsByPath,
-            budget,
-            out string? librarySource
-        );
+        List<AppPath>? projectReferences = ProjectReferences(path, project, projectsByPath, budget);
         return projectReferences is null
             ? new ProjectDescription.NotRead(path)
             : new ProjectDescription.WellFormed(
@@ -360,24 +348,21 @@ sealed class AppDescriptionReader : IAppSourceReader
                 AssemblyNameOf(path, properties),
                 [.. references],
                 [.. projectReferences],
-                librarySource,
                 project.References,
                 buildProps?.References
             );
     }
 
-    // The projects in the repository that a project references, or null when the budget does not cover them, and the
-    // first reference out of the app to the libraries' source. A reference that a condition decides is left out, and
-    // so is one whose path has a property or a pattern in it, since where it leads is not known here.
+    // The projects in the repository that a project references, or null when the budget does not cover them. A
+    // reference that a condition decides is left out, and so is one whose path has a property or a pattern in it,
+    // since where it leads is not known here.
     private static List<AppPath>? ProjectReferences(
         AppPath path,
         ProjectFile project,
         Dictionary<string, AppPath> projectsByPath,
-        WorkBudget budget,
-        out string? librarySource
+        WorkBudget budget
     )
     {
-        librarySource = null;
         var references = new List<AppPath>();
         var seen = new HashSet<AppPath>();
         foreach (ProjectReferenceItems.Item item in project.References.Projects)
@@ -395,18 +380,12 @@ sealed class AppDescriptionReader : IAppSourceReader
             foreach (string part in item.Name.Split(';'))
             {
                 // A path is resolved only when it is written out, since .. would otherwise take a property away.
-                if (IsExpression(part))
-                {
-                    continue;
-                }
-
-                string reference = part.Trim();
-                string? resolved = IsRooted(reference) ? null : Resolve(path.Directory, reference);
-                if (resolved is null)
-                {
-                    librarySource ??= IsLibrarySource(reference) ? reference : null;
-                }
-                else if (projectsByPath.TryGetValue(resolved, out AppPath? referenced) && seen.Add(referenced))
+                if (
+                    !IsExpression(part)
+                    && Resolve(path.Directory, part.Trim()) is { } resolved
+                    && projectsByPath.TryGetValue(resolved, out AppPath? referenced)
+                    && seen.Add(referenced)
+                )
                 {
                     references.Add(referenced);
                 }
@@ -444,43 +423,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
 
         return string.Join("/", segments);
-    }
-
-    // Whether a path is absolute, on Linux or on Windows, and so leads out of the app.
-    private static bool IsRooted(string reference) =>
-        reference.Length > 0
-        && (reference[0] == '/' || reference[0] == '\\' || (reference.Length > 1 && reference[1] == ':'));
-
-    // Whether a reference out of the app is to a project of the libraries' source: a checkout of altinn-studio or of
-    // app-lib-dotnet, where Altinn.App.Api and Altinn.App.Core each have a folder of their own.
-    private static bool IsLibrarySource(string reference)
-    {
-        string[] segments = reference.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        int folder = segments.Length - 2;
-        if (
-            folder < 1
-            || !(
-                string.Equals(segments[folder], FormsAppLibrary.ApiPackageName, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(segments[folder], FormsAppLibrary.CorePackageName, StringComparison.OrdinalIgnoreCase)
-            )
-            || !string.Equals(segments[folder + 1], segments[folder] + ".csproj", StringComparison.OrdinalIgnoreCase)
-        )
-        {
-            return false;
-        }
-
-        for (int i = 0; i < folder; i++)
-        {
-            if (
-                string.Equals(segments[i], "altinn-studio", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(segments[i], "app-lib-dotnet", StringComparison.OrdinalIgnoreCase)
-            )
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     // MSBuild names the assembly after the project when AssemblyName is empty.
@@ -630,16 +572,15 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     // The Altinn.App reference of the app's project, or else of the nearest projects it references, also through
     // other projects. Nearest projects whose versions give different versions disagree: NuGet takes the highest of them,
-    // and which one that is depends on which versions exist. A reference to the libraries' source among the nearest
-    // projects is the source the app builds the libraries from, whatever packages they reference.
-    private static (PackageReference? Reference, bool Disagree, string? Source) FindLibraryReference(
+    // and which one that is depends on which versions exist.
+    private static (PackageReference? Reference, bool Disagree) FindLibraryReference(
         ProjectDescription? appProject,
         Dictionary<AppPath, ProjectDescription> projects
     )
     {
         if (appProject is null)
         {
-            return (null, false, null);
+            return (null, false);
         }
 
         var seen = new HashSet<AppPath> { appProject.Path };
@@ -648,7 +589,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         {
             var found = new List<PackageReference>();
             var next = new List<ProjectDescription>();
-            string? source = null;
             foreach (ProjectDescription project in level)
             {
                 if (FindLibraryReference(project) is { } reference)
@@ -661,8 +601,6 @@ sealed class AppDescriptionReader : IAppSourceReader
                     continue;
                 }
 
-                source ??= wellFormed.LibrarySourceReference;
-
                 foreach (AppPath path in wellFormed.ProjectReferences)
                 {
                     if (seen.Add(path) && projects.TryGetValue(path, out ProjectDescription? referenced))
@@ -672,21 +610,16 @@ sealed class AppDescriptionReader : IAppSourceReader
                 }
             }
 
-            if (source is not null)
-            {
-                return (null, false, source);
-            }
-
             if (found.Count > 0)
             {
                 string? version = found[0].Version;
-                return (found[0], found.Exists(r => !SameVersions(r.Version, version)), null);
+                return (found[0], found.Exists(r => !SameVersions(r.Version, version)));
             }
 
             level = next;
         }
 
-        return (null, false, null);
+        return (null, false);
     }
 
     // Whether two versions give the same versions, however they are written, as 9.0 and [9.0.0] do.

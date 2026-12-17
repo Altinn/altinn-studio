@@ -23,7 +23,7 @@ public class ReleaseProblemTests
         string[] kinds =
         [
             .. typeof(AppSpecProblem).GetNestedTypes().Select(t => t.Name),
-            .. typeof(RuntimeVersionRefusal).GetNestedTypes().Select(t => t.Name),
+            .. ReleaseRefusalKinds().Select(t => t.Name),
             .. typeof(DockerfileRefusal).GetNestedTypes().Select(t => t.Name),
             nameof(ReleaseProblem.FileTooLarge),
             nameof(ReleaseProblem.NotAFile),
@@ -31,7 +31,6 @@ public class ReleaseProblemTests
             nameof(ReleaseProblem.TooManyFilesInRepository),
             nameof(ReleaseProblem.RepositoryTooLarge),
             nameof(ReleaseProblem.ExportAttribute),
-            nameof(ReleaseProblem.LibraryFromSource),
         ];
 
         Assert.Equal(kinds.Length, kinds.Distinct(StringComparer.Ordinal).Count());
@@ -92,9 +91,6 @@ public class ReleaseProblemTests
             ReleaseProblem.TooManyFilesInRepository(50_000),
             ReleaseProblem.RepositoryTooLarge(1024),
             ReleaseProblem.ExportAttribute(".gitattributes", "export-ignore"),
-            ReleaseProblem.LibraryFromSource(
-                "../../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj"
-            ),
         ];
 
         // The domain model makes these problems itself, so the test makes one of each kind as the model would.
@@ -128,7 +124,7 @@ public class ReleaseProblemTests
             new RuntimeVersionRefusal.SpecFileNotValid(),
         ];
         Assert.Equal(
-            typeof(RuntimeVersionRefusal).GetNestedTypes().Select(t => t.Name).Order(),
+            ReleaseRefusalKinds().Select(t => t.Name).Order(),
             refusals.Select(r => r.GetType().Name).Distinct().Order()
         );
 
@@ -146,6 +142,11 @@ public class ReleaseProblemTests
 
         return [.. own, .. spec, .. refusals.Select(ReleaseProblem.Of), .. packaging.Select(ReleaseProblem.Of)];
     }
+
+    // The runtime version refusals a release can meet. Designer decides without a declared runtime version, which only a
+    // local run has.
+    private static IEnumerable<Type> ReleaseRefusalKinds() =>
+        typeof(RuntimeVersionRefusal).GetNestedTypes().Where(t => t != typeof(RuntimeVersionRefusal.OfDeclaredVersion));
 
     private static object Value(Type type) =>
         type == typeof(string) ? "value"
