@@ -112,7 +112,8 @@ internal sealed class DeploymentSpec : IMigration
                 run.Report(Written(result, current, existing?.Path ?? AppPath.Parse(AppPaths.Spec)));
             }
 
-            if (secrets is not null)
+            // The names are listed only when app.yaml had no secrets of its own, so they are reported only then.
+            if (secrets is not null && (secrets.Access is not SecretAccess.Named || current?.Settings.Secrets is null))
                 run.Report(secrets.Finding);
             ReportSettings(run, deployment, app);
             ReportServiceOwnerHosts(run, deployment, app);
