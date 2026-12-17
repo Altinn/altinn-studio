@@ -34,11 +34,6 @@
     ReturnValue: false
   },
   {
-    Method: IValidator.get_ShouldRunAfterRemovingHiddenData(),
-    Arguments: {},
-    ReturnValue: false
-  },
-  {
     Method: IValidator.HasRelevantChanges(IInstanceDataAccessor dataAccessor, string taskId, DataElementChanges changes),
     Arguments: {
       Arguments: {

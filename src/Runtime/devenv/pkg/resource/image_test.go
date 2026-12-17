@@ -61,10 +61,14 @@ func TestBuiltImage_ID(t *testing.T) {
 }
 
 func TestBuiltImage_Dependencies(t *testing.T) {
-	l := &BuiltImage{ContextPath: "/path", Tag: "myapp:latest"}
-	deps := l.Dependencies()
-	if len(deps) != 0 {
+	base := &BuiltImage{ContextPath: "/path", Tag: "myapp:base"}
+	if deps := base.Dependencies(); len(deps) != 0 {
 		t.Errorf("Dependencies() = %v, want empty", deps)
+	}
+	derived := &BuiltImage{ContextPath: "/path", Tag: "myapp:latest", DependsOn: []ResourceRef{Ref(base)}}
+	deps := derived.Dependencies()
+	if len(deps) != 1 || deps[0] != Ref(base) {
+		t.Errorf("Dependencies() = %v, want [%v]", deps, Ref(base))
 	}
 }
 

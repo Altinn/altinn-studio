@@ -18,5 +18,5 @@ spec:
         type: Utilization
         averageUtilization: {{ .Values.autoscaling.avgCpuUtilization | default 70}}
   behavior:
-{{ toYaml .Values.autoscaling.behavior | indent 4 }}
+{{ include "hpabehavior" .Values.autoscaling.behavior | indent 4 }}
 {{- end }}

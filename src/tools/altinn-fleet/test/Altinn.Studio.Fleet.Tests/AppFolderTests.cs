@@ -68,11 +68,11 @@ public sealed class AppFolderTests : IDisposable
         Assert.Equal(
             [
                 new FileRecord(
-                    AppPath("App/App.csproj"),
+                    AppPath.Parse("App/App.csproj"),
                     csproj.Length,
                     Sha256Digest.Of(SHA256.HashData(Encoding.UTF8.GetBytes(csproj)))
                 ),
-                new FileRecord(AppPath("large.bin"), large.Length, Sha256Digest.Of(SHA256.HashData(large))),
+                new FileRecord(AppPath.Parse("large.bin"), large.Length, Sha256Digest.Of(SHA256.HashData(large))),
             ],
             files.Files
         );
@@ -348,9 +348,4 @@ public sealed class AppFolderTests : IDisposable
 
         Encoding.ASCII.GetBytes(Convert.ToString(sum, 8).PadLeft(6, '0') + "\0 ").CopyTo(block[148..]);
     }
-
-    private static AppFilePath AppPath(string relativePath) =>
-        AppFolder.TryPath(relativePath, out AppFilePath? path)
-            ? path
-            : throw new ArgumentException($"'{relativePath}' is not a path inside an app.", nameof(relativePath));
 }

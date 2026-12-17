@@ -72,6 +72,24 @@ public class TestCleanDataAccessor
     }
 
     [Fact]
+    public async Task HiddenComponentWithRemoveWhenHiddenFalse_KeepsItsData()
+    {
+        // Both titles are hidden, but the data of keptTitle is kept at the end of the task, so it is kept here too
+        var data = new MainModel
+        {
+            HideMainTitle = true,
+            MainTitle = "Removed",
+            KeptTitle = "Kept",
+        };
+
+        var (cleanModel, _) = await GetMainAndSubClean<MainModel, SubModel>(data, []);
+
+        Assert.NotNull(cleanModel);
+        Assert.Null(cleanModel.MainTitle);
+        Assert.Equal("Kept", cleanModel.KeptTitle);
+    }
+
+    [Fact]
     public async Task TestHideRow2AndNameInRow1()
     {
         var data = new MainModel()
@@ -114,7 +132,7 @@ public class TestCleanDataAccessor
         // ReSharper disable PossibleNullReferenceException
 #nullable disable
         expectedModel.MainComponentGroup[0].Name = null;
-        expectedModel.MainComponentGroup[1] = null;
+        expectedModel.MainComponentGroup.RemoveAt(1);
 #nullable restore
 
         Assert.Equivalent(expectedModel, cleanModel);
@@ -228,7 +246,7 @@ public class TestCleanDataAccessor
         expectedSub1.SubPageTitle = null;
         expectedSub1.SubComponentGroup = null;
         expectedSub2.SubComponentGroup[0].Name = null;
-        expectedSub2.SubComponentGroup[1] = null;
+        expectedSub2.SubComponentGroup.RemoveAt(1);
 #nullable restore
 
         Assert.Equivalent(expectedModel, cleanModel);

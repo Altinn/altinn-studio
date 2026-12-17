@@ -102,6 +102,8 @@ spec:
             value: set-per-environment
           - name: GeneralSettings__OpenIdWellKnownEndpoint
             value: set-per-environment
+          - name: GeneralSettings__DisableA2Endpoints
+            value: "true"
           - name: PostgreSqlSettings__ConnectionString
             value: set-per-environment
           - name: AzureStorageConfiguration__BlobEndPoint

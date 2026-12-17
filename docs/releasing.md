@@ -15,17 +15,20 @@ Run the commands below from `src/tools/releaser`.
 
 Tags are named `<component>/vX.Y.Z`.
 
-The studioctl release workflow runs for a merged pull request with the `release/studioctl` label. A pull request from
-a fork cannot publish a release, so after it merges, run the release workflow by hand on the branch it merged into.
-
 The app libraries, codelists and fileanalyzers publish to nuget.org through trusted publishing, which only works from
-the `libraries` environment. Pull request runs cannot use that environment, so their release workflows run on push:
+the `libraries` environment. studioctl signs its Windows files with Digdir's code-signing identity, which only works
+from the `code-signing` environment. Pull request runs cannot use these environments, so their release workflows run
+on push:
 
 - A push that changes the changelog releases its latest version, unless that version has a GitHub release, draft or
   published.
 - If a release fails, delete its draft and rerun the failed run. A new run would build the branch as it is now.
 - Finish a failed prerelease before you create its release branch. The releaser stops publishing a line's prereleases
   once the branch exists.
+- A studioctl release waits for a reviewer of the `code-signing` environment to approve its signing job. To check
+  that signing works without releasing, run the workflow by hand on `main` with dry run.
+  Only the CLI, installer script, server executable and our own assemblies go to the signing service.
+  Bundled third-party libraries keep their original signatures or remain unsigned.
 
 ## Pull request builds of the app libraries
 

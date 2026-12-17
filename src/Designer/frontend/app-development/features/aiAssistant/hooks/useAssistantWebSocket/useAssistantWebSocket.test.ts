@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { WorkflowEvent } from '@designer/assistant';
+import type { ConnectionStatus, WorkflowEvent } from '@designer/assistant';
 import { useAssistantWebSocket } from './useAssistantWebSocket';
 import { WSConnector } from 'app-shared/websockets/WSConnector';
 
@@ -81,6 +81,16 @@ describe('useAssistantWebSocket', () => {
     expect(result.current.connectionStatus).toBe('connecting');
   });
 
+  it('never reports disconnected before the hub connection has started', () => {
+    mockConnection = createMockConnection('Connecting');
+    mockConnections = [mockConnection];
+    const statuses: ConnectionStatus[] = [];
+
+    renderUseAssistantWebSocket((status) => statuses.push(status));
+
+    expect(statuses).not.toContain('disconnected');
+  });
+
   it('reports connecting again while SignalR is reconnecting', () => {
     const { result } = renderUseAssistantWebSocket();
     const onReconnecting = mockConnection.onreconnecting.mock.calls[0][0];
@@ -142,7 +152,7 @@ describe('useAssistantWebSocket', () => {
     const event: WorkflowEvent = {
       type: 'assistant_message',
       session_id: 'thread-1',
-      data: { content: 'Svar' },
+      data: { eventId: 'event-1' },
     };
     dispatch(event);
 
@@ -163,7 +173,7 @@ describe('useAssistantWebSocket', () => {
     const event: WorkflowEvent = {
       type: 'assistant_message',
       session_id: 'thread-1',
-      data: { content: 'Svar' },
+      data: { eventId: 'event-1' },
     };
     dispatch(event);
 
@@ -171,21 +181,11 @@ describe('useAssistantWebSocket', () => {
     expect(consoleErrorSpy).toHaveBeenCalled();
     consoleErrorSpy.mockRestore();
   });
-
-  it('filters out the "session created" status noise', () => {
-    const { result } = renderUseAssistantWebSocket();
-    const received: WorkflowEvent[] = [];
-    result.current.onAgentMessage((message) => received.push(message));
-
-    const dispatch = mockConnection.on.mock.calls[0][1];
-    dispatch({
-      type: 'workflow_status',
-      session_id: 'thread-1',
-      data: { message: 'Session created' },
-    });
-
-    expect(received).toEqual([]);
-  });
 });
 
-const renderUseAssistantWebSocket = () => renderHook(() => useAssistantWebSocket());
+const renderUseAssistantWebSocket = (onRender?: (status: ConnectionStatus) => void) =>
+  renderHook(() => {
+    const result = useAssistantWebSocket();
+    onRender?.(result.connectionStatus);
+    return result;
+  });

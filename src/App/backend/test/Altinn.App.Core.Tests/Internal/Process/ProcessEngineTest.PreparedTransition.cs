@@ -247,6 +247,7 @@ public sealed partial class ProcessEngineTest
             "collection",
             "state",
             _executionTime,
+            action: null,
             idempotencyKey: "continuation-key"
         );
 

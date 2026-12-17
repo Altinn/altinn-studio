@@ -59,6 +59,21 @@ internal sealed record PackageVersionRange
     public SemanticVersion? Exact =>
         Lowest is not null && LowestIncluded && HighestIncluded && Lowest.CompareTo(Highest) == 0 ? Lowest : null;
 
+    // Floating ranges like 8.* use 9.0.0-0 as the conventional v9 lower bound; an exclusive 9.0.0 still admits v9 pre-releases.
+    public int? SingleMajor =>
+        Lowest is { } low && Highest is { } high && (low.Major == high.Major || IsNextMajorBoundary("0"))
+            ? low.Major
+            : null;
+
+    // A conventional stable range like [8,9) targets v8 even though it cannot prove the major that will restore.
+    public int? TargetMajor => SingleMajor ?? (IsNextMajorBoundary(string.Empty) ? Lowest?.Major : null);
+
+    private bool IsNextMajorBoundary(string preRelease) =>
+        !HighestIncluded
+        && Highest is { Minor: 0, Patch: 0 } high
+        && high.Major - 1 == Lowest?.Major
+        && high.PreRelease == preRelease;
+
     /// <summary>Whether the two give the same versions, however they are written, as <c>9.0</c> and <c>[9.0.0]</c> do.</summary>
     public bool IsSameAs(PackageVersionRange other) =>
         Same(Lowest, other.Lowest)

@@ -23,14 +23,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
   cancel-in-progress: true
 
-env:
-  HELM_VERSION: v3.22.1
-
 jobs:
   test:
     if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
     name: Lint, render and install
-    runs-on: ubuntu-latest
+    runs-on: self-hosted-ubuntu
     timeout-minutes: 45
     permissions:
       contents: read
@@ -53,11 +50,6 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
-
-      - name: Install Helm
-        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
-        with:
-          version: ${{ env.HELM_VERSION }}
 
       - name: Check formatting
         working-directory: charts/app/test

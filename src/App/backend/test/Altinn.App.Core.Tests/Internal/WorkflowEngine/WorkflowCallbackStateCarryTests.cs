@@ -76,6 +76,7 @@ public class WorkflowCallbackStateCarryTests
             appMetadata,
             Mock.Of<IAppModel>(),
             signer ?? CreateSigner(),
+            TestWorkflowDataEncryptor.Create(),
             Options.Create(new AppSettings()),
             Mock.Of<IHostEnvironment>(x => x.EnvironmentName == Environments.Development)
         );
@@ -322,7 +323,6 @@ public class WorkflowCallbackStateCarryTests
         return new InstanceDataUnitOfWorkInitializer(
             metadataClient.Object,
             mutationClient.Object,
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata,
             Mock.Of<ITranslationService>(),
             // Only reached for form data, and every blob here carries none.
