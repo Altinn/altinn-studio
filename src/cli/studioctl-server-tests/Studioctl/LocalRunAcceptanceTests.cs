@@ -106,6 +106,33 @@ public sealed class LocalRunAcceptanceTests : IDisposable
     }
 
     [Fact]
+    public void A_problem_in_the_spec_file_is_described_where_it_is_with_its_values()
+    {
+        Library("9.0.0");
+        File.WriteAllText(
+            SpecFile(),
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  scaling:\n    horizontal:\n      fixed:\n"
+                + "        replicas: 99\n  colour: blue\n"
+        );
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+
+        Assert.NotNull(decision.Release);
+        Assert.Contains(
+            "/spec/scaling/horizontal/fixed/replicas: 99 is not allowed here. Write a number from 0 to 50.",
+            decision.Release.Details
+        );
+        Assert.Contains(
+            decision.Release.Details,
+            d =>
+                d.StartsWith(
+                    "/spec/colour: The field colour does not belong here. Use one of ",
+                    StringComparison.Ordinal
+                )
+        );
+    }
+
+    [Fact]
     public void A_file_git_ignores_is_not_read()
     {
         Library("9.0.0");

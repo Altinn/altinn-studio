@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Altinn.Studio.Common;
 using Altinn.Studio.Common.Domain.App;
 using LibGit2Sharp;
@@ -12,7 +11,7 @@ namespace Altinn.Studio.StudioctlServer.Studioctl;
 /// refuse a release, from <see cref="AppDescription.AcceptRelease"/>, is a warning, so a developer meets it before
 /// releasing.
 /// </summary>
-internal sealed partial class LocalRunAcceptance
+internal sealed class LocalRunAcceptance
 {
     private readonly AppContract _contract = AppContractResources.Read(typeof(LocalRunAcceptance).Assembly);
 
@@ -107,15 +106,9 @@ internal sealed partial class LocalRunAcceptance
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 
-    // The kind of problem, from its name, such as "not a whole number" for NotAWholeNumber, where in the file it is.
-    private static string Describe(AppSpecProblem problem)
-    {
-        string kind = Words().Replace(problem.GetType().Name, " $1").Trim().ToLowerInvariant();
-        return string.IsNullOrEmpty(problem.Path) ? kind : $"{problem.Path}: {kind}";
-    }
-
-    [GeneratedRegex("([A-Z])")]
-    private static partial Regex Words();
+    // Where in the file the problem is, and what it is.
+    private static string Describe(AppSpecProblem problem) =>
+        string.IsNullOrEmpty(problem.Path) ? problem.Message : $"{problem.Path}: {problem.Message}";
 
     /// <summary>
     /// The files of an app's working copy, as a commit of it would have them: every file that git does not ignore,
