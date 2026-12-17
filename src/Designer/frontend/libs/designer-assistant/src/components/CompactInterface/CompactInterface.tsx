@@ -10,6 +10,7 @@ import type { User } from '../../types/User';
 
 export type CompactInterfaceProps = {
   texts: AssistantTexts;
+  assistantDocsUrl: string;
   onSubmitMessage: AssistantProps['onSubmitMessage'];
   currentUser?: User;
 };
@@ -20,6 +21,7 @@ export type CompactInterfaceProps = {
  */
 export function CompactInterface({
   texts,
+  assistantDocsUrl,
   onSubmitMessage,
   currentUser,
 }: CompactInterfaceProps): ReactElement {
@@ -30,9 +32,9 @@ export function CompactInterface({
       <HeadingBar texts={texts} />
       <MessageColumn
         texts={texts}
+        assistantDocsUrl={assistantDocsUrl}
         messages={[greetingMessage]}
         onSubmitMessage={onSubmitMessage}
-        enableCompactInterface={true}
         currentUser={currentUser}
       />
     </div>

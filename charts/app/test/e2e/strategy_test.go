@@ -61,38 +61,61 @@ func (c *cluster) replicaSetsOf(t *testing.T, release string) []string {
 	return names
 }
 
+const (
+	// The OCIRepository this test moves from 3.14.0 to 3.15.0, separate from the shared app-chart so the test runs
+	// alongside the others.
+	strategySource = "app-chart-strategy"
+	strategyRing   = "strategy_test"
+)
+
 // A v8 release moves from chart 3.14.0 to 3.15.0, which sets the Deployment's default strategy, with the same pods
 // and ReplicaSets. Then it moves straight to a single instance of runtime version 9 in place. Both hold for a release
 // that Helm installed with server-side apply, as helm-controller does now, and for one installed client-side, as
 // Helm 3 did.
 func TestDefaultStrategyKeepsThePods(t *testing.T) {
+	t.Parallel()
 	c := connect(t)
+	for name, fixture := range c.fixtures {
+		fixture.App = "strategy-" + fixture.App
+		c.fixtures[name] = fixture
+	}
 	c.proxyNamespace(t, true)
-	old := c.publishChart(t, chartWithoutDefaultStrategy(t, c.root), version(t, "3.14.0"), "at_ring1")
-	c.followRing(t, "at_ring1", old)
+	old := c.publishChart(t, chartWithoutDefaultStrategy(t, c.root), version(t, "3.14.0"), strategyRing)
+	c.followRingAs(t, strategySource, strategyRing, old)
 
-	releases := map[string]string{"fixed-replicas": "ttd-fixed-replicas", "template": "ttd-template-app"}
+	fixtures := []string{"fixed-replicas", "template"}
 	serverSide := map[string]bool{"fixed-replicas": true, "template": false}
-	before := map[string][]string{}
-	sets := map[string][]string{}
-	for fixture, release := range releases {
+	names := map[string]string{}
+	for _, fixture := range fixtures {
 		helmRelease := c.helmRelease(t, fixture, "at22")
-		fromRing(helmRelease)
+		fromRingAs(helmRelease, strategySource)
 		spec := helmRelease.Object["spec"].(map[string]any)
 		spec["install"].(map[string]any)["serverSideApply"] = serverSide[fixture]
 		c.apply(t, helmReleases, helmRelease)
-		t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
-		c.waitForRelease(t, helmRelease.GetName(), old.installedVersion())
-		c.waitForPods(t, release)
+		name := helmRelease.GetName()
+		names[fixture] = name
+		t.Cleanup(func() { c.uninstall(t, name) })
+	}
+	before := map[string][]string{}
+	sets := map[string][]string{}
+	// template uses an HPA with minReplicas 2; wait until the HPA has scaled it up before snapshotting pods so the
+	// scale-up doesn't race with the 3.15.0 upgrade check.
+	wantReplicas := map[string]int64{"fixed-replicas": 1, "template": 2}
+	for _, fixture := range fixtures {
+		release := c.release(fixture)
+		c.waitForRelease(t, names[fixture], old.installedVersion())
+		c.waitForReplicas(t, release, wantReplicas[fixture])
 		before[fixture] = c.objects(t, release)
 		sets[fixture] = c.replicaSetsOf(t, release)
 	}
 
-	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), "at_ring1")
-	c.followRing(t, "at_ring1", chart)
-	for fixture, release := range releases {
+	chart := c.publishChart(t, filepath.Join(c.root, "charts/app"), version(t, "3.15.0"), strategyRing)
+	c.followRingAs(t, strategySource, strategyRing, chart)
+	for _, fixture := range fixtures {
+		release := c.release(fixture)
+		name := names[fixture]
 		t.Run(fmt.Sprintf("%s, server-side %v", fixture, serverSide[fixture]), func(t *testing.T) {
-			name := c.helmRelease(t, fixture, "at22").GetName()
+			t.Parallel()
 			c.waitForRelease(t, name, chart.installedVersion())
 			c.waitForPods(t, release)
 			gone, added := difference(before[fixture], c.objects(t, release))
@@ -105,7 +128,9 @@ func TestDefaultStrategyKeepsThePods(t *testing.T) {
 
 			c.runtimeVersion9(t, release)
 			v8 := c.objects(t, release)
-			c.apply(t, helmReleases, c.withSpec(t, fixture, "at22", singleInstance))
+			single := c.withSpec(t, fixture, "at22", singleInstance)
+			fromRingAs(single, strategySource)
+			c.apply(t, helmReleases, single)
 			c.waitForRevision(t, name, 3)
 			c.waitForPods(t, release)
 			c.isSingleInstance(t, release)

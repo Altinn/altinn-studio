@@ -36,9 +36,8 @@ env:
   INFO_HOST: altinn-designer-headless.default.svc.cluster.local:5000
   SETTINGS_HOST: altinn-designer-headless.default.svc.cluster.local:5000
   DESIGNER_SERVER_PARAMETERS: resolve
-  REPOS_HOST: altinn-repositories-public
+  REPOS_HOST: altinn-repositories-public.default.svc.cluster.local
   PREVIEW_SERVICE_HOST: altinn-preview.default.svc.cluster.local
-  RESOLVER: kube-dns.kube-system.svc.cluster.local
   LISTEN_DIRECTIVE: "443 ssl"
   OTEL_ENDPOINT: http://otel-router.observability.svc.cluster.local:4317
   OTEL_SERVICE_NAME: studio-loadbalancer

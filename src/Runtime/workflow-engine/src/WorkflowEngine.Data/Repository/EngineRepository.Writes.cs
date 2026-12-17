@@ -1758,6 +1758,7 @@ internal sealed partial class EngineRepository
                         var stepStatuses = new int[allSteps.Count];
                         var stepRequeueCounts = new int[allSteps.Count];
                         var stepFirstFailedAt = new object[allSteps.Count];
+                        var stepInterruptedAt = new object[allSteps.Count];
                         var stepDeferCounts = new int[allSteps.Count];
                         var stepFirstDeferredAt = new object[allSteps.Count];
                         var stepLastDeferredAt = new object[allSteps.Count];
@@ -1774,6 +1775,7 @@ internal sealed partial class EngineRepository
                             stepStatuses[i] = (int)s.Status;
                             stepRequeueCounts[i] = s.RequeueCount;
                             stepFirstFailedAt[i] = s.FirstFailedAt.HasValue ? s.FirstFailedAt.Value : DBNull.Value;
+                            stepInterruptedAt[i] = s.InterruptedAt.HasValue ? s.InterruptedAt.Value : DBNull.Value;
                             stepDeferCounts[i] = s.DeferCount;
                             stepFirstDeferredAt[i] = s.FirstDeferredAt.HasValue
                                 ? s.FirstDeferredAt.Value
@@ -1796,6 +1798,7 @@ internal sealed partial class EngineRepository
                             SET status               = v.status,
                                 requeue_count        = v.requeue_count,
                                 first_failed_at      = v.first_failed_at,
+                                interrupted_at       = v.interrupted_at,
                                 defer_count          = v.defer_count,
                                 first_deferred_at    = v.first_deferred_at,
                                 last_deferred_at     = v.last_deferred_at,
@@ -1807,8 +1810,8 @@ internal sealed partial class EngineRepository
                                 updated_at           = @now
                             FROM (
                                 SELECT *
-                                FROM unnest(@ids, @statuses, @requeue_counts, @first_failed_at, @defer_counts, @first_deferred_at, @last_deferred_at, @last_defer_reasons, @execution_started_at, @error_histories, @engine_trace_contexts, @state_outs)
-                                    AS t(id, status, requeue_count, first_failed_at, defer_count, first_deferred_at, last_deferred_at, last_defer_reason, execution_started_at, error_history, engine_trace_context, state_out)
+                                FROM unnest(@ids, @statuses, @requeue_counts, @first_failed_at, @interrupted_at, @defer_counts, @first_deferred_at, @last_deferred_at, @last_defer_reasons, @execution_started_at, @error_histories, @engine_trace_contexts, @state_outs)
+                                    AS t(id, status, requeue_count, first_failed_at, interrupted_at, defer_count, first_deferred_at, last_deferred_at, last_defer_reason, execution_started_at, error_history, engine_trace_context, state_out)
                                 ORDER BY t.id
                             ) AS v
                             WHERE s.id = v.id
@@ -1822,6 +1825,12 @@ internal sealed partial class EngineRepository
                             new NpgsqlParameter("first_failed_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
                             {
                                 Value = stepFirstFailedAt,
+                            }
+                        );
+                        cmd.Parameters.Add(
+                            new NpgsqlParameter("interrupted_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
+                            {
+                                Value = stepInterruptedAt,
                             }
                         );
                         cmd.Parameters.Add(new NpgsqlParameter<int[]>("defer_counts", stepDeferCounts));

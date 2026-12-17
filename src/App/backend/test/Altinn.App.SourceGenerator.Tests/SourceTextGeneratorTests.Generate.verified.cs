@@ -1085,24 +1085,20 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
     #region Remove
 
     /// <inheritdoc />
-    public void RemoveField(
-        global::System.ReadOnlySpan<char> path,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
-    )
+    public void RemoveField(global::System.ReadOnlySpan<char> path)
     {
         if (path.IsEmpty)
         {
             return;
         }
 
-        RemoveRecursive(_dataModel, path, 0, rowRemovalOption);
+        RemoveRecursive(_dataModel, path, 0);
     }
 
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Tests.Skjema? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1121,13 +1117,13 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                 model.Skjemainnhold = default;
                 break;
             case "skjemainnhold":
-                RemoveRecursive(model.Skjemainnhold, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.Skjemainnhold, path, nextOffset, literalIndex);
                 break;
             case "eierAdresse" when (nextOffset is -1) && (literalIndex is -1):
                 model.EierAdresse = default;
                 break;
             case "eierAdresse":
-                RemoveRecursive(model.EierAdresse, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.EierAdresse, path, nextOffset);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1139,8 +1135,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
         global::Altinn.App.SourceGenerator.Tests.SkjemaInnhold? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
-        int index,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int index
     )
     {
         if (model is null)
@@ -1153,28 +1148,19 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
         }
         if (offset == -1)
         {
-            switch (rowRemovalOption)
-            {
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                    model.RemoveAt(index);
-                    break;
-                case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                    model[index] = default!;
-                    break;
-            }
+            model.RemoveAt(index);
         }
         else
         {
             var item = model[index];
-            RemoveRecursive(item, path, offset, rowRemovalOption);
+            RemoveRecursive(item, path, offset);
         }
     }
 
     private static void RemoveRecursive(
         global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Tests.SkjemaInnhold>? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1196,13 +1182,13 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                 model.Adresse = default;
                 break;
             case "adresse":
-                RemoveRecursive(model.Adresse, path, nextOffset, rowRemovalOption);
+                RemoveRecursive(model.Adresse, path, nextOffset);
                 break;
             case "tidligere-adresse" when (nextOffset is -1) && (literalIndex is -1):
                 model.TidligereAdresse = default;
                 break;
             case "tidligere-adresse":
-                RemoveRecursive(model.TidligereAdresse, path, nextOffset, literalIndex, rowRemovalOption);
+                RemoveRecursive(model.TidligereAdresse, path, nextOffset, literalIndex);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1213,8 +1199,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
     private static void RemoveRecursive(
         global::Altinn.App.SourceGenerator.Tests.Adresse? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)
@@ -1241,8 +1226,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
     private static void RemoveRecursive(
         global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Tests.Adresse>? model,
         global::System.ReadOnlySpan<char> path,
-        int offset,
-        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+        int offset
     )
     {
         if (model is null)

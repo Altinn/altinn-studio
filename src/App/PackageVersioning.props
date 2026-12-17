@@ -15,14 +15,21 @@
   Consumers may override the computed values (a release pipeline passes the version it is releasing):
     ReleasePackageVersion, ReleaseAssemblyVersion, ReleaseInformationalVersion
 
+  A build of a pull request passes its number as PackagePullRequest, so that its version names the pull request and
+  the commit instead of the height.
+
   An unrecognized override name is NOT an error — it falls back to the derived version, and the
   release then ships as <version>.dev.N. Renaming these means updating every caller; today that is
   `runDotnetPack` in src/tools/releaser/builder_app.go and the two release-*.yaml pack steps.
 
-  Version shape:
+  Version shape, which sorts after the tag and before the next release:
     on a release tag        9.0.0-preview.1
-    N commits past a tag    9.0.0-preview.1.dev.N   (prerelease base)
-                            9.0.1-dev.N             (stable base)
+    N commits past a tag    9.0.0-preview.1.dev.N              (prerelease base)
+                            9.0.1-dev.N                        (stable base)
+    pull request 123        9.0.0-preview.1.pr.123.g1a2b3c4d   (prerelease base)
+                            9.0.1-pr.123.g1a2b3c4d             (stable base)
+  The commit is prefixed with g, as git describe does, since NuGet refuses an identifier of only digits that starts
+  with a zero.
 -->
 <Project>
 
@@ -87,10 +94,14 @@
       <_PackageVersionHeight Condition="'$(_PackageVersionHeightExitCode)' == '0' AND '@(_PackageVersionHeightOutput)' != ''">@(_PackageVersionHeightOutput->'%(Identity)')</_PackageVersionHeight>
       <_PackageVersionHeight Condition="'$(_PackageVersionHeight)' == ''">0</_PackageVersionHeight>
       <_PackageCommit Condition="'$(_PackageCommitExitCode)' == '0' AND '@(_PackageCommitOutput)' != ''">@(_PackageCommitOutput->'%(Identity)')</_PackageCommit>
-      <_PackageVersionSuffix Condition="'$(_PackageLatestTag)' == '' AND '$(_PackageVersionHeight)' == '0'">.dev.0</_PackageVersionSuffix>
-      <_PackageVersionSuffix Condition="'$(_PackageVersionHeight)' != '0' AND $([System.Text.RegularExpressions.Regex]::IsMatch('$(_PackageBaseVersion)', '-'))">.dev.$(_PackageVersionHeight)</_PackageVersionSuffix>
-      <_PackageVersionSuffix Condition="'$(_PackageVersionHeight)' != '0' AND !$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PackageBaseVersion)', '-'))">-dev.$(_PackageVersionHeight)</_PackageVersionSuffix>
-      <ReleasePackageVersion Condition="'$(ReleasePackageVersion)' == ''">$(_PackageBaseVersion)$(_PackageVersionSuffix)</ReleasePackageVersion>
+      <_PackageBuildLabel Condition="'$(PackagePullRequest)' != ''">pr.$(PackagePullRequest).g$(_PackageCommit.Substring(0, 8))</_PackageBuildLabel>
+      <_PackageBuildLabel Condition="'$(PackagePullRequest)' == '' AND '$(_PackageVersionHeight)' != '0'">dev.$(_PackageVersionHeight)</_PackageBuildLabel>
+      <_PackageBuildLabel Condition="'$(PackagePullRequest)' == '' AND '$(_PackageLatestTag)' == ''">dev.0</_PackageBuildLabel>
+      <_PackageBaseCore>$([System.Text.RegularExpressions.Regex]::Match('$(_PackageBaseVersion)', '^([0-9]+)\.([0-9]+)\.([0-9]+)'))</_PackageBaseCore>
+      <_PackageNextPatch>$([System.Text.RegularExpressions.Regex]::Replace('$(_PackageBaseCore)', '\.[0-9]+$', '')).$([MSBuild]::Add($([System.Text.RegularExpressions.Regex]::Match('$(_PackageBaseCore)', '[0-9]+$').Value), 1))</_PackageNextPatch>
+      <ReleasePackageVersion Condition="'$(ReleasePackageVersion)' == '' AND '$(_PackageBuildLabel)' == ''">$(_PackageBaseVersion)</ReleasePackageVersion>
+      <ReleasePackageVersion Condition="'$(ReleasePackageVersion)' == '' AND $(_PackageBaseVersion.Contains('-'))">$(_PackageBaseVersion).$(_PackageBuildLabel)</ReleasePackageVersion>
+      <ReleasePackageVersion Condition="'$(ReleasePackageVersion)' == ''">$(_PackageNextPatch)-$(_PackageBuildLabel)</ReleasePackageVersion>
       <_PackageVersionMajor>$([System.Text.RegularExpressions.Regex]::Match('$(ReleasePackageVersion)', '^([0-9]+)\.([0-9]+)\.([0-9]+)').Groups[1].Value)</_PackageVersionMajor>
       <_PackageVersionMinor>$([System.Text.RegularExpressions.Regex]::Match('$(ReleasePackageVersion)', '^([0-9]+)\.([0-9]+)\.([0-9]+)').Groups[2].Value)</_PackageVersionMinor>
       <_PackageVersionPatch>$([System.Text.RegularExpressions.Regex]::Match('$(ReleasePackageVersion)', '^([0-9]+)\.([0-9]+)\.([0-9]+)').Groups[3].Value)</_PackageVersionPatch>

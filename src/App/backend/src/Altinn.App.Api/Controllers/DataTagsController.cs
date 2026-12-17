@@ -328,8 +328,7 @@ public partial class DataTagsController : ControllerBase
                 dataAccessor,
                 taskId,
                 changes,
-                ignoredValidators,
-                language
+                ignoredValidators
             );
         }
         return validationIssues;

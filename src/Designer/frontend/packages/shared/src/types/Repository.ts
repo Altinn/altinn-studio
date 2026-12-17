@@ -1,4 +1,5 @@
 export interface Repository {
+  archived: boolean;
   clone_url: string;
   created_at: string;
   default_branch: string;

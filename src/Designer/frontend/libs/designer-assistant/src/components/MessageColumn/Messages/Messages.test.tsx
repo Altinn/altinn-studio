@@ -33,14 +33,15 @@ describe('Messages', () => {
     expect(assistantMessage).toBeInTheDocument();
   });
 
-  it('renders the activity trail with the workflow message when the workflow is active', () => {
-    const workflowMessage = 'Working on it';
-    renderMessages({
-      messages: [],
-      workflowStatus: { isActive: true, message: workflowMessage },
-    });
+  it('labels each message with its position in the thread', () => {
+    renderMessages();
 
-    expect(screen.getByText(workflowMessage)).toBeInTheDocument();
+    expect(
+      screen.getByRole('article', { name: mockTexts.messagePosition(1, mockMessages.length) }),
+    ).toHaveTextContent(userMessageContent);
+    expect(
+      screen.getByRole('article', { name: mockTexts.messagePosition(2, mockMessages.length) }),
+    ).toHaveTextContent(assistantMessageContent);
   });
 
   it('renders every step of the trail when steps are provided', () => {
@@ -63,7 +64,10 @@ describe('Messages', () => {
     const workflowMessage = 'Should not appear';
     renderMessages({
       messages: [],
-      workflowStatus: { isActive: false, message: workflowMessage },
+      workflowStatus: {
+        isActive: false,
+        steps: [{ id: 'a', message: workflowMessage, offsetMs: 0 }],
+      },
     });
 
     expect(screen.queryByText(workflowMessage)).not.toBeInTheDocument();

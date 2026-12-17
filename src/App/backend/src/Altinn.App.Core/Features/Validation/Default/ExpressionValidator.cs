@@ -64,6 +64,12 @@ internal sealed class ExpressionValidator : IValidator
     public string ValidationSource => ValidationIssueSources.Expression;
 
     /// <summary>
+    /// Validate the data as it will be stored, without the data of hidden components. Data kept with
+    /// <c>removeWhenHidden: false</c> is validated. The fields of issues are moved to the rows the user sees.
+    /// </summary>
+    public bool ShouldRunAfterRemovingHiddenData => true;
+
+    /// <summary>
     /// We don't have an efficient way to figure out if changes to the model results in different validations, and frontend ignores this anyway
     /// </summary>
     public Task<bool> HasRelevantChanges(
@@ -106,10 +112,6 @@ internal sealed class ExpressionValidator : IValidator
     )
     {
         var formDataWrapper = await dataAccessor.GetFormDataWrapper(dataElement);
-        var hiddenFields = await LayoutEvaluator.GetHiddenFieldsForRemoval(
-            dataAccessor.GetLayoutEvaluatorState(),
-            evaluateRemoveWhenHidden: false
-        );
 
         var validationIssues = new List<ValidationIssue>();
         DataElementIdentifier dataElementIdentifier = dataElement;
@@ -124,15 +126,6 @@ internal sealed class ExpressionValidator : IValidator
                 );
             foreach (var resolvedField in resolvedFields)
             {
-                if (
-                    hiddenFields.Exists(d =>
-                        d.DataElementIdentifier == dataElementIdentifier
-                        && resolvedField.Field.StartsWith(d.Field, StringComparison.InvariantCulture)
-                    )
-                )
-                {
-                    continue;
-                }
                 var context = new ComponentContext(
                     dataAccessor,
                     component: null,

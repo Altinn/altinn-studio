@@ -48,6 +48,12 @@ export class FileUpload extends FileUploadDef implements ValidateComponent<'File
     return minimum > 0;
   }
 
+  canBeRequired(config: CompExternal<'FileUpload'>): boolean {
+    // An expression can evaluate to a minimum above zero.
+    const minimum = config.minNumberOfAttachments;
+    return typeof minimum !== 'number' || minimum > 0;
+  }
+
   useDisplayData(baseComponentId: string): string {
     const attachments = AttachmentReadModel.useAttachmentsFor(baseComponentId);
     return attachments.map((a) => a.data.filename).join(', ');

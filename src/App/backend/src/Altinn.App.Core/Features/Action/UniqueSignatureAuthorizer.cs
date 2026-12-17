@@ -77,7 +77,11 @@ public class UniqueSignatureAuthorizer : IUserActionAuthorizer
             var signatureDataElements = instance.Data.Where(d => dataTypes.Contains(d.DataType)).ToList();
             foreach (var signatureDataElement in signatureDataElements)
             {
-                var signee = await GetSigneeFromSignDocument(context.InstanceIdentifier, signatureDataElement);
+                var signee = await GetSigneeFromSignDocument(
+                    context.InstanceIdentifier,
+                    signatureDataElement,
+                    appMetadata
+                );
                 bool unauthorized = context.Authentication switch
                 {
                     Authenticated.User a => a.UserId.ToString(CultureInfo.InvariantCulture) == signee?.UserId,
@@ -96,14 +100,22 @@ public class UniqueSignatureAuthorizer : IUserActionAuthorizer
 
     private async Task<Signee?> GetSigneeFromSignDocument(
         InstanceIdentifier instanceIdentifier,
-        DataElement dataElement
+        DataElement dataElement,
+        ApplicationMetadata appMetadata
     )
     {
+        // A user who signs cannot read a signature data type that requires an action to read, so the app reads it.
+        // Storage requires no action for a blank one.
+        bool restrictedRead =
+            appMetadata.DataTypes?.Exists(dataType =>
+                dataType.Id == dataElement.DataType && !string.IsNullOrWhiteSpace(dataType.ActionRequiredToRead)
+            )
+            is true;
         await using var data = await _dataClient.GetBinaryData(
             instanceIdentifier.InstanceOwnerPartyId,
             instanceIdentifier.InstanceGuid,
             Guid.Parse(dataElement.Id),
-            authenticationMethod: null,
+            authenticationMethod: restrictedRead ? StorageAuthenticationMethod.ServiceOwner() : null,
             CancellationToken.None
         );
         try

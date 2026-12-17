@@ -8,6 +8,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 /// The engine stores and routes commands but does not interpret them —
 /// the engine runs the registered command that matches <see cref="Type"/>.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record CommandDefinition
 {
     private static readonly JsonSerializerOptions _serializerOptions = new() { PropertyNameCaseInsensitive = true };

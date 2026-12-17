@@ -46,7 +46,6 @@ public class ConfirmCompleteOnProcessEndTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClient.Object,
             mutationClient,
-            Mock.Of<IInstanceClientWithStorageMetadata>(MockBehavior.Strict),
             new ApplicationMetadata(instance.AppId) { DataTypes = [] },
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -57,7 +56,7 @@ public class ConfirmCompleteOnProcessEndTests
         );
     }
 
-    private static WorkflowEngineCommandContext CreateContext(IInstanceDataMutator mutator) =>
+    private static UnitOfWorkCommandContext CreateContext(IInstanceDataMutator mutator) =>
         new()
         {
             StateCarry = new(),

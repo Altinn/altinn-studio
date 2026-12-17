@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
@@ -102,7 +103,7 @@ internal static class Endpoints
         return Results.Accepted(value: new CommandResponse("shutdown requested"));
     }
 
-    private static async Task<IResult> RunUpgrade(
+    internal static async Task<IResult> RunUpgrade(
         AppUpgradeService upgrades,
         AppUpgradeRequest? request,
         CancellationToken cancellationToken
@@ -116,35 +117,53 @@ internal static class Endpoints
             return Results.BadRequest(new CommandResponse(result.Message));
 
         return Results.Ok(
-            new UpgradeResponse(
-                result.Message,
-                result.ExitCode,
-                result.Output,
-                result.Error,
-                [.. result.Steps.Select(ToResponse)]
-            )
+            new UpgradeResponse(result.Message, result.ExitCode, result.Error, [.. ProjectSteps(result)])
         );
     }
 
-    private static UpgradeStepResponse ToResponse(UpgradeStep step) =>
-        new(
-            step.Name,
-            [.. step.Messages.Select(message => new UpgradeMessageResponse(message.Text, ToWire(message.Status)))]
-        );
+    internal static IEnumerable<UpgradeStepResponse> ProjectSteps(AppUpgradeResult result)
+    {
+        if (result.Steps.Count == 0)
+            yield break;
+        foreach (var step in ProjectSteps(result.Steps))
+            yield return step;
+        if (result.StagingStep is { Findings: [{ Kind: not FindingKind.Failed }] } staging)
+            yield return ToStepResponse(staging);
+    }
 
-    /// <summary>
-    /// The wire spelling of a message status. Mapped explicitly because no <c>JsonSerializerOptions</c> are
-    /// configured for this app, so a bare enum would serialize as a number.
-    /// </summary>
-    private static string ToWire(UpgradeMessageStatus status) =>
-        status switch
+    internal static IEnumerable<UpgradeStepResponse> ProjectSteps(IReadOnlyList<UpgradeStep> steps)
+    {
+        foreach (var step in steps)
         {
-            UpgradeMessageStatus.Ok => "OK",
-            UpgradeMessageStatus.Info => "INFO",
-            UpgradeMessageStatus.Skip => "SKIP",
-            UpgradeMessageStatus.Warning => "WARN",
-            UpgradeMessageStatus.Todo => "TODO",
-            UpgradeMessageStatus.Failed => "FAIL",
+            if (step.Status == StepStatus.Blocked && step.Findings.Count == 0)
+                continue;
+            yield return ToStepResponse(step);
+        }
+    }
+
+    internal static UpgradeStepResponse ToStepResponse(UpgradeStep step)
+    {
+        if (step.Findings.Count > 0)
+            return new(step.Name, [.. step.Findings.Select(ToMessageResponse)]);
+
+        var message =
+            step.ChangedFiles.Count > 0
+                ? new UpgradeMessageResponse($"Updated {step.ChangedFiles.Count} file(s)", "OK")
+                : new UpgradeMessageResponse(step.CleanMessage, "SKIP");
+        return new(step.Name, [message]);
+    }
+
+    internal static UpgradeMessageResponse ToMessageResponse(Finding finding) =>
+        new(finding.Message, ToWire(finding.Kind));
+
+    private static string ToWire(FindingKind kind) =>
+        kind switch
+        {
+            FindingKind.Failed => "FAIL",
+            FindingKind.Manual => "TODO",
+            FindingKind.Warning => "WARN",
+            FindingKind.Changed or FindingKind.Checked => "OK",
+            FindingKind.Unchanged => "SKIP",
             _ => "INFO",
         };
 
@@ -190,13 +209,12 @@ internal static class Endpoints
     private sealed record UpgradeResponse(
         string Message,
         int ExitCode,
-        string Output,
         string Error,
         IReadOnlyList<UpgradeStepResponse> Steps
     );
 
-    private sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
+    internal sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
 
     /// <summary>Status carries the wire spelling produced by <see cref="ToWire"/>.</summary>
-    private sealed record UpgradeMessageResponse(string Text, string Status);
+    internal sealed record UpgradeMessageResponse(string Text, string Status);
 }

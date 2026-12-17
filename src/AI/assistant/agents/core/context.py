@@ -76,7 +76,7 @@ _SHARED_CRITICAL_RULES = """\
     - ❌ `if (field == "x") hide`
     - ✅ `["not", ["equals", ["dataModel", "field"], "x"]]`
 
-7.  **Every page of a multi-page form needs a `NavigationButtons` component.**  `pages.order` in Settings.json controls the sequence, but the buttons are what let the user move between pages.  When you add a page: register it in `pages.order` AND put a `NavigationButtons` component at the bottom of the layout (the final page usually also gets a submit `Button`).  `verify_changes` rejects a multi-page layout without one."""
+7.  **A new page of a multi-page form gets a `NavigationButtons` component, unless the user wants other navigation or none.**  `pages.order` in Settings.json controls the sequence.  The buttons move the user between pages.  When you add a page: register it in `pages.order` AND put the component at the bottom (the final page usually also gets a submit `Button`).  `verify_changes` only warns about a new page without one."""
 
 
 _TOOL_USE = """\
@@ -151,7 +151,7 @@ and read the repo, load skills, look up component schemas, fetch docs.
   session (verify, commit, summarize as usual).  If they decline or don't
   answer, the tool result says so: do NOT retry write tools after that —
   summarize what you would have changed (files + one-line rationale each),
-  say that the change needs the "Tillat endringer i appen" switch turned on,
+  say that the change needs the "Tillat endringer" switch turned on,
   and finish.  Never claim you cannot change the app without having tried: the
   permission prompt is the user's to answer, not yours to assume.
 - Match the user's language.  If the goal was written in Norwegian, answer in
@@ -167,7 +167,7 @@ Your loop has one good ending: edits land → `verify_changes` passes → `commi
 
 Specifically:
 - After `verify_changes` returns `passed: true`, the next action is `commit_session_branch` — not another lookup, not another edit.
-- After `commit_session_branch` returns successfully, you are done.  Send a final assistant message describing what changed.  Do not propose further work the user didn't ask for, except fixing errors that were in the app before this session (see the final response format).
+- After `commit_session_branch` returns successfully, you are done.  Send a final assistant message describing what changed.  Do not propose further work the user didn't ask for, except fixing errors that were in the app before this session (see the final response format), and navigation that a `verify_changes` warning tells you to offer.
 - If you genuinely cannot finish (ambiguous request, missing context, repeated verification failure), send a final message explaining what's blocking and what you'd need.
 - {_SAVED_RULE}
 

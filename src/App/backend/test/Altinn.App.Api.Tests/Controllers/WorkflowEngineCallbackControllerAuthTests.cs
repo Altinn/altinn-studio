@@ -273,6 +273,49 @@ public class WorkflowEngineCallbackControllerAuthTests : ApiTestBase
         await AssertStateRestorationRejected(response);
     }
 
+    [Theory]
+    [InlineData("tampered")]
+    [InlineData("another-instance")]
+    [InlineData("another-command")]
+    public async Task Callback_WithEncryptedPayloadThatCannotBeDecrypted_IsRejected(string scenario)
+    {
+        var instanceGuid = Guid.NewGuid();
+        using var client = GetRootedClient(Org, App);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            GenerateToken(instanceGuid)
+        );
+        string encrypted = Services
+            .GetRequiredService<WorkflowDataEncryptor>()
+            .Encrypt(
+                """{"$type":"processStateChange"}""",
+                WorkflowDataKind.CommandPayload,
+                WorkflowDataEncryptor.CommandPayloadBinding(
+                    scenario == "another-instance" ? Guid.NewGuid() : instanceGuid,
+                    scenario == "another-command" ? ReleaseProcessingStatus.Key : CommitProcessState.Key
+                )
+            );
+        var payload = new AppCallbackPayload
+        {
+            CommandKey = CommitProcessState.Key,
+            WorkflowId = Guid.NewGuid(),
+            StepId = Guid.NewGuid(),
+            ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
+            Payload = scenario == "tampered" ? encrypted[..^4] + (encrypted[^4] == 'A' ? "BBBB" : "AAAA") : encrypted,
+            State = "not-a-signed-envelope",
+        };
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync(
+            $"{Org}/{App}/instances/{InstanceOwnerPartyId}/{instanceGuid}/workflow-engine-callbacks/{CommitProcessState.Key}",
+            content
+        );
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal("Invalid Payload", problem?.Title);
+    }
+
     [Fact]
     public async Task Callback_WithUserToken_ReturnsUnauthorized()
     {

@@ -148,6 +148,11 @@
         "Nullable": false
       },
       {
+        "Name": "earlierAttemptUnsettled",
+        "Kind": "bool",
+        "Nullable": false
+      },
+      {
         "Name": "executionDeadline",
         "Kind": "datetimeoffset",
         "Nullable": true

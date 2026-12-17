@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Filters.Deployments;
 using Altinn.Studio.Designer.Repository.Models;
@@ -127,6 +128,7 @@ public class CreateTests
                         new ReleaseProblem(
                             "MinAboveMax",
                             "/spec/scaling/horizontal/autoscaling",
+                            new TextRange(new TextPosition(7, 9), new TextPosition(8, 15)),
                             new Dictionary<string, object> { ["min"] = 5, ["max"] = 3 }
                         ),
                     ]
@@ -142,6 +144,10 @@ public class CreateTests
         JsonElement problem = Assert.Single(body.RootElement.GetProperty("problems").EnumerateArray());
         Assert.Equal("MinAboveMax", problem.GetProperty("kind").GetString());
         Assert.Equal("/spec/scaling/horizontal/autoscaling", problem.GetProperty("path").GetString());
+        Assert.Equal(
+            """{"start":{"line":7,"column":9},"end":{"line":8,"column":15}}""",
+            problem.GetProperty("range").GetRawText()
+        );
         Assert.Equal(5, problem.GetProperty("values").GetProperty("min").GetInt32());
         Assert.Equal(3, problem.GetProperty("values").GetProperty("max").GetInt32());
     }
