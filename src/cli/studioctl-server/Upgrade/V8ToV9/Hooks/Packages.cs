@@ -186,9 +186,14 @@ internal sealed class Packages(Configuration config, Changes changes)
         if (files.Select(f => f.Semantics?.Compilation).OfType<Compilation>().FirstOrDefault() is not { } compilation)
             return (assemblies, extensions);
 
+        var referencedByName = new Dictionary<string, IAssemblySymbol>(StringComparer.OrdinalIgnoreCase);
+        foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+            referencedByName.TryAdd(assembly.Name, assembly);
+        var refsAppLibrary = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
         {
-            if (!External(assembly))
+            if (!External(assembly) || !ReferencesAppLibrary(assembly, referencedByName, refsAppLibrary))
                 continue;
             List<(INamedTypeSymbol Type, INamedTypeSymbol Hook)>? hookTypes = null;
             List<string>? methodNames = null;
@@ -233,6 +238,34 @@ internal sealed class Packages(Configuration config, Changes changes)
             }
         }
         return (assemblies, extensions);
+    }
+
+    private static bool ReferencesAppLibrary(
+        IAssemblySymbol assembly,
+        Dictionary<string, IAssemblySymbol> byName,
+        Dictionary<string, bool> memo
+    )
+    {
+        if (memo.TryGetValue(assembly.Name, out var cached))
+            return cached;
+        memo[assembly.Name] = false;
+        foreach (var module in assembly.Modules)
+        {
+            foreach (var reference in module.ReferencedAssemblies)
+            {
+                if (
+                    reference.Name is "Altinn.App.Core" or "Altinn.App.Api"
+                    || (
+                        byName.TryGetValue(reference.Name, out var target) && ReferencesAppLibrary(target, byName, memo)
+                    )
+                )
+                {
+                    memo[assembly.Name] = true;
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static IEnumerable<INamedTypeSymbol> Types(INamespaceSymbol ns) =>

@@ -110,7 +110,7 @@ internal sealed partial class ServiceInterfaces : IMigration
                 .Where(file => file.Semantics is not null)
                 .ToDictionary(file => file, file => file.Root.SyntaxTree);
             var compiled = v8;
-            var errors = Errors(compiled, run.Token);
+            Dictionary<(string Id, string Message), int>? fullErrors = null;
             var changed = new HashSet<CSharpFile>();
             foreach (var plan in plans)
             {
@@ -124,12 +124,24 @@ internal sealed partial class ServiceInterfaces : IMigration
                     (current, pair) => current.ReplaceSyntaxTree(trees[pair.Key], pair.Value)
                 );
                 // The interface is public in v8 too, so code that is right with it compiles as before.
-                var candidateErrors = Errors(candidate, run.Token);
-                if (candidateErrors.Any(error => error.Value > errors.GetValueOrDefault(error.Key)))
-                    continue;
+                if (AffectedTrees(plan, compiled, editedTrees, trees, names) is { } scope)
+                {
+                    var beforeScope = ErrorsFor(compiled, scope.Before, run.Token);
+                    var afterScope = ErrorsFor(candidate, scope.After, run.Token);
+                    if (afterScope.Any(error => error.Value > beforeScope.GetValueOrDefault(error.Key)))
+                        continue;
+                    fullErrors = null;
+                }
+                else
+                {
+                    fullErrors ??= Errors(compiled, run.Token);
+                    var candidateErrors = Errors(candidate, run.Token);
+                    if (candidateErrors.Any(error => error.Value > fullErrors.GetValueOrDefault(error.Key)))
+                        continue;
+                    fullErrors = candidateErrors;
+                }
 
                 compiled = candidate;
-                errors = candidateErrors;
                 foreach (var (file, root) in edited)
                 {
                     roots[file] = root;
@@ -241,12 +253,181 @@ internal sealed partial class ServiceInterfaces : IMigration
     private static Dictionary<(string Id, string Message), int> Errors(
         Compilation compilation,
         CancellationToken token
-    ) =>
-        compilation
-            .GetDiagnostics(token)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .GroupBy(diagnostic => (diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture)))
-            .ToDictionary(group => group.Key, group => group.Count());
+    ) => CountErrors(compilation.GetDiagnostics(token));
+
+    private static Dictionary<(string Id, string Message), int> ErrorsFor(
+        Compilation compilation,
+        SyntaxTree[] scope,
+        CancellationToken token
+    )
+    {
+        if (scope.Length == 1)
+            return CountErrors(compilation.GetSemanticModel(scope[0]).GetDiagnostics(cancellationToken: token));
+
+        var perTree = new System.Collections.Immutable.ImmutableArray<Diagnostic>[scope.Length];
+        Parallel.For(
+            0,
+            scope.Length,
+            new ParallelOptions { CancellationToken = token },
+            i => perTree[i] = compilation.GetSemanticModel(scope[i]).GetDiagnostics(cancellationToken: token)
+        );
+        return CountErrors(perTree.SelectMany(static list => list));
+    }
+
+    private static Dictionary<(string Id, string Message), int> CountErrors(IEnumerable<Diagnostic> diagnostics)
+    {
+        var counts = new Dictionary<(string Id, string Message), int>();
+        foreach (var diagnostic in diagnostics)
+        {
+            if (diagnostic.Severity != DiagnosticSeverity.Error)
+                continue;
+            var key = (diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture));
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
+        return counts;
+    }
+
+    /// <summary>
+    /// Computes the subset of syntax trees whose compile errors can be affected by <paramref name="plan"/>, or
+    /// <c>null</c> to fall back to full compilation diagnostics when any non-local signature change is too general to
+    /// narrow safely.
+    /// </summary>
+    private static (SyntaxTree[] Before, SyntaxTree[] After)? AffectedTrees(
+        Plan plan,
+        Compilation compiled,
+        Dictionary<CSharpFile, SyntaxTree> editedTrees,
+        Dictionary<CSharpFile, SyntaxTree> currentTrees,
+        CSharpNames names
+    )
+    {
+        var editedOld = new HashSet<SyntaxTree>(editedTrees.Keys.Select(file => currentTrees[file]));
+        HashSet<string>? externalNames = null;
+        var hasNonPrivateConstructor = false;
+
+        foreach (var (_, node) in plan.Retypes)
+        {
+            if (IsBodyLocal(node))
+                continue;
+
+            var owner = node.FirstAncestorOrSelf<TypeDeclarationSyntax>();
+            if (owner is null or InterfaceDeclarationSyntax)
+                return null;
+
+            var member = EnclosingMember(node);
+            if (member is null)
+                return null;
+
+            if (IsStrictlyPrivate(member, owner))
+                continue;
+
+            if (names.HasGlobalAliases)
+                return null;
+
+            if (
+                member.Modifiers.Any(SyntaxKind.VirtualKeyword)
+                || member.Modifiers.Any(SyntaxKind.AbstractKeyword)
+                || member.Modifiers.Any(SyntaxKind.OverrideKeyword)
+            )
+                return null;
+
+            externalNames ??= new HashSet<string>(StringComparer.Ordinal);
+            externalNames.Add(owner.Identifier.ValueText);
+            switch (member)
+            {
+                case ConstructorDeclarationSyntax:
+                    hasNonPrivateConstructor = true;
+                    break;
+                case TypeDeclarationSyntax:
+                    // Primary constructor parameter on the type declaration itself.
+                    hasNonPrivateConstructor = true;
+                    break;
+                case FieldDeclarationSyntax field:
+                    foreach (var variable in field.Declaration.Variables)
+                        externalNames.Add(variable.Identifier.ValueText);
+                    break;
+                case PropertyDeclarationSyntax property:
+                    externalNames.Add(property.Identifier.ValueText);
+                    break;
+                case MethodDeclarationSyntax method:
+                    externalNames.Add(method.Identifier.ValueText);
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        if (externalNames is null)
+        {
+            return ([.. editedTrees.Keys.Select(file => currentTrees[file])], [.. editedTrees.Values]);
+        }
+
+        var beforeList = new List<SyntaxTree>(editedTrees.Count);
+        var afterList = new List<SyntaxTree>(editedTrees.Count);
+        foreach (var (file, afterTree) in editedTrees)
+        {
+            beforeList.Add(currentTrees[file]);
+            afterList.Add(afterTree);
+        }
+
+        foreach (var tree in compiled.SyntaxTrees)
+        {
+            if (editedOld.Contains(tree))
+                continue;
+            var index = CSharpFileIndex.Of(tree.GetRoot());
+            if (
+                index.HasAnyIdentifier(externalNames)
+                || index.HasUsingAlias
+                || (hasNonPrivateConstructor && index.HasImplicitObjectCreation)
+            )
+            {
+                beforeList.Add(tree);
+                afterList.Add(tree);
+            }
+        }
+
+        return ([.. beforeList], [.. afterList]);
+    }
+
+    private static bool IsBodyLocal(TypeSyntax node)
+    {
+        for (var current = node.Parent; current is not null; current = current.Parent)
+        {
+            switch (current)
+            {
+                case BlockSyntax:
+                case ArrowExpressionClauseSyntax:
+                case GlobalStatementSyntax:
+                case LocalFunctionStatementSyntax:
+                    return true;
+                case MemberDeclarationSyntax:
+                    return false;
+            }
+        }
+        return false;
+    }
+
+    private static MemberDeclarationSyntax? EnclosingMember(TypeSyntax node)
+    {
+        for (var current = node.Parent; current is not null; current = current.Parent)
+        {
+            if (current is MemberDeclarationSyntax member)
+                return member;
+        }
+        return null;
+    }
+
+    private static bool IsStrictlyPrivate(MemberDeclarationSyntax member, TypeDeclarationSyntax owner)
+    {
+        if (owner.Modifiers.Any(SyntaxKind.PartialKeyword))
+            return false;
+        if (member == owner)
+            return false;
+        if (member.Modifiers.Any(SyntaxKind.PrivateKeyword))
+            return !member.Modifiers.Any(SyntaxKind.ProtectedKeyword);
+        return !member.Modifiers.Any(SyntaxKind.PublicKeyword)
+            && !member.Modifiers.Any(SyntaxKind.InternalKeyword)
+            && !member.Modifiers.Any(SyntaxKind.ProtectedKeyword);
+    }
 
     /// <summary>The code of the app as the compiler sees it, and what this can tell from it.</summary>
     private sealed class App

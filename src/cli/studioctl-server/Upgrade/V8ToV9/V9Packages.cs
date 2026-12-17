@@ -267,8 +267,29 @@ internal sealed record V9Packages(
         if (Restored is not { Result.Error: null } cached)
             return false;
 
-        var beforeInputs = cached.Source.Paths.Where(p => IsRestoreInput(p) && p != projectPath).ToList();
-        var afterInputs = after.Paths.Where(p => IsRestoreInput(p) && p != projectPath).ToList();
+        if (after.Find(projectPath)?.Content.Open(FormsAppFiles.Project) is not ProjectFileDocument afterDoc)
+            return false;
+
+        var afterProject = ProjectFile.Read(afterDoc);
+        if (
+            cached.Project.ImportsFiles != afterProject.ImportsFiles
+            || cached.Project.Sdk != afterProject.Sdk
+            || !cached.Project.References.Packages.SequenceEqual(afterProject.References.Packages)
+            || !cached.Project.References.Projects.SequenceEqual(afterProject.References.Projects)
+            || !cached.Project.PackageVersions.SequenceEqual(afterProject.PackageVersions)
+            || !cached
+                .Project.Properties.Where(p => !IsNonRestoreProperty(p.Name))
+                .SequenceEqual(afterProject.Properties.Where(p => !IsNonRestoreProperty(p.Name)))
+        )
+            return false;
+
+        var includeSiblingProjects = afterProject.References.Projects.Count > 0;
+        var beforeInputs = cached
+            .Source.Paths.Where(p => p != projectPath && AffectsProjectRestore(p, includeSiblingProjects))
+            .ToList();
+        var afterInputs = after
+            .Paths.Where(p => p != projectPath && AffectsProjectRestore(p, includeSiblingProjects))
+            .ToList();
         if (beforeInputs.Count != afterInputs.Count)
             return false;
         for (var i = 0; i < beforeInputs.Count; i++)
@@ -278,24 +299,30 @@ internal sealed record V9Packages(
             if (!ReferenceEquals(cached.Source.Find(beforeInputs[i])?.Content, after.Find(afterInputs[i])?.Content))
                 return false;
         }
+        return true;
+    }
 
-        if (after.Find(projectPath)?.Content.Open(FormsAppFiles.Project) is not ProjectFileDocument afterDoc)
-            return false;
-
-        var afterProject = ProjectFile.Read(afterDoc);
-        return cached.Project.ImportsFiles == afterProject.ImportsFiles
-            && cached.Project.Sdk == afterProject.Sdk
-            && cached.Project.References.Packages.SequenceEqual(afterProject.References.Packages)
-            && cached.Project.References.Projects.SequenceEqual(afterProject.References.Projects)
-            && cached.Project.PackageVersions.SequenceEqual(afterProject.PackageVersions)
-            && cached
-                .Project.Properties.Where(p => !IsNonRestoreProperty(p.Name))
-                .SequenceEqual(afterProject.Properties.Where(p => !IsNonRestoreProperty(p.Name)));
+    private static bool AffectsProjectRestore(AppPath path, bool includeSiblingProjects)
+    {
+        var name = path.FileName;
+        if (
+            name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
+        )
+            return includeSiblingProjects;
+        return name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("nuget.config", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".rsp", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("global.json", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsNonRestoreProperty(string name) =>
         name.Equals("AssemblyName", StringComparison.OrdinalIgnoreCase)
-        || name.Equals("ImplicitUsings", StringComparison.OrdinalIgnoreCase);
+        || name.Equals("ImplicitUsings", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("NoWarn", StringComparison.OrdinalIgnoreCase);
 
     internal static V9Packages Plan(AppPath path, ProjectFile? project, PublishedPackages published)
     {
