@@ -24,7 +24,7 @@ namespace WorkflowEngine.Integration.Tests;
 /// Each test creates its own <see cref="EngineWebApplicationFactory{TProgram}"/> because their
 /// timing is sensitive and tests must not share in-flight state.
 /// </summary>
-public sealed class EngineResumeAndAbandonTests : IAsyncLifetime
+public sealed class EngineResumeTests : IAsyncLifetime
 {
     private const string TestNamespace = "ttd:resume-tests";
 
