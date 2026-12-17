@@ -60,6 +60,20 @@ on push:
 `prepare` infers the next version from the released sections of the changelog, so it cannot infer the first one. Pass
 it for the first release only, such as `-version 9.0.0-preview.1`.
 
+## The app template
+
+Designer copies `src/App/template/v<major>` into every new app, so new apps start on the Altinn.App version the
+template names. When a maintainer publishes an `app/v*` release,
+[app-template-update.yaml](../.github/workflows/app-template-update.yaml) opens a draft pull request that moves the
+template of that major version to it, assigns them and asks them for review.
+
+- The workflow opens the pull request with its own token, so no checks run until you mark it ready for review.
+- If a check fails, the release needs a change in the template. Push the fix to the pull request's branch.
+- While the pull request is open, the next release adds a commit to it.
+- The template stays on a stable release rather than move to a prerelease.
+
+To catch up by hand, run the workflow with the version.
+
 ## Running it locally
 
 - `workflow` creates tags and releases only in CI, where `CI=true`. Run it locally with `-dry-run`.
