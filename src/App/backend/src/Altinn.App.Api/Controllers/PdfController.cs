@@ -1,7 +1,9 @@
 using Altinn.App.Api.Infrastructure.RateLimiting;
 using Altinn.App.Core.Constants;
+using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
@@ -28,6 +30,8 @@ public class PdfController : ControllerBase
     private readonly IProcessReader _processReader;
     private readonly IAuthenticationContext _authenticationContext;
     private readonly IAppResources _appResources;
+    private readonly IAppMetadata _appMetadata;
+    private readonly IDataElementAccessChecker _dataElementAccessChecker;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PdfController"/> class.
@@ -37,12 +41,16 @@ public class PdfController : ControllerBase
     /// <param name="processReader">The process reader</param>
     /// <param name="authenticationContext">The authentication context, for the user's language</param>
     /// <param name="appResources">The app resources, for the UI folder a subform PDF service task renders</param>
+    /// <param name="appMetadata">The app metadata, for the data type PDF service tasks store PDFs in</param>
+    /// <param name="dataElementAccessChecker">Checks whether the user may read the PDFs that PDF service tasks store</param>
     public PdfController(
         IInstanceClient instanceClient,
         IPdfService pdfService,
         IProcessReader processReader,
         IAuthenticationContext authenticationContext,
-        IAppResources appResources
+        IAppResources appResources,
+        IAppMetadata appMetadata,
+        IDataElementAccessChecker dataElementAccessChecker
     )
     {
         _instanceClient = instanceClient;
@@ -50,11 +58,17 @@ public class PdfController : ControllerBase
         _processReader = processReader;
         _authenticationContext = authenticationContext;
         _appResources = appResources;
+        _appMetadata = appMetadata;
+        _dataElementAccessChecker = dataElementAccessChecker;
     }
 
     /// <summary>
     /// Generate a preview of the PDF for the current task, or for a PDF or subform PDF service task in the process
     /// </summary>
+    /// <remarks>
+    /// A preview of a PDF or subform PDF service task is rendered as the service owner, like the PDF the task stores,
+    /// when the user may read the stored PDFs. Other previews are rendered as the user.
+    /// </remarks>
     /// <param name="org">unique identifier of the organization responsible for the app</param>
     /// <param name="app">application identifier which is unique within an organization</param>
     /// <param name="instanceOwnerPartyId">unique id of the party that is the owner of the instance</param>
@@ -162,6 +176,7 @@ public class PdfController : ControllerBase
                 pdfLanguage,
                 taskExtension.PdfConfiguration?.AutoPdfTaskIds,
                 isPreview: true,
+                authenticationMethod: await GetServiceTaskAuthenticationMethod(instance),
                 cancellationToken: cancellationToken
             );
             return File(pdfPreview, "application/pdf");
@@ -194,9 +209,24 @@ public class PdfController : ControllerBase
             new SubformPdfContext(subformConfig.SubformUiFolder, subform.Id),
             pdfLanguage,
             isPreview: true,
+            authenticationMethod: await GetServiceTaskAuthenticationMethod(instance),
             cancellationToken: cancellationToken
         );
         return File(subformPreview, "application/pdf");
+    }
+
+    /// <summary>
+    /// The service owner, as when the service task stores the PDF, or null for the user's own rights when the user may
+    /// not read the stored PDFs: the service owner can read data that the user cannot.
+    /// </summary>
+    private async Task<StorageAuthenticationMethod?> GetServiceTaskAuthenticationMethod(Instance instance)
+    {
+        DataType? pdfDataType = _appMetadata.ApplicationMetadata.DataTypes.Find(dataType =>
+            string.Equals(dataType.Id, PdfService.PdfElementType, StringComparison.OrdinalIgnoreCase)
+        );
+        return pdfDataType is not null && await _dataElementAccessChecker.CanRead(instance, pdfDataType)
+            ? StorageAuthenticationMethod.ServiceOwner()
+            : null;
     }
 
     private static bool IsPdfOrSubformPdfServiceTask(ProcessElement? element) =>

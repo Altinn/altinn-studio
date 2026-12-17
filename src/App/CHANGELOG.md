@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+
+- The preview of a `pdf` or `subformPdf` task shows what the service owner can see, like the PDF the task stores, when the user may read the stored PDFs (`ref-data-as-pdf`). Other previews, such as the preview button in a form task, still show what the user can see. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+
 ## [9.0.0-preview.18] - 2026-12-16
 
 ### Added
