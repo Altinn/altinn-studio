@@ -201,6 +201,49 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
         Assert.Null(await ReadStep(id, s => s.ErrorHistory));
     }
 
+    [Fact]
+    public async Task RunAfterAReclaimThenTheMigrationFailingItsAbandonedDependencyAndTheRecoverySweep_IsFlagged()
+    {
+        // The previous version let a dependent run while its dependency was Abandoned, and RemoveAbandonedStatus
+        // rewrites that dependency to Failed. A dependent whose attempt was in flight then is condemned on its next
+        // claim, after its step ran, and the recovery sweep puts it back once the dependency completes.
+        var dependencyKey = NewKey();
+        var dependentKey = NewKey();
+        Guid dependencyId;
+        Guid dependentId;
+        await using (var crashed = CreateFactory(sweeps: false))
+        {
+            using var client = crashed.CreateClient();
+            dependencyId = await Enqueue(
+                client,
+                ScriptedStep(dependencyKey, RetryStrategy.None(), ScriptedOutcome.Fail, ScriptedOutcome.Succeed)
+            );
+            await WaitForStatus(dependencyId, PersistentItemStatus.Failed);
+            // Abandoned as the previous version's claim read it: finished, and condemning nothing.
+            await SetStatus(dependencyId, PersistentItemStatus.Completed);
+
+            dependentId = await Enqueue(
+                client,
+                dependsOn: dependencyId,
+                ScriptedStep(dependentKey, _quickRetry, ScriptedOutcome.Hang, ScriptedOutcome.Succeed)
+            );
+            await WaitForAttempts(dependentKey, 1);
+            // The migration's rewrite of 7.
+            await SetStatus(dependencyId, PersistentItemStatus.Failed);
+            await AbandonTheLease(dependentId);
+        }
+
+        await using var survivor = CreateFactory();
+        using var survivorClient = survivor.CreateClient();
+        await WaitForStatus(dependentId, PersistentItemStatus.DependencyFailed);
+
+        await Post(survivorClient, $"{dependencyId}/resume?cascade=false");
+
+        await WaitForStatus(dependentId, PersistentItemStatus.Completed);
+        Assert.Equal([false, true], ScriptedCommand.EarlierAttemptUnsettledFlags(dependentKey));
+        Assert.NotNull(await ReadStep(dependentId, s => s.InterruptedAt));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -236,6 +279,15 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
         await using var context = CreateDbContext();
         await context.Database.ExecuteSqlAsync(
             $"UPDATE engine.workflows SET heartbeat_at = now() - interval '1 hour', lease_token = gen_random_uuid() WHERE id = {workflowId}",
+            TestContext.Current.CancellationToken
+        );
+    }
+
+    private async Task SetStatus(Guid workflowId, PersistentItemStatus status)
+    {
+        await using var context = CreateDbContext();
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET status = {(int)status} WHERE id = {workflowId}",
             TestContext.Current.CancellationToken
         );
     }
