@@ -378,6 +378,8 @@ internal sealed class V8ToV9Upgrade(
             new IndexCshtml(),
             // After TaskFolders so findings name the final task folder paths and read migrated App/ui/Settings.json.
             new NavigationValidation(),
+            // After TaskFolders for the same reason.
+            new RemovedComponents(),
             new DataTypeTaskIds(),
             new InTaskFolders(new PdfServiceTasks()),
             new ServiceOwnerPolicy(),
