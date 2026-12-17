@@ -149,6 +149,7 @@ public sealed class ToolFolderTests
                         Assert.Equal("feature flag", File.ReadAllText(isolated.File(_a)));
                         Assert.Equal("imported file", File.ReadAllText(isolated.File(_b)));
                         isolated.Replace(_a, TextContent.From("changed"));
+                        Assert.Equal("changed", File.ReadAllText(isolated.File(_a)));
                         return Task.FromResult(true);
                     },
                     token
