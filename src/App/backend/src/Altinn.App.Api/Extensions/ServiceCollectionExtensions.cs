@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Altinn.App.Api.Controllers;
 using Altinn.App.Api.Controllers.Attributes;
 using Altinn.App.Api.Controllers.Conventions;
@@ -20,6 +21,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.Common.PEP.Authorization;
 using Altinn.Common.PEP.Clients;
 using Altinn.Studio.Common;
+using Altinn.Studio.Common.Telemetry;
 using AltinnCore.Authentication.JwtCookie;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -151,6 +153,15 @@ public static class ServiceCollectionExtensions
     /// </summary>
     internal const string ProbePath = "/health";
 
+    // The libraries' meter for what belongs to the process, not to one host, so that every meter provider in the
+    // process, as in tests with several hosts, sees one start time. The runtime's collectors keep an app's metrics only
+    // from the libraries' meter, so the gauge is on it.
+    private static readonly Meter _processMeter = new(
+        Telemetry.LibraryInstrumentationName,
+        Altinn.App.Core.Internal.LibraryVersion.Package
+    );
+    private static readonly ObservableGauge<double> _startTime = Workload.CreateStartTime(_processMeter);
+
     /// <summary>
     /// <para>Sets up OpenTelemetry, the only way an app exports telemetry: traces, metrics and logs over OTLP.</para>
     /// <para>The deployment configures the exporter with the standard <c>OTEL_*</c> variables, which the libraries
@@ -233,7 +244,7 @@ public static class ServiceCollectionExtensions
         );
 
         // Created once per process; touching it here makes sure the gauge exists before the meter provider is built.
-        _ = Telemetry.StartTime;
+        _ = _startTime;
     }
 
     internal static bool IsProbe(HttpRequest request) =>
