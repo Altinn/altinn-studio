@@ -1,0 +1,181 @@
+name: App - update the app template
+
+# When a maintainer publishes an app release, opens a draft pull request that moves the app template of that
+# major version to it, assigns them and asks them for review. Run it by hand with a version to catch up.
+#
+# GITHUB_TOKEN creates the pull request, so it starts no workflows. The template's checks run when the reviewer
+# marks it ready for review. While a pull request is open, the next release adds a commit to its branch.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released app version to move the template to, such as 9.0.0-preview.19"
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: app-template-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update the app template
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'app/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          module: src/tools/releaser
+
+      - name: Resolve version and branch
+        id: target
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${INPUT_VERSION:-${RELEASE_TAG#app/v}}"
+          version="${version#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Not a release version: $version"
+            exit 1
+          fi
+          major="${version%%.*}"
+          {
+            echo "version=$version"
+            echo "major=$major"
+            echo "branch=chore/update-app-template-v$major"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Continue the open pull request
+        id: existing
+        env:
+          BRANCH: ${{ steps.target.outputs.branch }}
+        run: |
+          pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$DEFAULT_BRANCH" --state open \
+            --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
+          if [[ -n "$pr" ]]; then
+            git fetch --no-tags --depth=1 origin "$BRANCH"
+            git checkout -B "$BRANCH" FETCH_HEAD
+          else
+            git checkout -B "$BRANCH"
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Update the template
+        id: update
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          go run . update-app-template -version "$VERSION"
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+        working-directory: src/tools/releaser
+
+      # The release workflow creates the GitHub release before it pushes the packages and the schemas.
+      - name: Wait for the packages and schemas
+        if: steps.update.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          mapfile -t packages < <(git diff -U0 -- '*.csproj' \
+            | sed -n -E 's/^\+.*<PackageReference[[:space:]]+Include="(Altinn\.App\.[^"]+)".*/\1/p' | sort -u)
+          mapfile -t schemas < <(git diff -U0 -- '*.json' \
+            | grep -E '^\+' | grep -o -E 'https://altinn\.studio/designer/app-dist/[^"]+' | sort -u || true)
+          if (( ${#packages[@]} == 0 )); then
+            echo "::error::The update changed no Altinn.App package reference"
+            exit 1
+          fi
+
+          deadline=$((SECONDS + 40 * 60))
+          on_nuget() {
+            curl -fsSL "https://api.nuget.org/v3-flatcontainer/${1,,}/index.json" \
+              | jq -e --arg version "${VERSION,,}" '.versions | index($version)' > /dev/null
+          }
+          served() {
+            curl -fsS -o /dev/null "$1"
+          }
+          wait_for() {
+            local what="$1"
+            shift
+            until "$@"; do
+              if (( SECONDS > deadline )); then
+                echo "::error::$what is still not available"
+                exit 1
+              fi
+              echo "Waiting for $what"
+              sleep 30
+            done
+            echo "Available: $what"
+          }
+
+          for package in "${packages[@]}"; do
+            wait_for "$package $VERSION on nuget.org" on_nuget "$package"
+          done
+          for schema in "${schemas[@]}"; do
+            wait_for "$schema" served "$schema"
+          done
+
+      - name: Open or update the pull request
+        if: steps.update.outputs.changed == 'true'
+        env:
+          ACTOR: ${{ github.actor }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+          MAJOR: ${{ steps.target.outputs.major }}
+          PR: ${{ steps.existing.outputs.pr }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          title="chore(template): update the v$MAJOR app template to Altinn.App $VERSION"
+          source="${RELEASE_URL:-$RUN_URL}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "src/App/template/v$MAJOR"
+          git commit -m "$title"
+          if [[ -n "$PR" ]]; then
+            git push origin "HEAD:refs/heads/$BRANCH"
+          else
+            # No open pull request uses the branch, so a branch left from an earlier one can go.
+            git push --force origin "HEAD:refs/heads/$BRANCH"
+          fi
+
+          cat > pr-body.md <<EOF
+          Moves the v$MAJOR app template to Altinn.App $VERSION ($source). Designer copies the template into every new app, so new v$MAJOR apps start on this version once this merges.
+
+          A workflow opened this pull request as a draft, so no checks have run. Mark it ready for review to run them. If a check fails, the release needs a change in the template: push the fix to this branch.
+          EOF
+
+          if [[ -z "$PR" ]]; then
+            url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$BRANCH" --draft \
+              --title "$title" --body-file pr-body.md)"
+            PR="${url##*/}"
+          else
+            gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file pr-body.md
+          fi
+
+          if [[ "$ACTOR" != *"[bot]" ]]; then
+            gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-assignee "$ACTOR" --add-reviewer "$ACTOR" \
+              || echo "::warning::Could not assign $ACTOR to #$PR or ask them for review"
+          fi
+          echo "Pull request: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR" >> "$GITHUB_STEP_SUMMARY"
