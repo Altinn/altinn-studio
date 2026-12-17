@@ -79,9 +79,7 @@ internal sealed class PackageSources
             sourceTasks[i] = ReadIndex(_sources[i], id, token);
         var indices = await Task.WhenAll(sourceTasks);
 
-        var versions = new Dictionary<NuGetVersion, PublishedVersion>();
         var unread = new string?[_sources.Count];
-        var foundOnAnySource = false;
 
         // Pass 1: inline items + initial page selection (all pages for full read, upper >= minVersion for ReadFromVersion,
         // or only the page(s) covering currentVersion for ReadForChoice).
@@ -101,7 +99,6 @@ internal sealed class PackageSources
                 continue;
             }
 
-            foundOnAnySource = true;
             var toFetch = new List<PageEntry>();
             foreach (var page in index.Pages)
             {
@@ -121,18 +118,16 @@ internal sealed class PackageSources
         {
             if (initialErrors[i] is { } error)
                 unread[i] ??= error;
-            else
-                MergeFetched(versions, indices[i]);
         }
 
         // Pass 2 (ReadForChoice only): if currentVersion was found and doesn't need upgrading, we are done.
         // If it needs upgrading, fetch remaining pages >= currentVersion. If it wasn't found at all, fetch remaining pages.
         if (currentVersion is not null && needsUpgrade is not null)
         {
-            var hasCurrent = versions.TryGetValue(currentVersion, out var current) && current is not null;
-            if (!hasCurrent || (current is not null && needsUpgrade(current)))
+            var current = FindVersion(indices, unread, currentVersion);
+            if (current is null || needsUpgrade(current))
             {
-                var minRemaining = hasCurrent ? currentVersion : null;
+                var minRemaining = current is not null ? currentVersion : null;
                 var followUpFetches = new Task<string?>[_sources.Count];
                 for (var i = 0; i < indices.Length; i++)
                 {
@@ -157,10 +152,18 @@ internal sealed class PackageSources
                 {
                     if (followUpErrors[i] is { } error)
                         unread[i] ??= error;
-                    else
-                        MergeFetched(versions, indices[i]);
                 }
             }
+        }
+
+        var versions = new Dictionary<NuGetVersion, PublishedVersion>();
+        var succeededWithPackage = false;
+        for (var i = 0; i < indices.Length; i++)
+        {
+            if (unread[i] is not null || !indices[i].Found)
+                continue;
+            succeededWithPackage = true;
+            MergeFetched(versions, indices[i]);
         }
 
         var unreadList = new List<string>();
@@ -173,7 +176,7 @@ internal sealed class PackageSources
         PublishedPackage? package = null;
         if (versions.Count > 0)
             package = new PublishedPackage(id, [.. versions.Values.OrderBy(v => v.Version)]);
-        else if (foundOnAnySource && minVersion is not null)
+        else if (succeededWithPackage && minVersion is not null)
             package = new PublishedPackage(id, []);
         return (package, [.. unreadList]);
     }
@@ -189,14 +192,37 @@ internal sealed class PackageSources
         return true;
     }
 
+    private static PublishedVersion? FindVersion(SourceIndex[] indices, string?[] unread, NuGetVersion target)
+    {
+        PublishedVersion? found = null;
+        for (var i = 0; i < indices.Length; i++)
+        {
+            if (unread[i] is not null || !indices[i].Found)
+                continue;
+            foreach (var page in indices[i].Pages)
+            {
+                var items = page.Inline ?? page.Loaded;
+                if (items is null)
+                    continue;
+                foreach (var version in items)
+                {
+                    if (version.Version != target)
+                        continue;
+                    if (found is null || (version.Listed && !found.Listed))
+                        found = version;
+                }
+            }
+        }
+        return found;
+    }
+
     private static void MergeFetched(Dictionary<NuGetVersion, PublishedVersion> target, SourceIndex index)
     {
         foreach (var page in index.Pages)
         {
             var items = page.Inline ?? page.Loaded;
-            if (items is null || page.Merged)
+            if (items is null)
                 continue;
-            page.Merged = true;
             foreach (var version in items)
             {
                 if (!target.TryAdd(version.Version, version) && version.Listed && !target[version.Version].Listed)
@@ -394,6 +420,5 @@ internal sealed class PackageSources
         public List<PublishedVersion>? Inline { get; } = inline;
         public List<PublishedVersion>? Loaded { get; set; }
         public bool Fetched { get; set; }
-        public bool Merged { get; set; }
     }
 }
