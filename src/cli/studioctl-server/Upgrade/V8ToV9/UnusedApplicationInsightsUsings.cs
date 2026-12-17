@@ -64,14 +64,16 @@ internal sealed class UnusedApplicationInsightsUsings : IMigration
 
     // The directives that import the SDK, or a type of it with using static, and that only this file reads.
     private static IEnumerable<UsingDirectiveSyntax> SdkUsings(CompilationUnitSyntax root) =>
-        root.DescendantNodes()
-            .OfType<UsingDirectiveSyntax>()
-            .Where(directive =>
-                directive.Alias is null
-                && directive.GlobalKeyword.IsKind(SyntaxKind.None)
-                && directive.Name is { } name
-                && IsSdk(Written(name))
-            );
+        !CSharpFileIndex.Of(root).HasNamespaceTokens(Sdk)
+            ? []
+            : root.DescendantNodes()
+                .OfType<UsingDirectiveSyntax>()
+                .Where(directive =>
+                    directive.Alias is null
+                    && directive.GlobalKeyword.IsKind(SyntaxKind.None)
+                    && directive.Name is { } name
+                    && IsSdk(Written(name))
+                );
 
     // Whether anything in the file but its using directives may use the SDK. Without the compiler's word that it
     // does not, it may.
@@ -80,7 +82,7 @@ internal sealed class UnusedApplicationInsightsUsings : IMigration
         if (
             file.Semantics is not { } semantics
             || semantics.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            || file.Root.DescendantTrivia().Any(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+            || CSharpFileIndex.Of(file.Root).HasDisabledText
         )
             return true;
 
