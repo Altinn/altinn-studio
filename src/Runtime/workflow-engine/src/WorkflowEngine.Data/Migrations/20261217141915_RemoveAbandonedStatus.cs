@@ -13,8 +13,8 @@ public partial class _20261217141915_RemoveAbandonedStatus : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // 7 was Abandoned, which nothing writes any more. A retained one reads as Failed, and updated_at stays, so
-        // retention deletes it when it would have. Workflows only: abandon never wrote a step's status.
+        // 7 is the retired Abandoned status. A retained one reads as Failed, and updated_at stays, so retention
+        // deletes it when it would have. Workflows only: abandon never wrote a step's status.
         migrationBuilder.Sql("UPDATE engine.workflows SET status = 4 WHERE status = 7;");
 
         ReplaceIndexConcurrently(migrationBuilder, "status IN (3, 4, 5, 6)");

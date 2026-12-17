@@ -47,8 +47,8 @@ public enum PersistentItemStatus
     /// </summary>
     DependencyFailed = 6,
 
-    // 7 was Abandoned, now retired. Never reuse it: statuses are stored as integers, and older pods and apps read 7
-    // as Abandoned.
+    // 7 is retired: never reuse it. The database stores statuses as integers, and older pods and apps read 7 as
+    // Abandoned.
 
     /// <summary>
     /// The item executed successfully but the outcome it is waiting for is not available yet
