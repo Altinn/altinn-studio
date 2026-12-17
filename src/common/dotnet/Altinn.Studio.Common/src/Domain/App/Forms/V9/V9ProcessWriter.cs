@@ -158,8 +158,7 @@ sealed class V9ProcessWriter
                 ProcessTaskParsing.SignatureConfig,
                 out XmlSourceElement? config,
                 out _
-            )
-            || config is null
+            ) || config is null
         )
         {
             throw new InvalidOperationException("The task has no one signatureConfig.");

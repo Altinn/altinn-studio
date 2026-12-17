@@ -103,12 +103,7 @@ sealed class V9ProcessGraph
             }
             else if (
                 node.NamespaceUri == FormsProcess.BpmnNamespace
-                && node.LocalName
-                    is StartEvent
-                        or "task"
-                        or "serviceTask"
-                        or ExclusiveGatewayEntry.Element
-                        or EndEvent
+                && node.LocalName is StartEvent or "task" or "serviceTask" or ExclusiveGatewayEntry.Element or EndEvent
                 && element.Id is { Length: > 0 } id
             )
             {
