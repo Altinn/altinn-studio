@@ -38,6 +38,8 @@ env:
   DESIGNER_SERVER_PARAMETERS: resolve
   REPOS_HOST: altinn-repositories-public.default.svc.cluster.local
   PREVIEW_SERVICE_HOST: altinn-preview.default.svc.cluster.local
+  # nginx resolves this name when loading its config. During a DNS outage a fresh pod must
+  # not replace one that still has working upstream addresses.
   RESOLVER: kube-dns.kube-system.svc.cluster.local
   LISTEN_DIRECTIVE: "443 ssl"
   OTEL_ENDPOINT: http://otel-router.observability.svc.cluster.local:4317

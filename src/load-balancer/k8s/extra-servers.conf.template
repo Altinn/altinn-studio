@@ -1,3 +1,18 @@
+# Kubelet probes reach this port on the pod only. A backend outage must not take other routes offline.
+server {
+  listen 10254;
+  access_log off;
+  otel_trace off;
+
+  location = /healthz {
+    return 200;
+  }
+
+  location / {
+    return 404;
+  }
+}
+
 # HTTP to HTTPS redirect
 server {
   listen 80;
