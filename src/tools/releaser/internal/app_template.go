@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"altinn.studio/releaser/internal/perm"
 	semver "altinn.studio/releaser/internal/version"
 )
 
@@ -88,7 +89,7 @@ func UpdateAppTemplate(repoRoot, release string) (AppTemplateUpdate, error) {
 	}
 
 	updatedProject := appTemplatePackagePattern.ReplaceAllString(string(project), "${1}"+ver.Num+"${3}")
-	if err := writeFileKeepingMode(projectPath, updatedProject); err != nil {
+	if err := writeAppTemplateFile(projectPath, updatedProject); err != nil {
 		return AppTemplateUpdate{}, err
 	}
 	if err := updateAppTemplateSchemas(filepath.Join(repoRoot, templateDir), ver.Num); err != nil {
@@ -158,7 +159,7 @@ func updateAppTemplateSchemas(templateDir, version string) error {
 		if updated == string(content) {
 			return nil
 		}
-		return writeFileKeepingMode(path, updated)
+		return writeAppTemplateFile(path, updated)
 	})
 	if err != nil {
 		return fmt.Errorf("update app template schema URLs: %w", err)
@@ -166,13 +167,10 @@ func updateAppTemplateSchemas(templateDir, version string) error {
 	return nil
 }
 
-func writeFileKeepingMode(path, content string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("stat %s: %w", path, err)
-	}
+func writeAppTemplateFile(path, content string) error {
+	// The file exists, so WriteFile keeps its mode.
 	//nolint:gosec // G703: path is a template file the caller found under the repository root.
-	if err := os.WriteFile(path, []byte(content), info.Mode().Perm()); err != nil {
+	if err := os.WriteFile(path, []byte(content), perm.FilePermDefault); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
