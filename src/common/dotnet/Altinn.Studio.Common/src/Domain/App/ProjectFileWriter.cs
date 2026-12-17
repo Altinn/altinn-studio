@@ -97,7 +97,11 @@ sealed class ProjectFileWriter
     /// </summary>
     /// <param name="packageId">The ID of the package, in any case, as NuGet reads it.</param>
     /// <param name="version">The version to write.</param>
-    public bool SetPackageReferenceVersion(string packageId, string version)
+    public bool SetPackageReferenceVersion(string packageId, string version) =>
+        SetPackageReferenceVersion(packageId, version, null);
+
+    /// <summary>Sets the version and optionally changes the package ID, keeping the reference's metadata.</summary>
+    public bool SetPackageReferenceVersion(string packageId, string version, string? replacementId)
     {
         SerializationCompat.ThrowIfNull(packageId, nameof(packageId));
         SerializationCompat.ThrowIfNull(version, nameof(version));
@@ -106,13 +110,19 @@ sealed class ProjectFileWriter
         {
             if (
                 _removed.Contains(reference)
-                || !string.Equals(Include(reference), packageId, StringComparison.OrdinalIgnoreCase)
+                || IncludeAttribute(reference) is not { } include
+                || !string.Equals(include.Value.Trim(), packageId, StringComparison.OrdinalIgnoreCase)
             )
             {
                 continue;
             }
 
             found = true;
+            if (replacementId is not null)
+            {
+                _edit.Xml.SetValue(include, replacementId);
+            }
+
             SetVersion(reference, version);
         }
 
@@ -501,13 +511,15 @@ sealed class ProjectFileWriter
         return false;
     }
 
-    private static string? Include(XmlSourceElement item)
+    private static string? Include(XmlSourceElement item) => IncludeAttribute(item)?.Value.Trim();
+
+    private static XmlSourceAttribute? IncludeAttribute(XmlSourceElement item)
     {
         foreach (XmlSourceAttribute attribute in item.Attributes)
         {
             if (string.Equals(attribute.LocalName, "Include", StringComparison.OrdinalIgnoreCase))
             {
-                return attribute.Value.Trim();
+                return attribute;
             }
         }
 

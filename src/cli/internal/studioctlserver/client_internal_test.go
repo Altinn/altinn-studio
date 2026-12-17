@@ -63,6 +63,9 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 
 				body := `{}`
 				if req.URL.Path == upgradePath {
+					if got := req.Header.Get("Accept"); got != "" {
+						t.Errorf("buffered request unexpectedly set Accept = %q", got)
+					}
 					body = `{"message":"upgrade completed","error":"","exitCode":0}`
 				}
 				return &http.Response{
@@ -484,5 +487,73 @@ func setModTime(t *testing.T, path string, modTime time.Time) {
 
 	if err := os.Chtimes(path, modTime, modTime); err != nil {
 		t.Fatalf("set modtime %q: %v", path, err)
+	}
+}
+
+// Checks that the preceding progress event was delivered before the client reads the final result.
+type progressCheck func()
+
+func (check progressCheck) Read([]byte) (int, error) {
+	check()
+	return 0, io.EOF
+}
+
+func TestUpgradeAppStreamsProgressBeforeReadingTheResult(t *testing.T) {
+	t.Parallel()
+
+	const progress = `{"progress":{"id":"project","name":"Project file","state":"Completed",` +
+		`"step":{"name":"Project file","messages":[{"status":"OK","text":"Updated project"}]}}}`
+	const result = `{"result":{"message":"Check the project","exitCode":3,"steps":[{"name":"Project file"}]}}`
+	var delivered bool
+	client := &Client{
+		cfg: testConfig(t),
+		http: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if got := req.Header.Get("Accept"); got != "application/x-ndjson" {
+					t.Errorf("Accept = %q", got)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/x-ndjson; charset=utf-8"}},
+					Body: io.NopCloser(io.MultiReader(
+						strings.NewReader(progress+"\n"),
+						progressCheck(func() {
+							if !delivered {
+								t.Fatal("client read the result before delivering progress")
+							}
+						}),
+						strings.NewReader(result),
+					)),
+				}, nil
+			}),
+		},
+	}
+	got, err := client.UpgradeApp(t.Context(), AppUpgrade{
+		ProjectFolder: "/tmp/app",
+		OnProgress: func(event AppUpgradeProgress) {
+			delivered = true
+			if event.ID != "project" || event.State != "Completed" || event.Step == nil ||
+				len(event.Step.Messages) != 1 || event.Step.Messages[0].Text != "Updated project" {
+				t.Errorf("unexpected progress: %+v", event)
+			}
+		},
+	})
+	if err != nil || !delivered || got.ExitCode != AppUpgradeExitManualRequired || len(got.Steps) != 1 {
+		t.Errorf("UpgradeApp() = %+v, %v, delivered = %v", got, err, delivered)
+	}
+}
+
+func TestUpgradeStreamRequiresFinalResult(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ body, want string }{
+		{`{"progress":{"state":"Started"}}`, "EOF"},
+		{`{"result":`, "EOF"},
+		{`{"error":"The repository has local changes"}`, "local changes"},
+	} {
+		_, err := readUpgradeStream(strings.NewReader(test.body), nil)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("readUpgradeStream(%q) error = %v, want %q", test.body, err, test.want)
+		}
 	}
 }

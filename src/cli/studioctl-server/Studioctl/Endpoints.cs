@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Threading.Channels;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.Domain.App;
@@ -5,6 +7,7 @@ using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
 using Altinn.Studio.StudioctlServer.Platform;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
 
@@ -109,19 +112,88 @@ internal static class Endpoints
     internal static async Task<IResult> RunUpgrade(
         AppUpgradeService upgrades,
         AppUpgradeRequest? request,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        [FromHeader(Name = "Accept")] string? accept = null
     )
     {
         if (request is null)
             return Results.BadRequest(new CommandResponse("request body is required"));
 
+        if (accept == "application/x-ndjson")
+            return Results.Stream(
+                stream => StreamUpgrade(stream, upgrades, request, cancellationToken),
+                contentType: "application/x-ndjson"
+            );
+
         var result = await upgrades.RunAsync(request, cancellationToken);
         if (!result.IsValid)
             return Results.BadRequest(new CommandResponse(result.Message));
 
-        return Results.Ok(
-            new UpgradeResponse(result.Message, result.ExitCode, result.Error, [.. ProjectSteps(result)])
-        );
+        return Results.Ok(ToUpgradeResponse(result));
+    }
+
+    private static UpgradeResponse ToUpgradeResponse(AppUpgradeResult result) =>
+        new(result.Message, result.ExitCode, result.Error, [.. ProjectSteps(result)]);
+
+    // The engine reports from concurrent migrations under a lock. Only the reader waits for the client.
+    private static async Task StreamUpgrade(
+        Stream stream,
+        AppUpgradeService upgrades,
+        AppUpgradeRequest request,
+        CancellationToken token
+    )
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var events = Channel.CreateUnbounded<UpgradeProgress>(new UnboundedChannelOptions { SingleReader = true });
+        await using var writer = new StreamWriter(stream, leaveOpen: true);
+        var sending = SendProgress();
+        AppUpgradeResult result;
+        try
+        {
+            result = await upgrades.RunAsync(request, stop.Token, progress => events.Writer.TryWrite(progress));
+        }
+        finally
+        {
+            events.Writer.Complete();
+            await sending;
+        }
+
+        if (result.IsValid)
+            await Write(new { result = ToUpgradeResponse(result) });
+        else
+            await Write(new { error = result.Message });
+
+        async Task SendProgress()
+        {
+            try
+            {
+                await foreach (var update in events.Reader.ReadAllAsync(token))
+                {
+                    var step = update.Step is null or { Status: StepStatus.Blocked, Findings.Count: 0 }
+                        ? null
+                        : ToStepResponse(update.Step);
+                    var progress = new
+                    {
+                        update.Id,
+                        update.Name,
+                        State = update.State.ToString(),
+                        Step = step,
+                    };
+                    await Write(new { progress });
+                }
+            }
+            catch
+            {
+                await stop.CancelAsync();
+                throw;
+            }
+        }
+
+        async Task Write<T>(T value)
+        {
+            await writer.WriteLineAsync(JsonSerializer.Serialize(value, JsonSerializerOptions.Web).AsMemory(), token);
+            await writer.FlushAsync(token);
+        }
     }
 
     internal static IResult AcceptLocalRun(LocalRunAcceptance acceptance, AcceptLocalRunRequest? request)

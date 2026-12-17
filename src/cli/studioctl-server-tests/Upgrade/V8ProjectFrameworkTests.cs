@@ -19,7 +19,7 @@ public sealed class V8ProjectFrameworkTests
               <ItemGroup>
                 <PackageReference Include=" altinn.app.api " VERSION="[8.7.0]" />
                 <PackageReference Include="Altinn.App.Core" Version="8.0.0" />
-                <PackageReference Include="Altinn.App.Api.Experimental" Version="7.2.0" />
+                <PackageReference Include="Other.Experimental" Version="7.2.0" />
                 <PackageReference Include="Other" Version="7.2.0" />
               </ItemGroup>
             </Project>

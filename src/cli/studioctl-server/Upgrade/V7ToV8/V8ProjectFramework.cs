@@ -27,15 +27,13 @@ internal sealed class V8ProjectFramework : IMigration
             foreach (
                 var package in V7ToV8Upgrade
                     .References(read.References)
-                    .Where(p => p.Version is not null && p.Version != V7ToV8Upgrade.TargetVersion)
+                    .Where(p => p.Version is not null)
                     .DistinctBy(p => p.Name)
             )
             {
-                edits.Package(
-                    package.Name,
-                    V7ToV8Upgrade.TargetVersion,
-                    $"Set {package.Name} to {V7ToV8Upgrade.TargetVersion} in {file.Path}."
-                );
+                var target = FormsAppLibrary.FindBaseName(package.Name) ?? package.Name;
+                if (target != package.Name || package.Version != V7ToV8Upgrade.TargetVersion)
+                    edits.Package(package.Name, V7ToV8Upgrade.TargetVersion, target);
             }
 
             if (read.Properties.Any(p => p.Name == "TargetFramework" && p.Value != V7ToV8Upgrade.TargetFramework))

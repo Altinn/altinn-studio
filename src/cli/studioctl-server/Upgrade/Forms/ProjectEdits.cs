@@ -4,9 +4,13 @@ namespace Altinn.Studio.Cli.Upgrade.Forms;
 
 internal sealed class ProjectEdits(MigrationRun run, AppPath path, ProjectFileWriter writer)
 {
-    public void Package(string name, string version, string message)
+    public void Package(string name, string version, string target)
     {
-        writer.SetPackageReferenceVersion(name, version);
+        writer.SetPackageReferenceVersion(name, version, target == name ? null : target);
+        var message =
+            target == name
+                ? $"Set {name} to {version} in {path}."
+                : $"Replaced {name} with {target} {version} in {path}.";
         run.Report(Finding.Changed("project.packageFloor", message, [new Evidence(path, Symbol: name)]));
     }
 

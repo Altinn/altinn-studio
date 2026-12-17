@@ -12,8 +12,13 @@ does to an app and what its answer means. How an upgrade is built, and how to wr
 | `backend-v8`  | from v7 of the app library to v8 |
 | `v9`          | from v8 of the app library to v9 |
 
-An app on v7 runs `backend-v8` and then `v9`. An app on frontend 3 runs `frontend-v4` before `v9`, because `v9`
-reads the app's layouts as frontend 4 reads them. `v9` is the default when no kind is given.
+With no kind, `studioctl app upgrade` reads the app directory and runs one upgrade. It chooses `backend-v8` for v7,
+then `frontend-v4` for frontend 3, then `v9` for v8. The order matters because `v9` reads layouts as frontend 4
+reads them. On v9 it resumes the v9 upgrade. If the files leave the choice unclear, the command asks for a kind
+and changes nothing. You can always name a kind, for example `studioctl app upgrade backend-v8` to finish that step.
+
+Both backend upgrades accept `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental` and switch them to
+the regular packages when moving to the next major version.
 
 ## What the command does
 
@@ -32,8 +37,10 @@ the app's package sources which versions of its packages are published.
 
 ## What the answer means
 
-The answer lists the steps in order, each with what it found and changed. `--json` gives the same as data, with the
-outcome's `exitCode`. `studioctl` itself exits with 0 when the outcome is Completed or Manual, and with 1 otherwise.
+In a terminal you can see the current work and the latest finding while the upgrade runs. Changes shown during
+planning are provisional. The final report lists the steps in order, each with what it found and changed.
+`--json` gives the same as data, with the outcome's `exitCode`. `studioctl` itself exits with 0 when the outcome is
+Completed or Manual, and with 1 otherwise.
 
 | Outcome     | `exitCode` | Meaning                                                                               |
 | ----------- | ---------- | ------------------------------------------------------------------------------------- |

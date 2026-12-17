@@ -295,7 +295,7 @@ func TestParseAppUpgradeFlagsAcceptsSupportedKinds(t *testing.T) {
 	}
 }
 
-func TestParseAppUpgradeFlagsDefaultsToV9(t *testing.T) {
+func TestParseAppUpgradeFlagsLeavesKindForServerToInfer(t *testing.T) {
 	t.Parallel()
 
 	flags, help, err := (&AppCommand{}).parseAppUpgradeFlags([]string{"-p", "/tmp/app"})
@@ -305,8 +305,8 @@ func TestParseAppUpgradeFlagsDefaultsToV9(t *testing.T) {
 	if help {
 		t.Fatal("parseAppUpgradeFlags() help = true, want false")
 	}
-	if flags.kind != appUpgradeKindV9 {
-		t.Fatalf("kind = %q, want %q", flags.kind, appUpgradeKindV9)
+	if flags.kind != "" {
+		t.Fatalf("kind = %q, want no explicit kind", flags.kind)
 	}
 }
 
