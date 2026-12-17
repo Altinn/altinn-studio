@@ -295,6 +295,8 @@ internal static partial class Dotnet
         // find for itself.
         foreach (var inherited in new[] { "MSBUILD_EXE_PATH", "MSBuildSDKsPath", "MSBuildExtensionsPath" })
             start.Environment.Remove(inherited);
+        // A build node kept for reuse keeps the output of the command that started it open, and reading it never ends.
+        start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start dotnet.");
         try
