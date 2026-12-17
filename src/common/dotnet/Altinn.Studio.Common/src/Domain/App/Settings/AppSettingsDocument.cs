@@ -24,6 +24,7 @@ sealed class AppSettingsDocument : IAppDocument
 {
     private readonly JsonObjectFile _file;
     private readonly Dictionary<string, Place> _places = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _keys = [];
 
     private AppSettingsDocument(JsonObjectFile file)
     {
@@ -60,6 +61,9 @@ sealed class AppSettingsDocument : IAppDocument
     // Where the value of a key is written, when the file gives it one.
     internal bool TryFind(string key, out Place place) => _places.TryGetValue(key, out place);
 
+    // The keys the file gives a value, in the order they are written.
+    internal IReadOnlyList<string> Keys => _keys;
+
     internal TextRange Range(NanoJsonValue value) => _file.Range(value);
 
     // The values written in an object, and in the objects in it. A list is read as values of its own with their
@@ -82,6 +86,7 @@ sealed class AppSettingsDocument : IAppDocument
                 else
                 {
                     _places.Add(key, new Place(container, property));
+                    _keys.Add(key);
                 }
             }
         }
