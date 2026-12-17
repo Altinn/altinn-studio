@@ -545,12 +545,8 @@ internal sealed class DbMaintenanceService(
     /// is purely derived — a workflow lands there because a dependency was in a failed state when it
     /// was evaluated — so once every dependency completes (typically after the upstream was resumed
     /// without cascade) the original reason no longer holds and the workflow should run.
-    /// A still-Canceled, still-Failed or Abandoned dependency keeps the workflow parked: a default
-    /// dependency edge requires the upstream to <em>succeed</em>, and abandoning a workflow writes off
-    /// its failure without ever satisfying that requirement — only an actual Completed does. (Abandoned
-    /// differs from the others at <em>evaluation</em> time instead: it does not condemn dependents that
-    /// have not yet been evaluated.) Deep chains heal one layer per sweep as each intermediate
-    /// completes. Idempotent: re-enqueued rows no longer match the predicate.
+    /// A dependency that has not completed keeps the workflow parked: a default dependency edge requires the
+    /// upstream to <em>succeed</em>. Deep chains heal one layer per sweep as each intermediate completes. Idempotent: re-enqueued rows no longer match the predicate.
     /// </summary>
     internal async Task RecoverDependencyResolvedWorkflows(DateTimeOffset now, CancellationToken ct)
     {

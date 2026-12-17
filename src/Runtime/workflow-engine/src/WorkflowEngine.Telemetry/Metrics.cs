@@ -168,15 +168,6 @@ public static class Metrics
     );
 
     /// <summary>
-    /// Counter of unsuccessful terminal workflows marked <c>Abandoned</c> (failure written off by a caller).
-    /// </summary>
-    public static readonly Counter<long> WorkflowsAbandoned = Meter.CreateCounter<long>(
-        "altinn.workflow_engine.workflow.execution.abandoned",
-        unit: "{workflow}",
-        description: "Number of unsuccessful terminal workflows whose failure was written off by a caller"
-    );
-
-    /// <summary>
     /// Counter of parked workflows (<c>Requeued</c> or <c>Waiting</c>) whose pending backoff was cleared
     /// by a caller asking for an immediate re-check. For a <c>Waiting</c> step this is the push signal
     /// that accelerates a poll; it is an optimization, never load-bearing for correctness.

@@ -377,7 +377,6 @@ const TERMINAL_STATUSES = new Set([
     'Completed',
     'Failed',
     'Canceled',
-    'Abandoned',
     'DependencyFailed',
 ]);
 
@@ -390,7 +389,7 @@ const aggregateStatus = (members) => {
     const statuses = new Set(members.map((m) => m.status));
     for (const s of ['Processing', 'Requeued', 'Waiting', 'Held', 'Enqueued'])
         if (statuses.has(s)) return s;
-    for (const s of ['Failed', 'DependencyFailed', 'Canceled', 'Abandoned'])
+    for (const s of ['Failed', 'DependencyFailed', 'Canceled'])
         if (statuses.has(s)) return s;
     return 'Completed';
 };

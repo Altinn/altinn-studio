@@ -207,21 +207,6 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
     }
 
     [Fact]
-    public async Task Abandon_NotifiesTheAbandonedWorkflowsCollection()
-    {
-        // Arrange
-        var repo = fixture.CreateRepository();
-        var failed = await EnqueueWithStatus(repo, "k1", PersistentItemStatus.Failed);
-        await using var listener = await Listener.Start(fixture.ConnectionString);
-
-        // Act
-        await repo.AbandonWorkflow(failed.DatabaseId, Ns, DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
-
-        // Assert
-        Assert.Equal([new CollectionId(Ns, "k1")], await listener.Drain());
-    }
-
-    [Fact]
     public async Task Delivery_ThatWakesAReceiver_NotifiesTheReceiversCollection()
     {
         // Arrange
@@ -317,13 +302,11 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
     {
         Resume,
         Fail,
-        Abandon,
     }
 
     [Theory]
     [InlineData(OperatorWrite.Resume, PersistentItemStatus.Failed)]
     [InlineData(OperatorWrite.Fail, PersistentItemStatus.Requeued)]
-    [InlineData(OperatorWrite.Abandon, PersistentItemStatus.Failed)]
     public async Task OperatorWrite_WhoseNotificationFails_CommitsNothing(
         OperatorWrite write,
         PersistentItemStatus status
@@ -393,14 +376,13 @@ public sealed class CollectionNotificationTests(PostgresFixture fixture) : IAsyn
                 DateTimeOffset.UtcNow,
                 cancellationToken: TestContext.Current.CancellationToken
             ),
-            OperatorWrite.Fail => repo.FailWorkflow(
+            _ => repo.FailWorkflow(
                 workflowId,
                 Ns,
                 DateTimeOffset.UtcNow,
                 "Failed by the test",
                 TestContext.Current.CancellationToken
             ),
-            _ => repo.AbandonWorkflow(workflowId, Ns, DateTimeOffset.UtcNow, TestContext.Current.CancellationToken),
         };
 
     /// <summary>

@@ -31,7 +31,6 @@ public sealed class WorkflowCountTests(PostgresFixture fixture) : IAsyncLifetime
         await Insert("ttd/b", PersistentItemStatus.Enqueued, startAt: _now.AddHours(1));
         await Insert("ttd/b", PersistentItemStatus.Enqueued, startAt: _now.AddHours(2));
         await Insert("ttd/b", PersistentItemStatus.DependencyFailed, startAt: null);
-        await Insert("ttd/b", PersistentItemStatus.Abandoned, startAt: null);
 
         var counts = await fixture
             .CreateRepository(new FakeTimeProvider(_now))

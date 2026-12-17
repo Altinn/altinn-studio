@@ -599,7 +599,7 @@ public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task IncompleteAndFailedWorkflowCounts_ReadOnlyTheRowsTheyCount_WhateverTheVisibilityMap()
     {
-        // Runs every few seconds, and the completed and abandoned workflows are most of a 90-day table. Every index
+        // Runs every few seconds, and the completed workflows are most of a 90-day table. Every index
         // read has to be confined to the counted statuses, by the index's own filter or by a condition on
         // ix_workflows_status, whichever scan the visibility map makes the planner pick. Checked against the
         // indexes as the database has them, not their names.

@@ -201,53 +201,6 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
         Assert.Null(await ReadStep(id, s => s.ErrorHistory));
     }
 
-    [Fact]
-    public async Task RunAfterAReclaimThenADependencyFailureAndTheRecoverySweep_IsFlagged()
-    {
-        // The dependent's attempt is reclaimed, then condemned by its resumed dependency failing again, and the
-        // recovery sweep puts it back once the dependency completes.
-        var dependencyKey = NewKey();
-        var dependentKey = NewKey();
-        Guid dependencyId;
-        Guid dependentId;
-        await using (var crashed = CreateFactory(sweeps: false))
-        {
-            using var client = crashed.CreateClient();
-            dependencyId = await Enqueue(
-                client,
-                ScriptedStep(
-                    dependencyKey,
-                    RetryStrategy.None(),
-                    ScriptedOutcome.Fail,
-                    ScriptedOutcome.Fail,
-                    ScriptedOutcome.Succeed
-                )
-            );
-            await WaitForStatus(dependencyId, PersistentItemStatus.Failed);
-            await Post(client, $"{dependencyId}/abandon");
-
-            dependentId = await Enqueue(
-                client,
-                dependsOn: dependencyId,
-                ScriptedStep(dependentKey, _quickRetry, ScriptedOutcome.Hang, ScriptedOutcome.Succeed)
-            );
-            await WaitForAttempts(dependentKey, 1);
-            await Post(client, $"{dependencyId}/resume?cascade=false");
-            await WaitForStatus(dependencyId, PersistentItemStatus.Failed);
-            await AbandonTheLease(dependentId);
-        }
-
-        await using var survivor = CreateFactory();
-        using var survivorClient = survivor.CreateClient();
-        await WaitForStatus(dependentId, PersistentItemStatus.DependencyFailed);
-
-        await Post(survivorClient, $"{dependencyId}/resume?cascade=false");
-
-        await WaitForStatus(dependentId, PersistentItemStatus.Completed);
-        Assert.Equal([false, true], ScriptedCommand.EarlierAttemptUnsettledFlags(dependentKey));
-        Assert.NotNull(await ReadStep(dependentId, s => s.InterruptedAt));
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

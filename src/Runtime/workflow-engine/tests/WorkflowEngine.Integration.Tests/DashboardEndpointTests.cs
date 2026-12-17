@@ -169,11 +169,10 @@ public sealed class DashboardEndpointTests(EngineAppFixture<Program> fixture) : 
     }
 
     [Fact]
-    public async Task Query_StatusFilter_RecognizesDependencyFailedAndAbandoned()
+    public async Task Query_StatusFilter_RecognizesDependencyFailed()
     {
-        // Arrange — a failing workflow with a dependent: the head fails, the dependent lands in
-        // DependencyFailed, and abandoning the head moves it to Abandoned. Both statuses used to be
-        // silently dropped by the query status parser.
+        // Arrange — a failing workflow with a dependent: the head fails and the dependent lands in
+        // DependencyFailed, a status the query status parser used to drop silently.
         fixture.FailPaths("/dash-fail");
 
         var request = _testHelpers.CreateEnqueueRequest([
@@ -189,17 +188,12 @@ public sealed class DashboardEndpointTests(EngineAppFixture<Program> fixture) : 
         var dependentId = enqueueResponse.Workflows[1].DatabaseId;
         await _client.WaitForWorkflowStatus(failedId, PersistentItemStatus.Failed);
         await _client.WaitForWorkflowStatus(dependentId, PersistentItemStatus.DependencyFailed);
-        await _client.AbandonWorkflow(failedId);
 
         using var client = fixture.CreateEngineClient();
 
         // Act
         using var depResponse = await client.GetAsync(
             "/dashboard/query?status=DEPENDENCYFAILED",
-            TestContext.Current.CancellationToken
-        );
-        using var abandonedResponse = await client.GetAsync(
-            "/dashboard/query?status=ABANDONED",
             TestContext.Current.CancellationToken
         );
 
@@ -209,12 +203,6 @@ public sealed class DashboardEndpointTests(EngineAppFixture<Program> fixture) : 
         using var depDoc = JsonDocument.Parse(depJson);
         var depWorkflow = Assert.Single(depDoc.RootElement.GetProperty("workflows").EnumerateArray());
         Assert.Equal(dependentId, depWorkflow.GetProperty("databaseId").GetGuid());
-
-        Assert.Equal(HttpStatusCode.OK, abandonedResponse.StatusCode);
-        var abandonedJson = await abandonedResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var abandonedDoc = JsonDocument.Parse(abandonedJson);
-        var abandonedWorkflow = Assert.Single(abandonedDoc.RootElement.GetProperty("workflows").EnumerateArray());
-        Assert.Equal(failedId, abandonedWorkflow.GetProperty("databaseId").GetGuid());
     }
 
     [Fact]
