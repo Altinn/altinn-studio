@@ -227,7 +227,6 @@ http {
       # still send an unsampled traceparent, and Designer would then drop its spans for negotiation.
       otel_trace off;
       otel_trace_context ignore;
-      proxy_http_version 1.1;
       proxy_set_header Upgrade $http_upgrade;
       proxy_set_header Connection "Upgrade";
       proxy_pass http://designer;
@@ -249,7 +248,6 @@ http {
       if ($spa_rewrite) {
         rewrite ^/[^/]+(/.*)?$ /$spa_path/index.html break;
       }
-      proxy_http_version 1.1;
       proxy_set_header Connection "";
       proxy_set_header Host $host;
       proxy_pass http://$spa_upstream;

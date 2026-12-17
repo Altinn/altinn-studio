@@ -40,22 +40,20 @@ spec:
             - containerPort: {{ .Values.image.containerPorts.lhci }}
             - name: health
               containerPort: 10254
-          # Keep the old pod serving until nginx can reach at least one upstream.
-          # Kubelet stops checking upstreams after the first success.
+          # One upstream can pass startup while others are still retrying DNS.
+          # After two 5s timeouts the third lookup starts at 10s. Give it time to answer.
           startupProbe:
             httpGet:
               path: /startupz
               port: health
+            initialDelaySeconds: 15
             periodSeconds: 5
             timeoutSeconds: 5
             failureThreshold: 24
-          # One upstream can pass startup while others are still retrying DNS.
-          # After two 5s timeouts the third lookup only starts at 10s. Give it time to answer.
           readinessProbe:
             httpGet:
               path: /healthz
               port: health
-            initialDelaySeconds: 15
             periodSeconds: 5
             timeoutSeconds: 2
             failureThreshold: 3
