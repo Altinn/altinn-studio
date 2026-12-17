@@ -32,6 +32,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- `studioctl app upgrade v9` upgrades apps from v8 to v9 faster. ([#22643](https://github.com/Altinn/altinn-studio/pull/22643))
 - `studioctl app upgrade v9` awaits a synchronous `LayoutEvaluator.RemoveHiddenData` call in an async method, since v9 only has the async method. It still lists the calls it cannot await. ([#22463](https://github.com/Altinn/altinn-studio/pull/22463))
 - `studioctl app upgrade` stops before changing any files when Git ignores a destination path. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` leaves the app untouched when it cannot select a target version, while still reporting independent checks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))

@@ -11,23 +11,23 @@ namespace Altinn.Studio.Cli.Upgrade;
 internal sealed class Derived<T> : IDerived
     where T : class
 {
-    private readonly Func<ToolRun, AppFolder, Task<T?>> _tools;
+    private readonly Func<ToolRun, AppSnapshot, ToolFolder, Task<T?>> _work;
 
-    internal Derived(string id, string name, Func<ToolRun, AppFolder, Task<T?>> tools)
+    internal Derived(string id, string name, Func<ToolRun, AppSnapshot, ToolFolder, Task<T?>> work)
     {
         Id = id;
         Name = name;
-        _tools = tools;
+        _work = work;
     }
 
     public string Id { get; }
     public string Name { get; }
 
     async Task<object?> IDerived.Work(ToolRun run, AppSnapshot app, ToolFolder toolFolder) =>
-        await toolFolder.Use(app, folder => _tools(run, folder), run.Token);
+        await _work(run, app, toolFolder);
 }
 
-/// <summary>Makes derived values that tools work out. Tools run one at a time, in a private folder.</summary>
+/// <summary>Makes derived values that tools work out. Each private folder runs one tool at a time.</summary>
 internal static class Derived
 {
     /// <summary>A value worked out in a folder that has the app before the upgrade as files.</summary>
@@ -35,7 +35,16 @@ internal static class Derived
     /// <param name="name">What a person sees the step as.</param>
     /// <param name="work">Works the value out. The folder has every file of the app.</param>
     public static Derived<T> ByTools<T>(string id, string name, Func<ToolRun, AppFolder, Task<T?>> work)
-        where T : class => new(id, name, work);
+        where T : class =>
+        new(id, name, (run, app, toolFolder) => toolFolder.Use(app, folder => work(run, folder), run.Token));
+
+    /// <summary>
+    /// A value worked out in an isolated folder with all the files of the snapshot, so it can run
+    /// concurrently with other derived values.
+    /// </summary>
+    public static Derived<T> InIsolatedFolder<T>(string id, string name, Func<ToolRun, AppFolder, Task<T?>> work)
+        where T : class =>
+        new(id, name, (run, app, toolFolder) => toolFolder.UseIsolated(app, folder => work(run, folder), run.Token));
 }
 
 /// <summary>A derived value, whatever it is a value of.</summary>
@@ -108,6 +117,13 @@ internal sealed class Derivations(
         _worked.TryGetValue(derived, out var worked) && worked.Value.IsCompletedSuccessfully
             ? worked.Value.Result.Value as T
             : throw new InvalidOperationException($"'{derived.Id}' is not worked out.");
+
+    /// <summary>The value when it was worked out and succeeded, or <c>null</c> otherwise.</summary>
+    public T? TryGet<T>(Derived<T> derived)
+        where T : class =>
+        _worked.TryGetValue(derived, out var worked) && worked.Value.IsCompletedSuccessfully
+            ? worked.Value.Result.Value as T
+            : null;
 
     /// <summary>Waits for every working out that was started, so that none outlives the upgrade.</summary>
     public async Task Settled()

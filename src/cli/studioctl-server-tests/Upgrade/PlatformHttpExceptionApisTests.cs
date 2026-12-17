@@ -41,6 +41,31 @@ public sealed class PlatformHttpExceptionApisTests
     private static Task<UpgradeRun> Run(string code, bool compiled) =>
         Run(TestApp.Empty().WithFile(Path, code), compiled);
 
+    [Fact]
+    public async Task RecognizesExceptionThroughAGlobalAliasOutsideTheApp()
+    {
+        var project = _v8.Value.WithLinkedSource(
+            "global using Failure = Altinn.App.Core.Helpers.PlatformHttpException;"
+        );
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Path,
+                """
+                using System.Net;
+                using System.Net.Http;
+                class Client
+                {
+                    Failure Error() => new Failure(new HttpResponseMessage(HttpStatusCode.NotFound), "gone");
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(V8App.Snapshot(app, true, () => project), new PlatformHttpExceptionApis());
+
+        Assert.Contains("new Failure(HttpStatusCode.NotFound,", run.Text(Path), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

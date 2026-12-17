@@ -162,10 +162,11 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
         Lazy<IReadOnlySet<INamedTypeSymbol>> constructed,
         Lazy<CSharpNames> names
     ) =>
-        file.Semantics is { } model
+        file.Semantics is { } model && CSharpFileIndex.Of(file.Root).HasIdentifier("HttpContext")
             ? file
                 .Root.DescendantNodes()
                 .OfType<ClassDeclarationSyntax>()
+                .Where(static declaration => declaration.BaseList is not null)
                 .Select(declaration => Plan.Of(file, model, declaration, constructed, names))
                 .OfType<Plan>()
             : [];
@@ -306,9 +307,12 @@ internal sealed class UserIdFromHttpContextInCallbackCode : IKnownScenario
                 model.GetDeclaredSymbol(declaration) is not { } type
                 || CallbackOf(type) is not { } runs
                 || type.DeclaringSyntaxReferences.Length != 1
-                || declaration
-                    .DescendantTrivia(descendIntoTrivia: true)
-                    .Any(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+                || (
+                    declaration.ContainsDirectives
+                    && declaration
+                        .DescendantTrivia(descendIntoTrivia: true)
+                        .Any(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+                )
             )
             {
                 return null;
