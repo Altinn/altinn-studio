@@ -7,7 +7,6 @@ import fnmatch
 import subprocess
 import sys
 import traceback
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -32,7 +31,6 @@ HASHES: tuple[tuple[str, str], ...] = (
 )
 
 EVALS_URL = "https://github.com/Altinn/altinn-studio/blob/main/src/AI/assistant/benchmarks/EVALS.md#what-ci-does"
-CHECK_COMMAND = 'python -m benchmarks.runner check --include-e2e --label "<your change>"'
 
 # The paths are assistant-relative, and the first rule that matches applies. The second value is a
 # key of AXIS_WORDS. The system prompt and the tools have no path rule, because the check
@@ -113,39 +111,6 @@ NEW_BASELINE_RULES: tuple[tuple[str, str, str], ...] = (
 # Documentation and loader code sit beside the prompts without being one.
 IGNORED: tuple[str, ...] = ("*/README.md", "README.md", "agents/prompts/loader.py")
 
-ASSISTANT_RULES: tuple[tuple[str, str, str], ...] = (
-    (
-        "benchmarks/manifest.py",
-        "manifest",
-        "the behaviors and the evals that test them",
-    ),
-    (
-        "shared/config/base_config.py",
-        "models",
-        "which model each role uses, and its reasoning effort",
-    ),
-    (
-        "agents/core/*",
-        "code",
-        "the agent loop or a model adapter",
-    ),
-    (
-        "agents/services/*",
-        "code",
-        "a service of the assistant, such as the request gate",
-    ),
-    (
-        "agents/workflows/*",
-        "code",
-        "the pipeline that extracts a spec from a form",
-    ),
-    (
-        "agents/altinn/*",
-        "code",
-        "how the assistant writes or validates a layout",
-    ),
-)
-
 
 @dataclass(frozen=True)
 class CheckResult:
@@ -168,7 +133,6 @@ class Hit:
     path: str
     kind: str
     because: str
-    needs_new_baseline: bool
 
 
 @dataclass(frozen=True)
@@ -189,19 +153,7 @@ class Impact:
     drift: tuple[Drift, ...] = field(default_factory=tuple)
 
     @property
-    def baseline_hits(self) -> tuple[Hit, ...]:
-        return tuple(h for h in self.hits if h.needs_new_baseline)
-
-    @property
-    def assistant_hits(self) -> tuple[Hit, ...]:
-        return tuple(h for h in self.hits if not h.needs_new_baseline)
-
-    @property
     def needs_new_baseline(self) -> bool:
-        return bool(self.baseline_hits or self.drift)
-
-    @property
-    def needs_check(self) -> bool:
         return bool(self.hits or self.drift)
 
     @property
@@ -211,10 +163,8 @@ class Impact:
     def explain(self, *, has_new_baseline_file: bool = False, baseline_label: str | None = None) -> CheckResult:
         """Say what the change means for the baseline. `baseline_label` names the run in BASELINE.json."""
         details = self._details(baseline_label)
-        if not self.needs_check:
-            return CheckResult("This change needs no new baseline and no benchmark run.", details=details)
         if not self.needs_new_baseline:
-            return self._assistant_only(details)
+            return CheckResult("This change needs no new baseline.", details=details)
         failed = tuple(d for d in self.drift if d.current is None)
         if failed:
             return _failed_hash(failed, details)
@@ -234,33 +184,16 @@ class Impact:
             width = max(len(d.axis) for d in self.drift)
             details.append("Hashes, in the baseline and in this change:")
             details.extend(f"  {d.axis:<{width}}  {d.baseline}  {d.current or 'failed'}" for d in self.drift)
-        if self.assistant_hits:
-            details.append("Changed files that affect the assistant:")
-            details.extend(f"  {hit.path}" for hit in self.assistant_hits)
         if self.docs_only:
             details.append("Only docstrings, comments or formatting changed in these files, so they do not count:")
             details.extend(f"  {path}" for path in self.docs_only)
         return tuple(details)
 
-    def _assistant_only(self, details: tuple[str, ...]) -> CheckResult:
-        files_per_reason = Counter(hit.because for hit in self.assistant_hits)
-        return CheckResult(
-            "This change needs no new baseline.",
-            body=(
-                "This change affects the assistant, so the scores can change:",
-                *(f"  - {reason} ({n} file{'' if n == 1 else 's'})" for reason, n in files_per_reason.items()),
-                "",
-                "Before you merge, run the benchmark and compare the result with the baseline:",
-                f"  {CHECK_COMMAND}",
-            ),
-            details=details,
-        )
-
     def _why_new_baseline(self) -> list[str]:
         lines: list[str] = []
-        if self.baseline_hits:
+        if self.hits:
             lines.append("This change affects how the benchmark gives scores:")
-            lines.extend(f"  - {h.path} ({AXIS_WORDS[h.kind]}): {h.because}" for h in self.baseline_hits)
+            lines.extend(f"  - {h.path} ({AXIS_WORDS[h.kind]}): {h.because}" for h in self.hits)
         if self.drift:
             if lines:
                 lines.append("")
@@ -271,7 +204,7 @@ class Impact:
     def _needs_new_baseline(self, has_new_baseline_file: bool, details: tuple[str, ...]) -> CheckResult:
         if has_new_baseline_file:
             headline = "The new BASELINE.json is not from this code."
-        elif self.baseline_hits:
+        elif self.hits:
             headline = "This change needs a new baseline."
         else:
             headline = "BASELINE.json is out of date."
@@ -285,15 +218,15 @@ class Impact:
             "The scores in BASELINE.json do not compare with new scores.",
             "Record a new baseline in this pull request. CI does not run the benchmark,",
             "so update the branch with main, then do these steps on your computer:",
-            f"  1. Run: {CHECK_COMMAND}",
+            '  1. Run: python -m benchmarks.runner check --include-e2e --label "<your change>"',
             "  2. Read benchmarks/reports/benchmark.html. Make sure that you accept the scores.",
             "     The benchmark compares later runs with them.",
             f"  3. Run: {BASELINE_COMMAND}",
             "     `check` prints the run id.",
             "  4. Commit benchmarks/BASELINE.json in this pull request.",
         ]
-        if self.baseline_hits:
-            changed = " or the ".join(dict.fromkeys(AXIS_WORDS[h.kind] for h in self.baseline_hits))
+        if self.hits:
+            changed = " or the ".join(dict.fromkeys(AXIS_WORDS[h.kind] for h in self.hits))
             body += ["", f"If you did not want to change the {changed}, revert the change."]
         body += ["", f"More information: {EVALS_URL}"]
         return CheckResult(headline, body=tuple(body), details=details, fails=True)
@@ -388,17 +321,13 @@ def analyze(
             continue
         if any(fnmatch.fnmatch(path, rule) for rule in IGNORED):
             continue
-        needs_new_baseline = True
         found = _match(path, NEW_BASELINE_RULES)
-        if not found:
-            needs_new_baseline = False
-            found = _match(path, ASSISTANT_RULES)
         if not found:
             continue
         if before and _is_docs_only_change(path, before, after or read_working_tree):
             docs_only.append(path)
             continue
-        hits.append(Hit(path, found[0], found[1], needs_new_baseline=needs_new_baseline))
+        hits.append(Hit(path, found[0], found[1]))
     return Impact(hits=tuple(hits), docs_only=tuple(docs_only))
 
 

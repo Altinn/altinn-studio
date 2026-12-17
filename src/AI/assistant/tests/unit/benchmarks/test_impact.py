@@ -70,40 +70,14 @@ def test_a_change_to_the_scoring_code_needs_a_new_baseline():
         assert found.kinds == ("evaluators",), path
 
 
-def test_a_change_to_the_agent_loop_needs_a_run_but_no_new_baseline():
-    found = impact.analyze(["agents/core/loop.py"])
-    assert found.needs_check
+def test_other_changes_need_no_new_baseline():
+    """A change to the agent loop, the models or the manifest can change a score, but the baseline stays correct."""
+    paths = ["agents/core/loop.py", "shared/config/base_config.py", "benchmarks/manifest.py", "README.md"]
+    found = impact.analyze([*paths, "tests/unit/benchmarks/test_report.py"])
     assert not found.needs_new_baseline
     result = found.explain()
     assert not result.fails
     assert result.headline == "This change needs no new baseline."
-    assert "  - the agent loop or a model adapter (1 file)" in result.body
-
-
-def test_a_change_to_the_models_needs_a_run_but_no_new_baseline():
-    found = impact.analyze(["shared/config/base_config.py"])
-    assert found.needs_check
-    assert not found.needs_new_baseline
-
-
-def test_the_manifest_needs_a_run_but_no_new_baseline():
-    """A new behavior in the manifest does not change how the benchmark gives scores."""
-    found = impact.analyze(["benchmarks/manifest.py"])
-    assert found.needs_check
-    assert not found.needs_new_baseline
-
-
-def test_an_unrelated_change_needs_nothing():
-    found = impact.analyze(["README.md", "charts/values.yaml", "src/Designer/frontend/x.tsx"])
-    assert not found.needs_check
-    assert not found.needs_new_baseline
-    assert found.explain().headline == "This change needs no new baseline and no benchmark run."
-
-
-def test_a_change_to_the_tests_needs_nothing():
-    """The tests do not change a score."""
-    found = impact.analyze(["tests/unit/benchmarks/test_report.py"])
-    assert not found.needs_check
 
 
 def test_repo_relative_and_assistant_relative_paths_both_work():
@@ -111,12 +85,6 @@ def test_repo_relative_and_assistant_relative_paths_both_work():
     a = impact.analyze(["src/AI/assistant/benchmarks/datasets/gates_scope.jsonl"])
     b = impact.analyze(["benchmarks/datasets/gates_scope.jsonl"])
     assert a.kinds == b.kinds == ("dataset",)
-
-
-def test_both_kinds_of_change_are_reported():
-    found = impact.analyze(["benchmarks/datasets/x.jsonl", "agents/core/loop.py"])
-    assert found.needs_new_baseline
-    assert found.baseline_hits and found.assistant_hits
 
 
 def test_the_check_says_one_thing_about_the_baseline(capsys):
@@ -157,7 +125,7 @@ class TestTheHashesDecideForThePromptAndTheTools:
     def test_equal_hashes_need_nothing(self, capsys):
         code, said = self._report(capsys, dict(RECORDED))
         assert code == 0
-        assert "no new baseline and no benchmark run" in said
+        assert "This change needs no new baseline." in said
 
     def test_a_different_hash_fails_also_without_a_path_rule(self, capsys):
         """No path rule matches `agentic_loop_node.py`, but this file sets the tools of the assistant."""
@@ -223,7 +191,7 @@ def test_every_rule_matches_a_file_that_exists():
         for path in ASSISTANT_ROOT.rglob("*")
         if path.is_file() and "__pycache__" not in path.parts
     ]
-    for pattern, _kind, _because in impact.NEW_BASELINE_RULES + impact.ASSISTANT_RULES:
+    for pattern, _kind, _because in impact.NEW_BASELINE_RULES:
         matched = any(fnmatch.fnmatch(path, pattern) for path in tracked)
         assert matched, f"{pattern} matches no file in the repo"
 
@@ -238,7 +206,7 @@ def test_a_new_baseline_rule_names_an_axis_that_stops_a_comparison():
 
 
 def test_every_rule_says_why_in_words_a_reviewer_can_use():
-    for _pattern, _kind, because in impact.NEW_BASELINE_RULES + impact.ASSISTANT_RULES:
+    for _pattern, _kind, because in impact.NEW_BASELINE_RULES:
         assert len(because) > 20, because
         assert not because.endswith("."), "the reason is a clause, not a sentence"
 
@@ -325,10 +293,6 @@ class TestTheFailureTellsYouWhatToDo:
         code, text = self._run_impact(["benchmarks/datasets/gates_scope.jsonl", "benchmarks/BASELINE.json"])
         assert code == 0
         assert "and it has one" in text
-
-    def test_a_change_to_the_assistant_passes(self):
-        code, _text = self._run_impact(["agents/core/loop.py"])
-        assert code == 0
 
     def test_without_strict_it_reports_and_does_not_fail(self):
         """A developer can run the check before a push, and the command does not fail."""
@@ -605,9 +569,9 @@ def test_the_check_reads_old_files_at_origin_main_by_default(monkeypatch):
 
 
 class TestOnlyACodeChangeCounts:
-    """A change to a docstring, a comment or the format needs no run."""
+    """A change to a docstring, a comment or the format needs no new baseline."""
 
-    PATH = "agents/core/tools/edit_file_tool.py"
+    PATH = "benchmarks/evaluators.py"
     SOURCE = '''\
 """Module docstring."""
 
@@ -651,28 +615,20 @@ def run(args):
     def test_a_class_docstring_change_counts(self):
         """Pydantic copies a class docstring into the tool's input schema."""
         found = self._analyze(self.SOURCE.replace("Pydantic copies this text into the input schema.", "New text."))
-        assert found.kinds == ("code",)
+        assert found.kinds == ("evaluators",)
 
     def test_a_code_change_counts(self):
         found = self._analyze(self.SOURCE.replace("return args.path", "return args"))
-        assert found.kinds == ("code",)
+        assert found.kinds == ("evaluators",)
 
     def test_a_new_file_counts(self):
-        assert self._analyze(self.SOURCE, old_source=None).kinds == ("code",)
+        assert self._analyze(self.SOURCE, old_source=None).kinds == ("evaluators",)
 
     def test_a_deleted_file_counts(self):
-        assert self._analyze(None).kinds == ("code",)
+        assert self._analyze(None).kinds == ("evaluators",)
 
     def test_a_file_that_does_not_parse_counts(self):
-        assert self._analyze(self.SOURCE + "def (:\n").kinds == ("code",)
-
-    def test_a_docstring_change_in_assistant_code_needs_no_run(self):
-        found = impact.analyze(
-            ["agents/core/loop.py"],
-            before=lambda _path: '"""Old."""\n',
-            after=lambda _path: '"""New."""\n',
-        )
-        assert not found.needs_check
+        assert self._analyze(self.SOURCE + "def (:\n").kinds == ("evaluators",)
 
     def test_the_check_never_compares_a_markdown_file_as_code(self):
         found = impact.analyze(

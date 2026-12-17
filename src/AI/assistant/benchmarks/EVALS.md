@@ -121,7 +121,8 @@ file, and it cannot disagree with `check`. The job fails also when a change on m
 different. Then the baseline is already out of date, and your pull request records the new one.
 
 A change to other code of the assistant needs no new baseline, because the old baseline is still a correct comparison.
-Run `check --include-e2e` before you merge it. A change to only comments, formatting or docstrings changes no score.
+If you think that a change can make the assistant worse, run `check --include-e2e` before you merge it. A change to
+only the comments, the format or the docstrings of the scoring code needs no new baseline.
 
 When the job fails, its log shows what to do. To get the result before you push, run the same check on your computer:
 
