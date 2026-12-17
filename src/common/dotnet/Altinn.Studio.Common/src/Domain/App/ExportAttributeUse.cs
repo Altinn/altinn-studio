@@ -29,7 +29,7 @@ public
 #else
 internal
 #endif
-sealed record ExportAttributeUse(AppFilePath File, ExportAttributeKind Attribute)
+sealed record ExportAttributeUse(AppPath File, ExportAttributeKind Attribute)
 {
     /// <summary>The attribute as the file writes it, such as <c>export-ignore</c>.</summary>
     public string Name => NameOf(Attribute);

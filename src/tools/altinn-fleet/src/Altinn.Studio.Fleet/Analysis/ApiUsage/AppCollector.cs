@@ -364,7 +364,7 @@ internal static class AppCollector
     /// The app's test projects: those that use <c>Microsoft.NET.Test.Sdk</c> and reference an Altinn.App package or
     /// the app's project.
     /// </summary>
-    internal static IEnumerable<AppFilePath> TestProjects(AppDescription description)
+    internal static IEnumerable<AppPath> TestProjects(AppDescription description)
     {
         if (description.AppProject is not { Path: { } app })
         {
@@ -376,7 +376,7 @@ internal static class AppCollector
             .Where(p => p.Path != app && References(p, "Microsoft.NET.Test.Sdk"))
             .Where(p =>
                 p.PackageReferences.Any(r => r.Name.StartsWith("Altinn.App.", StringComparison.OrdinalIgnoreCase))
-                || p.ProjectReferences.Any(r => r.Is(app.Value))
+                || p.ProjectReferences.Any(r => r.Equals(app, StringComparison.OrdinalIgnoreCase))
             )
             .Select(p => p.Path);
     }
@@ -384,7 +384,7 @@ internal static class AppCollector
     private static bool References(ProjectDescription.WellFormed project, string package) =>
         project.PackageReferences.Any(r => r.Name.Equals(package, StringComparison.OrdinalIgnoreCase));
 
-    private static string FullPath(string appDir, AppFilePath path) => Path.GetFullPath(Path.Join(appDir, path.Value));
+    private static string FullPath(string appDir, AppPath path) => Path.GetFullPath(Path.Join(appDir, path.Value));
 
     private static HashSet<string> DocumentPaths(Project project) =>
         project.Documents.Select(d => d.FilePath).OfType<string>().ToHashSet(StringComparer.Ordinal);
