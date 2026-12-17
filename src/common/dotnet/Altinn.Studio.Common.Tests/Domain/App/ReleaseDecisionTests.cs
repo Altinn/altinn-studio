@@ -136,6 +136,32 @@ public sealed class ReleaseDecisionTests
         Assert.Equal(line, Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line.Name);
     }
 
+    // An app on the packages that the label publishes from a pull request, as the template has its project, gets the
+    // runtime version and the line from them.
+    [Fact]
+    public void Accept_BuildsAnAppOnExperimentalPackagesWithoutADockerfileWithTheDefaultOfItsLine()
+    {
+        const string version = "9.0.0-preview.18.pr.22380.gecc5881f";
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(
+                Files(
+                    (
+                        "App/App.csproj",
+                        "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework>"
+                            + "<AssemblyName>Altinn.Application</AssemblyName></PropertyGroup><ItemGroup>"
+                            + $"<PackageReference Include=\"Altinn.App.Api.Experimental\" Version=\"{version}\" />"
+                            + $"<PackageReference Include=\"Altinn.App.Core.Experimental\" Version=\"{version}\" />"
+                            + "</ItemGroup></Project>"
+                    )
+                )
+            )
+        );
+
+        Assert.Equal(9, release.RuntimeVersion.Number);
+        Assert.Equal(version, release.LibraryVersion?.Value);
+        Assert.Equal("9-11.0", Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line.Name);
+    }
+
     // The default copies the repository, so the build reads the same Directory.Build.props.
     [Fact]
     public void Accept_ReadsTheTargetFrameworkFromDirectoryBuildProps()
