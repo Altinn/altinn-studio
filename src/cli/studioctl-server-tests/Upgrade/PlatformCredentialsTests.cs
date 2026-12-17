@@ -8,7 +8,7 @@ namespace Studioctl.Tests.Upgrade;
 /// <summary>
 /// The subscription key, the platform access token and JWTCookieAuthentication, which v8 brought to the app and v9
 /// does not: <see cref="PlatformCredentialSettings"/>, <see cref="SubscriptionKeyHeaders"/>,
-/// <see cref="AuthenticationPackageApis"/> and the detectors of <see cref="RemovedPlatformCredentialApis"/>.
+/// <see cref="AuthenticationPackageUsings"/> and the detectors of <see cref="RemovedPlatformCredentialApis"/>.
 /// </summary>
 public sealed class PlatformCredentialsTests
 {
@@ -117,10 +117,10 @@ public sealed class PlatformCredentialsTests
         Assert.Empty(run.Step("app.platformCredentialSettings").Findings);
     }
 
-    // --- Claim types and using directives ---
+    // --- Using directives ---
 
     [Fact]
-    public async Task ClaimTypesMoveToAltinnClaimTypesAndTheUsingDirectiveFollows()
+    public async Task AUsingDirectiveGoesWhenNothingInTheFileUsesItsNamespace()
     {
         var run = await UpgradeRun.Of(
             Code(
@@ -132,102 +132,36 @@ public sealed class PlatformCredentialsTests
                 public class Handler
                 {
                     public string? Id(ClaimsPrincipal user) => user.FindFirst(AltinnCoreClaimTypes.UserId)?.Value;
-                    public Claim Party(string id) => new(AltinnCore.Authentication.Constants.AltinnCoreClaimTypes.PartyID, id);
                 }
                 """
             ),
-            new AuthenticationPackageApis()
+            new AuthenticationPackageUsings()
         );
 
         Assert.Equal(
             """
             using System.Security.Claims;
-            using Altinn.App.Core.Constants;
+            using AltinnCore.Authentication.Constants;
 
             public class Handler
             {
-                public string? Id(ClaimsPrincipal user) => user.FindFirst(AltinnClaimTypes.UserId)?.Value;
-                public Claim Party(string id) => new(AltinnClaimTypes.PartyId, id);
+                public string? Id(ClaimsPrincipal user) => user.FindFirst(AltinnCoreClaimTypes.UserId)?.Value;
             }
             """,
             run.Text(Path)
         );
-        var findings = run.Step("csharp.authenticationPackageApis").Findings;
-        Assert.Equal(
-            ["v9.csharp.altinnClaimTypes", "v9.csharp.authenticationPackageUsings"],
-            findings.Select(finding => finding.Code)
-        );
-        Assert.Equal(
-            [At(7, "AltinnCoreClaimTypes.UserId"), At(8, "AltinnCoreClaimTypes.PartyID")],
-            findings[0].Evidence
-        );
-        Assert.Equal(
-            [At(2, "using AltinnCore.Authentication.Constants"), At(3, "using AltinnCore.Authentication.Utils")],
-            findings[1].Evidence
-        );
-    }
-
-    [Fact]
-    public async Task AClaimTypeIsWrittenWithItsNamespaceWhereAUsingDirectiveCouldMakeANameAmbiguous()
-    {
-        var run = await UpgradeRun.Of(
-            Code(
-                """
-                using AltinnCore.Authentication.Constants;
-                using Other;
-
-                public class Handler { string a = AltinnCoreClaimTypes.UserId; string b = General.Name; }
-                """
-            ),
-            new AuthenticationPackageApis()
-        );
-
-        Assert.Equal(
-            """
-            using Other;
-
-            public class Handler { string a = Altinn.App.Core.Constants.AltinnClaimTypes.UserId; string b = General.Name; }
-            """,
-            run.Text(Path)
-        );
-    }
-
-    [Fact]
-    public async Task AFileThatImportsTheNamespaceGetsNoSecondUsingDirective()
-    {
-        var run = await UpgradeRun.Of(
-            Code(
-                """
-                using Altinn.App.Core.Constants;
-                using AltinnCore.Authentication.Constants;
-
-                public class Handler { string a = AltinnCoreClaimTypes.UserId + General.AppTokenName; }
-                """
-            ),
-            new AuthenticationPackageApis()
-        );
-
-        Assert.Equal(
-            """
-            using Altinn.App.Core.Constants;
-
-            public class Handler { string a = AltinnClaimTypes.UserId + General.AppTokenName; }
-            """,
-            run.Text(Path)
-        );
+        var finding = Assert.Single(run.Step("csharp.authenticationPackageUsings").Findings);
+        Assert.Equal("v9.csharp.authenticationPackageUsings", finding.Code);
+        Assert.Equal([At(3, "using AltinnCore.Authentication.Utils")], finding.Evidence);
     }
 
     [Theory]
-    // A claim type v9 has no constant for.
+    // A claim type, which the upgrade does not rewrite.
     [InlineData(
-        "using AltinnCore.Authentication.Constants;\n\npublic class H { string a = AltinnCoreClaimTypes.Developer; }"
+        "using AltinnCore.Authentication.Constants;\n\npublic class H { string a = AltinnCoreClaimTypes.UserId; }"
     )]
-    // A type of the namespace that v9 does not have, which the Key Vault code uses.
+    // A type of the namespace, which the Key Vault code uses.
     [InlineData("using AltinnCore.Authentication.Constants;\n\npublic class H { KeyVaultSettings? s; }")]
-    // The app's own type of that name.
-    [InlineData(
-        "public class H { string a = AltinnCoreClaimTypes.UserId; }\npublic static class AltinnCoreClaimTypes { public const string UserId = \"u\"; }"
-    )]
     // A name only in code a preprocessor condition leaves out.
     [InlineData(
         "using AltinnCore.Authentication.Utils;\n\npublic class H {\n#if NEVER\n    string t = JwtTokenUtil.GetTokenFromContext(null, \"c\");\n#endif\n}"
@@ -236,10 +170,10 @@ public sealed class PlatformCredentialsTests
     [InlineData("global using AltinnCore.Authentication.JwtCookie;")]
     public async Task CodeThatStillNeedsThePackageIsLeftForAPerson(string code)
     {
-        var run = await UpgradeRun.Of(Code(code), new AuthenticationPackageApis());
+        var run = await UpgradeRun.Of(Code(code), new AuthenticationPackageUsings());
 
         Assert.Equal(code, run.Text(Path));
-        Assert.Empty(run.Step("csharp.authenticationPackageApis").Findings);
+        Assert.Empty(run.Step("csharp.authenticationPackageUsings").Findings);
     }
 
     [Fact]
@@ -254,7 +188,7 @@ public sealed class PlatformCredentialsTests
                 public class Handler { IAccessTokenGenerator? generator; }
                 """
             ),
-            new AuthenticationPackageApis()
+            new AuthenticationPackageUsings()
         );
 
         Assert.Equal(
@@ -417,7 +351,7 @@ public sealed class PlatformCredentialsTests
     }
 
     [Fact]
-    public async Task WhatTheRewriteLeavesOfJwtCookieAuthenticationIsFound()
+    public async Task WhatIsLeftOfJwtCookieAuthenticationIsFoundAndEachClaimTypeOnItsOwn()
     {
         var app = Code(
             """
@@ -428,32 +362,66 @@ public sealed class PlatformCredentialsTests
             public class Setup
             {
                 string id = AltinnCoreClaimTypes.UserId;
-                string developer = AltinnCoreClaimTypes.Developer;
+                string party = AltinnCore.Authentication.Constants.AltinnCoreClaimTypes.PartyID;
+                string type = nameof(AltinnCoreClaimTypes);
                 public void Add(Services services) => services.AddAuthentication().AddJwtCookie(o => { });
                 public string Token(object context) => JwtTokenUtil.GetTokenFromContext(context, "c");
             }
             """
         );
 
-        var left = await Left(
-            RemovedPlatformCredentialApis.AuthenticationPackage,
-            app,
-            compiled: false,
-            new AuthenticationPackageApis()
+        var run = await UpgradeRun.Of(
+            V8App.Snapshot(app, compiled: false, () => _v8.Value),
+            new AuthenticationPackageUsings(),
+            new RemovedApis(
+                RemovedPlatformCredentialApis.AuthenticationPackage,
+                RemovedPlatformCredentialApis.ClaimTypes
+            )
         );
 
+        var findings = run.Step("csharp.removedApis").Findings;
         Assert.Equal(
-            // The rewrite of the user id claim type added a using directive at the top.
+            ["v9.api.replaceJwtCookieAuthentication", "v9.api.altinnCoreClaimTypes"],
+            findings.Select(f => f.Code)
+        );
+        Assert.Equal(
             [
-                At(2, "using AltinnCore.Authentication.Constants"),
-                At(3, "using AltinnCore.Authentication.JwtCookie"),
-                At(4, "using AltinnCore.Authentication.Utils"),
-                At(9, "AltinnCoreClaimTypes"),
+                At(1, "using AltinnCore.Authentication.Constants"),
+                At(2, "using AltinnCore.Authentication.JwtCookie"),
+                At(3, "using AltinnCore.Authentication.Utils"),
                 At(10, "AddJwtCookie"),
                 At(11, "GetTokenFromContext"),
                 At(11, "JwtTokenUtil"),
             ],
-            left
+            findings[0].Evidence
         );
+        Assert.Equal(
+            [
+                At(7, "AltinnCoreClaimTypes.UserId"),
+                At(8, "AltinnCoreClaimTypes.PartyID"),
+                At(9, "AltinnCoreClaimTypes"),
+            ],
+            findings[1].Evidence
+        );
+        Assert.Equal(FindingKind.Manual, findings[1].Kind);
+        Assert.Contains("the UserId of Authenticated.User", findings[1].Message, StringComparison.Ordinal);
+        Assert.Contains("the UserPartyId of Authenticated.User", findings[1].Message, StringComparison.Ordinal);
+        Assert.Contains("the Name of Authenticated.ServiceOwner", findings[1].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AClaimTypeOfTheAppsOwnTypeOfThatNameIsNotFound()
+    {
+        var app = Code(
+            """
+            public static class AltinnCoreClaimTypes { public const string Org = "o"; }
+
+            public class Reader { string org = AltinnCoreClaimTypes.Org; }
+            """
+        );
+
+        var left = await Left(RemovedPlatformCredentialApis.ClaimTypes, app, compiled: false);
+
+        Assert.Empty(left);
     }
 }

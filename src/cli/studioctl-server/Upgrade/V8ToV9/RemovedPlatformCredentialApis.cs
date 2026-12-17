@@ -11,7 +11,7 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// The code of the packages v8 brought to the app for its credentials, which v9 does not: the subscription key and the
 /// platform access token, which the platform proxy adds to each call to the platform, and
 /// <c>JWTCookieAuthentication</c>, whose authentication the libraries do themselves.
-/// <see cref="AuthenticationPackageApis"/> and <see cref="SubscriptionKeyHeaders"/> change what they can, and these
+/// <see cref="AuthenticationPackageUsings"/> and <see cref="SubscriptionKeyHeaders"/> change what they can, and these
 /// find what is left in the code as those leave it.
 /// </summary>
 internal static class RemovedPlatformCredentialApis
@@ -19,6 +19,8 @@ internal static class RemovedPlatformCredentialApis
     private const string AccessTokenClient = "Altinn.Common.AccessTokenClient";
     private const string AccessTokenHeader = "PlatformAccessToken";
     private const string AuthenticationNamespace = "AltinnCore.Authentication";
+    private const string ClaimTypesName = "AltinnCoreClaimTypes";
+    private const string ClaimTypesFullName = "AltinnCore.Authentication.Constants." + ClaimTypesName;
 
     private static readonly IReadOnlySet<string> _subscriptionKeyMembers = Names(
         "SubscriptionKey",
@@ -35,7 +37,6 @@ internal static class RemovedPlatformCredentialApis
     );
 
     private static readonly IReadOnlySet<string> _authenticationTypes = Names(
-        "AltinnCoreClaimTypes",
         "JwtTokenUtil",
         "CertificateSettings",
         "JwtCookieDefaults",
@@ -93,8 +94,8 @@ internal static class RemovedPlatformCredentialApis
     };
 
     /// <summary>
-    /// What the app uses of <c>JWTCookieAuthentication</c> beyond the claim types v9 has and using directives that
-    /// nothing reads.
+    /// What the app uses of <c>JWTCookieAuthentication</c> beyond its claim types, which <see cref="ClaimTypes"/>
+    /// finds, and using directives that nothing reads.
     /// </summary>
     public static readonly RemovedApi AuthenticationPackage = new(
         "v9.api.replaceJwtCookieAuthentication",
@@ -102,16 +103,58 @@ internal static class RemovedPlatformCredentialApis
             + "brought with the app libraries. The libraries authenticate the runtime cookie and bearer tokens "
             + "themselves, under the JwtCookie scheme, so remove an authentication setup of the app's own, such as "
             + "AddJwtCookie. Read the caller from IAuthenticationContext.Current, and its token from "
-            + "Current.Token, instead of JwtTokenUtil. For a claim type, use AltinnClaimTypes in "
-            + "Altinn.App.Core.Constants, or the claim's URN, such as \"urn:altinn:developer\", for one it does not "
-            + "have. Found at:",
+            + "Current.Token, instead of JwtTokenUtil. Found at:",
         file =>
         {
-            var qualified = Qualified(file.Root, AuthenticationNamespace).ToList();
+            var qualified = Qualified(file.Root, AuthenticationNamespace)
+                .Where(use => !use.Symbol.Contains(ClaimTypesName, StringComparison.Ordinal))
+                .ToList();
             var named = Types(file.Root, _authenticationTypes)
                 .Concat(Calls(file.Root, _authenticationCalls))
                 .Where(use => !qualified.Any(whole => whole.At.Span.Contains(use.At.Span)));
             return Usings(file.Root, AuthenticationNamespace).Concat(qualified).Concat(named);
+        }
+    );
+
+    /// <summary>
+    /// The claim types of <c>JWTCookieAuthentication</c>, which v9 apps do not have: the libraries have no claim type
+    /// constants, and an app reads the caller from <c>IAuthenticationContext</c> instead of its claims. A use of the
+    /// app's own type of that name is not found, and a using directive is left to <see cref="AuthenticationPackage"/>.
+    /// </summary>
+    /// <remarks>
+    /// The user id in code v9 runs only in a workflow engine callback is rewritten by
+    /// <see cref="UserIdFromHttpContextInCallbackCode"/>, so what it leaves is found here. Elsewhere a read of a
+    /// claim becomes a read of <c>Current</c> only with the case of the caller, which the claim does not say: an
+    /// enterprise user has a user id claim and is an <c>Authenticated.Org</c> in v9.
+    /// </remarks>
+    public static readonly RemovedApi ClaimTypes = new(
+        "v9.api.altinnCoreClaimTypes",
+        "v9 apps do not read the caller's claims: AltinnCoreClaimTypes goes with the JWTCookieAuthentication package, "
+            + "and the app libraries have no claim type constants. Read the caller from IAuthenticationContext.Current "
+            + "instead, by its case. For UserId: the UserId of Authenticated.User. For PartyID: the UserPartyId of "
+            + "Authenticated.User, the user's own party (its SelectedPartyId is the party the user acts for). For Org: "
+            + "the Name of Authenticated.ServiceOwner. For OrgNumber: the OrgNo of Authenticated.Org or "
+            + "Authenticated.ServiceOwner. For UserName: the Username of Authenticated.User. For AuthenticationLevel "
+            + "and AuthenticateMethod: the AuthenticationLevel and AuthenticationMethod of each case. Found at:",
+        file =>
+        {
+            if (!CSharpFileIndex.Of(file.Root).HasIdentifier(ClaimTypesName))
+                return [];
+            var members = (
+                from access in file.Root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+                where
+                    access.IsKind(SyntaxKind.SimpleMemberAccessExpression)
+                    && Trailing(access.Expression) == ClaimTypesName
+                    && file.Names.Refers(access.Expression, ClaimTypesFullName)
+                select new ApiUse(access, $"{ClaimTypesName}.{access.Name.Identifier.ValueText}")
+            ).ToList();
+            var others = TypeReferences(file.Root, Names(ClaimTypesName))
+                .Where(use =>
+                    use.At.FirstAncestorOrSelf<UsingDirectiveSyntax>() is null
+                    && file.Names.Refers(use.At, ClaimTypesFullName)
+                )
+                .Where(use => !members.Any(member => member.At.Span.Contains(use.At.Span)));
+            return members.Concat(others);
         }
     );
 

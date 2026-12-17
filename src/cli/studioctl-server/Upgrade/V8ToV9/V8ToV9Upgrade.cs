@@ -321,7 +321,7 @@ internal sealed class V8ToV9Upgrade(
             new AppConfigurationCalls(),
             new SubscriptionKeyHeaders(),
             // After the migrations that remove code, so that a using directive they leave unused goes.
-            new AuthenticationPackageApis(),
+            new AuthenticationPackageUsings(),
             new RedundantUsings(),
             // Reports what the C# migrations leave, so it waits for them as they wait for the framework.
             new Requiring(new RemovedApis(), ProjectFramework.MigrationId, onlyToEdit: false),
