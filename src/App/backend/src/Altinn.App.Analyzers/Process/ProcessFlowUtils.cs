@@ -544,6 +544,52 @@ internal static class ProcessFlowUtils
         }
     }
 
+    /// <summary>
+    /// Whether the condition is <c>["equals", ["gatewayAction"], action]</c>, with the arguments in either order, so
+    /// that it holds for that action alone. So does <c>["not", ...]</c> around the <c>notEquals</c> of the two. A
+    /// condition of any other shape is not counted, whatever it holds for.
+    /// </summary>
+    internal static bool HoldsOnlyForAction(string condition, string action) =>
+        ComparesGatewayAction(condition, equal: true, action);
+
+    /// <summary>
+    /// Whether the condition is <c>["notEquals", ["gatewayAction"], action]</c>, with the arguments in either order,
+    /// so that it holds for every action but that one, and for none. So does <c>["not", ...]</c> around the
+    /// <c>equals</c> of the two. A condition of any other shape is not counted.
+    /// </summary>
+    internal static bool HoldsForEveryActionBut(string condition, string action) =>
+        ComparesGatewayAction(condition, equal: false, action);
+
+    private static bool ComparesGatewayAction(string condition, bool equal, string action)
+    {
+        using var reader = new NanoJsonReader(allowTrailingCommas: true, allowDuplicateKeys: true);
+        return reader.TryRead(condition, out var root, out _) && Compares(root, equal);
+
+        bool Compares(NanoJsonValue value, bool equal)
+        {
+            var items = value.EnumerateArray().ToList();
+            if (items.Count == 2 && IsFunction(items[0], "not"))
+            {
+                return Compares(items[1], !equal);
+            }
+
+            return items.Count == 3
+                && IsFunction(items[0], equal ? "equals" : "notEquals")
+                && (
+                    (IsGatewayAction(items[1]) && IsString(items[2], action))
+                    || (IsGatewayAction(items[2]) && IsString(items[1], action))
+                );
+        }
+
+        static bool IsGatewayAction(NanoJsonValue item) =>
+            item.EnumerateArray().ToList() is { Count: 1 } call && IsFunction(call[0], "gatewayAction");
+
+        static bool IsFunction(NanoJsonValue item, string name) =>
+            item.TryGetString(out var function) && function.Trim() == name;
+
+        static bool IsString(NanoJsonValue item, string text) => item.StringEquals(text);
+    }
+
     private static string FlowName(XElement flow) =>
         Id(flow) is { } id ? $"sequence flow '{id}'" : "a sequence flow without an id";
 

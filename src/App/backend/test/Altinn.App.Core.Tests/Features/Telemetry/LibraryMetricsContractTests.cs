@@ -69,7 +69,7 @@ public class LibraryMetricsContractTests
             OrderTypeExtensions
                 .GetValues()
                 .Select(t => t.ToStringFast(useMetadataAttributes: true))
-                .SequenceEqual(["sms", "email", "future"]),
+                .SequenceEqual(["future"]),
             Contract
         );
         Assert.True(

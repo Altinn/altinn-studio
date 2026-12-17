@@ -85,7 +85,8 @@ public class RepositoryController : ControllerBase
     /// <remarks>
     /// All parameters create the search parameters. With <paramref name="excludeNonAppRepos"/>, the shared
     /// repositories ({owner}-datamodels, {owner}-content and {owner}-resources) are left out of the page and the
-    /// total count, and the page count stays Gitea's. It can't be combined with a keyword.
+    /// total count, and the page count stays Gitea's. It can't be combined with a keyword. Archived repositories are
+    /// left out unless <paramref name="includeArchived"/> is set.
     /// </remarks>
     /// <returns>List of filtered repositories that user has access to.</returns>
     [AllowApiKey]
@@ -98,7 +99,8 @@ public class RepositoryController : ControllerBase
         [FromQuery] string? order,
         [FromQuery] int page,
         [FromQuery] int limit,
-        [FromQuery] bool excludeNonAppRepos = false
+        [FromQuery] bool excludeNonAppRepos = false,
+        [FromQuery] bool includeArchived = false
     )
     {
         if (excludeNonAppRepos && !string.IsNullOrEmpty(keyword))
@@ -114,6 +116,7 @@ public class RepositoryController : ControllerBase
             Order = order,
             Page = page,
             Limit = limit,
+            IncludeArchived = includeArchived,
         };
         return excludeNonAppRepos
             ? await _appRepositorySearchService.SearchApps(searchOptions)

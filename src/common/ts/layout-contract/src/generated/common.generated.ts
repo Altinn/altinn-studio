@@ -118,6 +118,7 @@ export interface GlobalPageSettingsFromSchema {
   expandedWidth?: boolean;
   showProgress?: boolean;
   hideOptionalIndicator?: boolean;
+  requiredIndicatorStyle?: 'tag' | 'asterisk';
   autoSaveBehavior?: 'onChangeFormData' | 'onChangePage';
   navigationTitle?: ExprValToActualOrExpr<ExprVal.String>;
   taskNavigation?: (NavigationTaskFromSchema | NavigationReceiptFromSchema)[];
@@ -667,4 +668,4 @@ export interface TRBSummarizable {
   summaryAccessibleTitle?: ExprValToActualOrExpr<ExprVal.String>;
 }
 
-// Source hash: 84104de81ad12b42648c8ba4722608aea1952b103b65ae4c3155e88fcec5971d
+// Source hash: c0961dccf4e483861c0d729d875e37d0774897c9266f613bb04b7d18731ec2a2

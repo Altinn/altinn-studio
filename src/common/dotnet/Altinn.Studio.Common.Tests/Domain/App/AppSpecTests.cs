@@ -17,10 +17,11 @@ using Assert = Xunit.Assert;
 
 // The fixtures in src/common/app-contract/testdata/app-yaml are the specification of deployment/app.yaml, which the
 // tests give the reader as an app's only file. A valid file has beside it the record Designer writes, which the Go
-// tests read. An invalid file lists the problems it has in "# expect: <path> <kind> <name>=<value> ..." lines, with each
-// value of the case in the order the case declares them, by its name in camel case. A list's items are joined with
-// commas, and a value that is empty or has a space or a quote in it is written as a JSON string, such as
-// value="2 cores". The YAML parser's own message is left out.
+// tests read. An invalid file lists the problems it has in "# expect: <path> <range> <kind> <name>=<value> ..." lines.
+// The range is the line and column it starts at and the ones it ends before, such as 7:9-8:15, or - when the problem
+// has none. Then comes each value of the case in the order the case declares them, by its name in camel case. A list's
+// items are joined with commas, and a value that is empty or has a space or a quote in it is written as a JSON string,
+// such as value="2 cores". The YAML parser's own message is left out.
 public sealed class AppSpecTests
 {
     private const string ExpectPrefix = "# expect: ";
@@ -71,7 +72,7 @@ public sealed class AppSpecTests
 
         var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content));
 
-        Assert.Equal("/ TooDeep line=1 column=38 maxDepth=32", Line(Assert.Single(invalid.Problems)));
+        Assert.Equal("/ 1:38-1:38 TooDeep maxDepth=32", Line(Assert.Single(invalid.Problems)));
     }
 
     // The build writes the record in one argument, which Linux takes up to 128 KiB of.
@@ -96,7 +97,7 @@ public sealed class AppSpecTests
         }
 
         var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(file);
-        Assert.Equal("/ RecordTooLarge maxKibibytes=32", Line(Assert.Single(invalid.Problems)));
+        Assert.Equal("/ - RecordTooLarge maxKibibytes=32", Line(Assert.Single(invalid.Problems)));
     }
 
     [Fact]
@@ -134,7 +135,10 @@ public sealed class AppSpecTests
 
     private static string Line(AppSpecProblem problem)
     {
-        var parts = new List<string> { problem.Path, problem.GetType().Name };
+        string range = problem.Range is { Start: var start, End: var end }
+            ? string.Create(CultureInfo.InvariantCulture, $"{start.Line}:{start.Column}-{end.Line}:{end.Column}")
+            : "-";
+        var parts = new List<string> { problem.Path, range, problem.GetType().Name };
         PropertyInfo[] values = problem
             .GetType()
             .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);

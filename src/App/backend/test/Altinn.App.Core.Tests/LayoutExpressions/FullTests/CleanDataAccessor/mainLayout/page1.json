@@ -12,6 +12,15 @@
                 }
             },
             {
+                "id": "keptTitle",
+                "type": "Input",
+                "hidden": ["dataModel", "HideMainTitle"],
+                "removeWhenHidden": false,
+                "dataModelBindings": {
+                    "simpleBinding": "KeptTitle"
+                }
+            },
+            {
                 "id": "mainComponentGroup",
                 "type": "RepeatingGroup",
                 "dataModelBindings": {

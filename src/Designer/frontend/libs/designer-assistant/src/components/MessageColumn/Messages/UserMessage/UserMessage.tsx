@@ -17,8 +17,8 @@ export function UserMessage({ message, currentUser }: UserMessageProps): ReactEl
   const hasAttachments = attachments.length > 0;
 
   return (
-    <MessageRow label={userLabel} variant='user' avatarSrc={currentUser?.avatar_url}>
-      <StudioCard className={classes.userMessage}>
+    <MessageRow label={userLabel} variant='user'>
+      <StudioCard data-color='info' variant='tinted' className={classes.userMessage}>
         {message.content && (
           <StudioParagraph className={classes.messageBody}>{message.content}</StudioParagraph>
         )}

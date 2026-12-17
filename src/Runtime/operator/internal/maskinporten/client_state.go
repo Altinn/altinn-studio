@@ -14,6 +14,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
@@ -755,6 +756,7 @@ type UpdateSecretContentCommandResult struct {
 	ClientId            string
 	Authority           string
 	KeyIds              []string
+	ActiveKeyExpiresAt  *metav1.Time
 	RotationFingerprint string
 }
 

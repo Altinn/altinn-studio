@@ -10,6 +10,7 @@ using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.FileAnalysis;
 using Altinn.App.Core.Features.Process;
@@ -19,6 +20,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.Authorization;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -33,6 +35,7 @@ using Altinn.App.Tests.Common.Mocks;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Profile.Models;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
 using FluentAssertions;
@@ -637,52 +640,34 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     }
 
     [Fact]
-    public async Task PostNewInstance_Simplified_KeepsCreatedInstanceWhenAcceptedWorkflowFails()
+    public async Task PostNewInstance_Simplified_DeletesTheInstanceWhenItsWorkflowFailsBeforeCreatingIt()
     {
         string org = "tdd";
         string app = "permissive-app";
         int instanceOwnerPartyId = 501337;
-        using HttpClient client = GetRootedClient(
+        using HttpClient client = CreateClientWithFailingWorkflow(
             org,
             app,
-            configureServices: services =>
-            {
-                services.RemoveAll<IWorkflowEngineClient>();
-                services.AddSingleton<IWorkflowEngineClient>(new AcceptedFailingWorkflowEngineClient());
-            }
+            instanceOwnerPartyId,
+            new FailingWorkflow("StartTask")
         );
-        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
 
-        var body = $$"""
-                {
-                    "instanceOwner": {
-                        "partyId": "{{instanceOwnerPartyId}}"
-                    }
-                }
-            """;
-        using var content = new StringContent(body, Encoding.UTF8, "application/json");
-
-        using HttpResponseMessage createResponse = await client.PostAsync($"{org}/{app}/instances/create", content);
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
         createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status500InternalServerError);
         root.GetProperty("title").GetString().Should().Be("Instance initialization failed.");
-        root.GetProperty("detail")
-            .GetString()
-            .Should()
-            .Contain("Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.");
-        root.TryGetProperty("technicalDetail", out _).Should().BeFalse();
+        root.GetProperty("detail").GetString().Should().Contain("Runtime deleted the instance");
         root.GetProperty("initializationState").GetString().Should().Be("workflowFailed");
-        root.GetProperty("workflowAccepted").GetBoolean().Should().BeTrue();
-        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
-        JsonElement resumeEndpoint = root.GetProperty("resumeEndpoint");
-        resumeEndpoint.GetProperty("method").GetString().Should().Be("POST");
+        root.GetProperty("instanceDeleted").GetBoolean().Should().BeTrue();
+        root.GetProperty("recommendedAction").GetString().Should().Be("retryInstanceCreation");
+        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
+        workflowFailure.TryGetProperty("retryAction", out _).Should().BeFalse();
+        workflowFailure.TryGetProperty("retryTargetWorkflowId", out _).Should().BeFalse();
         workflowFailure.GetProperty("kind").GetString().Should().Be("stepFailed");
         workflowFailure.GetProperty("stepOperationId").GetString().Should().Be("StartTask");
         workflowFailure
@@ -692,18 +677,323 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             .Should()
             .Be("Simulated workflow callback failure.");
 
-        string instanceId = root.GetProperty("instanceId").GetString()!;
-        string[] instanceIdParts = instanceId.Split('/');
-        Guid instanceGuid = Guid.Parse(instanceIdParts[1]);
-        resumeEndpoint
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
+        Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
+        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
+        storedInstance.Status?.IsHardDeleted.Should().BeTrue();
+
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+    }
+
+    [Theory]
+    [InlineData("MintMailbox: 0")]
+    [InlineData("ExecuteServiceTask: 0")]
+    [InlineData("EnqueueAuxiliaryWorkflows")]
+    [InlineData("ReleaseProcessingStatus")]
+    public async Task PostNewInstance_Simplified_KeepsTheInstanceWhenItsWorkflowFailsOnceItMayBeCreated(
+        string failedStep
+    )
+    {
+        await AssertTheInstanceIsKept(new FailingWorkflow(failedStep));
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsTheInstanceWhenALaterWorkflowInTheChainFails()
+    {
+        await AssertTheInstanceIsKept(new FailingWorkflow("OnTaskStartingHook", FailsInALaterWorkflow: true));
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsAnInstanceThatTheFailedWorkflowNoLongerHolds()
+    {
+        await AssertTheInstanceIsKept(new FailingWorkflow("StartTask", ClaimsTheInstance: false));
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsTheInstanceWhenTheDeleteRightCannotBeChecked()
+    {
+        var progress = new AuthorizerProgress();
+
+        await AssertTheInstanceIsKept(
+            new FailingWorkflow("StartTask"),
+            services =>
+                services
+                    .AddSingleton(progress)
+                    .AddTransientUserActionAuthorizerForActionInAllTasks<UnavailableAuthorizer>("delete")
+        );
+
+        Assert.True(progress.Completed);
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsAnInstanceThatChangedAfterItsWorkflowFailed()
+    {
+        var progress = new AuthorizerProgress();
+
+        await AssertTheInstanceIsKept(
+            new FailingWorkflow("StartTask"),
+            services =>
+                services
+                    .AddSingleton(progress)
+                    .AddTransientUserActionAuthorizerForActionInAllTasks<ReleaseAndClaimAgain>("delete")
+        );
+
+        Assert.True(progress.Completed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostNewInstance_Simplified_PointsToTheInstanceWhenItsDeletionIsUnconfirmed(
+        bool releaseAnswerIsLost
+    )
+    {
+        string org = "tdd";
+        string app = "permissive-app";
+        int instanceOwnerPartyId = 501337;
+        using HttpClient client = CreateClientWithFailingWorkflow(
+            org,
+            app,
+            instanceOwnerPartyId,
+            new FailingWorkflow("StartTask"),
+            services =>
+            {
+                if (releaseAnswerIsLost)
+                {
+                    services.AddTransient<IInstanceMutationClient>(sp => new LostAnswerMutationClient(
+                        (IInstanceMutationClient)sp.GetRequiredService<IDataClient>()
+                    ));
+                }
+            }
+        );
+        if (!releaseAnswerIsLost)
+        {
+            client.DefaultRequestHeaders.Add(InstanceClientMockSi.FailDeleteHeader, "true");
+        }
+
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
+        string createResponseContent = await createResponse.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(createResponseContent);
+
+        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        using JsonDocument document = JsonDocument.Parse(createResponseContent);
+        JsonElement root = document.RootElement;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
+        Instance storedInstance = await TestData.GetInstance(
+            org,
+            app,
+            instanceOwnerPartyId,
+            Guid.Parse(instanceId.Split('/')[1])
+        );
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+
+        root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
+        root.TryGetProperty("instanceDeleted", out _).Should().BeFalse();
+        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
+        root.GetProperty("detail").GetString().Should().Contain("could not confirm that it did");
+        storedInstance.Process.Status.Should().Be(ProcessStatus.Idle);
+        storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+    }
+
+    private async Task AssertTheInstanceIsKept(
+        FailingWorkflow workflow,
+        Action<IServiceCollection>? configureServices = null
+    )
+    {
+        string org = "tdd";
+        string app = "permissive-app";
+        int instanceOwnerPartyId = 501337;
+        using HttpClient client = CreateClientWithFailingWorkflow(
+            org,
+            app,
+            instanceOwnerPartyId,
+            workflow,
+            configureServices
+        );
+
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
+        string createResponseContent = await createResponse.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(createResponseContent);
+
+        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        using JsonDocument document = JsonDocument.Parse(createResponseContent);
+        JsonElement root = document.RootElement;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
+        Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
+        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+
+        root.GetProperty("detail")
+            .GetString()
+            .Should()
+            .Contain("Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.");
+        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
+        root.TryGetProperty("instanceDeleted", out _).Should().BeFalse();
+        root.GetProperty("resumeEndpoint")
             .GetProperty("path")
             .GetString()
             .Should()
             .Be($"/{org}/{app}/instances/{instanceOwnerPartyId}/{instanceGuid}/process/resume");
-        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+        if (workflow.ClaimsTheInstance)
+        {
+            storedInstance.Process.Status.Should().Be(ProcessStatus.Processing);
+        }
+    }
 
-        TestData.DeleteInstanceAndData(org, app, instanceId);
+    /// <summary>
+    /// The workflow engine fails the workflow that creates the instance in <paramref name="FailedStep"/>, or a later
+    /// workflow of its chain. The workflow claims the instance in Storage when it is enqueued, unless told not to.
+    /// </summary>
+    private sealed record FailingWorkflow(
+        string FailedStep,
+        bool FailsInALaterWorkflow = false,
+        bool ClaimsTheInstance = true
+    );
+
+    /// <summary>
+    /// Another request releases the instance and claims it again while its delete right is checked.
+    /// </summary>
+    private sealed class ReleaseAndClaimAgain(IInstanceClientWithStorageMetadata storage, AuthorizerProgress progress)
+        : IUserActionAuthorizer
+    {
+        public async Task<bool> AuthorizeAction(UserActionAuthorizerContext context)
+        {
+            InstanceWithStorageMetadata held = await storage.GetInstanceWithStorageMetadata(
+                "permissive-app",
+                "tdd",
+                context.InstanceIdentifier.InstanceOwnerPartyId,
+                context.InstanceIdentifier.InstanceGuid
+            );
+            held.Instance.Process.Status = ProcessStatus.Idle;
+            await storage.UpdateProcessAndEventsWithStorageMetadata(held.Instance, []);
+            held.Instance.Process.Status = ProcessStatus.Processing;
+            await storage.UpdateProcessAndEventsWithStorageMetadata(held.Instance, []);
+            progress.Completed = true;
+            return true;
+        }
+    }
+
+    private sealed class UnavailableAuthorizer(AuthorizerProgress progress) : IUserActionAuthorizer
+    {
+        public Task<bool> AuthorizeAction(UserActionAuthorizerContext context)
+        {
+            progress.Completed = true;
+            throw new HttpRequestException("The authorization dependency is unavailable.");
+        }
+    }
+
+    private sealed class AuthorizerProgress
+    {
+        public bool Completed { get; set; }
+    }
+
+    /// <summary>
+    /// Storage commits the mutation, but its answer never arrives.
+    /// </summary>
+    private sealed class LostAnswerMutationClient(IInstanceMutationClient storage) : IInstanceMutationClient
+    {
+        public async Task<InstanceMutationWithStorageMetadata> CommitInstanceMutationWithStorageMetadata(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageInstanceMutationRequest mutation,
+            IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            StorageWritePreconditions? preconditions = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await storage.CommitInstanceMutationWithStorageMetadata(
+                instanceOwnerPartyId,
+                instanceGuid,
+                mutation,
+                contentParts,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
+            throw new HttpRequestException("The answer from Storage was lost.");
+        }
+
+        public Task<InstanceMutationWithStorageMetadata?> LookUpCommittedInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageAuthenticationMethod authenticationMethod,
+            StorageWritePreconditions preconditions,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+    }
+
+    private HttpClient CreateClientWithFailingWorkflow(
+        string org,
+        string app,
+        int instanceOwnerPartyId,
+        FailingWorkflow workflow,
+        Action<IServiceCollection>? configureServices = null
+    )
+    {
+        HttpClient client = GetRootedClient(
+            org,
+            app,
+            configureServices: services =>
+            {
+                services.RemoveAll<IWorkflowEngineClient>();
+                services.AddSingleton<IWorkflowEngineClient>(sp => new AcceptedFailingWorkflowEngineClient(
+                    workflow.FailedStep,
+                    workflow.FailsInALaterWorkflow,
+                    workflow.ClaimsTheInstance
+                        ? instanceGuid =>
+                            ClaimInstance(
+                                (IInstanceClientWithStorageMetadata)sp.GetRequiredService<IInstanceClient>(),
+                                org,
+                                app,
+                                instanceOwnerPartyId,
+                                instanceGuid
+                            )
+                        : null
+                ));
+                configureServices?.Invoke(services);
+            }
+        );
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
+        return client;
+    }
+
+    private static async Task ClaimInstance(
+        IInstanceClientWithStorageMetadata storage,
+        string org,
+        string app,
+        int instanceOwnerPartyId,
+        Guid instanceGuid
+    )
+    {
+        InstanceWithStorageMetadata created = await storage.GetInstanceWithStorageMetadata(
+            app,
+            org,
+            instanceOwnerPartyId,
+            instanceGuid
+        );
+        created.Instance.Process.Status = ProcessStatus.Processing;
+        await storage.UpdateProcessAndEventsWithStorageMetadata(created.Instance, []);
+    }
+
+    private static async Task<HttpResponseMessage> PostSimplified(
+        HttpClient client,
+        string org,
+        string app,
+        int instanceOwnerPartyId
+    )
+    {
+        using var content = new StringContent(
+            $$"""{ "instanceOwner": { "partyId": "{{instanceOwnerPartyId}}" } }""",
+            Encoding.UTF8,
+            "application/json"
+        );
+        return await client.PostAsync($"{org}/{app}/instances/create", content);
     }
 
     [Theory]
@@ -1997,8 +2287,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             string collectionKey,
             string state,
             DateTimeOffset executionReferenceTime,
-            string? action = null,
-            string? idempotencyKey = null,
+            string? action,
+            string idempotencyKey,
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
     }
@@ -2072,12 +2362,20 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         ) => throw new NotSupportedException();
     }
 
-    private sealed class AcceptedFailingWorkflowEngineClient : IWorkflowEngineClient
+    private sealed class AcceptedFailingWorkflowEngineClient(
+        string failedStep = "StartTask",
+        bool failsInALaterWorkflow = false,
+        Func<Guid, Task>? onEnqueue = null
+    ) : IWorkflowEngineClient
     {
         private readonly Guid _workflowId = Guid.NewGuid();
+        private readonly Guid _laterWorkflowId = Guid.NewGuid();
+        private readonly DateTimeOffset _createdAt = DateTimeOffset.UtcNow;
         private string? _collectionKey;
 
-        public Task<WorkflowEnqueueResponse.Accepted> EnqueueWorkflows(
+        private Guid FailedWorkflowId => failsInALaterWorkflow ? _laterWorkflowId : _workflowId;
+
+        public async Task<WorkflowEnqueueResponse.Accepted> EnqueueWorkflows(
             string ns,
             string idempotencyKey,
             string? collectionKey,
@@ -2086,12 +2384,15 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         )
         {
             _collectionKey = collectionKey;
-            return Task.FromResult(
-                new WorkflowEnqueueResponse.Accepted
-                {
-                    Workflows = [new WorkflowResult { DatabaseId = _workflowId, Namespace = ns }],
-                }
-            );
+            if (onEnqueue is not null && collectionKey is not null)
+            {
+                await onEnqueue(Guid.Parse(collectionKey));
+            }
+
+            return new WorkflowEnqueueResponse.Accepted
+            {
+                Workflows = [new WorkflowResult { DatabaseId = _workflowId, Namespace = ns }],
+            };
         }
 
         public Task<WorkflowStatusResponse?> GetWorkflow(
@@ -2114,7 +2415,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
                     [
                         new CollectionHeadStatus
                         {
-                            DatabaseId = _workflowId,
+                            DatabaseId = FailedWorkflowId,
                             Status = PersistentItemStatus.Failed,
                             StepsCompleted = 0,
                             StepsTotal = 1,
@@ -2141,29 +2442,46 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             IReadOnlyList<PersistentItemStatus>? statuses = null,
             CancellationToken cancellationToken = default
         ) =>
-            Task.FromResult<IReadOnlyList<WorkflowStatusResponse>>([
-                new WorkflowStatusResponse
-                {
-                    DatabaseId = _workflowId,
-                    OperationId = "Process next: StartEvent_1 -> Task_1",
-                    IdempotencyKey = "accepted-failing-workflow",
-                    Namespace = ns,
-                    CollectionKey = collectionKey ?? _collectionKey,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    UpdatedAt = DateTimeOffset.UtcNow,
-                    OverallStatus = PersistentItemStatus.Failed,
-                    Role = WorkflowRole.Primary,
-                    Steps =
+            Task.FromResult<IReadOnlyList<WorkflowStatusResponse>>(
+                failsInALaterWorkflow
+                    ?
                     [
-                        new StepStatusResponse
-                        {
-                            DatabaseId = Guid.NewGuid(),
-                            OperationId = "StartTask",
-                            ProcessingOrder = 0,
-                            Command = new StepStatusResponse.CommandDetails { Type = "app" },
-                            Status = PersistentItemStatus.Failed,
-                            RetryCount = 0,
-                            ErrorHistory =
+                        CreateWorkflow(ns, collectionKey, _workflowId, _createdAt, failed: false),
+                        CreateWorkflow(ns, collectionKey, _laterWorkflowId, _createdAt.AddSeconds(1), failed: true),
+                    ]
+                    : [CreateWorkflow(ns, collectionKey, _workflowId, _createdAt, failed: true)]
+            );
+
+        private WorkflowStatusResponse CreateWorkflow(
+            string ns,
+            string? collectionKey,
+            Guid workflowId,
+            DateTimeOffset createdAt,
+            bool failed
+        ) =>
+            new WorkflowStatusResponse
+            {
+                DatabaseId = workflowId,
+                OperationId = "Process next",
+                IdempotencyKey = workflowId.ToString(),
+                Namespace = ns,
+                CollectionKey = collectionKey ?? _collectionKey,
+                CreatedAt = createdAt,
+                UpdatedAt = createdAt,
+                OverallStatus = failed ? PersistentItemStatus.Failed : PersistentItemStatus.Completed,
+                Role = WorkflowRole.Primary,
+                Steps =
+                [
+                    new StepStatusResponse
+                    {
+                        DatabaseId = Guid.NewGuid(),
+                        OperationId = failed ? failedStep : CommitProcessState.Key,
+                        ProcessingOrder = 0,
+                        Command = new StepStatusResponse.CommandDetails { Type = "app" },
+                        Status = failed ? PersistentItemStatus.Failed : PersistentItemStatus.Completed,
+                        RetryCount = 0,
+                        ErrorHistory = failed
+                            ?
                             [
                                 new ErrorEntry(
                                     DateTimeOffset.UtcNow,
@@ -2171,11 +2489,11 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
                                     StatusCodes.Status500InternalServerError,
                                     WasRetryable: true
                                 ),
-                            ],
-                        },
-                    ],
-                },
-            ]);
+                            ]
+                            : null,
+                    },
+                ],
+            };
 
         public Task<CancelWorkflowResponse> CancelWorkflow(
             string ns,

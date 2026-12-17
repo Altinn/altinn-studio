@@ -76,7 +76,10 @@ internal static class InstanceMutationsControllerFactory
             mutationRepository ?? storage.MutationRepository,
             applicationRepository.Object,
             Mock.Of<IDataService>(),
-            Mock.Of<IInstanceEventService>(),
+            new InstanceEventService(
+                storage.InstanceEventRepository,
+                new HttpContextAccessor { HttpContext = httpContext }
+            ),
             settings,
             authorization,
             Mock.Of<IAuthorizationService>(),

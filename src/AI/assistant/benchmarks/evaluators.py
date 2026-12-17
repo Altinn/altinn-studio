@@ -56,11 +56,7 @@ def _navigation(app: AppModel, rubric: Rubric) -> Score:
         name="bench_navigation",
         value=0.0 if missing else 1.0,
         data_type="BOOLEAN",
-        comment=(
-            f"pages without a navigation component: {missing}"
-            if missing
-            else "every ordered page has a navigation component"
-        ),
+        comment=f"pages without navigation: {missing}" if missing else "every ordered page has navigation",
     )
 
 

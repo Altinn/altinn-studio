@@ -134,6 +134,16 @@
       HasParent: true
     },
     {
+      Name: ProcessReader.GetAltinnTaskExtension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: ProcessReader.GetFlowElement,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
       Name: ProcessReader.GetFlowElement,
       IdFormat: W3C,
       HasParent: true
@@ -180,7 +190,7 @@
           altinn.validation.issue_count: 0
         },
         {
-          altinn.validator.remove_hidden_data: false
+          altinn.validator.remove_hidden_data: true
         },
         {
           altinn.validator.source: Expression

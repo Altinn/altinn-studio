@@ -12,7 +12,7 @@ const onSubmitMessage = vi.fn();
 describe('Assistant', () => {
   it('should render the complete chat interface by default', () => {
     renderAssistant();
-    const assistantHeading = screen.getByRole('heading', { name: mockTexts.heading });
+    const assistantHeading = screen.getByRole('heading', { level: 2, name: mockTexts.heading });
     const previewToggle = screen.getByRole('radio', { name: mockTexts.preview });
     const newThreadButton = screen.getByRole('button', { name: mockTexts.newThread });
     const sendButton = screen.getByRole('button', { name: mockTexts.send });
@@ -25,7 +25,7 @@ describe('Assistant', () => {
 
   it('should render the simplified chat interface when enableCompactInterface is true', () => {
     renderAssistant({ enableCompactInterface: true });
-    const assistantHeading = screen.getByRole('heading', { name: mockTexts.heading });
+    const assistantHeading = screen.getByRole('heading', { level: 2, name: mockTexts.heading });
     const previewToggle = screen.queryByRole('radio', { name: mockTexts.preview });
     const newThreadButton = screen.queryByRole('button', { name: mockTexts.newThread });
     const sendButton = screen.getByRole('button', { name: mockTexts.send });
@@ -66,6 +66,7 @@ describe('Assistant', () => {
 const defaultProps: AssistantProps = {
   onSubmitMessage,
   texts: mockTexts,
+  assistantDocsUrl: 'https://docs.altinn.studio/assistant/',
   chatThreads: [],
   activeThreadId: '',
   connectionStatus: 'error',
