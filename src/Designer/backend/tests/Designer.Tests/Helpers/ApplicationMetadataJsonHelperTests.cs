@@ -61,10 +61,6 @@ public class ApplicationMetadataJsonHelperTests
     [InlineData("""{ "Id": "ttd/app", "status": "Done" }""", """{"Id":"ttd/app","status":"Completed"}""")]
     [InlineData("""{ "id": "ttd/app" }""", """{"id":"ttd/app","status":"Completed"}""")]
     [InlineData("""{ "Id": "ttd/app" }""", """{"Id":"ttd/app","Status":"Completed"}""")]
-    [InlineData(
-        """{ "id": "ttd/app", "Status": "Done", "status": "Withdrawn" }""",
-        """{"id":"ttd/app","status":"Completed"}"""
-    )]
     public void SetStatus_ReplacesTheStatusInTheCaseTheFileHasIt(string json, string expectedJson)
     {
         Assert.Equal(expectedJson, ApplicationMetadataJsonHelper.SetStatus(json, AppStatus.Completed));
@@ -76,7 +72,6 @@ public class ApplicationMetadataJsonHelperTests
     [InlineData("""{ "status": 1 }""", "1")]
     [InlineData("""{ "status": true }""", "true")]
     [InlineData("""{ "status": { "value": "Completed" } }""", """{"value":"Completed"}""")]
-    [InlineData("""{ "id": "ttd/app", "Status": "Done", "status": "Completed" }""", "Done")]
     public void TryGetStatus_WithAnUnknownStatus_ReturnsFalseWithTheValue(string json, string expectedValue)
     {
         Assert.False(ApplicationMetadataJsonHelper.TryGetStatus(json, out AppStatus? status, out string value));

@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -57,17 +55,8 @@ public static class ApplicationMetadataJsonHelper
     public static string SetStatus(string json, AppStatus status, JsonSerializerOptions? serializationOptions = null)
     {
         var jsonObj = ParseAndEnsureJsonObject(json);
-        List<string> keys = StatusKeys(jsonObj);
-        string key =
-            keys.Count > 0 ? keys[^1]
-            : UsesPascalCaseProps(jsonObj) ? "Status"
-            : "status";
+        string key = StatusKey(jsonObj);
 
-        // The app reads every status the file has, so the others go
-        foreach (string other in keys.SkipLast(1))
-        {
-            jsonObj.Remove(other);
-        }
         jsonObj[key] = status.ToString();
 
         return jsonObj.ToJsonString(serializationOptions);
@@ -77,31 +66,16 @@ public static class ApplicationMetadataJsonHelper
     public static AppStatus? GetStatus(string json) => TryGetStatus(json, out AppStatus? status, out _) ? status : null;
 
     /// <summary>
-    /// Reads the status as the app does: in any case, and the last when the file has several. False when the file has a
-    /// status that is not an <see cref="AppStatus"/>, also an earlier one, which the app fails to read, with the value as
+    /// Reads the status. False when the file has a status that is not an <see cref="AppStatus"/>, with the value as
     /// written in <paramref name="value"/>. A missing or <c>null</c> status is no status, and reads as true.
     /// </summary>
     public static bool TryGetStatus(string json, out AppStatus? status, out string? value)
     {
         var jsonObj = ParseAndEnsureJsonObject(json);
+        string key = StatusKey(jsonObj);
         status = null;
         value = null;
-        foreach (string key in StatusKeys(jsonObj))
-        {
-            if (!TryReadStatus(jsonObj[key], out status, out value))
-            {
-                status = null;
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool TryReadStatus(JsonNode? node, out AppStatus? status, out string? value)
-    {
-        status = null;
-        value = null;
+        JsonNode? node = jsonObj[key];
         if (node is null)
         {
             return true;
@@ -140,12 +114,21 @@ public static class ApplicationMetadataJsonHelper
         return jsonObj;
     }
 
-    // The app reads property names in any case
-    private static List<string> StatusKeys(JsonObject obj) =>
-        [
-            .. obj.Select(property => property.Key)
-                .Where(k => string.Equals(k, "status", StringComparison.OrdinalIgnoreCase)),
-        ];
+    // The status property as the app reads it: in any case, and the last when the file has several. Otherwise the name
+    // in the casing of the file's other properties.
+    private static string StatusKey(JsonObject obj)
+    {
+        string? key = null;
+        foreach (var property in obj)
+        {
+            if (string.Equals(property.Key, "status", StringComparison.OrdinalIgnoreCase))
+            {
+                key = property.Key;
+            }
+        }
+
+        return key ?? (UsesPascalCaseProps(obj) ? "Status" : "status");
+    }
 
     private static bool UsesPascalCaseProps(JsonObject obj)
     {
