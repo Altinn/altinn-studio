@@ -371,6 +371,14 @@ public sealed class V8ToV9VerifyTests
     [InlineData(
         """<Choose><When Condition="Exists('flag.txt')"><ItemGroup><PackageReference Include="Example" /></ItemGroup></When></Choose>"""
     )]
+    [InlineData("""<Target Name="Check" BeforeTargets="Restore"><Error Condition="!Exists('flag.txt')" /></Target>""")]
+    [InlineData("""<Target Name="CopyXMLFromPackagesForBuild" AfterTargets="Build" BeforeTargets="Restore" />""")]
+    [InlineData("""<Target Name="Custom" AfterTargets="Build" />""")]
+    [InlineData(
+        """<ItemGroup><PackageReference Include="Example.&#36;(AssemblyName)" Version="1.0.0" /></ItemGroup>"""
+    )]
+    [InlineData("""<ItemGroup><PackageReference Include="Example" Version="$(PackageVersion)" /></ItemGroup>""")]
+    [InlineData("""<ItemGroup><PackageVersion Include="Example" Version="&#36;(Version)" /></ItemGroup>""")]
     public void RechecksRestoreWhenReferencesCanDependOnPropertiesOrFiles(string extra)
     {
         var path = AppPath.Parse(AppPaths.Project);
@@ -385,6 +393,22 @@ public sealed class V8ToV9VerifyTests
 
         Assert.False(packages.MatchesRestored(after, path));
         Assert.False(packages.MatchesRestored(source.Without(AppPath.Parse("App/flag.txt")), path));
+    }
+
+    [Fact]
+    public void ReusesRestoreForTheTemplateTargetThatCopiesDocumentationAfterBuild()
+    {
+        const string xml = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <Target Name="CopyXMLFromPackagesForBuild" AfterTargets="Build">
+                <Copy SourceFiles="@(PackageReferenceFiles)" DestinationFolder="$(OutDir)" />
+              </Target>
+            </Project>
+            """;
+        var source = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, xml));
+
+        Assert.True(WithRestored(source).MatchesRestored(source, AppPath.Parse(AppPaths.Project)));
     }
 
     [Fact]

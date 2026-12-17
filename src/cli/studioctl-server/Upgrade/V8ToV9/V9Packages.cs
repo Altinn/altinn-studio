@@ -1,3 +1,4 @@
+using System.Xml;
 using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -241,13 +242,13 @@ internal sealed record V9Packages(
         if (
             cached.Project.ImportsFiles
             || afterProject.ImportsFiles
-            || afterDoc.Content.Value.Contains("<Choose", StringComparison.OrdinalIgnoreCase)
+            || HasCustomBuildLogic(afterDoc)
             || afterDoc.Content.Value.Contains("$(AssemblyName)", StringComparison.OrdinalIgnoreCase)
             || afterDoc.Content.Value.Contains("$(ImplicitUsings)", StringComparison.OrdinalIgnoreCase)
             || afterProject.References.Projects.Count != 0
             || cached.Project.References.Projects.Count != 0
-            || afterProject.References.Packages.Any(item => item.Conditional)
-            || afterProject.PackageVersions.Any(item => item.Conditional)
+            || afterProject.References.Packages.Any(RequiresEvaluation)
+            || afterProject.PackageVersions.Any(RequiresEvaluation)
             || afterProject.Properties.Any(property => property.Conditional)
             || cached.Project.Sdk != afterProject.Sdk
             || !cached.Project.References.Packages.SequenceEqual(afterProject.References.Packages)
@@ -264,6 +265,46 @@ internal sealed record V9Packages(
 
         static IEnumerable<SnapshotFile?> Inputs(AppSnapshot app) =>
             app.Paths.Where(AffectsProjectRestore).Select(app.Find);
+    }
+
+    // Read decoded values: MSBuild expands an expression even if its characters were XML-escaped.
+    private static bool RequiresEvaluation(ProjectReferenceItems.Item item) =>
+        item.Conditional || Dynamic(item.Name) || Dynamic(item.Version) || Dynamic(item.VersionOverride);
+
+    private static bool Dynamic(string? value) =>
+        value is not null
+        && (
+            value.Contains("$(", StringComparison.Ordinal)
+            || value.Contains("@(", StringComparison.Ordinal)
+            || value.Contains("%(", StringComparison.Ordinal)
+        );
+
+    // ProjectFile omits targets and branches. A restore hook can read files changed by the upgrade.
+    // The template's documentation copy runs only after Build.
+    private static bool HasCustomBuildLogic(ProjectFileDocument document)
+    {
+        using var input = new StringReader(document.Content.Value);
+        using var reader = XmlReader.Create(
+            input,
+            new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null }
+        );
+        while (reader.Read())
+        {
+            if (reader.NodeType != XmlNodeType.Element || reader.Depth != 1)
+                continue;
+            if (reader.LocalName.Equals("Choose", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (
+                reader.LocalName.Equals("Target", StringComparison.OrdinalIgnoreCase)
+                && (
+                    reader.GetAttribute("Name") != "CopyXMLFromPackagesForBuild"
+                    || reader.GetAttribute("AfterTargets") != "Build"
+                    || reader.AttributeCount != 2
+                )
+            )
+                return true;
+        }
+        return false;
     }
 
     private static bool IsBuildImport(AppPath path) =>
