@@ -17,4 +17,7 @@ internal static class TypeNames
 
     public static WrittenType Written(string fullName, SyntaxNode at, SemanticModel? semantics, CSharpNames names) =>
         TypeName.Written(fullName, at, semantics, names, AtHandAfterTheUpgrade);
+
+    public static WrittenType OfTheNewLibrary(string fullName, SyntaxNode at, CSharpNames names) =>
+        TypeName.OfTheNewLibrary(fullName, at, names, AtHandAfterTheUpgrade);
 }

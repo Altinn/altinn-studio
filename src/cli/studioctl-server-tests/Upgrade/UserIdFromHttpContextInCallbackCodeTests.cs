@@ -1867,14 +1867,14 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
             ExpectedWarning(source, read, Replaced, method: "FindFirstValue")
         );
 
-        // When the app declares a type of the same name, TypeNames.Written falls back to global::.
+        // When the app declares a type of the same name, the type is written with its namespace.
         var shadowed = TestApp
             .Empty()
             .WithFile(ModelsPath, Models)
             .WithFile(ProcessorPath, source)
             .WithFile("App/Shadow.cs", "namespace Altinn.App.Other { public class InitiatingClient { } }");
         var run = await Run(Sdk.V8WithAuthenticationContext, shadowed);
-        Assert.Contains("global::Altinn.App.Core.Features.Auth.InitiatingClient.User", run.Text(ProcessorPath));
+        Assert.Contains(" Altinn.App.Core.Features.Auth.InitiatingClient.User", run.Text(ProcessorPath));
         AssertCompilesAgainst(run, Project(Sdk.V9), ModelsPath, ProcessorPath, "App/Shadow.cs");
     }
 
@@ -1964,9 +1964,9 @@ public sealed class UserIdFromHttpContextInCallbackCodeTests
 
         var run = await Run(Sdk.V8, TestApp.Empty().WithFile(ProcessorPath, source));
 
-        // The class has a property CultureInfo, so the type is written from global::.
+        // The class has a property CultureInfo, so the type is written with its namespace.
         Assert.Contains(
-            "?.ToString(global::System.Globalization.CultureInfo.InvariantCulture)",
+            "?.ToString(System.Globalization.CultureInfo.InvariantCulture)",
             run.Text(ProcessorPath),
             StringComparison.Ordinal
         );

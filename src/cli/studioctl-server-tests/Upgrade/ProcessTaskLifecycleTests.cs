@@ -133,8 +133,9 @@ public sealed class ProcessTaskLifecycleTests
             compiled
         );
 
+        // Without the project, the file writes neither name alone, so both are written with their namespace.
         Assert.Equal(
-            _usingsWithBuilder
+            (compiled ? _usingsWithBuilder : Usings)
                 + """
                 public class SigningTask : IProcessTask
                 {
@@ -149,8 +150,10 @@ public sealed class ProcessTaskLifecycleTests
                 + Stub(
                     "Abandon",
                     "Abandon",
-                    "PipelineBuilder.Lifecycle",
-                    "NotImplementedException",
+                    compiled
+                        ? "PipelineBuilder.Lifecycle"
+                        : "Altinn.App.Core.Features.Process.PipelineBuilder.Lifecycle",
+                    compiled ? "NotImplementedException" : "System.NotImplementedException",
                     "when the task is abandoned"
                 )
                 + "}",
@@ -172,7 +175,7 @@ public sealed class ProcessTaskLifecycleTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WritesTheBuilderByItsNameWhereTheCodeImportsItsNamespace(bool compiled)
+    public async Task WritesTheBuilderByItsNameWhereTheCodeImportsItsNamespaceOnlyWithTheProject(bool compiled)
     {
         var run = await Run(
             TestApp
@@ -198,11 +201,15 @@ public sealed class ProcessTaskLifecycleTests
 
         var text = run.Text(Path);
         Assert.Contains(
-            "    public void DefineStart(PipelineBuilder.Lifecycle pipeline)\n",
+            $"    public void DefineStart({(compiled ? "" : "Altinn.App.Core.Features.Process.")}PipelineBuilder.Lifecycle pipeline)\n",
             text,
             StringComparison.Ordinal
         );
-        Assert.Contains("        throw new NotImplementedException(\"Port Start", text, StringComparison.Ordinal);
+        Assert.Contains(
+            $"        throw new {(compiled ? "" : "System.")}NotImplementedException(\"Port Start",
+            text,
+            StringComparison.Ordinal
+        );
     }
 
     [Theory]
@@ -534,7 +541,7 @@ public sealed class ProcessTaskLifecycleTests
         );
 
         Assert.Contains(
-            "public void DefineStart(global::Altinn.App.Core.Features.Process.PipelineBuilder.Lifecycle pipeline)",
+            "public void DefineStart(Altinn.App.Core.Features.Process.PipelineBuilder.Lifecycle pipeline)",
             run.Text(Path),
             StringComparison.Ordinal
         );

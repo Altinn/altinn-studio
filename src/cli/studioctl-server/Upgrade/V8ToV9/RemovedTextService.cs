@@ -117,9 +117,9 @@ internal sealed class RemovedTextService : IMigration
             var global = original.ToString().StartsWith("global::", StringComparison.Ordinal) ? "global::" : "";
             return SyntaxFactory.ParseName($"{global}{Resources}.{ResourcesType}").WithTriviaFrom(original);
         }
-        // Decided without the compiler: v8 has an IAppResources of its own in Altinn.App.Core.Interface, which v9 does
-        // not, so the one the compiler finds there is no conflict.
-        var written = TypeNames.Written($"{Resources}.{ResourcesType}", original, semantics: null, names);
+        // v8 has an IAppResources of its own in Altinn.App.Core.Interface, which v9 does not, so the one the compiler
+        // finds there is no conflict.
+        var written = TypeNames.OfTheNewLibrary($"{Resources}.{ResourcesType}", original, names);
         if (written.Import is { } @namespace)
             imports.Add(@namespace);
         return written.Name.WithTriviaFrom(original);

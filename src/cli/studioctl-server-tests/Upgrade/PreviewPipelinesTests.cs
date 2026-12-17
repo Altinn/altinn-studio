@@ -892,8 +892,9 @@ public sealed partial class PreviewPipelinesTests
             migrated,
             StringComparison.Ordinal
         );
+        // Without the project, the file does not write NotImplementedException alone, so it is written with its namespace.
         Assert.Contains(
-            "        throw new NotImplementedException(\"Port Start to stages in DefineStart, then delete "
+            $"        throw new {(compiled ? "" : "System.")}NotImplementedException(\"Port Start to stages in DefineStart, then delete "
                 + "the line that throws this exception.\");\n    }\n}",
             migrated,
             StringComparison.Ordinal

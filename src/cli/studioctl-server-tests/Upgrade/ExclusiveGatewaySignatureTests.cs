@@ -101,6 +101,11 @@ public sealed class ExclusiveGatewaySignatureTests
 
     private static TestApp App(string code) => TestApp.Empty().WithFile(Path, Usings + code);
 
+    // Without the project, the accessor is written with its namespace where the file writes no IInstanceDataAccessor
+    // alone.
+    private static string AccessorWritten(bool compiled) =>
+        (compiled ? "" : "Altinn.App.Core.Features.") + "IInstanceDataAccessor";
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -112,7 +117,7 @@ public sealed class ExclusiveGatewaySignatureTests
             Usings
                 + WithoutAccessor.Replace(
                     "        ProcessGatewayInformation processGatewayInformation\n",
-                    "        IInstanceDataAccessor dataAccessor,\n        ProcessGatewayInformation processGatewayInformation\n",
+                    $"        {AccessorWritten(compiled)} dataAccessor,\n        ProcessGatewayInformation processGatewayInformation\n",
                     StringComparison.Ordinal
                 ),
             run.Text(Path)
@@ -126,7 +131,7 @@ public sealed class ExclusiveGatewaySignatureTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WritesTheAccessorByItsNameAlsoWhereTheCodeDoesNotImportItsNamespace(bool compiled)
+    public async Task WritesTheAccessorByItsNameWhereTheCodeDoesNotImportItsNamespaceOnlyWithTheProject(bool compiled)
     {
         const string code = """
             using System.Collections.Generic;
@@ -148,7 +153,7 @@ public sealed class ExclusiveGatewaySignatureTests
 
         Assert.Contains(
             "(List<SequenceFlow> outgoingFlows, Instance instance, "
-                + "IInstanceDataAccessor dataAccessor, "
+                + $"{AccessorWritten(compiled)} dataAccessor, "
                 + "ProcessGatewayInformation processGatewayInformation) =>",
             run.Text(Path),
             StringComparison.Ordinal
@@ -179,7 +184,7 @@ public sealed class ExclusiveGatewaySignatureTests
         );
 
         Assert.Contains(
-            "        Instance instance,\n        IInstanceDataAccessor dataAccessor,\n",
+            $"        Instance instance,\n        {AccessorWritten(compiled)} dataAccessor,\n",
             run.Text(Path),
             StringComparison.Ordinal
         );

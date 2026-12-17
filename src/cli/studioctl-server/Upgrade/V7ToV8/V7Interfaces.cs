@@ -86,7 +86,10 @@ internal sealed class V7Interfaces : IMigration
             // The compiler finds the old interface by its name, and that is the one whose import goes away. So it is
             // asked only about an interface that has a new name.
             bool renamed = !target.EndsWith("." + simple, StringComparison.Ordinal);
-            var written = TypeName.Written(target, name, renamed ? file.Semantics : null, names, []);
+            var written =
+                renamed && file.Semantics is not null
+                    ? TypeName.Written(target, name, file.Semantics, names, [])
+                    : TypeName.OfTheNewLibrary(target, name, names, []);
             if (written.Import is { } ns)
                 imports.Add(ns);
             edits.Add(name, written.Name.WithTriviaFrom(name));

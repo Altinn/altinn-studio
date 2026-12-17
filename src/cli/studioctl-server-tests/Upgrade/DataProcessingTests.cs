@@ -384,14 +384,25 @@ public sealed class DataProcessingTests
         Assert.Contains("Math.Round(", processorCode, StringComparison.Ordinal);
 
         var programCode = run.Text(AppPaths.Program);
-        Assert.Contains("using Altinn.App.Logic.ConvertedLegacyRules;", programCode, StringComparison.Ordinal);
+        Assert.Equal(
+            compiled,
+            programCode.Contains("using Altinn.App.Logic.ConvertedLegacyRules;", StringComparison.Ordinal)
+        );
+        // Without the project, the names Program.cs does not write alone are written with their namespace.
+        var (descriptor, writeProcessor, processor) = compiled
+            ? ("ServiceDescriptor", "IDataWriteProcessor", "FormDataProcessor")
+            : (
+                "Microsoft.Extensions.DependencyInjection.ServiceDescriptor",
+                "Altinn.App.Core.Features.IDataWriteProcessor",
+                "Altinn.App.Logic.ConvertedLegacyRules.FormDataProcessor"
+            );
         Assert.Contains(
-            "ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>()",
+            $"{descriptor}.Transient<IDataProcessor, {processor}>()",
             programCode,
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>()",
+            $"{descriptor}.Transient<{writeProcessor}, {processor}>()",
             programCode,
             StringComparison.Ordinal
         );
@@ -613,7 +624,7 @@ public sealed class DataProcessingTests
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.calculations").Status);
         Assert.Contains(
-            "global::Altinn.App.Logic.ConvertedLegacyRules.FormDataProcessor",
+            "<IDataProcessor, Altinn.App.Logic.ConvertedLegacyRules.FormDataProcessor>",
             run.Text(AppPaths.Program),
             StringComparison.Ordinal
         );

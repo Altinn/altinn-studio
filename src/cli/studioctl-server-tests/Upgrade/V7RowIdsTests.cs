@@ -43,10 +43,13 @@ public sealed class V7RowIdsTests
             compiled
         );
         var text = run.Text(Path);
-        Assert.Contains("[XmlAttribute(\"altinnRowId\")]", text);
-        Assert.Contains("[JsonPropertyName(\"altinnRowId\")]", text);
-        Assert.Contains("JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)", text);
-        Assert.Contains("public Guid AltinnRowId { get; set; }", text);
+        // Without the project, the names the file does not write alone are written with their namespace.
+        var xml = compiled ? "" : "System.Xml.Serialization.";
+        var json = compiled ? "" : "System.Text.Json.Serialization.";
+        Assert.Contains($"[{xml}XmlAttribute(\"altinnRowId\")]", text);
+        Assert.Contains($"[{json}JsonPropertyName(\"altinnRowId\")]", text);
+        Assert.Contains($"{json}JsonIgnore(Condition = {json}JsonIgnoreCondition.WhenWritingDefault)", text);
+        Assert.Contains($"public {(compiled ? "" : "System.")}Guid AltinnRowId {{ get; set; }}", text);
         Assert.Contains("public bool ShouldSerializeAltinnRowId()", text);
         Assert.Contains("return AltinnRowId != default;", text);
         Assert.DoesNotContain("AltinnRowId", run.Text("App/Logic.cs"));
@@ -67,16 +70,71 @@ public sealed class V7RowIdsTests
             """,
             compiled
         );
-        // The alias gives Guid another meaning, so only System.Guid is written from global::.
-        Assert.Contains("public global::System.Guid AltinnRowId", run.Text(Path));
+        // The alias gives Guid another meaning, so System.Guid is written in full.
+        Assert.Contains("public System.Guid AltinnRowId", run.Text(Path));
         Assert.StartsWith(
-            "using Guid = System.String;\nusing System.Text.Json.Serialization;\nusing System.Xml.Serialization;\n",
+            compiled
+                ? "using Guid = System.String;\nusing System.Text.Json.Serialization;\nusing System.Xml.Serialization;\n"
+                : "using Guid = System.String;\nnamespace Model;\n",
             run.Text(Path),
             StringComparison.Ordinal
         );
-        Assert.Contains("[XmlAttribute(\"altinnRowId\")]", run.Text(Path));
-        Assert.Contains("[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]", run.Text(Path));
+        var xml = compiled ? "" : "System.Xml.Serialization.";
+        var json = compiled ? "" : "System.Text.Json.Serialization.";
+        Assert.Contains($"[{xml}XmlAttribute(\"altinnRowId\")]", run.Text(Path));
+        Assert.Contains(
+            $"[{json}JsonIgnore(Condition = {json}JsonIgnoreCondition.WhenWritingDefault)]",
+            run.Text(Path)
+        );
         Assert.Equal(2, run.Text(Path).Split("ShouldSerializeAltinnRowId").Length);
+    }
+
+    [Fact]
+    public async Task WithoutTheProjectWritesJsonIgnoreWithItsNamespaceInAModelThatUsesNewtonsoftToo()
+    {
+        const string usings = """
+            using System;
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+            using System.Xml.Serialization;
+            using Newtonsoft.Json;
+
+            """;
+        var run = await Run(
+            usings
+                + """
+                namespace Models
+                {
+                    [XmlRoot(ElementName = "form")]
+                    public class Form
+                    {
+                        [XmlElement("rows", Order = 1)]
+                        [JsonProperty("rows")]
+                        [JsonPropertyName("rows")]
+                        public List<Row> Rows { get; set; }
+                    }
+
+                    public class Row
+                    {
+                        [XmlAttribute("name")]
+                        [JsonProperty("name")]
+                        [JsonPropertyName("name")]
+                        public string Name { get; set; }
+                    }
+                }
+                """,
+            compiled: false
+        );
+
+        var text = run.Text(Path);
+        Assert.StartsWith(usings + "namespace Models", text, StringComparison.Ordinal);
+        Assert.Contains("[XmlAttribute(\"altinnRowId\")]", text);
+        Assert.Contains("[JsonPropertyName(\"altinnRowId\")]", text);
+        Assert.Contains(
+            "[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]",
+            text
+        );
+        Assert.Contains("public System.Guid AltinnRowId { get; set; }", text);
     }
 
     [Theory]

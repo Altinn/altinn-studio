@@ -34,7 +34,7 @@ public sealed class V7GatewayTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AddsTheParameterAndImportsItsType(bool compiled)
+    public async Task AddsTheParameterAndWithTheProjectImportsItsType(bool compiled)
     {
         var run = await Run(
             """
@@ -46,11 +46,12 @@ public sealed class V7GatewayTests
             """,
             compiled
         );
-        Assert.Contains("using Altinn.App.Core.Models.Process;", run.Text(Path));
+        var type = compiled ? "ProcessGatewayInformation" : "Altinn.App.Core.Models.Process.ProcessGatewayInformation";
         Assert.Equal(
-            2,
-            run.Text(Path).Split("Instance instance, ProcessGatewayInformation processGatewayInformation)").Length - 1
+            compiled,
+            run.Text(Path).Contains("using Altinn.App.Core.Models.Process;", StringComparison.Ordinal)
         );
+        Assert.Equal(2, run.Text(Path).Split($"Instance instance, {type} processGatewayInformation)").Length - 1);
         Assert.Equal(2, run.Findings.Count());
     }
 
@@ -70,7 +71,7 @@ public sealed class V7GatewayTests
             compiled
         );
         Assert.Contains(
-            "global::Altinn.App.Core.Models.Process.ProcessGatewayInformation processGatewayInformation2",
+            ", Altinn.App.Core.Models.Process.ProcessGatewayInformation processGatewayInformation2",
             run.Text(Path)
         );
     }

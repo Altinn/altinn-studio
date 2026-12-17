@@ -11,6 +11,11 @@ public sealed class EFormidlingHookSignaturesTests
     private const string Path = "App/logic/EFormidling.cs";
     private const string Accessor = "IInstanceDataAccessor";
 
+    // Without the project, the accessor is written with its namespace where the file writes no IInstanceDataAccessor
+    // alone.
+    private static string AccessorWritten(bool compiled) =>
+        compiled ? Accessor : "Altinn.App.Core.Features." + Accessor;
+
     // The eFormidling hooks as v8 and v9 declare them. Instance and Receiver are in other packages, which does not
     // matter to the migration.
     private static string Library(bool v9)
@@ -137,7 +142,9 @@ public sealed class EFormidlingHookSignaturesTests
                 + $$"""
                 public class EFormidlingMetadata : IEFormidlingMetadata
                 {
-                    public async Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata({{Accessor}} dataAccessor)
+                    public async Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata({{AccessorWritten(
+                    compiled
+                )}} dataAccessor)
                     {
                         var instance = dataAccessor.Instance;
                         // The arkivmelding names the instance
@@ -153,7 +160,9 @@ public sealed class EFormidlingHookSignaturesTests
                 + $$"""
                 public class EFormidlingReceivers : IEFormidlingReceivers
                 {
-                    public async Task<List<Receiver>> GetEFormidlingReceivers({{Accessor}} dataAccessor, string receiverFromConfig)
+                    public async Task<List<Receiver>> GetEFormidlingReceivers({{AccessorWritten(
+                    compiled
+                )}} dataAccessor, string receiverFromConfig)
                     {
                         var instance = dataAccessor.Instance;
                         await Task.CompletedTask;
@@ -204,7 +213,9 @@ public sealed class EFormidlingHookSignaturesTests
                     public Task<List<Receiver>> GetEFormidlingReceivers(Instance instance) =>
                         Task.FromResult(new List<Receiver> { new() });
 
-                    public Task<List<Receiver>> GetEFormidlingReceivers({{Accessor}} dataAccessor, string? receiverFromConfig)
+                    public Task<List<Receiver>> GetEFormidlingReceivers({{AccessorWritten(
+                    compiled
+                )}} dataAccessor, string? receiverFromConfig)
                     {
                         var instance = dataAccessor.Instance;
                         return GetEFormidlingReceivers(instance);
@@ -247,7 +258,9 @@ public sealed class EFormidlingHookSignaturesTests
                 + $$"""
                 public class ThrowingMetadata : IEFormidlingMetadata
                 {
-                    public Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata({{Accessor}} dataAccessor)
+                    public Task<(string MetadataFilename, Stream Metadata)> GenerateEFormidlingMetadata({{AccessorWritten(
+                    compiled
+                )}} dataAccessor)
                     {
                         var instance = dataAccessor.Instance;
                         throw new NotSupportedException(instance.Id);
@@ -256,7 +269,9 @@ public sealed class EFormidlingHookSignaturesTests
 
                 public class UnusedReceivers : IEFormidlingReceivers
                 {
-                    public Task<List<Receiver>> GetEFormidlingReceivers({{Accessor}} dataAccessor, string receiverFromConfig) => throw new NotImplementedException();
+                    public Task<List<Receiver>> GetEFormidlingReceivers({{AccessorWritten(
+                    compiled
+                )}} dataAccessor, string receiverFromConfig) => throw new NotImplementedException();
                 }
                 """,
             run.Text(Path)
@@ -285,12 +300,12 @@ public sealed class EFormidlingHookSignaturesTests
         );
 
         Assert.Contains(
-            $"IEFormidlingMetadata.GenerateEFormidlingMetadata({Accessor} dataAccessor) =>",
+            $"IEFormidlingMetadata.GenerateEFormidlingMetadata({AccessorWritten(compiled)} dataAccessor) =>",
             run.Text(Path),
             StringComparison.Ordinal
         );
         Assert.Contains(
-            $"IEFormidlingReceivers.GetEFormidlingReceivers({Accessor} dataAccessor, string receiverFromConfig) =>",
+            $"IEFormidlingReceivers.GetEFormidlingReceivers({AccessorWritten(compiled)} dataAccessor, string receiverFromConfig) =>",
             run.Text(Path),
             StringComparison.Ordinal
         );
@@ -506,12 +521,12 @@ public sealed class EFormidlingHookSignaturesTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task NamesTheDataAccessorWithoutItsNamespaceWhereTheFileImportsIt(bool compiled)
+    public async Task NamesTheDataAccessorWithoutItsNamespaceWhereTheFileImportsItOnlyWithTheProject(bool compiled)
     {
         var run = await Run(Usings + "using Altinn.App.Core.Features;\n\n" + Metadata, compiled);
 
         Assert.Contains(
-            "GenerateEFormidlingMetadata(IInstanceDataAccessor dataAccessor)",
+            $"GenerateEFormidlingMetadata({AccessorWritten(compiled)} dataAccessor)",
             run.Text(Path),
             StringComparison.Ordinal
         );
@@ -637,7 +652,9 @@ public sealed class EFormidlingHookSignaturesTests
                 + $$"""
                 public class EFormidlingReceivers : IEFormidlingReceivers
                 {
-                    public Task<List<Receiver>> GetEFormidlingReceivers({{Accessor}} dataAccessor, string receiverFromConfig)
+                    public Task<List<Receiver>> GetEFormidlingReceivers({{AccessorWritten(
+                    compiled
+                )}} dataAccessor, string receiverFromConfig)
                     {
                         var instance = dataAccessor.Instance;
                         return GetEFormidlingReceivers(instance, {{secondArgument}});

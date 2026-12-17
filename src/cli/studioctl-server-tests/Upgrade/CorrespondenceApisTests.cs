@@ -446,18 +446,20 @@ public sealed class CorrespondenceApisTests
             compiled
         );
 
+        // Without the project, the file does not write the name alone, so it is written with its namespace.
+        var authentication = compiled ? Authentication : "Altinn.App.Core.Features." + Authentication;
         Assert.Equal(
             Usings
                 + $$"""
                 public class Send
                 {
                     public SendCorrespondencePayload Default(CorrespondenceRequest request) =>
-                        new SendCorrespondencePayload(request, {{Authentication}}.Default());
+                        new SendCorrespondencePayload(request, {{authentication}}.Default());
 
                     public SendCorrespondencePayload Custom(CorrespondenceRequest request) =>
                         new SendCorrespondencePayload(
                             request,
-                            {{Authentication}}.Custom(() => Task.FromResult("token"))
+                            {{authentication}}.Custom(() => Task.FromResult("token"))
                         );
                 }
                 """,
@@ -470,7 +472,9 @@ public sealed class CorrespondenceApisTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task NamesTheAuthenticationMethodWithoutItsNamespaceWhereTheFileImportsIt(bool compiled)
+    public async Task NamesTheAuthenticationMethodWithoutItsNamespaceWhereTheFileImportsItOnlyWithTheProject(
+        bool compiled
+    )
     {
         var run = await Run(
             Usings
@@ -487,7 +491,7 @@ public sealed class CorrespondenceApisTests
         );
 
         Assert.Contains(
-            "new(request, CorrespondenceAuthenticationMethod.Default());",
+            $"new(request, {(compiled ? "" : "Altinn.App.Core.Features.")}CorrespondenceAuthenticationMethod.Default());",
             run.Text(Path),
             StringComparison.Ordinal
         );
@@ -611,7 +615,7 @@ public sealed class CorrespondenceApisTests
     }
 
     [Fact]
-    public async Task NamesTheStreamByItsNameAlsoWhereTheFileDoesNotImportItsNamespace()
+    public async Task WithoutTheProjectWritesTheStreamWithItsNamespaceWhereTheFileDoesNotImportIt()
     {
         var run = await Run(
             """
@@ -625,7 +629,7 @@ public sealed class CorrespondenceApisTests
             compiled: false
         );
 
-        Assert.Contains("WithData(new MemoryStream(raw))", run.Text(Path), StringComparison.Ordinal);
+        Assert.Contains("WithData(new System.IO.MemoryStream(raw))", run.Text(Path), StringComparison.Ordinal);
         CompilesAgainstV9(run);
     }
 
@@ -750,9 +754,13 @@ public sealed class CorrespondenceApisTests
 
         var run = await Run(app, compiled);
 
-        Assert.Contains("WithData(new MemoryStream(payload))", run.Text(fileA), StringComparison.Ordinal);
+        Assert.Contains(
+            $"WithData(new {(compiled ? "" : "System.IO.")}MemoryStream(payload))",
+            run.Text(fileA),
+            StringComparison.Ordinal
+        );
         Assert.Contains("WithData(payload)", run.Text(fileB), StringComparison.Ordinal);
-        Assert.DoesNotContain("new MemoryStream(payload)", run.Text(fileB), StringComparison.Ordinal);
+        Assert.DoesNotContain("MemoryStream(payload)", run.Text(fileB), StringComparison.Ordinal);
         Assert.DoesNotContain(run.Step(Id).Findings, finding => finding.Kind == FindingKind.Manual);
     }
 
@@ -827,7 +835,7 @@ public sealed class CorrespondenceApisTests
         );
 
         Assert.Contains(
-            "global::Altinn.App.Core.Features.CorrespondenceAuthenticationMethod.Default()",
+            "(request, Altinn.App.Core.Features.CorrespondenceAuthenticationMethod.Default())",
             run.Text(Path),
             StringComparison.Ordinal
         );

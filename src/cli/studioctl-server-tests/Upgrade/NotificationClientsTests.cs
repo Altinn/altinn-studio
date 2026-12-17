@@ -246,8 +246,10 @@ public sealed class NotificationClientsTests
             compiled
         );
 
+        // Without the project, a name the file does not write alone is written with its namespace.
+        var system = compiled ? "" : "System.";
         Assert.Equal(
-            """
+            $$"""
             using System;
             using System.Threading;
             using System.Threading.Tasks;
@@ -262,9 +264,9 @@ public sealed class NotificationClientsTests
                     {
                         var order = new NotificationOrderRequest
                         {
-                            IdempotencyId = Guid.NewGuid().ToString(),
+                            IdempotencyId = {{system}}Guid.NewGuid().ToString(),
                             SendersReference = reference,
-                            RequestedSendTime = DateTime.UtcNow.AddMinutes(1),
+                            RequestedSendTime = {{system}}DateTime.UtcNow.AddMinutes(1),
                             Recipient = new NotificationRecipient
                             {
                                 RecipientEmail = new RecipientEmail
@@ -405,8 +407,9 @@ public sealed class NotificationClientsTests
 
         var text = run.Text(Path);
         Assert.Contains("ContentType = EmailContentType.Html,", text, StringComparison.Ordinal);
-        Assert.Contains("RequestedSendTime = DateTime.UtcNow.AddMinutes(1),", text, StringComparison.Ordinal);
-        Assert.Contains("IdempotencyId = Guid.NewGuid().ToString(),", text, StringComparison.Ordinal);
+        var system = compiled ? "" : "System.";
+        Assert.Contains($"RequestedSendTime = {system}DateTime.UtcNow.AddMinutes(1),", text, StringComparison.Ordinal);
+        Assert.Contains($"IdempotencyId = {system}Guid.NewGuid().ToString(),", text, StringComparison.Ordinal);
         Assert.Contains("catch (NotificationOrderException e)", text, StringComparison.Ordinal);
         AssertCompilesAgainstV9(run);
     }
@@ -1560,11 +1563,7 @@ public sealed class NotificationClientsTests
             compiled
         );
 
-        Assert.Contains(
-            "IdempotencyId = global::System.Guid.NewGuid().ToString(),",
-            run.Text(Path),
-            StringComparison.Ordinal
-        );
+        Assert.Contains("IdempotencyId = System.Guid.NewGuid().ToString(),", run.Text(Path), StringComparison.Ordinal);
         AssertCompilesAgainstV9(run);
     }
 }

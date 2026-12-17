@@ -470,13 +470,20 @@ public sealed class DataProcessingPlanningTests
         Assert.All(registration.Evidence, site => Assert.Equal(AppPath.Parse(AppPaths.Program), site.Path));
         Assert.Equal(["FormDataProcessor", "OtherDataProcessor"], registration.Evidence.Select(site => site.Symbol));
 
+        // Without the project, Program.cs does not write the generated classes alone, so they are written with their
+        // namespace.
         var registered = run.Text(AppPaths.Program);
-        Assert.Contains("IDataProcessor, FormDataProcessor>", registered, StringComparison.Ordinal);
-        Assert.Contains("IDataProcessor, OtherDataProcessor>", registered, StringComparison.Ordinal);
-        Assert.Single(
-            registered.Split('\n'),
-            line => line.Contains("using Altinn.App.Logic.ConvertedLegacyRules;", StringComparison.Ordinal)
+        Assert.Contains(
+            "IDataProcessor, Altinn.App.Logic.ConvertedLegacyRules.FormDataProcessor>",
+            registered,
+            StringComparison.Ordinal
         );
+        Assert.Contains(
+            "IDataProcessor, Altinn.App.Logic.ConvertedLegacyRules.OtherDataProcessor>",
+            registered,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("using Altinn.App.Logic.ConvertedLegacyRules;", registered, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -886,7 +893,10 @@ public sealed class DataProcessingPlanningTests
         var processor = run.Text(ProcessorFile);
         Assert.Contains("model.other = ", processor, StringComparison.Ordinal);
         Assert.DoesNotContain("model.result = ", processor, StringComparison.Ordinal);
-        Assert.Contains("ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>", run.Text(AppPaths.Program));
+        Assert.Contains(
+            "Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<Altinn.App.Core.Features.IDataProcessor, Altinn.App.Logic.ConvertedLegacyRules.FormDataProcessor>",
+            run.Text(AppPaths.Program)
+        );
         Assert.False(run.Has(Handler));
         Assert.False(run.Has(Rules));
     }

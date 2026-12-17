@@ -21,6 +21,9 @@ public sealed class DataProcessorOrderingTests
     private const string RoundedHandler =
         "var ruleHandlerObject = { rounded: function(obj) { return Math.round(obj.a ? +obj.a : 0); } };";
 
+    private const string Descriptor = "Microsoft.Extensions.DependencyInjection.ServiceDescriptor";
+    private const string Generated = "Altinn.App.Logic.ConvertedLegacyRules.";
+
     private const string DefaultModel = """
         namespace TestModels
         {
@@ -69,10 +72,9 @@ public sealed class DataProcessorOrderingTests
             Assert.True(unrelatedPos >= 0 && firstPos > unrelatedPos && secondPos > firstPos, tryBody);
 
             Assert.Equal(
-                [
-                    "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                    "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
-                ],
+                compiled
+                    ? Insertions("ServiceDescriptor", "FormDataProcessor")
+                    : Insertions(Descriptor, Generated + "FormDataProcessor"),
                 finallyBody
             );
 
@@ -119,13 +121,7 @@ public sealed class DataProcessorOrderingTests
         }
         Assert.Contains($"if ({returnEarly.ToString().ToLowerInvariant()})", tryBody, StringComparison.Ordinal);
         Assert.Contains("services.AddTransient<IDataProcessor, Second>();", tryBody, StringComparison.Ordinal);
-        Assert.Equal(
-            [
-                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
-            ],
-            finallyBody
-        );
+        Assert.Equal(Insertions(Descriptor, Generated + "FormDataProcessor"), finallyBody);
         CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
     }
 
@@ -154,10 +150,7 @@ public sealed class DataProcessorOrderingTests
         var (tryBody, finallyBody) = SplitTryFinally(updated);
         Assert.Contains($"services.AddTransient<IDataProcessor, {appProcessor}>();", tryBody, StringComparison.Ordinal);
         Assert.Equal(
-            [
-                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
-            ],
+            Insertions(Descriptor, Generated + "FormDataProcessor", "Altinn.App.Core.Features.IDataWriteProcessor"),
             finallyBody
         );
     }
@@ -198,10 +191,8 @@ public sealed class DataProcessorOrderingTests
         // FormDataProcessor is inserted at 0,1 first, then OtherDataProcessor at 0,1, so both run before Existing.
         Assert.Equal(
             [
-                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
-                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, OtherDataProcessor>());",
-                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, OtherDataProcessor>());",
+                .. Insertions(Descriptor, Generated + "FormDataProcessor"),
+                .. Insertions(Descriptor, Generated + "OtherDataProcessor"),
             ],
             finallyBody
         );
@@ -241,13 +232,7 @@ public sealed class DataProcessorOrderingTests
         var (tryBody, finallyBody) = SplitTryFinally(updated);
         Assert.Contains("services.AddTransient<IDataProcessor, Existing>();", tryBody, StringComparison.Ordinal);
         Assert.DoesNotContain("FormDataProcessor", tryBody, StringComparison.Ordinal);
-        Assert.Equal(
-            [
-                "services.Insert(0, ServiceDescriptor.Transient<IDataProcessor, FormDataProcessor>());",
-                "services.Insert(1, ServiceDescriptor.Transient<IDataWriteProcessor, FormDataProcessor>());",
-            ],
-            finallyBody
-        );
+        Assert.Equal(Insertions(Descriptor, "FormDataProcessor"), finallyBody);
         CompilesInUpgradedApp(run, "App/models/Root.cs", ProcessorFile, AppPaths.Program);
     }
 
@@ -275,11 +260,15 @@ public sealed class DataProcessorOrderingTests
 
         Assert.Equal(StepStatus.Completed, run.Step("layouts.calculations").Status);
         var updated = run.Text(AppPaths.Program);
-        Assert.Equal(1, updated.Split("IDataWriteProcessor, FormDataProcessor").Length - 1);
-        Assert.Equal(1, updated.Split("IDataProcessor, FormDataProcessor").Length - 1);
+        // The file writes the generated class alone only where it imports its namespace.
+        var processor = oldClass.Contains('.', StringComparison.Ordinal)
+            ? Generated + "FormDataProcessor"
+            : "FormDataProcessor";
+        Assert.Equal(1, updated.Split($"IDataWriteProcessor, {processor}>").Length - 1);
+        Assert.Equal(1, updated.Split($"IDataProcessor, {processor}>").Length - 1);
         Assert.Equal(1, updated.Split("services.AddTransient<").Length - 1);
         Assert.True(
-            updated.IndexOf("IDataProcessor, FormDataProcessor", StringComparison.Ordinal)
+            updated.IndexOf($"IDataProcessor, {processor}>", StringComparison.Ordinal)
                 > updated.IndexOf("IDataProcessor, Existing", StringComparison.Ordinal)
         );
         var (tryBody, finallyBody) = SplitTryFinally(updated);
@@ -305,6 +294,17 @@ public sealed class DataProcessorOrderingTests
         Assert.Contains(step.Findings, f => f.Code == "layouts.processorRegistration" && f.Kind == FindingKind.Manual);
         Assert.Equal(sibling, run.Text("Program.cs"));
     }
+
+    // The registrations that put a generated processor first.
+    private static string[] Insertions(
+        string descriptor,
+        string processor,
+        string writeProcessor = "IDataWriteProcessor"
+    ) =>
+        [
+            $"services.Insert(0, {descriptor}.Transient<IDataProcessor, {processor}>());",
+            $"services.Insert(1, {descriptor}.Transient<{writeProcessor}, {processor}>());",
+        ];
 
     private static TestApp App(string programCode) =>
         Form(DefaultModel)

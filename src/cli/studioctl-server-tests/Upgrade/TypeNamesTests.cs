@@ -7,7 +7,9 @@ namespace Studioctl.Tests.Upgrade;
 
 /// <summary>
 /// A type that a migration adds to code is written by its name alone, with a using directive for its namespace where
-/// the file needs one, and from <c>global::</c> only where something else has the name.
+/// the file needs one, where the compiler confirms the name or, without the project, where the file already writes
+/// the name alone for the type. Otherwise it is written with its namespace in front, and from <c>global::</c> only
+/// where the first part of the namespace means something else.
 /// </summary>
 public sealed class TypeNamesTests
 {
@@ -19,14 +21,7 @@ public sealed class TypeNamesTests
 
     private static WrittenType WrittenWithImport(string fullName, bool compiled, params string[] files)
     {
-        CompilationUnitSyntax[] roots =
-        [
-            .. files.Select(code =>
-                CSharpSyntaxTree
-                    .ParseText(code, cancellationToken: TestContext.Current.CancellationToken)
-                    .GetCompilationUnitRoot(TestContext.Current.CancellationToken)
-            ),
-        ];
+        var roots = Roots(files);
         var at = roots[0].DescendantNodes().OfType<MethodDeclarationSyntax>().First();
         var semantics = compiled
             ? TestProject
@@ -36,6 +31,23 @@ public sealed class TypeNamesTests
             : null;
         return TypeNames.Written(fullName, at, semantics, CSharpNames.Of(roots));
     }
+
+    // How a type of the new library is written in the first method of the first file.
+    private static WrittenType OfTheNewLibrary(string fullName, params string[] files)
+    {
+        var roots = Roots(files);
+        var at = roots[0].DescendantNodes().OfType<MethodDeclarationSyntax>().First();
+        return TypeNames.OfTheNewLibrary(fullName, at, CSharpNames.Of(roots));
+    }
+
+    private static CompilationUnitSyntax[] Roots(string[] files) =>
+        [
+            .. files.Select(code =>
+                CSharpSyntaxTree
+                    .ParseText(code, cancellationToken: TestContext.Current.CancellationToken)
+                    .GetCompilationUnitRoot(TestContext.Current.CancellationToken)
+            ),
+        ];
 
     [Theory]
     [InlineData(true)]
@@ -49,22 +61,71 @@ public sealed class TypeNamesTests
             "class A { void M() { } }"
         );
 
-        Assert.Equal(("CancellationToken", null), (token.Name.ToString(), token.Import));
-        Assert.Equal(("IInstanceDataAccessor", null), (accessor.Name.ToString(), accessor.Import));
+        Assert.Equal((compiled ? "CancellationToken" : Token, null), (token.Name.ToString(), token.Import));
+        Assert.Equal(
+            (compiled ? "IInstanceDataAccessor" : "Altinn.App.Core.Features.IInstanceDataAccessor", null),
+            (accessor.Name.ToString(), accessor.Import)
+        );
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AnotherNamespaceIsImportedWhereTheFileDoesNotHaveIt(bool compiled)
+    public void AnotherNamespaceIsImportedOnlyWithTheProject(bool compiled)
     {
         const string type = "System.Text.StringBuilder";
 
         var imported = WrittenWithImport(type, compiled, "using System.Text; class A { void M() { } }");
         var notImported = WrittenWithImport(type, compiled, "class A { void M() { } }");
 
-        Assert.Equal(("StringBuilder", null), (imported.Name.ToString(), imported.Import));
-        Assert.Equal(("StringBuilder", "System.Text"), (notImported.Name.ToString(), notImported.Import));
+        Assert.Equal((compiled ? "StringBuilder" : type, null), (imported.Name.ToString(), imported.Import));
+        Assert.Equal(
+            compiled ? ("StringBuilder", "System.Text") : (type, null),
+            (notImported.Name.ToString(), notImported.Import)
+        );
+    }
+
+    [Fact]
+    public void WithoutTheProjectANameTheFileWritesAloneForTheTypeIsWrittenAlone()
+    {
+        var type = WrittenWithImport(
+            "System.Text.StringBuilder",
+            compiled: false,
+            "using System.Text; class A { StringBuilder b; void M() { } }"
+        );
+        var attribute = WrittenWithImport(
+            "System.Xml.Serialization.XmlAttributeAttribute",
+            compiled: false,
+            "using System.Xml.Serialization; class A { [XmlAttribute(\"a\")] public string X { get; set; } void M() { } }"
+        );
+
+        Assert.Equal(("StringBuilder", null), (type.Name.ToString(), type.Import));
+        Assert.Equal(("XmlAttributeAttribute", null), (attribute.Name.ToString(), attribute.Import));
+    }
+
+    [Fact]
+    public void WithoutTheProjectANameAnotherImportedNamespaceAlsoHasIsWrittenInFull()
+    {
+        var ignore = WrittenWithImport(
+            "System.Text.Json.Serialization.JsonIgnoreAttribute",
+            compiled: false,
+            """
+            using Newtonsoft.Json;
+            using System.Text.Json.Serialization;
+            public class Row
+            {
+                [JsonProperty("id")]
+                [JsonPropertyName("id")]
+                public string Id { get; set; }
+                public bool ShouldSerializeId() => true;
+            }
+            """
+        );
+
+        Assert.Equal(
+            ("System.Text.Json.Serialization.JsonIgnoreAttribute", null),
+            (ignore.Name.ToString(), ignore.Import)
+        );
     }
 
     [Fact]
@@ -86,7 +147,7 @@ public sealed class TypeNamesTests
             mine
         );
 
-        Assert.Equal(("global::" + type, null), (ambiguous.Name.ToString(), ambiguous.Import));
+        Assert.Equal((type, null), (ambiguous.Name.ToString(), ambiguous.Import));
         Assert.Equal(("StringBuilder", "System.Text"), (enclosed.Name.ToString(), enclosed.Import));
     }
 
@@ -96,8 +157,24 @@ public sealed class TypeNamesTests
     public void ANameTheAppHasForATypeOfItsOwnIsWrittenInFull(bool compiled)
     {
         Assert.Equal(
-            "global::" + Token,
+            Token,
             Written(Token, compiled, "class A { void M() { } }", "namespace Mine; class CancellationToken { }")
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANamespaceWhoseFirstPartTheAppHasForATypeIsWrittenFromGlobal(bool compiled)
+    {
+        Assert.Equal(
+            "global::" + Token,
+            Written(
+                Token,
+                compiled,
+                "class A { void M() { } }",
+                "namespace Mine; class System { } class CancellationToken { }"
+            )
         );
     }
 
@@ -105,7 +182,7 @@ public sealed class TypeNamesTests
     public void WithTheProjectANameThatMeansAnotherTypeWhereItIsWrittenIsWrittenInFull()
     {
         Assert.Equal(
-            "global::" + Token,
+            Token,
             Written(Token, compiled: true, "using CancellationToken = System.Int32; class A { void M() { } }")
         );
     }
@@ -131,7 +208,7 @@ public sealed class TypeNamesTests
             : null;
 
         Assert.Equal(
-            "global::System.Guid",
+            "System.Guid",
             TypeNames.Written("System.Guid", at, semantics, CSharpNames.Of([root])).Name.ToString()
         );
     }
@@ -142,7 +219,7 @@ public sealed class TypeNamesTests
     public void AUsingAliasToAnotherTypeIsWrittenInFull(bool compiled)
     {
         Assert.Equal(
-            "global::" + Token,
+            Token,
             Written(
                 Token,
                 compiled,
@@ -150,7 +227,7 @@ public sealed class TypeNamesTests
             )
         );
         Assert.Equal(
-            "global::" + Token,
+            Token,
             Written(
                 Token,
                 compiled,
@@ -158,5 +235,17 @@ public sealed class TypeNamesTests
                 "global using CancellationToken = System.Threading.CancellationTokenSource;"
             )
         );
+    }
+
+    [Fact]
+    public void ATypeOfTheNewLibraryIsWrittenByItsNameUnlessTheAppHasTheName()
+    {
+        const string type = "System.Text.StringBuilder";
+
+        var free = OfTheNewLibrary(type, "class A { void M() { } }");
+        var declared = OfTheNewLibrary(type, "class A { void M() { } }", "namespace Mine; class StringBuilder { }");
+
+        Assert.Equal(("StringBuilder", "System.Text"), (free.Name.ToString(), free.Import));
+        Assert.Equal((type, null), (declared.Name.ToString(), declared.Import));
     }
 }

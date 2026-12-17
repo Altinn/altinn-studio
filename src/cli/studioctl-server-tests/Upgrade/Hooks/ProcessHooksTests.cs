@@ -135,10 +135,11 @@ public sealed class ProcessHooksTests
         var code = result.Run.Text(Path);
         Assert.Contains("class Hook : IOnTaskEndingHandler", code);
         Assert.Contains(
-            "Task<global::Altinn.App.Core.Features.Process.HandlerResult> Execute(OnTaskEndingContext context)",
+            "Task<Altinn.App.Core.Features.Process.HandlerResult> Execute(OnTaskEndingContext context)",
             code
         );
-        Assert.Contains("global::Altinn.App.Core.Features.Process.HandlerResult.Success()", code);
+        Assert.Contains("Altinn.App.Core.Features.Process.HandlerResult.Success()", code);
+        Assert.DoesNotContain("global::", code);
         result.Compiles(Target.Value);
     }
 }

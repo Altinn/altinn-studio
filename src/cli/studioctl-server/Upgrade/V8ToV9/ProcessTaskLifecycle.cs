@@ -245,13 +245,15 @@ internal sealed class ProcessTaskLifecycle : IMigration
             Report(PortToStages(file, method, name, isExplicit ? kept : null, phase.Task, pending: false));
         }
 
-        // Whether a written type is the v9 builder of a lifecycle phase, PipelineBuilder.Lifecycle.
+        // Whether a written type is the v9 builder of a lifecycle phase, PipelineBuilder.Lifecycle. The upgrade writes
+        // it with its namespace where the app has a type of the same name, which Names does not take as the builder.
         public bool IsBuilder(TypeSyntax? type) =>
             type switch
             {
                 NullableTypeSyntax nullable => IsBuilder(nullable.ElementType),
                 QualifiedNameSyntax { Right.Identifier.Text: Lifecycle } qualified => qualified.Left.ToString()
-                    == "global::" + Builder
+                    is Builder
+                        or "global::" + Builder
                     || Names.Refers(qualified.Left, Builder),
                 _ => false,
             };

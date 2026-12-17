@@ -871,9 +871,9 @@ internal sealed class NotificationClients : IMigration
         }
 
         // A type of the new models, whose namespace the file imports. The compiler sees v8, where a namespace of the old
-        // models that the file stops importing can have a type of the same name, so the name is decided without it.
+        // models that the file stops importing can have a type of the same name.
         private string New(string type, SyntaxNode at) =>
-            TypeName.Written($"{Future}.{type}", at, semantics: null, _names, [Future]).Name.ToString();
+            TypeName.OfTheNewLibrary($"{Future}.{type}", at, _names, [Future]).Name.ToString();
 
         // A System type, whose namespace every file has at hand after the upgrade.
         private string Written(string fullName, SyntaxNode at) =>

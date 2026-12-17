@@ -110,6 +110,9 @@ public sealed class CancellationTokenParametersTests
 
     private const string Token = "CancellationToken cancellationToken";
 
+    // Without the project, the token is written with its namespace where the file writes no CancellationToken alone.
+    private static string TokenWritten(bool compiled) => compiled ? Token : "System.Threading." + Token;
+
     private static Task<UpgradeRun> Run(TestApp app, bool compiled) =>
         UpgradeRun.Of(V8App.Snapshot(app, compiled, () => _v8.Value), new CancellationTokenParameters());
 
@@ -127,16 +130,20 @@ public sealed class CancellationTokenParametersTests
         Assert.Equal(
             Usings
                 + Processor
-                    .Replace("string? language)", $"string? language, {Token} = default)", StringComparison.Ordinal)
+                    .Replace(
+                        "string? language)",
+                        $"string? language, {TokenWritten(compiled)} = default)",
+                        StringComparison.Ordinal
+                    )
                     .Replace(
                         "PaymentInformation paymentInformation)",
-                        $"PaymentInformation paymentInformation, {Token} = default)",
+                        $"PaymentInformation paymentInformation, {TokenWritten(compiled)} = default)",
                         StringComparison.Ordinal
                     ),
             run.Text(Path)
         );
         Assert.Contains(
-            $"String? language, {Token} = default)",
+            $"String? language, {TokenWritten(compiled)} = default)",
             run.Text("App/logic/Calculator.cs"),
             StringComparison.Ordinal
         );
@@ -153,12 +160,12 @@ public sealed class CancellationTokenParametersTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WritesTheTokenByItsNameWhereTheCodeImportsIt(bool compiled)
+    public async Task WritesTheTokenByItsNameWhereTheCodeImportsItOnlyWithTheProject(bool compiled)
     {
         var run = await Run(App("using System.Threading;\n" + Calculator), compiled);
 
         Assert.Contains(
-            "String? language, CancellationToken cancellationToken = default)",
+            $"String? language, {TokenWritten(compiled)} = default)",
             run.Text(Path),
             StringComparison.Ordinal
         );
@@ -183,7 +190,7 @@ public sealed class CancellationTokenParametersTests
         );
 
         Assert.Contains(
-            $"IOrderDetailsCalculator.CalculateOrderDetails(Instance instance, string? language, {Token}) =>",
+            $"IOrderDetailsCalculator.CalculateOrderDetails(Instance instance, string? language, {TokenWritten(compiled)}) =>",
             run.Text(Path),
             StringComparison.Ordinal
         );
@@ -219,12 +226,12 @@ public sealed class CancellationTokenParametersTests
 
         var text = run.Text(Path);
         Assert.Contains(
-            $"        // Only the payment id is used.\n        PaymentInformation paymentInformation,\n        {Token} = default\n    ) =>",
+            $"        // Only the payment id is used.\n        PaymentInformation paymentInformation,\n        {TokenWritten(compiled: false)} = default\n    ) =>",
             text,
             StringComparison.Ordinal
         );
         Assert.Contains(
-            $"        string? language, // not used yet\n        {Token} = default\n    )\n",
+            $"        string? language, // not used yet\n        {TokenWritten(compiled: false)} = default\n    )\n",
             text,
             StringComparison.Ordinal
         );
@@ -406,11 +413,7 @@ public sealed class CancellationTokenParametersTests
     {
         var run = await Run(Hierarchy(), compiled: false);
 
-        Assert.Contains(
-            "string? language, CancellationToken cancellationToken",
-            run.Text(Path),
-            StringComparison.Ordinal
-        );
+        Assert.Contains($"string? language, {TokenWritten(compiled: false)}", run.Text(Path), StringComparison.Ordinal);
         Assert.DoesNotContain(
             "cancellationToken",
             run.Text("App/logic/MyPaymentProcessor.cs"),
@@ -913,7 +916,7 @@ public sealed class CancellationTokenParametersTests
         var run = await Run(app, compiled);
 
         Assert.Contains(
-            "global::System.Threading.CancellationToken cancellationToken = default",
+            ", System.Threading.CancellationToken cancellationToken = default",
             run.Text(Path),
             StringComparison.Ordinal
         );
