@@ -47,7 +47,10 @@ internal sealed class AppUpgradeService : IDisposable
         var hostProgress = new HostProgress(progress);
         var projectFolder = Path.GetFullPath(request.ProjectFolder);
         if (!Directory.Exists(projectFolder))
-            return Refuse(Finding.Failed("checkout.missing", $"projectFolder does not exist: {projectFolder}"));
+            return Refuse(
+                request,
+                Finding.Failed("checkout.missing", $"projectFolder does not exist: {projectFolder}")
+            );
 
         using var wait = hostProgress.Start("service.wait", "Waiting for upgrade service", cancellationToken);
         await _upgradeLock.WaitAsync(cancellationToken);
@@ -70,7 +73,7 @@ internal sealed class AppUpgradeService : IDisposable
     )
     {
         UpgradePlan? plan = null;
-        var stopped = false;
+        var applied = new HashSet<AppPath>();
         UpgradeStep? stagingStep = null;
         try
         {
@@ -80,6 +83,7 @@ internal sealed class AppUpgradeService : IDisposable
                 {
                     checkout.End(UpgradeProgressState.Blocked);
                     return Refuse(
+                        request,
                         gitError is null
                             ? Finding.Failed(
                                 "checkout.dirty",
@@ -131,8 +135,7 @@ internal sealed class AppUpgradeService : IDisposable
             if (plan.Outcome == UpgradeOutcome.Refused)
                 return Finish(plan.Outcome);
 
-            stopped = plan.Changes.Count == 0 && plan.Steps.Any(step => step.Status == StepStatus.Blocked);
-            if (!plan.CanApply || stopped)
+            if (!plan.CanApply || (plan.Changes.Count == 0 && plan.HasBlockedMigrations))
             {
                 progress.Omit("workspace.apply", "Applying changes", UpgradeProgressState.Skipped);
                 progress.Omit("git.staging", "Staging changes", UpgradeProgressState.Skipped);
@@ -149,9 +152,16 @@ internal sealed class AppUpgradeService : IDisposable
                 return Finish(UpgradeOutcome.Failed, blocked);
             }
 
+            if (request.DryRun)
+            {
+                progress.Omit("workspace.apply", "Applying changes", UpgradeProgressState.Skipped);
+                progress.Omit("git.staging", "Staging changes", UpgradeProgressState.Skipped);
+                return Finish(plan.Outcome);
+            }
+
             using (var apply = progress.Start("workspace.apply", "Applying changes", cancellationToken))
             {
-                plan.Apply(token: cancellationToken);
+                plan.Apply(path => applied.Add(path), cancellationToken);
                 apply.End();
             }
 
@@ -170,17 +180,8 @@ internal sealed class AppUpgradeService : IDisposable
             return Finish(UpgradeOutcome.Failed, Finding.Failed("checkout.publicationFailed", ex.Message));
         }
 
-        AppUpgradeResult Finish(UpgradeOutcome outcome, Finding? problem = null)
-        {
-            var result = AppUpgradeResult.From(outcome, plan?.Steps, stagingStep, problem ?? plan?.Problem, stopped);
-            if (outcome == UpgradeOutcome.Manual && result.Steps.Any(step => step.Status == StepStatus.Blocked))
-                return result with
-                {
-                    Message =
-                        $"The app will not build until you finish the work blocking the migrations and run 'studioctl app upgrade {request.Kind}' again.",
-                };
-            return result;
-        }
+        AppUpgradeResult Finish(UpgradeOutcome outcome, Finding? problem = null) =>
+            AppUpgradeResult.From(request, outcome, plan, stagingStep, problem ?? plan?.Problem, applied);
     }
 
     // Apply either published every proposed path or threw before reaching this point.
@@ -207,8 +208,8 @@ internal sealed class AppUpgradeService : IDisposable
         return step;
     }
 
-    private static AppUpgradeResult Refuse(Finding problem) =>
-        AppUpgradeResult.From(UpgradeOutcome.Refused, problem: problem);
+    private static AppUpgradeResult Refuse(AppUpgradeRequest request, Finding problem) =>
+        AppUpgradeResult.From(request, UpgradeOutcome.Refused, problem: problem);
 
     public void Dispose()
     {
@@ -285,5 +286,7 @@ internal sealed record AppUpgradeRequest(
     string ProjectFolder,
     string? StudioRoot,
     bool ConvertPackageReferences,
-    bool AllowDirty
+    bool AllowDirty,
+    bool IncludeReport = false,
+    bool DryRun = false
 );

@@ -59,6 +59,10 @@ internal sealed class UpgradePlan
 
     public UpgradeOutcome Outcome { get; }
 
+    /// <summary>The app as read, when available, and as it would be after applying a verified plan.</summary>
+    public AppDescription? Source { get; init; }
+    public AppDescription? Target { get; init; }
+
     /// <summary>Why the upgrade was refused or failed, when no step says it.</summary>
     public Finding? Problem { get; }
 
@@ -68,6 +72,8 @@ internal sealed class UpgradePlan
     public ValueList<FileChange> Changes { get; }
 
     public bool CanApply => _checkout is not null;
+
+    public bool HasBlockedMigrations => Steps.Any(step => step.Status == StepStatus.Blocked);
 
     /// <summary>
     /// Writes the changes to the app's folder, once. Every file is checked before the first is written. A failure

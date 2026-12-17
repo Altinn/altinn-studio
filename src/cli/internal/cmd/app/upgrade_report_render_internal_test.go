@@ -150,8 +150,84 @@ func TestManualUpgradeShowsTheServerVerdict(t *testing.T) {
 		ExitCode: studioctlserver.AppUpgradeExitManualRequired,
 		Message:  "Finish the work and run 'studioctl app upgrade v9' again.",
 	}
-	PrintUpgradeResult(ui.NewOutput(&output, &output, false), result)
+	PrintUpgradeResult(ui.NewOutput(&output, &output, false), result, false)
 	if !strings.Contains(output.String(), result.Message) {
 		t.Errorf("missing verdict in %q", output.String())
+	}
+}
+
+func TestUpgradeReportPutsBlockersBeforeFilesAndKeepsDetailsOptIn(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	line := 42
+	result := studioctlserver.AppUpgradeResult{
+		ExitCode: studioctlserver.AppUpgradeExitManualRequired,
+		Steps: []studioctlserver.AppUpgradeStep{
+			{
+				Name: "Project file",
+				Messages: []studioctlserver.AppUpgradeMessage{
+					{Text: "Individual edit", Status: studioctlserver.AppUpgradeStatusOK},
+				},
+			},
+		},
+		Report: &studioctlserver.AppUpgradeReport{
+			Kind: "v9", Outcome: "Manual", SourceVersion: "8.0.0", TargetVersion: "9.0.0",
+			Retry: true, BlockedBy: []string{"layout"}, Staged: true,
+			Findings: []studioctlserver.AppUpgradeFinding{
+				{Kind: "Warning", Message: "Check the policy"},
+				{Kind: "Manual", StepID: "layout", Message: "Fix the layout",
+					Evidence: []studioctlserver.AppUpgradeEvidence{{Path: "layout.json", Line: &line}}},
+			},
+			Changes: []studioctlserver.AppUpgradeChange{{
+				Path: "App/App.csproj", Operation: "Replace", Applied: true, Steps: []string{"Packages", "net11.0"},
+			}},
+		},
+	}
+	var output bytes.Buffer
+	out := ui.NewOutput(&output, io.Discard, false)
+	PrintUpgradeResult(out, result, false)
+	got := output.String()
+	for _, want := range []string{
+		"Upgrade blocked", "8.0.0 → 9.0.0", "1 file staged", "Blocking issues", "Fix the layout",
+		"layout.json:42", "Check the policy", "App/App.csproj  Packages, net11.0",
+		"git diff --cached", "studioctl app upgrade v9",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Index(got, "Fix the layout") > strings.Index(got, "Check the policy") ||
+		strings.Index(got, "Check the policy") > strings.Index(got, "App/App.csproj") ||
+		strings.Count(got, "App/App.csproj") != 1 || strings.Contains(got, "Individual edit") {
+		t.Errorf("unexpected report order or duplication in %q", got)
+	}
+	output.Reset()
+	PrintUpgradeResult(out, result, true)
+	if !strings.Contains(output.String(), "Individual edit") {
+		t.Errorf("missing migration details in %q", output.String())
+	}
+}
+
+func TestUpgradeSummaryDistinguishesPlannedAndAppliedFiles(t *testing.T) {
+	t.Parallel()
+	report := &studioctlserver.AppUpgradeReport{
+		Outcome: "Completed", Kind: "frontend-v4", DryRun: true, SourceVersion: "3", TargetVersion: "4",
+		Changes: []studioctlserver.AppUpgradeChange{{Path: "a", Operation: "Create"}, {Path: "b", Operation: "Delete"}},
+	}
+	var output bytes.Buffer
+	out := ui.NewOutput(&output, io.Discard, false)
+	renderUpgradeReport(out, report, false)
+	if got := output.String(); !strings.Contains(got, "App frontend 3 → 4") ||
+		!strings.Contains(got, "2 files planned") || !strings.Contains(got, "No files changed") ||
+		strings.Contains(got, "staged") || strings.Contains(got, "\x1b") {
+		t.Errorf("unexpected preview %q", got)
+	}
+	output.Reset()
+	report.Outcome = "Failed"
+	report.DryRun = false
+	report.Changes[0].Applied = true
+	renderUpgradeReport(out, report, false)
+	if got := output.String(); !strings.Contains(got, "1 of 2 files changed") ||
+		!strings.Contains(got, "planned D  b") || strings.Contains(got, "git diff --cached") {
+		t.Errorf("unexpected partial result %q", got)
 	}
 }

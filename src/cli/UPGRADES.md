@@ -28,27 +28,45 @@ recognizes the reference to Studio's `Altinn.App.Api` project and resumes `v9` o
 - **It needs a clean Git tree**, so that everything the upgrade changes can be seen and undone with Git. With
   `--allow-dirty` it reads the files as they are.
 - **It plans before it writes.** Every migration runs on a copy of the app in memory. Nothing is written to the
-  app's folder until the whole plan exists, and a plan that failed is not applied.
+  app's folder until the whole plan exists, and a plan that failed is not applied. Use `--dry-run` to preview
+  the verified plan without writing app files or staging changes.
 - **It stages what it changed**, and leaves the changes unstaged with `--allow-dirty`. It makes no commit and
   pushes nothing.
 - **It can be run again.** An upgrade that was applied in part, or stopped for a person, picks up where the app is.
 
-**Run an app you do not trust inside a sandbox.** To know what the names in the app's C# code mean, `backend-v8`
+**Run an app you do not trust inside a sandbox, even with `--dry-run`.** To know what the names in the app's C# code mean, `backend-v8`
 and `v9` restore and compile the app's project in a private folder. A restore, MSBuild, analyzers and the app's
 dependencies can run code. The private folder protects the app's folder from that, not the machine. `v9` also asks
 the app's package sources which versions of its packages are published.
 
 ## What the answer means
 
-In a terminal you can see the current work and the latest finding while the upgrade runs. Changes shown during
-planning are provisional. The final report lists the steps in order, each with what it found and changed.
-`--json` gives the same as data, with the outcome's `exitCode`. `studioctl` itself exits with 0 when the outcome is
-Completed or Manual, and with 1 otherwise.
+In a terminal, each phase shows how long it has been running. Analysis and package resolution can run at the same
+time. When the command finishes, it shows the outcome, what needs your attention and which files changed.
+Several edits to the same file share one line. `A` means added, `M` modified and `D` deleted. The first eight paths
+are shown by default. Use `--verbose` to see every path and the individual migration messages.
+
+### Scripts and agents
+
+Run `studioctl app upgrade --dry-run --json --summary` to preview the upgrade as one JSON object. Omit
+`--dry-run` to apply it. Omit `--summary` to include the original `message`, `error` and `steps` fields as well.
+
+- Check `report.outcome` and `exitCode`. The process exits with 0 for Completed **and Manual**, and 1 otherwise.
+  A preview has the outcome of the plan and sets `report.dryRun` to true.
+- `report.kind` identifies the selected upgrade. `sourceVersion` and `targetVersion` describe the app library or,
+  for `frontend-v4`, the frontend. An unknown version is empty. A target can be just a major version.
+- `report.changes` lists each planned path once, with its `operation` (Create, Replace or Delete), contributing
+  `steps` and whether it was `applied` and `staged`. Inspect these flags even on failure. A write can stop after
+  changing some files. `report.staged` is true when the command staged every changed file and there was at least one.
+- `report.findings` contains failures, manual work and warnings. Use `kind` and `code` for decisions and `message`
+  for the explanation. Each entry in `evidence` gives a path and, when known, a one-based line and a symbol.
+- Prioritize findings whose `stepId` appears in `report.blockedBy`. When `report.retry` is true, resolve the
+  blockers and repeat the explicit upgrade using `report.kind`.
 
 | Outcome     | `exitCode` | Meaning                                                                               |
 | ----------- | ---------- | ------------------------------------------------------------------------------------- |
-| Completed   | 0          | Every step completed and the changes are applied.                                     |
-| Manual      | 3          | What could be done is applied. The steps that stopped say what a person has to do.    |
+| Completed   | 0          | All steps completed. A dry run leaves the plan unapplied.                             |
+| Manual      | 3          | The report lists the work left for a person to do.                                   |
 | Unsupported | 2          | The upgrade does not take this app, such as an app on another version. Nothing ran.   |
 | Refused     | 1          | The upgrade did not start, such as a tree with local changes or a missing .NET SDK.   |
 | Failed      | 1          | The upgrade could not be planned or applied. When planning fails, nothing is changed. |

@@ -13,9 +13,16 @@ import (
 // label - even in a run that only reported OK.
 const upgradeStatusWidth = 4
 
-// PrintUpgradeResult prints what an upgrade reported, in turn: its steps, any error, and
-// the closing verdict.
-func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult) {
+// PrintUpgradeResult shows the outcome first. Older servers only send the execution log.
+func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult, verbose bool) {
+	if result.Report != nil {
+		renderUpgradeReport(out, result.Report, verbose)
+		if verbose && len(result.Steps) > 0 {
+			upgradeHeading(out, "Migration details")
+			renderUpgradeSteps(out, result.Steps)
+		}
+		return
+	}
 	renderUpgradeSteps(out, result.Steps)
 	if result.Error != "" {
 		out.Error(result.Error)

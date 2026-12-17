@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
@@ -21,6 +22,7 @@ internal static class Endpoints
         studioctl.MapDelete("/apps", UnregisterApp);
         studioctl.MapPost("/shutdown", Shutdown);
         studioctl.MapPost("/apps/upgrades", RunUpgrade);
+        studioctl.MapPost("/apps/upgrades/preview", PreviewUpgrade);
         studioctl.MapPost("/apps/acceptance", AcceptLocalRun);
         return studioctl;
     }
@@ -109,6 +111,20 @@ internal static class Endpoints
         return Results.Accepted(value: new CommandResponse("shutdown requested"));
     }
 
+    // Older servers must reject a preview instead of silently ignoring a new flag and applying it.
+    internal static Task<IResult> PreviewUpgrade(
+        AppUpgradeService upgrades,
+        AppUpgradeRequest? request,
+        CancellationToken cancellationToken,
+        [FromHeader(Name = "Accept")] string? accept = null
+    ) =>
+        RunUpgrade(
+            upgrades,
+            request is null ? null : request with { DryRun = true, IncludeReport = true },
+            cancellationToken,
+            accept
+        );
+
     internal static async Task<IResult> RunUpgrade(
         AppUpgradeService upgrades,
         AppUpgradeRequest? request,
@@ -133,7 +149,7 @@ internal static class Endpoints
     }
 
     private static UpgradeResponse ToUpgradeResponse(AppUpgradeResult result) =>
-        new(result.Message, result.ExitCode, result.Error, [.. ProjectSteps(result)]);
+        new(result.Message, result.ExitCode, result.Error, [.. ProjectSteps(result)], result.Report);
 
     // The engine reports from concurrent migrations under a lock. Only the reader waits for the client.
     private static async Task StreamUpgrade(
@@ -345,7 +361,8 @@ internal static class Endpoints
         string Message,
         int ExitCode,
         string Error,
-        IReadOnlyList<UpgradeStepResponse> Steps
+        IReadOnlyList<UpgradeStepResponse> Steps,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppUpgradeReport? Report
     );
 
     internal sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);

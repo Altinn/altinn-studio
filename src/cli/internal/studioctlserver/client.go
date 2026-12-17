@@ -161,6 +161,8 @@ type AppUpgrade struct {
 	Kind                     string                   `json:"kind,omitempty"`
 	ConvertPackageReferences bool                     `json:"convertPackageReferences,omitempty"`
 	AllowDirty               bool                     `json:"allowDirty,omitempty"`
+	IncludeReport            bool                     `json:"includeReport,omitempty"`
+	DryRun                   bool                     `json:"-"`
 }
 
 // AppUpgradeProgress reports the start or end of a stage, with findings when available.
@@ -204,12 +206,52 @@ type AppUpgradeStep struct {
 	Messages []AppUpgradeMessage `json:"messages"`
 }
 
+// AppUpgradeReport describes the outcome independently of the execution log.
+type AppUpgradeReport struct {
+	Kind          string              `json:"kind"`
+	Outcome       string              `json:"outcome"`
+	SourceVersion string              `json:"sourceVersion"`
+	TargetVersion string              `json:"targetVersion"`
+	Changes       []AppUpgradeChange  `json:"changes"`
+	Findings      []AppUpgradeFinding `json:"findings"`
+	BlockedBy     []string            `json:"blockedBy"`
+	DryRun        bool                `json:"dryRun"`
+	Staged        bool                `json:"staged"`
+	Retry         bool                `json:"retry"`
+}
+
+// AppUpgradeChange combines the contributions to one file in the plan.
+type AppUpgradeChange struct {
+	Path      string   `json:"path"`
+	Operation string   `json:"operation"`
+	Steps     []string `json:"steps"`
+	Applied   bool     `json:"applied"`
+	Staged    bool     `json:"staged"`
+}
+
+// AppUpgradeFinding identifies an issue and the evidence behind it.
+type AppUpgradeFinding struct {
+	StepID   string               `json:"stepId"`
+	Code     string               `json:"code"`
+	Kind     string               `json:"kind"`
+	Message  string               `json:"message"`
+	Evidence []AppUpgradeEvidence `json:"evidence"`
+}
+
+// AppUpgradeEvidence locates a finding in the app.
+type AppUpgradeEvidence struct {
+	Line   *int    `json:"line"`
+	Symbol *string `json:"symbol"`
+	Path   string  `json:"path"`
+}
+
 // AppUpgradeResult describes a studioctl-server upgrade result.
 type AppUpgradeResult struct {
-	Message  string           `json:"message"`
-	Error    string           `json:"error"`
-	Steps    []AppUpgradeStep `json:"steps"`
-	ExitCode int              `json:"exitCode"`
+	Report   *AppUpgradeReport `json:"report,omitempty"`
+	Message  string            `json:"message"`
+	Error    string            `json:"error"`
+	Steps    []AppUpgradeStep  `json:"steps"`
+	ExitCode int               `json:"exitCode"`
 }
 
 // The upgrade exit codes studioctl-server reports, mirroring the Exit* constants in V8Tov9Upgrade.cs.
@@ -522,12 +564,12 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 	ctx, cancel := context.WithTimeout(ctx, studioctlServerUpgradeTimeout)
 	defer cancel()
 
-	req, err := c.newRequest(
-		ctx,
-		http.MethodPost,
-		upgradePath,
-		bytes.NewReader(body),
-	)
+	// An older server must reject a preview, never ignore a new flag and apply it.
+	path := upgradePath
+	if upgrade.DryRun {
+		path += "/preview"
+	}
+	req, err := c.newRequest(ctx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {
 		return AppUpgradeResult{}, fmt.Errorf("build app upgrade request: %w", err)
 	}

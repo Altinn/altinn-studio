@@ -637,6 +637,7 @@ public sealed class SigningSetupTests
         var result = await Migrate();
 
         Assert.Contains("the action(s) [Restricted] on ttd/myapp", Assert.Single(result.Changes));
+        Assert.True(Assert.Single(result.Findings, f => f.Code == "signing.addedOwnerGrant").NeedsReview);
     }
 
     [Fact]

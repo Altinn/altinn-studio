@@ -557,3 +557,25 @@ func TestUpgradeStreamRequiresFinalResult(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradePreviewNeverFallsBackToApply(t *testing.T) {
+	t.Parallel()
+	client := &Client{
+		cfg: testConfig(t),
+		http: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path != upgradePath+"/preview" {
+					t.Fatalf("unsafe preview URL %q", req.URL.Path)
+				}
+				return &http.Response{
+					StatusCode: http.StatusNotFound, Status: "404 Not Found",
+					Body: http.NoBody, Header: make(http.Header), Request: req,
+				}, nil
+			}),
+		},
+	}
+	_, err := client.UpgradeApp(t.Context(), AppUpgrade{DryRun: true, IncludeReport: true})
+	if !errors.Is(err, errUnexpectedUpgradeStatus) {
+		t.Errorf("preview against older server returned %v", err)
+	}
+}
