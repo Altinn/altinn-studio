@@ -66,7 +66,7 @@ describe('Assistant', () => {
 const defaultProps: AssistantProps = {
   onSubmitMessage,
   texts: mockTexts,
-  aboutAssistantUrl: 'https://docs.altinn.studio/assistant/',
+  assistantDocsUrl: 'https://docs.altinn.studio/assistant/',
   chatThreads: [],
   activeThreadId: '',
   connectionStatus: 'error',

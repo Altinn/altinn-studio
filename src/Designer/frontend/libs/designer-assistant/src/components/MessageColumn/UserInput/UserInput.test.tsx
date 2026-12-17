@@ -19,44 +19,51 @@ describe('UserInput', () => {
     expect(screen.getByText(mockTexts.privacyNotice)).toBeInTheDocument();
   });
 
+  it('should link to the assistant documentation from the privacy notice', () => {
+    renderUserInput();
+    const privacyNotice = screen.getByText(mockTexts.privacyNotice);
+    const docsLink = screen.getByRole('link', { name: mockTexts.privacyNoticeLink });
+
+    expect(docsLink).toHaveAttribute('href', assistantDocsUrl);
+    expect(privacyNotice).toContainElement(docsLink);
+  });
+
   it('should render send button', () => {
     renderUserInput();
     expect(getSendButton()).toBeInTheDocument();
   });
 
-  it('should render attachment button when enableCompactInterface is false', () => {
-    renderUserInput({ enableCompactInterface: false });
+  it('should render attachment button', () => {
+    renderUserInput();
     const attachmentButton = screen.getByRole('button', { name: mockTexts.addAttachment });
 
     expect(attachmentButton).toBeInTheDocument();
   });
 
+  it('should open the file picker when the attachment button is clicked', async () => {
+    const user = userEvent.setup();
+    renderUserInput();
+    const fileInput = screen.getByLabelText(mockTexts.addAttachment, { selector: 'input' });
+    const openFilePicker = vi.fn();
+    fileInput.addEventListener('click', openFilePicker);
+
+    await user.click(screen.getByRole('button', { name: mockTexts.addAttachment }));
+
+    expect(openFilePicker).toHaveBeenCalledTimes(1);
+  });
+
   it('should restrict the file input to the allowed attachment file types', () => {
-    renderUserInput({ enableCompactInterface: false });
+    renderUserInput();
     const fileInput = screen.getByLabelText(mockTexts.addAttachment, { selector: 'input' });
 
     expect(fileInput).toHaveAttribute('accept', '.pdf,.md,.txt,.png,.jpg,.jpeg,.gif,.webp');
   });
 
-  it('should not render attachment button when enableCompactInterface is true', () => {
-    renderUserInput({ enableCompactInterface: true });
-    const attachmentButton = screen.queryByRole('button', { name: mockTexts.addAttachment });
-
-    expect(attachmentButton).not.toBeInTheDocument();
-  });
-
-  it('should render "allow app changes" switch when enableCompactInterface is false', () => {
-    renderUserInput({ enableCompactInterface: false });
+  it('should render "allow app changes" switch', () => {
+    renderUserInput();
     const allowAppChangesSwitch = screen.getByLabelText(mockTexts.allowAppChangesSwitch);
 
     expect(allowAppChangesSwitch).toBeInTheDocument();
-  });
-
-  it('should not render "allow app changes" switch when enableCompactInterface is true', () => {
-    renderUserInput({ enableCompactInterface: true });
-    const allowAppChangesSwitch = screen.queryByLabelText(mockTexts.allowAppChangesSwitch);
-
-    expect(allowAppChangesSwitch).not.toBeInTheDocument();
   });
 
   it('should disable send button and ignore Enter when canSubmit is false', async () => {
@@ -217,10 +224,12 @@ describe('UserInput', () => {
   });
 });
 
+const assistantDocsUrl = 'https://docs.altinn.studio/assistant/';
+
 const defaultProps: UserInputProps = {
   texts: mockTexts,
+  assistantDocsUrl,
   onSubmitMessage,
-  enableCompactInterface: false,
 };
 
 const renderUserInput = (props?: Partial<UserInputProps>): void => {
