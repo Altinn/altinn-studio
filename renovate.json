@@ -316,15 +316,11 @@
       "automerge": true
     },
     {
-      "description": "Automerge non-major Altinn app template package updates (v9). Separate from v8 so the two templates never share a PR.",
+      "description": "app-template-update.yaml moves the v9 app template's Altinn.App packages to each app release, so Renovate leaves them alone",
       "matchManagers": ["nuget"],
       "matchFileNames": ["src/App/template/v9/src/App/App.csproj"],
-      "matchPackageNames": ["Altinn.App.Api", "Altinn.App.Core"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "Altinn app template NuGet packages (v9)",
-      "groupSlug": "app-template-nuget-v9",
-      "addLabels": ["approve"],
-      "automerge": true
+      "matchPackageNames": ["/^Altinn\\.App\\./"],
+      "enabled": false
     },
     {
       "description": "Keep the v8 app template on .NET 10: it targets net10.0, so its SDK and both Dockerfile images stay on 10.x. The src/App/** rule further down excludes the v8 template, since it allows 11",
