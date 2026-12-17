@@ -126,6 +126,25 @@ public async Task Response_Shape_IsCorrect()
 - Volatile fields are scrubbed automatically by `ModuleInitializer`: `databaseId`, `createdAt`, `updatedAt`, `backoffUntil`, `traceId`, inline GUIDs
 - New and changed snapshots are auto-accepted locally (`VerifierSettings.AutoVerify`), here and in `Repository.Tests` — check `git status` after a run. `QueryPlanTests` snapshots the full `EXPLAIN` output, so a query change that degrades a plan passes locally and shows only in that diff
 
+## Invariant check
+
+After every test that uses an engine database, the test fails if the database breaks one of the engine's state
+invariants, such as "a workflow holds a lease exactly while it is `Processing`" or "a released receiver has its message
+or a closed mailbox". `EngineInvariants` in TestKit lists them, as one SQL query. Each must hold in every committed
+state, so the check is valid while workers still run. It reads one snapshot after the test, though, so a state that
+broke an invariant and was repaired before the test ended passes.
+
+So a test that seeds rows has to seed a state the engine could have written. A test whose point is an impossible
+state, such as a lease on a completed row to isolate a guard, says why with `[BreaksEngineInvariants("…")]`.
+
+A test uses an engine database when its class takes a fixture that implements `IEngineDatabaseFixture`, such as
+`PostgresFixture` or `EngineAppFixture<Program>`. A test class that starts its own container implements the interface
+itself. A test class or fixture that holds a `PostgreSqlContainer` without implementing it fails every test that uses
+it, so a new database cannot go unchecked.
+
+To add an invariant, add its name and query branch to `EngineInvariants`, and a case to `EngineInvariantsTests` that
+breaks it and nothing else. That test fails until the case exists, because a check that never fires passes either way.
+
 ## Frameworks reference
 
 - **xunit.v3** — test framework

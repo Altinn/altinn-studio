@@ -135,10 +135,28 @@ public sealed record ReleaseProblem(
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 
+    /// <summary>Why the app, which has no Dockerfile, cannot be built with Studio's default one.</summary>
+    public static ReleaseProblem Of(DockerfileRefusal refusal) =>
+        refusal switch
+        {
+            DockerfileRefusal.NotOnRuntimeVersion or DockerfileRefusal.OtherKindOfApp => Refusal(refusal),
+            DockerfileRefusal.NoBaseImageLine => Refusal(refusal, ("project", AppPaths.Project)),
+            DockerfileRefusal.OtherAssemblyName r => Refusal(
+                r,
+                ("project", AppPaths.Project),
+                ("name", r.Name),
+                ("expected", ReleaseDockerfile.FormsAppDefault.AssemblyName)
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
+        };
+
     private static ReleaseProblem At(AppSpecProblem problem, params (string Name, object Value)[] values) =>
         new(problem.GetType().Name, problem.Path, problem.Range, ValuesOf(values));
 
     private static ReleaseProblem Refusal(RuntimeVersionRefusal refusal, params (string Name, object Value)[] values) =>
+        new(refusal.GetType().Name, null, null, ValuesOf(values));
+
+    private static ReleaseProblem Refusal(DockerfileRefusal refusal, params (string Name, object Value)[] values) =>
         new(refusal.GetType().Name, null, null, ValuesOf(values));
 
     private static IReadOnlyDictionary<string, object> ValuesOf(params (string Name, object Value)[] values)
