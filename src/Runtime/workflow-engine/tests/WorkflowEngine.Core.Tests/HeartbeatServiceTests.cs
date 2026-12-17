@@ -51,7 +51,7 @@ public class HeartbeatServiceTests
     [Fact]
     public async Task HeartbeatService_CallsBatchUpdateHeartbeats_AfterInterval()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var repo = new Mock<IEngineRepository>();
         var settings = Options.Create(DefaultSettings());
 
@@ -112,7 +112,7 @@ public class HeartbeatServiceTests
     [Fact]
     public async Task HeartbeatService_ContinuesAfterStoppingToken_UntilTrackerEmpty()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var repo = new Mock<IEngineRepository>();
         var settings = Options.Create(DefaultSettings());
 
@@ -182,7 +182,7 @@ public class HeartbeatServiceTests
     public async Task HeartbeatService_LeaseReportedLost_CancelsOnlyThatWorkflow()
     {
         // Arrange
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var repo = new Mock<IEngineRepository>();
         var settings = Options.Create(DefaultSettings());
 
@@ -240,9 +240,75 @@ public class HeartbeatServiceTests
     }
 
     [Fact]
+    public async Task HeartbeatService_CanceledCommandBlocksItsCallback_KeepsBeating()
+    {
+        // Arrange
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
+        var repo = new Mock<IEngineRepository>();
+
+        var lost = DummyWorkflow();
+        lost.DatabaseId = Guid.NewGuid();
+        lost.Status = PersistentItemStatus.Processing;
+        using var lostCts = new CancellationTokenSource();
+        tracker.TryAdd(lost.DatabaseId, lostCts, lost);
+
+        using var release = new ManualResetEventSlim();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = lostCts.Token.Register(() =>
+        {
+            blocked.TrySetResult();
+            release.Wait(TimeSpan.FromMinutes(1));
+        });
+
+        var beatWhileBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        repo.Setup(r =>
+                r.BatchUpdateHeartbeats(
+                    It.IsAny<IReadOnlyList<(Guid WorkflowId, Guid LeaseToken)>>(),
+                    It.IsAny<TimeSpan>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+            {
+                if (blocked.Task.IsCompleted)
+                    beatWhileBlocked.TrySetResult();
+                return [lost.DatabaseId];
+            });
+
+        using var service = new HeartbeatService(
+            tracker,
+            repo.Object,
+            Options.Create(DefaultSettings()),
+            TimeProvider.System,
+            NullLogger<HeartbeatService>.Instance
+        );
+
+        using var cts = new CancellationTokenSource();
+        await service.StartAsync(cts.Token);
+
+        try
+        {
+            // Act
+            await blocked.Task.WaitAsync(GateTimeout, TestContext.Current.CancellationToken);
+
+            // Assert
+            await beatWhileBlocked.Task.WaitAsync(GateTimeout, TestContext.Current.CancellationToken);
+            Assert.True(lost.LeaseLost);
+        }
+        finally
+        {
+            release.Set();
+            await cts.CancelAsync();
+            tracker.Remove(lost.DatabaseId);
+            using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await service.StopAsync(stopCts.Token);
+        }
+    }
+
+    [Fact]
     public async Task HeartbeatService_SkipsDbCall_WhenTrackerEmpty()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var repo = new Mock<IEngineRepository>();
         var settings = Options.Create(DefaultSettings());
         using var service = new HeartbeatService(
@@ -285,7 +351,7 @@ public class HeartbeatServiceTests
     [Fact]
     public async Task HeartbeatService_SurvivesExceptions()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var repo = new Mock<IEngineRepository>();
         var settings = Options.Create(DefaultSettings());
         using var service = new HeartbeatService(
