@@ -76,15 +76,15 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         EnqueueAndWaitForWorkflow(
             instance,
             () =>
-                CreateWorkflowEnqueueEnvelope(
+                _processNextRequestFactory.CreateChainInitiating(
                     instance,
                     processStateChange,
                     CreateProcessNextIdempotencyKey(instance, instanceVersions),
                     state,
-                    isInstantiation,
-                    prefill,
-                    notification,
-                    language
+                    isInstantiation: isInstantiation,
+                    prefill: prefill,
+                    notification: notification,
+                    language: language
                 ),
             cancellationToken
         );
@@ -169,34 +169,14 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             );
         }
 
-        return await WaitForWorkflowCollectionAndRefetchInstance(
+        ProcessNextWorkflowResult result = await WaitForWorkflowCollectionAndRefetchInstance(
             instance,
             collectionKey,
             sinceWorkflowId: enqueuedWorkflowId,
             cancellationToken
         );
+        return result with { EnqueuedWorkflowId = enqueuedWorkflowId };
     }
-
-    public Task<Guid> EnqueueDependentProcessNext(
-        Instance instance,
-        ProcessStateChange processStateChange,
-        Guid dependsOnWorkflowId,
-        string collectionKey,
-        string state,
-        Actor actor,
-        string? idempotencyKey = null,
-        CancellationToken cancellationToken = default
-    ) =>
-        EnqueueDependentWorkflow(
-            instance,
-            processStateChange,
-            dependsOnWorkflowId,
-            collectionKey,
-            state,
-            actor,
-            idempotencyKey,
-            cancellationToken
-        );
 
     public async Task<WorkflowTaskStatus> ResolveWorkflowTaskStatus(
         Instance instance,
@@ -330,15 +310,15 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         );
     }
 
-    private async Task<Guid> EnqueueDependentWorkflow(
+    public async Task<Guid> EnqueueDependentProcessNext(
         Instance instance,
         ProcessStateChange processStateChange,
         Guid dependsOnWorkflowId,
         string collectionKey,
         string state,
         Actor actor,
-        string? idempotencyKey,
-        CancellationToken cancellationToken
+        string idempotencyKey,
+        CancellationToken cancellationToken = default
     )
     {
         WorkflowEnqueueEnvelope bundle = await _processNextRequestFactory.CreateDependent(
@@ -347,7 +327,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             state,
             actor,
             [WorkflowRef.FromDatabaseId(dependsOnWorkflowId)],
-            idempotencyKey ?? CreateDependentWorkflowIdempotencyKey(dependsOnWorkflowId)
+            idempotencyKey
         );
         try
         {
@@ -404,27 +384,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             throw;
         }
     }
-
-    private Task<WorkflowEnqueueEnvelope> CreateWorkflowEnqueueEnvelope(
-        Instance instance,
-        ProcessStateChange processStateChange,
-        string idempotencyKey,
-        string? state = null,
-        bool isInstantiation = false,
-        Dictionary<string, string>? prefill = null,
-        InstantiationNotification? notification = null,
-        string? language = null
-    ) =>
-        _processNextRequestFactory.CreateChainInitiating(
-            instance,
-            processStateChange,
-            idempotencyKey,
-            state,
-            isInstantiation: isInstantiation,
-            prefill: prefill,
-            notification: notification,
-            language: language
-        );
 
     private async Task<(Guid WorkflowId, string? CollectionKey)> EnqueueWorkflowEnvelope(
         WorkflowEnqueueEnvelope bundle,
@@ -679,6 +638,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <see cref="ProcessNextRequestFactory.AuxiliaryOperationIdPrefix"/> OperationId marker is purely a
     /// human-readable naming convention for ops queries and logs, not load-bearing for identification.
     /// </summary>
+    /// <remarks>An unknown role counts as primary, so the process waits on the workflow.</remarks>
     internal static bool IsAuxiliaryWorkflow(WorkflowStatusResponse workflow) =>
         workflow.Role == WorkflowRole.Auxiliary;
 
@@ -689,14 +649,16 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     // wait return success on an uncommitted transition and let the next action start on top of it.
     // Held counts for the same reason, and is the stronger case: a parked receiver is the whole of what
     // remains of its transition, so reading it as settled is exactly the early execution the frontier
-    // convention prevents.
+    // convention prevents. Unknown, a status a newer engine added, counts for the same reason: the app cannot
+    // tell that the workflow is done, so it must not act as if it were.
     private static bool IsActiveWorkflowStatus(WorkflowStatusResponse workflow) =>
         workflow.OverallStatus
             is PersistentItemStatus.Enqueued
                 or PersistentItemStatus.Processing
                 or PersistentItemStatus.Requeued
                 or PersistentItemStatus.Waiting
-                or PersistentItemStatus.Held;
+                or PersistentItemStatus.Held
+                or PersistentItemStatus.Unknown;
 
     private static bool IsActiveCollectionHeadStatus(CollectionHeadStatus workflow) =>
         workflow.Status
@@ -704,9 +666,12 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 or PersistentItemStatus.Processing
                 or PersistentItemStatus.Requeued
                 or PersistentItemStatus.Waiting
-                or PersistentItemStatus.Held;
+                or PersistentItemStatus.Held
+                or PersistentItemStatus.Unknown;
 
-    // Parked: active with nothing running and nothing scheduled — waiting on the outside world.
+    // Parked: active with nothing running and nothing scheduled — waiting on the outside world. Unknown is not
+    // parked: a chain the app cannot read keeps the wait going until it settles or times out, rather than being
+    // released early.
     private static bool IsParkedCollectionHeadStatus(CollectionHeadStatus workflow) =>
         workflow.Status is PersistentItemStatus.Waiting or PersistentItemStatus.Held;
 
@@ -924,9 +889,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
         InstanceIdentifier instanceIdentifier = new(instance);
         return $"process-next-operation-{instanceIdentifier.InstanceGuid:N}-{instanceVersion}";
     }
-
-    internal static string CreateDependentWorkflowIdempotencyKey(Guid dependsOnWorkflowId) =>
-        $"process-next-dependent-{dependsOnWorkflowId:N}";
 
     private static bool IsDefinitiveNotAccepted(Exception exception, out HttpStatusCode? statusCode)
     {

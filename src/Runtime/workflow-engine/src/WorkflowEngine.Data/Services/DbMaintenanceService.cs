@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -430,25 +431,34 @@ internal sealed class DbMaintenanceService(
         int failed = 0;
         using (await concurrencyLimiter.AcquireDbSlot(cancellationToken: ct))
         {
-            await using var cmd = dataSource.CreateCommand(Sql.FailPoisonedWorkflows);
-            cmd.Parameters.AddWithValue("now", now);
-            cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
-            cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
-
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
+            await using var conn = await dataSource.OpenConnectionAsync(ct);
+            await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            List<Guid> failedIds = [];
+            await using (var cmd = new NpgsqlCommand(Sql.FailPoisonedWorkflows, conn, tx))
             {
-                string ns = reader.GetString(0);
-                bool? isHead = await reader.IsDBNullAsync(1, ct) ? null : reader.GetBoolean(1);
-                string isHeadTag = isHead switch
+                cmd.Parameters.AddWithValue("now", now);
+                cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
+                cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
+
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
                 {
-                    true => "true",
-                    false => "false",
-                    null => "unset",
-                };
-                failedByTags[(ns, isHeadTag)] = failedByTags.GetValueOrDefault((ns, isHeadTag)) + 1;
-                failed++;
+                    failedIds.Add(reader.GetGuid(0));
+                    string ns = reader.GetString(1);
+                    bool? isHead = await reader.IsDBNullAsync(2, ct) ? null : reader.GetBoolean(2);
+                    string isHeadTag = isHead switch
+                    {
+                        true => "true",
+                        false => "false",
+                        null => "unset",
+                    };
+                    failedByTags[(ns, isHeadTag)] = failedByTags.GetValueOrDefault((ns, isHeadTag)) + 1;
+                    failed++;
+                }
             }
+
+            await MarkFirstUnfinishedStepsInterrupted(conn, tx, failedIds, now, ct);
+            await tx.CommitAsync(ct);
         }
 
         if (failed > 0)
@@ -482,12 +492,25 @@ internal sealed class DbMaintenanceService(
         int reclaimed;
         using (await concurrencyLimiter.AcquireDbSlot(cancellationToken: ct))
         {
-            await using var cmd = dataSource.CreateCommand(Sql.ReclaimStaleWorkflows);
-            cmd.Parameters.AddWithValue("now", now);
-            cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
-            cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
+            await using var conn = await dataSource.OpenConnectionAsync(ct);
+            await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            List<Guid> reclaimedIds = [];
+            await using (var cmd = new NpgsqlCommand(Sql.ReclaimStaleWorkflows, conn, tx))
+            {
+                cmd.Parameters.AddWithValue("now", now);
+                cmd.Parameters.AddWithValue("staleDeadline", staleDeadline);
+                cmd.Parameters.AddWithValue("maxReclaimCount", settings.MaxReclaimCount);
 
-            reclaimed = await cmd.ExecuteNonQueryAsync(ct);
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    reclaimedIds.Add(reader.GetGuid(0));
+                }
+            }
+
+            await MarkFirstUnfinishedStepsInterrupted(conn, tx, reclaimedIds, now, ct);
+            await tx.CommitAsync(ct);
+            reclaimed = reclaimedIds.Count;
         }
 
         if (reclaimed > 0)
@@ -495,6 +518,25 @@ internal sealed class DbMaintenanceService(
             Metrics.WorkflowsReclaimed.Add(reclaimed);
             logger.ReclaimedStaleWorkflows(reclaimed);
         }
+    }
+
+    private static async Task MarkFirstUnfinishedStepsInterrupted(
+        NpgsqlConnection conn,
+        NpgsqlTransaction tx,
+        List<Guid> workflowIds,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        if (workflowIds.Count == 0)
+        {
+            return;
+        }
+
+        await using var cmd = new NpgsqlCommand(Sql.MarkFirstUnfinishedStepsInterruptedCommand, conn, tx);
+        cmd.Parameters.AddWithValue("workflowIds", workflowIds.ToArray());
+        cmd.Parameters.AddWithValue("now", now);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     /// <summary>
@@ -666,38 +708,57 @@ internal sealed class DbMaintenanceService(
               )
             """;
 
-        internal static readonly string FailPoisonedWorkflows = $"""
+        internal const string FailPoisonedWorkflows = $"""
             UPDATE engine.workflows
-            SET status = {(int)PersistentItemStatus.Failed},
+            SET status = {PersistentItemStatusMap.FailedSqlLiteral},
                 updated_at = @now,
                 heartbeat_at = NULL,
                 lease_token = NULL
-            WHERE status = {(int)PersistentItemStatus.Processing}
+            WHERE status = {PersistentItemStatusMap.ProcessingSqlLiteral}
               AND heartbeat_at IS NOT NULL
               AND heartbeat_at < @staleDeadline
               AND reclaim_count >= @maxReclaimCount
-            RETURNING namespace, is_head
+            RETURNING id, namespace, is_head
             """;
 
         // execution_started_at is cleared with the lease: the dead attempt is over, and a workflow
         // back in Enqueued never carries a stamp (same rule as resume and dependency recovery).
-        internal static readonly string ReclaimStaleWorkflows = $"""
+        internal const string ReclaimStaleWorkflows = $"""
             UPDATE engine.workflows
-            SET status = {(int)PersistentItemStatus.Enqueued},
+            SET status = {PersistentItemStatusMap.EnqueuedSqlLiteral},
                 updated_at = @now,
                 heartbeat_at = NULL,
                 lease_token = NULL,
                 execution_started_at = NULL,
                 reclaim_count = reclaim_count + 1
-            WHERE status = {(int)PersistentItemStatus.Processing}
+            WHERE status = {PersistentItemStatusMap.ProcessingSqlLiteral}
               AND heartbeat_at IS NOT NULL
               AND heartbeat_at < @staleDeadline
               AND reclaim_count < @maxReclaimCount
+            RETURNING id
+            """;
+
+        // A reclaimed worker's in-flight step is its workflow's first unfinished one, because each step's result is
+        // written back, lease-fenced, before the next starts. This runs as its own statement after the sweep's UPDATE
+        // locked the rows, so under read committed it sees every write-back that committed before them; a later one
+        // fails its lease check. Not by status: the write that marks a step Processing is best-effort.
+        internal const string MarkFirstUnfinishedStepsInterruptedCommand = $"""
+            UPDATE engine.steps s
+            SET interrupted_at = @now
+            FROM (
+                SELECT DISTINCT ON (u.job_id) u.id
+                FROM engine.steps u
+                WHERE u.job_id = ANY(@workflowIds)
+                  AND u.status NOT IN ({PersistentItemStatusMap.FinishedSqlList})
+                ORDER BY u.job_id, u.processing_order
+            ) AS in_flight
+            WHERE s.id = in_flight.id
             """;
 
         // Reset matches the resume path's column set (LeaseToken cleared to preserve the
         // "NOT NULL iff Processing" invariant). Steps are left untouched: a DependencyFailed
-        // workflow short-circuits before its steps run, so they remain pristine Enqueued.
+        // workflow short-circuits before its steps run, and an interrupted_at that a reclaim left
+        // must survive for the step's next attempt.
         internal static readonly string RecoverDependencyResolvedWorkflows = $"""
             UPDATE engine.workflows w
             SET status = {(int)PersistentItemStatus.Enqueued},

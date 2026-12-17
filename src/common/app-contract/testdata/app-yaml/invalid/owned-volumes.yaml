@@ -1,4 +1,4 @@
-# expect: /spec/volumes UnknownField name=volumes known=runtimeVersion,scaling,secrets,environments
+# expect: /spec/volumes 5:3-5:10 UnknownField name=volumes known=runtimeVersion,scaling,secrets,environments
 apiVersion: altinn.studio/v1
 kind: App
 spec:

@@ -1,0 +1,84 @@
+name: App - experimental packages
+
+# The label publish/app-experimental on a pull request packs its app libraries as experimental packages, such as
+# Altinn.App.Api.Experimental, at the version src/App/PackageVersioning.props gives a pull request.
+# publish-app-experimental.yaml publishes them once this run completes. See docs/releasing.md.
+#
+# This is the pull request's own run, so it has no secrets and saves caches only for the pull request.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build packages
+    if: github.event.label.name == 'publish/app-experimental'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Saves the build when the labeler cannot ask. app-experimental-request.yaml is what decides.
+      - name: Check that the labeler maintains the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          LABELER: ${{ github.event.sender.login }}
+        run: |
+          role="$(gh api "repos/${REPOSITORY}/collaborators/${LABELER}/permission" --jq .role_name)"
+          if [[ "$role" != "admin" && "$role" != "maintain" ]]; then
+            echo "::error::${LABELER} has the ${role} role. Publishing needs maintain or admin."
+            exit 1
+          fi
+
+      # The commit that was labeled, with the history and tags its version is named from
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: src/App/backend/global.json
+
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+          cache: yarn
+          cache-dependency-path: yarn.lock
+
+      # Altinn.App.Api carries the app frontend
+      - name: Build app frontend
+        working-directory: src/App/frontend
+        env:
+          HUSKY: '0'
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+          YARN_ENABLE_GLOBAL_CACHE: 'false'
+          YARN_NM_MODE: hardlinks-local
+        run: |
+          yarn install --immutable --inline-builds
+          yarn build
+
+      - name: Pack
+        working-directory: src/App/backend
+        env:
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          dotnet pack solutions/Src.slnx -c Release --output "${RUNNER_TEMP}/packages" \
+            -p:PackagePullRequest="$PULL_REQUEST" \
+            -p:UseExperimentalPackageId=true
+
+      - name: Upload packages
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: app-experimental-packages
+          path: ${{ runner.temp }}/packages/*.nupkg
+          if-no-files-found: error
+          retention-days: 1

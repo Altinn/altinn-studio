@@ -29,10 +29,6 @@ internal
 #endif
 sealed class AppDescriptionReader : IAppSourceReader
 {
-    private const string AppFolder = "App";
-    private const string AppProjectPath = "App/App.csproj";
-    private const string BuildPropsName = "Directory.Build.props";
-    private const string PackagesPropsName = "Directory.Packages.props";
     private const int LastV8Major = 8;
 
     // What describing one app may cost: an element applied to a project costs one, and so does each character of a
@@ -40,15 +36,16 @@ sealed class AppDescriptionReader : IAppSourceReader
     // past the limit are not read, so that a repository made to cost more does not.
     private const int MaxWork = 1_000_000;
 
-    private readonly Dictionary<AppFilePath, ProjectFile> _projects = [];
-    private readonly HashSet<AppFilePath> _malformedProjects = [];
+    private readonly Dictionary<AppPath, ProjectFile> _projects = [];
+    private readonly HashSet<AppPath> _malformedProjects = [];
 
     // By directory. A malformed file is null: MSBuild takes the nearest file, and could not have imported it.
     private readonly Dictionary<string, ProjectFile?> _buildProps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ProjectFile?> _packagesProps = new(StringComparer.Ordinal);
     private readonly V9DescriptionReader _v9 = new();
-    private readonly SortedDictionary<string, (AppFilePath Path, List<ExportAttributeKind> Found)> _exportAttributes =
-        new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, (AppPath Path, List<ExportAttributeKind> Found)> _exportAttributes = new(
+        StringComparer.Ordinal
+    );
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
 
@@ -61,50 +58,28 @@ sealed class AppDescriptionReader : IAppSourceReader
     }
 
     /// <inheritdoc />
-    public bool Needs(AppFilePath path) =>
+    public bool Needs(AppPath path) =>
         IsSpecFile(path)
         || IsAttributesFile(path)
         || Kind(path) != FileKind.Other
-        || path.Is(AppFrontendVersionReader.IndexPath)
+        || path.Equals(AppPaths.Index, StringComparison.OrdinalIgnoreCase)
         || _v9.Needs(path);
 
     /// <inheritdoc />
-    public void Read(AppFilePath path, ReadOnlyMemory<byte> content)
+    public void Read(AppPath path, ReadOnlyMemory<byte> content)
     {
         if (IsAttributesFile(path))
         {
-            Read(path, System.Text.Encoding.UTF8.GetString(content.ToArray()));
+            _exportAttributes[path.Value] = (
+                path,
+                ExportAttributeUse.Read(System.Text.Encoding.UTF8.GetString(content.ToArray()))
+            );
         }
         else if (IsSpecFile(path))
         {
             _specFile = AppSpecParser.Read(content);
         }
-        else if (path.Is(AppFrontendVersionReader.IndexPath))
-        {
-            _frontendVersion = AppFrontendVersionReader.Read(content);
-        }
-        else if (_v9.Needs(path))
-        {
-            _v9.Read(path, content);
-        }
-        else if (Kind(path) != FileKind.Other)
-        {
-            Add(path, ProjectFile.TryParse(content, out ProjectFile? file) ? file : null);
-        }
-    }
-
-    /// <inheritdoc />
-    public void Read(AppFilePath path, string content)
-    {
-        if (IsAttributesFile(path))
-        {
-            _exportAttributes[path.Value] = (path, ExportAttributeUse.Read(content));
-        }
-        else if (IsSpecFile(path))
-        {
-            _specFile = AppSpecParser.Read(content);
-        }
-        else if (path.Is(AppFrontendVersionReader.IndexPath))
+        else if (path.Equals(AppPaths.Index, StringComparison.OrdinalIgnoreCase))
         {
             _frontendVersion = AppFrontendVersionReader.Read(content);
         }
@@ -132,21 +107,21 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     private AppDescription Describe()
     {
-        var paths = new List<AppFilePath>(_projects.Keys);
+        var paths = new List<AppPath>(_projects.Keys);
         paths.AddRange(_malformedProjects);
-        paths.Sort((x, y) => string.CompareOrdinal(x.Value, y.Value));
+        paths.Sort();
 
         // Paths differ in case between apps written on Windows and the references to them.
-        var byPath = new Dictionary<string, AppFilePath>(StringComparer.OrdinalIgnoreCase);
-        foreach (AppFilePath path in paths)
+        var byPath = new Dictionary<string, AppPath>(StringComparer.OrdinalIgnoreCase);
+        foreach (AppPath path in paths)
         {
             byPath[path.Value] = path;
         }
 
         // The app's project is described first, so that it is read whatever else the repository holds.
-        AppFilePath? appProjectPath = FindAppProject(paths);
+        AppPath? appProjectPath = FindAppProject(paths);
         var budget = new WorkBudget(MaxWork);
-        var described = new Dictionary<AppFilePath, ProjectDescription>(paths.Count);
+        var described = new Dictionary<AppPath, ProjectDescription>(paths.Count);
         if (appProjectPath is not null)
         {
             described[appProjectPath] = Describe(appProjectPath, byPath, budget);
@@ -228,13 +203,12 @@ sealed class AppDescriptionReader : IAppSourceReader
             new(appProject, all, reference, frontend, spec, reason);
     }
 
-    private static bool IsAttributesFile(AppFilePath path) =>
+    private static bool IsAttributesFile(AppPath path) =>
         string.Equals(path.FileName, ExportAttributeUse.FileName, StringComparison.Ordinal);
 
-    private static bool IsSpecFile(AppFilePath path) =>
-        string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal);
+    private static bool IsSpecFile(AppPath path) => string.Equals(path.Value, AppPaths.Spec, StringComparison.Ordinal);
 
-    private static FileKind Kind(AppFilePath path)
+    private static FileKind Kind(AppPath path)
     {
         if (path.FileName.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
         {
@@ -242,18 +216,18 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
 
         // MSBuild looks for these names exactly, and the build runs on Linux, where the case of a name matters.
-        if (string.Equals(path.FileName, BuildPropsName, StringComparison.Ordinal))
+        if (string.Equals(path.FileName, AppPaths.BuildPropsName, StringComparison.Ordinal))
         {
             return FileKind.BuildProps;
         }
 
-        return string.Equals(path.FileName, PackagesPropsName, StringComparison.Ordinal)
+        return string.Equals(path.FileName, AppPaths.PackagesPropsName, StringComparison.Ordinal)
             ? FileKind.PackagesProps
             : FileKind.Other;
     }
 
     // A file that is read again replaces what the earlier read gave.
-    private void Add(AppFilePath path, ProjectFile? file)
+    private void Add(AppPath path, ProjectFile? file)
     {
         switch (Kind(path), file)
         {
@@ -274,11 +248,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
     }
 
-    private ProjectDescription Describe(
-        AppFilePath path,
-        Dictionary<string, AppFilePath> projectsByPath,
-        WorkBudget budget
-    )
+    private ProjectDescription Describe(AppPath path, Dictionary<string, AppPath> projectsByPath, WorkBudget budget)
     {
         if (!_projects.TryGetValue(path, out ProjectFile? project))
         {
@@ -287,7 +257,8 @@ sealed class AppDescriptionReader : IAppSourceReader
 
         // MSBuild imports Directory.Build.props, then Directory.Packages.props, then the project. It sets every
         // property before it reads an item, so an item gets the values the properties have in the end.
-        ProjectFile?[] files = [Nearest(_buildProps, path.Directory), Nearest(_packagesProps, path.Directory), project];
+        var buildProps = Nearest(_buildProps, path.Directory);
+        ProjectFile?[] files = [buildProps, Nearest(_packagesProps, path.Directory), project];
         var properties = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var packageVersions = new PackageItems();
         var packageReferences = new PackageItems();
@@ -308,7 +279,7 @@ sealed class AppDescriptionReader : IAppSourceReader
 
             if (
                 !packageVersions.Apply(file.PackageVersions, budget)
-                || !packageReferences.Apply(file.PackageReferences, budget)
+                || !packageReferences.Apply(file.References.Packages, budget)
             )
             {
                 return new ProjectDescription.NotRead(path);
@@ -351,37 +322,39 @@ sealed class AppDescriptionReader : IAppSourceReader
             );
         }
 
-        List<AppFilePath>? projectReferences = ProjectReferences(path, project, projectsByPath, budget);
+        List<AppPath>? projectReferences = ProjectReferences(path, project, projectsByPath, budget);
         return projectReferences is null
             ? new ProjectDescription.NotRead(path)
             : new ProjectDescription.WellFormed(
                 path,
                 [.. TargetFrameworks(properties)],
                 [.. references],
-                [.. projectReferences]
+                [.. projectReferences],
+                project.References,
+                buildProps?.References
             );
     }
 
     // The projects in the repository that a project references, or null when the budget does not cover them. A
     // reference that a condition decides is left out, and so is one whose path has a property or a pattern in it,
     // since where it leads is not known here.
-    private static List<AppFilePath>? ProjectReferences(
-        AppFilePath path,
+    private static List<AppPath>? ProjectReferences(
+        AppPath path,
         ProjectFile project,
-        Dictionary<string, AppFilePath> projectsByPath,
+        Dictionary<string, AppPath> projectsByPath,
         WorkBudget budget
     )
     {
-        var references = new List<AppFilePath>();
-        var seen = new HashSet<AppFilePath>();
-        foreach (ProjectFile.Item item in project.ProjectReferences)
+        var references = new List<AppPath>();
+        var seen = new HashSet<AppPath>();
+        foreach (ProjectReferenceItems.Item item in project.References.Projects)
         {
             if (!budget.Spend(1 + item.Name.Length))
             {
                 return null;
             }
 
-            if (item.Conditional || item.Operation != ProjectFile.Operation.Include)
+            if (item.Conditional || item.Operation != ProjectReferenceItems.Operation.Include)
             {
                 continue;
             }
@@ -392,7 +365,7 @@ sealed class AppDescriptionReader : IAppSourceReader
                 if (
                     !IsExpression(part)
                     && Resolve(path.Directory, part.Trim()) is { } resolved
-                    && projectsByPath.TryGetValue(resolved, out AppFilePath? referenced)
+                    && projectsByPath.TryGetValue(resolved, out AppPath? referenced)
                     && seen.Add(referenced)
                 )
                 {
@@ -485,9 +458,9 @@ sealed class AppDescriptionReader : IAppSourceReader
 
         // Applies the elements in order, or returns false when the budget does not cover them. An element lists
         // up to as many names as it has characters, so those are what it costs.
-        public bool Apply(IReadOnlyList<ProjectFile.Item> items, WorkBudget budget)
+        public bool Apply(IReadOnlyList<ProjectReferenceItems.Item> items, WorkBudget budget)
         {
-            foreach (ProjectFile.Item item in items)
+            foreach (ProjectReferenceItems.Item item in items)
             {
                 if (!budget.Spend(1 + item.Name.Length))
                 {
@@ -500,13 +473,13 @@ sealed class AppDescriptionReader : IAppSourceReader
             return true;
         }
 
-        private void Apply(ProjectFile.Item item)
+        private void Apply(ProjectReferenceItems.Item item)
         {
             // An element names one package, several with ; between them, or a pattern such as @(PackageReference).
             // What a pattern matches is not known here, so it leaves the version of every item so far unknown.
             if (IsExpression(item.Name))
             {
-                if (item.Operation != ProjectFile.Operation.Include)
+                if (item.Operation != ProjectReferenceItems.Operation.Include)
                 {
                     _unknownBefore = Included.Count;
                 }
@@ -524,9 +497,9 @@ sealed class AppDescriptionReader : IAppSourceReader
             }
         }
 
-        private void Apply(ProjectFile.Item item, string name)
+        private void Apply(ProjectReferenceItems.Item item, string name)
         {
-            bool include = item.Operation == ProjectFile.Operation.Include;
+            bool include = item.Operation == ProjectReferenceItems.Operation.Include;
             if (_byName.TryGetValue(name, out Entry? entry))
             {
                 entry.IsUnknown = true;
@@ -564,18 +537,18 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     // App/App.csproj is what the app template creates and its Dockerfile publishes. An app that has renamed it has one
     // project in App. Failing both, the only project in the repository is the one that is built.
-    private static AppFilePath? FindAppProject(List<AppFilePath> projects)
+    private static AppPath? FindAppProject(List<AppPath> projects)
     {
-        AppFilePath? onlyInAppFolder = null;
+        AppPath? onlyInAppFolder = null;
         int inAppFolder = 0;
-        foreach (AppFilePath project in projects)
+        foreach (AppPath project in projects)
         {
-            if (project.Is(AppProjectPath))
+            if (project.Equals(AppPaths.Project, StringComparison.OrdinalIgnoreCase))
             {
                 return project;
             }
 
-            if (string.Equals(project.Directory, AppFolder, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(project.Directory, AppPaths.App, StringComparison.OrdinalIgnoreCase))
             {
                 onlyInAppFolder = project;
                 inAppFolder++;
@@ -595,7 +568,7 @@ sealed class AppDescriptionReader : IAppSourceReader
     // and which one that is depends on which versions exist.
     private static (PackageReference? Reference, bool Disagree) FindLibraryReference(
         ProjectDescription? appProject,
-        Dictionary<AppFilePath, ProjectDescription> projects
+        Dictionary<AppPath, ProjectDescription> projects
     )
     {
         if (appProject is null)
@@ -603,7 +576,7 @@ sealed class AppDescriptionReader : IAppSourceReader
             return (null, false);
         }
 
-        var seen = new HashSet<AppFilePath> { appProject.Path };
+        var seen = new HashSet<AppPath> { appProject.Path };
         List<ProjectDescription> level = [appProject];
         while (level.Count > 0)
         {
@@ -621,7 +594,7 @@ sealed class AppDescriptionReader : IAppSourceReader
                     continue;
                 }
 
-                foreach (AppFilePath path in wellFormed.ProjectReferences)
+                foreach (AppPath path in wellFormed.ProjectReferences)
                 {
                     if (seen.Add(path) && projects.TryGetValue(path, out ProjectDescription? referenced))
                     {

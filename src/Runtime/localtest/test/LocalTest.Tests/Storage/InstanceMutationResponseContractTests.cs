@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Platform.Storage.Repository;
@@ -65,11 +67,9 @@ public class InstanceMutationResponseContractTests
 
         AssertSnapshotWireContract(created, createBlobVersion);
 
-        InstanceMutationApplyResult replayed = await storage.MutationRepository.TryReplayAdmission(
+        InstanceMutationApplyResult replayed = await storage.MutationRepository.FindCommittedMutation(
             instanceGuid,
             initialVersions.InstanceVersion,
-            created.Versions.InstanceVersion,
-            created.Versions.ProcessStateVersion,
             idempotencyKey
         );
 
@@ -188,11 +188,9 @@ public class InstanceMutationResponseContractTests
         Assert.Equal(InstanceEventType.Created.ToString(), persistedEvent.EventType);
         Assert.Equal(dataElementId.ToString(), persistedEvent.DataId);
 
-        InstanceMutationApplyResult replayed = await storage.MutationRepository.TryReplayAdmission(
+        InstanceMutationApplyResult replayed = await storage.MutationRepository.FindCommittedMutation(
             instanceGuid,
             initialVersions.InstanceVersion,
-            applied.Versions.InstanceVersion,
-            applied.Versions.ProcessStateVersion,
             idempotencyKey
         );
 
@@ -344,6 +342,74 @@ public class InstanceMutationResponseContractTests
     }
 
     [Fact]
+    public async Task FindCommittedMutation_DuringAFailingSaveUnderTheKey_WaitsAndFindsNothing()
+    {
+        await using var storage = new LocalStorageFixture();
+        Instance instance = await storage.CreateInstance();
+        Guid instanceGuid = Guid.Parse(instance.Id.Split('/')[1]);
+        InstanceMutationCommit mutation = await EventAndCallerResultMutation(storage, instance);
+        InstanceMutationRepository failingRepository = MutationRepositoryWithEvents(
+            storage,
+            new EventRepositoryWithInsertHook(
+                storage.InstanceEventRepository,
+                beforeInsert: () => throw new IOException("The event could not be stored.")
+            )
+        );
+        string recordPath = IdempotencyRecordPath(storage, mutation.IdempotencyKey);
+        Task<InstanceMutationApplyResult>? save = null;
+        Task<InstanceMutationApplyResult>? lookup = null;
+
+        // Holding the instance lock stops the save after it has written its record. A lookup that does
+        // not wait for the save's locks finds the record and reports the save as committed.
+        await storage.InstanceRepository.RunWithInstanceLock(
+            instance,
+            async () =>
+            {
+                save = Task.Run(() =>
+                    failingRepository.Apply(instanceGuid, instanceInternalId: 0, mutation)
+                );
+                for (int poll = 0; poll < 500 && !File.Exists(recordPath); poll++)
+                {
+                    await Task.Delay(10);
+                }
+                Assert.True(File.Exists(recordPath));
+                lookup = Task.Run(() =>
+                    storage.MutationRepository.FindCommittedMutation(
+                        instanceGuid,
+                        mutation.ExpectedInstanceVersion!.Value,
+                        mutation.IdempotencyKey
+                    )
+                );
+                await Task.WhenAny(lookup, Task.Delay(TimeSpan.FromMilliseconds(300)));
+                return true;
+            }
+        );
+
+        await Assert.ThrowsAsync<IOException>(() => save!);
+        Assert.Null(await lookup!);
+    }
+
+    [Fact]
+    public async Task Apply_UnderAKeyWhoseRecordIsEmpty_IsRefusedAsAVersionMismatch()
+    {
+        await using var storage = new LocalStorageFixture();
+        Instance instance = await storage.CreateInstance();
+        Guid instanceGuid = Guid.Parse(instance.Id.Split('/')[1]);
+        InstanceMutationCommit mutation = await EventAndCallerResultMutation(storage, instance);
+        // What a Localtest stopped in the middle of writing a record leaves behind.
+        string recordPath = IdempotencyRecordPath(storage, mutation.IdempotencyKey);
+        Directory.CreateDirectory(Path.GetDirectoryName(recordPath)!);
+        await File.WriteAllTextAsync(recordPath, "");
+
+        await Assert.ThrowsAsync<InstanceVersionMismatchException>(() =>
+            storage.MutationRepository.Apply(instanceGuid, instanceInternalId: 0, mutation)
+        );
+        Assert.Empty(
+            await storage.InstanceEventRepository.ListInstanceEvents(instance.Id, null, null, null)
+        );
+    }
+
+    [Fact]
     public async Task Apply_VersionMismatch_PersistsNoInstanceEvents()
     {
         await using var storage = new LocalStorageFixture();
@@ -452,6 +518,13 @@ public class InstanceMutationResponseContractTests
         }
         catch (OperationCanceledException) { }
     }
+
+    private static string IdempotencyRecordPath(LocalStorageFixture storage, string idempotencyKey) =>
+        Path.Combine(
+            storage.Root + storage.Settings.DocumentDbFolder,
+            ".mutationidempotency",
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(idempotencyKey))) + ".json"
+        );
 
     private static InstanceMutationRepository MutationRepositoryWithEvents(
         LocalStorageFixture storage,

@@ -146,7 +146,7 @@ func TestGenerateInstallManifestRetriesTransientDownloadFailure(t *testing.T) {
 			restoreDelay := replaceInstallGenerateRetryDelay(t, time.Nanosecond)
 			defer restoreDelay()
 
-			manifest, err := generateInstallManifest(context.Background(), nil)
+			manifest, err := generateInstallManifest(context.Background(), testFluxVersion, nil)
 			if err != nil {
 				t.Fatalf("generateInstallManifest() error = %v", err)
 			}
@@ -165,7 +165,7 @@ func TestGenerateInstallManifestDoesNotRetryNonTransientFailure(t *testing.T) {
 	})
 	defer restore()
 
-	_, err := generateInstallManifest(context.Background(), nil)
+	_, err := generateInstallManifest(context.Background(), testFluxVersion, nil)
 	if err == nil {
 		t.Fatal("generateInstallManifest() error = nil, want error")
 	}
@@ -186,7 +186,7 @@ func TestGenerateInstallManifestHonorsContextBetweenRetries(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := generateInstallManifest(ctx, nil)
+	_, err := generateInstallManifest(ctx, testFluxVersion, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("generateInstallManifest() error = %v, want context.Canceled", err)
 	}
@@ -200,7 +200,7 @@ func replaceInstallGenerate(
 
 	original := installGenerate
 	var attempts int
-	installGenerate = func(context.Context, []string) (string, error) {
+	installGenerate = func(context.Context, string, []string) (string, error) {
 		attempts++
 		return replacement(attempts)
 	}

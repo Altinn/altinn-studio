@@ -40,7 +40,7 @@ public class GiteaContentLibraryService : IGiteaContentLibraryService
     public async Task<bool> OrgContentRepoExists(string orgName)
     {
         string contentRepositoryName = RepositoryNames.Content(orgName);
-        SearchOptions searchOptions = new() { Keyword = contentRepositoryName };
+        SearchOptions searchOptions = new() { Keyword = contentRepositoryName, IncludeArchived = true };
         SearchResults searchResults = await _giteaClient.SearchRepo(searchOptions);
         return searchResults.Data.Select(repository => repository.Name).Contains(contentRepositoryName);
     }

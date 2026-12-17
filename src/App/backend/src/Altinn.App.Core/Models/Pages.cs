@@ -39,6 +39,11 @@ public class Pages
     public bool? HideOptionalIndicator { get; set; }
 
     /// <summary>
+    /// How required fields are marked in this task. Overrides the app's setting.
+    /// </summary>
+    public RequiredIndicatorStyle? RequiredIndicatorStyle { get; set; }
+
+    /// <summary>
     /// Specifies when the application saves form data.
     /// </summary>
     public AutoSaveBehavior? AutoSaveBehavior { get; set; }

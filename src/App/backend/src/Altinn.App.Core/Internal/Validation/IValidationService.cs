@@ -7,6 +7,9 @@ namespace Altinn.App.Core.Internal.Validation;
 /// <summary>
 /// Core interface for validation of instances. Only a single implementation of this interface should exist in the app.
 /// </summary>
+/// <remarks>
+/// Validators run, and issues are translated, in the <see cref="IInstanceDataAccessor.Language"/> of the accessor.
+/// </remarks>
 public interface IValidationService
 {
     /// <summary>
@@ -16,14 +19,12 @@ public interface IValidationService
     /// <param name="taskId">The task to run validations for (overriding instance.Process?.CurrentTask?.ElementId)</param>
     /// <param name="ignoredValidators">List of <see cref="IValidator.ValidationSource"/> to ignore</param>
     /// <param name="onlyIncrementalValidators">only run validators that implements incremental validation</param>
-    /// <param name="language">The language to run validations in</param>
     /// <returns>List of validation issues for this data element</returns>
     Task<List<ValidationIssueWithSource>> ValidateInstanceAtTask(
         IInstanceDataAccessor dataAccessor,
         string taskId,
         List<string>? ignoredValidators,
-        bool? onlyIncrementalValidators,
-        string? language
+        bool? onlyIncrementalValidators
     );
 
     /// <summary>
@@ -34,13 +35,11 @@ public interface IValidationService
     /// <param name="taskId">The task to run validations for (overriding instance.Process?.CurrentTask?.ElementId)</param>
     /// <param name="changes">List of changed data elements and values to forward to <see cref="IValidator.HasRelevantChanges"/></param>
     /// <param name="ignoredValidators">List of <see cref="IValidator.ValidationSource"/> to ignore</param>
-    /// <param name="language">The language to run validations in</param>
     /// <returns>Dictionary where the key is the <see cref="IValidator.ValidationSource"/> and the value is the list of issues this validator produces</returns>
     public Task<List<ValidationSourcePair>> ValidateIncrementalFormData(
         IInstanceDataAccessor dataAccessor,
         string taskId,
         DataElementChanges changes,
-        List<string>? ignoredValidators,
-        string? language
+        List<string>? ignoredValidators
     );
 }

@@ -96,7 +96,11 @@ public sealed class DeferralTests(EngineAppFixture<Program> fixture) : IAsyncLif
         await _client.WaitForWorkflowStatus(workflowId, PersistentItemStatus.Completed, TimeSpan.FromSeconds(30));
         await collector.WaitForMeasurement("altinn.workflow_engine.step.wait.duration");
 
-        var measurement = Assert.Single(collector.GetMeasurements("altinn.workflow_engine.step.wait.duration"));
+        // The collector listens process-wide, and other test classes defer steps of their own at the same time.
+        var measurement = Assert.Single(
+            collector.GetMeasurements("altinn.workflow_engine.step.wait.duration"),
+            m => m.Tags.Any(t => t.Key == "altinn.workflow_engine.step.command.type" && Equals(t.Value, "test-defer"))
+        );
         Assert.True(
             Convert.ToDouble(measurement.Value, CultureInfo.InvariantCulture) > 0,
             "Expected a positive wait duration for a step that deferred twice."

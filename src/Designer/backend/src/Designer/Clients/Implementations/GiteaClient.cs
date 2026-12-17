@@ -362,6 +362,11 @@ public class GiteaClient(
             giteaSearchUriString += $"&page={searchOption.Page}";
         }
 
+        if (!searchOption.IncludeArchived)
+        {
+            giteaSearchUriString += "&archived=false";
+        }
+
         return giteaSearchUriString;
     }
 

@@ -272,19 +272,29 @@ internal sealed class TranslationService : ITranslationService
         // when we know what part of the path is a list.
         var cleanPath = _cleanPathRegex.Replace(path, "");
 
-        // Resolve "default" to the actual data type from the layout-set.
-        // If there's no layout-set (e.g., some service tasks), GetDefaultDataType() returns null.
-        string? resolvedDataType = dataModelName == "default" ? state.GetDefaultDataType()?.Id : dataModelName;
-
-        if (resolvedDataType is null)
+        ModelBinding binding;
+        if (dataModelName != "default")
         {
-            throw new InvalidOperationException(
-                $"Text resource '{textResourceId}' uses 'dataModel.default' but no layout-set is available to determine the default data type. "
-                    + "Use an explicit data type name instead (e.g., 'dataModel.MyDataType')."
-            );
+            binding = new ModelBinding() { DataType = dataModelName, Field = cleanPath };
         }
-
-        var binding = new ModelBinding() { DataType = resolvedDataType, Field = cleanPath };
+        else if (context is { Component: not null, DataElementIdentifier: not null })
+        {
+            // A component reads "default" in the data element of its folder, such as the subform it is in, like the
+            // frontend does
+            binding = new ModelBinding() { Field = cleanPath };
+        }
+        else
+        {
+            // Without a component, "default" is the data type of the layout-set. If there's no layout-set (e.g., some
+            // service tasks), GetDefaultDataType() returns null.
+            var defaultDataType =
+                state.GetDefaultDataType()?.Id
+                ?? throw new InvalidOperationException(
+                    $"Text resource '{textResourceId}' uses 'dataModel.default' but no layout-set is available to determine the default data type. "
+                        + "Use an explicit data type name instead (e.g., 'dataModel.MyDataType')."
+                );
+            binding = new ModelBinding() { DataType = defaultDataType, Field = cleanPath };
+        }
 
         try
         {

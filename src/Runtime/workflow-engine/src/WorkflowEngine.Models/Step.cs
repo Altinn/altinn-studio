@@ -91,6 +91,12 @@ public sealed record Step : PersistentItem
     /// </summary>
     public DateTimeOffset? ExecutionStartedAt { get; set; }
 
+    /// <summary>
+    /// When a shutdown or a cancellation last cut off an attempt of this step, or the reclaim sweep found one cut off.
+    /// That attempt may have reached the command's target without any error recorded.
+    /// </summary>
+    public DateTimeOffset? InterruptedAt { get; set; }
+
     /// <inheritdoc/>
     public override string ToString() => $"[{nameof(Step)}.{Command.Type}] {OperationId} ({Status})";
 

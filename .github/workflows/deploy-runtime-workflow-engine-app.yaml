@@ -137,7 +137,7 @@ jobs:
         working-directory: src/Runtime/workflow-engine-app/infra/kustomize
         run: |
           flux push artifact oci://${{ steps.vars.outputs.config-repo }} \
-            --provider=azure \
+            --provider=generic \
             --reproducible \
             --path="." \
             --source="$(git config --get remote.origin.url)" \
