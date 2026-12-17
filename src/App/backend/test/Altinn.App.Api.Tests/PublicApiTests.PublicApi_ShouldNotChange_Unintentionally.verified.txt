@@ -738,10 +738,6 @@ namespace Altinn.App.Api.Controllers.Conventions
 }
 namespace Altinn.App.Api.Extensions
 {
-    public static class HostBuilderExtensions
-    {
-        public static void AddAzureKeyVaultAsConfigProvider(this Microsoft.Extensions.Hosting.IHostApplicationBuilder builder) { }
-    }
     public static class HttpClientBuilderExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder UseMaskinportenAltinnAuthorization(this Microsoft.Extensions.DependencyInjection.IHttpClientBuilder builder, Altinn.App.Core.Features.Maskinporten.Models.MaskinportenTokenRequest request) { }
