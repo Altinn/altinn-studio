@@ -245,7 +245,7 @@ func TestRenderGivesTheDefaultPackagingOfTheImage(t *testing.T) {
 }
 
 // isForEnvironment fails the test unless the app gets the environment's name, and the gateway routes the app's path
-// on the environment's host to it.
+// on the environment's host to it, before any route the app spec adds.
 func isForEnvironment(t *testing.T, helmRelease *helmv2.HelmRelease, in string) {
 	t.Helper()
 	var values struct {
@@ -268,8 +268,8 @@ func isForEnvironment(t *testing.T, helmRelease *helmv2.HelmRelease, in string) 
 	want := fmt.Sprintf(
 		"Host(`ttd.apps.%s`)&&PathPrefix(`/ttd/some-app/`)||Host(`ttd.apps.%[1]s`)&&Path(`/ttd/some-app`)", host,
 	)
-	if values.IngressRoute.Routes[0].Match != want {
-		t.Errorf("the route is %s", values.IngressRoute.Routes[0].Match)
+	if match := values.IngressRoute.Routes[0].Match; match != want && !strings.HasPrefix(match, want+"||") {
+		t.Errorf("the route is %s", match)
 	}
 }
 
@@ -461,5 +461,129 @@ func TestRenderVerticalScaling(t *testing.T) {
 				t.Errorf("resources %v, want %v", values.Resources, test.want)
 			}
 		})
+	}
+}
+
+// renderedValues renders the release with the app spec record in tt02, and returns the chart's values.
+func renderedValues(t *testing.T, spec string) map[string]any {
+	t.Helper()
+	helmRelease, err := Render(release(t, spec), deployment("tt02"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values map[string]any
+	if err := json.Unmarshal(helmRelease.Spec.Values.Raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	return values
+}
+
+// The app's own route comes first. The spec's hosts are names in the environment's domain, and the app answers on
+// each of them under its own path and under each path the spec adds.
+func TestRenderRoutes(t *testing.T) {
+	values := renderedValues(t, `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"routes":`+
+		`{"hostNames":["example-owner"],"paths":["/api/"]}}}`)
+
+	routes, _ := values["ingressRoute"].(map[string]any)["routes"].([]any)
+	got := routes[0].(map[string]any)["match"]
+	want := "Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/some-app/`)||" +
+		"Host(`ttd.apps.tt02.altinn.no`)&&Path(`/ttd/some-app`)||" +
+		"Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/api/`)||" +
+		"Host(`ttd.apps.tt02.altinn.no`)&&Path(`/api`)||" +
+		"Host(`example-owner.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/some-app/`)||" +
+		"Host(`example-owner.apps.tt02.altinn.no`)&&Path(`/ttd/some-app`)||" +
+		"Host(`example-owner.apps.tt02.altinn.no`)&&PathPrefix(`/api/`)||" +
+		"Host(`example-owner.apps.tt02.altinn.no`)&&Path(`/api`)"
+	if got != want {
+		t.Errorf("the route is %s", got)
+	}
+	if len(routes) != 1 {
+		t.Errorf("%d routes, want the one with every rule", len(routes))
+	}
+}
+
+// Each runtime setting of the app spec sets the chart's values for it, and an app spec without them sets none of
+// them.
+func TestRenderRuntimeSettings(t *testing.T) {
+	keys := []string{"serviceAccount", "podLabels", "probes", "terminationGracePeriodSeconds"}
+	cases := map[string]struct {
+		want     map[string]any
+		settings string
+	}{
+		"none": {settings: `{}`, want: map[string]any{}},
+		"identity": {
+			settings: `{"identity":{"azure":{"clientId":"0f8fad5b-d9cb-469f-a165-70867728950e"}}}`,
+			want: map[string]any{
+				"serviceAccount": map[string]any{"annotations": map[string]any{
+					"azure.workload.identity/client-id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+				}},
+				"podLabels": map[string]any{"azure.workload.identity/use": "true"},
+			},
+		},
+		"health checks": {
+			settings: `{"healthChecks":{"startup":{"intervalSeconds":10,"timeoutSeconds":5,"failures":30},` +
+				`"liveness":{"failures":6}}}`,
+			want: map[string]any{"probes": map[string]any{
+				"startup": map[string]any{
+					"periodSeconds": float64(10), "timeoutSeconds": float64(5), "failureThreshold": float64(30),
+				},
+				"liveness": map[string]any{"failureThreshold": float64(6)},
+			}},
+		},
+		"shutdown": {
+			settings: `{"shutdown":{"gracePeriodSeconds":300}}`,
+			want:     map[string]any{"terminationGracePeriodSeconds": float64(300)},
+		},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			values := renderedValues(t, `{"apiVersion":"altinn.studio/v1","kind":"App","spec":`+test.settings+`}`)
+			got := map[string]any{}
+			for _, key := range keys {
+				if value, ok := values[key]; ok {
+					got[key] = value
+				}
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("values %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+// The connect timeout is a pod annotation of the network proxy, beside the deploy's.
+func TestRenderNetwork(t *testing.T) {
+	values := renderedValues(t, `{"apiVersion":"altinn.studio/v1","kind":"App","spec":`+
+		`{"network":{"connectTimeoutSeconds":30}}}`)
+
+	annotations, _ := values["podAnnotations"].(map[string]any)
+	if got := annotations["config.linkerd.io/proxy-outbound-connect-timeout"]; got != "30s" {
+		t.Errorf("the connect timeout is %v", got)
+	}
+	if annotations["altinn.studio/deployment-id"] != "7" {
+		t.Errorf("the deploy's annotations are %v", annotations)
+	}
+}
+
+// Autoscaling's memory target and pace reach the chart's autoscaling values. A direction keeps the chart's default for
+// what the spec leaves out of it.
+func TestRenderAutoscalingMemoryAndPace(t *testing.T) {
+	values := renderedValues(t, `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":`+
+		`{"autoscaling":{"min":2,"max":10,"memoryUtilization":80,`+
+		`"scaleUp":{"rate":{"replicas":4,"periodSeconds":15}},"scaleDown":{"waitSeconds":120}}}}}}`)
+
+	want := map[string]any{
+		"enabled":              true,
+		"replicas":             map[string]any{"min": float64(2), "max": float64(10)},
+		"avgMemoryUtilization": float64(80),
+		"behavior": map[string]any{
+			"scaleUp": map[string]any{"policies": []any{
+				map[string]any{"type": "Pods", "value": float64(4), "periodSeconds": float64(15)},
+			}},
+			"scaleDown": map[string]any{"stabilizationWindowSeconds": float64(120)},
+		},
+	}
+	if got := values["autoscaling"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("autoscaling %v, want %v", got, want)
 	}
 }
