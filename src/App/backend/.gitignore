@@ -395,3 +395,6 @@ test/Altinn.App.Integration.Tests/_testapps/*/_shared/
 test/Altinn.App.Integration.Tests/_testapps/*/**/wwwroot/altinn-app-frontend/
 
 **/_snapshots/_local/
+
+# Copies that packing the experimental packages makes
+src/Altinn.App.Api/packaging/Altinn.App.Api.Experimental.*

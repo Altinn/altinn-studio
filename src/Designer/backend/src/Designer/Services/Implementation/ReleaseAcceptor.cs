@@ -181,6 +181,10 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 ReleaseErrorCodes.AppSpecInvalid,
                 [.. refused.Problems.Select(ReleaseProblem.Of)]
             ),
+            ReleaseDecision.RefusedLibraryFromSource refused => throw new ReleaseRefusedException(
+                ReleaseErrorCodes.LibraryFromSource,
+                [ReleaseProblem.LibraryFromSource(refused.SourceReference)]
+            ),
             ReleaseDecision.RefusedRuntimeVersion refused => throw Refused([ReleaseProblem.Of(refused.Refusal)]),
             ReleaseDecision.RefusedDockerfile refused => throw new ReleaseRefusedException(
                 ReleaseErrorCodes.DockerfileMissing,

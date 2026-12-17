@@ -23,7 +23,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Apps keep every trace, and the runtime's collectors sample. `OTEL_TRACES_SAMPLER` and a sampler set in `RegisterCustomAppServices` no longer apply. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: The library's metrics come from the meter `Altinn.App` and have `altinn.app_lib.` names, such as `altinn.app_lib.instances.created`. A failure is in `error.type` instead of `result`. v8 apps keep the old names, so queries should read both. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: The app's version reaches telemetry only as `service.version`, which the runtime sets, and no longer from `AppSettings:AppVersion`. `Telemetry.ActivitySource` and `Telemetry.Meter` have no version, and the `Telemetry` constructor takes only the `AppIdentifier`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- Breaking: The app reads the values the runtime owns from the runtime directory that `ALTINN_RUNTIME_DIRECTORY` names, and refuses to start without one. Runtime version 9's setup gives it to a deployed app, and studioctl to a local run. Its runtime configuration and the app's secrets override every other source of configuration, and a source the app adds after them stops the app at startup. `appsettings.Local.json` is read only in Development, below environment variables. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: A v9 app gets the platform's addresses and its secrets from the runtime, which override `appsettings.json` and environment variables. Configuration the app adds after them stops it at startup. `appsettings.Local.json` is read only in Development. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `http.server.request.duration` no longer counts health probes, and no longer has the token's client ID. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - ASP.NET Core's own log records reach the collector only from Warning. The console still gets them all. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - In Application Insights, v9 apps' telemetry differs from v8's: ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
@@ -31,7 +31,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - request counts are those of the kept traces: count with metrics
   - request names start with `/`, as in `POST /{org}/{app}/instances`
   - the role name stays the app's name
-- A user who must log in is sent to `PlatformFrontendSettings:LoginUrl`, the login page the frontend also uses, rather than to an address built from `PlatformSettings:ApiAuthenticationEndpoint`, which can point inside the runtime cluster. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Fixed
 
@@ -43,7 +42,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: The experimental components `SimpleTable` and `AddToList` are removed, with the feature flag `SimpleTableEnabled`. Use `RepeatingGroup` for rows in the data model, or `List` with `secure` and an `IInstanceDataListProvider` for other rows, such as from an external API. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 - Breaking: The Application Insights SDK is removed, with `AppSettings:UseOpenTelemetry`, `AppSettings:UseOpenTelemetryCollector`, the `ApplicationInsights` settings, `IdentityTelemetryFilter` and `HealthTelemetryFilter`. Record telemetry with `ILogger`, `ActivitySource` or `Meter`, and write a telemetry processor as an OpenTelemetry processor. `studioctl app upgrade v9` removes the settings and reports the code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- Breaking: `LoadAppConfig()` is removed, and so are `RUNTIME_APP_SECRETS_DIR`, its file name variables and the JSON files the app read from that directory. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: `LoadAppConfig()` is removed, with `RUNTIME_APP_SECRETS_DIR` and the JSON files the app read from it, since v9 sets up the app's configuration itself. `studioctl app upgrade v9` removes the call. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Security
 

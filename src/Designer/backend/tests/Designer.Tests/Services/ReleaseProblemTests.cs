@@ -31,6 +31,7 @@ public class ReleaseProblemTests
             nameof(ReleaseProblem.TooManyFilesInRepository),
             nameof(ReleaseProblem.RepositoryTooLarge),
             nameof(ReleaseProblem.ExportAttribute),
+            nameof(ReleaseProblem.LibraryFromSource),
         ];
 
         Assert.Equal(kinds.Length, kinds.Distinct(StringComparer.Ordinal).Count());
@@ -91,6 +92,9 @@ public class ReleaseProblemTests
             ReleaseProblem.TooManyFilesInRepository(50_000),
             ReleaseProblem.RepositoryTooLarge(1024),
             ReleaseProblem.ExportAttribute(".gitattributes", "export-ignore"),
+            ReleaseProblem.LibraryFromSource(
+                "../../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj"
+            ),
         ];
 
         // The domain model makes these problems itself, so the test makes one of each kind as the model would.
