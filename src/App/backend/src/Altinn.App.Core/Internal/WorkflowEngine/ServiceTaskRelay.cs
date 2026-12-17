@@ -219,8 +219,7 @@ internal sealed class ServiceTaskRelay
         FailedWorkflowEngineCommandResult.Permanent(
             $"A run of this step of service task '{serviceTaskType}' committed a result of kind "
                 + $"'{ServiceTaskVerdictFormat.KindOf(verdict)}', which {item} cannot return. The pipeline was "
-                + "reshaped since that run. Resume the workflow on the code that enqueued it, or abandon it "
-                + "deliberately.",
+                + "reshaped since that run. Resume the workflow on the code that enqueued it.",
             "ServiceTaskResultMismatch"
         );
 
