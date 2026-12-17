@@ -15,13 +15,20 @@ import (
 
 var errNoAnswer = errors.New("no answer")
 
-// localRuns answers for studioctl-server with a setup a test chooses.
+// localRuns answers for studioctl-server with a setup a test chooses, and keeps what it was asked.
 type localRuns struct {
 	err        error
+	asked      *studioctlserver.LocalRun
 	acceptance studioctlserver.LocalRunAcceptance
 }
 
-func (f localRuns) AcceptLocalRun(context.Context, string) (studioctlserver.LocalRunAcceptance, error) {
+func (f localRuns) AcceptLocalRun(
+	_ context.Context,
+	run studioctlserver.LocalRun,
+) (studioctlserver.LocalRunAcceptance, error) {
+	if f.asked != nil {
+		*f.asked = run
+	}
 	return f.acceptance, f.err
 }
 
@@ -31,10 +38,69 @@ func resolve(t *testing.T, acceptance studioctlserver.LocalRunAcceptance) (appsv
 	setup, err := appsvc.ResolveLocalSetup(
 		t.Context(),
 		ui.NewOutput(io.Discard, &stderr, false),
-		localRuns{acceptance: acceptance, err: nil},
+		localRuns{acceptance: acceptance, err: nil, asked: nil},
 		"/app",
+		0,
 	)
 	return setup, stderr.String(), err
+}
+
+// The runtime version the developer names goes to studioctl-server, which decides the setup with it.
+func TestResolveLocalSetupAsksWithTheRuntimeVersionTheDeveloperNames(t *testing.T) {
+	t.Parallel()
+
+	var asked studioctlserver.LocalRun
+	setup, err := appsvc.ResolveLocalSetup(
+		t.Context(),
+		ui.NewOutput(io.Discard, io.Discard, false),
+		localRuns{
+			acceptance: studioctlserver.LocalRunAcceptance{
+				Setup:          studioctlserver.LocalRunOnRuntimeVersion,
+				RuntimeVersion: 9,
+			},
+			err:   nil,
+			asked: &asked,
+		},
+		"/app",
+		9,
+	)
+	if err != nil {
+		t.Fatalf("ResolveLocalSetup() error = %v", err)
+	}
+
+	if want := (studioctlserver.LocalRun{AppRoot: "/app", RuntimeVersion: 9}); asked != want {
+		t.Errorf("asked = %+v, want %+v", asked, want)
+	}
+	if setup != appsvc.RuntimeVersionSetup(9) {
+		t.Errorf("setup = %v, want runtime version 9", setup)
+	}
+}
+
+// Go never picks a setup from the flag: studioctl-server's refusal stands.
+func TestResolveLocalSetupRefusesWhatStudioctlServerRefusesWithARuntimeVersion(t *testing.T) {
+	t.Parallel()
+
+	_, err := appsvc.ResolveLocalSetup(
+		t.Context(),
+		ui.NewOutput(io.Discard, io.Discard, false),
+		localRuns{
+			acceptance: studioctlserver.LocalRunAcceptance{
+				Setup: studioctlserver.LocalRunRefused,
+				Release: &studioctlserver.ReleaseRefusal{
+					Reason:  "--runtime-version 9 doesn't match Altinn.App.Api 8.11.0.",
+					Details: nil,
+				},
+			},
+			err:   nil,
+			asked: nil,
+		},
+		"/app",
+		9,
+	)
+
+	if !errors.Is(err, appsvc.ErrLocalRunRefused) || !strings.Contains(err.Error(), "Altinn.App.Api 8.11.0") {
+		t.Fatalf("ResolveLocalSetup() error = %v, want the refusal", err)
+	}
 }
 
 func TestResolveLocalSetupGivesTheSetupStudioctlServerDecides(t *testing.T) {
@@ -151,8 +217,9 @@ func TestResolveLocalSetupFailsWhenStudioctlServerDoesNotAnswer(t *testing.T) {
 	_, err := appsvc.ResolveLocalSetup(
 		t.Context(),
 		ui.NewOutput(io.Discard, io.Discard, false),
-		localRuns{acceptance: studioctlserver.LocalRunAcceptance{}, err: errNoAnswer},
+		localRuns{acceptance: studioctlserver.LocalRunAcceptance{}, err: errNoAnswer, asked: nil},
 		"/app",
+		0,
 	)
 
 	if !errors.Is(err, errNoAnswer) {

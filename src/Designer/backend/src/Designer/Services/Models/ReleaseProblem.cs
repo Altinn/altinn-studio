@@ -53,13 +53,6 @@ public sealed record ReleaseProblem(
     public static ReleaseProblem ExportAttribute(string file, string attribute) =>
         new(nameof(ExportAttribute), null, null, ValuesOf(("file", file), ("attribute", attribute)));
 
-    /// <summary>
-    /// The app builds the Altinn.App libraries from their source, which Studio does not have, rather than referencing
-    /// the packages.
-    /// </summary>
-    public static ReleaseProblem LibraryFromSource(string reference) =>
-        new(nameof(LibraryFromSource), null, null, ValuesOf(("reference", reference)));
-
     /// <summary>The problem in <c>deployment/app.yaml</c>.</summary>
     public static ReleaseProblem Of(AppSpecProblem problem) =>
         problem switch

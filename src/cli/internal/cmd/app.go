@@ -284,6 +284,8 @@ type appEnvFlags struct {
 	devFrontend    bool
 	jsonOutput     bool
 	randomHostPort bool
+	// runtimeVersion is the runtime version of the app's libraries that the developer names, or zero.
+	runtimeVersion runtimeVersionFlag
 }
 
 func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
@@ -324,7 +326,7 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 	if ensureErr := c.server.ensure(ctx); ensureErr != nil {
 		return startStudioctlServerError(ensureErr)
 	}
-	setup, err := appsvc.ResolveLocalSetup(ctx, c.out, c.localRuns, result.AppRoot)
+	setup, err := appsvc.ResolveLocalSetup(ctx, c.out, c.localRuns, result.AppRoot, int(flags.runtimeVersion))
 	if err != nil {
 		return err //nolint:wrapcheck // ResolveLocalSetup says what is wrong, for the developer.
 	}
@@ -391,6 +393,7 @@ func (c *AppCommand) parseAppEnvFlags(args []string) (appEnvFlags, bool, error) 
 	fs.BoolVar(&flags.devFrontend, "dev-frontend", false, "Use frontend dev server assets")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
 	fs.BoolVar(&flags.randomHostPort, "random-host-port", true, "Use a random host port")
+	fs.Var(&flags.runtimeVersion, "runtime-version", "Runtime version of the app's libraries")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -412,7 +415,7 @@ func appEnvFrontendAssetBaseURL(topology envtopology.Local, flags appEnvFlags) s
 func (c *AppCommand) appEnvUsage() string {
 	return joinLines(
 		fmt.Sprintf(
-			"Usage: %s app env [-p PATH] [--project PATH] [--random-host-port] [--dev-frontend] [--json]",
+			"Usage: %s app env [-p PATH] [--project PATH] [--random-host-port] [--dev-frontend] [--runtime-version N] [--json]",
 			osutil.CurrentBin(),
 		),
 		"",
@@ -423,6 +426,7 @@ func (c *AppCommand) appEnvUsage() string {
 		"  --project PATH        App project or directory path",
 		"  --random-host-port    Use a random host port (default: true)",
 		"  --dev-frontend        Use frontend dev server assets",
+		runtimeVersionUsage,
 		"  --json                Output as JSON",
 		"  -h, --help            Show this help",
 	)

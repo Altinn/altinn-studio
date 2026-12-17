@@ -21,7 +21,6 @@ public sealed partial class AppFixture : IAsyncDisposable
     private static readonly SemaphoreSlim _packLibrariesLock = new(1, 1);
     private static readonly SemaphoreSlim _buildFrontendLock = new(1, 1);
     private static bool _librariesPacked;
-    private static string? _librariesVersion;
     private static bool _frontendBuilt;
     private static Exception? _frontendBuildException;
     private static readonly bool _skipFrontendBuild = !string.IsNullOrWhiteSpace(
@@ -516,7 +515,6 @@ public sealed partial class AppFixture : IAsyncDisposable
         );
 
         await SyncPackages(generatedDirectory, cancellationToken);
-        PinLibraries(Path.Join(generatedDirectory, "App", "App.csproj"));
         await SyncShared(generatedDirectory, cancellationToken);
         Directory.CreateDirectory(Path.Join(generatedDirectory, "App", "wwwroot"));
         CopyScenarioOverrides(name, scenario, generatedDirectory);
@@ -582,18 +580,6 @@ public sealed partial class AppFixture : IAsyncDisposable
                 Path.Join(appDirectory, "scenario-overrides", "services"),
                 static _ => false
             );
-    }
-
-    // The test app references the libraries at the version they were packed as, an exact version as an app has, so
-    // that studioctl gives it the runtime version they are made for.
-    private static void PinLibraries(string projectPath)
-    {
-        string version = _librariesVersion ?? throw new InvalidOperationException("The libraries are not packed yet.");
-        string project = File.ReadAllText(projectPath);
-        const string Floating = "Version=\"*-*\"";
-        if (!project.Contains(Floating, StringComparison.Ordinal))
-            throw new InvalidOperationException($"{projectPath} does not reference the libraries as {Floating}.");
-        File.WriteAllText(projectPath, project.Replace(Floating, $"Version=\"{version}\"", StringComparison.Ordinal));
     }
 
     private static void PatchApplicationId(string metadataPath, string appId)
@@ -878,7 +864,6 @@ public sealed partial class AppFixture : IAsyncDisposable
 
             var output = Path.Join(ModuleInitializer.GetProjectDirectory(), "_testapps", "_packages");
             await NuGetPackaging.PackLibraries(output, logger, cancellationToken);
-            _librariesVersion = NuGetPackaging.PackedVersion(output);
             await DeleteDirectoryBestEffort(logger, Path.GetDirectoryName(_nugetPackagesDirectory));
             Directory.CreateDirectory(_nugetPackagesDirectory);
             _librariesPacked = true;

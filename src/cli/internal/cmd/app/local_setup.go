@@ -18,19 +18,24 @@ var (
 
 // LocalRunAcceptor asks studioctl-server for the setup of a local run.
 type LocalRunAcceptor interface {
-	AcceptLocalRun(ctx context.Context, appRoot string) (studioctlserver.LocalRunAcceptance, error)
+	AcceptLocalRun(ctx context.Context, run studioctlserver.LocalRun) (studioctlserver.LocalRunAcceptance, error)
 }
 
 // ResolveLocalSetup is the setup a local run of the app in appRoot gets: the one Studio's rules give the app, as
-// Designer gives it to a release. What would refuse a release, but leaves the setup clear, is a warning.
-// studioctl-server must run.
+// Designer gives it to a release. runtimeVersion is the runtime version of the app's libraries that the developer
+// names, or zero; the rules decide with it, for an app whose files don't show it. What would refuse a release, but
+// leaves the setup clear, is a warning. studioctl-server must run.
 func ResolveLocalSetup(
 	ctx context.Context,
 	out *ui.Output,
 	acceptor LocalRunAcceptor,
 	appRoot string,
+	runtimeVersion int,
 ) (LocalSetup, error) {
-	acceptance, err := acceptor.AcceptLocalRun(ctx, appRoot)
+	acceptance, err := acceptor.AcceptLocalRun(
+		ctx,
+		studioctlserver.LocalRun{AppRoot: appRoot, RuntimeVersion: runtimeVersion},
+	)
 	if err != nil {
 		return LocalSetup{}, fmt.Errorf("decide the app's setup: %w", err)
 	}

@@ -474,7 +474,6 @@ internal sealed class FleetIndex : IDisposable
             {
                 AppDescription.FormsApp.LibraryV8OrEarlier v8 => FormsApp(v8, v8.Library?.Major, "v8", null),
                 AppDescription.FormsApp.LibraryV9OrLater v9 => FormsApp(v9, v9.Library.Major, "v9", null),
-                AppDescription.FormsApp.LibraryFromSource source => FormsApp(source, null, "source", null),
                 AppDescription.FormsApp.Inconsistent inconsistent => FormsApp(
                     inconsistent,
                     inconsistent.Library.Major,

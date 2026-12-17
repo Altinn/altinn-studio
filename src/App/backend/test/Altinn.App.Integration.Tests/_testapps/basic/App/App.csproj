@@ -10,13 +10,14 @@
 
   <ItemGroup>
     <!--
-      The integration test harness packs the libraries from the current commit as experimental packages, provides them
-      as a local NuGet feed, and replaces *-* with the version it packed in the app it generates.
+      We reference wildcard versions because the integration test harness
+      is building and packing the libaries and providing them as a local NuGet feed.
+      So we dont care about the exact version, it just has to be compiled from the code in the current commit
     -->
-    <PackageReference Include="Altinn.App.Api.Experimental" Version="*-*">
+    <PackageReference Include="Altinn.App.Api" Version="*-*">
         <CopyToOutputDirectory>lib\$(TargetFramework)\*.xml</CopyToOutputDirectory>
     </PackageReference>
-    <PackageReference Include="Altinn.App.Core.Experimental" Version="*-*" />
+    <PackageReference Include="Altinn.App.Core" Version="*-*" />
 
     <!-- Required for the fixture - compilation of injected services -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
