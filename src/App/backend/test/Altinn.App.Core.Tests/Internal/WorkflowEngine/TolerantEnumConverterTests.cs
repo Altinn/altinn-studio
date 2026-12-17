@@ -140,6 +140,7 @@ public class TolerantEnumConverterTests
     [Theory]
     [InlineData("Completed, Failed")]
     [InlineData("Unknown")]
+    [InlineData("Abandoned")] // a retired status, as an older engine names it
     public void NameOfNoKnownStatus_ReadsAsUnknown(string name)
     {
         // Only a member's own name reads as that member. Enum.TryParse would also take a flags list.
