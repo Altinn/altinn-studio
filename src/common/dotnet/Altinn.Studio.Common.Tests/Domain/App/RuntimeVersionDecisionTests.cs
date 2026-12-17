@@ -52,6 +52,7 @@ public sealed class RuntimeVersionDecisionTests
     // on, so its experimental packages count from the first prerelease of the range's first release.
     [Theory]
     [InlineData("9.0.0-preview.17.pr.22471.g4918d52e")]
+    [InlineData("9.0.0-preview.18.dev.97")]
     [InlineData("9.0.0-preview.4.pr.1.gabcdef12")]
     [InlineData("9.0.0-pr.1973.branch.bffb1113")]
     [InlineData("9.0.0-0")]

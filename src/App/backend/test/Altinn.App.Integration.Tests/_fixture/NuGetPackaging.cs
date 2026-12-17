@@ -10,6 +10,13 @@ internal static class NuGetPackaging
 {
     private static readonly SemaphoreSlim _lock = new(1, 1);
 
+    /// <summary>
+    /// The package the test apps reference. The libraries are packed as the experimental packages a build of a pull
+    /// request publishes, since they are built from a commit rather than released, and Studio's rules give those the
+    /// runtime version they are made for.
+    /// </summary>
+    internal const string ApiPackage = "Altinn.App.Api.Experimental";
+
     internal static async Task PackLibraries(string output, ILogger? logger, CancellationToken cancellationToken)
     {
         if (Directory.Exists(output))
@@ -28,7 +35,8 @@ internal static class NuGetPackaging
                 // -p:Deterministic  - ensure deterministic builds, also sets ContinuousIntegrationBuild through our src/Directory.Build.props
                 // -p:DebugType      - Embed symbols in the nupkg
                 // -p:IncludeSymbols - Don't generate additional snupkg-files, which are not deterministic
-                $"pack -c Release -p:Deterministic=true -p:DebugType=embedded -p:IncludeSymbols=false --output \"{output}\"",
+                // -p:UseExperimentalPackageId - Name the packages as a build of a pull request does
+                $"pack -c Release -p:Deterministic=true -p:DebugType=embedded -p:IncludeSymbols=false -p:UseExperimentalPackageId=true --output \"{output}\"",
                 solutionDirectory,
                 logger,
                 CancellationToken: cancellationToken
@@ -40,6 +48,21 @@ internal static class NuGetPackaging
         {
             _lock.Release();
         }
+    }
+
+    /// <summary>The version the libraries in <paramref name="output"/> were packed as.</summary>
+    internal static string PackedVersion(string output)
+    {
+        string package = Directory
+            .GetFiles(output, $"{ApiPackage}.*.nupkg")
+            .Single(file => char.IsDigit(Path.GetFileName(file)[ApiPackage.Length + 1]));
+        using ZipArchive archive = ZipFile.OpenRead(package);
+        ZipArchiveEntry nuspec = archive.Entries.Single(entry =>
+            entry.FullName.EndsWith(".nuspec", StringComparison.Ordinal) && !entry.FullName.Contains('/')
+        );
+        using Stream stream = nuspec.Open();
+        XElement metadata = XDocument.Load(stream).Root!.Elements().Single(e => e.Name.LocalName == "metadata");
+        return metadata.Elements().Single(e => e.Name.LocalName == "version").Value;
     }
 
     private static async Task MakeNugetPackagesDeterministic(string output, ILogger? logger)
