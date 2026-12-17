@@ -31,6 +31,7 @@ If the run started localtest, clean up afterwards with the same `STUDIOCTL_HOME`
 - Localtest and platform services are managed by `studioctl env`.
 - The app under test runs in `studioctl run --mode process --detach --random-host-port`.
 - Test apps are copied to `_testapps/generated/` with unique application ids, for example `ttd/basic-f0003`.
+- The libraries are packed from the checkout as the experimental packages a build of a pull request publishes, and a generated app references them at the version they were packed as, so studioctl gives it the setup of the runtime version they are made for.
 - Scenario config and services are copied into the generated app before startup.
 - Class fixtures reuse the same running app process. Between test methods the fixture writes a new config file and calls `/test/fixture-configuration/reload` in the app instead of restarting it.
 

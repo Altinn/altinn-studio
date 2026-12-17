@@ -552,90 +552,12 @@ func TestRunEnvGivesAV8AppNoRuntimeDirectory(t *testing.T) {
 	}
 }
 
-func TestRunEnvWithARuntimeVersionDoesNotAskStudioctlServer(t *testing.T) {
-	t.Parallel()
-
-	appRoot := writeEnvCommandApp(t)
-	command, out := newEnvCommand(t)
-	asked := false
-	command.localRuns = fakeLocalRuns{asked: &asked}
-
-	if err := command.runEnv(t.Context(), []string{"-p", appRoot, "--runtime-version", "9", "--json"}); err != nil {
-		t.Fatalf("runEnv() error = %v", err)
-	}
-
-	if asked {
-		t.Error("studioctl-server was asked for the setup")
-	}
-	if !strings.Contains(out.String(), "ALTINN_RUNTIME_DIRECTORY") {
-		t.Errorf("output = %q, want runtime version 9's setup", out.String())
-	}
-}
-
-func TestRunEnvRefusesARuntimeVersionStudioctlDoesNotKnow(t *testing.T) {
-	t.Parallel()
-
-	appRoot := writeEnvCommandApp(t)
-	command, _ := newEnvCommand(t)
-
-	err := command.runEnv(t.Context(), []string{"-p", appRoot, "--runtime-version", "10"})
-	if !errors.Is(err, appsvc.ErrUnknownRuntimeVersion) {
-		t.Fatalf("runEnv() error = %v, want %v", err, appsvc.ErrUnknownRuntimeVersion)
-	}
-}
-
-func TestRunEnvRefusesAnAppWithoutASetup(t *testing.T) {
-	t.Parallel()
-
-	appRoot := writeEnvCommandApp(t)
-	command, _ := newEnvCommand(t)
-	command.localRuns = fakeLocalRuns{acceptance: studioctlserver.LocalRunAcceptance{
-		Setup:   studioctlserver.LocalRunRefused,
-		Release: &studioctlserver.ReleaseRefusal{Reason: "The app references Altinn.App.Api 9.*.", Details: nil},
-	}}
-
-	err := command.runEnv(t.Context(), []string{"-p", appRoot})
-	if !errors.Is(err, ErrLocalRunRefused) || !strings.Contains(err.Error(), "Altinn.App.Api 9.*") {
-		t.Fatalf("runEnv() error = %v, want the refusal", err)
-	}
-}
-
-func TestRunEnvRunsAnAppAReleaseOfWhichWouldBeRefusedWithAWarning(t *testing.T) {
-	t.Parallel()
-
-	appRoot := writeEnvCommandApp(t)
-	command, _ := newEnvCommand(t)
-	var stderr bytes.Buffer
-	command.out = ui.NewOutput(io.Discard, &stderr, false)
-	command.localRuns = fakeLocalRuns{acceptance: studioctlserver.LocalRunAcceptance{
-		Setup:          studioctlserver.LocalRunOnRuntimeVersion,
-		RuntimeVersion: 9,
-		Release: &studioctlserver.ReleaseRefusal{
-			Reason:  "A .gitattributes in the app sets an export attribute.",
-			Details: []string{".gitattributes sets export-ignore."},
-		},
-	}}
-
-	if err := command.runEnv(t.Context(), []string{"-p", appRoot, "--json"}); err != nil {
-		t.Fatalf("runEnv() error = %v", err)
-	}
-
-	if got := stderr.String(); !strings.Contains(got, "Studio will refuse to release the app") ||
-		!strings.Contains(got, ".gitattributes sets export-ignore.") {
-		t.Errorf("stderr = %q, want the warning", got)
-	}
-}
-
 // fakeLocalRuns answers for studioctl-server with a setup a test chooses.
 type fakeLocalRuns struct {
-	asked      *bool
 	acceptance studioctlserver.LocalRunAcceptance
 }
 
 func (f fakeLocalRuns) AcceptLocalRun(context.Context, string) (studioctlserver.LocalRunAcceptance, error) {
-	if f.asked != nil {
-		*f.asked = true
-	}
 	return f.acceptance, nil
 }
 

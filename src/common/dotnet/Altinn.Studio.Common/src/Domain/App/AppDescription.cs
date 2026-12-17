@@ -60,8 +60,8 @@ abstract record AppDescription
 
     /// <summary>
     /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
-    /// <c>deployment/app.yaml</c>, a runtime version that is not clear and no Dockerfile where Studio's default does
-    /// not fit refuse a release, in that order.
+    /// <c>deployment/app.yaml</c>, the libraries built from their source, a runtime version that is not clear and no
+    /// Dockerfile where Studio's default does not fit refuse a release, in that order.
     /// </summary>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
     public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);
@@ -214,6 +214,37 @@ abstract record AppDescription
                 && Library.SemanticVersion is { } version
                     ? new BaseImageLine(version.Major, dotnet.Framework)
                     : null;
+        }
+
+        /// <summary>
+        /// A forms app that builds the Altinn.App libraries from their source, in a checkout beside it, rather than
+        /// referencing a package: <see cref="AppDescription.AppProject"/>, or the nearest projects it references, have
+        /// a <see cref="ProjectDescription.WellFormed.LibrarySourceReference"/>. A developer of the libraries runs an
+        /// app like this. A checkout is the libraries' newest version, so the index page is not asked.
+        /// </summary>
+        public sealed record LibraryFromSource : FormsApp
+        {
+            internal LibraryFromSource(
+                ProjectDescription? appProject,
+                ValueList<ProjectDescription> projects,
+                AppFrontendVersion? frontendVersion,
+                AppSpecFile specFile,
+                string sourceReference
+            )
+                : base(appProject, projects, specFile)
+            {
+                FrontendVersion = frontendVersion;
+                SourceReference = sourceReference;
+            }
+
+            /// <summary>Always <c>null</c>, since the app references the libraries' source and no package.</summary>
+            public override PackageReference? LibraryReference => null;
+
+            /// <inheritdoc />
+            public override AppFrontendVersion? FrontendVersion { get; }
+
+            /// <summary>The project reference to the libraries' source, as written.</summary>
+            public string SourceReference { get; }
         }
 
         /// <summary>
@@ -371,6 +402,7 @@ abstract record ProjectDescription
             string assemblyName,
             ValueList<PackageReference> packageReferences,
             ValueList<AppPath> projectReferences,
+            string? librarySourceReference,
             ProjectReferenceItems declarations,
             ProjectReferenceItems? buildPropsReferences
         )
@@ -380,6 +412,7 @@ abstract record ProjectDescription
             AssemblyName = assemblyName;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
+            LibrarySourceReference = librarySourceReference;
             Declarations = declarations;
             BuildPropsReferences = buildPropsReferences;
         }
@@ -407,6 +440,15 @@ abstract record ProjectDescription
         /// declared.
         /// </summary>
         public ValueList<AppPath> ProjectReferences { get; }
+
+        /// <summary>
+        /// The first project reference, as written, that leads out of the app to the source of the Altinn.App
+        /// libraries, or <c>null</c> when the project has none. Such a reference has a directory named
+        /// <c>altinn-studio</c> or <c>app-lib-dotnet</c> in its path, which ends in
+        /// <c>Altinn.App.Api/Altinn.App.Api.csproj</c> or <c>Altinn.App.Core/Altinn.App.Core.csproj</c>, with
+        /// <c>/</c> or <c>\</c> between the segments: a checkout of the libraries beside the app.
+        /// </summary>
+        public string? LibrarySourceReference { get; }
     }
 
     /// <summary>A project file that is not well-formed XML, so nothing can be read from it.</summary>

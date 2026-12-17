@@ -59,8 +59,8 @@ runs that installation.
 version's runtime directory and startup values. studioctl-server decides it from the working copy with the model
 Designer accepts releases with (`src/common/dotnet/Altinn.Studio.Common`), so a developer meets a release Studio would
 refuse before releasing it. Only a runtime version that is not clear stops the run, since the app then has no setup.
-`--runtime-version N` names the version instead, for an app the rules can't place, such as one that references the
-libraries from a checkout.
+An app that references the libraries' projects in a checkout of `altinn-studio` or `app-lib-dotnet` gets the newest
+runtime version, and a warning that Studio would not release it.
 
 ## Run against local builds
 

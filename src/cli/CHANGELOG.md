@@ -30,7 +30,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - lists calls that kept hidden rows, such as `SetToNull` or `GetCleanAccessor()` without an argument, for you to check, since row indexes change
 - `studioctl app upgrade v9` lists where an app uses the components `SimpleTable` and `AddToList`, which v9 no longer has, and says what to replace them with. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 - `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty.
+- `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` removes the settings the runtime supplies, such as the platform addresses and the address the app listens on, from `appsettings*.json`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Changed
@@ -50,9 +50,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` reports TODO only for steps you must finish by hand: ([#22616](https://github.com/Altinn/altinn-studio/pull/22616))
     - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
     - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
-- `studioctl app run` and `studioctl app env` give the app its login page, `PlatformFrontendSettings:LoginUrl`, on localtest.
-- `studioctl app run` and `studioctl app env` give the app the setup a deploy of it gets: a v8 app the variables it has today, and an app on runtime version 9 its runtime directory, named in `ALTINN_RUNTIME_DIRECTORY`, and version 9's startup values. `--runtime-version N` gives version N's setup, such as for an app on libraries from a checkout.
-- studioctl refuses to run an app whose runtime version is not clear, and warns about anything else that would stop Studio from releasing it. The Maskinporten client and app codes move into the runtime directory, where a v8 app still finds them through `RUNTIME_APP_SECRETS_DIR`.
+- `studioctl app run` runs a v9 app with the setup Studio deploys it with, so the settings the runtime supplies, such as the platform's addresses, don't belong in `appsettings.json`. `studioctl app env` prints the same for an IDE. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- studioctl stops, and says why, when it can't tell which runtime version an app runs on, such as a forms app whose `deployment/app.yaml` sets `runtimeVersion`, or a floating v9 version such as `9.*`. It warns when Studio would refuse to release the app. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Fixed
 
