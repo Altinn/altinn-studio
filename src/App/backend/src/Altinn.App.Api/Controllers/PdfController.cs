@@ -104,7 +104,13 @@ public class PdfController : ControllerBase
             cancellationToken
         );
         string? currentTaskId = instance.Process?.CurrentTask?.ElementId;
-        if (currentTaskId == null)
+        // Storage finds an instance by its id alone, so it can belong to another app
+        bool belongsToThisApp = string.Equals(
+            instance.AppId,
+            _appMetadata.ApplicationMetadata.Id,
+            StringComparison.OrdinalIgnoreCase
+        );
+        if (currentTaskId == null || !belongsToThisApp)
         {
             return NotFound("Did not find instance or task");
         }

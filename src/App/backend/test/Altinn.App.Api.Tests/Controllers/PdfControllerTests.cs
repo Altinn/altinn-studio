@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using Altinn.App.Api.Controllers;
 using Altinn.App.Core.Configuration;
@@ -22,6 +23,7 @@ using Altinn.App.Core.Models.Expressions;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -39,6 +41,7 @@ public class PdfControllerTests
     private readonly Guid _instanceId = new("e11e3e0b-a45c-48fb-a968-8d4ddf868c80");
     private readonly int _partyId = 12345;
     private string _taskId = "Task_1";
+    private string _instanceAppId = "org/app";
     private const string ModelDataElementId = "7b5a1f0e-6d8c-4a3b-9e2f-1c4d5e6f7a8b";
     private const string SubformDataElementId = "3c9e2d1f-8a7b-4c6d-9e5f-0a1b2c3d4e5f";
 
@@ -65,7 +68,7 @@ public class PdfControllerTests
         new()
         {
             Org = _org,
-            AppId = $"{_org}/{_app}",
+            AppId = _instanceAppId,
             Id = $"{_partyId}/{_instanceId}",
             Process = new ProcessState() { CurrentTask = new ProcessElementInfo() { ElementId = _taskId } },
             Data =
@@ -609,6 +612,22 @@ public class PdfControllerTests
         );
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Task_Pdf")]
+    public async Task Preview_Of_An_Instance_Of_Another_App_Is_Not_Found(string? taskId)
+    {
+        SetupPdfTask();
+        SetupDataTypes("ref-data-as-pdf");
+        _dataElementAccessChecker.Setup(x => x.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>())).ReturnsAsync(true);
+        _instanceAppId = $"{_org}/other-app";
+
+        (ActionResult result, string? requestBody) = await GetPdfPreview(taskId);
+
+        Assert.IsType<NotFoundObjectResult>(result);
+        Assert.Null(requestBody);
+    }
+
     /// <summary>Whether the user in a test may read the PDFs that PDF service tasks store.</summary>
     public enum StoredPdfs
     {
@@ -638,6 +657,44 @@ public class PdfControllerTests
     )
     {
         SetupSubformPdfTask();
+        SetupPdfTask();
+        SetupDataTypes(storedPdfs == StoredPdfs.NoDataType ? "model" : "ref-data-as-pdf");
+        // The app's own access checker, so the test covers the action the data type requires
+        var authorizationService = new Mock<IAuthorizationService>();
+        authorizationService
+            .Setup(x =>
+                x.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    "read-ref-data-as-pdf",
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(storedPdfs == StoredPdfs.Readable);
+        var accessChecker = new DataElementAccessChecker(
+            authorizationService.Object,
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
+            _authenticationContext.Object,
+            _appMetadata.Object
+        );
+        _dataElementAccessChecker
+            .Setup(x => x.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()))
+            .Returns<Instance, DataType>(accessChecker.CanRead);
+        List<AuthenticationMethod> renderedAs = [];
+
+        (ActionResult result, _) = await GetPdfPreview(
+            taskId,
+            taskId == "Task_SubformPdf" ? new Guid(SubformDataElementId) : null,
+            renderedAs: renderedAs
+        );
+
+        Assert.IsType<FileContentResult>(result);
+        Assert.Equal(asServiceOwner, Assert.Single(renderedAs) is AuthenticationMethod.AltinnToken);
+    }
+
+    private void SetupPdfTask() =>
         _processReader
             .Setup(x => x.GetFlowElement("Task_Pdf"))
             .Returns(
@@ -654,21 +711,6 @@ public class PdfControllerTests
                     },
                 }
             );
-        SetupDataTypes(storedPdfs == StoredPdfs.NoDataType ? "model" : "ref-data-as-pdf");
-        _dataElementAccessChecker
-            .Setup(x => x.CanRead(It.IsAny<Instance>(), It.Is<DataType>(dataType => dataType.Id == "ref-data-as-pdf")))
-            .ReturnsAsync(storedPdfs == StoredPdfs.Readable);
-        List<AuthenticationMethod> renderedAs = [];
-
-        (ActionResult result, _) = await GetPdfPreview(
-            taskId,
-            taskId == "Task_SubformPdf" ? new Guid(SubformDataElementId) : null,
-            renderedAs: renderedAs
-        );
-
-        Assert.IsType<FileContentResult>(result);
-        Assert.Equal(asServiceOwner, Assert.Single(renderedAs) is AuthenticationMethod.AltinnToken);
-    }
 
     private void SetupDataTypes(params string[] ids) =>
         _appMetadata
@@ -676,7 +718,8 @@ public class PdfControllerTests
             .Returns(
                 new ApplicationMetadata($"{_org}/{_app}")
                 {
-                    DataTypes = ids.Select(id => new DataType { Id = id }).ToList(),
+                    DataTypes = ids.Select(id => new DataType { Id = id, ActionRequiredToRead = $"read-{id}" })
+                        .ToList(),
                 }
             );
 
