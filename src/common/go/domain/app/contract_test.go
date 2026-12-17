@@ -22,9 +22,9 @@ const (
 		"ports": [{"name": "http", "port": 5005}],
 		"routes": [{"path": "/{org}/{app}/", "port": "http"}],
 		"health": {
-			"startup": {"port": "http", "path": "/health"},
-			"readiness": {"port": "http", "path": "/health"},
-			"liveness": {"port": "http", "path": "/health"}
+			"startup": {"port": "http", "path": "/health/startup"},
+			"readiness": {"port": "http", "path": "/health/ready"},
+			"liveness": {"port": "http", "path": "/health/live"}
 		},
 		"startupValues": [{"name": "A", "deployed": {"value": "x"}}],
 		"runtimeDirectory": {
@@ -178,7 +178,7 @@ func TestParseContractRefusesWhatItReadsWhenItIsMissingOrNotValid(t *testing.T) 
 		"a path without a slash": {
 			setup: strings.Replace(validSetup, `"path": "/{org}/{app}/"`, `"path": "{org}"`, 1),
 		},
-		"a health check's path": {setup: strings.Replace(validSetup, `"path": "/health"`, `"path": ""`, 1)},
+		"a health check's path": {setup: strings.Replace(validSetup, `"path": "/health/startup"`, `"path": ""`, 1)},
 		"a route to no port": {
 			setup: strings.Replace(validSetup, `"/{org}/{app}/", "port": "http"`, `"/{org}/{app}/", "port": "web"`, 1),
 		},

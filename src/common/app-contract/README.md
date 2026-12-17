@@ -39,3 +39,9 @@ The provisioned secrets list the files the forms app library hosts, which it rea
 The runtime writes the settings of each service it provisions for an app beside them, such as `postgresql.json` for a
 database, and the library reads every other JSON file there as configuration (`provisionedServices`). A new service
 needs no change to the contract, the chart or the library.
+
+The runtime mounts the provisioned secrets as the platform writes them, so a file can appear after the app has started.
+An app that needs a file reports not ready on its readiness path (`health.readiness`) until the file is there, and the
+runtime sends it no traffic until then. Its startup and liveness paths don't wait for files: the runtime would give up
+on the app or restart it, and a restart brings no file. The forms app library waits for the files it hosts, in a
+deployed app.

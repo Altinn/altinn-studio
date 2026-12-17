@@ -42,7 +42,11 @@ func TestParseContractReadsRuntimeVersionNine(t *testing.T) {
 	if len(nine.Ports) != 1 || nine.Ports[0] != (app.Port{Name: "http", Number: 5005}) {
 		t.Errorf("the ports are %+v", nine.Ports)
 	}
-	if nine.Health.Readiness != (app.HealthCheck{Port: "http", Path: "/health"}) {
+	if nine.Health != (app.HealthChecks{
+		Startup:   app.HealthCheck{Port: "http", Path: "/health/startup"},
+		Readiness: app.HealthCheck{Port: "http", Path: "/health/ready"},
+		Liveness:  app.HealthCheck{Port: "http", Path: "/health/live"},
+	}) {
 		t.Errorf("the health checks are %+v", nine.Health)
 	}
 	if nine.RuntimeDirectory.ProvisionedSecrets.Name != "provisioned-secrets" {
