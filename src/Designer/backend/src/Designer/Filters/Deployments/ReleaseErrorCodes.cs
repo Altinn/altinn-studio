@@ -8,5 +8,4 @@ public static class ReleaseErrorCodes
     public const string RuntimeVersionUnclear = nameof(RuntimeVersionUnclear);
     public const string AppSpecInvalid = nameof(AppSpecInvalid);
     public const string DockerfileMissing = nameof(DockerfileMissing);
-    public const string LibraryFromSource = nameof(LibraryFromSource);
 }

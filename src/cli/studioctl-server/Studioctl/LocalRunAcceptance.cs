@@ -47,11 +47,6 @@ internal sealed class LocalRunAcceptance
                 $"{AppSpec.FilePath} is not valid.",
                 [.. refused.Problems.Select(Describe)]
             ),
-            ReleaseDecision.RefusedLibraryFromSource refused => new ReleaseRefusal(
-                $"The app builds the Altinn.App libraries from their source, {refused.SourceReference}, and Studio "
-                    + "builds an app only with the Altinn.App packages. Reference Altinn.App.Api before releasing the app.",
-                []
-            ),
             ReleaseDecision.RefusedRuntimeVersion refused => new ReleaseRefusal(Describe(refused.Refusal), []),
             ReleaseDecision.RefusedDockerfile refused => new ReleaseRefusal(Describe(refused.Refusal), []),
             _ => throw new InvalidOperationException("A release is accepted or refused."),
