@@ -52,6 +52,7 @@ public sealed class RuntimeVersionDecisionTests
     // on, so its experimental packages count from the first prerelease of the range's first release.
     [Theory]
     [InlineData("9.0.0-preview.17.pr.22471.g4918d52e")]
+    [InlineData("9.0.0-preview.18.dev.97")]
     [InlineData("9.0.0-preview.4.pr.1.gabcdef12")]
     [InlineData("9.0.0-pr.1973.branch.bffb1113")]
     [InlineData("9.0.0-0")]
@@ -349,6 +350,226 @@ public sealed class RuntimeVersionDecisionTests
         Assert.IsType<RuntimeVersionDecision.OnRuntimeVersion>(app.DecideRuntimeVersion(TestContract.Value));
         Assert.IsType<ReleaseDecision.RefusedExportAttributes>(app.AcceptRelease(TestContract.Value));
     }
+
+    // A developer declares the runtime version of the app's library for a local run, where the files cannot tell it.
+
+    [Theory]
+    [InlineData("9.0.0")]
+    [InlineData("9.4.2")]
+    [InlineData("[9.0.0]")]
+    public void Declared_GivesTheVersionTheLibraryAlsoImplies(string library)
+    {
+        Assert.Equal(_nine, OnRuntimeVersion(Declare(_nine, FormsApp(library))).Version);
+    }
+
+    [Fact]
+    public void Declared_GivesTheVersionAnExperimentalPackageAlsoImplies()
+    {
+        Assert.Equal(_nine, OnRuntimeVersion(Declare(_nine, ExperimentalFormsApp("9.0.0-preview.18.dev.97"))).Version);
+    }
+
+    // The libraries built from source, as the integration tests reference them from a local feed, or a range.
+    [Theory]
+    [InlineData("*-*")]
+    [InlineData("*")]
+    [InlineData("9.*")]
+    [InlineData("9.0.0-rc.*")]
+    [InlineData("[8.0.0,10.0.0)")]
+    public void Declared_GivesTheDeclaredVersionWhenTheRangeCannotTell(string library)
+    {
+        RuntimeVersionDecision.OnRuntimeVersion on = OnRuntimeVersion(Declare(_nine, FormsApp(library)));
+
+        Assert.Equal(_nine, on.Version);
+        Assert.Equal(AppSpec.Default, on.Spec);
+    }
+
+    [Fact]
+    public void Declared_GivesTheDeclaredVersionAndTheSpecFileWhenTheRangeCannotTell()
+    {
+        RuntimeVersionDecision.OnRuntimeVersion on = OnRuntimeVersion(
+            Declare(_nine, FormsApp("*-*"), (AppSpec.FilePath, WithoutRuntimeVersion))
+        );
+
+        Assert.Equal(_nine, on.Version);
+    }
+
+    // The app references the library's projects, which the files do not show, with deployment/app.yaml or without.
+    [Fact]
+    public void Declared_GivesTheDeclaredVersionToAnAppWithoutAPackageOfTheLibrary()
+    {
+        Assert.Equal(_nine, OnRuntimeVersion(Declare(_nine, OtherApp())).Version);
+        Assert.Equal(
+            _nine,
+            OnRuntimeVersion(Declare(_nine, OtherApp(), (AppSpec.FilePath, WithoutRuntimeVersion))).Version
+        );
+    }
+
+    [Fact]
+    public void Declared_GivesTheDeclaredVersionWhenTheLibraryCannotBeRead()
+    {
+        (string, string) app = ("App/App.csproj", Project("Altinn.App.Api", "$(AltinnVersion)"));
+
+        Assert.Equal(_nine, OnRuntimeVersion(Declare(_nine, app)).Version);
+        Assert.Equal(_nine, OnRuntimeVersion(Declare(_nine, app, (AppSpec.FilePath, WithoutRuntimeVersion))).Version);
+    }
+
+    [Theory]
+    [InlineData("8.11.0")]
+    [InlineData("8.*")]
+    [InlineData("9.0.0-preview.17")]
+    public void Declared_RefusesALibraryOfNoRuntimeVersionAndNamesBoth(string library)
+    {
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary>(Declare(_nine, FormsApp(library)));
+
+        Assert.Equal(_nine, refusal.Declared);
+        Assert.Equal(library, refusal.Library.Version);
+        Assert.Null(refusal.Implied);
+    }
+
+    [Fact]
+    public void Declared_RefusesARangeThatHoldsNoVersionOfTheDeclaredOne()
+    {
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary>(
+            Declare(_nine, FormsApp("[10.0.0,)"))
+        );
+
+        Assert.Equal("[10.0.0,)", refusal.Library.Version);
+        Assert.Null(refusal.Implied);
+    }
+
+    [Fact]
+    public void Declared_RefusesALibraryOfAnotherRuntimeVersionAndNamesBoth()
+    {
+        AppContract contract = ContractWithTen();
+
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary>(
+            Declare(_nine, contract, FormsApp("10.0.0"))
+        );
+
+        Assert.Equal(_nine, refusal.Declared);
+        Assert.Equal(Version(10), refusal.Implied);
+        Assert.Equal(Version(10), OnRuntimeVersion(Declare(Version(10), contract, FormsApp("10.0.0"))).Version);
+    }
+
+    [Fact]
+    public void Declared_RefusesAVersionTheContractDoesNotKnow()
+    {
+        Assert.Equal(
+            Version(10),
+            Refused<RuntimeVersionRefusal.OfDeclaredVersion.Unknown>(Declare(Version(10), FormsApp("*-*"))).Declared
+        );
+    }
+
+    // What refuses a forms app without a declared version refuses it with one.
+
+    [Theory]
+    [InlineData("9.0.0")]
+    [InlineData("*-*")]
+    public void Declared_RefusesAFormsAppThatSetsARuntimeVersion(string library)
+    {
+        var refusal = Refused<RuntimeVersionRefusal.SetByFormsApp>(
+            Declare(_nine, FormsApp(library), (AppSpec.FilePath, WithRuntimeVersion))
+        );
+
+        Assert.Equal(library, refusal.Library.Version);
+    }
+
+    [Fact]
+    public void Declared_RefusesASpecFileThatSetsARuntimeVersionForAnAppWithoutAPackage()
+    {
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.SetInSpecFile>(
+            Declare(_nine, OtherApp(), (AppSpec.FilePath, WithRuntimeVersion))
+        );
+
+        Assert.Equal(_nine, refusal.Declared);
+        Assert.Equal(_nine, refusal.InSpecFile);
+    }
+
+    [Fact]
+    public void Declared_RefusesASpecFileBeforeRuntimeVersions()
+    {
+        Refused<RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions>(
+            Declare(_nine, FormsApp("8.11.0"), (AppSpec.FilePath, WithoutRuntimeVersion))
+        );
+    }
+
+    [Fact]
+    public void Declared_RefusesLibrariesNewerThanTheContract()
+    {
+        Refused<RuntimeVersionRefusal.UnknownForLibrary>(Declare(_nine, FormsApp("10.0.0")));
+    }
+
+    [Theory]
+    [InlineData("9.0.0")]
+    [InlineData("*-*")]
+    public void Declared_RefusesALibraryWithTheFrontendOfV8(string library)
+    {
+        var refusal = Refused<RuntimeVersionRefusal.LibraryAndFrontendDisagree>(
+            Declare(_nine, FormsApp(library), ("App/views/Home/Index.cshtml", Index("4.37.0")))
+        );
+
+        Assert.Equal("4.37.0", refusal.Frontend.Value);
+    }
+
+    [Fact]
+    public void Declared_RefusesAnAppWithoutAPackageWithTheFrontendOfV8()
+    {
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.FrontendOfV8>(
+            Declare(_nine, OtherApp(), ("App/views/Home/Index.cshtml", Index("4.37.0")))
+        );
+
+        Assert.Equal(_nine, refusal.Declared);
+        Assert.Equal("4.37.0", refusal.Frontend.Value);
+    }
+
+    // A release is decided from the files alone.
+    [Fact]
+    public void Declared_LeavesTheReleaseDecisionAsTheFilesGiveIt()
+    {
+        AppDescription app = TestAppSource.Describe(
+            FormsApp("*-*"),
+            OtherApp(),
+            (AppSpec.FilePath, WithoutRuntimeVersion)
+        );
+
+        Assert.IsType<RuntimeVersionDecision.OnRuntimeVersion>(app.DecideRuntimeVersion(TestContract.Value, _nine));
+        Assert.IsType<RuntimeVersionRefusal.LibraryVersionNotExact>(
+            Assert.IsType<RuntimeVersionDecision.Refused>(app.DecideRuntimeVersion(TestContract.Value)).Refusal
+        );
+        Refused<RuntimeVersionRefusal.LibraryVersionNotExact>(app.AcceptRelease(TestContract.Value));
+    }
+
+    // The test contract, with runtime version 10 for the libraries of v10.
+    private static AppContract ContractWithTen()
+    {
+        AppContract contract = TestContract.Value;
+        return new AppContract(
+            contract.ImageLabels,
+            [
+                .. contract.FormsAppRuntimeVersions,
+                RuntimeVersionSupport.Create(Version(10), Semantic("10.0.0-rc.1"), Semantic("11.0.0-0")),
+            ],
+            contract.RuntimeVersions
+        );
+    }
+
+    private static RuntimeVersionDecision Declare(
+        RuntimeVersion declared,
+        params (string Path, string Content)[] files
+    ) => Declare(declared, TestContract.Value, files);
+
+    private static RuntimeVersionDecision Declare(
+        RuntimeVersion declared,
+        AppContract contract,
+        params (string Path, string Content)[] files
+    ) => TestAppSource.Describe(files).DecideRuntimeVersion(contract, declared);
+
+    private static T Refused<T>(RuntimeVersionDecision decision)
+        where T : RuntimeVersionRefusal =>
+        Assert.IsType<T>(Assert.IsType<RuntimeVersionDecision.Refused>(decision).Refusal);
+
+    private static RuntimeVersionDecision.OnRuntimeVersion OnRuntimeVersion(RuntimeVersionDecision decision) =>
+        Assert.IsType<RuntimeVersionDecision.OnRuntimeVersion>(decision);
 
     private static T Refused<T>(ReleaseDecision decision)
         where T : RuntimeVersionRefusal =>

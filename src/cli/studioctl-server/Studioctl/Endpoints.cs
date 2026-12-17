@@ -122,7 +122,7 @@ internal static class Endpoints
         );
     }
 
-    private static IResult AcceptLocalRun(LocalRunAcceptance acceptance, AcceptLocalRunRequest? request)
+    internal static IResult AcceptLocalRun(LocalRunAcceptance acceptance, AcceptLocalRunRequest? request)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.AppRoot))
             return Results.BadRequest(new CommandResponse("appRoot is required"));
@@ -130,7 +130,7 @@ internal static class Endpoints
             return Results.BadRequest(new CommandResponse($"{request.AppRoot} is not a directory"));
 
         return Results.Ok(
-            acceptance.Decide(request.AppRoot) switch
+            acceptance.Decide(request.AppRoot, request.RuntimeVersion) switch
             {
                 LocalRunDecision.OnRuntimeVersion on => new AcceptLocalRunResponse(
                     "onRuntimeVersion",
@@ -240,7 +240,11 @@ internal static class Endpoints
 
     private sealed record CommandResponse(string Message);
 
-    private sealed record AcceptLocalRunRequest(string AppRoot);
+    /// <param name="AppRoot">The folder with <c>App/</c> in it.</param>
+    /// <param name="RuntimeVersion">
+    /// The runtime version of the app's library that the developer names with <c>--runtime-version</c>, or <c>null</c>.
+    /// </param>
+    internal sealed record AcceptLocalRunRequest(string AppRoot, int? RuntimeVersion = null);
 
     /// <param name="Setup">
     /// <c>onRuntimeVersion</c>, <c>withoutRuntimeVersion</c>, or <c>refused</c> when the app gets no setup.
