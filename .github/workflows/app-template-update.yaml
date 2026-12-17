@@ -97,8 +97,9 @@ jobs:
         env:
           VERSION: ${{ steps.target.outputs.version }}
         run: |
-          mapfile -t packages < <(git diff -U0 -- '*.csproj' \
-            | sed -n -E 's/^\+.*<PackageReference[[:space:]]+Include="(Altinn\.App\.[^"]+)".*/\1/p' | sort -u)
+          mapfile -t packages < <(git diff -U0 -- '*.csproj' | grep -E '^\+' \
+            | grep -o -E '<PackageReference[[:space:]]+Include="Altinn\.App\.[^"]+"' \
+            | sed -E 's/.*Include="([^"]+)"/\1/' | sort -u || true)
           mapfile -t schemas < <(git diff -U0 -- '*.json' \
             | grep -E '^\+' | grep -o -E 'https://altinn\.studio/designer/app-dist/[^"]+' | sort -u || true)
           if (( ${#packages[@]} == 0 )); then
@@ -154,6 +155,12 @@ jobs:
           git add -- "src/App/template/v$MAJOR"
           git commit -m "$title"
           if [[ -n "$PR" ]]; then
+            # The push starts no checks, so a pull request already marked ready goes back to draft first, and
+            # marking it ready again runs them on the new version.
+            is_draft="$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+            if [[ "$is_draft" == "false" ]]; then
+              gh pr ready "$PR" --repo "$GITHUB_REPOSITORY" --undo
+            fi
             git push origin "HEAD:refs/heads/$BRANCH"
           else
             # No open pull request uses the branch, so a branch left from an earlier one can go.
@@ -172,11 +179,6 @@ jobs:
             PR="${url##*/}"
           else
             gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file pr-body.md
-            # The push starts no checks, so a pull request already marked ready goes back to draft, and marking it
-            # ready again runs them on the new version.
-            if [[ "$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == "false" ]]; then
-              gh pr ready "$PR" --repo "$GITHUB_REPOSITORY" --undo
-            fi
           fi
 
           if [[ "$ACTOR" != *"[bot]" ]]; then
