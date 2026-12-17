@@ -22,6 +22,9 @@ sealed class V9ProcessGraph
     private readonly Dictionary<string, Gateway> _gatewaysById;
     private readonly Dictionary<string, ValueList<Flow>> _outgoingBySource;
     private readonly Dictionary<string, ValueList<Flow>> _incomingByTarget;
+    private readonly List<XmlSourceElement> _allFlows = [];
+    private readonly Dictionary<string, List<XmlSourceElement>> _nodesById = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _fromStart = new(StringComparer.Ordinal);
 
     /// <summary>Builds the graph of a process document using <see cref="V9ProcessParser"/>.</summary>
     public V9ProcessGraph(FormsProcessDocument document)
@@ -89,7 +92,211 @@ sealed class V9ProcessGraph
 
         _outgoingBySource = Freeze(outgoing);
         _incomingByTarget = Freeze(incoming);
+
+        var starts = new Stack<string>();
+        foreach (ProcessElementEntry element in document.Elements)
+        {
+            XmlSourceElement node = element.Node;
+            if (node.Is(FormsProcess.BpmnNamespace, SequenceFlowEntry.Element))
+            {
+                _allFlows.Add(node);
+            }
+            else if (
+                node.NamespaceUri == FormsProcess.BpmnNamespace
+                && node.LocalName
+                    is StartEvent
+                        or "task"
+                        or "serviceTask"
+                        or ExclusiveGatewayEntry.Element
+                        or EndEvent
+                && element.Id is { Length: > 0 } id
+            )
+            {
+                if (!_nodesById.TryGetValue(id, out List<XmlSourceElement>? nodes))
+                {
+                    nodes = [];
+                    _nodesById.Add(id, nodes);
+                }
+
+                nodes.Add(node);
+                if (node.LocalName == StartEvent && _fromStart.Add(id))
+                {
+                    starts.Push(id);
+                }
+            }
+        }
+
+        Follow(_fromStart, starts, notThrough: null);
     }
+
+    private const string StartEvent = "startEvent";
+    private const string EndEvent = "endEvent";
+
+    /// <summary>
+    /// Whether an instance can come to the element with <paramref name="fromId"/>, and can come from it to the one
+    /// with <paramref name="toId"/>, as the app moves an instance: from a gateway by the sequence flows the gateway
+    /// lists as outgoing, from an end event by none, and from any other element by the flows that leave it.
+    /// </summary>
+    public bool LeadsTo(string fromId, string toId)
+    {
+        SerializationCompat.ThrowIfNull(fromId, nameof(fromId));
+        SerializationCompat.ThrowIfNull(toId, nameof(toId));
+        if (fromId == toId || !_fromStart.Contains(fromId))
+        {
+            return false;
+        }
+
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>();
+        pending.Push(fromId);
+        Follow(reached, pending, notThrough: null);
+        return reached.Contains(toId);
+    }
+
+    /// <summary>
+    /// Whether an instance can come to the task with <paramref name="taskId"/>, and can come from it to the element
+    /// with <paramref name="toId"/> once it has left the task in any way but by rejecting it: by every flow out of
+    /// the task but one that a gateway right after it takes for the <c>reject</c> action alone.
+    /// </summary>
+    public bool LeadsToUnlessRejected(string taskId, string toId)
+    {
+        SerializationCompat.ThrowIfNull(taskId, nameof(taskId));
+        SerializationCompat.ThrowIfNull(toId, nameof(toId));
+        if (taskId == toId || !_fromStart.Contains(taskId))
+        {
+            return false;
+        }
+
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>();
+        var gateways = new HashSet<XmlSourceElement>();
+        var leaving = new Stack<XmlSourceElement>(FlowsFrom(taskId));
+        while (leaving.Count > 0)
+        {
+            XmlSourceElement flow = leaving.Pop();
+            if (
+                flow.Attribute(string.Empty, "targetRef")?.Value is not { } target
+                || !_nodesById.TryGetValue(target, out List<XmlSourceElement>? targets)
+            )
+            {
+                continue;
+            }
+
+            foreach (XmlSourceElement node in targets)
+            {
+                if (node.LocalName != ExclusiveGatewayEntry.Element)
+                {
+                    if (reached.Add(target))
+                    {
+                        pending.Push(target);
+                    }
+                }
+                else if (gateways.Add(node))
+                {
+                    // A gateway does not evaluate its default flow, so the condition of that one rules nothing out.
+                    string? defaultId = node.Attribute(string.Empty, "default")?.Value;
+                    foreach (XmlSourceElement listed in ListedFlows(node))
+                    {
+                        if (
+                            (defaultId is { Length: > 0 } && listed.Attribute(string.Empty, "id")?.Value == defaultId)
+                            || listed.Child(FormsProcess.BpmnNamespace, "conditionExpression") is not { } condition
+                            || !HoldsOnlyForReject(condition.Text)
+                        )
+                        {
+                            leaving.Push(listed);
+                        }
+                    }
+                }
+            }
+        }
+
+        Follow(reached, pending, notThrough: taskId);
+        return reached.Contains(toId);
+    }
+
+    private void Follow(HashSet<string> reached, Stack<string> pending, string? notThrough)
+    {
+        while (pending.Count > 0)
+        {
+            string id = pending.Pop();
+            if (id == notThrough || !_nodesById.TryGetValue(id, out List<XmlSourceElement>? nodes))
+            {
+                continue;
+            }
+
+            foreach (XmlSourceElement node in nodes)
+            {
+                IEnumerable<XmlSourceElement> followed = node.LocalName switch
+                {
+                    EndEvent => [],
+                    ExclusiveGatewayEntry.Element => ListedFlows(node),
+                    _ => FlowsFrom(id),
+                };
+                foreach (XmlSourceElement flow in followed)
+                {
+                    if (
+                        flow.Attribute(string.Empty, "targetRef")?.Value is { } target
+                        && _nodesById.ContainsKey(target)
+                        && reached.Add(target)
+                    )
+                    {
+                        pending.Push(target);
+                    }
+                }
+            }
+        }
+    }
+
+    private List<XmlSourceElement> FlowsFrom(string id)
+    {
+        var flows = new List<XmlSourceElement>();
+        foreach (XmlSourceElement flow in _allFlows)
+        {
+            if (flow.Attribute(string.Empty, "sourceRef")?.Value == id)
+            {
+                flows.Add(flow);
+            }
+        }
+
+        return flows;
+    }
+
+    private List<XmlSourceElement> ListedFlows(XmlSourceElement gateway)
+    {
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XmlSourceElement child in gateway.Children)
+        {
+            if (child.Is(FormsProcess.BpmnNamespace, "outgoing"))
+            {
+                listed.Add(child.Text);
+            }
+        }
+
+        var flows = new List<XmlSourceElement>();
+        foreach (XmlSourceElement flow in _allFlows)
+        {
+            if (flow.Attribute(string.Empty, "id")?.Value is { Length: > 0 } id && listed.Contains(id))
+            {
+                flows.Add(flow);
+            }
+        }
+
+        return flows;
+    }
+
+    // Whether a condition is ["equals", ["gatewayAction"], "reject"], with the two in either order.
+    private static bool HoldsOnlyForReject(string condition) =>
+        FormsExpression.TryParse(condition, out FormsExpression? expression)
+        && expression is FormsExpression.FunctionCall { Function: "equals", Arguments: { Count: 2 } arguments }
+        && (
+            (IsGatewayAction(arguments[0]) && IsReject(arguments[1]))
+            || (IsGatewayAction(arguments[1]) && IsReject(arguments[0]))
+        );
+
+    private static bool IsGatewayAction(FormsExpression expression) =>
+        expression is FormsExpression.FunctionCall { Function: "gatewayAction", Arguments.Count: 0 };
+
+    private static bool IsReject(FormsExpression expression) => expression is FormsExpression.Text { Value: "reject" };
 
     /// <summary>Every task of the process that parses as v9, in document order.</summary>
     public ValueList<Task> Tasks { get; }

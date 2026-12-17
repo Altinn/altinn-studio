@@ -96,6 +96,79 @@ sealed class V9ProcessWriter
     }
 
     /// <summary>
+    /// Names the data type a task keeps its signatures in, in place of the one its <c>signatureConfig</c> names.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The task has no one <c>signatureConfig</c> that names one signature data type.
+    /// </exception>
+    public void SetSignatureDataType(ProcessTaskEntry task, string dataTypeId)
+    {
+        SerializationCompat.ThrowIfNull(dataTypeId, nameof(dataTypeId));
+        XmlSourceElement config = SignatureConfig(task);
+        if (
+            !ProcessTaskParsing.TryFindChild(config, ProcessTaskParsing.SignatureDataType, out var written, out _)
+            || written is null
+        )
+        {
+            throw new InvalidOperationException("signatureConfig does not name one signature data type.");
+        }
+
+        _edit.Xml.SetText(written, dataTypeId);
+    }
+
+    /// <summary>
+    /// Makes the signing validator run in a task, in place of what its <c>signatureConfig</c> says of that, if
+    /// anything.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The task has no one <c>signatureConfig</c>, or it says more than once whether the validator runs.
+    /// </exception>
+    public void SetRunDefaultValidator(ProcessTaskEntry task)
+    {
+        XmlSourceElement config = SignatureConfig(task);
+        if (!ProcessTaskParsing.TryFindChild(config, ProcessTaskParsing.RunDefaultValidator, out var written, out _))
+        {
+            throw new InvalidOperationException("runDefaultValidator is written more than once.");
+        }
+
+        if (written is not null)
+        {
+            _edit.Xml.SetText(written, "true");
+        }
+        else
+        {
+            _edit.Xml.Append(
+                config,
+                new XmlNewElement(
+                    FormsProcess.AltinnNamespace,
+                    ProcessTaskParsing.RunDefaultValidator,
+                    AltinnPrefix,
+                    "true"
+                )
+            );
+        }
+    }
+
+    private XmlSourceElement SignatureConfig(ProcessTaskEntry task)
+    {
+        Own(task);
+        if (
+            !ProcessTaskParsing.TryFindExtensionChild(
+                task,
+                ProcessTaskParsing.SignatureConfig,
+                out XmlSourceElement? config,
+                out _
+            )
+            || config is null
+        )
+        {
+            throw new InvalidOperationException("The task has no one signatureConfig.");
+        }
+
+        return config;
+    }
+
+    /// <summary>
     /// Splices a service task onto <paramref name="flow"/>: redirects <paramref name="flow"/> to
     /// <paramref name="taskId"/>, inserts the service task after <paramref name="sourceAnchor"/>, inserts
     /// <paramref name="newFlowId"/> from <paramref name="taskId"/> to the original target, and updates the original
