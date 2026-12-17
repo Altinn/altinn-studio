@@ -21,8 +21,41 @@ public class ApplicationMetadataJsonHelperTests
     [InlineData("""{ "status": "Done" }""")]
     [InlineData("""{ "status": null }""")]
     [InlineData("""{ "status": { "value": "Completed" } }""")]
+    [InlineData("""{ "status": "1" }""")]
     public void GetStatus_WithoutAKnownStatus_ReturnsNull(string json)
     {
         Assert.Null(ApplicationMetadataJsonHelper.GetStatus(json));
+    }
+
+    [Theory]
+    [InlineData("""{ "id": "ttd/app" }""")]
+    [InlineData("""{ "status": null }""")]
+    public void TryGetStatus_WithoutAStatus_ReadsNoStatus(string json)
+    {
+        Assert.True(ApplicationMetadataJsonHelper.TryGetStatus(json, out AppStatus? status, out string value));
+        Assert.Null(status);
+        Assert.Null(value);
+    }
+
+    [Theory]
+    [InlineData("""{ "status": "Deprecated" }""", AppStatus.Deprecated)]
+    [InlineData("""{ "status": "withdrawn" }""", AppStatus.Withdrawn)]
+    public void TryGetStatus_WithAKnownStatus_ReadsIt(string json, AppStatus expectedStatus)
+    {
+        Assert.True(ApplicationMetadataJsonHelper.TryGetStatus(json, out AppStatus? status, out _));
+        Assert.Equal(expectedStatus, status);
+    }
+
+    [Theory]
+    [InlineData("""{ "status": "Done" }""", "Done")]
+    [InlineData("""{ "status": "1" }""", "1")]
+    [InlineData("""{ "status": 1 }""", "1")]
+    [InlineData("""{ "status": true }""", "true")]
+    [InlineData("""{ "status": { "value": "Completed" } }""", """{"value":"Completed"}""")]
+    public void TryGetStatus_WithAnUnknownStatus_ReturnsFalseWithTheValue(string json, string expectedValue)
+    {
+        Assert.False(ApplicationMetadataJsonHelper.TryGetStatus(json, out AppStatus? status, out string value));
+        Assert.Null(status);
+        Assert.Equal(expectedValue, value);
     }
 }

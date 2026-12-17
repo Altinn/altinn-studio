@@ -70,7 +70,7 @@ public class CreateReleaseRequestViewModel : IValidatableObject
         {
             issues.Add(
                 new ValidationResult(
-                    $"App status must be {Altinn.Platform.Storage.Interface.Enums.AppStatus.UnderDevelopment} or {Altinn.Platform.Storage.Interface.Enums.AppStatus.Completed}.",
+                    $"App status must be one of {string.Join(", ", AppStatusExtensions.ReleaseStatuses)}.",
                     new[] { nameof(AppStatus) }
                 )
             );

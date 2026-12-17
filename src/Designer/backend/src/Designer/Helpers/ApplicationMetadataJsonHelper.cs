@@ -63,18 +63,42 @@ public static class ApplicationMetadataJsonHelper
     }
 
     // Ignores the case of the value, as the typed ApplicationMetadata model does
-    public static AppStatus? GetStatus(string json)
+    public static AppStatus? GetStatus(string json) => TryGetStatus(json, out AppStatus? status, out _) ? status : null;
+
+    /// <summary>
+    /// Reads the status. False when the file has a status that is not an <see cref="AppStatus"/>, with the value as
+    /// written in <paramref name="value"/>. A missing or <c>null</c> status is no status, and reads as true.
+    /// </summary>
+    public static bool TryGetStatus(string json, out AppStatus? status, out string? value)
     {
         var jsonObj = ParseAndEnsureJsonObject(json);
         string key = UsesPascalCaseProps(jsonObj) ? "Status" : "status";
+        status = null;
+        value = null;
+        JsonNode? node = jsonObj[key];
+        if (node is null)
+        {
+            return true;
+        }
 
-        return
-            jsonObj[key] is JsonValue value
-            && value.TryGetValue(out string? status)
-            && Enum.TryParse(status, ignoreCase: true, out AppStatus appStatus)
-            && Enum.IsDefined(appStatus)
-            ? appStatus
-            : null;
+        bool isString = node is JsonValue jsonValue && jsonValue.TryGetValue(out value);
+        if (!isString)
+        {
+            value = node.ToJsonString();
+            return false;
+        }
+
+        // By name only, since Enum.TryParse also takes a number
+        foreach (AppStatus candidate in Enum.GetValues<AppStatus>())
+        {
+            if (string.Equals(candidate.ToString(), value, StringComparison.OrdinalIgnoreCase))
+            {
+                status = candidate;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static JsonObject ParseAndEnsureJsonObject(string json)

@@ -629,7 +629,9 @@ public class ReleaseServiceTest
     [Theory]
     [InlineData("""{"status": "Completed"}""", AppStatus.Completed)]
     [InlineData("""{"status": "UnderDevelopment"}""", AppStatus.UnderDevelopment)]
-    [InlineData("""{"status": "Withdrawn"}""", null)]
+    [InlineData("""{"status": "Deprecated"}""", AppStatus.Deprecated)]
+    [InlineData("""{"status": "completed"}""", AppStatus.Completed)]
+    [InlineData("""{"status": null}""", null)]
     [InlineData("{}", null)]
     public async Task CreateAsync_WithoutAppStatus_StoresTheCommittedStatusOnTheRelease(
         string appMetadataJson,
@@ -662,6 +664,58 @@ public class ReleaseServiceTest
             r => r.Create(It.Is<ReleaseEntity>(release => release.AppStatus == expectedAppStatus)),
             Times.Once
         );
+    }
+
+    [Theory]
+    [InlineData("""{"status": "Done"}""", "Done")]
+    [InlineData("""{"status": "Withdrawn"}""", "Withdrawn")]
+    [InlineData("""{"status": "1"}""", "1")]
+    [InlineData("""{"status": 123}""", "123")]
+    [InlineData("""{"Id": "ttd/app", "Status": "Done"}""", "Done")]
+    public async Task CreateAsync_WithoutAppStatus_WhenTheCommittedStatusIsInvalid_RefusesTheRelease(
+        string appMetadataJson,
+        string expectedValue
+    )
+    {
+        // Arrange
+        const string BaseCommitId = "eec136ac2d31cf984d2053df79f181b99c3b4db5";
+        ReleaseEntity releaseEntity = new()
+        {
+            TagName = "1",
+            Name = "1",
+            Body = "test-app",
+            TargetCommitish = BaseCommitId,
+            Org = _org,
+            App = _app,
+        };
+        SetupSuccessfulBuild();
+        _applicationMetadataService
+            .Setup(s => s.GetApplicationMetadataJsonFromSpecificReference(_org, _app, BaseCommitId))
+            .ReturnsAsync(appMetadataJson);
+
+        ReleaseService releaseService = CreateReleaseService();
+
+        // Act
+        ReleaseRefusedException exception = await Assert.ThrowsAsync<ReleaseRefusedException>(() =>
+            releaseService.CreateAsync(releaseEntity)
+        );
+
+        // Assert
+        Assert.Equal(ReleaseErrorCodes.AppStatusInvalid, exception.Code);
+        ReleaseProblem problem = Assert.Single(exception.Problems);
+        Assert.Equal("InvalidAppStatus", problem.Kind);
+        Assert.Equal("App/config/applicationmetadata.json", problem.Values["file"]);
+        Assert.Equal(expectedValue, problem.Values["value"]);
+        Assert.Equal(
+            ["UnderDevelopment", "Completed", "Deprecated"],
+            Assert.IsAssignableFrom<IEnumerable<string>>(problem.Values["allowed"])
+        );
+        _azureDevOpsBuildClient.Verify(
+            b => b.QueueAsync(It.IsAny<QueueBuildParameters>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+        _apiKeyService.VerifyNoOtherCalls();
+        _releaseRepository.Verify(r => r.Create(It.IsAny<ReleaseEntity>()), Times.Never);
     }
 
     [Fact]

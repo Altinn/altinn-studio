@@ -1193,9 +1193,9 @@ public class DeploymentServiceTest : IDisposable
             { "production", null, AppStatus.Completed },
             { "tt02", AppStatus.Completed, AppStatus.Completed },
             { "production", AppStatus.UnderDevelopment, AppStatus.UnderDevelopment },
-            // A release cannot carry Deprecated or Withdrawn, so a hand-written one falls back to the default
-            { "tt02", AppStatus.Deprecated, AppStatus.UnderDevelopment },
-            { "production", AppStatus.Deprecated, AppStatus.Completed },
+            { "tt02", AppStatus.Deprecated, AppStatus.Deprecated },
+            { "production", AppStatus.Deprecated, AppStatus.Deprecated },
+            // A release cannot carry Withdrawn, so a hand-written one falls back to the default
             { "production", AppStatus.Withdrawn, AppStatus.Completed },
         };
 

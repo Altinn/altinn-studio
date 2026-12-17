@@ -38,6 +38,10 @@ public sealed record ReleaseProblem(
     /// <summary>The app has more files that accepting the release needs than Studio reads.</summary>
     public static ReleaseProblem TooManyFiles(int max) => new(nameof(TooManyFiles), null, null, ValuesOf(("max", max)));
 
+    /// <summary>The app's metadata has a status that a release cannot carry.</summary>
+    public static ReleaseProblem InvalidAppStatus(string file, string value, IEnumerable<string> allowed) =>
+        new(nameof(InvalidAppStatus), null, null, ValuesOf(("file", file), ("value", value), ("allowed", allowed)));
+
     /// <summary>The commit's archive has more entries than Studio reads.</summary>
     public static ReleaseProblem TooManyFilesInRepository(int max) =>
         new(nameof(TooManyFilesInRepository), null, null, ValuesOf(("max", max)));
