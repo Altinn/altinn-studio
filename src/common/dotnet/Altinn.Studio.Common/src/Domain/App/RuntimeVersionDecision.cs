@@ -9,7 +9,8 @@ namespace Altinn.Studio.Common.Domain.App;
 /// </summary>
 /// <remarks>
 /// A forms app gets the runtime version the version of its library implies, since the library is what talks to the
-/// runtime, and cannot set another. An app that is not a forms app sets it in <c>deployment/app.yaml</c>. The runtime never
+/// runtime, and cannot set another. One that builds the libraries from their source gets the newest runtime version
+/// the contract knows. An app that is not a forms app sets it in <c>deployment/app.yaml</c>. The runtime never
 /// infers the version again, so a runtime version that is not clear refuses the release.
 /// <para>
 /// It does not ask whether the release would be accepted otherwise, which <see cref="ReleaseDecision"/> adds. An
@@ -34,6 +35,16 @@ abstract record RuntimeVersionDecision
     {
         AppSpec? spec = app.SpecFileOfApp is AppSpecFile.Present.Valid valid ? valid.Spec : null;
         bool hasSpecFile = app.SpecFileOfApp is AppSpecFile.Present;
+
+        // A checkout of the libraries is their newest version, which implements the newest runtime version.
+        if (app is AppDescription.FormsApp.LibraryFromSource)
+        {
+            return new OnRuntimeVersion(
+                contract.FormsAppRuntimeVersions[contract.FormsAppRuntimeVersions.Count - 1].Version,
+                spec ?? AppSpec.Default
+            );
+        }
+
         if (app.LibraryOfApp is not { } package)
         {
             return DecideOther(app, spec, hasSpecFile, contract);

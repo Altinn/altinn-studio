@@ -105,6 +105,24 @@ public sealed class LocalRunAcceptanceTests : IDisposable
         Assert.NotEmpty(decision.Release.Details);
     }
 
+    [Theory]
+    [InlineData("../../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj")]
+    [InlineData(@"..\..\app-lib-dotnet\src\Altinn.App.Core\Altinn.App.Core.csproj")]
+    public void An_app_that_builds_the_libraries_from_source_runs_on_the_newest_runtime_version(string reference)
+    {
+        _app.Write(
+            "App/App.csproj",
+            $"""<Project><ItemGroup><ProjectReference Include="{reference}" /></ItemGroup></Project>"""
+        );
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+
+        Assert.Equal(9, decision.RuntimeVersion);
+        Assert.NotNull(decision.Release);
+        Assert.Contains($"from their source, {reference}", decision.Release.Reason, StringComparison.Ordinal);
+        Assert.Contains("only with the Altinn.App packages", decision.Release.Reason, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_problem_in_the_spec_file_is_described_where_it_is_with_its_values()
     {
