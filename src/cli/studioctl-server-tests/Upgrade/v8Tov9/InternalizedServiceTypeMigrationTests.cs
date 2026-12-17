@@ -312,7 +312,6 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
     [InlineData("Register(_dataClient);", "a type parameter inferred from the class")]
     [InlineData("object boxed = (DataClient)_dataClient;", "a cast to the class")]
     [InlineData("Func<DataClient> same = () => _dataClient;", "a use the rule does not know")]
-    [InlineData("Pick(_dataClient);", "an overload the interface would not pick")]
     public async Task ClassUsedAsMoreThanItsInterface_IsLeftAlone(string statement, string reason)
     {
         Write("Program.cs", ProgramWithBothRegistrations);
@@ -333,10 +332,6 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     }
 
                     private static void Register<T>(T service) { }
-
-                    private static void Pick(DataClient client, int mode = 0) { }
-
-                    private static void Pick(IDataClient client) { }
                 }
                 """
         );
@@ -353,6 +348,45 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
             reported.Warnings,
             static w => w.Contains("Program.cs:15: DataClient (implements IDataClient)")
         );
+    }
+
+    [Theory]
+    [InlineData(
+        """
+            public void Run() => Pick(_dataClient);
+            private static void Pick(DataClient client, int mode = 0) { }
+            private static void Pick(IDataClient client) { }
+            """
+    )]
+    [InlineData(
+        """
+            public string Run(IDataClient client) => Pick(client);
+            private static string Pick(DataClient client) => "class";
+            private static string Pick(IDataClient client, int unused = 0) => "interface";
+            """
+    )]
+    public void MethodWithOverloadsThatTakesTheClass_KeepsTheClass(string members)
+    {
+        // With the interface in place of the class, a call can pick another overload without an error.
+        Write("Program.cs", ProgramWithBothRegistrations);
+        var source =
+            Usings
+            + $$"""
+                public class Handler
+                {
+                    private readonly DataClient _dataClient;
+
+                    public Handler(DataClient dataClient) => _dataClient = dataClient;
+
+                {{members}}
+                }
+                """;
+        Write("logic/Handler.cs", source);
+
+        var result = Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("logic/Handler.cs"));
     }
 
     [Fact]
@@ -394,6 +428,7 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
     [Theory]
     [InlineData("services.AddTransient<IDataClient>(_ => null!);")]
     [InlineData("services.AddTransient(typeof(IDataClient), typeof(object));")]
+    [InlineData("System.Collections.Generic.IEnumerable<IDataClient>? every = null;")]
     public void RegistrationBesideAnotherForTheInterface_IsLeftAlone(string other)
     {
         // Removing the registration would let the other one win.

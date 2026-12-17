@@ -286,6 +286,11 @@ internal sealed partial class InternalizedServiceTypeMigration
                 }
 
                 var node = OutermostName(name);
+                if (IsParameterOfAnOverload(node, model, cancellationToken))
+                {
+                    return null;
+                }
+
                 var call = ServiceCallOf(node, model, cancellationToken);
                 if (IsDeclaredType(node) || IsResolvedService(call))
                 {
@@ -535,6 +540,23 @@ internal sealed partial class InternalizedServiceTypeMigration
         };
     }
 
+    /// <summary>
+    /// Whether the type is that of a parameter of a method that shares its name with another where it is declared.
+    /// With the interface in place of the class, a call to either can pick the other one without an error.
+    /// </summary>
+    private static bool IsParameterOfAnOverload(
+        TypeSyntax node,
+        SemanticModel model,
+        CancellationToken cancellationToken
+    )
+    {
+        TypeSyntax declared = node.Parent is NullableTypeSyntax nullable ? nullable : node;
+        return declared.Parent is ParameterSyntax parameter
+            && model.GetDeclaredSymbol(parameter, cancellationToken)?.ContainingSymbol
+                is IMethodSymbol { MethodKind: not (MethodKind.LocalFunction or MethodKind.AnonymousFunction) } method
+            && method.ContainingType.GetMembers(method.Name).Count(static member => !member.IsImplicitlyDeclared) > 1;
+    }
+
     private static InvocationExpressionSyntax? InvocationOf(GenericNameSyntax generic)
     {
         ExpressionSyntax called = generic.Parent switch
@@ -640,7 +662,8 @@ internal sealed partial class InternalizedServiceTypeMigration
     /// Whether the app can make the interface resolve to something other than the class: a type of its own that
     /// implements the interface, or a registration of the interface other than the ones being removed. Code that
     /// enumerates the interface's registrations counts too: it gets every registration, not only the one that wins.
-    /// So does another name the app gives the interface, which the uses under that name are not followed through.
+    /// So does code that takes them all as an <c>IEnumerable</c>, and an alias for the interface, since uses under
+    /// the alias are not followed.
     /// </summary>
     private static bool AppProvidesContract(
         SyntaxNode root,
@@ -672,7 +695,12 @@ internal sealed partial class InternalizedServiceTypeMigration
             }
 
             var node = OutermostName(name);
-            if (node.Parent is TypeOfExpressionSyntax or UsingDirectiveSyntax { Alias: not null })
+            if (
+                node.Parent
+                is TypeOfExpressionSyntax
+                    or UsingDirectiveSyntax { Alias: not null }
+                    or TypeArgumentListSyntax { Parent: GenericNameSyntax { Identifier.ValueText: "IEnumerable" } }
+            )
             {
                 return true;
             }
@@ -873,22 +901,9 @@ internal sealed partial class InternalizedServiceTypeMigration
         }
 
         return SymbolEqualityComparer.Default.Equals(declared, service)
-            ? !parameter.DeclaringSyntaxReferences.IsEmpty && HasNoOverload(parameter.ContainingSymbol)
+            ? !parameter.DeclaringSyntaxReferences.IsEmpty
             : compilation.ClassifyConversion(contract, declared).IsImplicit;
     }
-
-    /// <summary>
-    /// Whether the method is the only one of its name where it is declared. With overloads, the interface in place
-    /// of the class can make the call pick another one without an error.
-    /// </summary>
-    private static bool HasNoOverload(ISymbol callee) =>
-        callee is IMethodSymbol method
-        && (
-            method.MethodKind == MethodKind.LocalFunction
-            || method
-                .OriginalDefinition.ContainingType.GetMembers(method.Name)
-                .Count(static member => !member.IsImplicitlyDeclared) == 1
-        );
 
     /// <summary>
     /// Whether the member reached through the class is there through the interface too, and is called the same way.
