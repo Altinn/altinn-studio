@@ -40,6 +40,18 @@ describe('UserInput', () => {
     expect(attachmentButton).toBeInTheDocument();
   });
 
+  it('should open the file picker when the attachment button is clicked', async () => {
+    const user = userEvent.setup();
+    renderUserInput();
+    const fileInput = screen.getByLabelText(mockTexts.addAttachment, { selector: 'input' });
+    const openFilePicker = vi.fn();
+    fileInput.addEventListener('click', openFilePicker);
+
+    await user.click(screen.getByRole('button', { name: mockTexts.addAttachment }));
+
+    expect(openFilePicker).toHaveBeenCalledTimes(1);
+  });
+
   it('should restrict the file input to the allowed attachment file types', () => {
     renderUserInput();
     const fileInput = screen.getByLabelText(mockTexts.addAttachment, { selector: 'input' });
