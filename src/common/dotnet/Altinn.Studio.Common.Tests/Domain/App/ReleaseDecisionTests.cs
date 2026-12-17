@@ -175,6 +175,34 @@ public sealed class ReleaseDecisionTests
         Assert.IsType<DockerfileRefusal.NoBaseImageLine>(Refused(Files(("App/Application.csproj", Project("9.0.0")))));
     }
 
+    // Studio's default starts Altinn.Application, so a project that builds another assembly would build an image that
+    // does not start. MSBuild names the assembly after the project when AssemblyName is not set.
+    [Theory]
+    [InlineData(null, "App")]
+    [InlineData("Altinn.App", "Altinn.App")]
+    [InlineData("altinn.application", "altinn.application")]
+    public void Accept_RefusesAFormsAppWithoutADockerfileWhoseProjectBuildsAnotherAssembly(
+        string? assemblyName,
+        string built
+    )
+    {
+        var refusal = Assert.IsType<DockerfileRefusal.OtherAssemblyName>(
+            Refused(Files(("App/App.csproj", Project("9.0.0", assemblyName: assemblyName))))
+        );
+
+        Assert.Equal(built, refusal.Name);
+    }
+
+    [Fact]
+    public void Accept_BuildsAFormsAppThatBuildsAnotherAssemblyWithItsOwnDockerfile()
+    {
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(
+            Accepted(Files(("App/App.csproj", Project("9.0.0", assemblyName: null)), ("Dockerfile", "FROM scratch")))
+        );
+
+        Assert.IsType<ReleaseDockerfile.Own>(release.Dockerfile);
+    }
+
     // An app of another kind on a runtime version is built with its own Dockerfile, as forms apps are.
     [Theory]
     [InlineData("Dockerfile")]
@@ -240,7 +268,14 @@ public sealed class ReleaseDecisionTests
 
     private static (string Path, string Content) Dockerfile => ("Dockerfile", "FROM scratch");
 
-    private static string Project(string version, string properties = "<TargetFramework>net11.0</TargetFramework>") =>
-        $"<Project><PropertyGroup>{properties}</PropertyGroup>"
+    // A project as the template has it, which builds Altinn.Application unless assemblyName says otherwise.
+    private static string Project(
+        string version,
+        string properties = "<TargetFramework>net11.0</TargetFramework>",
+        string? assemblyName = "Altinn.Application"
+    ) =>
+        $"<Project><PropertyGroup>{properties}"
+        + (assemblyName is null ? "" : $"<AssemblyName>{assemblyName}</AssemblyName>")
+        + "</PropertyGroup>"
         + $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{version}\" /></ItemGroup></Project>";
 }

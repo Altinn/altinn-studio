@@ -345,6 +345,7 @@ sealed class AppDescriptionReader : IAppSourceReader
                     properties.TryGetValue("TargetFramework", out string? single) ? single : null,
                     properties.TryGetValue("TargetFrameworks", out string? several) ? several : null
                 ),
+                AssemblyNameOf(path, properties),
                 [.. references],
                 [.. projectReferences],
                 project.References,
@@ -422,6 +423,19 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
 
         return string.Join("/", segments);
+    }
+
+    // MSBuild names the assembly after the project when AssemblyName is empty.
+    private static string AssemblyNameOf(AppPath path, Dictionary<string, string?> properties)
+    {
+        if (properties.TryGetValue("AssemblyName", out string? value) && value?.Trim() is { Length: > 0 } name)
+        {
+            return name;
+        }
+
+        string file = path.FileName;
+        int dot = file.LastIndexOf('.');
+        return dot > 0 ? file.Substring(0, dot) : file;
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;

@@ -423,6 +423,11 @@ public class ReleaseAcceptorTests
 
     [Theory]
     [InlineData("9.0.0", "", "NoBaseImageLine")]
+    [InlineData(
+        "9.0.0",
+        "<TargetFramework>net11.0</TargetFramework><AssemblyName>Altinn.App</AssemblyName>",
+        "OtherAssemblyName"
+    )]
     [InlineData("8.11.0", "<TargetFramework>net8.0</TargetFramework>", "NotOnRuntimeVersion")]
     public async Task Accept_RefusesAnAppWithoutADockerfileThatTheDefaultDoesNotFit(
         string libraryVersion,
@@ -673,7 +678,8 @@ public class ReleaseAcceptorTests
         string libraryVersion,
         string properties = "<TargetFramework>net11.0</TargetFramework>"
     ) =>
-        $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup>{properties}</PropertyGroup>"
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><AssemblyName>Altinn.Application</AssemblyName>"
+        + $"{properties}</PropertyGroup>"
         + $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>";
 
     // A body that never sends more, as a stalled connection would.

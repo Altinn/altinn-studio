@@ -297,6 +297,7 @@
   "api_errors.problems.NotYaml_Unsupported": "Studio leser ikke denne delen av YAML, for eksempel linjer som starter med % eller ?. Fjern den, og skriv vanlige felt med navn, kolon og verdi.",
   "api_errors.problems.NotYaml_UnterminatedCollection": "Det som starter her med [ eller {, mangler ] eller } til slutt. Legg til parentesen.",
   "api_errors.problems.NotYaml_UnterminatedString": "Teksten som starter her, mangler anførselstegn til slutt. Legg til anførselstegnet.",
+  "api_errors.problems.OtherAssemblyName": "Uten Dockerfile starter Studio appen fra {{expected}}.dll, men {{project}} bygger {{name}}.dll. Sett AssemblyName til {{expected}} i {{project}}, eller legg til en Dockerfile i appen.",
   "api_errors.problems.OtherKindOfApp": "Studio kan bare bygge apper som er laget med versjon 9 eller nyere av Altinn.App, uten Dockerfile. Legg til en Dockerfile i appen.",
   "api_errors.problems.OutOfRange": "{{value}} er ikke tillatt her. Skriv et tall fra {{min}} til {{max}}.",
   "api_errors.problems.RecordTooLarge": "Oppsettet i filen blir større enn {{maxKibibytes}} KiB, så Studio kan ikke lagre det med versjonen. Fjern verdier appen ikke trenger, for eksempel delte hemmeligheter den ikke bruker.",

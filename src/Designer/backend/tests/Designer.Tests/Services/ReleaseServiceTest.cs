@@ -88,7 +88,7 @@ public class ReleaseServiceTest
     }
 
     [Fact]
-    public async Task CreateAsync_PassesTheRuntimeVersionAndBaseImageLineToTheBuildAndRecordsThem()
+    public async Task CreateAsync_PassesTheRuntimeVersionAndBaseImageLineToTheBuildAndRecordsTheRuntimeVersion()
     {
         ReleaseEntity releaseEntity = new()
         {

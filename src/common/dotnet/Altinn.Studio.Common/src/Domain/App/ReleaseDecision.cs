@@ -45,11 +45,7 @@ abstract record ReleaseDecision
                         dockerfile
                     )
                 ),
-                _ => new RefusedDockerfile(
-                    app is AppDescription.FormsApp.LibraryV9OrLater
-                        ? new DockerfileRefusal.NoBaseImageLine()
-                        : new DockerfileRefusal.OtherKindOfApp()
-                ),
+                _ => new RefusedDockerfile(RefusalOf(app)),
             },
             _ => app.Dockerfile is null
                 ? new RefusedDockerfile(new DockerfileRefusal.NotOnRuntimeVersion())
@@ -57,14 +53,31 @@ abstract record ReleaseDecision
         };
     }
 
-    // The app's own Dockerfile, or else Studio's default for the line a forms app on v9 or later gives, or null.
+    // The app's own Dockerfile, or else Studio's default for the line a forms app on v9 or later gives, when its
+    // project builds the assembly the default starts, or null.
     private static ReleaseDockerfile? DockerfileOf(AppDescription app) =>
         app switch
         {
             { Dockerfile: { } own } => new ReleaseDockerfile.Own(own),
-            AppDescription.FormsApp.LibraryV9OrLater { BaseImageLine: { } line } =>
-                new ReleaseDockerfile.FormsAppDefault(line),
+            AppDescription.FormsApp.LibraryV9OrLater
+            {
+                BaseImageLine: { } line,
+                AppProject: ProjectDescription.WellFormed
+                {
+                    AssemblyName: ReleaseDockerfile.FormsAppDefault.AssemblyName,
+                },
+            } => new ReleaseDockerfile.FormsAppDefault(line),
             _ => null,
+        };
+
+    // Why Studio's default does not fit an app without a Dockerfile, which DockerfileOf gives none.
+    private static DockerfileRefusal RefusalOf(AppDescription app) =>
+        app switch
+        {
+            AppDescription.FormsApp.LibraryV9OrLater { BaseImageLine: null } => new DockerfileRefusal.NoBaseImageLine(),
+            AppDescription.FormsApp.LibraryV9OrLater { AppProject: ProjectDescription.WellFormed project } =>
+                new DockerfileRefusal.OtherAssemblyName(project.AssemblyName),
+            _ => new DockerfileRefusal.OtherKindOfApp(),
         };
 
     /// <summary>The release is accepted.</summary>

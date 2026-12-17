@@ -13,12 +13,14 @@
 # Product and organisation names in UI text
 altinn
 ansattporten
+assemblyname # the AssemblyName property of App/App.csproj
 bankid
 buypass
 commfides
 dialogporten
 dibk
 digdir
+dll # the file extension of a .NET assembly
 eformidling
 entraid
 figma

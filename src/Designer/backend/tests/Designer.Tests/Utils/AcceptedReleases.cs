@@ -18,7 +18,8 @@ internal static class AcceptedReleases
     public static AcceptedRelease Of(string libraryVersion, bool includeUtf8Bom = false, bool dockerfile = true)
     {
         byte[] project = Encoding.UTF8.GetBytes(
-            "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>"
+            "<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework>"
+                + "<AssemblyName>Altinn.Application</AssemblyName></PropertyGroup>"
                 + $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>"
         );
         if (includeUtf8Bom)

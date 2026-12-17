@@ -60,7 +60,8 @@ abstract record AppDescription
 
     /// <summary>
     /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
-    /// <c>deployment/app.yaml</c> and a runtime version that is not clear refuse a release, in that order.
+    /// <c>deployment/app.yaml</c>, a runtime version that is not clear and no Dockerfile where Studio's default does
+    /// not fit refuse a release, in that order.
     /// </summary>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
     public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);
@@ -359,6 +360,7 @@ abstract record ProjectDescription
         internal WellFormed(
             AppPath path,
             ProjectTargetFramework targetFramework,
+            string assemblyName,
             ValueList<PackageReference> packageReferences,
             ValueList<AppPath> projectReferences,
             ProjectReferenceItems declarations,
@@ -367,6 +369,7 @@ abstract record ProjectDescription
             : base(path)
         {
             TargetFramework = targetFramework;
+            AssemblyName = assemblyName;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
             Declarations = declarations;
@@ -381,6 +384,12 @@ abstract record ProjectDescription
 
         /// <summary>What the project builds for.</summary>
         public ProjectTargetFramework TargetFramework { get; }
+
+        /// <summary>
+        /// The name of the assembly the project builds, as MSBuild gives it: <c>AssemblyName</c>, or else the project
+        /// file's name without <c>.csproj</c>.
+        /// </summary>
+        public string AssemblyName { get; }
 
         /// <summary>The packages the project references, in the order they are first included.</summary>
         public ValueList<PackageReference> PackageReferences { get; }

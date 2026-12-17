@@ -132,6 +132,7 @@ public class ReleaseProblemTests
             new DockerfileRefusal.NotOnRuntimeVersion(),
             new DockerfileRefusal.OtherKindOfApp(),
             new DockerfileRefusal.NoBaseImageLine(),
+            new DockerfileRefusal.OtherAssemblyName("Altinn.App"),
         ];
         Assert.Equal(
             typeof(DockerfileRefusal).GetNestedTypes().Select(t => t.Name).Order(),

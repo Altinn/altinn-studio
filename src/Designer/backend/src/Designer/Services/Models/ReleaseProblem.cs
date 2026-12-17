@@ -140,6 +140,12 @@ public sealed record ReleaseProblem(
         {
             DockerfileRefusal.NotOnRuntimeVersion or DockerfileRefusal.OtherKindOfApp => Refusal(refusal),
             DockerfileRefusal.NoBaseImageLine => Refusal(refusal, ("project", AppPaths.Project)),
+            DockerfileRefusal.OtherAssemblyName r => Refusal(
+                r,
+                ("project", AppPaths.Project),
+                ("name", r.Name),
+                ("expected", ReleaseDockerfile.FormsAppDefault.AssemblyName)
+            ),
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 
