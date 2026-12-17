@@ -7,19 +7,13 @@ import json
 import re
 
 from benchmarks import manifest
+from benchmarks.baseline import BASELINE_COMMAND
 from benchmarks.diff import NOISE_FLOOR
 from benchmarks.outputs import IDENTIFIER_MAX_CHARS
-from benchmarks.report import VERDICT_CLASS, VERDICT_WORDS, Report, shape_of
+from benchmarks.provenance import NOT_RECORDED, SETTING_WORDS, setting_text
+from benchmarks.report import TALLY, VERDICT_CLASS, VERDICT_WORDS, Report, shape_of
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
-
-
-def _flat(value: object) -> str:
-    if value is None:
-        return "not recorded"
-    if isinstance(value, dict):
-        return ", ".join(f"{k} {v}" for k, v in sorted(value.items())) or "not recorded"
-    return str(value)
 
 
 def _payload(report: Report) -> dict:
@@ -34,7 +28,7 @@ def _payload(report: Report) -> dict:
                 "where": component.where,
                 "does": component.does,
                 "worst": report.worst_verdict(component.id),
-                "pinned": sum(1 for v in views if v.behavior.is_pinned),
+                "tested": sum(1 for v in views if v.behavior.is_tested),
                 "total": len(views),
                 "verdicts": [v.verdict for v in views],
             }
@@ -72,8 +66,8 @@ def _payload(report: Report) -> dict:
                 "text": behavior.text,
                 "checks": behavior.checks,
                 "blind": behavior.blind,
-                "pinned": behavior.is_pinned,
-                "measured_by": behavior.measured_by if behavior.is_pinned else None,
+                "tested": behavior.is_tested,
+                "measured_by": behavior.measured_by if behavior.is_tested else None,
                 "metric": view.scale,
                 "declared_metric": behavior.metric,
                 "misdeclared": view.misdeclared,
@@ -82,7 +76,7 @@ def _payload(report: Report) -> dict:
                 "see": list(behavior.see),
                 "verdict": view.verdict,
                 "verdict_word": VERDICT_WORDS.get(view.verdict, view.verdict),
-                "verdict_class": VERDICT_CLASS.get(view.verdict, "unpinned"),
+                "verdict_class": VERDICT_CLASS.get(view.verdict, "untested"),
                 "baseline": view.baseline,
                 "previous": view.previous,
                 "current": view.current,
@@ -138,7 +132,7 @@ def _payload(report: Report) -> dict:
                 "label": run.label,
                 "name": run.name,
                 "recorded": run.provenance.recorded_at,
-                "axes": {k: _flat(v) for k, v in run.provenance.axes().items()},
+                "settings": {k: setting_text(v) for k, v in run.provenance.settings().items()},
                 "notes": list(run.provenance.notes),
             }
             if run
@@ -152,9 +146,10 @@ def _payload(report: Report) -> dict:
                 "label": r.label,
                 "recorded": r.recorded,
                 "kind": r.kind,
-                "adopted": r.adopted,
-                "axes": r.axes,
-                "refused": list(r.refused),
+                "remedy": list(r.remedy),
+                "settings": r.settings,
+                "blocking": list(r.blocking),
+                "unrecorded": list(r.unrecorded),
                 "counts": r.counts,
                 "behaviors": r.behaviors,
                 "components": r.components,
@@ -162,16 +157,20 @@ def _payload(report: Report) -> dict:
             }
             for r in report.references
         ],
-        "adopted_reference": report.baseline.name if report.baseline else None,
+        "baseline_reference": report.baseline.name if report.baseline else None,
+        "tally": [list(entry) for entry in TALLY],
         "identifier_max_chars": IDENTIFIER_MAX_CHARS,
         "scored_items": len({row.item_id for view in report.behaviors for row in view.rows()}),
         "verdict_words": VERDICT_WORDS,
+        "setting_words": SETTING_WORDS,
+        "not_recorded": NOT_RECORDED,
+        "baseline_command": BASELINE_COMMAND,
         "verdict_class": VERDICT_CLASS,
         "fix_kinds": manifest.FIX_KIND_MEANINGS,
         "generated_at": report.generated_at,
         "noise_floor": NOISE_FLOOR,
-        "refused": list(report.comparison.refused) if report.comparison else [],
-        "under_test": list(report.current.under_test),
+        "blocking": list(report.comparison.blocking) if report.comparison else [],
+        "changed_settings": list(report.current.changed_settings),
         "duration": report.current.duration_seconds,
         "counts": report.counts(),
         "components": components,
@@ -212,30 +211,72 @@ def render(report: Report, *, judge_note: str | None = None) -> str:
         data = data.replace(raw, escaped)
     judge = report.current.provenance.judge or "a model"
     note = _prose(judge_note, judge, report.current.name) if judge_note else ""
-    fills = {"__DATA__": data, "__JUDGE__": note}
+    fills = {"__DATA__": data, "__JUDGE__": note, "__VERDICT_GUIDE__": _verdict_guide()}
     return re.sub("|".join(fills), lambda m: fills[m.group(0)], TEMPLATE)
+
+
+VERDICT_GUIDE = (
+    (
+        ("no-change",),
+        "Has a score, and did not change by more than the noise floor. The output can have different words. "
+        "That is not a change.",
+    ),
+    (
+        ("regressed", "improved"),
+        "The score changed. If the behavior's own model did not change between the runs, the report says so: "
+        "the cause is noise or a code change, not the model.",
+    ),
+    (
+        ("variance",),
+        "A single item changed on a behavior whose model is the same in both runs, on a set too small to show a "
+        "smaller change. The score changed, but this is not a finding.",
+    ),
+    (
+        ("output-changed",),
+        "The score did not change, but the <b>shape</b> of the output did: a different field, id, binding, type "
+        "or option value. Different words never count.",
+    ),
+    (
+        ("failing",),
+        "Zero, including when it has always been zero, which a comparison between two models alone reports as no "
+        "change.",
+    ),
+    (
+        ("no-score",),
+        "The eval ran and emitted no score, so its name is wrong or it is not registered. This is a fault in the "
+        "benchmark, not a result about the assistant, which is why it is neither green nor red.",
+    ),
+)
+
+
+def _verdict_guide() -> str:
+    rows = []
+    for verdicts, meaning in VERDICT_GUIDE:
+        term = ", ".join(VERDICT_WORDS[verdict] for verdict in verdicts)
+        rows.append(f"<div><dt>{html.escape(term[:1].upper() + term[1:])}</dt><dd>{meaning}</dd></div>")
+    return "\n".join(rows)
 
 
 TEMPLATE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Assistant Workbench</title>
+<title>Assistant benchmark</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
 :root{--bg:#f7f6f3;--panel:#fff;--panel-2:#fbfaf8;--ink:#1a1d21;--ink-2:#4d545c;--muted:#767c85;
 --rule:#e3e0d9;--rule-2:#efece6;--accent:#1f4470;--accent-br:#2e6bb0;--hold:#17715b;--moved:#9a6410;
---broken:#a32a20;--known:#6b5a2e;--unpinned:#8a8f98;--unknown:#4a5a72;--hold-bg:#e8f2ee;--moved-bg:#f8efdd;--broken-bg:#f8e8e5;--known-bg:#f3eede;--unknown-bg:#e7ebf1;
---unpinned-bg:#f0efec;--sans:"IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;
+--broken:#a32a20;--known:#6b5a2e;--untested:#8a8f98;--unknown:#4a5a72;--hold-bg:#e8f2ee;--moved-bg:#f8efdd;--broken-bg:#f8e8e5;--known-bg:#f3eede;--unknown-bg:#e7ebf1;
+--untested-bg:#f0efec;--sans:"IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;
 --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14161a;--panel:#1b1e23;
 --panel-2:#20242a;--ink:#e9e7e2;--ink-2:#b6bcc4;--muted:#8d949d;--rule:#2c3037;--rule-2:#262a30;
---accent:#9dc4ea;--accent-br:#6fa8dc;--hold:#4fbf9a;--moved:#e0a94b;--broken:#e8756a;--known:#c8b273;--unpinned:#7c838c;
---unknown:#8fa6c4;--hold-bg:#14302a;--moved-bg:#33290f;--broken-bg:#351c19;--known-bg:#2b2617;--unpinned-bg:#23262b;
+--accent:#9dc4ea;--accent-br:#6fa8dc;--hold:#4fbf9a;--moved:#e0a94b;--broken:#e8756a;--known:#c8b273;--untested:#7c838c;
+--unknown:#8fa6c4;--hold-bg:#14302a;--moved-bg:#33290f;--broken-bg:#351c19;--known-bg:#2b2617;--untested-bg:#23262b;
 --unknown-bg:#1c232d}}
 :root[data-theme=dark]{--bg:#14161a;--panel:#1b1e23;--panel-2:#20242a;--ink:#e9e7e2;--ink-2:#b6bcc4;
 --muted:#8d949d;--rule:#2c3037;--rule-2:#262a30;--accent:#9dc4ea;--accent-br:#6fa8dc;--hold:#4fbf9a;
---moved:#e0a94b;--broken:#e8756a;--known:#c8b273;--unpinned:#7c838c;--unknown:#8fa6c4;--hold-bg:#14302a;
---moved-bg:#33290f;--broken-bg:#351c19;--known-bg:#2b2617;--unpinned-bg:#23262b;--unknown-bg:#1c232d}
+--moved:#e0a94b;--broken:#e8756a;--known:#c8b273;--untested:#7c838c;--unknown:#8fa6c4;--hold-bg:#14302a;
+--moved-bg:#33290f;--broken-bg:#351c19;--known-bg:#2b2617;--untested-bg:#23262b;--unknown-bg:#1c232d}
 *{box-sizing:border-box}html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.5;
 -webkit-font-smoothing:antialiased}
@@ -250,7 +291,7 @@ h1{font-size:21px;font-weight:600;letter-spacing:-.01em;margin:2px 0 0}
 .sources b{color:var(--ink-2);font-weight:500}
 .verdict{border:1px solid var(--rule);border-left:3px solid var(--accent);background:var(--panel);
 border-radius:4px;padding:15px 18px;margin-top:22px}
-.verdict.refused{border-left-color:var(--broken);background:var(--broken-bg)}
+.verdict.blocked{border-left-color:var(--broken);background:var(--broken-bg)}
 .verdict h2{font-size:15px;font-weight:600;margin:4px 0 6px}
 .verdict p{margin:0;color:var(--ink-2);max-width:76ch}
 .tally{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -258,7 +299,7 @@ border-radius:4px;padding:15px 18px;margin-top:22px}
 .chip.hold{color:var(--hold);background:var(--hold-bg)}.chip.moved{color:var(--moved);background:var(--moved-bg)}
 .chip.broken{color:var(--broken);background:var(--broken-bg)}
 .chip.known{color:var(--known);background:var(--known-bg)}
-.chip.unpinned{color:var(--unpinned);background:var(--unpinned-bg)}
+.chip.untested{color:var(--untested);background:var(--untested-bg)}
 .chip.unknown{color:var(--unknown);background:var(--unknown-bg)}
 .panel{background:var(--panel);border:1px solid var(--rule);border-radius:4px}
 .panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:13px 16px;
@@ -274,16 +315,16 @@ section{margin-top:26px}
 .guide dd b{color:var(--ink-2);font-weight:600}
 .guide dd code{font-family:var(--mono);font-size:11px}
 .guide dd i{font-style:normal;color:var(--ink-2)}
-.axis-row{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) minmax(0,1fr) minmax(0,132px);gap:14px;align-items:center;
+.setting-row{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) minmax(0,1fr) minmax(0,132px);gap:14px;align-items:center;
 padding:9px 16px;border-bottom:1px solid var(--rule-2);font-size:12.5px}
-.axis-row:last-child{border-bottom:0}.axis-row .name{color:var(--ink-2)}
-.axis-row .val{font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.axis-row.differs .val.a{color:var(--ink)}
-.axis-flag{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.07em;
+.setting-row:last-child{border-bottom:0}.setting-row .name{color:var(--ink-2)}
+.setting-row .val{font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.setting-row.differs .val.a{color:var(--ink)}
+.setting-flag{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.07em;
 text-transform:uppercase;text-align:right;color:var(--muted)}
-.axis-row.differs .axis-flag{color:var(--moved)}
-.axis-row.under-test{background:var(--panel-2)}.axis-row.under-test .axis-flag{color:var(--accent)}
-.axis-row.blocking .axis-flag{color:var(--broken)}
+.setting-row.differs .setting-flag{color:var(--moved)}
+.setting-row.changed{background:var(--panel-2)}.setting-row.changed .setting-flag{color:var(--accent)}
+.setting-row.blocking .setting-flag{color:var(--broken)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding:10px 16px;border-bottom:1px solid var(--rule-2);
 background:var(--panel-2)}
 .legend span{font-family:var(--mono);font-size:10.5px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
@@ -297,13 +338,13 @@ gap:14px;align-items:center;padding:9px 16px;border-bottom:1px solid var(--rule-
 text-transform:uppercase;color:var(--muted)}
 .covrow .cw.hold{color:var(--hold)}.covrow .cw.moved{color:var(--moved)}
 .covrow .cw.broken{color:var(--broken)}.covrow .cw.known{color:var(--known)}.covrow .cw.unknown{color:var(--unknown)}
-.covrow .cw.unpinned{color:var(--unpinned)}
+.covrow .cw.untested{color:var(--untested)}
 @media (max-width:820px){.covrow{grid-template-columns:minmax(0,1fr) 130px}.covrow .bars,.covrow .cp{display:none}}
 .bars{display:flex;gap:3px;margin-top:8px}
 .bar{height:4px;flex:1;border-radius:2px;min-width:6px}
 .bar.hold{background:var(--hold)}.bar.moved{background:var(--moved)}.bar.broken{background:var(--broken)}
 .bar.known{background:var(--known)}
-.bar.unpinned{background:transparent;box-shadow:inset 0 0 0 1px var(--unpinned)}
+.bar.untested{background:transparent;box-shadow:inset 0 0 0 1px var(--untested)}
 .bar.unknown{background:var(--unknown-bg);box-shadow:inset 0 0 0 1px var(--unknown)}
 .beh{border-bottom:1px solid var(--rule)}.beh:last-child{border-bottom:0}
 .beh-head{width:100%;background:none;border:0;font:inherit;color:inherit;text-align:left;
@@ -325,7 +366,7 @@ padding:3px 8px;border-radius:3px;white-space:nowrap}
 .pill.hold{color:var(--hold);background:var(--hold-bg)}.pill.moved{color:var(--moved);background:var(--moved-bg)}
 .pill.broken{color:var(--broken);background:var(--broken-bg)}
 .pill.known{color:var(--known);background:var(--known-bg)}
-.pill.unpinned{color:var(--unpinned);background:var(--unpinned-bg)}
+.pill.untested{color:var(--untested);background:var(--untested-bg)}
 .pill.unknown{color:var(--unknown);background:var(--unknown-bg)}
 .beh-checks{font-size:12.5px;color:var(--ink-2);margin-top:6px;max-width:82ch;display:block}
 .beh-where{font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-right:8px}
@@ -335,7 +376,7 @@ padding:3px 8px;border-radius:3px;white-space:nowrap}
 .intro p:last-child{margin-bottom:0}
 .intro code{font-family:var(--mono);font-size:11.5px}
 .intro-do{color:var(--ink)}
-.axisintro{margin:0;padding:0 16px 14px;font-size:12.5px;color:var(--ink-2);max-width:80ch}
+.settingintro{margin:0;padding:0 16px 14px;font-size:12.5px;color:var(--ink-2);max-width:80ch}
 .lede{margin:2px 16px 14px;font-size:13px;color:var(--ink-2);max-width:80ch}
 .beh-body{padding:0 16px 18px}
 .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1px;background:var(--rule-2);
@@ -376,7 +417,7 @@ background:var(--panel-2)}
 text-transform:uppercase;color:var(--muted)}
 .refbtn[aria-pressed="true"] em{color:var(--accent-br)}
 .refbtn .rd{font-family:var(--mono);font-size:11px;color:var(--muted)}
-.axis-row.unknown .axis-flag{color:var(--unknown)}
+.setting-row.unknown .setting-flag{color:var(--unknown)}
 .same-as{color:var(--muted)}
 .fx{display:grid;align-items:baseline;width:100%;padding:8px 12px;background:none;
 border:0;border-bottom:1px solid var(--rule-2);text-align:left;font:inherit;color:inherit;cursor:pointer;
@@ -398,13 +439,6 @@ text-align:left;cursor:pointer}
 .more:hover{color:var(--ink)}
 .note.attrib{margin-top:12px}
 .ap-why{font-size:11px;color:var(--muted)}
-.axis-hd .name,.axis-hd .val,.axis-hd .axis-flag{font-family:var(--mono);font-size:9.5px;
-letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.axis-hd{background:var(--panel-2)}
-.ixw{font-style:normal;font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;
-text-transform:uppercase;margin-left:9px;white-space:nowrap}
-.ixw.hold{color:var(--hold)}.ixw.moved{color:var(--moved)}.ixw.broken{color:var(--broken)}
-.ixw.unpinned{color:var(--unpinned)}.ixw.unknown{color:var(--unknown)}
 .chip.total{color:var(--muted);background:var(--panel-2);border:1px solid var(--rule-2)}
 .itemhead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;
 justify-content:space-between;margin:16px 0 7px}
@@ -507,7 +541,7 @@ display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;flex:1 1 auto;min-wi
 .ap-kind{font-family:var(--mono);font-size:9.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
 padding:3px 7px;border-radius:3px;white-space:nowrap}
 .ap-kind.defect,.ap-kind.regression{color:var(--broken);background:var(--broken-bg)}
-.ap-kind.gap,.ap-kind.coverage{color:var(--unpinned);background:var(--unpinned-bg)}
+.ap-kind.gap,.ap-kind.coverage{color:var(--untested);background:var(--untested-bg)}
 .ap-kind.trust,.ap-kind.investigate,.ap-kind.output-change{color:var(--moved);background:var(--moved-bg)}
 .ap-title{font-size:12.5px;font-weight:500;color:var(--ink-2)}
 .ap-chev{font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-left:auto}
@@ -520,6 +554,7 @@ font-family:var(--mono);font-size:11.5px;line-height:1.6;color:var(--ink-2);whit
 .gap{padding:15px 16px}.gap .beh-text{display:block;margin:6px 0}
 .gap p{margin:0;font-size:12.5px;color:var(--muted);max-width:80ch}
 .gap code{font-family:var(--mono);font-size:11.5px}
+.verdict code{font-family:var(--mono);font-size:11.5px;white-space:nowrap}
 .prose{padding:14px 16px}.prose h4{font-size:12.5px;margin:14px 0 4px}
 .prose h4:first-child{margin-top:0}
 .prose p{margin:0 0 9px;font-size:12.5px;color:var(--ink-2);max-width:76ch}
@@ -529,7 +564,7 @@ font-family:var(--mono);font-size:11.5px;line-height:1.6;color:var(--ink-2);whit
 .foot{margin-top:22px;font-size:12px;color:var(--muted);max-width:80ch}
 @media (prefers-reduced-motion:no-preference){.beh-head{transition:background .12s ease}}
 </style></head><body><div class="wrap">
-<header><div><div class="eyebrow">Altinn Studio Assistant &middot; eval workbench</div><h1>Workbench</h1></div>
+<header><div><div class="eyebrow">Altinn Studio Assistant &middot; benchmark</div><h1>Benchmark report</h1></div>
 <div class="sources" id="sources"></div></header>
 <section class="intro">
 <h2>What this page is</h2>
@@ -539,7 +574,7 @@ plain language. This page is the record of one <b>run</b> of its test suite: eve
 check measured for each one, and the individual cases behind every number.</p>
 <p>Behaviors are declared in <code>benchmarks/manifest.py</code> and reviewed like code, so
 this list is fixed by that file rather than by whichever checks happen to exist. A behavior
-nothing checks still appears here, marked <b>nothing measures this</b>, because an untested
+nothing checks still appears here, marked <b>not tested</b>, because an untested
 part of the agent should read as a gap rather than as silence. Every <b>score</b> runs 0 to
 1, and each behavior says how its score was arrived at.</p>
 <p class="intro-do">Start with <b>What needs attention</b>. It lists every individual case
@@ -549,11 +584,11 @@ that scored below full marks, and each row opens the behavior it came from.</p>
 <div id="verdict"></div>
 <section><div class="panel"><div class="panel-head"><h3>Coverage by component</h3>
 <span class="panel-note" id="covnote"></span></div>
-<div class="legend"><span><i class="bar hold"></i> holding or improved</span>
-<span><i class="bar moved"></i> moved, worth a look</span>
+<div class="legend"><span><i class="bar hold"></i> no change or improved</span>
+<span><i class="bar moved"></i> changed, worth a look</span>
 <span><i class="bar broken"></i> regressed or failing</span>
 <span><i class="bar unknown"></i> ran, but no score to read</span>
-<span><i class="bar unpinned"></i> nothing measures this</span></div>
+<span><i class="bar untested"></i> not tested</span></div>
 <div class="cov" id="coverage"></div></div></section>
 <section><div class="panel"><div class="panel-head"><h3>What needs attention</h3>
 <span class="panel-note" id="failnote"></span></div><div id="failures"></div></div></section>
@@ -578,42 +613,25 @@ anything finer than 0.143, so its score is coarse and moves in visible jumps.</d
 the function in the code that produced the score.</dd></div>
 </dl>
 <dl class="guide" style="border-top:1px solid var(--rule-2)">
-<div><dt>Holding</dt><dd>Scored, and did not move past the noise floor. The output may be
-worded differently; that is not a change.</dd></div>
-<div><dt>Regressed, improved</dt><dd>The score moved. If the behavior's own model did not
-change between the runs, the report says so: that movement is variance or a code change, not
-evidence about a model.</dd></div>
-<div><dt>Moved by one item on an unchanged model</dt><dd>A single item flipped on a behavior
-whose model is the same in both runs, on a set too coarse to resolve anything smaller. Real
-movement, but not a finding.</dd></div>
-<div><dt>Output changed</dt><dd>The score held and the <b>shape</b> of the output moved: a
-different field, id, binding, type or option value. Rewording never counts.</dd></div>
-<div><dt>Failing</dt><dd>Zero, including when it has always been zero, which a comparison
-between two models alone reports as no change.</dd></div>
-<div><dt>Ran but scored nothing</dt><dd>The check emitted no score, so its name is wrong or
-it is not registered. This is a fault in the test harness, not a verdict about the agent,
-which is why it is neither green nor red.</dd></div>
+__VERDICT_GUIDE__
 </dl></div></section>
 <section><div class="panel"><div class="panel-head"><h3>How the two runs were configured</h3>
-<span class="panel-note" id="axisnote"></span></div>
-<p class="axisintro">An <b>axis</b> is one thing about a run that could move a score: the
-code, the models, the prompts, the dataset, the checks themselves. Every run records all ten.
-Seven of them block a comparison outright: if one of those differs and nobody declared it as
-the change being tested, a difference in the scores cannot be attributed to anything, and
-this page refuses to print deltas rather than guess. Values shown as a short hex string are
-digests, so two runs agreeing on one means the underlying text was byte for byte
-identical.</p>
-<div id="axes"></div></div></section>
+<span class="panel-note" id="settingnote"></span></div>
+<p class="settingintro">A <b>setting</b> is one thing about a run that can change a score: the
+code, the models, the prompts, the test data or the scoring code. Each run records all ten.
+Seven of them block a comparison: if one of them is different and nobody declared it with
+<code>--changed</code>, the page cannot say what caused a score change, so it shows no
+changes. A value that is a short hex string is a hash. When two runs have the same hash, the
+text behind it is the same.</p>
+<div id="settings"></div></div></section>
 <div class="cmd"><div class="eyebrow">How this page was produced</div><pre id="cmd"></pre></div>
 <p class="foot" id="foot"></p>
 </div>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const D = JSON.parse(document.getElementById("data").textContent);
-const AXIS_LABELS = {code:"Agent code",environment:"Environment",models:"Models by role",
-sampling:"Sampling",actor_prompt:"Actor system prompt",prompts:"Prompt versions",
-tools:"Tool schemas",dataset:"Dataset version",evaluators:"Evaluator versions",
-judge:"Judge model"};
+const SETTING_LABELS = Object.fromEntries(Object.entries(D.setting_words).map(
+  ([k, v]) => [k, v.replace(/^./, c => c.toUpperCase())]));
 // Emitted from Python so a verdict cannot be worded two ways.
 const CLS = D.verdict_class;
 const WORD = D.verdict_words;
@@ -624,7 +642,7 @@ const fmt = v => v == null ? "\u2013" : v.toFixed(3);
 // The reference the page is read against; each one is compared in Python.
 let refName = (() => {
   const has = name => D.references.some(r => r.name === name);
-  if (has(D.adopted_reference)) return D.adopted_reference;
+  if (has(D.baseline_reference)) return D.baseline_reference;
   const prev = D.references.find(r => r.kind === "previous");
   return prev ? prev.name : (D.references.length ? D.references[0].name : null);
 })();
@@ -634,8 +652,8 @@ function reference() {
 }
 
 function absoluteState(b) {
-  if (!b.pinned) return {word: "nothing measures this", cls: "unpinned"};
-  if (b.current == null) return {word: "ran, no score", cls: "unknown"};
+  if (!b.tested) return {word: WORD.untested, cls: "untested"};
+  if (b.current == null) return {word: WORD["no-score"], cls: "unknown"};
   return b.current >= 1
     ? {word: "every item passes", cls: "hold"}
     : {word: "below full marks", cls: "broken"};
@@ -650,11 +668,11 @@ function withRef(b) {
   const r = reference();
   const o = r && r.behaviors[b.id];
   if (!o) {
-    const verdict = b.pinned ? "new" : b.verdict;
+    const verdict = b.tested ? "new" : b.verdict;
     return Object.assign({}, b, {
       baseline: null, delta: null, verdict: verdict,
       verdict_word: WORD[verdict] || verdict,
-      verdict_class: CLS[verdict] || "unpinned",
+      verdict_class: CLS[verdict] || "untested",
       evidence: [], prompt: b.prompt,
       readings: Object.assign({}, b.readings, {baseline: "no reference selected"}),
       items: b.items.map(i => Object.assign({}, i, {before: null, shape: null})),
@@ -677,20 +695,10 @@ function withRef(b) {
 }
 
 function tally(counts) {
-  const chips = [
-    ["hold", counts.holding, "holding"],
-    ["moved", counts.moved, "moved"],
-    ["moved", counts.variance, "moved by one item"],
-    ["broken", counts.failing, "failing"],
-    ["known", counts.confirmed, "known defect held in place"],
-    ["unknown", counts.no_score, "ran but scored nothing"],
-    ["unknown", counts.not_run, "not run"],
-    ["unknown", counts.recorded, "recorded, nothing to compare"],
-    ["unpinned", counts.unpinned, "nothing measures these"],
-  ].filter(c => c[1]);
+  const chips = D.tally.map(([key, cls, word]) => [cls, counts[key], word]).filter(c => c[1]);
   const shown = chips.reduce((n, c) => n + c[1], 0);
   return '<div class="tally">' +
-    chips.map(c => '<span class="chip ' + c[0] + '">' + c[1] + " " + c[2] + "</span>").join("") +
+    chips.map(c => '<span class="chip ' + c[0] + '">' + c[1] + " " + esc(c[2]) + "</span>").join("") +
     '<span class="chip total">' + shown + " of " + D.behaviors.length + " behaviors</span></div>";
 }
 
@@ -702,15 +710,16 @@ function chosenLabel() {
 function refCounts() {
   const r = reference();
   if (r) return r.counts;
-  const pinned = D.behaviors.filter(b => b.pinned);
-  const scored = pinned.filter(b => b.current != null).length;
-  return {holding: 0, moved: 0, failing: 0, confirmed: 0, variance: 0, not_run: pinned.length - scored,
-    no_score: 0, recorded: scored, unpinned: D.behaviors.length - pinned.length};
+  const tested = D.behaviors.filter(b => b.tested);
+  const scored = tested.filter(b => b.current != null).length;
+  const counts = Object.fromEntries(D.tally.map(([key]) => [key, 0]));
+  return Object.assign(counts, {"not-run": tested.length - scored, new: scored,
+    untested: D.behaviors.length - tested.length});
 }
 
-function refRefused() {
+function refBlocking() {
   const r = reference();
-  return r ? r.refused : [];
+  return r ? r.blocking : [];
 }
 
 function jumpTo(id) {
@@ -726,7 +735,7 @@ const STATE = {pass: "passed", fail: "failed", partial: "partial credit",
 const RANK = {error: 0, fail: 1, partial: 2, pass: 3, "not-applicable": 4};
 
 const SEVERITY = ["failing", "no-score", "regressed", "confirmed", "improved", "output-changed",
-  "variance", "not-run", "new", "holding", "unpinned"];
+  "variance", "not-run", "new", "no-change", "untested"];
 
 function bySeverity(a, z) {
   return (SEVERITY.indexOf(a.verdict) - SEVERITY.indexOf(z.verdict)) ||
@@ -736,7 +745,7 @@ function bySeverity(a, z) {
 function failures() {
   const moved = new Set(reference() ? reference().moved : []);
   const rows = [];
-  for (const b of D.behaviors.filter(x => x.pinned).map(withRef)) {
+  for (const b of D.behaviors.filter(x => x.tested).map(withRef)) {
     for (const i of b.items) {
       if (RANK[i.state] <= 2) rows.push({b: b, i: i});
     }
@@ -760,14 +769,14 @@ function failures() {
     : "";
   document.getElementById("failures").innerHTML = rows.length
     ? (reference()
-        ? group("Moved in this run, so these are findings about this change", fresh) +
-          group("Already like this before this run, so not a finding about this change", standing)
+        ? group("Changed in this run, so this change can be the cause", fresh) +
+          group("The same before this run, so this change did not cause them", standing)
         : group("Every case below full marks", rows))
     : '<div class="gap"><p>Nothing scored below full marks in this run.</p></div>';
 }
 
 const REF_KIND = {
-  baseline: "the adopted baseline, the run this project agreed to measure against",
+  baseline: "the baseline, the run in BASELINE.json",
   previous: "the run recorded immediately before this one",
   other: "another run on record",
 };
@@ -781,8 +790,8 @@ function refbar() {
     return;
   }
   const r = reference();
-  const keys = Object.keys(D.runs.current.axes);
-  const differ = r ? keys.filter(k => (r.axes[k] || "not recorded") !== D.runs.current.axes[k]) : [];
+  const keys = Object.keys(D.runs.current.settings);
+  const differ = r ? keys.filter(k => (r.settings[k] || D.not_recorded) !== D.runs.current.settings[k]) : [];
   const sentence = r
     ? "Every score below is read against <b>" + esc(r.label) + "</b>, " +
       esc(REF_KIND[r.kind] || r.kind) + ", recorded " +
@@ -812,22 +821,22 @@ function refbar() {
 
 function header() {
   const cur = D.runs.current, base = D.runs.baseline;
-  const dirty = / dirty$/.test(cur.axes.code);
+  const dirty = / dirty$/.test(cur.settings.code);
   document.getElementById("sources").innerHTML =
-    "<span>agent code <b>" + esc(cur.axes.code.replace(/ dirty$/, "")) + "</b>" +
+    "<span>assistant code <b>" + esc(cur.settings.code.replace(/ dirty$/, "")) + "</b>" +
       (dirty ? ", plus changes that were never committed" : "") + "</span>" +
-    "<span>ran on <b>" + esc(cur.axes.environment) + "</b></span>" +
+    "<span>ran on <b>" + esc(cur.settings.environment) + "</b></span>" +
     "<span>this run <b>" + esc(cur.label) + "</b> " + esc(cur.recorded) + "</span>" +
-    (base ? "<span>adopted baseline <b>" + esc(base.label) + "</b></span>"
-          : "<span><b>no baseline adopted yet</b></span>");
-  const scored = D.behaviors.filter(b => b.pinned && b.current != null).length;
-  const pinned = D.behaviors.filter(b => b.pinned).length;
+    (base ? "<span>baseline <b>" + esc(base.label) + "</b></span>"
+          : "<span><b>no baseline yet</b></span>");
+  const scored = D.behaviors.filter(b => b.tested && b.current != null).length;
+  const tested = D.behaviors.filter(b => b.tested).length;
   const items = D.scored_items;
   document.getElementById("cmd").innerHTML =
     "$ python -m benchmarks.runner report\n" +
     "<span>  run     " + esc(cur.name) +
     (D.duration ? "          [" + D.duration + "s]" : "") +
-    "\n  scored  " + scored + " of " + pinned + " measured behaviors over " + items +
+    "\n  scored  " + scored + " of " + tested + " tested behaviors over " + items +
     " distinct dataset items" +
     "\n  wrote   benchmarks/runs/" + esc(cur.name) + ".json and this page</span>";
   document.getElementById("foot").textContent =
@@ -852,110 +861,85 @@ function verdict() {
   const byId = Object.fromEntries(D.behaviors.map(b => [b.id, b]));
   const weak = (D.short_of_full_marks || []).map(id => byId[id]).filter(Boolean);
 
-  const refused = refRefused();
-  if (refused.length) {
-    el.className = "verdict refused";
-    const unrecorded = refused.filter(k =>
-      (chosen.axes[k] || "not recorded") === "not recorded" ||
-      D.runs.current.axes[k] === "not recorded");
-    const moved = refused.filter(k => unrecorded.indexOf(k) < 0);
-    const name = keys => keys.map(k => AXIS_LABELS[k] || k).join(", ");
-    const said = [];
-    if (moved.length) {
-      said.push(
-        (moved.length === 1 ? "One setting differs" : moved.length + " settings differ") +
-        " that nobody declared as the change under test (" + esc(name(moved)) + "), so a " +
-        "difference in the scores could come from " +
-        (moved.length === 1 ? "it" : "any of them") + " rather than from the agent.");
-    }
-    if (unrecorded.length) {
-      said.push(
-        (unrecorded.length === 1
-          ? "One setting was never recorded"
-          : unrecorded.length + " settings were never recorded") +
-        " by one of these two runs (" + esc(name(unrecorded)) + "). Nothing differs there as " +
-        "far as the page can see, which is the problem: it cannot tell whether " +
-        (unrecorded.length === 1 ? "it matches" : "they match") + ", so it will not " +
-        "print deltas that rest on the assumption.");
-    }
-    said.push("Run a full check on today's state and adopt it as the baseline, then compare " +
-      "against that.");
-    el.innerHTML = '<div class="eyebrow">Comparison refused</div>' +
+  const blocking = refBlocking();
+  if (blocking.length) {
+    el.className = "verdict blocked";
+    el.innerHTML = '<div class="eyebrow">Cannot compare</div>' +
       "<h2>These two runs cannot be compared</h2>" +
-      said.map(line => "<p>" + line + "</p>").join("") +
-      '<div class="tally">' + refused.map(k =>
-        '<span class="chip ' + (unrecorded.indexOf(k) < 0 ? "broken" : "unknown") + '">' +
-        esc(AXIS_LABELS[k] || k) + "</span>").join("") + "</div>";
+      "<p>The page shows no score changes, because it cannot say what caused them.</p>" +
+      chosen.remedy.map(line => "<p>" + esc(line).replace(/`([^`]+)`/g, "<code>$1</code>") + "</p>").join("") +
+      '<div class="tally">' + blocking.map(k =>
+        '<span class="chip ' + (chosen.unrecorded.indexOf(k) < 0 ? "broken" : "unknown") + '">' +
+        esc(SETTING_LABELS[k] || k) + "</span>").join("") + "</div>";
     return;
   }
   el.className = "verdict";
   if (!chosen) {
     el.innerHTML = '<div class="eyebrow">' + esc(D.runs.current.label) + "</div>" +
-      "<h2>" + counts.recorded + " behavior" + (counts.recorded === 1 ? "" : "s") +
+      "<h2>" + counts.new + " behavior" + (counts.new === 1 ? "" : "s") +
       " recorded, with nothing selected to compare against</h2>" +
       "<p>Nothing here is a regression or an improvement, because there is nothing to " +
       "compare to yet. What the page can show is the absolute state: which items pass, " +
-      "which do not, and what the evaluator computed for each. Adopt this run as the " +
-      "baseline once it is what main does today.</p>" +
+      "which do not, and what the evaluator computed for each. Make this run the " +
+      "baseline when it shows what main does today.</p>" +
       '<div class="tally">' +
-      '<span class="chip hold">' + (counts.recorded - weak.length) +
+      '<span class="chip hold">' + (counts.new - weak.length) +
         " with every item passing</span>" +
       '<span class="chip broken">' + weak.length + " below full marks</span>" +
-      (counts.not_run
-        ? '<span class="chip unknown">' + counts.not_run + " measured, but this run scored " +
-          "nothing for them</span>"
+      (counts["not-run"]
+        ? '<span class="chip unknown">' + counts["not-run"] + " tested, but this run has no score " +
+          "for them</span>"
         : "") +
-      '<span class="chip unpinned">' + counts.unpinned + " nothing measures these</span></div>";
+      '<span class="chip untested">' + counts.untested + " " + esc(WORD.untested) + "</span></div>";
     return;
   }
   el.innerHTML = '<div class="eyebrow">' +
     esc(chosen.label) + " &rarr; " + esc(D.runs.current.label) +
     "</div><h2>" + down + " regressed, " + up + " improved, " + silent +
-    " changed output without moving a score</h2><p>" +
-    (D.under_test.length
-      ? "Declared as under test: " + D.under_test.map(esc).join(", ") + ". "
-      : "Nothing was declared as under test. ") +
+    " with a changed output and the same score</h2><p>" +
+    (D.changed_settings.length
+      ? "Changed on purpose (--changed): " + D.changed_settings.map(esc).join(", ") + ". "
+      : "No setting was named with --changed. ") +
     failing + " behavior" + (failing === 1 ? " is" : "s are") +
     " failing on both runs, which a comparison between two models alone would report as no change.</p>" +
     tally(counts);
 }
 
-function axes() {
+function settings() {
   const cur = D.runs.current, base = reference();
-  const axisKeys = Object.keys(cur.axes);
-  const blank = axisKeys.filter(k => cur.axes[k] === "not recorded");
-  document.getElementById("axisnote").textContent =
-    axisKeys.length + " axes recorded per run" +
+  const settingKeys = Object.keys(cur.settings);
+  const blank = settingKeys.filter(k => cur.settings[k] === D.not_recorded);
+  document.getElementById("settingnote").textContent =
+    settingKeys.length + " settings recorded for each run" +
     (blank.length
       ? ". " + blank.length + " were not captured, so they cannot be compared: " +
-        blank.map(k => AXIS_LABELS[k] || k).join(", ")
+        blank.map(k => SETTING_LABELS[k] || k).join(", ")
       : ". All captured.");
   if (!base) {
-    document.getElementById("axes").innerHTML =
+    document.getElementById("settings").innerHTML =
       '<div class="gap"><p>Nothing selected to compare against. Pick a run above, or ' +
-      "mark one as the baseline with " +
-      "<code>python -m benchmarks.runner baseline &lt;run name&gt;</code>.</p></div>";
+      "make one the baseline with <code>" + esc(D.baseline_command) + "</code>.</p></div>";
     return;
   }
-  document.getElementById("axes").innerHTML = Object.keys(cur.axes).map(k => {
-    const a = base.axes[k] || "not recorded", z = cur.axes[k], differs = a !== z;
+  document.getElementById("settings").innerHTML = Object.keys(cur.settings).map(k => {
+    const a = base.settings[k] || D.not_recorded, z = cur.settings[k], differs = a !== z;
     // Neither side recorded it, so it was not verified identical.
-    const blind = a === "not recorded" || z === "not recorded";
-    const cls = ["axis-row", blind ? "unknown" : differs ? "differs" : "same"];
+    const blind = a === D.not_recorded || z === D.not_recorded;
+    const cls = ["setting-row", blind ? "unknown" : differs ? "differs" : "same"];
     let flag = blind ? "not compared" : differs ? "differs" : "same";
-    if (differs && D.under_test.indexOf(k) >= 0) { cls.push("under-test"); flag = "under test"; }
-    if (refRefused().indexOf(k) >= 0) { cls.push("blocking"); flag = "refuses the comparison"; }
-    return '<div class="' + cls.join(" ") + '"><div class="name">' + esc(AXIS_LABELS[k] || k) + "</div>" +
+    if (differs && D.changed_settings.indexOf(k) >= 0) { cls.push("changed"); flag = "--changed"; }
+    if (refBlocking().indexOf(k) >= 0) { cls.push("blocking"); flag = "blocks the comparison"; }
+    return '<div class="' + cls.join(" ") + '"><div class="name">' + esc(SETTING_LABELS[k] || k) + "</div>" +
       '<div class="val">' + esc(a) + '</div><div class="val a">' +
       (differs || blind ? esc(z) : '<span class="same-as">identical</span>') + "</div>" +
-      '<div class="axis-flag">' + flag + "</div></div>";
+      '<div class="setting-flag">' + flag + "</div></div>";
   }).join("");
 }
 
 function worstOf(component) {
   const r = reference();
-  if (r) return r.components[component] || "holding";
-  return D.behaviors.some(b => b.component === component && b.pinned) ? "new" : "unpinned";
+  if (r) return r.components[component] || "no-change";
+  return D.behaviors.some(b => b.component === component && b.tested) ? "new" : "untested";
 }
 
 function coverage() {
@@ -964,24 +948,24 @@ function coverage() {
   document.getElementById("coverage").innerHTML = D.components.map(c => {
     const mine = D.behaviors.filter(b => b.component === c.id).map(b => byId[b.id]);
     const state = b => comparing
-      ? {cls: CLS[b.verdict] || "unpinned", word: WORD[b.verdict] || b.verdict}
+      ? {cls: CLS[b.verdict] || "untested", word: WORD[b.verdict] || b.verdict}
       : absoluteState(b);
-    const rank = ["broken", "moved", "unknown", "hold", "unpinned"];
+    const rank = ["broken", "moved", "unknown", "hold", "untested"];
     const worst = mine.map(state).sort((a, z) =>
-      rank.indexOf(a.cls) - rank.indexOf(z.cls))[0] || {cls: "unpinned", word: "no behaviors"};
+      rank.indexOf(a.cls) - rank.indexOf(z.cls))[0] || {cls: "untested", word: "no behaviors"};
     return '<div class="covrow"><span class="cn">' + esc(c.name) + "</span>" +
       '<span class="bars">' + mine.map(b => {
         const st = state(b);
         return '<i class="bar ' + st.cls + '" title="' +
           esc(b.text + " \u2013 " + st.word) + '"></i>';
       }).join("") + "</span>" +
-      '<span class="cp">' + c.pinned + " of " + c.total + " measured</span>" +
+      '<span class="cp">' + c.tested + " of " + c.total + " tested</span>" +
       '<span class="cw ' + worst.cls + '">' + esc(worst.word) + "</span></div>";
   }).join("");
-  const pinned = D.behaviors.filter(b => b.pinned).length;
+  const tested = D.behaviors.filter(b => b.tested).length;
   document.getElementById("covnote").textContent =
     D.components.length + " components, " + D.behaviors.length + " behaviors, " +
-    pinned + " of them measured by an eval. Each mark is one behavior.";
+    tested + " of them tested by an eval. Each mark is one behavior.";
 }
 
 const showAll = new Set();
@@ -1001,11 +985,11 @@ function promptBlock(b) {
 
 function behaviors() {
   const all = D.behaviors.map(withRef);
-  const comparing = all.some(b => b.pinned && b.verdict !== "new");
-  const changed = all.filter(b => b.pinned && b.verdict !== "holding" && b.verdict !== "new").length;
+  const comparing = all.some(b => b.tested && b.verdict !== "new");
+  const changed = all.filter(b => b.tested && b.verdict !== "no-change" && b.verdict !== "new").length;
   document.getElementById("behnote").textContent = comparing
-    ? changed + " of " + all.filter(b => b.pinned).length +
-      " measured behaviors read as something other than holding. Worst first."
+    ? changed + " of " + all.filter(b => b.tested).length +
+      " tested behaviors have a result other than " + WORD["no-change"] + ". Worst first."
     : "No run selected to compare against, so these are absolute scores. Worst first.";
   apSeq = 0;
   document.getElementById("behaviors").innerHTML = all
@@ -1013,14 +997,14 @@ function behaviors() {
     .sort(bySeverity)
     .map(b => {
       const where = manifestName(b.component);
-      if (!b.pinned) {
+      if (!b.tested) {
         return '<div class="beh"><button class="beh-head" data-beh="' + esc(b.id) +
           '" aria-expanded="false">' +
           '<span class="beh-top' + (comparing ? "" : " solo") + '">' +
           '<span class="bscore na">\u2013</span>' +
           (comparing ? '<span class="bdelta flat"></span>' : "") +
           '<span class="beh-text">' + esc(b.text) + "</span>" +
-          '<span class="pill unpinned">nothing measures this</span></span>' +
+          '<span class="pill untested">' + esc(WORD.untested) + "</span></span>" +
           '<span class="beh-checks"><span class="beh-where">' + esc(where) + "</span>" +
           esc(b.skipped || "No eval covers this behavior, so nothing here would notice if it broke.") +
           "</span></button>" +
@@ -1175,7 +1159,7 @@ function behaviors() {
         : absoluteState(b);
       const worthOpening = open.has(b.id) ||
         (!open.size && (b.current == null || b.current < 1 ||
-          (b.verdict !== "holding" && b.verdict !== "new")));
+          (b.verdict !== "no-change" && b.verdict !== "new")));
       return '<div class="beh"><button class="beh-head" data-beh="' + esc(b.id) +
         '" aria-expanded="' + (worthOpening ? "true" : "false") + '">' +
         '<span class="beh-top' + (comparing ? "" : " solo") + '">' +
@@ -1268,7 +1252,7 @@ function behaviors() {
   }));
 }
 
-function render() { refbar(); header(); verdict(); coverage(); failures(); axes(); behaviors(); }
+function render() { refbar(); header(); verdict(); coverage(); failures(); settings(); behaviors(); }
 render();
 </script></body></html>
 """

@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from benchmarks.provenance import Provenance
+from benchmarks.provenance import OLD_NAMES, Provenance, renamed
 
 RUNS_DIR = Path(__file__).parent / "runs"
 NAME_PATTERN = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9-]+$")
@@ -107,7 +107,7 @@ class Run:
     label: str
     provenance: Provenance
     behaviors: tuple[BehaviorResult, ...]
-    under_test: tuple[str, ...] = field(default_factory=tuple)
+    changed_settings: tuple[str, ...] = field(default_factory=tuple)
     duration_seconds: float | None = None
     judge_note: str | None = None
 
@@ -126,7 +126,7 @@ class Run:
             "name": self.name,
             "label": self.label,
             "provenance": self.provenance.to_dict(),
-            "under_test": list(self.under_test),
+            "changed_settings": list(self.changed_settings),
             "duration_seconds": self.duration_seconds,
             "judge_note": self.judge_note,
             "behaviors": [
@@ -140,11 +140,12 @@ class Run:
 
     @classmethod
     def from_dict(cls, data: dict) -> Run:
+        data = renamed(data)
         return cls(
             name=data["name"],
             label=data["label"],
             provenance=Provenance.from_dict(data["provenance"]),
-            under_test=tuple(data.get("under_test") or ()),
+            changed_settings=tuple(OLD_NAMES.get(str(name), str(name)) for name in data.get("changed_settings", ())),
             duration_seconds=data.get("duration_seconds"),
             judge_note=data.get("judge_note"),
             behaviors=tuple(
@@ -160,11 +161,11 @@ class Run:
         )
 
 
-def _pointer_for(directory: Path | None) -> Path:
-    """A run directory carries its own pointer, so a test never reads the real one."""
-    from benchmarks import baseline as pointer_file
+def _baseline_path_for(directory: Path | None) -> Path:
+    """A run directory has its own BASELINE.json, so a test never reads the real one."""
+    from benchmarks import baseline as baseline_file
 
-    return pointer_file.POINTER if directory is None else directory / "BASELINE.json"
+    return baseline_file.PATH if directory is None else directory / "BASELINE.json"
 
 
 def new_name(label: str) -> str:
@@ -215,30 +216,30 @@ def all_runs(*, directory: Path | None = None) -> tuple[Run, ...]:
     return tuple(runs)
 
 
-def baseline(*, directory: Path | None = None, pointer: Path | None = None) -> Run | None:
-    """The run the committed pointer names."""
-    from benchmarks import baseline as pointer_file
+def baseline(*, directory: Path | None = None, baseline_path: Path | None = None) -> Run | None:
+    """The run BASELINE.json names."""
+    from benchmarks import baseline as baseline_file
 
-    found = pointer_file.read(path=pointer or _pointer_for(directory))
+    found = baseline_file.read(path=baseline_path or _baseline_path_for(directory))
     if found is None:
         return None
     target = directory or RUNS_DIR
-    if (target / f"{found.check_id}.json").exists():
-        return load(found.check_id, directory=target)
+    if (target / f"{found.run_id}.json").exists():
+        return load(found.run_id, directory=target)
     try:
         from benchmarks import remote
 
-        return remote.fetch(found.check_id)
+        return remote.fetch(found.run_id)
     except Exception:
         return None
 
 
-def previous(current: Run | None, *, directory: Path | None = None, pointer: Path | None = None) -> Run | None:
+def previous(current: Run | None, *, directory: Path | None = None, baseline_path: Path | None = None) -> Run | None:
     """The candidate before this one, from the local cache only."""
-    from benchmarks import baseline as pointer_file
+    from benchmarks import baseline as baseline_file
 
-    found = pointer_file.read(path=pointer or _pointer_for(directory))
-    excluded = {current.name if current else "", found.check_id if found else ""}
+    found = baseline_file.read(path=baseline_path or _baseline_path_for(directory))
+    excluded = {current.name if current else "", found.run_id if found else ""}
     for run in all_runs(directory=directory):
         if run.name not in excluded:
             return run
@@ -246,11 +247,11 @@ def previous(current: Run | None, *, directory: Path | None = None, pointer: Pat
 
 
 def incomplete(run: Run) -> tuple[str, ...]:
-    """Pinned behaviors this run did not score."""
+    """Tested behaviors this run did not score."""
     from benchmarks import manifest
 
     missing = []
-    for behavior in manifest.pinned():
+    for behavior in manifest.tested():
         result = run.behavior(behavior.id)
         if result is None or result.score is None:
             missing.append(behavior.id)
@@ -261,12 +262,12 @@ def set_baseline(
     name: str,
     *,
     directory: Path | None = None,
-    pointer: Path | None = None,
+    baseline_path: Path | None = None,
     why: str = "",
     force: bool = False,
 ) -> Path:
-    """Adopt a run as the baseline by writing the committed pointer."""
-    from benchmarks import baseline as pointer_file
+    """Make a run the baseline by writing BASELINE.json."""
+    from benchmarks import baseline as baseline_file
 
     target = directory or RUNS_DIR
     if (target / f"{name}.json").exists():
@@ -282,24 +283,27 @@ def set_baseline(
     holes = incomplete(run)
     if holes and not force:
         raise SystemExit(
-            f"{name} did not score {len(holes)} pinned behavior(s), so it would be a "
-            "baseline with holes and every later comparison would inherit them:\n  "
+            f"{name} has no score for {len(holes)} tested behavior(s). As the baseline, "
+            "it would give no comparison for them:\n  "
             + "\n  ".join(holes)
-            + "\nRun a full check and adopt that, or pass --force if you mean it."
+            + "\nRun the full check with --include-e2e and use that run. "
+            "To use this run anyway, add --force."
         )
-    return pointer_file.write(
-        pointer_file.from_run(run, why or "adopted as the baseline"),
-        path=pointer or _pointer_for(directory),
+    return baseline_file.write(
+        baseline_file.from_run(run, why or "made the baseline"),
+        path=baseline_path or _baseline_path_for(directory),
     )
 
 
-def series(*, directory: Path | None = None, pointer: Path | None = None) -> tuple[Run | None, Run | None, Run | None]:
+def series(
+    *, directory: Path | None = None, baseline_path: Path | None = None
+) -> tuple[Run | None, Run | None, Run | None]:
     """Baseline, previous candidate, current candidate."""
     local = all_runs(directory=directory)
     current = local[0] if local else None
-    base = baseline(directory=directory, pointer=pointer)
+    base = baseline(directory=directory, baseline_path=baseline_path)
     if current is None:
         return base, None, base
     if base and base.name == current.name:
         return base, None, base
-    return base, previous(current, directory=directory, pointer=pointer), current
+    return base, previous(current, directory=directory, baseline_path=baseline_path), current

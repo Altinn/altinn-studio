@@ -5,19 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from benchmarks import manifest, outputs
-from benchmarks.provenance import blocking_differences
+from benchmarks.provenance import blocking_differences, remedy, unverifiable
 from benchmarks.runstore import Run
 
 # Observed run-to-run variance.
 NOISE_FLOOR = 0.02
 
 VERDICTS = (
-    "holding",
+    "no-change",
     "improved",
     "regressed",
     "failing",
     "output-changed",
-    "unpinned",
+    "untested",
     "not-run",
     "no-score",
     "new",
@@ -76,8 +76,8 @@ class BehaviorChange:
         """The lines a prompt cites. Computed, never written by hand."""
         behavior = manifest.by_id(self.behavior)
         lines: list[str] = []
-        if not behavior.is_pinned:
-            lines.append("nothing pins this behavior, so no run has ever measured it")
+        if not behavior.is_tested:
+            lines.append("no eval tests this behavior, so no run has a score for it")
             return tuple(lines)
         if self.after is None:
             lines.append(f"{behavior.eval} did not run, so {behavior.evaluator} scored nothing")
@@ -112,11 +112,22 @@ class Comparison:
     baseline: Run
     candidate: Run
     changes: tuple[BehaviorChange, ...]
-    refused: tuple[str, ...] = ()
+    blocking: tuple[str, ...] = ()
 
     @property
-    def is_refused(self) -> bool:
-        return bool(self.refused)
+    def is_blocked(self) -> bool:
+        return bool(self.blocking)
+
+    @property
+    def unrecorded(self) -> tuple[str, ...]:
+        """The blocking settings that one of the runs did not record."""
+        missing = unverifiable(self.baseline.provenance, self.candidate.provenance)
+        return tuple(setting for setting in self.blocking if setting in missing)
+
+    @property
+    def remedy(self) -> tuple[str, ...]:
+        """What to do when settings stop the comparison."""
+        return remedy(self.blocking, self.unrecorded) if self.blocking else ()
 
     def by_verdict(self, verdict: str) -> tuple[BehaviorChange, ...]:
         return tuple(c for c in self.changes if c.verdict == verdict)
@@ -134,10 +145,10 @@ def _verdict(
     after: float | None,
     items: tuple[ItemChange, ...],
     *,
-    pinned: bool = True,
+    tested: bool = True,
 ) -> str:
     if after is None:
-        return "not-run" if pinned else "unpinned"
+        return "not-run" if tested else "untested"
     if after == 0:
         return "failing"
     if before is None:
@@ -149,7 +160,7 @@ def _verdict(
         return "improved"
     if any(i.silent for i in items):
         return "output-changed"
-    return "holding"
+    return "no-change"
 
 
 def _item_changes(baseline: Run, candidate: Run, behavior_id: str) -> tuple[ItemChange, ...]:
@@ -176,8 +187,8 @@ def _item_changes(baseline: Run, candidate: Run, behavior_id: str) -> tuple[Item
 
 
 def compare(baseline: Run, candidate: Run) -> Comparison:
-    """Baseline against candidate, refused when an undeclared axis moved."""
-    refused = blocking_differences(baseline.provenance, candidate.provenance, candidate.under_test)
+    """Compare the baseline with the candidate. A setting that is different and not named with --changed stops it."""
+    blocking = blocking_differences(baseline.provenance, candidate.provenance, candidate.changed_settings)
     changes = []
     for behavior in manifest.BEHAVIORS:
         before = baseline.behavior(behavior.id)
@@ -192,7 +203,7 @@ def compare(baseline: Run, candidate: Run) -> Comparison:
                     before.score if before else None,
                     after.score if after else None,
                     items,
-                    pinned=behavior.is_pinned,
+                    tested=behavior.is_tested,
                 ),
                 items=items,
             )
@@ -201,5 +212,5 @@ def compare(baseline: Run, candidate: Run) -> Comparison:
         baseline=baseline,
         candidate=candidate,
         changes=tuple(changes),
-        refused=refused,
+        blocking=blocking,
     )

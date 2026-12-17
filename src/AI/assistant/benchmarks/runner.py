@@ -1,4 +1,4 @@
-"""The workbench."""
+"""Run the benchmark of the assistant and compare the result with the baseline."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ from pathlib import Path
 from shared.config.base_config import ROLE_MODEL_CONFIG_KEYS
 
 from . import app_checks, build_check, impact, manifest, runstore
+from .baseline import BASELINE_COMMAND
 from .lf_api import LangfuseApi
+from .provenance import BLOCKING_SETTINGS
 from .rubric import build_rubric_from_dir
 
 REPORTS_DIR = Path(__file__).parent / "reports"
@@ -46,7 +48,7 @@ def _write_report(report, judge_note, out: str | None) -> Path:
     from .report import judge_payload
     from .report_html import render
 
-    destination = Path(out) if out else REPORTS_DIR / "workbench.html"
+    destination = Path(out) if out else REPORTS_DIR / "benchmark.html"
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(render(report, judge_note=judge_note), encoding="utf-8")
     destination.with_suffix(".json").write_text(
@@ -56,38 +58,27 @@ def _write_report(report, judge_note, out: str | None) -> Path:
 
 
 def _print_summary(report) -> None:
-    counts = report.counts()
-    if not report.adopted and report.baseline:
-        print(
-            f"\nComparing against {report.baseline.name!r}, not the committed baseline. "
-            "Nothing here changes the pointer."
-        )
-    if report.is_refused:
-        from .provenance import remedy
+    from .report import TALLY, VERDICT_WORDS
 
-        print("\nCOMPARISON REFUSED")
-        for axis in report.comparison.refused:
-            print(f"  {axis} differs and was not declared as under test")
-        print("  no deltas printed, because none of them could be attributed\n")
-        for line in remedy(report.comparison.refused):
+    counts = report.counts()
+    if not report.uses_baseline_file and report.baseline:
+        print(
+            f"\nThis run is compared with {report.baseline.name!r}, not with the baseline. "
+            "BASELINE.json does not change."
+        )
+    if report.is_blocked:
+        print("\nCANNOT COMPARE: This run shows no score changes, because it cannot say what caused them.")
+        for line in report.comparison.remedy:
             print(f"  {line}")
         return
-    tally = [
-        f"{counts['holding']} holding" if counts["holding"] else "",
-        f"{counts['recorded']} recorded with nothing to compare" if counts["recorded"] else "",
-        f"{counts['moved']} moved",
-        f"{counts['variance']} moved by one item" if counts["variance"] else "",
-        f"{counts['failing']} failing",
-        f"{counts['not_run']} not run",
-        f"{counts['unpinned']} with nothing pinning them",
-    ]
-    print("\n" + ", ".join(part for part in tally if part))
+    tally = [f"{counts[key]} {word}" for key, _style, word in TALLY if counts[key] or key in ("moved", "failing")]
+    print("\nBehaviors: " + ", ".join(tally))
     short = report.short_of_full_marks()
     is_the_baseline = bool(report.baseline and report.baseline.name == report.current.name)
     if short and is_the_baseline:
         print(
-            f"\n  This run is the baseline. {len(short)} behavior(s) are below full "
-            "marks, and these are the scores everything later is held to:"
+            f"\n  This run is the baseline. {len(short)} behavior(s) are below 1.000. "
+            "The benchmark compares later runs with these scores:"
         )
         for view in short:
             print(f"    {view.current:.3f}  {view.behavior.id:34} {view.reading(view.current, view.scored_count)}")
@@ -96,28 +87,28 @@ def _print_summary(report) -> None:
         fresh = [v for v in short if v.behavior.id in moved]
         standing = [v for v in short if v.behavior.id not in moved]
         if fresh:
-            print(f"\n  {len(fresh)} of these moved in this run:")
+            print(f"\n  {len(fresh)} of these changed in this run:")
             for view in fresh:
                 print(f"    {view.current:.3f}  {view.behavior.id:34} {view.reading(view.current, view.scored_count)}")
         if standing:
-            was = "was" if len(standing) == 1 else "were"
-            print(f"\n  {len(standing)} {was} already like this before this run, so not a finding about this change:")
+            print(f"\n  {len(standing)} had the same score before this run, so this change did not cause them:")
             for view in standing:
                 print(f"    {view.current:.3f}  {view.behavior.id:34} {view.reading(view.current, view.scored_count)}")
-    if counts["no_score"]:
+    if counts["no-score"]:
         print(
-            f"  WARNING: {counts['no_score']} behavior(s) ran and scored nothing. "
-            "Their evaluator name does not match anything the code emits."
+            f"  WARNING: {counts['no-score']} behavior(s) ran but got no score. "
+            "The evaluator name in manifest.py does not match a score that the code writes."
         )
-    for view in report.open_work():
-        delta = f"{view.delta:+.3f}" if view.delta is not None else "       "
-        note = "" if view.attributable else "   (its model did not change)"
-        print(f"  {view.verdict:15} {delta}  {view.behavior.id}{note}")
     unattributable = report.unattributable()
+    unattributable_ids = {view.behavior.id for view in unattributable}
+    for view in report.open_work():
+        delta = f"{view.delta:+.3f}" if view.delta is not None else "      "
+        note = "  (its model did not change)" if view.behavior.id in unattributable_ids else ""
+        print(f"  {delta}  {view.behavior.id:40} {VERDICT_WORDS.get(view.verdict, view.verdict)}{note}")
     if unattributable:
         print(
-            f"\n  {len(unattributable)} of the above moved on a component whose model did not "
-            "change, so that movement is variance or a code change."
+            f"\n  {len(unattributable)} of the above changed while their model stayed the same. "
+            "The cause is noise or a code change."
         )
     _print_next_step(report)
 
@@ -129,28 +120,29 @@ def _print_next_step(report) -> None:
     print()
     if holes:
         print(
-            f"NOT ADOPTABLE: {len(holes)} pinned behavior(s) were not scored, so this run "
-            "cannot be a baseline. Run a full check."
+            f"INCOMPLETE RUN: {len(holes)} tested behavior(s) got no score, so this run "
+            "cannot be the baseline. Run the full check with --include-e2e."
         )
         return
     if blocking:
-        print(f"NOT READY: {len(blocking)} behavior(s) regressed, are failing, or scored nothing.")
-        print("  Copy the prompt from each in the report and fix them, then run check again.")
+        print(f"NOT READY: {len(blocking)} behavior(s) regressed, fail or got no score.")
+        print("  The report has a prompt for each one. Fix them, then run the check again.")
         return
+    make_baseline = BASELINE_COMMAND.replace("<run id>", report.current.name)
     if report.baseline is None:
-        print("No baseline to compare against. Adopt this run if it is what main does today:")
-        print(f'  python -m benchmarks.runner baseline {report.current.name} --why "..."')
+        print("NO BASELINE: There is no run to compare with.")
+        print("  If this run shows what main does today, make it the baseline:")
+        print(f"  {make_baseline}")
         return
-    print("NO REGRESSIONS against the baseline.")
-    print("  The scores support this change. They do not decide it: read the blind spots on")
-    print("  every behavior that matters to you, and the behaviors nothing pins at all.")
-    print("  If you are shipping this, make it the reference so the next change is measured")
-    print("  against it, and commit the pointer:")
-    print(f'  python -m benchmarks.runner baseline {report.current.name} --why "..."')
+    print("NO REGRESSIONS: No score is worse than in the baseline.")
+    print("  The scores support this change, but they do not prove it. In the report, read")
+    print("  what each eval cannot see, and the behaviors that no eval tests.")
+    print("  If you merge this change, make this run the baseline and commit BASELINE.json:")
+    print(f"  {make_baseline}")
 
 
 def cmd_check(args: argparse.Namespace) -> None:
-    """Run the pinned behaviors against the working tree and say what moved."""
+    """Run the evals of the tested behaviors on the working tree, and compare the scores."""
     import asyncio
 
     from . import check as checker
@@ -160,31 +152,32 @@ def cmd_check(args: argparse.Namespace) -> None:
     quiet.apply()
 
     label = args.label or "working tree"
-    under_test = tuple(args.under_test or ())
+    changed_settings = tuple(args.changed_settings or ())
     only = tuple(args.only or ())
 
     planned = checker.evals_to_run(include_slow=args.include_e2e, only=only)
     if not planned:
         sys.exit("Nothing to run. Every claimed eval was filtered out.")
-    print(f"Running {len(planned)} eval(s) for {len(manifest.pinned())} pinned behaviors, as {label!r}\n")
+    print(f"Running {len(planned)} eval(s) for {len(manifest.tested())} tested behaviors, as {label!r}\n")
 
     name = runstore.new_name(label)
     agent_models = checker.agent_models_for(planned)
     run = checker.run(
         name=name,
         label=label,
-        under_test=under_test,
+        changed_settings=changed_settings,
         include_slow=args.include_e2e,
         only=only,
         agent_models=agent_models,
-        run_eval=checker.langfuse_runner(args, check_id=name, label=label, agent_models=agent_models),
+        run_eval=checker.langfuse_runner(args, run_id=name, label=label, agent_models=agent_models),
     )
     path = runstore.save(run)
-    print(f"\nsaved {path}")
+    print(f"\nSaved {path}")
+    print(f"Run id: {name}")
 
     report = build(current=run, baseline_run=args.baseline)
     note = None
-    if not args.no_review and not report.is_refused:
+    if not args.no_review and not report.is_blocked:
         from .report import judge_model
 
         model = args.judge_model or judge_model()
@@ -210,46 +203,46 @@ def cmd_report(args: argparse.Namespace) -> None:
 def cmd_runs(_: argparse.Namespace) -> None:
     """Every run on disk, newest first, with the baseline marked."""
 
-    from . import baseline as pointer_file
+    from . import baseline as baseline_file
 
-    pointer = pointer_file.read()
+    record = baseline_file.read()
     runs = runstore.all_runs()
     if not runs:
-        print("No runs on this machine. `check` writes the first one.")
+        print("No runs on this computer. `check` makes the first one.")
     for run in runs:
-        mark = "baseline" if pointer and run.name == pointer.check_id else "        "
+        mark = "baseline" if record and run.name == record.run_id else "        "
         scored = len(run.scored)
         print(f"{mark}  {run.name}  {scored:2} scored  {run.provenance.code}  {run.label}")
-    if pointer:
-        here = any(r.name == pointer.check_id for r in runs)
-        where = "cached here" if here else "in Langfuse only"
-        print(f"\nbaseline: {pointer.check_id} ({where})")
-        print(f"  {pointer.why}")
+    if record:
+        here = any(r.name == record.run_id for r in runs)
+        where = "on this computer" if here else "only in Langfuse"
+        print(f"\nbaseline: {record.run_id} ({where})")
+        print(f"  {record.why}")
     else:
-        print("\nNo baseline adopted. `baseline --list` shows what Langfuse holds.")
+        print("\nNo baseline. `baseline --list` shows the runs in Langfuse.")
 
 
 def cmd_baseline(args: argparse.Namespace) -> None:
-    """Adopt a run as the reference, by writing the committed pointer."""
+    """Make a run the baseline, by writing BASELINE.json."""
     from . import remote
 
     if args.list:
-        known = remote.check_ids()
+        known = remote.run_ids()
         if not known:
-            print("No runs in Langfuse carry a check id yet.")
+            print("Langfuse has no runs with a run id yet.")
             return
-        for check_id, entry in list(known.items())[:20]:
-            print(f"  {check_id}  {len(entry['datasets']):2} datasets  {entry['label']}")
+        for run_id, entry in list(known.items())[:20]:
+            print(f"  {run_id}  {len(entry['datasets']):2} datasets  {entry['label']}")
         return
 
     if not args.run:
-        sys.exit("Name a run, or pass --list to see what Langfuse holds.")
+        sys.exit("Give a run id, or use --list to see the runs in Langfuse.")
     path = runstore.set_baseline(args.run, why=args.why, force=args.force)
     run = runstore.baseline()
     assert run is not None
-    print(f"baseline is now {run.name} ({run.label}, {run.provenance.code})")
-    print(f"wrote {path}")
-    print("Commit it: adopting a baseline is a decision, so it is reviewed.")
+    print(f"The baseline is now {run.name} ({run.label}, {run.provenance.code}).")
+    print(f"Wrote {path}.")
+    print("Commit it in your pull request, so that a reviewer sees the new baseline.")
 
 
 def cmd_ensure_configs(_: argparse.Namespace) -> None:
@@ -276,22 +269,22 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     """Rebuild a run from Langfuse into the local cache."""
     from . import remote
 
-    if args.list or not args.check_id:
-        known = remote.check_ids()
+    if args.list or not args.run_id:
+        known = remote.run_ids()
         if not known:
-            print("No runs in Langfuse carry a check id yet.")
+            print("Langfuse has no runs with a run id yet.")
             return
-        for check_id, entry in list(known.items())[:20]:
-            print(f"  {check_id}  {len(entry['datasets']):2} datasets  {entry['label']}")
+        for run_id, entry in list(known.items())[:20]:
+            print(f"  {run_id}  {len(entry['datasets']):2} datasets  {entry['label']}")
         return
-    path = runstore.RUNS_DIR / f"{args.check_id}.json"
+    path = runstore.RUNS_DIR / f"{args.run_id}.json"
     if path.exists() and not args.overwrite:
         print(f"already saved: {path}")
-        _fetch_summary(runstore.load(args.check_id))
+        _fetch_summary(runstore.load(args.run_id))
         print("  pass --overwrite to replace it with what Langfuse holds now")
         return
     try:
-        run = remote.fetch(args.check_id)
+        run = remote.fetch(args.run_id)
     except LookupError as missing:
         sys.exit(str(missing))
     print(f"saved {runstore.save(run, overwrite=args.overwrite)}")
@@ -300,11 +293,11 @@ def cmd_fetch(args: argparse.Namespace) -> None:
 
 def _fetch_summary(run: runstore.Run) -> None:
     holes = runstore.incomplete(run)
-    print(f"  {len(run.scored)} behaviors scored" + (f", {len(holes)} unscored" if holes else ""))
+    print(f"  {len(run.scored)} behaviors with a score" + (f", {len(holes)} without" if holes else ""))
 
 
 def cmd_impact(args: argparse.Namespace) -> None:
-    """What a change means for the baseline, from a git diff."""
+    """Find out if a change needs a new baseline, from a git diff."""
     import subprocess
 
     changed = list(args.paths)
@@ -325,7 +318,7 @@ def cmd_impact(args: argparse.Namespace) -> None:
 
 
 def cmd_behaviors(args: argparse.Namespace) -> None:
-    """What the agent must do, and what holds each part of it."""
+    """What the assistant must do, and which eval tests each behavior."""
     from . import manifest
 
     if args.prompt:
@@ -335,26 +328,26 @@ def cmd_behaviors(args: argparse.Namespace) -> None:
 
     for component in manifest.COMPONENTS:
         behaviors = manifest.behaviors_of(component.id)
-        held = sum(1 for b in behaviors if b.is_pinned)
-        print(f"\n{component.name}  ({held}/{len(behaviors)} pinned)  {component.where}")
+        held = sum(1 for b in behaviors if b.is_tested)
+        print(f"\n{component.name}  ({held}/{len(behaviors)} tested)  {component.where}")
         print(f"  {component.does}")
         for behavior in behaviors:
-            mark = "pinned  " if behavior.is_pinned else "NOT PINNED"
-            held_by = f"{behavior.eval} · {behavior.evaluator}" if behavior.is_pinned else behavior.fix.title
+            mark = "tested    " if behavior.is_tested else "NOT TESTED"
+            held_by = f"{behavior.eval} · {behavior.evaluator}" if behavior.is_tested else behavior.fix.title
             print(f"    {mark}  {behavior.text}")
             print(f"                {held_by}")
 
     counts = manifest.coverage()
     print(
         f"\n{counts['behaviors']} behaviors across {counts['components']} components: "
-        f"{counts['pinned']} pinned, {counts['gaps']} with nothing holding them."
+        f"{counts['tested']} tested, {counts['gaps']} not tested."
     )
     if counts["judged"]:
         judged = ", ".join(b.id for b in manifest.judged())
-        print(f"{counts['judged']} scored by a judge, comparable only while its version holds: {judged}")
+        print(f"{counts['judged']} get a score from a judge model, and compare only with the same judge: {judged}")
     unclaimed = manifest.evals_with_no_behavior()
     if unclaimed:
-        print(f"{len(unclaimed)} live evals claimed by no behavior: {', '.join(unclaimed)}")
+        print(f"{len(unclaimed)} evals test no behavior in manifest.py: {', '.join(unclaimed)}")
 
 
 @dataclass(frozen=True)
@@ -370,55 +363,55 @@ class Entry:
 CATALOGUE = (
     Entry(
         "check",
-        "Run every pinned behavior and say what moved",
-        "after changing a model, a prompt, a tool schema or the agent's code",
+        "Run the evals of all tested behaviors and compare the scores with the baseline",
+        "after you change a model, a prompt, a tool schema or the assistant code",
     ),
     Entry(
         "report",
-        "Re-render the page from the runs already on disk",
-        "to look at the last result again, without spending model calls",
+        "Make the report again from the runs on this computer",
+        "to see the last result again, without model calls",
     ),
     Entry(
         "runs",
-        "List every run on this machine, and which one is the baseline",
-        "to find a run id, or to see whether the baseline is cached here",
+        "List the runs on this computer, and show which one is the baseline",
+        "to find a run id, or to see if the baseline is on this computer",
     ),
     Entry(
         "baseline",
-        "Adopt a run as the reference every later run is compared against",
-        "when you are shipping a change and its numbers are the new expectation",
+        "Make a run the baseline, which the benchmark compares later runs with",
+        "when you merge a change and its scores are the new standard",
         needs_input="a run id and a reason",
     ),
     Entry(
         "behaviors",
-        "Print what the agent must do, and what holds each part of it",
-        "to see the gaps, or to copy the prompt for one behavior",
+        "Show what the assistant must do, and which eval tests each behavior",
+        "to see what is not tested, or to copy the prompt for one behavior",
     ),
     Entry(
         "fetch",
-        "Rebuild a run from Langfuse into the local cache",
-        "when a run reached Langfuse but the local file is missing",
-        needs_input="a check id",
+        "Copy a run from Langfuse to this computer",
+        "when a run is in Langfuse but not on this computer",
+        needs_input="a run id",
     ),
     Entry(
         "impact",
-        "Say whether your change invalidates the baseline",
-        "before pushing; this is the check CI runs",
+        "Find out if your change needs a new baseline",
+        "before you push, because CI does the same check",
     ),
     Entry(
         "status",
-        "Compare what the repo declares against what Langfuse holds",
-        "when a dataset or a prompt looks out of step",
+        "Compare the datasets and prompts in the repository with Langfuse",
+        "when a dataset or a prompt in Langfuse looks different",
     ),
     Entry(
         "ensure-configs",
-        "Create the Langfuse score configs the evaluators write to",
-        "once, when setting up a new Langfuse project",
+        "Make the Langfuse score configs that the evaluators write to",
+        "one time, when you set up a new Langfuse project",
     ),
     Entry(
         "rubric",
-        "Print the structural rubric of a known-good app, to copy into an end-to-end item",
-        "when adding an end-to-end item",
+        "Show the structural rubric of a correct app, to copy into an end-to-end item",
+        "when you add an end-to-end item",
         needs_input="a path to an app clone",
     ),
 )
@@ -431,8 +424,8 @@ def _describe(name: str) -> str:
 def menu() -> int:
     """The command list, with what each does and when it is run."""
     print()
-    print("  The workbench. One command runs the pinned behaviors against your")
-    print("  working tree and says what your change moved.")
+    print("  The benchmark of the assistant. `check` runs the evals on your working tree")
+    print("  and compares the scores with the baseline.")
     print()
     width = max(len(e.name) for e in CATALOGUE)
     for index, entry in enumerate(CATALOGUE, 1):
@@ -489,7 +482,7 @@ def _ask_for(entry: Entry) -> list[str] | None:
         name = runs[int(picked) - 1].name if picked.isdigit() and 1 <= int(picked) <= len(runs) else picked
         why = input("  Why is this the baseline: ").strip()
         if not why:
-            print("  A baseline records why it was adopted, so that is required.")
+            print("  A baseline must have a reason.")
             return None
         return [name, "--why", why]
     if entry.name == "rubric":
@@ -531,23 +524,26 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help=_describe("status")).set_defaults(func=cmd_status)
 
     fetch_parser = sub.add_parser("fetch", help=_describe("fetch"))
-    fetch_parser.add_argument("check_id", nargs="?", help="a check id from Langfuse")
-    fetch_parser.add_argument("--list", action="store_true", help="what Langfuse holds")
+    fetch_parser.add_argument("run_id", nargs="?", help="a run id from Langfuse")
+    fetch_parser.add_argument("--list", action="store_true", help="list the runs in Langfuse")
     fetch_parser.add_argument("--overwrite", action="store_true", help="replace a run already in the local cache")
     fetch_parser.set_defaults(func=cmd_fetch)
 
     impact_parser = sub.add_parser("impact", help=_describe("impact"))
     impact_parser.add_argument("paths", nargs="*", help="changed paths, default a git diff")
     impact_parser.add_argument("--against", default=impact.DEFAULT_BASE_REF, help="the base ref")
-    impact_parser.add_argument("--strict", action="store_true", help="exit non-zero when a re-baseline is missing")
+    impact_parser.add_argument("--strict", action="store_true", help="fail when the change needs a new baseline")
     impact_parser.set_defaults(func=cmd_impact)
 
     check_parser = sub.add_parser("check", help=_describe("check"))
     check_parser.add_argument("--label", help="what this run is, e.g. 'new loop prompt'")
     check_parser.add_argument(
-        "--under-test",
+        "--changed",
         action="append",
-        help="an axis you meant to change, so a difference on it does not refuse the comparison",
+        dest="changed_settings",
+        choices=BLOCKING_SETTINGS,
+        metavar="SETTING",
+        help="a setting that you changed on purpose, so the comparison continues: " + ", ".join(BLOCKING_SETTINGS),
     )
     check_parser.add_argument("--only", action="append", help="limit to one eval, repeatable")
     check_parser.add_argument("--include-e2e", action="store_true", help="also run the slow builds")
@@ -555,7 +551,7 @@ def _parser() -> argparse.ArgumentParser:
     check_parser.add_argument("--judge-model", default=None)
     check_parser.add_argument(
         "--baseline",
-        help="compare against this run instead of the committed pointer, for an A/B",
+        help="compare with this run, not with the baseline, for an A/B test",
     )
     check_parser.add_argument("--out")
     check_parser.add_argument("--max-concurrency", type=int, default=5)
@@ -568,7 +564,7 @@ def _parser() -> argparse.ArgumentParser:
     report_parser = sub.add_parser("report", help=_describe("report"))
     report_parser.add_argument(
         "--baseline",
-        help="compare against this run instead of the committed pointer, for an A/B",
+        help="compare with this run, not with the baseline, for an A/B test",
     )
     report_parser.add_argument("--out")
     report_parser.set_defaults(func=cmd_report)
@@ -576,10 +572,10 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("runs", help=_describe("runs")).set_defaults(func=cmd_runs)
 
     baseline_parser = sub.add_parser("baseline", help=_describe("baseline"))
-    baseline_parser.add_argument("run", nargs="?", help="a check id, local or in Langfuse")
-    baseline_parser.add_argument("--list", action="store_true", help="what Langfuse holds")
-    baseline_parser.add_argument("--why", default="", help="why this run is the baseline, kept in the commit")
-    baseline_parser.add_argument("--force", action="store_true", help="adopt a run that did not score everything")
+    baseline_parser.add_argument("run", nargs="?", help="a run id, on this computer or in Langfuse")
+    baseline_parser.add_argument("--list", action="store_true", help="list the runs in Langfuse")
+    baseline_parser.add_argument("--why", default="", help="why this run is the baseline, kept in BASELINE.json")
+    baseline_parser.add_argument("--force", action="store_true", help="use a run that has no score for some behaviors")
     baseline_parser.set_defaults(func=cmd_baseline)
 
     return parser
