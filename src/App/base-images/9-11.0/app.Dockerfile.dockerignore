@@ -1,0 +1,13 @@
+# global.json can pin an SDK that the build image does not have.
+global.json
+.dockerignore
+.env
+.git
+.gitignore
+.vs
+.vscode
+docker-compose.yml
+docker-compose.*.yml
+**/bin
+**/obj
+**/node_modules
