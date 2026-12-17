@@ -63,13 +63,7 @@ func newAppTemplate(t *testing.T, packageVersion string) string {
 func writeAppTemplateFiles(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for path, content := range files {
-		full := filepath.Join(root, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatalf("create %s: %v", filepath.Dir(full), err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatalf("write %s: %v", path, err)
-		}
+		writeFile(t, filepath.Join(root, filepath.FromSlash(path)), content)
 	}
 }
 
