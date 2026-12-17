@@ -14,7 +14,10 @@ internal sealed class ProjectFramework(
     ProjectReferenceItems? parentBuildProps = null
 ) : IMigration
 {
-    public string Id => "project.framework";
+    /// <summary>The ID of the move to the v9 framework, which the other v9 migrations require.</summary>
+    public const string MigrationId = "project.framework";
+
+    public string Id => MigrationId;
     public string Name => "Project file";
     public string CleanMessage =>
         studioProjects is not null

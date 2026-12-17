@@ -324,7 +324,8 @@ internal sealed class V8ToV9Upgrade(
             new AppMetadataProperties(),
             new AppResourcesParameterNames(),
             new RedundantUsings(),
-            new RemovedApis(),
+            // Reports what the C# migrations leave, so it waits for them as they wait for the framework.
+            new Requiring(new RemovedApis(), ProjectFramework.MigrationId, onlyToEdit: false),
             new Application(),
             new DataTypes(),
             new TextResources(),
@@ -392,12 +393,14 @@ internal sealed class V8ToV9Upgrade(
             new SchemaRefs(usePackageVersion: !useStudioProjects),
         ];
         // An app must never end up with v9 code or configuration on v8 packages. Checks can still report.
-        return [framework, .. after.Select(migration => new Requiring(migration, framework.Id))];
+        return [framework, .. after.Select(migration => new Requiring(migration, framework.Id, onlyToEdit: true))];
     }
 
-    private static Requiring InTaskFolders(IMigration migration) => new(migration, TaskFolders.MigrationId);
+    private static Requiring InTaskFolders(IMigration migration) =>
+        new(migration, TaskFolders.MigrationId, onlyToEdit: false);
 
-    private sealed class Requiring(IMigration inner, string requiredId) : IMigration
+    // A migration that requires another, or, with onlyToEdit, one that requires it when it edits and can check without it.
+    private sealed class Requiring(IMigration inner, string requiredId, bool onlyToEdit) : IMigration
     {
         public string Id => inner.Id;
         public string Name => inner.Name;
@@ -406,7 +409,7 @@ internal sealed class V8ToV9Upgrade(
         public void Define(MigrationBuilder migration)
         {
             inner.Define(migration);
-            if (migration.HasEdits)
+            if (migration.HasEdits || !onlyToEdit)
                 migration.Requires(requiredId);
         }
     }

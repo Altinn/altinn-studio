@@ -31,7 +31,11 @@ public sealed class V8ToV9FrameworkRequirementTests
         Assert.NotEmpty(checks);
         Assert.Contains(editors, migration => migration.Id == "project.assemblyName");
         Assert.All(editors, migration => Assert.Contains(FrameworkId, migration.Requires));
-        Assert.All(checks, migration => Assert.DoesNotContain(FrameworkId, migration.Requires));
+        // Only the check of what the C# migrations leave requires the framework, as they do.
+        Assert.Equal(
+            ["csharp.removedApis"],
+            checks.Where(migration => migration.Requires.Contains(FrameworkId)).Select(migration => migration.Id)
+        );
 
         var swashbuckle = migrations.Single(m => m.Id == "project.swashbuckle");
         Assert.Equal("No Swashbuckle.AspNetCore package reference", swashbuckle.CleanMessage);
@@ -138,6 +142,9 @@ public sealed class V8ToV9FrameworkRequirementTests
             Assert.Empty(step.ChangedFiles);
         }
 
+        // The check of what the C# migrations leave waits with them.
+        Assert.Equal(StepStatus.Blocked, run.Step("csharp.removedApis").Status);
+        Assert.Contains(FrameworkId, run.Step("csharp.removedApis").BlockedBy);
         Assert.Equal(StepStatus.Manual, run.Step("app.dataTypes").Status);
     }
 

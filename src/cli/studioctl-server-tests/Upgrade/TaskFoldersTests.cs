@@ -71,6 +71,7 @@ public sealed class TaskFoldersTests
         Assert.Equal(["layouts.conditionalRendering"], pdf.BlockedBy);
         Assert.Contains("\"enablePdfCreation\":true", run.Text(AppPaths.Metadata), StringComparison.Ordinal);
         Assert.Equal(StepStatus.Completed, run.Step("app.schemaRefs").Status);
+        Assert.Equal(StepStatus.Completed, run.Step("app.allowedContributors").Status);
         Assert.Contains(
             "https://altinn.studio/designer/app-dist/9.0.0/schemas/json/application/application-metadata.schema.v1.json",
             run.Text(AppPaths.Metadata),
