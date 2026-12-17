@@ -40,12 +40,19 @@ spec:
             - containerPort: {{ .Values.image.containerPorts.lhci }}
             - name: health
               containerPort: 10254
-          # Give nginx time for its first background DNS lookups before the Service sends it traffic.
+          # Keep the old pod serving until nginx can reach at least one upstream.
+          # Kubelet stops checking upstreams after the first success.
+          startupProbe:
+            httpGet:
+              path: /startupz
+              port: health
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
           readinessProbe:
             httpGet:
               path: /healthz
               port: health
-            initialDelaySeconds: 10
             periodSeconds: 5
             timeoutSeconds: 2
             failureThreshold: 3
@@ -54,7 +61,6 @@ spec:
             httpGet:
               path: /healthz
               port: health
-            initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 2
             failureThreshold: 5

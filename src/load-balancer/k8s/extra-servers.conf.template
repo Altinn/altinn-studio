@@ -1,9 +1,31 @@
-# Kubelet probes reach this port on the pod only. A backend outage must not take other routes offline.
+# Kubelet probes reach this port on the pod only.
 server {
   listen 10254;
   access_log off;
   otel_trace off;
 
+  # nginx can start before it has resolved any upstream. Exercise the same upstream
+  # groups as real requests, with an independent fallback if Designer is down.
+  proxy_method GET;
+  proxy_pass_request_headers off;
+  proxy_pass_request_body off;
+  proxy_set_header Content-Length "";
+  proxy_connect_timeout 1s;
+  proxy_read_timeout 1s;
+  proxy_next_upstream off;
+
+  location = /startupz {
+    proxy_pass http://designer/health/;
+    proxy_intercept_errors on;
+    error_page 500 502 503 504 = /check-observability;
+  }
+
+  location = /check-observability {
+    internal;
+    proxy_pass http://observability_proxy/health/live;
+  }
+
+  # Once started, a backend outage must not take other routes offline.
   location = /healthz {
     return 200;
   }
