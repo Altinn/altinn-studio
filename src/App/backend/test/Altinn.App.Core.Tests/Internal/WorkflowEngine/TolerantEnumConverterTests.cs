@@ -163,6 +163,7 @@ public class TolerantEnumConverterTests
     [Theory]
     [InlineData("42")]
     [InlineData("\"42\"")]
+    [InlineData("7")] // a retired status
     [InlineData("-1")]
     [InlineData("1.5")]
     [InlineData("99999999999999999999")]

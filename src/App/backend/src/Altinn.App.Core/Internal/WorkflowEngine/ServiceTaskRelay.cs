@@ -364,12 +364,7 @@ internal sealed class ServiceTaskRelay
                 collectionKey,
                 cancellationToken: cancellationToken
             );
-            if (
-                !workflows.Any(workflow =>
-                    workflow.IdempotencyKey == idempotencyKey
-                    && workflow.OverallStatus != PersistentItemStatus.Abandoned
-                )
-            )
+            if (!workflows.Any(workflow => workflow.IdempotencyKey == idempotencyKey))
             {
                 throw;
             }
