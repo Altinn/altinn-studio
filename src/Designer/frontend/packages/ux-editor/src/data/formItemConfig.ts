@@ -449,11 +449,6 @@ export const formItemConfigs = {
     },
     icon: LongTextIcon,
   },
-  [ComponentType.AddToList]: {
-    name: ComponentType.AddToList,
-    defaultProperties: { title: '', dataModelBindings: { data: '' } },
-    icon: TasklistIcon,
-  },
   [ComponentType.Audio]: {
     name: ComponentType.Audio,
     defaultProperties: { audio: { src: {} } },
@@ -498,11 +493,6 @@ export const formItemConfigs = {
     name: ComponentType.SigningDocumentList,
     defaultProperties: {},
     icon: FileTextIcon,
-  },
-  [ComponentType.SimpleTable]: {
-    name: ComponentType.SimpleTable,
-    defaultProperties: { title: '', columns: [] },
-    icon: TableIcon,
   },
   [ComponentType.Tabs]: {
     name: ComponentType.Tabs,
@@ -702,8 +692,6 @@ export const allComponents: KeyValuePairs<ComponentType[]> = {
     ComponentType.SigneeList,
     ComponentType.SigningActions,
     ComponentType.SigningDocumentList,
-    ComponentType.AddToList,
-    ComponentType.SimpleTable,
   ],
 };
 export const subformLayoutComponents: FormItemConfigEntry[] = [

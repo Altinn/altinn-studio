@@ -196,10 +196,10 @@ class TestTheDatasetTabStaysLegible:
 
         for entry in registry.live():
             description = entry.langfuse_description(1)
-            pinned = [b for b in manifest.for_eval(entry.name) if b.is_pinned]
-            if pinned:
+            tested = [b for b in manifest.for_eval(entry.name) if b.is_tested]
+            if tested:
                 assert "Holds:" in description, entry.name
-                evaluator = pinned[0].evaluator
+                evaluator = tested[0].evaluator
                 assert evaluator and evaluator in description, entry.name
             else:
                 assert "prove nothing" in description or "No behavior" in description, entry.name

@@ -102,14 +102,13 @@ internal sealed class Scheduler(
         var step = ran.NotDerived is { } missing
             ? Step(graph.Migrations[index], StepStatus.Blocked, [], blockedBy: [.. blockedBy, missing.Id])
             : Outcome(graph.Migrations[index], ran, blockedBy);
-        if (step.Status is StepStatus.Completed or StepStatus.Manual)
+        if (step.Status is StepStatus.Completed or StepStatus.Manual && ran.Writes.Count > 0)
         {
             foreach (var write in ran.Writes)
             {
                 // Nothing that ran beside it may have changed a file it edits, or put one where it creates one.
                 if (!ReferenceEquals(_current.Find(write.Path)?.Content, write.Before))
                     throw new InvalidOperationException($"{write.Path} changed while '{step.Id}' was editing it.");
-                _current = write.After is null ? _current.Without(write.Path) : _current.With(write.Path, write.After);
                 if (!_changedBy.TryGetValue(write.Path, out var migrations))
                 {
                     migrations = [];
@@ -117,6 +116,7 @@ internal sealed class Scheduler(
                 }
                 migrations.Add(step.Id);
             }
+            _current = _current.Apply(ran.Writes);
         }
         End(index, step);
     }

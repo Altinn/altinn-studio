@@ -53,6 +53,9 @@ internal static class RemovedTelemetryApis
         "UseAzureMonitorExporter"
     );
 
+    private static readonly IReadOnlySet<string> _commonTypeNames = _commonTypes.Keys.ToHashSet(StringComparer.Ordinal);
+    private static readonly IReadOnlySet<string> _otlpExporter = Names("UseOtlpExporter");
+
     /// <summary>
     /// The SDK no longer comes with the app library. Code that uses it does not compile in v9, or, where the project
     /// references the SDK itself, sends nothing: v9 gives it no connection string. Nor does it give one to an Azure
@@ -96,7 +99,7 @@ internal static class RemovedTelemetryApis
             + "SDK does not allow it next to the app libraries' own OTLP exporter. Remove it; the libraries already "
             + "export over OTLP. To send telemetry to a destination of the app's own as well, add a named exporter, such "
             + "as AddOtlpExporter(\"my-backend\", options => ...), with ConfigureOpenTelemetryTracerProvider. Found at:",
-        file => Calls(file.Root, Names("UseOtlpExporter"))
+        file => Calls(file.Root, _otlpExporter)
     );
 
     // A name written with the namespace of the SDK is found once, as a whole.
@@ -118,8 +121,7 @@ internal static class RemovedTelemetryApis
             return file.GlobalUsings.Contains(@namespace) || file.Names.Imports(use.At, @namespace);
         }
 
-        var names = _commonTypes.Keys.ToHashSet(StringComparer.Ordinal);
-        return Types(file.Root, names).Where(Imports);
+        return Types(file.Root, _commonTypeNames).Where(Imports);
     }
 
     // The type a use names: the name, or for a declaration Type : Name, the name in the base list.

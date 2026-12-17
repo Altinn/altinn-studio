@@ -39,6 +39,13 @@ internal sealed class RemovedTextService : IMigration
             foreach (var file in files)
             {
                 var root = file.Root;
+                var index = CSharpFileIndex.Of(root);
+                if (
+                    !index.HasIdentifier(TextType)
+                    && !index.HasIdentifier("TextClient")
+                    && !index.HasIdentifier("GetText")
+                )
+                    continue;
                 // IAppResources has more members than IText. A class that implements IText, and code that names the
                 // implementation, is ported by a person, and the file is left whole until then.
                 var manual = root.DescendantNodes()
