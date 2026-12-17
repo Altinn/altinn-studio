@@ -558,14 +558,15 @@ claims open mailboxes past their `deadline` and runs **exactly the routine a clo
 two half-closures.
 
 **`MailboxSweepInterval` is a term in the callback-token lifetime bound** derived on `MaxMailboxTimeout`. A receiver
-parks until its deadline plus at most one interval, so raising the interval raises the worst case, and
-`CallbackTokenLifetimeInvariantTests` fails rather than letting a receiver park past its token's validity.
+parks until its deadline plus one interval, or longer if its mailbox's row is locked when the sweep runs. Raising the
+interval raises the worst case, and `CallbackTokenLifetimeInvariantTests` fails rather than letting a receiver park past
+its token's validity.
 
 - **The claim is the lock.** `FOR UPDATE SKIP LOCKED` takes the row lock the close needs, and leaves a mailbox someone
   else holds for the next tick.
 - **One transaction per mailbox.** A close that throws leaves only that mailbox open. Otherwise one failure would wedge
   the sweep, since it orders candidates by deadline and that mailbox would lead every batch.
-- **A tick drains.** Passes repeat until nothing is overdue, so "at most one interval" holds during a mass timeout. A
+- **A tick drains.** Passes repeat until nothing is overdue, so a mass timeout does not spill into later ticks. A
   pass that closes nothing ends the tick, so failing mailboxes wait for the next tick instead of spinning.
 - **Nothing is enqueued.** The workflow that concludes the exchange already exists, and closing releases it.
 

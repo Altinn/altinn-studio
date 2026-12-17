@@ -84,7 +84,8 @@ name.
   within one more `MaintenanceInterval`. A later fetch claims it once it is eligible and picked: a fetch takes a limited
   batch and skips locked rows, so a busy engine, a backoff or a namespace throttle can delay the claim. After
   `MaxReclaimCount` reclaims the engine fails it instead.
-- A parked receiver is released by its message, or at the latest one `MailboxSweepInterval` after its deadline.
+- A parked receiver is released by its message, or when the deadline sweep closes its mailbox. The sweep runs every
+  `MailboxSweepInterval`. It skips a mailbox whose row is locked and tries it again on the next run.
 - A canceled workflow that is running has its command's cancellation token signaled within one
   `CancellationWatcherInterval`. It stops as fast as the command honors the token. A canceled workflow that is not
   running is marked `Canceled` on the next fetch, once its dependencies are terminal. A parked receiver is not fetched,
