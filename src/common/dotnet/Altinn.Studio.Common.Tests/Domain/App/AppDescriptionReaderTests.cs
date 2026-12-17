@@ -763,93 +763,6 @@ public sealed class AppDescriptionReaderTests
         );
     }
 
-    // A developer of the libraries runs an app against a checkout of them beside it.
-    [Theory]
-    [InlineData("../../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj")]
-    [InlineData("..\\..\\altinn-studio\\src\\App\\backend\\src\\Altinn.App.Api\\Altinn.App.Api.csproj")]
-    [InlineData("../../app-lib-dotnet/src/Altinn.App.Core/Altinn.App.Core.csproj")]
-    [InlineData("..\\..\\app-lib-dotnet\\src\\Altinn.App.Core\\Altinn.App.Core.csproj")]
-    [InlineData("/home/developer/altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj")]
-    [InlineData("C:\\code\\app-lib-dotnet\\src\\Altinn.App.Api\\Altinn.App.Api.csproj")]
-    public void Build_DescribesAnAppThatReferencesTheLibrariesSourceAsOneThatBuildsThemFromSource(string reference)
-    {
-        var reader = new AppDescriptionReader();
-        Read(
-            reader,
-            "App/App.csproj",
-            "<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.0\" />"
-                + $"<ProjectReference Include=\"{reference}\" /></ItemGroup></Project>"
-        );
-
-        var app = Assert.IsType<AppDescription.FormsApp.LibraryFromSource>(reader.Build());
-
-        Assert.Equal(reference, app.SourceReference);
-        Assert.Null(app.LibraryReference);
-        Assert.Equal(reference, WellFormed(app.AppProject!).LibrarySourceReference);
-    }
-
-    [Fact]
-    public void Build_FindsTheLibrariesSourceThroughAProjectTheAppProjectReferences()
-    {
-        const string Source = "../../altinn-studio/src/App/backend/src/Altinn.App.Core/Altinn.App.Core.csproj";
-        var reader = new AppDescriptionReader();
-        Read(
-            reader,
-            "App/App.csproj",
-            "<Project><ItemGroup><ProjectReference Include=\"../Shared/Shared.csproj\" /></ItemGroup></Project>"
-        );
-        Read(
-            reader,
-            "Shared/Shared.csproj",
-            $"<Project><ItemGroup><ProjectReference Include=\"{Source}\" /></ItemGroup></Project>"
-        );
-
-        var app = Assert.IsType<AppDescription.FormsApp.LibraryFromSource>(reader.Build());
-
-        Assert.Equal(Source, app.SourceReference);
-    }
-
-    // Only a reference out of the app, to the project of Altinn.App.Api or Altinn.App.Core in a checkout of the
-    // libraries, is to their source.
-    [Theory]
-    [InlineData("../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj")]
-    [InlineData("../../libraries/src/Altinn.App.Api/Altinn.App.Api.csproj")]
-    [InlineData("../../altinn-studio/src/App/backend/src/Altinn.App.Analyzers/Altinn.App.Analyzers.csproj")]
-    [InlineData("../../altinn-studio/src/App/backend/src/Altinn.App.Api/Other.csproj")]
-    [InlineData("../../altinn-studio/Altinn.App.Api.csproj")]
-    [InlineData("../../altinn-studio/src/Altinn.App.Api/Altinn.App.Api.csproj.user")]
-    [InlineData("$(LibrariesRoot)/altinn-studio/src/Altinn.App.Api/Altinn.App.Api.csproj")]
-    public void Build_DoesNotTakeAnotherProjectReferenceForTheLibrariesSource(string reference)
-    {
-        var reader = new AppDescriptionReader();
-        Read(
-            reader,
-            "App/App.csproj",
-            "<Project><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.0\" />"
-                + $"<ProjectReference Include=\"{reference}\" /></ItemGroup></Project>"
-        );
-
-        var app = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(reader.Build());
-
-        Assert.Null(WellFormed(app.AppProject!).LibrarySourceReference);
-    }
-
-    [Fact]
-    public void Build_DoesNotTakeTheLibrariesSourceFromAProjectTheAppProjectDoesNotReference()
-    {
-        var reader = new AppDescriptionReader();
-        Read(reader, "App/App.csproj", Project("Altinn.App.Api", "8.11.0"));
-        Read(
-            reader,
-            "App.Tests/App.Tests.csproj",
-            "<Project><ItemGroup><ProjectReference "
-                + "Include=\"../../altinn-studio/src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj\" />"
-                + "</ItemGroup></Project>"
-        );
-
-        Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(reader.Build());
-    }
-
     // A project that the app's project does not reference shows that the app is a forms app, but not which generation
     // it is written for. The same holds for one that it references only when a condition holds.
     [Theory]
@@ -995,7 +908,7 @@ public sealed class AppDescriptionReaderTests
             typeof(FormsAppLibrary),
         ];
 
-        Assert.Equal(17, types.Length);
+        Assert.Equal(16, types.Length);
         Assert.All(types, type => Assert.Empty(type.GetConstructors()));
     }
 
