@@ -15,8 +15,8 @@ namespace Altinn.App.Core.Features.Maskinporten;
 /// the empty file alone, so every field <see cref="MaskinportenSettings"/> holds counts as something read -
 /// including the key, which no annotation requires.</para>
 /// <para>Where the failure surfaces depends on where the app runs. On the platform, where every app has a
-/// provisioned client, the app is not ready until the file is there, and
-/// <see cref="MaskinportenSettingsStartupCheck"/> reads the credentials at host startup once it is. On a local
+/// provisioned client, the app is not ready until the file is there and its validators accept it, and
+/// <see cref="MaskinportenSettingsStartupCheck"/> reads the credentials at host startup once it is there. On a local
 /// run the app starts, and this message reaches the
 /// developer on the first token request instead, through <see cref="MaskinportenClient.Settings"/>, which
 /// wraps it. Either way a file that appears or is rotated afterwards reaches a running app without a restart,

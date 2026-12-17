@@ -1,5 +1,6 @@
 using System.Net;
 using Altinn.App.Api.Tests.Data;
+using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -57,7 +58,57 @@ public sealed class HealthPathsTests : IDisposable
         Assert.Equal(HttpStatusCode.ServiceUnavailable, await StatusOf(client, "/health/ready"));
 
         RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
-        Assert.Equal(HttpStatusCode.OK, await StatusOf(client, "/health/ready"));
+        await ReadyTurns(client, HttpStatusCode.OK);
+    }
+
+    /// <summary>
+    /// A file that is there is not enough: readiness holds each file to the rule its startup check holds it to, so
+    /// an app with credentials or codes it cannot use takes no traffic, and says what is wrong without the values. A
+    /// file that is mended turns the app ready, and one that turns unusable turns it not ready, without a restart.
+    /// </summary>
+    [Fact]
+    public async Task Ready_WaitsForUsableFiles_WhenDeployed()
+    {
+        await using WebApplication app = await Start(_platformHostName);
+        using HttpClient client = ClientFor(app);
+        string maskinporten = PathOf(ProvisionedSecretFiles.Maskinporten);
+        string appCodes = PathOf(ProvisionedSecretFiles.AppCodes);
+
+        await File.WriteAllTextAsync(
+            maskinporten,
+            """{ "MaskinportenSettings": { "ClientId": "incomplete-client" } }"""
+        );
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
+        string description = await ReadyTurnsNotReady(app, client, "maskinporten-settings.json");
+        Assert.Contains("cannot use maskinporten-settings.json", description, StringComparison.Ordinal);
+        Assert.Contains("Authority", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("incomplete-client", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("app-codes.json", description, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, await StatusOf(client, "/health/live"));
+
+        RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
+        await ReadyTurns(client, HttpStatusCode.OK);
+
+        const string shortCode = "too-short";
+        await File.WriteAllTextAsync(
+            appCodes,
+            $$"""
+            {
+              "AppCodes": {
+                "WorkflowEngineCallback": [
+                  { "Id": "short", "Code": "{{shortCode}}", "ExpiresAt": "2999-01-01T00:00:00Z" }
+                ]
+              }
+            }
+            """
+        );
+        description = await ReadyTurnsNotReady(app, client, "app-codes.json");
+        Assert.Contains("shorter than 16 bytes", description, StringComparison.Ordinal);
+        Assert.DoesNotContain(shortCode, description, StringComparison.Ordinal);
+        Assert.DoesNotContain("maskinporten-settings.json", description, StringComparison.Ordinal);
+
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
+        await ReadyTurns(client, HttpStatusCode.OK);
     }
 
     /// <summary>
@@ -72,7 +123,7 @@ public sealed class HealthPathsTests : IDisposable
 
         RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory, "appeared-client");
         RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
-        Assert.Equal(HttpStatusCode.OK, await StatusOf(client, "/health/ready"));
+        await ReadyTurns(client, HttpStatusCode.OK);
 
         var maskinporten =
             app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Core.Features.Maskinporten.Models.MaskinportenSettings>>();
@@ -170,6 +221,54 @@ public sealed class HealthPathsTests : IDisposable
         );
         await app.StartAsync();
         return app;
+    }
+
+    private string PathOf(ProvisionedSecretFile file) =>
+        Path.Join(RuntimeDirectoryTestEnvironment.ProvisionedSecretsOf(_runtimeDirectory), file.FileName);
+
+    /// <summary>
+    /// Waits for <c>/health/ready</c> to answer <paramref name="status"/>. The libraries poll the files, so a change
+    /// reaches the app within seconds rather than at once.
+    /// </summary>
+    private static async Task ReadyTurns(HttpClient client, HttpStatusCode status)
+    {
+        HttpStatusCode last = await StatusOf(client, "/health/ready");
+        for (var deadline = DateTime.UtcNow.AddSeconds(30); last != status && DateTime.UtcNow < deadline; )
+        {
+            await Task.Delay(100);
+            last = await StatusOf(client, "/health/ready");
+        }
+
+        Assert.Equal(status, last);
+    }
+
+    /// <summary>
+    /// Waits for the app to be not ready because of <paramref name="fileName"/> and no other file, and returns why.
+    /// </summary>
+    private static async Task<string> ReadyTurnsNotReady(WebApplication app, HttpClient client, string fileName)
+    {
+        var health = app.Services.GetRequiredService<HealthCheckService>();
+        string? description = null;
+        for (var deadline = DateTime.UtcNow.AddSeconds(30); DateTime.UtcNow < deadline; await Task.Delay(100))
+        {
+            HealthReport report = await health.CheckHealthAsync();
+            description = report.Entries["provisioned_secrets"].Description;
+            if (
+                description is not null
+                && ProvisionedSecretFiles.All.All(file =>
+                    description.Contains(file.FileName, StringComparison.Ordinal) == (file.FileName == fileName)
+                )
+                && description.Contains($"cannot use {fileName}", StringComparison.Ordinal)
+            )
+            {
+                break;
+            }
+        }
+
+        Assert.NotNull(description);
+        Assert.Contains($"cannot use {fileName}", description, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, await StatusOf(client, "/health/ready"));
+        return description;
     }
 
     private static HttpClient ClientFor(WebApplication app) =>
