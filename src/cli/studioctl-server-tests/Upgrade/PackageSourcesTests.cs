@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
@@ -19,9 +20,12 @@ public sealed class PackageSourcesTests
         """;
 
     // A source answers from what it is given for each address, and that nothing is there for any other.
-    private sealed class FakeSource(Dictionary<string, string> documents) : HttpMessageHandler
+    private sealed class FakeSource(
+        Dictionary<string, string> documents,
+        Func<string, Task<HttpResponseMessage>>? respond = null
+    ) : HttpMessageHandler
     {
-        public List<string> Asked { get; } = [];
+        public ConcurrentQueue<string> Asked { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -29,12 +33,12 @@ public sealed class PackageSourcesTests
         )
         {
             var address = request.RequestUri?.AbsoluteUri ?? "";
-            Asked.Add(address);
-            return Task.FromResult(
-                documents.TryGetValue(address, out var document)
-                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(document) }
-                    : new HttpResponseMessage(HttpStatusCode.NotFound)
-            );
+            Asked.Enqueue(address);
+            if (documents.TryGetValue(address, out var document))
+                return Task.FromResult(
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(document) }
+                );
+            return respond?.Invoke(address) ?? Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
     }
 
@@ -298,273 +302,159 @@ public sealed class PackageSourcesTests
     }
 
     [Fact]
-    public async Task ReadFromVersionSkipsPagesBelowMinimumAndFetchesMissingOrMalformedBounds()
+    public async Task AllPagesAreReadRegardlessOfMissingMalformedOrOldBounds()
     {
-        var token = TestContext.Current.CancellationToken;
         var source = new FakeSource(
             new()
             {
                 [Source] = ServiceIndex,
                 ["https://packages.test/registration/altinn.app.api/index.json"] = """
                 {"items":[
-                  {"@id":"https://packages.test/registration/altinn.app.api/page/1.json","lower":"1.0.0","upper":"8.9.9"},
-                  {"@id":"https://packages.test/registration/altinn.app.api/page/2.json","lower":"9.0.0-preview.1","upper":"9.0.0"},
-                  {"@id":"https://packages.test/registration/altinn.app.api/page/3.json"},
-                  {"@id":"https://packages.test/registration/altinn.app.api/page/4.json","lower":"bad","upper":"not-a-version"}
+                  {"@id":"https://packages.test/old","lower":"1.0.0","upper":"8.9.9"},
+                  {"@id":"https://packages.test/missing"},
+                  {"@id":"https://packages.test/bad","lower":"bad","upper":"not-a-version"},
+                  {"@id":"https://packages.test/types","lower":2,"upper":{}}
                 ]}
                 """,
-                ["https://packages.test/registration/altinn.app.api/page/1.json"] =
-                    $$"""{"items":[{{Leaf("8.12.0")}}]}""",
-                ["https://packages.test/registration/altinn.app.api/page/2.json"] =
-                    $$"""{"items":[{{Leaf("9.0.0-preview.18")}},{{Leaf("9.0.0")}}]}""",
-                ["https://packages.test/registration/altinn.app.api/page/3.json"] =
-                    $$"""{"items":[{{Leaf("9.1.0")}}]}""",
-                ["https://packages.test/registration/altinn.app.api/page/4.json"] =
-                    $$"""{"items":[{{Leaf("9.2.0")}}]}""",
+                ["https://packages.test/old"] = $$"""{"items":[{{Leaf("8.0.0")}}]}""",
+                ["https://packages.test/missing"] = $$"""{"items":[{{Leaf("9.0.0")}}]}""",
+                ["https://packages.test/bad"] = $$"""{"items":[{{Leaf("9.1.0")}}]}""",
+                ["https://packages.test/types"] = $$"""{"items":[{{Leaf("9.2.0")}}]}""",
             }
         );
         using var http = new HttpMessageInvoker(source);
 
-        var (package, unread) = await new PackageSources([Source], http).ReadFromVersion(
+        var (package, unread) = await new PackageSources([Source], http).Read(
             "Altinn.App.Api",
-            NuGetVersion.Parse("9.0.0-preview.18"),
-            token
+            TestContext.Current.CancellationToken
         );
 
         Assert.Empty(unread);
         Assert.NotNull(package);
         Assert.Equal(
-            ["9.0.0-preview.18", "9.0.0", "9.1.0", "9.2.0"],
+            ["8.0.0", "9.0.0", "9.1.0", "9.2.0"],
             package.Versions.Select(version => version.Version.ToString())
         );
-        Assert.DoesNotContain("https://packages.test/registration/altinn.app.api/page/1.json", source.Asked);
-        Assert.Contains("https://packages.test/registration/altinn.app.api/page/2.json", source.Asked);
-        Assert.Contains("https://packages.test/registration/altinn.app.api/page/3.json", source.Asked);
-        Assert.Contains("https://packages.test/registration/altinn.app.api/page/4.json", source.Asked);
     }
 
-    [Fact]
-    public async Task ReadFromVersionReturnsEmptyPackageWhenAllPagesAreBelowMinimum()
+    [Theory]
+    [InlineData("""{"items":[{"items":[]}]}""")]
+    [InlineData("""{"items":[{"items":[{"catalogEntry":{"version":"bad"}}]}]}""")]
+    public async Task ARegistrationWithoutValidVersionsDoesNotIdentifyAPackage(string index)
     {
-        var token = TestContext.Current.CancellationToken;
         var source = new FakeSource(
-            new()
-            {
-                [Source] = ServiceIndex,
-                ["https://packages.test/registration/altinn.app.api/index.json"] = """
-                {"items":[
-                  {"@id":"https://packages.test/registration/altinn.app.api/page/1.json","lower":"1.0.0","upper":"8.12.0"}
-                ]}
-                """,
-                ["https://packages.test/registration/altinn.app.api/page/1.json"] =
-                    $$"""{"items":[{{Leaf("8.12.0")}}]}""",
-            }
+            new() { [Source] = ServiceIndex, ["https://packages.test/registration/example/index.json"] = index }
         );
         using var http = new HttpMessageInvoker(source);
 
-        var (package, unread) = await new PackageSources([Source], http).ReadFromVersion(
-            "Altinn.App.Api",
-            NuGetVersion.Parse("9.0.0-preview.18"),
-            token
-        );
-
-        Assert.Empty(unread);
-        Assert.NotNull(package);
-        Assert.Empty(package.Versions);
-        Assert.DoesNotContain("https://packages.test/registration/altinn.app.api/page/1.json", source.Asked);
-    }
-
-    [Fact]
-    public async Task ReadFromVersionReturnsNullAndReportsUnreadWhenMatchingPageFails()
-    {
-        var token = TestContext.Current.CancellationToken;
-        var source = new FakeSource(
-            new()
-            {
-                [Source] = ServiceIndex,
-                ["https://packages.test/registration/altinn.app.api/index.json"] = """
-                {"items":[
-                  {"@id":"https://packages.test/registration/altinn.app.api/page/1.json","lower":"9.0.0","upper":"9.1.0"}
-                ]}
-                """,
-            }
-        );
-        using var http = new HttpMessageInvoker(source);
-
-        var (package, unread) = await new PackageSources([Source], http).ReadFromVersion(
-            "Altinn.App.Api",
-            NuGetVersion.Parse("9.0.0-preview.18"),
-            token
+        var (package, unread) = await new PackageSources([Source], http).Read(
+            "Example",
+            TestContext.Current.CancellationToken
         );
 
         Assert.Null(package);
-        Assert.StartsWith($"{Source}: ", Assert.Single(unread), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ReadForChoiceStopsAfterCurrentPageWhenCurrentVersionDoesNotNeedUpgrade()
-    {
-        var token = TestContext.Current.CancellationToken;
-        var source = new FakeSource(
-            new()
-            {
-                [Source] = ServiceIndex,
-                ["https://packages.test/registration/some.package/index.json"] = """
-                {"items":[
-                  {"@id":"https://packages.test/registration/some.package/page/1.json","lower":"1.0.0","upper":"1.9.9"},
-                  {"@id":"https://packages.test/registration/some.package/page/2.json","lower":"2.0.0","upper":"2.9.9"},
-                  {"@id":"https://packages.test/registration/some.package/page/3.json","lower":"3.0.0","upper":"3.9.9"}
-                ]}
-                """,
-                ["https://packages.test/registration/some.package/page/1.json"] = $$"""{"items":[{{Leaf("1.0.0")}}]}""",
-                ["https://packages.test/registration/some.package/page/2.json"] = $$"""{"items":[{{Leaf("2.5.0")}}]}""",
-                ["https://packages.test/registration/some.package/page/3.json"] = $$"""{"items":[{{Leaf("3.0.0")}}]}""",
-            }
-        );
-        using var http = new HttpMessageInvoker(source);
-
-        var (package, unread) = await new PackageSources([Source], http).ReadForChoice(
-            "Some.Package",
-            NuGetVersion.Parse("2.5.0"),
-            PackageChoice.IsBuiltForOlderAppLibrary,
-            token
-        );
-
         Assert.Empty(unread);
-        Assert.NotNull(package);
-        Assert.Equal(["2.5.0"], package.Versions.Select(version => version.Version.ToString()));
-        Assert.DoesNotContain("https://packages.test/registration/some.package/page/1.json", source.Asked);
-        Assert.Contains("https://packages.test/registration/some.package/page/2.json", source.Asked);
-        Assert.DoesNotContain("https://packages.test/registration/some.package/page/3.json", source.Asked);
     }
 
     [Fact]
-    public async Task ReadForChoiceFetchesHigherPagesOnlyWhenCurrentVersionNeedsUpgrade()
+    public async Task AFailedOldPageDiscardsTheEntireSourceAndKeepsOtherSources()
     {
-        var token = TestContext.Current.CancellationToken;
-        var source = new FakeSource(
-            new()
-            {
-                [Source] = ServiceIndex,
-                ["https://packages.test/registration/some.package/index.json"] = """
-                {"items":[
-                  {"@id":"https://packages.test/registration/some.package/page/1.json","lower":"1.0.0","upper":"1.9.9"},
-                  {"@id":"https://packages.test/registration/some.package/page/2.json","lower":"2.0.0","upper":"2.9.9"},
-                  {"@id":"https://packages.test/registration/some.package/page/3.json","lower":"3.0.0","upper":"3.9.9"},
-                  {"@id":"https://packages.test/registration/some.package/page/4.json","lower":"4.0.0"}
-                ]}
-                """,
-                ["https://packages.test/registration/some.package/page/1.json"] = $$"""{"items":[{{Leaf("1.0.0")}}]}""",
-                ["https://packages.test/registration/some.package/page/2.json"] =
-                    $$"""{"items":[{{Leaf("2.5.0", Needs("net8.0", "Altinn.App.Core", "8.0.0"))}}]}""",
-                ["https://packages.test/registration/some.package/page/3.json"] =
-                    $$"""{"items":[{{Leaf("3.0.0", Needs("net11.0", "Altinn.App.Core", "9.0.0"))}}]}""",
-                ["https://packages.test/registration/some.package/page/4.json"] = $$"""{"items":[{{Leaf("4.0.0")}}]}""",
-            }
-        );
-        using var http = new HttpMessageInvoker(source);
-
-        var (package, unread) = await new PackageSources([Source], http).ReadForChoice(
-            "Some.Package",
-            NuGetVersion.Parse("2.5.0"),
-            PackageChoice.IsBuiltForOlderAppLibrary,
-            token
-        );
-
-        Assert.Empty(unread);
-        Assert.NotNull(package);
-        Assert.Equal(["2.5.0", "3.0.0", "4.0.0"], package.Versions.Select(version => version.Version.ToString()));
-        Assert.DoesNotContain("https://packages.test/registration/some.package/page/1.json", source.Asked);
-        Assert.Single(source.Asked, url => url == "https://packages.test/registration/some.package/page/2.json");
-        Assert.Single(source.Asked, url => url == "https://packages.test/registration/some.package/page/3.json");
-        Assert.Single(source.Asked, url => url == "https://packages.test/registration/some.package/page/4.json");
-    }
-
-    [Fact]
-    public async Task ReadForChoiceFetchesRemainingPagesWhenCurrentVersionIsNotFoundInInitialPass()
-    {
-        var token = TestContext.Current.CancellationToken;
-        var source = new FakeSource(
-            new()
-            {
-                [Source] = ServiceIndex,
-                ["https://packages.test/registration/some.package/index.json"] = """
-                {"items":[
-                  {"@id":"https://packages.test/registration/some.package/page/1.json","lower":"1.0.0","upper":"1.9.9"},
-                  {"@id":"https://packages.test/registration/some.package/page/2.json","lower":"2.0.0","upper":"2.9.9"}
-                ]}
-                """,
-                ["https://packages.test/registration/some.package/page/1.json"] = $$"""{"items":[{{Leaf("1.5.0")}}]}""",
-                ["https://packages.test/registration/some.package/page/2.json"] = $$"""{"items":[{{Leaf("2.1.0")}}]}""",
-            }
-        );
-        using var http = new HttpMessageInvoker(source);
-
-        var (package, unread) = await new PackageSources([Source], http).ReadForChoice(
-            "Some.Package",
-            NuGetVersion.Parse("2.5.0"),
-            _ => false,
-            token
-        );
-
-        Assert.Empty(unread);
-        Assert.NotNull(package);
-        Assert.Equal(["1.5.0", "2.1.0"], package.Versions.Select(version => version.Version.ToString()));
-        Assert.Contains("https://packages.test/registration/some.package/page/1.json", source.Asked);
-        Assert.Contains("https://packages.test/registration/some.package/page/2.json", source.Asked);
-    }
-
-    [Fact]
-    public async Task ReadForChoiceHandlesPartialFeedOutagesWithoutLeakingFailedSourcePages()
-    {
-        var token = TestContext.Current.CancellationToken;
         const string broken = "https://broken.test/v3/index.json";
         var source = new FakeSource(
             new()
             {
                 [broken] =
                     """{"resources":[{"@id":"https://broken.test/reg/","@type":"RegistrationsBaseUrl/3.6.0"}]}""",
-                ["https://broken.test/reg/some.package/index.json"] = """
+                ["https://broken.test/reg/altinn.app.api/index.json"] = $$"""
                 {"items":[
-                  {"@id":"https://broken.test/reg/some.package/page/1.json","lower":"2.0.0","upper":"2.9.9"},
-                  {"@id":"https://broken.test/reg/some.package/page/2.json","lower":"3.0.0","upper":"3.9.9"}
+                  {"@id":"https://broken.test/old","lower":"1.0.0","upper":"8.9.9"},
+                  {"items":[{{Leaf("9.1.0")}}]},
+                  {"@id":"https://broken.test/new","lower":"9.2.0","upper":"9.3.0"}
                 ]}
                 """,
-                ["https://broken.test/reg/some.package/page/1.json"] =
-                    $$"""{"items":[{{Leaf("2.5.0", Needs("net8.0", "Altinn.App.Core", "8.0.0"))}}]}""",
+                ["https://broken.test/new"] = $$"""{"items":[{{Leaf("9.2.0")}}]}""",
                 [Source] = ServiceIndex,
-                ["https://packages.test/registration/some.package/index.json"] = """
-                {"items":[
-                  {"@id":"https://packages.test/registration/some.package/page/1.json","lower":"2.0.0","upper":"2.9.9"},
-                  {"@id":"https://packages.test/registration/some.package/page/2.json","lower":"3.0.0","upper":"3.9.9"}
-                ]}
-                """,
-                ["https://packages.test/registration/some.package/page/1.json"] =
-                    $$"""{"items":[{{Leaf("2.5.0", Needs("net8.0", "Altinn.App.Core", "8.0.0"))}}]}""",
-                ["https://packages.test/registration/some.package/page/2.json"] =
-                    $$"""{"items":[{{Leaf("3.0.0", Needs("net11.0", "Altinn.App.Core", "9.0.0"))}}]}""",
+                ["https://packages.test/registration/altinn.app.api/index.json"] =
+                    $$"""{"items":[{"items":[{{Leaf("9.0.0")}}]}]}""",
             }
         );
         using var http = new HttpMessageInvoker(source);
 
-        var (onlyBroken, brokenUnread) = await new PackageSources([broken], http).ReadForChoice(
-            "Some.Package",
-            NuGetVersion.Parse("2.5.0"),
-            PackageChoice.IsBuiltForOlderAppLibrary,
-            token
+        var (package, unread) = await new PackageSources([broken, Source], http).Read(
+            "Altinn.App.Api",
+            TestContext.Current.CancellationToken
         );
-        Assert.Null(onlyBroken);
-        Assert.StartsWith($"{broken}: ", Assert.Single(brokenUnread), StringComparison.Ordinal);
 
-        var (combined, combinedUnread) = await new PackageSources([broken, Source], http).ReadForChoice(
-            "Some.Package",
-            NuGetVersion.Parse("2.5.0"),
-            PackageChoice.IsBuiltForOlderAppLibrary,
-            token
+        Assert.NotNull(package);
+        Assert.Equal(["9.0.0"], package.Versions.Select(version => version.Version.ToString()));
+        Assert.Equal($"{broken}: https://broken.test/old is not there.", Assert.Single(unread));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ParallelPageFailuresReportTheFirstInIndexOrderUnlessCanceled(bool cancel)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var first = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/example/index.json"] = """
+                {"items":[{"@id":"https://packages.test/first"},{"@id":"https://packages.test/second"}]}
+                """,
+            },
+            address =>
+            {
+                if (address == "https://packages.test/first")
+                    return first.Task;
+                if (address == "https://packages.test/second")
+                    second.SetResult();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
         );
-        Assert.NotNull(combined);
-        Assert.Equal(["2.5.0", "3.0.0"], combined.Versions.Select(version => version.Version.ToString()));
-        Assert.StartsWith($"{broken}: ", Assert.Single(combinedUnread), StringComparison.Ordinal);
+        using var http = new HttpMessageInvoker(source);
+        var reading = new PackageSources([Source], http).Read("Example", cancellation.Token);
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+        if (cancel)
+            await cancellation.CancelAsync();
+        first.SetException(new HttpRequestException("first failed"));
+
+        if (cancel)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+        else
+        {
+            var (package, unread) = await reading;
+            Assert.Null(package);
+            Assert.Equal($"{Source}: first failed", Assert.Single(unread));
+        }
+    }
+
+    [Fact]
+    public async Task ANewDiscoveryReadsTheServiceIndexAgain()
+    {
+        var documents = new Dictionary<string, string>
+        {
+            [Source] = ServiceIndex,
+            ["https://packages.test/registration/example/index.json"] =
+                $$"""{"items":[{"items":[{{Leaf("1.0.0")}}]}]}""",
+            ["https://packages.test/new/example/index.json"] = $$"""{"items":[{"items":[{{Leaf("2.0.0")}}]}]}""",
+        };
+        using var http = new HttpMessageInvoker(new FakeSource(documents));
+        var token = TestContext.Current.CancellationToken;
+        var (before, _) = await new PackageSources([Source], http).Read("Example", token);
+        documents[Source] =
+            """{"resources":[{"@id":"https://packages.test/new/","@type":"RegistrationsBaseUrl/3.6.0"}]}""";
+
+        var (after, _) = await new PackageSources([Source], http).Read("Example", token);
+
+        Assert.NotNull(before);
+        Assert.NotNull(after);
+        Assert.Equal("1.0.0", Assert.Single(before.Versions).Version.ToString());
+        Assert.Equal("2.0.0", Assert.Single(after.Versions).Version.ToString());
     }
 
     private static PublishedPackage Package(string id, string[] versions) =>

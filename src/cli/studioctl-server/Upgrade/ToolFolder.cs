@@ -41,12 +41,7 @@ internal sealed class ToolFolder(string appFolder = ".") : IDisposable
     /// Runs a tool in an isolated temporary folder without waiting for <see cref="Use{T}"/>, so independent tools
     /// such as package discovery and semantic analysis can overlap.
     /// </summary>
-    public async Task<T> UseIsolated<T>(
-        AppSnapshot app,
-        Func<AppFolder, Task<T>> tool,
-        CancellationToken token,
-        Func<AppPath, bool>? filter = null
-    )
+    public async Task<T> UseIsolated<T>(AppSnapshot app, Func<AppFolder, Task<T>> tool, CancellationToken token)
     {
         var isolated = Directory.CreateTempSubdirectory("studioctl-upgrade-");
         lock (_foldersLock)
@@ -61,8 +56,6 @@ internal sealed class ToolFolder(string appFolder = ".") : IDisposable
         foreach (var path in app.Paths)
         {
             token.ThrowIfCancellationRequested();
-            if (filter is not null && !filter(path))
-                continue;
             var content = app.Find(path)?.Content ?? throw new InvalidOperationException($"No {path}.");
             WriteTo(written, path, new FileInfo(folder.File(path)), content);
         }

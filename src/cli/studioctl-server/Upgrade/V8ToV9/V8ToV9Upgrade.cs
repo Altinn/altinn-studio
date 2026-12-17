@@ -431,6 +431,7 @@ internal sealed class V8ToV9Upgrade(
 
     public async Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run)
     {
+        run.Token.ThrowIfCancellationRequested();
         if (VerifyProject(before, after.Description) is { } problem)
             return new Verification(problem);
 

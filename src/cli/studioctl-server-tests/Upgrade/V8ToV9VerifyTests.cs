@@ -240,7 +240,7 @@ public sealed class V8ToV9VerifyTests
     }
 
     [Fact]
-    public void MatchesRestoredIgnoresSiblingProjectsUnlessAppHasProjectReferences()
+    public void MatchesRestoredIgnoresUnrelatedProjectsButRechecksProjectReferences()
     {
         var projectPath = AppPath.Parse(AppPaths.Project);
         var siblingPath = AppPath.Parse("Tests/Tests.csproj");
@@ -284,7 +284,7 @@ public sealed class V8ToV9VerifyTests
         );
         var packagesWithRef = WithRestored(sourceWithRef);
 
-        Assert.True(packagesWithRef.MatchesRestored(sourceWithRef, projectPath));
+        Assert.False(packagesWithRef.MatchesRestored(sourceWithRef, projectPath));
         Assert.False(
             packagesWithRef.MatchesRestored(
                 sourceWithRef.With(siblingPath, Content("<Project Sdk=\"Microsoft.NET.Sdk\" />")),
@@ -312,7 +312,6 @@ public sealed class V8ToV9VerifyTests
                 .WithFile("App.slnx", "<Solution />")
                 .WithFile("App/web.config", "<configuration />")
                 .WithFile("NuGet.Config", "<configuration />")
-                .WithFile("Directory.Build.props", "<Project />")
                 .WithFile("App/packages.lock.json", "{}")
         );
         var packages = WithRestored(source);
@@ -360,6 +359,50 @@ public sealed class V8ToV9VerifyTests
         Assert.False(packages.MatchesRestored(source.With(AppPath.Parse("global.json"), Content("{}")), projectPath));
         Assert.False(
             packages.MatchesRestored(source.With(AppPath.Parse("Directory.Build.rsp"), Content("-p:A=1")), projectPath)
+        );
+    }
+
+    [Theory]
+    [InlineData(
+        """<ItemGroup><PackageReference Include="Example" Condition="'$(AssemblyName)' == 'Altinn.Application'" /></ItemGroup>"""
+    )]
+    [InlineData("""<ItemGroup Condition="Exists('flag.txt')"><PackageReference Include="Example" /></ItemGroup>""")]
+    [InlineData("""<Import Project="versions.xml" />""")]
+    [InlineData(
+        """<Choose><When Condition="Exists('flag.txt')"><ItemGroup><PackageReference Include="Example" /></ItemGroup></When></Choose>"""
+    )]
+    public void RechecksRestoreWhenReferencesCanDependOnPropertiesOrFiles(string extra)
+    {
+        var path = AppPath.Parse(AppPaths.Project);
+        var xml = $"<Project><PropertyGroup><AssemblyName>Altinn.App</AssemblyName></PropertyGroup>{extra}</Project>";
+        var source = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, xml).WithFile("App/flag.txt", ""));
+        var after = source.With(
+            path,
+            Content(xml.Replace("Altinn.App", "Altinn.Application", StringComparison.Ordinal))
+        );
+
+        var packages = WithRestored(source);
+
+        Assert.False(packages.MatchesRestored(after, path));
+        Assert.False(packages.MatchesRestored(source.Without(AppPath.Parse("App/flag.txt")), path));
+    }
+
+    [Fact]
+    public async Task CachedVerificationObservesCancellation()
+    {
+        var app = UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, "<Project />"));
+        var packages = WithRestored(app);
+        var source = app.Given(V9Packages.Value, packages).Given(V8Code.Analysis, null);
+        var token = TestContext.Current.CancellationToken;
+        using var tools = new ToolFolder();
+        var values = new Derivations(source, [V9Packages.Value, V8Code.Analysis], tools, new Report(), token);
+        await values.Ensure(V9Packages.Value);
+        await values.Ensure(V8Code.Analysis);
+        var run = new VerificationRun(values, tools, new CancellationToken(canceled: true));
+
+        Assert.True(packages.MatchesRestored(source, AppPath.Parse(AppPaths.Project)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new V8ToV9Upgrade().Verify(source.Description, source, run)
         );
     }
 }

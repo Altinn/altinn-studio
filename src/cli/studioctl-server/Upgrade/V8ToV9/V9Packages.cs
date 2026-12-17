@@ -64,25 +64,8 @@ internal sealed record V9Packages(
     public static readonly Derived<V9Packages> Value = Derived.InIsolatedFolder<V9Packages>(
         Id,
         "Package versions",
-        IsRestoreInput,
         Read
     );
-
-    internal static bool IsRestoreInput(AppPath path)
-    {
-        var name = path.FileName;
-        return name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".config", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".rsp", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("global.json", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase);
-    }
 
     /// <summary>Whether a package ID is one of the two packages of the app library.</summary>
     public static bool IsAppLibrary(string id) =>
@@ -189,35 +172,15 @@ internal sealed record V9Packages(
                 ? project
                 : null;
         var original = document is null ? null : ProjectFile.Read(document);
-        var otherGroups = original is null
-            ? []
-            : PackageVersions
-                .GroupOtherPackages(original.References.Packages)
-                .Where(entry =>
-                    !Removals.Any(removal => removal.PackageId.Equals(entry.Id, StringComparison.OrdinalIgnoreCase))
-                )
-                .ToList();
-
-        var queries = new List<(string Id, Task<(PublishedPackage? Package, ValueList<string> Unread)> Task)>(
-            AppLibrary.Count + otherGroups.Count
-        );
-        foreach (var id in AppLibrary)
-            queries.Add((id, sources.ReadFromVersion(id, First, run.Token)));
-        foreach (var (id, items) in otherGroups)
+        var referenced = (original?.References.Packages ?? [])
+            .Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
+            .Select(item => item.Name)
+            .Where(name => !name.Contains('$', StringComparison.Ordinal));
+        var ids = AppLibrary.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var results = await Task.WhenAll(ids.Select(id => sources.Read(id, run.Token)));
+        var packages = new List<PublishedPackage>(ids.Count);
+        foreach (var (id, (package, unread)) in ids.Zip(results))
         {
-            NuGetVersion? currentVersion =
-                items is [var single] && PackageVersions.TryReadEditable(single, out var parsed, out _) ? parsed : null;
-            queries.Add(
-                (id, sources.ReadForChoice(id, currentVersion, PackageChoice.IsBuiltForOlderAppLibrary, run.Token))
-            );
-        }
-
-        await Task.WhenAll(queries.Select(q => q.Task));
-
-        var packages = new List<PublishedPackage>(queries.Count);
-        foreach (var (id, task) in queries)
-        {
-            var (package, unread) = await task;
             if (package is not null)
                 packages.Add(package);
             else if (unread.Count > 0)
@@ -270,12 +233,22 @@ internal sealed record V9Packages(
         if (after.Find(projectPath)?.Content.Open(FormsAppFiles.Project) is not ProjectFileDocument afterDoc)
             return false;
 
+        // Only ignore the migration's assembly, using and warning settings for simple projects.
+        // Conditional references or imports can turn any one of them into a restore input.
         var afterProject = ProjectFile.Read(afterDoc);
         if (
-            cached.Project.ImportsFiles != afterProject.ImportsFiles
+            cached.Project.ImportsFiles
+            || afterProject.ImportsFiles
+            || afterDoc.Content.Value.Contains("<Choose", StringComparison.OrdinalIgnoreCase)
+            || afterDoc.Content.Value.Contains("$(AssemblyName)", StringComparison.OrdinalIgnoreCase)
+            || afterDoc.Content.Value.Contains("$(ImplicitUsings)", StringComparison.OrdinalIgnoreCase)
+            || afterProject.References.Projects.Count != 0
+            || cached.Project.References.Projects.Count != 0
+            || afterProject.References.Packages.Any(item => item.Conditional)
+            || afterProject.PackageVersions.Any(item => item.Conditional)
+            || afterProject.Properties.Any(property => property.Conditional)
             || cached.Project.Sdk != afterProject.Sdk
             || !cached.Project.References.Packages.SequenceEqual(afterProject.References.Packages)
-            || !cached.Project.References.Projects.SequenceEqual(afterProject.References.Projects)
             || !cached.Project.PackageVersions.SequenceEqual(afterProject.PackageVersions)
             || !cached
                 .Project.Properties.Where(p => !IsNonRestoreProperty(p.Name))
@@ -283,36 +256,22 @@ internal sealed record V9Packages(
         )
             return false;
 
-        var includeSiblingProjects = afterProject.References.Projects.Count > 0;
-        var beforeInputs = cached
-            .Source.Paths.Where(p => p != projectPath && AffectsProjectRestore(p, includeSiblingProjects))
-            .ToList();
-        var afterInputs = after
-            .Paths.Where(p => p != projectPath && AffectsProjectRestore(p, includeSiblingProjects))
-            .ToList();
-        if (beforeInputs.Count != afterInputs.Count)
+        if (after.Paths.Any(IsBuildImport) || cached.Source.Paths.Any(IsBuildImport))
             return false;
-        for (var i = 0; i < beforeInputs.Count; i++)
-        {
-            if (beforeInputs[i] != afterInputs[i])
-                return false;
-            if (!ReferenceEquals(cached.Source.Find(beforeInputs[i])?.Content, after.Find(afterInputs[i])?.Content))
-                return false;
-        }
-        return true;
+        return Inputs(cached.Source).SequenceEqual(Inputs(after));
+
+        static IEnumerable<SnapshotFile?> Inputs(AppSnapshot app) =>
+            app.Paths.Where(AffectsProjectRestore).Select(app.Find);
     }
 
-    private static bool AffectsProjectRestore(AppPath path, bool includeSiblingProjects)
+    private static bool IsBuildImport(AppPath path) =>
+        path.FileName.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
+        || path.FileName.EndsWith(".targets", StringComparison.OrdinalIgnoreCase);
+
+    private static bool AffectsProjectRestore(AppPath path)
     {
         var name = path.FileName;
-        if (
-            name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
-        )
-            return includeSiblingProjects;
-        return name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
+        return name.EndsWith(".nupkg", StringComparison.OrdinalIgnoreCase)
             || name.Equals("nuget.config", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".rsp", StringComparison.OrdinalIgnoreCase)
             || name.Equals("global.json", StringComparison.OrdinalIgnoreCase)

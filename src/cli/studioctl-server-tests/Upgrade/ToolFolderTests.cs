@@ -131,4 +131,32 @@ public sealed class ToolFolderTests
 
         Assert.False(Directory.Exists(path));
     }
+
+    [Fact]
+    public async Task IsolatedToolsSeeTheWholeSnapshotAndDoNotChangeTheSharedCopy()
+    {
+        using var tools = new ToolFolder();
+        var app = App((_a, "feature flag"), (_b, "imported file"));
+        var token = TestContext.Current.CancellationToken;
+        await tools.Use(
+            app,
+            async shared =>
+            {
+                await tools.UseIsolated(
+                    app,
+                    isolated =>
+                    {
+                        Assert.Equal("feature flag", File.ReadAllText(isolated.File(_a)));
+                        Assert.Equal("imported file", File.ReadAllText(isolated.File(_b)));
+                        isolated.Replace(_a, TextContent.From("changed"));
+                        return Task.FromResult(true);
+                    },
+                    token
+                );
+                Assert.Equal("feature flag", await File.ReadAllTextAsync(shared.File(_a), token));
+                return true;
+            },
+            token
+        );
+    }
 }

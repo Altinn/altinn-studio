@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade;
 
@@ -28,7 +27,7 @@ internal sealed class Derived<T> : IDerived
         await _work(run, app, toolFolder);
 }
 
-/// <summary>Makes derived values that tools work out. Tools run one at a time, in a private folder.</summary>
+/// <summary>Makes derived values that tools work out. Each private folder runs one tool at a time.</summary>
 internal static class Derived
 {
     /// <summary>A value worked out in a folder that has the app before the upgrade as files.</summary>
@@ -40,21 +39,12 @@ internal static class Derived
         new(id, name, (run, app, toolFolder) => toolFolder.Use(app, folder => work(run, folder), run.Token));
 
     /// <summary>
-    /// A value worked out in an isolated folder with only the files matching <paramref name="filter"/>, so it can run
+    /// A value worked out in an isolated folder with all the files of the snapshot, so it can run
     /// concurrently with other derived values.
     /// </summary>
-    public static Derived<T> InIsolatedFolder<T>(
-        string id,
-        string name,
-        Func<AppPath, bool>? filter,
-        Func<ToolRun, AppFolder, Task<T?>> work
-    )
+    public static Derived<T> InIsolatedFolder<T>(string id, string name, Func<ToolRun, AppFolder, Task<T?>> work)
         where T : class =>
-        new(
-            id,
-            name,
-            (run, app, toolFolder) => toolFolder.UseIsolated(app, folder => work(run, folder), run.Token, filter)
-        );
+        new(id, name, (run, app, toolFolder) => toolFolder.UseIsolated(app, folder => work(run, folder), run.Token));
 }
 
 /// <summary>A derived value, whatever it is a value of.</summary>
