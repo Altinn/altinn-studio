@@ -161,7 +161,7 @@ internal static class WarnOnlyDetector
             ApiAction.PortAppEvents =>
                 "The removed IAppEvents interface or its DefaultAppEvents implementation is used by this app. Version 9 "
                     + "never calls it. Move what OnEndAppEvent does to an IOnProcessEndedHandler "
-                    + "(Altinn.App.Core.Features.Process). Register only one, make it idempotent, and use "
+                    + "(Altinn.App.Core.Features.Process). Make it idempotent, and use "
                     + "context.InstanceDataMutator instead of IDataClient/IInstanceClient. The handler runs after the ended "
                     + "process is saved, so it cannot stop the process from ending. A check that must stop it becomes "
                     + "validation on the task before the end event when the user can correct what it finds. Otherwise it "
@@ -259,7 +259,7 @@ internal static class WarnOnlyDetector
                     + "however the process ended. Move the logic into Execute(context); read and "
                     + "write instance data via context.InstanceDataMutator instead of IDataClient/IInstanceClient (the Instance "
                     + "object and events list are no longer passed in, and there is no HttpContext); return a HandlerResult "
-                    + "(Success/FailedRetryable/FailedPermanent); register only one IOnProcessEndedHandler; "
+                    + "(Success/FailedRetryable/FailedPermanent); "
                     + "and make the handler idempotent, as the workflow engine may retry it. "
                     + "Remember to update the matching DI registration. Usages found:",
             ApiAction.PortTaskEvents =>

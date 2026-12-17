@@ -165,6 +165,21 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     }
 
     [Fact]
+    public async Task EnabledGateWithoutRegistration_IsATodo()
+    {
+        _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
+        _app.Write("config/process/process.bpmn", LinearProcess());
+        WriteEnableEFormidling(enabled: true);
+
+        var result = await MigrateResult();
+
+        Assert.NotNull(ElementById(ProcessAfter(), "EFormidlingTask_Task_1"));
+        var missing = Assert.Single(result.Findings, item => item.RequiresManualWork);
+        Assert.Equal("eformidling.missingRegistration", missing.Code);
+        Assert.Contains("stops at startup", missing.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task GateDisabledEverywhere_TaskIsDisabled_NoManualAction()
     {
         _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
@@ -419,6 +434,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         const string gate = """{"AppSettings":{"EnableEFormidling":true}}""";
         _app.Write("config/applicationmetadata.json", metadata);
         _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("Program.cs", "services.AddEFormidlingServices2<Metadata, Receiver>();");
         _app.Write("appsettings.json", gate);
 
         var result = await MigrateResult();
@@ -450,6 +466,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
             """;
         _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
         _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("Program.cs", "services.AddEFormidlingServices2<Metadata, Receiver>();");
         _app.Write(settings, gate);
 
         var original = await MigrateResult();
@@ -486,6 +503,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         var inline = removable.Replace("\n  \"eFormidling\"", " \"eFormidling\"", StringComparison.Ordinal);
         _app.Write(file, inline);
         _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("Program.cs", "services.AddEFormidlingServices2<Metadata, Receiver>();");
         WriteEnableEFormidling(enabled: true);
         var gate = _app.Read("appsettings.json");
 
@@ -549,6 +567,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         var settings = "{\n  \"AppSettings\": {\n    \"EnableEFormidling\": " + value + "\n  }\n}";
         _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
         _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("Program.cs", "services.AddEFormidlingServices2<Metadata, Receiver>();");
         _app.Write("appsettings.json", settings);
 
         var first = await MigrateResult();
@@ -646,6 +665,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
         var metadata = MetadataWithEFormidling(_fullConfig);
         _app.Write("config/applicationmetadata.json", metadata);
         _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("Program.cs", "services.AddEFormidlingServices2<Metadata, Receiver>();");
         WriteEnableEFormidling(enabled: true);
         await Migrate();
         var migrated = _app.Read("config/process/process.bpmn");
@@ -700,20 +720,21 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     }
 
     [Fact]
-    public async Task MissingRequiredValues_WarnsButStillInsertsTask()
+    public async Task MissingRequiredValues_IsATodoButStillInsertsTask()
     {
         _app.Write(
             "config/applicationmetadata.json",
             MetadataWithEFormidling("    \"sendAfterTaskId\": \"Task_1\"", "    \"receiver\": \"910075918\"")
         );
         _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("Program.cs", "services.AddEFormidlingServices2<Metadata, Receiver>();");
         WriteEnableEFormidling(enabled: true);
 
         var result = await MigrateResult();
 
         Assert.NotNull(ElementById(ProcessAfter(), "EFormidlingTask_Task_1"));
         var missing = Assert.Single(result.Findings, item => item.Code == "eformidling.missingRequiredFields");
-        Assert.Equal(UpgradeFindingKind.Warning, missing.Kind);
+        Assert.Equal(UpgradeFindingKind.Manual, missing.Kind);
         Assert.Equal(
             [
                 "eFormidling.process",
@@ -822,6 +843,7 @@ public sealed class EFormidlingServiceTaskMigratorTests : IDisposable
     {
         _app.Write("config/applicationmetadata.json", MetadataWithEFormidling(_fullConfig));
         _app.Write("config/process/process.bpmn", LinearProcess());
+        _app.Write("Program.cs", "services.AddEFormidlingServices2<Metadata, Receiver>();");
         _app.Write(
             "appsettings.json",
             """

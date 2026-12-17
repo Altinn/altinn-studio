@@ -34,7 +34,7 @@ internal sealed class ProgramCsUpdater(string root)
             return null;
         var updatedRoot = AddNamespace(_updated);
         var updated = updatedRoot.ToFullString();
-        var edit = AppFile.RewriteCSharp(source.Path, source.Original, updated);
+        var edit = AppFile.ReplaceSource(source.Path, source.Original, updated);
         return source.Original.AsSpan().SequenceEqual(edit.Proposed) ? null : (edit, updatedRoot, [.. _registered]);
     }
 

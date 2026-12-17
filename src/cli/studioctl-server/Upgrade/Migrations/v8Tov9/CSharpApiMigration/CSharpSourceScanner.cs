@@ -186,6 +186,8 @@ internal sealed class CSharpSourceScanner
         return batch;
     }
 
+    internal string SourceDirectory => _sourceDirectory;
+
     /// <summary>The parsed app source files (lazily loaded on first access).</summary>
     public IReadOnlyList<ScannedCSharpFile> Files => _files.Value;
 
@@ -264,7 +266,7 @@ internal sealed class CSharpSourceScanner
         WorkspaceEdit.WriteFile edit;
         if (file.IsUtf8)
         {
-            edit = AppFile.RewriteCSharp(file.Path, file.Content, newRoot.ToFullString());
+            edit = AppFile.ReplaceSource(file.Path, file.Content, newRoot.ToFullString());
         }
         else if (!AsciiSourceEdits.TryRewrite(file, newRoot, out var asciiEdit))
         {

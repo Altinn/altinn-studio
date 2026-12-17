@@ -57,7 +57,7 @@ class TestMode:
     def test_read_mode_names_the_switch_the_user_has_to_turn_on(self):
         prompt = build_system_prompt(_base_ctx(allow_app_changes=False))
 
-        assert "Tillat endringer i appen" in prompt
+        assert '"Tillat endringer" switch' in prompt
 
 
 class TestOptionalSections:

@@ -539,6 +539,26 @@ public sealed class SemanticDetectionTests : IDisposable
     }
 
     [Fact]
+    public void AppResources_RemovedMemberCalledThroughTheClass_IsReported()
+    {
+        _app.Write(
+            "logic/Reader.cs",
+            """
+            using Altinn.App.Core.Internal.App;
+
+            public class Reader
+            {
+                public object Read(AppResourcesSI resources) => resources.GetApplication();
+            }
+            """
+        );
+
+        var semantic = new RemovedAppResourcesApiDetector(SemanticScanner()).Detect();
+
+        Assert.Contains(semantic.Warnings, static w => w.Contains("Reader.cs:5: GetApplication"));
+    }
+
+    [Fact]
     public void InternalizedServiceTypes_OnlyTheAltinnTypesAreReported()
     {
         _app.Write(

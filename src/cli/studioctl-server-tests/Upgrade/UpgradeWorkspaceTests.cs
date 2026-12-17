@@ -7,6 +7,62 @@ namespace Studioctl.Tests.Upgrade;
 
 public sealed class UpgradeWorkspaceTests
 {
+    [Theory]
+    [InlineData(true, FileShare.Read)]
+    [InlineData(true, FileShare.ReadWrite)]
+    [InlineData(false, FileShare.Read)]
+    [InlineData(false, FileShare.ReadWrite | FileShare.Delete)]
+    public void WindowsFileLockStopsPublicationBeforeTheFirstEdit(bool delete, FileShare share)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows file sharing.");
+        using var app = new TempAppFolder();
+        app.Write("a.txt", "original");
+        var locked = app.Write("b.txt", "keep");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        WriteText(workspace, "rule", Path.Join(workspace.Root, "App/a.txt"), "updated");
+        var second = Path.Join(workspace.Root, "App/b.txt");
+        if (delete)
+            DeleteFile(workspace, "rule", second);
+        else
+            WriteText(workspace, "rule", second, "replacement");
+        var candidate = workspace.InspectCandidate(CancellationToken.None);
+        var applied = new List<string>();
+
+        using (File.Open(locked, FileMode.Open, FileAccess.Read, share))
+        {
+            var error = Assert.Throws<IOException>(() =>
+                workspace.Apply(candidate, CancellationToken.None, applied.Add)
+            );
+            Assert.Contains("b.txt", error.Message, StringComparison.Ordinal);
+            Assert.Empty(applied);
+            Assert.Equal("original", app.Read("a.txt"));
+            Assert.Equal("keep", app.Read("b.txt"));
+        }
+
+        workspace.Apply(candidate, CancellationToken.None);
+        Assert.Equal("updated", app.Read("a.txt"));
+        if (delete)
+            Assert.False(File.Exists(locked));
+        else
+            Assert.Equal("replacement", app.Read("b.txt"));
+    }
+
+    [Fact]
+    public void WindowsReaderSharingDeleteDoesNotBlockDeletion()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows file sharing.");
+        using var app = new TempAppFolder();
+        var path = app.Write("old.txt", "original");
+        using var workspace = UpgradeWorkspace.Create(app.Root, CancellationToken.None);
+        DeleteFile(workspace, "rule", Path.Join(workspace.Root, "App/old.txt"));
+        var candidate = workspace.InspectCandidate(CancellationToken.None);
+
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            workspace.Apply(candidate, CancellationToken.None);
+
+        Assert.False(File.Exists(path));
+    }
+
     [Fact]
     public void InterruptedPublicationPreservesTheMappingUntilAllSourcePagesAreGone()
     {

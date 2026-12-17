@@ -99,19 +99,19 @@ public sealed class CustomTaskTypeAdvisorTests : IDisposable
     }
 
     [Fact]
-    public async Task UnreadableProcess_IsATodo()
+    public async Task UnreadableProcess_IsAWarning()
     {
         _app.Write(ProcessPath, "<bpmn:definitions");
 
         var result = await Analyze();
 
-        var todo = Assert.Single(result.Todos);
-        Assert.StartsWith($"Could not read {ProcessPath} (", todo, StringComparison.Ordinal);
+        Assert.Empty(result.Todos);
+        var warning = Assert.Single(result.Warnings);
+        Assert.StartsWith($"Could not read {ProcessPath} (", warning, StringComparison.Ordinal);
         Assert.EndsWith(
             "skipped the check for custom task types. Fix the file and run the upgrade again.",
-            todo,
+            warning,
             StringComparison.Ordinal
         );
-        Assert.Empty(result.Warnings);
     }
 }

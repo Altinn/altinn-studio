@@ -305,11 +305,11 @@ internal sealed class EFormidlingProcessRewriter
         if (missingRequired.Count > 0)
         {
             _findings.Add(
-                UpgradeFinding.Warning(
+                UpgradeFinding.Manual(
                     "eformidling.missingRequiredFields",
                     $"The legacy eFormidling configuration is missing value(s) the v9 service task requires: "
-                        + $"[{string.Join(", ", missingRequired)}]. The service task was added without them and "
-                        + "will fail configuration validation at runtime - set the missing "
+                        + $"[{string.Join(", ", missingRequired)}]. The service task was added without them, and "
+                        + "v9 stops at startup until they are set - set the missing "
                         + "<altinn:eFormidlingConfig> element(s) in process.bpmn.",
                     [
                         .. missingRequired.Select(name => new UpgradeEvidence(

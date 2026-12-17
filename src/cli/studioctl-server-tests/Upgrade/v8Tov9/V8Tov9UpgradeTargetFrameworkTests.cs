@@ -114,7 +114,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     public async Task PlanningDoesNotPopulateAnAbsolutePackageCacheInTheCheckout()
     {
         WritePackageApp("net10.0");
-        WritePackageVersion("9.0.0-preview.11");
+        WritePackageVersion("9.0.0-preview.19");
         using var plan = await new UpgradeEngine().Plan(
             new UpgradeRequest(_app.Root, UpgradeTarget.V9),
             cancellationToken: TestContext.Current.CancellationToken
@@ -260,7 +260,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         WriteOfflineSource();
         WriteDockerfile("8.0-alpine");
         foreach (var package in new[] { "Altinn.App.Api", "Altinn.App.Core", "Altinn.App.Clients.Fiks" })
-            WritePackage(package, "9.0.0-preview.11");
+            WritePackage(package, "9.0.0-preview.19");
 
         var result = await RunDefault();
 
@@ -268,16 +268,16 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(
             new Dictionary<string, string?>
             {
-                ["Altinn.App.Api"] = "9.0.0-preview.11",
-                ["Altinn.App.Core"] = "9.0.0-preview.11",
-                ["Altinn.App.Clients.Fiks"] = "9.0.0-preview.11",
+                ["Altinn.App.Api"] = "9.0.0-preview.19",
+                ["Altinn.App.Core"] = "9.0.0-preview.19",
+                ["Altinn.App.Clients.Fiks"] = "9.0.0-preview.19",
             },
             PackageVersions()
         );
         Assert.Equal("net11.0", Framework());
         Assert.Contains(
             $"Altinn.App.Clients.Fiks.Experimental {prBuild} is a pull request build. Replaced it with the released "
-                + "Altinn.App.Clients.Fiks 9.0.0-preview.11",
+                + "Altinn.App.Clients.Fiks 9.0.0-preview.19",
             Report(result),
             StringComparison.Ordinal
         );
@@ -292,8 +292,8 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             <Project Sdk="Microsoft.NET.Sdk.Web">
               <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
               <ItemGroup>
-                <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.10" />
-                <PackageReference Include="Altinn.App.Core" Version="9.0.0-preview.10" />
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.18" />
+                <PackageReference Include="Altinn.App.Core" Version="9.0.0-preview.18" />
                 <PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.19" />
               </ItemGroup>
             </Project>
@@ -301,12 +301,12 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         );
         WriteOfflineSource();
         WriteDockerfile("11.0-alpine");
-        WritePackageVersion("9.0.0-preview.10");
+        WritePackageVersion("9.0.0-preview.18");
         WritePackage("Altinn.App.Clients.Fiks", "8.12.19");
         foreach (var package in new[] { "Altinn.App.Api", "Altinn.App.Core", "Altinn.App.Clients.Fiks" })
-            WritePackage(package, "9.0.0-preview.11");
+            WritePackage(package, "9.0.0-preview.19");
         // A later Api and Core without a Fiks client of the same version is not a target.
-        WritePackageVersion("9.0.0-preview.12");
+        WritePackageVersion("9.0.0-preview.20");
 
         var result = await RunDefault();
 
@@ -314,9 +314,9 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(
             new Dictionary<string, string?>
             {
-                ["Altinn.App.Api"] = "9.0.0-preview.11",
-                ["Altinn.App.Core"] = "9.0.0-preview.11",
-                ["Altinn.App.Clients.Fiks"] = "9.0.0-preview.11",
+                ["Altinn.App.Api"] = "9.0.0-preview.19",
+                ["Altinn.App.Core"] = "9.0.0-preview.19",
+                ["Altinn.App.Clients.Fiks"] = "9.0.0-preview.19",
             },
             PackageVersions()
         );
@@ -324,14 +324,14 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
 
     [Theory]
     [InlineData("net8.0", "8.11.3")]
-    [InlineData("net10.0", "9.0.0-preview.10")]
+    [InlineData("net10.0", "9.0.0-preview.18")]
     public async Task DefaultUpgrade_FreshAndResumedAppsGetTheLatestPackagesAndNet11(
         string framework,
         string apiVersion
     )
     {
         WritePackageApp(framework, apiVersion);
-        WritePackageVersion("9.0.0-preview.11");
+        WritePackageVersion("9.0.0-preview.19");
 
         var result = await RunDefault();
 
@@ -339,7 +339,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal("net11.0", Framework());
         Assert.All(
             XDocument.Load(Path.Combine(_app.Root, "App", "App.csproj")).Descendants("PackageReference"),
-            reference => Assert.Equal("9.0.0-preview.11", reference.Attribute("Version")?.Value)
+            reference => Assert.Equal("9.0.0-preview.19", reference.Attribute("Version")?.Value)
         );
         Assert.Contains(
             "sdk:11.0-alpine",
@@ -356,7 +356,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     [Theory]
     [InlineData("net8.0", "8.11.3")]
     [InlineData("net10.0", "9.0.0-preview.7")]
-    [InlineData("net11.0", "9.0.0-preview.7")]
+    [InlineData("net11.0", "9.0.0-preview.17")]
     public async Task DefaultUpgrade_UnavailableCompatiblePackagesPreserveFrameworkAndVersions(
         string framework,
         string apiVersion
@@ -380,13 +380,13 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             XDocument.Load(Path.Combine(_app.Root, "App", "App.csproj")).Descendants("PackageReference"),
             reference => Assert.Equal(apiVersion, reference.Attribute("Version")?.Value)
         );
-        Assert.Contains("at least 9.0.0-preview.10", Report(result), StringComparison.Ordinal);
+        Assert.Contains("at least 9.0.0-preview.18", Report(result), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task UnresolvedDependencyKeepsManualWorkAndIndependentEditsButDoesNotPinSchemas()
     {
-        WritePackageApp("net10.0", "9.0.0-preview.11");
+        WritePackageApp("net10.0", "9.0.0-preview.19");
         var file = Path.Join(_app.Root, "App/App.csproj");
         var project = XDocument.Load(file);
         project
@@ -422,8 +422,8 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     [Fact]
     public async Task SchemaVersionComesFromTheRestoredApiEvenWhenTheProjectDeclaresTheSelectedFloor()
     {
-        const string floor = "9.0.0-preview.10";
-        const string resolved = "9.0.0-preview.11";
+        const string floor = "9.0.0-preview.18";
+        const string resolved = "9.0.0-preview.19";
         WritePackageApp("net10.0", floor);
         WritePackage("Altinn.App.Api", resolved);
         _app.Write(
@@ -451,7 +451,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     [Fact]
     public async Task SuccessfulRestoreWithoutAnApiPackageDoesNotAuthorizeASchemaEdit()
     {
-        WritePackageApp("net10.0", "9.0.0-preview.10");
+        WritePackageApp("net10.0", "9.0.0-preview.18");
         _app.Write(
             "Directory.Build.targets",
             """<Project><ItemGroup><PackageReference Remove="Altinn.App.Api" /></ItemGroup></Project>"""
@@ -480,7 +480,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     [Fact]
     public async Task ADependencyDiagnosticCannotChooseTheNextAppMajor()
     {
-        const string target = "9.0.0-preview.10";
+        const string target = "9.0.0-preview.18";
         WritePackageApp("net10.0", target);
         WritePackage("Altinn.App.Api", "10.0.0");
         WritePackage("Fixture.Extension", "1.0.0", apiDependency: "10.0.0");
@@ -512,8 +512,8 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     [Fact]
     public async Task DefaultUpgrade_PreservesAnExactPinOfTheLatestVersionAndUsesItsSchemaVersionOnRerun()
     {
-        const string version = "[9.0.0-preview.11]";
-        const string schemaVersion = "9.0.0-preview.11";
+        const string version = "[9.0.0-preview.19]";
+        const string schemaVersion = "9.0.0-preview.19";
         WritePackageApp("net10.0", schemaVersion);
         var projectPath = Path.Combine(_app.Root, "App", "App.csproj");
         var project = XDocument.Load(projectPath);
@@ -549,9 +549,9 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         int expectedExitCode
     )
     {
-        WritePackageApp("net10.0", "9.0.0-preview.10");
-        WritePackage("Altinn.App.Api", "9.0.0-preview.11");
-        WritePackage("Fixture.Extension", "1.0.0", apiDependency: "9.0.0-preview.11");
+        WritePackageApp("net10.0", "9.0.0-preview.18");
+        WritePackage("Altinn.App.Api", "9.0.0-preview.19");
+        WritePackage("Fixture.Extension", "1.0.0", apiDependency: "9.0.0-preview.19");
         var projectPath = Path.Combine(_app.Root, "App", "App.csproj");
         var project = XDocument.Load(projectPath);
         Assert
@@ -587,7 +587,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
                 finding => finding.Code == "project.noDotnetImage" && finding.RequiresManualWork
             );
         Assert.Equal(
-            "9.0.0-preview.11",
+            "9.0.0-preview.19",
             XDocument
                 .Load(projectPath)
                 .Descendants("PackageReference")
@@ -596,7 +596,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
                 ?.Value
         );
         Assert.Contains(
-            "https://altinn.studio/designer/app-dist/9.0.0-preview.11/schemas/json/layout/layout.schema.v1.json",
+            "https://altinn.studio/designer/app-dist/9.0.0-preview.19/schemas/json/layout/layout.schema.v1.json",
             _app.Read("schema.json"),
             StringComparison.Ordinal
         );
@@ -606,9 +606,9 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
     public async Task AReferencedProjectsDowngradeCannotBeFixedByChangingTheAppProject()
     {
         WriteOfflineSource();
-        WritePackage("Altinn.App.Api", "9.0.0-preview.10");
-        WritePackage("Altinn.App.Api", "9.0.0-preview.11");
-        WritePackage("Fixture.Extension", "1.0.0", apiDependency: "9.0.0-preview.11");
+        WritePackage("Altinn.App.Api", "9.0.0-preview.18");
+        WritePackage("Altinn.App.Api", "9.0.0-preview.19");
+        WritePackage("Fixture.Extension", "1.0.0", apiDependency: "9.0.0-preview.19");
         var project = _app.Write(
             "App.csproj",
             """
@@ -624,7 +624,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup><TargetFramework>net10.0</TargetFramework><WarningsAsErrors>NU1605</WarningsAsErrors></PropertyGroup>
               <ItemGroup>
-                <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.10" />
+                <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.18" />
                 <PackageReference Include="Fixture.Extension" Version="1.0.0" />
               </ItemGroup>
             </Project>
@@ -633,7 +633,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         var before = _app.Read("App.csproj");
 
         var (result, api, restored) = await new NuGetDowngradeResolver(
-            new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.10"))
+            new PackageTarget.Available(SemanticVersion.Parse("9.0.0-preview.18"))
         ).Resolve(
             _app.Root,
             project,
@@ -649,13 +649,13 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         Assert.Equal(["project.addPackage", "project.restoreFailed"], result.Findings.Select(f => f.Code));
         Assert.All(result.Findings, f => Assert.True(f.RequiresManualWork));
         Assert.Contains("Altinn.App.Api", result.Findings[0].Message, StringComparison.Ordinal);
-        Assert.Contains("9.0.0-preview.11", result.Findings[0].Message, StringComparison.Ordinal);
+        Assert.Contains("9.0.0-preview.19", result.Findings[0].Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task DefaultUpgrade_AmbiguousVersionRefusalPreservesProjectAndCompanionFiles()
     {
-        WritePackageApp("net10.0", "9.0.0-preview.9");
+        WritePackageApp("net10.0", "9.0.0-preview.17");
         var projectPath = Path.Combine(_app.Root, "App", "App.csproj");
         var project = XDocument.Load(projectPath);
         project
@@ -676,7 +676,7 @@ public sealed class V8Tov9UpgradeTargetFrameworkTests : IDisposable
         var decision = Assert.Single(result.Findings, finding => finding.Code == "project.ambiguousVersions");
         Assert.True(decision.RequiresManualWork);
         Assert.Equal("App/App.csproj", Assert.Single(decision.Evidence).Path);
-        Assert.Contains("9.0.0-preview.10", decision.Message, StringComparison.Ordinal);
+        Assert.Contains("9.0.0-preview.18", decision.Message, StringComparison.Ordinal);
         Assert.Contains("floating or ranged Altinn.App v9 versions", Report(result), StringComparison.Ordinal);
     }
 

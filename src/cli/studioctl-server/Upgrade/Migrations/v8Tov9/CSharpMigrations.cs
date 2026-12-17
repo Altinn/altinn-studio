@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Altinn.Studio.Cli.Upgrade.ProjectFile;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
+using Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration.ProcessHooks;
 using Altinn.Studio.Cli.Upgrade.v8Tov9.KnownScenarios;
 using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
@@ -183,6 +184,27 @@ internal sealed class CSharpMigrations(UpgradeApp app)
                         ]
                     )
         );
+        // Known scenarios take the hooks they can replace completely. The remaining hooks still bind against v8.
+        yield return Rule(
+            "csharp.processHooks",
+            "Process hooks and Storage calls",
+            "No v8 process hooks or Storage calls to port",
+            context =>
+                scanner.HasSemanticModels
+                    ? new ProcessHookPortMigration(
+                        scanner,
+                        ProcessHookPortContext.Read(scanner.SourceDirectory)
+                    ).Migrate(context.CancellationToken)
+                    : new MigrationResult(
+                        findings:
+                        [
+                            UpgradeFinding.Skip(
+                                "csharp.rewrite.hooksNotPorted",
+                                "Not ported without the app's v8 compilation. The removed APIs are listed below."
+                            ),
+                        ]
+                    )
+        );
         yield return Rule(
             "csharp.openApiNamespace",
             "OpenAPI namespace",
@@ -199,6 +221,13 @@ internal sealed class CSharpMigrations(UpgradeApp app)
 
     public IEnumerable<Migration> AfterRestore()
     {
+        // First, while the v8 compilation still binds every file: the rule rewrites only what it can check there.
+        yield return Rule(
+            "csharp.serviceInterfaces",
+            "Internal service classes",
+            "No internal service classes that can be replaced by their interface",
+            context => new InternalizedServiceTypeMigration(scanner).Migrate(context.CancellationToken)
+        );
         // Before the IServiceTask namespace rewrite, while the v8 compilation still binds the service task types.
         yield return Rule(
             "csharp.serviceTaskExecute",

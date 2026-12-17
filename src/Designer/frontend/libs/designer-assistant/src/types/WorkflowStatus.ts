@@ -31,11 +31,6 @@ export interface PermissionRequest {
 
 export interface WorkflowStatus {
   isActive: boolean;
-  sessionId?: string;
-  currentStep?: string;
-  message?: string;
   steps?: TrailStep[];
-  lastCompletedAt?: Date;
-  filesChanged?: string[];
   permissionRequest?: PermissionRequest;
 }

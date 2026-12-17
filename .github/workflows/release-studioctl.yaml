@@ -1,60 +1,81 @@
 name: Release - studioctl
 
-# Automatically triggers release when a changelog promotion PR is merged.
-# PRs must have the 'release/studioctl' label.
+# Releases the latest version in the studioctl changelog when it has no GitHub release yet.
+#
+# Runs on push because the code-signing environment rejects pull request runs, which GitHub checks against
+# refs/pull/<n>/merge. Only the signing job can use the signing identity, through that environment, which needs
+# approval. The build and publish jobs cannot.
 
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches:
       - main
       - 'release/studioctl/v*'
     paths:
       - 'src/cli/CHANGELOG.md'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Sign and verify the latest version without uploading signed files or creating a release
+        type: boolean
+        default: false
 
-permissions:
-  contents: write
+permissions: {}
+
+env:
+  BASE_BRANCH: ${{ github.ref_name }}
+  DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
 
 jobs:
-  release:
-    name: Build and release
+  resolve-release-context:
+    name: Resolve release context
+    if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
-    # Automatically release same-repo release PRs. Fork PRs can be retried manually
-    # from their merged base branch because their pull_request token cannot publish releases.
-    if: >
-      (
-        github.event_name == 'workflow_dispatch' &&
-        github.ref_type == 'branch'
-      ) ||
-      (
-        github.event_name == 'pull_request' &&
-        github.event.pull_request.merged == true &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        contains(github.event.pull_request.labels.*.name, 'release/studioctl')
-      )
-
+    permissions:
+      # Draft releases are only visible with write access
+      contents: write
+    outputs:
+      release: ${{ steps.resolve.outputs.release }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.sha }}
-          persist-credentials: false
-
-      - name: Checkout base branch
-        env:
-          BASE_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.ref_name }}
-          MERGE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.sha }}
+      - name: Check release branch
         run: |
           if [[ "${BASE_BRANCH}" != "main" && ! "${BASE_BRANCH}" =~ ^release/studioctl/v[0-9]+\.[0-9]+$ ]]; then
             echo "Invalid base branch: ${BASE_BRANCH}"
             exit 1
           fi
 
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Resolve release
+        id: resolve
+        uses: ./.github/actions/resolve-library-release
+        with:
+          component: studioctl
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: resolve-release-context
+    if: needs.resolve-release-context.outputs.release == 'true' || inputs.dry-run
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Checkout base branch
+        run: |
           git fetch origin "$BASE_BRANCH"
-          git checkout -B "$BASE_BRANCH" "$MERGE_SHA"
+          git checkout -B "$BASE_BRANCH" "$GITHUB_SHA"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
@@ -66,18 +87,158 @@ jobs:
         with:
           module: src/tools/releaser
 
+      - name: Build and stage release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: src/tools/releaser
+        run: |
+          # shellcheck disable=SC2086 # DRY_RUN is empty or a single flag.
+          go run . workflow --component studioctl --base-branch "$BASE_BRANCH" \
+            --phase build --to-sign "$RUNNER_TEMP/to-sign" $DRY_RUN
+
+      # Artifacts drop file modes, so the staged release travels as a tar to keep the executables executable.
+      - name: Pack staged release
+        if: ${{ !inputs.dry-run }}
+        run: tar -C build/release -cf "$RUNNER_TEMP/staged.tar" .
+
+      - name: Upload staged release
+        if: ${{ !inputs.dry-run }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: studioctl-staged
+          path: ${{ runner.temp }}/staged.tar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload files to sign
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: studioctl-to-sign
+          path: ${{ runner.temp }}/to-sign/
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-windows:
+    name: Sign Windows files
+    needs: build
+    runs-on: windows-2025
+    environment: code-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout signing action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/actions/sign-windows
+          persist-credentials: false
+
+      - name: Download files to sign
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: studioctl-to-sign
+          path: ${{ runner.temp }}\to-sign
+
+      # Check the downloaded artifact independently of the build before using the signing identity.
+      - name: Check studioctl signing inputs
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'to-sign'
+          $expected = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+          [void]$expected.Add('install.ps1')
+          foreach ($arch in 'amd64', 'arm64') {
+            [void]$expected.Add("studioctl-windows-$arch.exe")
+            $server = "staged-resources-windows-$arch/studioctl-server"
+            foreach ($file in 'studioctl-server.exe', 'studioctl-server.dll', 'Altinn.Studio.AppDist.dll', 'Altinn.Studio.Common.dll') {
+              [void]$expected.Add("$server/$file")
+            }
+          }
+          foreach ($file in Get-ChildItem -LiteralPath $folder -File -Recurse -Force) {
+            $path = [System.IO.Path]::GetRelativePath($folder, $file.FullName).Replace('\', '/')
+            if (-not $expected.Remove($path)) {
+              throw "Unexpected signing input: $path"
+            }
+          }
+          if ($expected.Count) {
+            throw "Missing signing inputs: $($expected -join ', ')"
+          }
+
+      - name: Sign
+        uses: ./.github/actions/sign-windows
+        with:
+          folder: ${{ runner.temp }}\to-sign
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+
+      - name: Upload signed files
+        if: ${{ !inputs.dry-run }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: studioctl-signed
+          path: ${{ runner.temp }}\to-sign\
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish release
+    needs: [build, sign-windows]
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Checkout base branch
+        run: |
+          git fetch origin "$BASE_BRANCH"
+          git checkout -B "$BASE_BRANCH" "$GITHUB_SHA"
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          module: src/tools/releaser
+
+      - name: Download staged release
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: studioctl-staged
+          path: ${{ runner.temp }}
+
+      - name: Unpack staged release
+        run: |
+          mkdir -p build/release
+          tar -C build/release -xf "$RUNNER_TEMP/staged.tar"
+
+      - name: Download signed files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: studioctl-signed
+          path: ${{ runner.temp }}/signed
+
       - name: Configure git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Run release workflow
+      - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BASE_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.ref_name }}
-        run: |
-          go run . workflow --component studioctl --base-branch "$BASE_BRANCH"
         working-directory: src/tools/releaser
+        run: |
+          # shellcheck disable=SC2086 # DRY_RUN is empty or a single flag.
+          go run . workflow --component studioctl --base-branch "$BASE_BRANCH" \
+            --phase publish --signed "$RUNNER_TEMP/signed" $DRY_RUN
 
       - name: Summary
         if: always()
@@ -85,9 +246,6 @@ jobs:
           {
             echo "## Release Summary"
             echo ""
-            if [[ -n "${PR_NUMBER}" ]]; then
-              echo "- **PR**: #${PR_NUMBER}"
-            fi
             echo "- **Base branch**: ${BASE_BRANCH}"
             echo "- **Version source**: latest released section in src/cli/CHANGELOG.md"
             echo ""
@@ -101,6 +259,3 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-        env:
-          BASE_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.ref_name }}
-          PR_NUMBER: ${{ github.event_name == 'pull_request' && github.event.pull_request.number || '' }}

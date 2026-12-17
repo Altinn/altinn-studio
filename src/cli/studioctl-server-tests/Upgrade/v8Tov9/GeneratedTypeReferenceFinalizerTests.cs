@@ -117,13 +117,13 @@ public sealed class GeneratedTypeReferenceFinalizerTests : IDisposable
         );
         _app.Write(
             "App.cs",
-            "// Application header\r\n\r\nclass App\r\n{\r\n    object Value() => Generated.Default();\r\n    global::Library.Authentication Existing() => new();\r\n}\r\n"
+            "\uFEFF// Application header\r\n\r\nclass App\r\n{\r\n    object Value() => Generated.Default();\r\n    global::Library.Authentication Existing() => new();\r\n}\r\n"
         );
         var scanner = Rewrite("Library.Authentication");
 
         var changed = (await PlanAndApply(scanner, [Project(sdk, "DEBUG"), Project(sdk)], CancellationToken)).Edits;
 
-        Assert.Single(changed);
+        Assert.True(Assert.Single(changed).Proposed.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble));
         var text = _app.Read("App.cs");
         Assert.StartsWith("// Application header\r\n", text);
         Assert.DoesNotContain("\n", text.Replace("\r\n", "", StringComparison.Ordinal));

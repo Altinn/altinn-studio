@@ -376,18 +376,11 @@ internal sealed class AppFile(string relativePath, string fullPath, byte[] bytes
     internal static WorkspaceEdit.WriteFile ReplaceText(string path, string original, string updated, bool hadBom) =>
         WorkspaceEdit.Replace(path, AppFileText.Encode(original, hadBom), AppFileText.Encode(updated, hadBom));
 
-    internal static WorkspaceEdit.WriteFile ReplaceSource(string path, byte[] original, string updated) =>
-        ReplaceEncoded(path, original, updated, original.AsSpan().StartsWith(Encoding.UTF8.Preamble));
-
-    // The v9 C# rewriters have always emitted UTF-8 without a preamble. Only rewritten files
-    // use this policy. Other document types keep their original encoding.
-    internal static WorkspaceEdit.WriteFile RewriteCSharp(string path, byte[] original, string updated) =>
-        ReplaceEncoded(path, original, updated, withBom: false);
-
-    private static WorkspaceEdit.WriteFile ReplaceEncoded(string path, byte[] original, string updated, bool withBom)
+    internal static WorkspaceEdit.WriteFile ReplaceSource(string path, byte[] original, string updated)
     {
         if (!AppFileText.IsValidUtf8(original))
             throw new InvalidDataException($"Save {path} as UTF-8 before upgrading.");
+        var withBom = original.AsSpan().StartsWith(Encoding.UTF8.Preamble);
         return WorkspaceEdit.Replace(path, original, AppFileText.Encode(updated, withBom));
     }
 }
