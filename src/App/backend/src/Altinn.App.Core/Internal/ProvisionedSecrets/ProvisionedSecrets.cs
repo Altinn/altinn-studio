@@ -14,8 +14,8 @@ namespace Altinn.App.Core.Internal.ProvisionedSecrets;
 /// <c>Configure&lt;T&gt;</c> call — can reach a provisioned secret, so what we provisioned is what the app gets.
 /// The app's configuration reads every other JSON file of the directory as the settings of a service the platform
 /// provisioned for the app.</para>
-/// <para>The file provider polls, because in a cluster this directory is a Kubernetes projected volume:
-/// rotation therefore reaches <see cref="IOptionsMonitor{TOptions}"/> consumers without a restart.</para>
+/// <para>The file provider polls, because in a cluster this directory is a mounted Kubernetes Secret: a file that
+/// appears or is rotated therefore reaches <see cref="IOptionsMonitor{TOptions}"/> consumers without a restart.</para>
 /// <para>This is a DI singleton holding the built root open, and the container disposes it.</para>
 /// </summary>
 internal sealed class ProvisionedSecrets : IDisposable
@@ -67,6 +67,13 @@ internal sealed class ProvisionedSecrets : IDisposable
     /// </summary>
     /// <param name="file">One of the files in <see cref="ProvisionedSecretFiles.All"/>.</param>
     public string PathOf(ProvisionedSecretFile file) => Path.Join(Directory, file.FileName);
+
+    /// <summary>
+    /// Whether <paramref name="file"/> is there. The runtime mounts the app's Secret as it is, so a file appears when
+    /// the platform writes it, which can be after the app has started.
+    /// </summary>
+    /// <param name="file">One of the files in <see cref="ProvisionedSecretFiles.All"/>.</param>
+    public bool Has(ProvisionedSecretFile file) => File.Exists(PathOf(file));
 
     /// <summary>
     /// The channel over the provisioned secrets of the runtime directory that <paramref name="configuration"/>

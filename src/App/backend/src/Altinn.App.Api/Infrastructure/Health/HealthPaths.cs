@@ -1,0 +1,114 @@
+using Altinn.App.Core.Internal.ProvisionedSecrets;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+namespace Altinn.App.Api.Infrastructure.Health;
+
+/// <summary>
+/// <para>The paths the runtime checks the app's health on, as runtime version 9's contract names them, and which
+/// health checks each one runs.</para>
+/// <list type="bullet">
+/// <item><description><see cref="Startup"/>: the app has started. The runtime holds off the other checks until it
+/// passes.</description></item>
+/// <item><description><see cref="Ready"/>: every health check, the app's own too, and in a deployed app every file the
+/// libraries host is there. The runtime sends the app traffic only while it passes.</description></item>
+/// <item><description><see cref="Live"/>: the process answers. It runs no health check, since the runtime restarts the
+/// app when it fails, and a restart mends no dependency.</description></item>
+/// <item><description><see cref="Health"/>: the health checks it ran before the three paths, for whatever else calls
+/// it.</description></item>
+/// </list>
+/// </summary>
+internal static class HealthPaths
+{
+    /// <summary>The path that passes once the app has started.</summary>
+    internal const string Startup = "/health/startup";
+
+    /// <summary>The path that passes while the app can take traffic.</summary>
+    internal const string Ready = "/health/ready";
+
+    /// <summary>The path that passes while the process answers.</summary>
+    internal const string Live = "/health/live";
+
+    /// <summary>The path that runs the default check and the app's own checks.</summary>
+    internal const string Health = "/health";
+
+    /// <summary>The tag of the checks only <see cref="Startup"/> and <see cref="Ready"/> run.</summary>
+    internal const string StartupTag = "altinn-startup";
+
+    /// <summary>The tag of the checks only <see cref="Ready"/> runs.</summary>
+    internal const string ReadinessTag = "altinn-readiness";
+
+    /// <summary>
+    /// Adds the libraries' health checks: the default check, which every path but <see cref="Live"/> runs, and the
+    /// checks of <see cref="Startup"/> and <see cref="Ready"/>.
+    /// </summary>
+    /// <param name="services">The app's services.</param>
+    internal static void AddHealthChecks(IServiceCollection services) =>
+        services
+            .AddHealthChecks()
+            .AddCheck<HealthCheck>("default_health_check")
+            .AddCheck<StartedHealthCheck>("started", tags: [StartupTag])
+            .AddCheck<ProvisionedSecretsHealthCheck>("provisioned_secrets", tags: [ReadinessTag]);
+
+    /// <summary>
+    /// Maps <see cref="Startup"/>, <see cref="Ready"/> and <see cref="Live"/> as endpoints, which a route such as
+    /// <c>{org}/{app}</c> cannot take.
+    /// </summary>
+    /// <param name="endpoints">The app's endpoints.</param>
+    internal static void Map(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapHealthChecks(Startup, Runs(check => check.Tags.Contains(StartupTag)));
+        endpoints.MapHealthChecks(Ready, Runs(_ => true));
+        endpoints.MapHealthChecks(Live, Runs(_ => false));
+    }
+
+    /// <summary>
+    /// Answers <see cref="Health"/> as before the three paths: every check without a tag of the libraries'.
+    /// </summary>
+    /// <param name="app">The app.</param>
+    internal static void Use(IApplicationBuilder app) =>
+        app.UseHealthChecks(
+            Health,
+            Runs(check => !check.Tags.Contains(StartupTag) && !check.Tags.Contains(ReadinessTag))
+        );
+
+    private static HealthCheckOptions Runs(Func<HealthCheckRegistration, bool> predicate) =>
+        new() { Predicate = predicate };
+}
+
+/// <summary>
+/// Passes once the host has started every hosted service, which includes the libraries' checks of the app's files and
+/// configuration.
+/// </summary>
+/// <param name="lifetime">The host's lifetime.</param>
+internal sealed class StartedHealthCheck(IHostApplicationLifetime lifetime) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default
+    ) =>
+        Task.FromResult(
+            lifetime.ApplicationStarted.IsCancellationRequested
+                ? HealthCheckResult.Healthy()
+                : HealthCheckResult.Unhealthy("The app has not started.")
+        );
+}
+
+/// <summary>
+/// Fails while a deployed app waits for the platform to provision a file the libraries host, and passes once every one
+/// is there. See <see cref="ProvisionedSecretsWait"/>.
+/// </summary>
+/// <param name="wait">The files the app waits for.</param>
+internal sealed class ProvisionedSecretsHealthCheck(ProvisionedSecretsWait wait) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default
+    )
+    {
+        IReadOnlyList<ProvisionedSecretFile> missing = wait.Missing();
+        return Task.FromResult(
+            missing.Count == 0 ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(wait.Describe(missing))
+        );
+    }
+}
