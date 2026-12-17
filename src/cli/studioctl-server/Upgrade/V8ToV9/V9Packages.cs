@@ -1,3 +1,4 @@
+using System.Xml;
 using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -15,13 +16,21 @@ internal sealed record PackageMove(string Id, string From, string To)
     public void Write(ProjectFileWriter writer) => writer.SetPackageReferenceVersion(Id, To);
 }
 
+internal sealed record RestoredPlan(
+    AppSnapshot Source,
+    ProjectFile Project,
+    RestoreResult Result,
+    ValueList<FileWrite> LockFiles
+);
+
 internal sealed record V9Packages(
     V9Framework? Framework,
     NuGetVersion? LibraryVersion,
     ValueList<string> MissingLibraries,
     ValueList<PackageMove> LibraryMoves,
     ValueList<PackageChoice> OtherPackages,
-    IReadOnlyDictionary<string, NuGetVersion> Minimums
+    IReadOnlyDictionary<string, NuGetVersion> Minimums,
+    RestoredPlan? Restored = null
 )
 {
     public const string Id = "project.packages";
@@ -53,7 +62,11 @@ internal sealed record V9Packages(
     /// <summary>The first version of v9 that an app can be moved to.</summary>
     public static readonly NuGetVersion First = NuGetVersion.Parse("9.0.0-preview.18");
 
-    public static readonly Derived<V9Packages> Value = Derived.ByTools<V9Packages>(Id, "Package versions", Read);
+    public static readonly Derived<V9Packages> Value = Derived.InIsolatedFolder<V9Packages>(
+        Id,
+        "Package versions",
+        Read
+    );
 
     /// <summary>Whether a package ID is one of the two packages of the app library.</summary>
     public static bool IsAppLibrary(string id) =>
@@ -86,7 +99,8 @@ internal sealed record V9Packages(
     internal static IEnumerable<Finding> LostDependencies(
         PackageUsage original,
         ResolvedPackages after,
-        AppPath project
+        AppPath project,
+        CancellationToken token = default
     )
     {
         var before = original.Graph;
@@ -102,6 +116,7 @@ internal sealed record V9Packages(
                 queue.Enqueue((id, id));
         }
 
+        var candidates = new List<(string Id, string Path)>();
         while (queue.TryDequeue(out var parent))
         {
             if (!before.Dependencies.TryGetValue(parent.Id, out var children))
@@ -113,30 +128,48 @@ internal sealed record V9Packages(
                 queue.Enqueue((id, $"{parent.Path} -> {id}"));
                 // A package the result still has keeps its assemblies, even under a new file name.
                 if (
-                    !original.UsedAssemblies.Contains(id)
-                    || after.Dependencies.ContainsKey(id)
+                    after.Dependencies.ContainsKey(id)
                     || after.ProvidedByFramework.Contains(id)
                     || (retired.Contains(id) && !before.Direct.Contains(parent.Id))
                 )
                     continue;
 
-                var missing = original
-                    .UsedAssemblies[id]
-                    .Where(file => !after.CompileAssemblies.Contains(file))
-                    .Order(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                if (missing.Length > 0)
-                    yield return Finding.Warning(
-                        "project.lostDependency",
-                        $"{project} no longer gets {string.Join(", ", missing)} from {id} through {parent.Path}. If the app uses {id} directly, add a package reference to it.",
-                        [new Evidence(project, Symbol: id)]
-                    );
+                candidates.Add((id, parent.Path));
             }
+        }
+
+        if (candidates.Count == 0)
+            yield break;
+
+        var candidateSet = candidates.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var usedAssemblies = original.FindUsedAssemblies(candidateSet, after.CompileAssemblies, token);
+        foreach (var (id, parentPath) in candidates)
+        {
+            if (!usedAssemblies.Contains(id))
+                continue;
+
+            var missing = usedAssemblies[id]
+                .Where(file => !after.CompileAssemblies.Contains(file))
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (missing.Length > 0)
+                yield return Finding.Warning(
+                    "project.lostDependency",
+                    $"{project} no longer gets {string.Join(", ", missing)} from {id} through {parentPath}. If the app uses {id} directly, add a package reference to it.",
+                    [new Evidence(project, Symbol: id)]
+                );
         }
     }
 
-    internal static Task<RestoreResult> RestorePlanned(AppFolder folder, AppPath project, CancellationToken token) =>
-        Dotnet.Restore(folder, project, ["-p:RestoreLockedMode=false"], token);
+    internal static async Task<(RestoreResult Result, ValueList<FileWrite> LockFiles)> RestorePlanned(
+        AppFolder folder,
+        AppPath project,
+        CancellationToken token
+    )
+    {
+        var result = await Dotnet.Restore(folder, project, ["-p:RestoreLockedMode=false"], token);
+        return (result, result.Error is null ? [.. Dotnet.UpdatedLockFiles(folder, folder.Snapshot)] : []);
+    }
 
     private static async Task<V9Packages?> Read(ToolRun run, AppFolder folder)
     {
@@ -151,10 +184,11 @@ internal sealed record V9Packages(
             .Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
             .Select(item => item.Name)
             .Where(name => !name.Contains('$', StringComparison.Ordinal));
-        var packages = new List<PublishedPackage>();
-        foreach (var id in AppLibrary.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase))
+        var ids = AppLibrary.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var results = await Task.WhenAll(ids.Select(id => sources.Read(id, run.Token)));
+        var packages = new List<PublishedPackage>(ids.Count);
+        foreach (var (id, (package, unread)) in ids.Zip(results))
         {
-            var (package, unread) = await sources.Read(id, run.Token);
             if (package is not null)
                 packages.Add(package);
             else if (unread.Count > 0)
@@ -165,12 +199,14 @@ internal sealed record V9Packages(
                     )
                 );
         }
+
         var plan = Plan(folder.AppFile(folder.File(path)) ?? path, original, new PublishedPackages(packages));
         if (document is null || plan.LibraryVersion is null)
             return plan;
 
-        folder.Replace(path, plan.ForRestore(document));
-        var restore = await RestorePlanned(folder, path, run.Token);
+        var proposedContent = plan.ForRestore(document);
+        folder.Replace(path, proposedContent);
+        var (restore, lockFiles) = await RestorePlanned(folder, path, run.Token);
         // A restore that stops before NuGet writes the graph still leaves what the app library itself asks for.
         var minimums = new Dictionary<string, NuGetVersion>(plan.Minimums, StringComparer.OrdinalIgnoreCase);
         foreach (var (id, min) in restore.Minimums)
@@ -178,8 +214,117 @@ internal sealed record V9Packages(
             if (!minimums.TryGetValue(id, out var known) || min > known)
                 minimums[id] = min;
         }
-        return plan with { Minimums = minimums };
+
+        RestoredPlan? restored = null;
+        if (restore.Error is null && ProjectFileDocument.TryParse(proposedContent.Encode(), out var restoredDoc, out _))
+        {
+            restored = new RestoredPlan(folder.Snapshot, ProjectFile.Read(restoredDoc), restore, lockFiles);
+        }
+
+        return plan with
+        {
+            Minimums = minimums,
+            Restored = restored,
+        };
     }
+
+    internal bool MatchesRestored(AppSnapshot after, AppPath projectPath)
+    {
+        if (Restored is not { Result.Error: null } cached)
+            return false;
+
+        if (after.Find(projectPath)?.Content.Open(FormsAppFiles.Project) is not ProjectFileDocument afterDoc)
+            return false;
+
+        // Only ignore the migration's assembly, using and warning settings for simple projects.
+        // Conditional references or imports can turn any one of them into a restore input.
+        var afterProject = ProjectFile.Read(afterDoc);
+        if (
+            cached.Project.ImportsFiles
+            || afterProject.ImportsFiles
+            || HasCustomBuildLogic(afterDoc)
+            || afterDoc.Content.Value.Contains("$(AssemblyName)", StringComparison.OrdinalIgnoreCase)
+            || afterDoc.Content.Value.Contains("$(ImplicitUsings)", StringComparison.OrdinalIgnoreCase)
+            || afterProject.References.Projects.Count != 0
+            || cached.Project.References.Projects.Count != 0
+            || afterProject.References.Packages.Any(RequiresEvaluation)
+            || afterProject.PackageVersions.Any(RequiresEvaluation)
+            || afterProject.Properties.Any(property => property.Conditional)
+            || cached.Project.Sdk != afterProject.Sdk
+            || !cached.Project.References.Packages.SequenceEqual(afterProject.References.Packages)
+            || !cached.Project.PackageVersions.SequenceEqual(afterProject.PackageVersions)
+            || !cached
+                .Project.Properties.Where(p => !IsNonRestoreProperty(p.Name))
+                .SequenceEqual(afterProject.Properties.Where(p => !IsNonRestoreProperty(p.Name)))
+        )
+            return false;
+
+        if (after.Paths.Any(IsBuildImport) || cached.Source.Paths.Any(IsBuildImport))
+            return false;
+        return Inputs(cached.Source).SequenceEqual(Inputs(after));
+
+        static IEnumerable<SnapshotFile?> Inputs(AppSnapshot app) =>
+            app.Paths.Where(AffectsProjectRestore).Select(app.Find);
+    }
+
+    // Read decoded values: MSBuild expands an expression even if its characters were XML-escaped.
+    private static bool RequiresEvaluation(ProjectReferenceItems.Item item) =>
+        item.Conditional || Dynamic(item.Name) || Dynamic(item.Version) || Dynamic(item.VersionOverride);
+
+    private static bool Dynamic(string? value) =>
+        value is not null
+        && (
+            value.Contains("$(", StringComparison.Ordinal)
+            || value.Contains("@(", StringComparison.Ordinal)
+            || value.Contains("%(", StringComparison.Ordinal)
+        );
+
+    // ProjectFile omits targets and branches. A restore hook can read files changed by the upgrade.
+    // The template's documentation copy runs only after Build.
+    private static bool HasCustomBuildLogic(ProjectFileDocument document)
+    {
+        using var input = new StringReader(document.Content.Value);
+        using var reader = XmlReader.Create(
+            input,
+            new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null }
+        );
+        while (reader.Read())
+        {
+            if (reader.NodeType != XmlNodeType.Element || reader.Depth != 1)
+                continue;
+            if (reader.LocalName.Equals("Choose", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (
+                reader.LocalName.Equals("Target", StringComparison.OrdinalIgnoreCase)
+                && (
+                    reader.GetAttribute("Name") != "CopyXMLFromPackagesForBuild"
+                    || reader.GetAttribute("AfterTargets") != "Build"
+                    || reader.AttributeCount != 2
+                )
+            )
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsBuildImport(AppPath path) =>
+        path.FileName.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
+        || path.FileName.EndsWith(".targets", StringComparison.OrdinalIgnoreCase);
+
+    private static bool AffectsProjectRestore(AppPath path)
+    {
+        var name = path.FileName;
+        return name.EndsWith(".nupkg", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("nuget.config", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".rsp", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("global.json", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsNonRestoreProperty(string name) =>
+        name.Equals("AssemblyName", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("ImplicitUsings", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("NoWarn", StringComparison.OrdinalIgnoreCase);
 
     internal static V9Packages Plan(AppPath path, ProjectFile? project, PublishedPackages published)
     {

@@ -31,6 +31,11 @@ internal sealed class AppConfigurationCalls : IMigration
     private const string AddUserSecrets = "AddUserSecrets";
     private const string UserSecretsExtensions =
         "Microsoft.Extensions.Configuration.UserSecretsConfigurationExtensions";
+    private static readonly IReadOnlySet<string> _methods = new HashSet<string>(StringComparer.Ordinal)
+    {
+        LoadAppConfig,
+        AddUserSecrets,
+    };
 
     public string Id => "csharp.appConfigurationCalls";
     public string Name => "App configuration calls";
@@ -47,16 +52,22 @@ internal sealed class AppConfigurationCalls : IMigration
                 run.Read(project) is { } projectFile
                 && ProjectGlobalUsings.Of(ProjectFile.Read(projectFile.Document)).Contains(LoadAppConfigNamespace);
             var files = run.Open(code);
+            // Only a file with one of the names can call or declare one of the methods.
+            var withCalls = files.Where(file => CSharpFileIndex.Of(file.Root).HasAnyIdentifier(_methods)).ToList();
+            if (withCalls.Count == 0)
+                return;
+
             var roots = files.Select(file => file.Root).ToList();
             var names = CSharpNames.Of(roots);
-            var appMethods = roots
-                .SelectMany(root => root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+            var appMethods = withCalls
+                .SelectMany(file => file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>())
                 .Select(method => method.Identifier.Text)
+                .Where(_methods.Contains)
                 .ToHashSet(StringComparer.Ordinal);
             // Top-level statements declare the app's Program class without naming it.
             bool topLevel = roots.Any(root => root.Members.OfType<GlobalStatementSyntax>().Any());
 
-            foreach (var file in files)
+            foreach (var file in withCalls)
             {
                 var removed = new List<StatementSyntax>();
                 foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())

@@ -384,6 +384,8 @@ internal sealed class V8ToV9Upgrade(
             new IndexCshtml(),
             // After TaskFolders so findings name the final task folder paths and read migrated App/ui/Settings.json.
             new NavigationValidation(),
+            // After TaskFolders for the same reason.
+            new RemovedComponents(),
             new DataTypeTaskIds(),
             new InTaskFolders(new PdfServiceTasks()),
             new ServiceOwnerPolicy(),
@@ -437,6 +439,7 @@ internal sealed class V8ToV9Upgrade(
 
     public async Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run)
     {
+        run.Token.ThrowIfCancellationRequested();
         if (VerifyProject(before, after.Description) is { } problem)
             return new Verification(problem);
 
@@ -444,29 +447,30 @@ internal sealed class V8ToV9Upgrade(
         if (after.Find(project) is null)
             return new Verification(null);
 
-        return await run.Tools.Use(
-            after,
-            async folder =>
-            {
-                var restore = await V9Packages.RestorePlanned(folder, project, run.Token);
-                if (restore.Error is { } error)
-                    return new Verification(
-                        Finding.Manual(
-                            "project.restoreFailed",
-                            $"Could not restore the upgraded {project}. Resolve the package errors and run dotnet restore again. {error}",
-                            [new Evidence(project)]
-                        )
-                    );
+        var (restore, lockFiles) =
+            run.TryGet(V9Packages.Value) is { Restored: { } cached } planned && planned.MatchesRestored(after, project)
+                ? (cached.Result, cached.LockFiles)
+                : await run.Tools.Use(
+                    after,
+                    folder => V9Packages.RestorePlanned(folder, project, run.Token),
+                    run.Token
+                );
 
-                if (run.Get(V8Code.Analysis)?.Packages is { } original && restore.Packages is { } result)
-                {
-                    foreach (var warning in V9Packages.LostDependencies(original, result, project))
-                        run.Report(warning);
-                }
-                return new Verification(null, [.. Dotnet.UpdatedLockFiles(folder, after)]);
-            },
-            run.Token
-        );
+        if (restore.Error is { } error)
+            return new Verification(
+                Finding.Manual(
+                    "project.restoreFailed",
+                    $"Could not restore the upgraded {project}. Resolve the package errors and run dotnet restore again. {error}",
+                    [new Evidence(project)]
+                )
+            );
+
+        if (run.Get(V8Code.Analysis)?.Packages is { } original && restore.Packages is { } result)
+        {
+            foreach (var warning in V9Packages.LostDependencies(original, result, project, run.Token))
+                run.Report(warning);
+        }
+        return new Verification(null, lockFiles);
     }
 
     internal Finding? VerifyProject(AppDescription before, AppDescription after)
