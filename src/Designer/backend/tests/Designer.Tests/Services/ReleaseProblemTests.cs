@@ -24,6 +24,7 @@ public class ReleaseProblemTests
         [
             .. typeof(AppSpecProblem).GetNestedTypes().Select(t => t.Name),
             .. typeof(RuntimeVersionRefusal).GetNestedTypes().Select(t => t.Name),
+            .. typeof(DockerfileRefusal).GetNestedTypes().Select(t => t.Name),
             nameof(ReleaseProblem.FileTooLarge),
             nameof(ReleaseProblem.NotAFile),
             nameof(ReleaseProblem.TooManyFiles),
@@ -126,7 +127,19 @@ public class ReleaseProblemTests
             refusals.Select(r => r.GetType().Name).Distinct().Order()
         );
 
-        return [.. own, .. spec, .. refusals.Select(ReleaseProblem.Of)];
+        DockerfileRefusal[] packaging =
+        [
+            new DockerfileRefusal.NotOnRuntimeVersion(),
+            new DockerfileRefusal.OtherKindOfApp(),
+            new DockerfileRefusal.NoBaseImageLine(),
+            new DockerfileRefusal.OtherAssemblyName("Altinn.App"),
+        ];
+        Assert.Equal(
+            typeof(DockerfileRefusal).GetNestedTypes().Select(t => t.Name).Order(),
+            packaging.Select(r => r.GetType().Name).Order()
+        );
+
+        return [.. own, .. spec, .. refusals.Select(ReleaseProblem.Of), .. packaging.Select(ReleaseProblem.Of)];
     }
 
     private static object Value(Type type) =>
