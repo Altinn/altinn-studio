@@ -17,6 +17,14 @@ spec:
       target:
         type: Utilization
         averageUtilization: {{ .Values.autoscaling.avgCpuUtilization | default 70}}
+  {{- with .Values.autoscaling.avgMemoryUtilization }}
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: {{ . }}
+  {{- end }}
   behavior:
 {{ include "hpabehavior" .Values.autoscaling.behavior | indent 4 }}
 {{- end }}

@@ -10,6 +10,9 @@ autoscaling:
     min: 2
     max: 6
   avgCpuUtilization: 75
+  # The memory use to aim for, in percent of the memory request, beside the CPU use. None when it is not set. The
+  # renderer sets it for an app whose app spec asks for it.
+  avgMemoryUtilization: null
   behavior:
     scaleUp:
       stabilizationWindowSeconds: 0

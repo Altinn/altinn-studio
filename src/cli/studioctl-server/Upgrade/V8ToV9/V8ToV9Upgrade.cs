@@ -391,6 +391,7 @@ internal sealed class V8ToV9Upgrade(
             new FiksArkivSettings(),
             new AllowedContributors(),
             new GeneratedFileContentTypes(),
+            new DeploymentSpec(),
             // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
             new SchemaRefs(usePackageVersion: !useStudioProjects),
             // Last, so that it asks the domain model about the app as the upgrade leaves it, and compares the Dockerfile

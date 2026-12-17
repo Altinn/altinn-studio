@@ -1,0 +1,19 @@
+# Autoscaling aims for a memory use beside the CPU use, and sets how fast it adds and removes replicas. A direction
+# that sets only some of its fields gets the runtime's default for the rest.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      autoscaling:
+        min: 2
+        max: 10
+        cpuUtilization: 75
+        memoryUtilization: 80
+        scaleUp:
+          waitSeconds: 0
+          rate:
+            replicas: 4
+            periodSeconds: 15
+        scaleDown:
+          waitSeconds: 120

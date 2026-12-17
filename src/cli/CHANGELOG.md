@@ -34,6 +34,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` reads secrets from `IConfiguration` instead of `ISecretsClient`, which v9 removes: `await secrets.GetSecretAsync("Section--Key")` becomes `secrets["Section:Key"]`. It lists the calls whose secret name it cannot tell, and an app's own Key Vault configuration provider.
 - `studioctl app upgrade v9` removes `AddAzureKeyVaultAsConfigProvider()`, since the runtime puts the app's secrets into its configuration, and the `if` that leaves empty.
 - `studioctl app upgrade v9` removes the keys the runtime supplies, such as `PlatformSettings:ApiStorageEndpoint`, `GeneralSettings:HostName` and the address the app listens on, `Kestrel:EndPoints:Http:Url`, from `appsettings*.json`, with the sections that leaves empty, and names each file that had a value of its own for one. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app upgrade v9` writes `deployment/app.yaml` from `deployment/values*.yaml` and the IngressRoute in `deployment/templates`, and lists in `secrets` the Key Vault secrets the code reads. It removes the files whose settings v9 now applies, and names each setting it does not apply, with what to do instead. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 
 ### Changed
 

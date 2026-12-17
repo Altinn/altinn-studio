@@ -1,0 +1,5 @@
+# expect: /spec/routes 5:11-5:13 NoneSet fields=hostNames,paths
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes: {}
