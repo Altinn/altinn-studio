@@ -17,12 +17,7 @@ import {
 /** @typedef {{ from: string, to: string, kind: string }} ChainEdge */
 /** @typedef {{ wf: Workflow, isAuxiliary: boolean }} ChainItem */
 
-const TERMINAL_STATUSES = new Set([
-    'Completed',
-    'Failed',
-    'Canceled',
-    'DependencyFailed',
-]);
+const TERMINAL_STATUSES = new Set(['Completed', 'Failed', 'Canceled', 'DependencyFailed']);
 
 /** databaseIds of chain rows currently expanded to full cards (survives re-renders). */
 const expandedRows = new Set();
