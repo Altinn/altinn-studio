@@ -1,3 +1,4 @@
+using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
 using static Studioctl.Tests.Upgrade.Hooks.HookExamples;
 
@@ -726,6 +727,47 @@ public sealed class TaskHookPortTests
             result.Messages
         );
         Assert.Equal(text, result.Text(HookPath));
+    }
+
+    [Fact]
+    public async Task AParenthesizedCallPreventsRenamingTheHookMethod()
+    {
+        var source = InApp(
+            """
+            public class Hook : IProcessTaskEnd
+            {
+                public Task End(string taskId, Instance instance) => Task.CompletedTask;
+                public Task Call(Instance instance) => (new Hook().End)("Task_1", instance);
+            }
+            """
+        );
+        var result = await ConvertHooks(TestApp.Empty().WithFile("App/" + HookPath, source));
+
+        Assert.Contains("the app calls it at", Assert.Single(result.Todos), StringComparison.Ordinal);
+        Assert.Equal(source, result.Text(HookPath));
+    }
+
+    [Fact]
+    public async Task ReportsTheHookWhenALinkedPartialDeclarationListsTheInterface()
+    {
+        var project = SourceProject.Value.WithLinkedSource(InApp("public partial class Hook : IProcessTaskEnd { }"));
+        var source = InApp(
+            """
+            public partial class Hook
+            {
+                public Task End(string taskId, Instance instance) => Task.CompletedTask;
+            }
+            """
+        );
+        var app = TestApp.Empty().WithFile("App/" + HookPath, source);
+
+        var run = await UpgradeRun.Of(V8App.Snapshot(app, true, () => project), new ProcessHooks());
+
+        Assert.Contains(
+            "the hook interface is not on the same partial declaration",
+            Assert.Single(new HookResult(run).Todos),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

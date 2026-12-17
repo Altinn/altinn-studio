@@ -426,6 +426,18 @@ public sealed class RemovedApisTests
     }
 
     [Fact]
+    public async Task AQualifiedCallAndTheMemberReadFromItsResultAreBothReported()
+    {
+        const string method = "Altinn.EFormidlingClient.Extensions.HttpClientExtension.GetAsync";
+        const string code = $"class Sender {{ object Read(object c) => {method}(c).Result; }}";
+
+        Assert.Equal(
+            [At(1, method), At(1, method + "(c).Result")],
+            await Places(RemovedEFormidlingApis.Extensions, code)
+        );
+    }
+
+    [Fact]
     public async Task TheReferencesTheMoveOfTheNamespacesLeavesAreFound()
     {
         const string code = """
@@ -595,6 +607,21 @@ public sealed class RemovedApisTests
         Assert.Empty(
             await Places(RemovedServiceApis.ResponseSnapshot, "public class C { object R(X x) => x.Response.Content; }")
         );
+    }
+
+    [Fact]
+    public async Task DeclaringAClassNamedPlatformHttpExceptionDoesNotCountAsUsingIt()
+    {
+        const string code = """
+            public class PlatformHttpException
+            {
+                public object Run(X x) => x.Response.Content;
+                public object Read(X x) => x.GetType().GetProperty("Response")?.GetValue(x) as HttpResponseMessage;
+            }
+            """;
+
+        Assert.Empty(await Places(RemovedServiceApis.ResponseSnapshot, code));
+        Assert.Empty(await Places(RemovedServiceApis.ResponseReflection, code));
     }
 
     [Fact]

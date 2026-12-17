@@ -1596,11 +1596,13 @@ public sealed class TaskBindingTests
         );
     }
 
-    [Fact]
-    public async Task APackageExtensionPromptsACheckForTheHookAndExplainsWhatToDoIfRegistered()
+    [Theory]
+    [InlineData("services.AddPatchDialogTask();")]
+    [InlineData("((PatchDialogTaskExtensions.AddPatchDialogTask))(services);")]
+    public async Task APackageExtensionPromptsACheckForTheHookAndExplainsWhatToDoIfRegistered(string call)
     {
         var app = TestApp.Empty();
-        app = app.WithFile("App/" + "Program.cs", HookExamples.Program("services.AddPatchDialogTask();"));
+        app = app.WithFile("App/" + "Program.cs", HookExamples.Program(call));
         app = app.WithFile("App/" + "logic/Model.cs", HookExamples.InApp("public class Model { }"));
         app = app.WithFile(
             "App/" + "App.csproj",

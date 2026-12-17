@@ -139,7 +139,6 @@ tt
 # Component names displayed verbatim from the generated App catalog
 accordiongroup
 actionbutton
-addtolist
 attachmentlist
 buttongroup
 custombutton
@@ -159,7 +158,6 @@ repeatinggroup
 signeelist
 signingactions
 signingdocumentlist
-simpletable
 timepicker
 
 # JSON Schema combination keywords (allOf/anyOf/oneOf) quoted in the

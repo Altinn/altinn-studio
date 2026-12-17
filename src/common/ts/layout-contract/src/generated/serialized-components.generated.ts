@@ -4,7 +4,6 @@ import type { CompAccordionSerialized } from './components/Accordion/serialized.
 import type { CompAccordionGroupSerialized } from './components/AccordionGroup/serialized.generated';
 import type { CompActionButtonSerialized } from './components/ActionButton/serialized.generated';
 import type { CompAddressSerialized } from './components/Address/serialized.generated';
-import type { CompAddToListSerialized } from './components/AddToList/serialized.generated';
 import type { CompAlertSerialized } from './components/Alert/serialized.generated';
 import type { CompAttachmentListSerialized } from './components/AttachmentList/serialized.generated';
 import type { CompAudioSerialized } from './components/Audio/serialized.generated';
@@ -51,7 +50,6 @@ import type { CompRepeatingGroupSerialized } from './components/RepeatingGroup/s
 import type { CompSigneeListSerialized } from './components/SigneeList/serialized.generated';
 import type { CompSigningActionsSerialized } from './components/SigningActions/serialized.generated';
 import type { CompSigningDocumentListSerialized } from './components/SigningDocumentList/serialized.generated';
-import type { CompSimpleTableSerialized } from './components/SimpleTable/serialized.generated';
 import type { CompSubformSerialized } from './components/Subform/serialized.generated';
 import type { CompSummarySerialized } from './components/Summary/serialized.generated';
 import type { CompSummary2Serialized } from './components/Summary2/serialized.generated';
@@ -66,7 +64,6 @@ export enum ComponentType {
   AccordionGroup = 'AccordionGroup',
   ActionButton = 'ActionButton',
   Address = 'Address',
-  AddToList = 'AddToList',
   Alert = 'Alert',
   AttachmentList = 'AttachmentList',
   Audio = 'Audio',
@@ -113,7 +110,6 @@ export enum ComponentType {
   SigneeList = 'SigneeList',
   SigningActions = 'SigningActions',
   SigningDocumentList = 'SigningDocumentList',
-  SimpleTable = 'SimpleTable',
   Subform = 'Subform',
   Summary = 'Summary',
   Summary2 = 'Summary2',
@@ -129,7 +125,6 @@ export type SerializedComponent =
   | CompAccordionGroupSerialized
   | CompActionButtonSerialized
   | CompAddressSerialized
-  | CompAddToListSerialized
   | CompAlertSerialized
   | CompAttachmentListSerialized
   | CompAudioSerialized
@@ -176,7 +171,6 @@ export type SerializedComponent =
   | CompSigneeListSerialized
   | CompSigningActionsSerialized
   | CompSigningDocumentListSerialized
-  | CompSimpleTableSerialized
   | CompSubformSerialized
   | CompSummarySerialized
   | CompSummary2Serialized
@@ -186,4 +180,4 @@ export type SerializedComponent =
   | CompTimePickerSerialized
   | CompVideoSerialized;
 
-// Source hash: df56768d918c1f3cb54602fd1c2ea398b4994c670bf4c8b736b5e72d41ee71a1
+// Source hash: caa0c0a33c971cc91a5986db5b9d4caaa76705095618fa47a1f0488f3d45f280

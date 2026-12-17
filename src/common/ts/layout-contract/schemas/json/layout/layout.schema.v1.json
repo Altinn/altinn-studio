@@ -14,7 +14,6 @@
             "AccordionGroup",
             "ActionButton",
             "Address",
-            "AddToList",
             "Alert",
             "AttachmentList",
             "Audio",
@@ -61,7 +60,6 @@
             "SigneeList",
             "SigningActions",
             "SigningDocumentList",
-            "SimpleTable",
             "Subform",
             "Summary",
             "Summary2",
@@ -120,18 +118,6 @@
           },
           "then": {
             "$ref": "#/definitions/CompAddress"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "AddToList"
-              }
-            }
-          },
-          "then": {
-            "$ref": "#/definitions/CompAddToList"
           }
         },
         {
@@ -690,18 +676,6 @@
           "if": {
             "properties": {
               "type": {
-                "const": "SimpleTable"
-              }
-            }
-          },
-          "then": {
-            "$ref": "#/definitions/CompSimpleTable"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
                 "const": "Subform"
               }
             }
@@ -807,9 +781,6 @@
     },
     "CompAddress": {
       "$ref": "#/definitions/CompAddressExternal"
-    },
-    "CompAddToList": {
-      "$ref": "#/definitions/CompAddToListExternal"
     },
     "CompAlert": {
       "$ref": "#/definitions/CompAlertExternal"
@@ -948,9 +919,6 @@
     },
     "CompSigningDocumentList": {
       "$ref": "#/definitions/CompSigningDocumentListExternal"
-    },
-    "CompSimpleTable": {
-      "$ref": "#/definitions/CompSimpleTableExternal"
     },
     "CompSubform": {
       "$ref": "#/definitions/CompSubformExternal"
@@ -1788,108 +1756,6 @@
       ],
       "additionalProperties": false
     },
-    "Columns": {
-      "title": "Columns",
-      "type": "object",
-      "properties": {
-        "header": {
-          "type": "string"
-        },
-        "accessors": {
-          "title": "Accessors",
-          "description": "List of fields that should be included in the cell",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "component": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "const": "link"
-                },
-                "hrefPath": {
-                  "type": "string"
-                },
-                "textPath": {
-                  "type": "string"
-                },
-                "openInNewTab": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "type",
-                "hrefPath",
-                "textPath"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "const": "date"
-                },
-                "format": {
-                  "title": "Date format",
-                  "description": "Date format used when displaying the date to the user",
-                  "examples": [
-                    "dd/MM/yyyy",
-                    "MM/dd/yyyy",
-                    "yyyy-MM-dd"
-                  ],
-                  "type": "string"
-                }
-              },
-              "required": [
-                "type"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "const": "radio"
-                },
-                "options": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "label": {
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "value"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "required": [
-                "type"
-              ],
-              "additionalProperties": false
-            }
-          ]
-        }
-      },
-      "required": [
-        "header",
-        "accessors"
-      ],
-      "additionalProperties": false
-    },
     "CompAccordionExternal": {
       "allOf": [
         {
@@ -2299,80 +2165,6 @@
           "required": [
             "id",
             "type",
-            "dataModelBindings"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "CompAddToListExternal": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/ComponentBase"
-        },
-        {
-          "$ref": "#/definitions/FormComponentProps"
-        },
-        {
-          "title": "CompAddToListExternal",
-          "type": "object",
-          "properties": {
-            "type": {
-              "title": "Component type",
-              "description": "Identifies which component type this configuration represents.",
-              "const": "AddToList"
-            },
-            "textResourceBindings": {
-              "$ref": "#/definitions/TRBFormComp"
-            },
-            "title": {
-              "type": "string"
-            },
-            "removeWhenHidden": {
-              "title": "Remove fields from component dataModelBindings when hidden expression is true",
-              "description": "Override the logic cleaning data for hidden components at task end, if you want to keep data referenced in hidden components. Currently only has effect if AppSettings.RemoveHiddenData is enabled.",
-              "default": true,
-              "$ref": "expression.schema.v1.json#/definitions/boolean"
-            },
-            "dataModelBindings": {
-              "title": "Data model bindings",
-              "description": "Connects component values to fields in the data model.",
-              "type": "object",
-              "properties": {
-                "data": {
-                  "$ref": "#/definitions/IRawDataModelBinding"
-                }
-              },
-              "required": [
-                "data"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "type",
-            "title",
-            "dataModelBindings"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "id": true,
-            "hidden": true,
-            "grid": true,
-            "pageBreak": true,
-            "showValidations": true,
-            "type": true,
-            "textResourceBindings": true,
-            "title": true,
-            "removeWhenHidden": true,
-            "dataModelBindings": true
-          },
-          "required": [
-            "id",
-            "type",
-            "title",
             "dataModelBindings"
           ],
           "additionalProperties": false
@@ -7294,143 +7086,6 @@
         }
       ]
     },
-    "CompSimpleTableExternal": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/ComponentBase"
-        },
-        {
-          "$ref": "#/definitions/FormComponentProps"
-        },
-        {
-          "$ref": "#/definitions/LabeledComponentProps"
-        },
-        {
-          "title": "CompSimpleTableExternal",
-          "type": "object",
-          "properties": {
-            "type": {
-              "title": "Component type",
-              "description": "Identifies which component type this configuration represents.",
-              "const": "SimpleTable"
-            },
-            "textResourceBindings": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/TRBFormComp"
-                },
-                {
-                  "$ref": "#/definitions/TRBLabel"
-                },
-                {
-                  "$ref": "#/definitions/TRBSummarizable"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "tableTitle": true,
-                    "shortName": true,
-                    "requiredValidation": true,
-                    "title": true,
-                    "description": true,
-                    "help": true,
-                    "summaryTitle": true,
-                    "summaryAccessibleTitle": true
-                  },
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "forceShowInSummary": {
-              "title": "Force show in summary",
-              "description": "Will force show the component in a summary even if hideEmptyFields is set to true in the summary component.",
-              "default": false,
-              "$ref": "expression.schema.v1.json#/definitions/boolean"
-            },
-            "title": {
-              "type": "string"
-            },
-            "removeWhenHidden": {
-              "title": "Remove fields from component dataModelBindings when hidden expression is true",
-              "description": "Override the logic cleaning data for hidden components at task end, if you want to keep data referenced in hidden components. Currently only has effect if AppSettings.RemoveHiddenData is enabled.",
-              "default": true,
-              "$ref": "expression.schema.v1.json#/definitions/boolean"
-            },
-            "dataModelBindings": {
-              "$ref": "#/definitions/IDataModelBindingsForTable"
-            },
-            "columns": {
-              "type": "array",
-              "items": {
-                "$ref": "#/definitions/Columns"
-              }
-            },
-            "zebra": {
-              "title": "Zebra striping",
-              "description": "If true, the table will have zebra striping",
-              "type": "boolean"
-            },
-            "enableDelete": {
-              "title": "Enable delete",
-              "description": "If true, will allow user to delete row",
-              "type": "boolean"
-            },
-            "enableEdit": {
-              "title": "Enable edit",
-              "description": "If true, will allow user to edit row",
-              "type": "boolean"
-            },
-            "size": {
-              "title": "Size",
-              "description": "Size of table.",
-              "enum": [
-                "sm",
-                "md",
-                "lg"
-              ]
-            },
-            "externalApi": {
-              "$ref": "#/definitions/DataConfig"
-            }
-          },
-          "required": [
-            "type",
-            "title",
-            "columns"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "id": true,
-            "hidden": true,
-            "grid": true,
-            "pageBreak": true,
-            "showValidations": true,
-            "labelSettings": true,
-            "type": true,
-            "textResourceBindings": true,
-            "forceShowInSummary": true,
-            "title": true,
-            "removeWhenHidden": true,
-            "dataModelBindings": true,
-            "columns": true,
-            "zebra": true,
-            "enableDelete": true,
-            "enableEdit": true,
-            "size": true,
-            "externalApi": true
-          },
-          "required": [
-            "id",
-            "type",
-            "title",
-            "columns"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
     "CompSubformExternal": {
       "allOf": [
         {
@@ -8365,23 +8020,6 @@
         "medium",
         "large"
       ]
-    },
-    "DataConfig": {
-      "title": "DataConfig",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "path"
-      ],
-      "additionalProperties": false
     },
     "DatepickerSummaryOverrides": {
       "allOf": [
@@ -9528,20 +9166,6 @@
       },
       "required": [
         "ssn"
-      ],
-      "additionalProperties": false
-    },
-    "IDataModelBindingsForTable": {
-      "title": "Data model bindings",
-      "description": "Connects component values to fields in the data model.",
-      "type": "object",
-      "properties": {
-        "tableData": {
-          "$ref": "#/definitions/IRawDataModelBinding"
-        }
-      },
-      "required": [
-        "tableData"
       ],
       "additionalProperties": false
     },

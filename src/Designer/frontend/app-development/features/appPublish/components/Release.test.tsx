@@ -40,6 +40,24 @@ describe('Release', () => {
       screen.queryByText(textMock('app_release.release_branch'), { exact: false }),
     ).not.toBeInTheDocument();
   });
+
+  it('renders the app status the release was built with', () => {
+    renderRelease({ ...release, appStatus: 'Completed' });
+    expect(
+      screen.getByText(
+        `${textMock('app_release.release_app_status')} ${textMock('app_create_release.app_status_completed')}`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('renders that the app status is not set for releases without one', () => {
+    renderRelease(release);
+    expect(
+      screen.getByText(
+        `${textMock('app_release.release_app_status')} ${textMock('app_release.release_app_status_not_set')}`,
+      ),
+    ).toBeInTheDocument();
+  });
 });
 
 const renderRelease = (appRelease: AppRelease) =>
