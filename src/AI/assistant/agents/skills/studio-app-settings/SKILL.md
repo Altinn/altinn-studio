@@ -150,14 +150,7 @@ The version files say what the value names and where the UI's data type comes fr
 Never put a secret in `appsettings*.json`, `FrontEndSettings`, the data model or anywhere else in the repository.
 Secrets go in the organization's Azure Key Vault:
 
-- Mount `altinn-appsettings-secret` under both `volumeMounts` and `volumes` in `deployment/values.yaml`. Without it the
-  app cannot reach Key Vault.
-- Either call `builder.AddAzureKeyVaultAsConfigProvider()` in `Program.cs`, or read single secrets with
-  `ISecretsClient`. The call goes right after `ConfigureWebHostBuilder(builder.WebHost)`, inside
-  `if (!builder.Environment.IsDevelopment())`. That is below the comment `Unless you are sure what you are doing`, and
-  it is the one change there that the docs ask for. Leave the rest of that code as it is.
-- As a configuration provider, Key Vault turns the secret `MySection--ApiKey` into the setting `MySection:ApiKey`. Read
-  it like any other setting.
+- How the app reads Key Vault differs between v8 and v9. The version files say how.
 - Locally, use .NET user secrets or the other options in the version files. Never copy a production secret to your
   machine.
 

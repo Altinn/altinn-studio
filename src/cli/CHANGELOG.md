@@ -31,6 +31,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` lists where an app uses the components `SimpleTable` and `AddToList`, which v9 no longer has, and says what to replace them with. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 - `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty.
+- `studioctl app upgrade v9` reads secrets from `IConfiguration` instead of `ISecretsClient`, which v9 removes: `await secrets.GetSecretAsync("Section--Key")` becomes `secrets["Section:Key"]`. It lists the calls whose secret name it cannot tell, and an app's own Key Vault configuration provider.
+- `studioctl app upgrade v9` removes `AddAzureKeyVaultAsConfigProvider()`, since the runtime puts the app's secrets into its configuration, and the `if` that leaves empty.
 - `studioctl app upgrade v9` removes the keys the runtime supplies, such as `PlatformSettings:ApiStorageEndpoint`, `GeneralSettings:HostName` and the address the app listens on, `Kestrel:EndPoints:Http:Url`, from `appsettings*.json`, with the sections that leaves empty, and names each file that had a value of its own for one. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Changed
