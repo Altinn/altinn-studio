@@ -34,7 +34,3 @@ file, and a .NET test reads it with the JSON configuration provider. The configu
 configuration provider gives for the secrets the case selects, so the keys convert as the provider converts them. It
 is not what a v8 app reads: a v8 app loads every enabled secret in the vault under its whole name, so its own
 `<app>--Key` is `<app>:Key` there, and `Key` here.
-
-An app with a database the runtime operator made also gets its settings in the app secrets directory, as
-`postgresql.json`, which the app reads as `PostgreSQL:ConnectionString`. Other apps have no such file, so the contract
-lists it as optional.

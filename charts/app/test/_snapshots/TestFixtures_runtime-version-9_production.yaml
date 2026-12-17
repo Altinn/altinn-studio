@@ -231,13 +231,6 @@ spec:
                   items:
                     - key: secrets.json
                       path: app-secrets/secrets.json
-              # The runtime operator writes the settings of a database it made for the app beside them.
-              - secret:
-                  name: ttd-runtime-version-9-deployment-app-secrets
-                  optional: true
-                  items:
-                    - key: postgresql.json
-                      path: app-secrets/postgresql.json
               - secret:
                   name: ttd-runtime-version-9-deployment-secrets
                   items:

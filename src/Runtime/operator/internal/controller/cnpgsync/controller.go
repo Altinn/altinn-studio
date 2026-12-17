@@ -34,7 +34,6 @@ import (
 
 	"altinn.studio/operator/internal/assert"
 	"altinn.studio/operator/internal/cnpgapi"
-	"altinn.studio/operator/internal/controller/appsecretsync"
 	"altinn.studio/operator/internal/operatorcontext"
 	randomutil "altinn.studio/operator/internal/random"
 	rt "altinn.studio/operator/internal/runtime"
@@ -1817,6 +1816,31 @@ func (r *CnpgSyncReconciler) syncDatabaseSecret(
 		connectionsPerApp,
 	)
 
+	// Find app secret
+	appSecretName := fmt.Sprintf("%s-%s-deployment-secrets", opCtx.ServiceOwner.Id, appId)
+	appNamespace := "default"
+
+	appSecret := &corev1.Secret{}
+	if err := r.k8sClient.Get(
+		ctx,
+		client.ObjectKey{Name: appSecretName, Namespace: appNamespace},
+		appSecret,
+	); err != nil {
+		if apierrors.IsNotFound(err) {
+			r.logger.Info(
+				"app secret not found, skipping",
+				"appId",
+				appId,
+				"secretName",
+				appSecretName,
+				"namespace",
+				appNamespace,
+			)
+			return nil
+		}
+		return fmt.Errorf("get app secret: %w", err)
+	}
+
 	// Build postgresql.json content
 	postgresJson := map[string]any{
 		"PostgreSQL": map[string]string{
@@ -1828,50 +1852,12 @@ func (r *CnpgSyncReconciler) syncDatabaseSecret(
 		return fmt.Errorf("marshal postgresql.json: %w", err)
 	}
 
-	appNamespace := "default"
-	for _, appSecretName := range appSecretNames(opCtx, appId) {
-		appSecret := &corev1.Secret{}
-		if err := r.k8sClient.Get(
-			ctx,
-			client.ObjectKey{Name: appSecretName, Namespace: appNamespace},
-			appSecret,
-		); err != nil {
-			if apierrors.IsNotFound(err) {
-				r.logger.Info(
-					"app secret not found, skipping",
-					"appId",
-					appId,
-					"secretName",
-					appSecretName,
-					"namespace",
-					appNamespace,
-				)
-				continue
-			}
-			return fmt.Errorf("get app secret: %w", err)
-		}
-
-		// Check if update needed
-		if string(appSecret.Data[postgresqlJsonKey]) == string(jsonBytes) {
-			continue // Already up to date
-		}
-
-		if err := r.updateAppSecretWithRetry(ctx, appSecret, jsonBytes); err != nil {
-			return err
-		}
+	// Check if update needed
+	if string(appSecret.Data[postgresqlJsonKey]) == string(jsonBytes) {
+		return nil // Already up to date
 	}
-	return nil
-}
 
-// appSecretNames are the app's Secrets that get the settings of its database: the one a v8 app mounts whole, and the one
-// a v9 app reads its secrets from as configuration, which appsecretsync writes the vault's secrets into. The chart mounts
-// postgresql.json from it into the app secrets directory. A Secret that is not there is skipped, so a v8 app gets only
-// the first and a v9 app gets both.
-func appSecretNames(opCtx *operatorcontext.Context, appId string) []string {
-	return []string{
-		fmt.Sprintf("%s-%s-deployment-secrets", opCtx.ServiceOwner.Id, appId),
-		appsecretsync.SecretName(opCtx.ServiceOwner.Id + "-" + appId),
-	}
+	return r.updateAppSecretWithRetry(ctx, appSecret, jsonBytes)
 }
 
 // updateAppSecretWithRetry updates the app secret with retry on conflict.
@@ -2110,19 +2096,7 @@ func (r *CnpgSyncReconciler) removePostgresqlJsonFromAppSecret(
 	opCtx *operatorcontext.Context,
 	appId string,
 ) error {
-	for _, appSecretName := range appSecretNames(opCtx, appId) {
-		if err := r.removePostgresqlJsonFromSecret(ctx, appId, appSecretName); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (r *CnpgSyncReconciler) removePostgresqlJsonFromSecret(
-	ctx context.Context,
-	appId string,
-	appSecretName string,
-) error {
+	appSecretName := fmt.Sprintf("%s-%s-deployment-secrets", opCtx.ServiceOwner.Id, appId)
 	appNamespace := "default"
 
 	appSecret := &corev1.Secret{}

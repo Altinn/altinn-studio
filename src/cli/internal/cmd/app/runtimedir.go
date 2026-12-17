@@ -18,8 +18,7 @@ import (
 const ContainerRuntimeDir = "/mnt/altinn-runtime"
 
 // writeRuntimeDirectory writes the runtime directory an app on a runtime version reads in a local run: the runtime
-// configuration studioctl gives the app, from values, and an empty file for each app secrets file every app has, unless
-// it is there. An optional one, such as the settings of a database the runtime made for the app, is the developer's. The
+// configuration studioctl gives the app, from values, and an empty app secrets file unless there is one. The
 // provisioned secrets are already in it, since the secrets directory is its subdirectory. It is written before every
 // run, since some values, such as the port, differ between runs.
 func writeRuntimeDirectory(dir string, setup app.RuntimeVersionSetup, values map[string]string) error {
@@ -41,9 +40,6 @@ func writeRuntimeDirectory(dir string, setup app.RuntimeVersionSetup, values map
 		}
 	}
 	for _, file := range setup.RuntimeDirectory.AppSecrets.Files {
-		if file.Optional {
-			continue
-		}
 		path := filepath.Join(secretsDir, file.Name)
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			continue

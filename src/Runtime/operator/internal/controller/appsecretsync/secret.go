@@ -31,9 +31,7 @@ const (
 	maxUpdateRetries = 3
 )
 
-// SecretName is the name of the Secret with the app's secrets, for the Helm release of the app. cnpgsync writes the
-// settings of the app's database into it too.
-func SecretName(release string) string {
+func secretName(release string) string {
 	fullName := release + "-" + chartName
 	if len(fullName) > chartNameMaxLength {
 		fullName = fullName[:chartNameMaxLength]
@@ -42,7 +40,7 @@ func SecretName(release string) string {
 }
 
 func secretKey(release *helmv2.HelmRelease) client.ObjectKey {
-	return client.ObjectKey{Namespace: namespace, Name: SecretName(release.Spec.ReleaseName)}
+	return client.ObjectKey{Namespace: namespace, Name: secretName(release.Spec.ReleaseName)}
 }
 
 // releaseSecret gives the release's Secret, and whether it has one.
@@ -89,7 +87,7 @@ func desiredSecret(
 }
 
 // create creates the Secret, or updates it when it is there already and the cache had not seen it yet.
-func (r *Reconciler) create(ctx context.Context, desired *corev1.Secret, kept []string) error {
+func (r *Reconciler) create(ctx context.Context, desired *corev1.Secret) error {
 	err := r.k8sClient.Create(ctx, desired)
 	switch {
 	case err == nil:
@@ -101,20 +99,18 @@ func (r *Reconciler) create(ctx context.Context, desired *corev1.Secret, kept []
 	if err != nil {
 		return err
 	}
-	return r.update(ctx, current, desired, kept)
+	return r.update(ctx, current, desired)
 }
 
-// update updates the Secret when its file, labels or owner changed. It keeps the files named in kept that another writer
-// put there, and removes any other. An update that conflicts is tried again on the Secret as the API server has it, as
-// the operator's other controllers do.
-func (r *Reconciler) update(ctx context.Context, current *corev1.Secret, desired *corev1.Secret, kept []string) error {
+// update updates the Secret when its file, labels or owner changed. An update that conflicts is tried again on the Secret as
+// the API server has it, as the operator's other controllers do.
+func (r *Reconciler) update(ctx context.Context, current *corev1.Secret, desired *corev1.Secret) error {
 	key := client.ObjectKeyFromObject(desired)
 	for attempt := range maxUpdateRetries {
-		updated := withDesired(current, desired, kept)
-		if upToDate(current, updated) {
+		if upToDate(current, desired) {
 			return nil
 		}
-		err := r.k8sClient.Update(ctx, updated)
+		err := r.k8sClient.Update(ctx, withDesired(current, desired))
 		if err == nil {
 			return nil
 		}
@@ -130,14 +126,9 @@ func (r *Reconciler) update(ctx context.Context, current *corev1.Secret, desired
 	return fmt.Errorf("%w: %s after %d attempts", errUpdateRetryExhausted, key.Name, maxUpdateRetries)
 }
 
-func withDesired(current *corev1.Secret, desired *corev1.Secret, kept []string) *corev1.Secret {
+func withDesired(current *corev1.Secret, desired *corev1.Secret) *corev1.Secret {
 	updated := current.DeepCopy()
-	updated.Data = maps.Clone(desired.Data)
-	for _, name := range kept {
-		if value, ok := current.Data[name]; ok {
-			updated.Data[name] = value
-		}
-	}
+	updated.Data = desired.Data
 	updated.OwnerReferences = desired.OwnerReferences
 	if updated.Labels == nil {
 		updated.Labels = map[string]string{}

@@ -96,7 +96,7 @@
     },
     "appSecrets": {
       "name": "app-secrets",
-      "files": [{ "name": "postgresql.json", "optional": true }, { "name": "secrets.json" }]
+      "files": [{ "name": "secrets.json" }]
     },
     "provisionedSecrets": {
       "name": "provisioned-secrets",

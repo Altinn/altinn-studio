@@ -569,35 +569,6 @@ func TestReconcile_TakesOverASecretWithTheAppsName(t *testing.T) {
 	}
 }
 
-// The settings of the app's database, which cnpgsync writes into the same Secret, stay. Anything else goes.
-func TestReconcile_KeepsTheFilesAnotherWriterPutThere(t *testing.T) {
-	release := helmRelease(t, "")
-	existing := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: appSecretsName, Namespace: namespace},
-		Data: map[string][]byte{
-			fileName:          []byte(`{"ApiKey":"old"}`),
-			"postgresql.json": []byte(`{"PostgreSQL":{"ConnectionString":"made-up"}}`),
-			"other":           []byte("data"),
-		},
-	}
-	h := newHarness(t, credential(), release, existing)
-	h.azure.Vault.SetSecret("some-app--ApiKey", "new")
-	h.refresh(t)
-
-	if err := h.reconcile(t, release); err != nil {
-		t.Fatal(err)
-	}
-
-	secret := h.secret(t)
-	assertFile(t, secret, `{"ApiKey":"new"}`)
-	if got := string(secret.Data["postgresql.json"]); got != `{"PostgreSQL":{"ConnectionString":"made-up"}}` {
-		t.Errorf("postgresql.json = %s, want the one cnpgsync wrote", got)
-	}
-	if _, ok := secret.Data["other"]; ok {
-		t.Error("a file the contract does not list stayed")
-	}
-}
-
 var errModified = errors.New("the object has been modified")
 
 // An update that conflicts with another change is tried again, on the Secret as the API server has it.
@@ -686,8 +657,8 @@ func TestSecretName_IsTheChartsName(t *testing.T) {
 		strings.Repeat("a", 53): strings.Repeat("a", 53) + "-deploymen-app-secrets",
 		strings.Repeat("a", 52): strings.Repeat("a", 52) + "-deployment-app-secrets",
 	} {
-		if got := SecretName(release); got != want {
-			t.Errorf("SecretName(%q) = %q, want %q", release, got, want)
+		if got := secretName(release); got != want {
+			t.Errorf("secretName(%q) = %q, want %q", release, got, want)
 		}
 	}
 }

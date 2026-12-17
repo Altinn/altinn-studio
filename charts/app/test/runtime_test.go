@@ -313,7 +313,6 @@ func TestRuntimeVersion9MountsTheContractsRuntimeDirectory(t *testing.T) {
 		t.Errorf("the keys are at %s, the contract says %s", got, want)
 	}
 
-	// A file the contract has as optional is in a source that is optional, so a pod starts without it.
 	var paths []string
 	for _, volume := range pod.Volumes {
 		if volume.Name != "runtime-directory" {
@@ -321,17 +320,14 @@ func TestRuntimeVersion9MountsTheContractsRuntimeDirectory(t *testing.T) {
 		}
 		for _, source := range volume.Projected.Sources {
 			var items []corev1.KeyToPath
-			optional := false
 			if source.ConfigMap != nil {
 				items = source.ConfigMap.Items
-				optional = source.ConfigMap.Optional != nil && *source.ConfigMap.Optional
 			}
 			if source.Secret != nil {
 				items = source.Secret.Items
-				optional = source.Secret.Optional != nil && *source.Secret.Optional
 			}
 			for _, item := range items {
-				paths = append(paths, fmt.Sprintf("%s optional=%v", item.Path, optional))
+				paths = append(paths, item.Path)
 			}
 		}
 	}
@@ -344,7 +340,7 @@ func TestRuntimeVersion9MountsTheContractsRuntimeDirectory(t *testing.T) {
 		for _, file := range directory.Files {
 			// Nothing in the runtime cluster provides the service owner's file yet, so the chart mounts none.
 			if file.Name != "30-service-owner.json" {
-				files = append(files, fmt.Sprintf("%s/%s optional=%v", directory.Name, file.Name, file.Optional))
+				files = append(files, directory.Name+"/"+file.Name)
 			}
 		}
 	}

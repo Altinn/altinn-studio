@@ -59,36 +59,6 @@ func TestRuntimeDirectoryHasEveryRequiredValueOfALocalRun(t *testing.T) {
 	}
 }
 
-// A local run writes an empty file for each app secrets file every app has. An optional one, such as postgresql.json,
-// is there only when the developer puts it there.
-func TestRuntimeDirectoryHasNoOptionalAppSecretsFile(t *testing.T) {
-	t.Parallel()
-
-	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
-	if err != nil {
-		t.Fatalf("ParseContract() error = %v", err)
-	}
-	setup, ok := contract.Find(9)
-	if !ok {
-		t.Fatal("the contract has no runtime version 9")
-	}
-	written := writtenRuntimeDirectory(t, false)
-
-	optional := 0
-	for _, file := range setup.RuntimeDirectory.AppSecrets.Files {
-		_, found := written[setup.RuntimeDirectory.AppSecrets.Name+"/"+file.Name]
-		if file.Optional {
-			optional++
-		}
-		if found == file.Optional {
-			t.Errorf("%s: written %v, optional %v", file.Name, found, file.Optional)
-		}
-	}
-	if optional == 0 {
-		t.Error("the contract has no optional app secrets file to check")
-	}
-}
-
 // An app without a runtime version gets the setup v8 apps have, which has no runtime directory to write.
 func TestAV8AppGetsNoRuntimeConfiguration(t *testing.T) {
 	t.Parallel()

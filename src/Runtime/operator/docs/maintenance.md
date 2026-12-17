@@ -100,10 +100,6 @@ Secret that changed. When it cannot list the
 vault, it writes from the last listing of the cluster's credential, so the apps keep their Secrets and a new app gets
 one. Without such a listing, as after the credential changed, a new app's pods wait for their Secret.
 
-For an app with a database the operator made, `cnpgsync` writes `postgresql.json` into the same Secret, as it does into
-`<org>-<app>-deployment-secrets` for a v8 app. The app reads it as configuration, under `PostgreSQL:ConnectionString`.
-`appsecretsync` keeps it when it writes `secrets.json`, since the contract lists it as an optional app secrets file.
-
 A failed listing is a failed run of the controller `appsecretsync_vault`, whose `error.type` says why. The operator
 lists the vault again at the next poll interval:
 
@@ -117,7 +113,7 @@ lists the vault again at the next poll interval:
 
 A failed run of the controller `appsecretsync` is one app's. Its `error.type` is `app_release_deployment_unreadable`
 when the operator cannot read the app release deployment on the app's `HelmRelease`, `no_app_secrets_file` when the
-app's runtime version has no app secrets file that every app has, or more than one, and `write_secret` when the API server refused the Secret,
+app's runtime version has no app secrets file, and `write_secret` when the API server refused the Secret,
 such as one over the 1 MiB a Secret holds.
 
 To see which keys an app gets, without their values, replace the placeholders and run the command below. For a long
