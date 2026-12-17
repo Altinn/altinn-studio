@@ -12,11 +12,14 @@ public sealed class LocalRunAcceptanceTests : IDisposable
 
     private LocalRunDecision Decide() => new LocalRunAcceptance().Decide(_app.Root);
 
-    private void Library(string version) =>
+    // A project as the template has it, which Studio's default Dockerfile builds.
+    private void Library(string version, string assemblyName = "Altinn.Application") =>
         _app.Write(
             "App/App.csproj",
-            $"""<Project><ItemGroup><PackageReference Include="Altinn.App.Api" Version="{version}" /></ItemGroup></Project>"""
+            $"""<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><AssemblyName>{assemblyName}</AssemblyName></PropertyGroup><ItemGroup><PackageReference Include="Altinn.App.Api" Version="{version}" /></ItemGroup></Project>"""
         );
+
+    private void Dockerfile() => File.WriteAllText(Path.Combine(_app.Root, "Dockerfile"), "FROM scratch\n");
 
     [Theory]
     [InlineData("8.11.0")]
@@ -24,6 +27,7 @@ public sealed class LocalRunAcceptanceTests : IDisposable
     public void A_v8_app_gets_the_v8_setup(string version)
     {
         Library(version);
+        Dockerfile();
 
         var decision = Assert.IsType<LocalRunDecision.WithoutRuntimeVersion>(Decide());
 
@@ -39,6 +43,28 @@ public sealed class LocalRunAcceptanceTests : IDisposable
 
         Assert.Equal(9, decision.RuntimeVersion);
         Assert.Null(decision.Release);
+    }
+
+    [Fact]
+    public void A_v8_app_without_a_dockerfile_runs_with_what_would_refuse_its_release()
+    {
+        Library("8.11.0");
+
+        var decision = Assert.IsType<LocalRunDecision.WithoutRuntimeVersion>(Decide());
+
+        Assert.NotNull(decision.Release);
+        Assert.Contains("only an app on a runtime version", decision.Release.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_v9_app_that_the_default_dockerfile_does_not_start_runs_with_what_would_refuse_its_release()
+    {
+        Library("9.0.0", assemblyName: "App");
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+
+        Assert.NotNull(decision.Release);
+        Assert.Contains("App/App.csproj builds App.dll", decision.Release.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -70,7 +96,7 @@ public sealed class LocalRunAcceptanceTests : IDisposable
     [Fact]
     public void An_app_whose_runtime_version_is_in_an_invalid_spec_file_does_not_run()
     {
-        File.WriteAllText(Path.Combine(_app.Root, "Dockerfile"), "FROM scratch\n");
+        Dockerfile();
         File.WriteAllText(SpecFile(), "spec: [unclosed");
 
         var decision = Assert.IsType<LocalRunDecision.Refused>(Decide());
