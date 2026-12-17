@@ -114,20 +114,19 @@ public static class ApplicationMetadataJsonHelper
         return jsonObj;
     }
 
-    // The status property as the app reads it: in any case, and the last when the file has several. Otherwise the name
-    // in the casing of the file's other properties.
+    // The status property as the file has it, since the app reads property names in any case. Otherwise the name in
+    // the casing of the file's other properties.
     private static string StatusKey(JsonObject obj)
     {
-        string? key = null;
         foreach (var property in obj)
         {
             if (string.Equals(property.Key, "status", StringComparison.OrdinalIgnoreCase))
             {
-                key = property.Key;
+                return property.Key;
             }
         }
 
-        return key ?? (UsesPascalCaseProps(obj) ? "Status" : "status");
+        return UsesPascalCaseProps(obj) ? "Status" : "status";
     }
 
     private static bool UsesPascalCaseProps(JsonObject obj)

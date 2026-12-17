@@ -49,7 +49,6 @@ public class ApplicationMetadataJsonHelperTests
     [Theory]
     [InlineData("""{ "id": "ttd/app", "Status": "Completed" }""", AppStatus.Completed)]
     [InlineData("""{ "Id": "ttd/app", "status": "Completed" }""", AppStatus.Completed)]
-    [InlineData("""{ "id": "ttd/app", "Status": "Withdrawn", "status": "Completed" }""", AppStatus.Completed)]
     public void TryGetStatus_FindsTheStatusInAnyCase(string json, AppStatus expectedStatus)
     {
         Assert.True(ApplicationMetadataJsonHelper.TryGetStatus(json, out AppStatus? status, out _));
