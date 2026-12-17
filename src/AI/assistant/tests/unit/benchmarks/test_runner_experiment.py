@@ -159,7 +159,7 @@ class TestTheRunRecordsWhatItRanAgainst:
             "code",
             "environment",
             "models",
-            "actor_prompt",
+            "system_prompt",
             "tools",
             "recorded_at",
         }
@@ -187,7 +187,7 @@ class TestARunReadBackFromLangfuseComparesWithItsLocalCopy:
     """The bug this covers: Langfuse held no judge and no dataset for a run. On a machine without the local
     copy of the baseline, `check` refused every comparison on those two axes."""
 
-    def _langfuse_holding(self, client):
+    def _langfuse_api(self, client):
         """What the experiment endpoints return for the run that `client` recorded."""
         experiment = {"id": "exp-1", "name": client.last["run_name"], "metadata": client.last["metadata"]}
         items = [
@@ -207,14 +207,14 @@ class TestARunReadBackFromLangfuseComparesWithItsLocalCopy:
         local = check.run(
             label="round trip",
             only=("Gates/scope",),
-            run_eval=check.langfuse_runner(_args(), check_id="check-1", label="round trip"),
+            run_eval=check.langfuse_runner(_args(), run_id="check-1", label="round trip"),
         )
-        fetched = remote.fetch("check-1", api=self._langfuse_holding(client))
+        fetched = remote.fetch("check-1", api=self._langfuse_api(client))
 
         assert fetched.provenance.judge == "sentinel-judge"
         assert local.provenance.dataset and local.provenance.dataset.startswith("2 items ")
         assert fetched.provenance.dataset == local.provenance.dataset
-        assert provenance.blocking_differences(local.provenance, fetched.provenance, under_test=()) == ()
+        assert provenance.blocking_differences(local.provenance, fetched.provenance, changed_axes=()) == ()
 
 
 class TestTheMetadataAttributesAnE2eRunToTheAgent:

@@ -217,49 +217,6 @@ export const Expressions = {
       errorIntroText: 'Invalid expression for Address, property removeWhenHidden',
     } satisfies ExpressionDescriptor<ExprVal.Boolean>,
   },
-  AddToList: {
-    hidden: {
-      returnType: ExprVal.Boolean,
-      defaultValue: false,
-      errorIntroText: 'Invalid expression for AddToList, property hidden',
-    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
-    pageBreak: {
-      breakBefore: {
-        returnType: ExprVal.String,
-        defaultValue: 'auto',
-        errorIntroText: 'Invalid expression for AddToList, property pageBreak.breakBefore',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      breakAfter: {
-        returnType: ExprVal.String,
-        defaultValue: 'auto',
-        errorIntroText: 'Invalid expression for AddToList, property pageBreak.breakAfter',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-    },
-    textResourceBindings: {
-      tableTitle: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText:
-          'Invalid expression for AddToList, property textResourceBindings.tableTitle',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      shortName: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText: 'Invalid expression for AddToList, property textResourceBindings.shortName',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      requiredValidation: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText:
-          'Invalid expression for AddToList, property textResourceBindings.requiredValidation',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-    },
-    removeWhenHidden: {
-      returnType: ExprVal.Boolean,
-      defaultValue: true,
-      errorIntroText: 'Invalid expression for AddToList, property removeWhenHidden',
-    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
-  },
   Alert: {
     hidden: {
       returnType: ExprVal.Boolean,
@@ -3560,83 +3517,6 @@ export const Expressions = {
       } satisfies ExpressionDescriptor<ExprVal.String>,
     },
   },
-  SimpleTable: {
-    hidden: {
-      returnType: ExprVal.Boolean,
-      defaultValue: false,
-      errorIntroText: 'Invalid expression for SimpleTable, property hidden',
-    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
-    pageBreak: {
-      breakBefore: {
-        returnType: ExprVal.String,
-        defaultValue: 'auto',
-        errorIntroText: 'Invalid expression for SimpleTable, property pageBreak.breakBefore',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      breakAfter: {
-        returnType: ExprVal.String,
-        defaultValue: 'auto',
-        errorIntroText: 'Invalid expression for SimpleTable, property pageBreak.breakAfter',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-    },
-    textResourceBindings: {
-      tableTitle: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText:
-          'Invalid expression for SimpleTable, property textResourceBindings.tableTitle',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      shortName: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText:
-          'Invalid expression for SimpleTable, property textResourceBindings.shortName',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      requiredValidation: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText:
-          'Invalid expression for SimpleTable, property textResourceBindings.requiredValidation',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      title: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText: 'Invalid expression for SimpleTable, property textResourceBindings.title',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      description: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText:
-          'Invalid expression for SimpleTable, property textResourceBindings.description',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      help: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText: 'Invalid expression for SimpleTable, property textResourceBindings.help',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      summaryTitle: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText:
-          'Invalid expression for SimpleTable, property textResourceBindings.summaryTitle',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-      summaryAccessibleTitle: {
-        returnType: ExprVal.String,
-        defaultValue: undefined,
-        errorIntroText:
-          'Invalid expression for SimpleTable, property textResourceBindings.summaryAccessibleTitle',
-      } satisfies ExpressionDescriptor<ExprVal.String>,
-    },
-    forceShowInSummary: {
-      returnType: ExprVal.Boolean,
-      defaultValue: false,
-      errorIntroText: 'Invalid expression for SimpleTable, property forceShowInSummary',
-    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
-    removeWhenHidden: {
-      returnType: ExprVal.Boolean,
-      defaultValue: true,
-      errorIntroText: 'Invalid expression for SimpleTable, property removeWhenHidden',
-    } satisfies ExpressionDescriptor<ExprVal.Boolean>,
-  },
   Subform: {
     hidden: {
       returnType: ExprVal.Boolean,
@@ -4576,4 +4456,4 @@ export const CommonExpressions = {
   } satisfies ExpressionDescriptor<ExprVal.Boolean>,
 } as const;
 
-// Source hash: 493c15f7eb72b5ff8add804492180c05df2b4edbe67a591ba8f308992a789ed2
+// Source hash: f27caa9db195ea6d9061481315cc6e14e99e7eacdb425c29d32af73a1e082fc6

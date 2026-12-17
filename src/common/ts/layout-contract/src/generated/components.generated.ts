@@ -4,7 +4,6 @@ import type { TypeConfig as AccordionTypeConfig } from './components/Accordion/c
 import type { TypeConfig as AccordionGroupTypeConfig } from './components/AccordionGroup/config.generated';
 import type { TypeConfig as ActionButtonTypeConfig } from './components/ActionButton/config.generated';
 import type { TypeConfig as AddressTypeConfig } from './components/Address/config.generated';
-import type { TypeConfig as AddToListTypeConfig } from './components/AddToList/config.generated';
 import type { TypeConfig as AlertTypeConfig } from './components/Alert/config.generated';
 import type { TypeConfig as AttachmentListTypeConfig } from './components/AttachmentList/config.generated';
 import type { TypeConfig as AudioTypeConfig } from './components/Audio/config.generated';
@@ -52,7 +51,6 @@ import type { TypeConfig as RepeatingGroupTypeConfig } from './components/Repeat
 import type { TypeConfig as SigneeListTypeConfig } from './components/SigneeList/config.generated';
 import type { TypeConfig as SigningActionsTypeConfig } from './components/SigningActions/config.generated';
 import type { TypeConfig as SigningDocumentListTypeConfig } from './components/SigningDocumentList/config.generated';
-import type { TypeConfig as SimpleTableTypeConfig } from './components/SimpleTable/config.generated';
 import type { TypeConfig as SubformTypeConfig } from './components/Subform/config.generated';
 import type { TypeConfig as SummaryTypeConfig } from './components/Summary/config.generated';
 import type { TypeConfig as Summary2TypeConfig } from './components/Summary2/config.generated';
@@ -67,7 +65,6 @@ export type ComponentTypeConfigs = {
   AccordionGroup: AccordionGroupTypeConfig;
   ActionButton: ActionButtonTypeConfig;
   Address: AddressTypeConfig;
-  AddToList: AddToListTypeConfig;
   Alert: AlertTypeConfig;
   AttachmentList: AttachmentListTypeConfig;
   Audio: AudioTypeConfig;
@@ -115,7 +112,6 @@ export type ComponentTypeConfigs = {
   SigneeList: SigneeListTypeConfig;
   SigningActions: SigningActionsTypeConfig;
   SigningDocumentList: SigningDocumentListTypeConfig;
-  SimpleTable: SimpleTableTypeConfig;
   Subform: SubformTypeConfig;
   Summary: SummaryTypeConfig;
   Summary2: Summary2TypeConfig;
@@ -131,7 +127,6 @@ export type ConfigurableComponent =
   | AccordionGroupTypeConfig['layout']
   | ActionButtonTypeConfig['layout']
   | AddressTypeConfig['layout']
-  | AddToListTypeConfig['layout']
   | AlertTypeConfig['layout']
   | AttachmentListTypeConfig['layout']
   | AudioTypeConfig['layout']
@@ -178,7 +173,6 @@ export type ConfigurableComponent =
   | SigneeListTypeConfig['layout']
   | SigningActionsTypeConfig['layout']
   | SigningDocumentListTypeConfig['layout']
-  | SimpleTableTypeConfig['layout']
   | SubformTypeConfig['layout']
   | SummaryTypeConfig['layout']
   | Summary2TypeConfig['layout']
@@ -189,4 +183,4 @@ export type ConfigurableComponent =
   | VideoTypeConfig['layout'];
 export type CompExternal = ComponentTypeConfigs[keyof ComponentTypeConfigs]['layout'];
 
-// Source hash: 8b7a401f995eb22ca2feeec598f8fee030dad724b1d706271b4b96a78b455d55
+// Source hash: 84115c7ccbc2a075802af8b13b91fe44fea3007402b817225188c43402137bda

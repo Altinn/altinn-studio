@@ -4,20 +4,20 @@ _What main modules does the service have, and how do they operate together?_
 
 The service is one Python process. It uses `asyncio`, so many runs can share the process. Plain function calls run the steps in order. The agentic loop is plain Python code in `src/AI/assistant/agents/core/loop.py`.
 
-| Folder                                | Job                                                                                                                                             |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/AI/assistant/api/`               | FastAPI app. HTTP routes, the `/ws` WebSocket, rate limits.                                                                                     |
-| `src/AI/assistant/agents/graph/`      | Runs the request gate, then spec → agentic loop. Holds `AgentState`.                                                                            |
-| `src/AI/assistant/agents/core/`       | The loop engine: loop, tool interface, tool registry, model adapters, history compaction, system prompt, skills.                                |
-| `src/AI/assistant/agents/core/tools/` | The tools that the model can call.                                                                                                              |
-| `src/AI/assistant/agents/services/`   | Event bus, permission broker, git, Designer API, the request gate (a decision model), the LLM client, repo scan.                                |
-| `src/AI/assistant/agents/workflows/`  | The spec pipeline. It is one model call.                                                                                                        |
-| `src/AI/assistant/agents/altinn/`     | Altinn domain library: app version profiles, layout schema validation, text resource validation.                                                |
-| `src/AI/assistant/agents/skills/`     | Skills with Altinn knowledge, one folder per topic in the Agent Skills format. The model loads them when it needs them.                         |
-| `src/AI/assistant/agents/prompts/`    | Prompts for spec. Langfuse can override them.                                                                                                   |
-| `src/AI/assistant/services/`          | Token usage per service owner, and deletion of old traces. Both read Langfuse.                                                                  |
-| `src/AI/assistant/shared/`            | Configuration, attachment models, Langfuse helpers, spotlight delimiters.                                                                       |
-| `src/AI/assistant/benchmarks/`        | The benchmark workbench: evals, an end to end benchmark, run history and the report page. A developer runs it locally. Not in the runtime path. |
+| Folder                                | Job                                                                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `src/AI/assistant/api/`               | FastAPI app. HTTP routes, the `/ws` WebSocket, rate limits.                                                                    |
+| `src/AI/assistant/agents/graph/`      | Runs the request gate, then spec → agentic loop. Holds `AgentState`.                                                           |
+| `src/AI/assistant/agents/core/`       | The loop engine: loop, tool interface, tool registry, model adapters, history compaction, system prompt, skills.               |
+| `src/AI/assistant/agents/core/tools/` | The tools that the model can call.                                                                                             |
+| `src/AI/assistant/agents/services/`   | Event bus, permission broker, git, Designer API, the request gate (a decision model), the LLM client, repo scan.               |
+| `src/AI/assistant/agents/workflows/`  | The spec pipeline. It is one model call.                                                                                       |
+| `src/AI/assistant/agents/altinn/`     | Altinn domain library: app version profiles, layout schema validation, text resource validation.                               |
+| `src/AI/assistant/agents/skills/`     | Skills with Altinn knowledge, one folder per topic in the Agent Skills format. The model loads them when it needs them.        |
+| `src/AI/assistant/agents/prompts/`    | Prompts for spec. Langfuse can override them.                                                                                  |
+| `src/AI/assistant/services/`          | Token usage per service owner, and deletion of old traces. Both read Langfuse.                                                 |
+| `src/AI/assistant/shared/`            | Configuration, attachment models, Langfuse helpers, spotlight delimiters.                                                      |
+| `src/AI/assistant/benchmarks/`        | The benchmark: evals, end-to-end evals, run history and the report page. A developer runs it locally. Not in the runtime path. |
 
 ## The request path
 
@@ -76,9 +76,9 @@ flowchart LR
 
 _Feedback, trace cleanup and token usage. All of them use Langfuse data._
 
-## The benchmark workbench
+## The benchmark
 
-The workbench imports the agent code. It does not copy it. The gate evals call the request gate that production calls. The generation eval builds the system prompt and the tool list with the agent code.
+The benchmark imports the agent code. It does not copy it. The gate evals call the request gate that production calls. The generation eval builds the system prompt and the tool list with the agent code.
 
 ```mermaid
 flowchart LR
@@ -88,7 +88,7 @@ flowchart LR
   S --> R["diff.py and report.py"]
 ```
 
-_The main path of the workbench. The manifest says what the agent must do. The registry says which evals exist._
+_The main path of the benchmark. The manifest says what the agent must do. The registry says which evals exist._
 
 ## State is in memory
 
