@@ -373,13 +373,6 @@ window.mailboxRevealReceiver = (e, wfId) => {
     revealChainRow(wfId);
 };
 
-const TERMINAL_STATUSES = new Set([
-    'Completed',
-    'Failed',
-    'Canceled',
-    'DependencyFailed',
-]);
-
 /**
  * Aggregate status for a group header: an in-flight member wins (the story is still
  * running), then the worst terminal outcome, then Completed.
