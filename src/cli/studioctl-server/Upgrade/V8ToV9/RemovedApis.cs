@@ -55,6 +55,8 @@ internal sealed class RemovedApis : IMigration
         RemovedServiceApis.FeatureManagement,
         RemovedServiceApis.AppPaths,
         RemovedServiceApis.AppTypes,
+        RemovedTelemetryApis.ApplicationInsights,
+        RemovedTelemetryApis.OtlpExporter,
     ];
 
     private readonly IReadOnlyList<RemovedApi> _detectors;
@@ -76,7 +78,8 @@ internal sealed class RemovedApis : IMigration
         var source = migration.ReadsSource(V8Code.Files);
         migration.Runs(run =>
         {
-            var projectFile = run.Read(project) is { } read ? ProjectFile.Read(read.Document) : null;
+            var projectRead = run.Read(project);
+            var projectFile = projectRead is null ? null : ProjectFile.Read(projectRead.Document);
             var globalUsings = projectFile is null
                 ? new HashSet<string>(StringComparer.Ordinal)
                 : ProjectGlobalUsings.Of(projectFile);
@@ -110,6 +113,7 @@ internal sealed class RemovedApis : IMigration
             {
                 var evidence = (detector.ByMeaning ? meaningFiles : leftFiles)
                     .SelectMany(file => detector.Find(file).Select(use => At(file, use)))
+                    .Concat(InProject(detector, projectRead?.Path, projectFile))
                     .Distinct()
                     .OrderBy(place => place.Path.Value, StringComparer.Ordinal)
                     .ThenBy(place => place.Line)
@@ -129,6 +133,11 @@ internal sealed class RemovedApis : IMigration
     private static ApiFile WithoutMeaning(ApiFile file) => file with { Semantics = null };
 
     private static Evidence At(ApiFile file, ApiUse use) => CSharpFile.At(file.Path, use.At, use.Symbol);
+
+    private static IEnumerable<Evidence> InProject(RemovedApi detector, AppPath? path, ProjectFile? project) =>
+        detector.InProject is { } find && path is { } at && project is not null
+            ? find(project).Select(symbol => new Evidence(at, Symbol: symbol))
+            : [];
 }
 
 /// <summary>
@@ -141,6 +150,12 @@ internal sealed record RemovedApi(string Code, string Summary, Func<ApiFile, IEn
 {
     /// <summary>Whether the code must be changed. Otherwise it still works in v9, and a person is only told.</summary>
     public bool Manual { get; init; } = true;
+
+    /// <summary>
+    /// The uses in the project file, such as a package reference, as what each names. The project file is read as the
+    /// migrations before left it.
+    /// </summary>
+    public Func<ProjectFile, IEnumerable<string>>? InProject { get; init; }
 
     /// <summary>
     /// Whether it finds a use by what a name meant in v8, and so reads the code before the upgrade when the project is
