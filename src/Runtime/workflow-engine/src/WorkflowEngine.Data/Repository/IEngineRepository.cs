@@ -219,7 +219,7 @@ internal interface IEngineRepository
     );
 
     /// <summary>
-    /// Batch-updates HeartbeatAt for all specified workflow leases in a single statement.
+    /// Batch-updates HeartbeatAt for all specified workflow leases, then reads which of them are lost.
     /// Used by the processor to prove liveness of in-flight workers.
     /// Skips workflows whose <c>UpdatedAt</c> is newer than <paramref name="staleThreshold"/> —
     /// a recent status write already proves liveness.

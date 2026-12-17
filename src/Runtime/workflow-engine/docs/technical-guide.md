@@ -133,9 +133,10 @@ Each `true` that turns out wrong costs a careful command one check:
 
 The happy path is never flagged: a step that runs once, or defers and is checked again without a failure, gets `false`.
 
-No flag can fix one overlap. The engine does not stop the call of an attempt whose host lost its lease, so that attempt
-can still be running when the flagged one checks, find nothing yet, and both do the work. Only a command whose external
-effects are keyed on the step, or that can stop the old attempt, avoids doing them twice.
+No flag can fix one overlap. A host that lost its lease cancels its call only when a
+[heartbeat](#heartbeat--stale-recovery) finds that out, and the app may still finish the work after that. So the old
+attempt can still be running when the flagged one checks and finds nothing yet, and both do the work. Only a command
+whose external effects are keyed on the step, or that can stop the old attempt, avoids doing them twice.
 
 ## Deferral (durable yield)
 

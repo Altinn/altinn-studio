@@ -126,7 +126,7 @@ public sealed class StaleSweepTests(PostgresFixture fixture) : IAsyncLifetime
             var sweep = atTheLimit
                 ? maintenance.FailPoisonedWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct)
                 : maintenance.ReclaimStaleWorkflows(DateTimeOffset.UtcNow, fixture.Settings, ct);
-            await WaitUntilBlockedBy(dataSource, writeBackPid, sweep, ct);
+            await fixture.WaitUntilBlockedBy(writeBackPid, sweep, ct);
             await writeBackTx.CommitAsync(ct);
             await sweep;
         }
@@ -566,26 +566,5 @@ public sealed class StaleSweepTests(PostgresFixture fixture) : IAsyncLifetime
         var ids = (reader.GetString(0), reader.GetString(1));
         Assert.False(await reader.ReadAsync(ct));
         return ids;
-    }
-
-    private static async Task WaitUntilBlockedBy(NpgsqlDataSource dataSource, int pid, Task sweep, CancellationToken ct)
-    {
-        await using var conn = await dataSource.OpenConnectionAsync(ct);
-        await using var cmd = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_stat_activity WHERE @pid = ANY(pg_blocking_pids(pid))",
-            conn
-        );
-        cmd.Parameters.AddWithValue("pid", pid);
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
-        while ((long)(await cmd.ExecuteScalarAsync(ct))! == 0)
-        {
-            if (sweep.IsCompleted)
-            {
-                await sweep;
-                Assert.Fail("The sweep finished without waiting on the write-back's row lock");
-            }
-            Assert.True(DateTimeOffset.UtcNow < deadline, "The sweep never waited on the write-back's row lock");
-            await Task.Delay(20, ct);
-        }
     }
 }

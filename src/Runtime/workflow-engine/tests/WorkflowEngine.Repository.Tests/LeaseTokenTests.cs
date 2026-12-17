@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 using WorkflowEngine.Data;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
@@ -324,6 +325,57 @@ public sealed class LeaseTokenTests(PostgresFixture fixture) : IAsyncLifetime
         var dbWf = await fixture.GetWorkflow(wf.DatabaseId);
         Assert.NotNull(dbWf);
         Assert.Equal(newerHeartbeat.ToUnixTimeSeconds(), dbWf.HeartbeatAt!.Value.ToUnixTimeSeconds());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BatchUpdateHeartbeats_WaitingOnAnotherWrite_ReportsTheLeaseLostOnlyIfThatWriteTookIt(
+        bool reclaimed
+    )
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var context = fixture.CreateDbContext();
+        var repo = fixture.CreateRepository();
+        var wf = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
+        var pastTime = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET heartbeat_at = {pastTime}, updated_at = {pastTime} WHERE id = {wf.DatabaseId}",
+            ct
+        );
+
+        // Either the sweep reclaims the row, or the worker's own write-back moves updated_at past the heartbeat's filter.
+        await using var otherWrite = fixture.CreateDbContext();
+        await using var tx = await otherWrite.Database.BeginTransactionAsync(ct);
+        var otherWritePid = ((NpgsqlConnection)otherWrite.Database.GetDbConnection()).ProcessID;
+        if (reclaimed)
+            await otherWrite.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE engine.workflows
+                SET status = {(int)PersistentItemStatus.Enqueued},
+                    lease_token = NULL,
+                    heartbeat_at = NULL,
+                    updated_at = now()
+                WHERE id = {wf.DatabaseId}
+                """,
+                ct
+            );
+        else
+            await otherWrite.Database.ExecuteSqlAsync(
+                $"UPDATE engine.workflows SET heartbeat_at = now(), updated_at = now() WHERE id = {wf.DatabaseId}",
+                ct
+            );
+
+        var heartbeat = repo.BatchUpdateHeartbeats(
+            [(wf.DatabaseId, wf.LeaseToken!.Value)],
+            TimeSpan.FromSeconds(10),
+            ct
+        );
+        await fixture.WaitUntilBlockedBy(otherWritePid, heartbeat, ct);
+        await tx.CommitAsync(ct);
+
+        Guid[] expected = reclaimed ? [wf.DatabaseId] : [];
+        Assert.Equal(expected, await heartbeat);
     }
 
     [Fact]

@@ -115,6 +115,9 @@ heartbeat counts twice. A write-back stamps its time just as early, but no write
 write-back that lands late does not undo a newer heartbeat. A pause is anything else that stops heartbeats from landing
 while the worker keeps running: a long garbage collection, a starved CPU, or a lost database connection.
 
+Because no write moves `heartbeat_at` back, a heartbeat stamped while the worker's clock ran ahead stays ahead after the
+clock is corrected. If that worker then dies, the sweep reclaims its workflows later by as much as the clock was ahead.
+
 The engine only checks that the threshold is greater than the interval. With the defaults, 10 and 30 seconds, the
 inequality leaves about 10 seconds for slow heartbeats, pauses and skew.
 

@@ -1583,23 +1583,21 @@ internal sealed partial class EngineRepository
                     // (id, lease_token) paired via unnest so WHERE matches both columns on the
                     // same row — ANY(@ids) + ANY(@tokens) would accept any cross-product.
                     // A row that no longer carries the caller's lease gets no heartbeat and keeps aging, and the
-                    // final SELECT names it, so the caller can stop running a workflow it no longer holds.
-                    // A data-modifying CTE runs whether or not the outer query reads it.
+                    // SELECT names it, so the caller can stop running a workflow it no longer holds.
+                    // The SELECT is its own statement because the UPDATE can wait on another write to the row. Under
+                    // read committed only a new snapshot sees that write: a reclaim that took the lease, or the
+                    // worker's own write-back, which makes the UPDATE skip a row whose lease still holds.
                     const string sql = """
-                        WITH leases AS (
-                            SELECT * FROM unnest(@ids, @lease_tokens) AS i(id, lease_token)
-                        ),
-                        beat AS (
-                            UPDATE engine.workflows w
-                            SET heartbeat_at = GREATEST(w.heartbeat_at, @now)
-                            FROM leases i
-                            WHERE w.id = i.id
-                              AND w.lease_token = i.lease_token
-                              AND w.status = @status
-                              AND w.updated_at < @updatedBefore
-                        )
+                        UPDATE engine.workflows w
+                        SET heartbeat_at = GREATEST(w.heartbeat_at, @now)
+                        FROM unnest(@ids, @lease_tokens) AS i(id, lease_token)
+                        WHERE w.id = i.id
+                          AND w.lease_token = i.lease_token
+                          AND w.status = @status
+                          AND w.updated_at < @updatedBefore;
+
                         SELECT i.id
-                        FROM leases i
+                        FROM unnest(@ids, @lease_tokens) AS i(id, lease_token)
                         WHERE NOT EXISTS (
                             SELECT 1 FROM engine.workflows w
                             WHERE w.id = i.id
