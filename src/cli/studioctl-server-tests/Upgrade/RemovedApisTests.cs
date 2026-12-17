@@ -913,6 +913,124 @@ public sealed class RemovedApisTests
         );
     }
 
+    [Fact]
+    public async Task TheCodeOfTheApplicationInsightsSdkAndOfAzureMonitorIsFound()
+    {
+        const string code = """
+            using Microsoft.ApplicationInsights;
+            using Azure.Monitor.OpenTelemetry.Exporter;
+
+            public class Scrubber : ITelemetryProcessor
+            {
+                public Scrubber(TelemetryClient client, Microsoft.ApplicationInsights.Extensibility.TelemetryConfiguration config) { }
+                public void Register(Services services)
+                {
+                    services.AddApplicationInsightsTelemetryProcessor<IdentityTelemetryFilter>();
+                    services.AddOpenTelemetry().WithTracing(b => b.AddAzureMonitorTraceExporter());
+                }
+            }
+            """;
+
+        Assert.Equal(
+            [
+                At(1, "using Microsoft.ApplicationInsights"),
+                At(2, "using Azure.Monitor.OpenTelemetry.Exporter"),
+                At(4, "Scrubber : ITelemetryProcessor"),
+                At(6, "Microsoft.ApplicationInsights.Extensibility.TelemetryConfiguration"),
+                At(6, "TelemetryClient"),
+                At(9, "AddApplicationInsightsTelemetryProcessor"),
+                At(9, "IdentityTelemetryFilter"),
+                At(10, "AddAzureMonitorTraceExporter"),
+            ],
+            await Places(RemovedTelemetryApis.ApplicationInsights, code)
+        );
+    }
+
+    [Fact]
+    public async Task ACommonNameIsTheSdksOnlyWhereTheFileImportsItsNamespace()
+    {
+        Assert.Empty(
+            await Places(
+                RemovedTelemetryApis.ApplicationInsights,
+                "public class Telemetry : ITelemetry { TelemetryConfiguration? config; }"
+            )
+        );
+        Assert.Equal(
+            [
+                At(1, "using Microsoft.ApplicationInsights.Channel"),
+                At(3, "Microsoft.ApplicationInsights.Extensibility.TelemetryConfiguration"),
+                At(3, "Telemetry : ITelemetry"),
+            ],
+            await Places(
+                RemovedTelemetryApis.ApplicationInsights,
+                """
+                using Microsoft.ApplicationInsights.Channel;
+                using Other;
+                public class Telemetry : ITelemetry { Microsoft.ApplicationInsights.Extensibility.TelemetryConfiguration? config; }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public async Task ThePackageReferencesOfTheSdkAndOfAzureMonitorAreFoundInTheProject()
+    {
+        var app = App(
+            "public class C { }",
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Microsoft.ApplicationInsights.AspNetCore" Version="2.22.0" />
+                <PackageReference Include="azure.monitor.opentelemetry.exporter" Version="1.4.0" />
+                <PackageReference Update="Microsoft.ApplicationInsights" Version="2.22.0" />
+                <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.12.0" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var finding = Assert.Single(await Find(RemovedTelemetryApis.ApplicationInsights, app));
+
+        Assert.Equal(("v9.api.replaceApplicationInsights", FindingKind.Manual), (finding.Code, finding.Kind));
+        Assert.Equal(
+            [
+                new Evidence(
+                    AppPath.Parse(AppPaths.Project),
+                    Symbol: "PackageReference Microsoft.ApplicationInsights.AspNetCore"
+                ),
+                new Evidence(
+                    AppPath.Parse(AppPaths.Project),
+                    Symbol: "PackageReference azure.monitor.opentelemetry.exporter"
+                ),
+            ],
+            finding.Evidence
+        );
+    }
+
+    [Fact]
+    public async Task UseOtlpExporterIsFoundApartAndTheInitializerOfV8IsLeftToTheServiceTypes()
+    {
+        const string code = """
+            using Altinn.App.Api.Infrastructure.Telemetry;
+
+            public static class Setup
+            {
+                public static void Run(Services services)
+                {
+                    services.AddOpenTelemetry().UseOtlpExporter();
+                    services.AddSingleton<CustomTelemetryInitializer>();
+                }
+            }
+            """;
+
+        Assert.Equal([At(7, "UseOtlpExporter")], await Places(RemovedTelemetryApis.OtlpExporter, code));
+        Assert.Empty(await Places(RemovedTelemetryApis.ApplicationInsights, code));
+        Assert.Equal(
+            [At(8, "CustomTelemetryInitializer (implements ITelemetryInitializer)")],
+            await Places(RemovedServiceApis.ServiceTypes, code)
+        );
+    }
+
     // Stands in for a migration that removes a name from the code, as the eFormidling registration does.
     private sealed class RemovingMigration(string name) : IMigration
     {
