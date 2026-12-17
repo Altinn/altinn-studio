@@ -341,7 +341,8 @@ internal sealed class V8ToV9Upgrade(
             new ObsoleteSettings(),
             new TelemetrySettings(),
             new PlatformCredentialSettings(),
-            // After the migrations of settings before it, so that a section they leave with nothing in it goes.
+            // After the settings migrations above, so that a section is removed when their removals and its own leave it
+            // empty.
             new RuntimeSettings(),
             new AppFileNameCase(),
             new LaunchSettings(),
