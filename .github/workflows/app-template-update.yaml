@@ -45,6 +45,12 @@ jobs:
         with:
           module: src/tools/releaser
 
+      # Built from the default branch before the job checks out an open pull request's branch, so that the job runs
+      # only trusted code and reads that branch as data.
+      - name: Build the releaser
+        run: go build -o "$RUNNER_TEMP/releaser" .
+        working-directory: src/tools/releaser
+
       - name: Resolve version and branch
         id: target
         env:
@@ -76,6 +82,8 @@ jobs:
             git checkout -B "$BRANCH" FETCH_HEAD
           else
             git checkout -B "$BRANCH"
+            # The branch as it is now, which the job may replace later. Empty when there is no such branch.
+            echo "lease=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" >> "$GITHUB_OUTPUT"
           fi
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
 
@@ -84,13 +92,12 @@ jobs:
         env:
           VERSION: ${{ steps.target.outputs.version }}
         run: |
-          go run . update-app-template -version "$VERSION"
+          "$RUNNER_TEMP/releaser" update-app-template -version "$VERSION"
           if git diff --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-        working-directory: src/tools/releaser
 
       # The release workflow creates the GitHub release before it pushes the packages and the schemas.
       - name: Wait for the packages and schemas
@@ -142,6 +149,7 @@ jobs:
         env:
           ACTOR: ${{ github.actor }}
           BRANCH: ${{ steps.target.outputs.branch }}
+          LEASE: ${{ steps.existing.outputs.lease }}
           MAJOR: ${{ steps.target.outputs.major }}
           PR: ${{ steps.existing.outputs.pr }}
           RELEASE_URL: ${{ github.event.release.html_url }}
@@ -164,8 +172,9 @@ jobs:
             fi
             git push origin "HEAD:refs/heads/$BRANCH"
           else
-            # No open pull request uses the branch, so a branch left from an earlier one can go.
-            git push --force origin "HEAD:refs/heads/$BRANCH"
+            # No open pull request used the branch, so a branch left from an earlier one can go, but only as the job
+            # saw it: commits pushed to it since are kept, and the push fails.
+            git push --force-with-lease="refs/heads/$BRANCH:$LEASE" origin "HEAD:refs/heads/$BRANCH"
           fi
 
           cat > pr-body.md <<EOF
@@ -174,12 +183,18 @@ jobs:
           This pull request is a draft, so no checks have run on this version. Mark it ready for review to run them. If a check fails, the release needs a change in the template: push the fix to this branch.
           EOF
 
+          # Someone may have reopened a pull request for the branch, or marked it ready, while the job ran.
+          PR="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$DEFAULT_BRANCH" --state open \
+            --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
           if [[ -z "$PR" ]]; then
             url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$BRANCH" --draft \
               --title "$title" --body-file pr-body.md)"
             PR="${url##*/}"
           else
             gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file pr-body.md
+            if [[ "$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == "false" ]]; then
+              gh pr ready "$PR" --repo "$GITHUB_REPOSITORY" --undo
+            fi
           fi
 
           if [[ "$ACTOR" != *"[bot]" ]]; then
