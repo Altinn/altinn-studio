@@ -1,4 +1,4 @@
-# The end to end benchmark
+# The end-to-end evals
 
 This is the only eval that builds a real app. For each app template, `Benchmarks/app-v8` and `Benchmarks/app-v9`:
 
@@ -8,7 +8,7 @@ This is the only eval that builds a real app. For each app template, `Benchmarks
 3. The runner clones the branch and scores the committed files.
 
 A run takes many minutes, so `check` runs it only with `--include-e2e`. [EVALS.md](EVALS.md) is the entry point to
-the workbench.
+the benchmark.
 
 ## When to run it
 

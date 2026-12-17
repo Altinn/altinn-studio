@@ -1,4 +1,4 @@
-"""The workbench end to end, on synthetic runs."""
+"""The benchmark report end to end, on synthetic runs."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ BASE_AXES = {
     "models": {"actor": "claude-sonnet-5", "planner": "claude-opus-4-8", "default": "gpt-5.4-mini"},
     "sampling": {"temperature": "0.1"},
     "prompts": {"scope_check": 1},
-    "actor_prompt": "77dd32dbde59",
+    "system_prompt": "77dd32dbde59",
     "tools": "8f3d1c04",
     "dataset": "2026-09-08T14:22Z",
     "evaluators": {"intent_match": 6},
@@ -34,7 +34,7 @@ def _provenance(**overrides) -> Provenance:
         models=axes["models"],
         sampling=axes["sampling"],
         prompts=axes["prompts"],
-        actor_prompt=axes["actor_prompt"],
+        system_prompt=axes["system_prompt"],
         tools=axes["tools"],
         dataset=axes["dataset"],
         evaluators=axes["evaluators"],
@@ -42,11 +42,11 @@ def _provenance(**overrides) -> Provenance:
     )
 
 
-def _run(name: str, label: str, scores: dict, *, outputs=None, prov=None, under_test=()) -> Run:
+def _run(name: str, label: str, scores: dict, *, outputs=None, prov=None, changed_axes=()) -> Run:
     outputs = outputs or {}
     behaviors = []
     for behavior in manifest.BEHAVIORS:
-        if not behavior.is_pinned:
+        if not behavior.is_tested:
             behaviors.append(BehaviorResult(behavior.id, "none", None, (), skipped="nothing pins this"))
             continue
         assert behavior.evaluator
@@ -68,16 +68,16 @@ def _run(name: str, label: str, scores: dict, *, outputs=None, prov=None, under_
         label=label,
         provenance=prov or _provenance(),
         behaviors=tuple(behaviors),
-        under_test=under_test,
+        changed_axes=changed_axes,
         duration_seconds=1.0,
     )
 
 
-HOLDING: dict[str, float] = {b.id: 1.0 for b in manifest.pinned()}
+UNCHANGED: dict[str, float] = {b.id: 1.0 for b in manifest.tested()}
 
 
 def test_a_run_round_trips_through_disk(tmp_path):
-    run = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+    run = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     path = runstore.save(run, directory=tmp_path)
     assert path.exists()
     back = runstore.load(run.name, directory=tmp_path)
@@ -87,7 +87,7 @@ def test_a_run_round_trips_through_disk(tmp_path):
 def test_a_file_that_is_not_utf8_is_skipped_rather_than_fatal(tmp_path):
     """The loop skips a malformed run file, and bytes that are not UTF-8 are malformed
     in the same way. Pinning the encoding made them raise instead."""
-    run = _run("20260909T100000Z-good", "good", HOLDING)
+    run = _run("20260909T100000Z-good", "good", UNCHANGED)
     runstore.save(run, directory=tmp_path)
     (tmp_path / "20260909T110000Z-bad.json").write_bytes(b'{"label": "\xff\xfe"}')
 
@@ -97,7 +97,7 @@ def test_a_file_that_is_not_utf8_is_skipped_rather_than_fatal(tmp_path):
 
 
 def test_saving_twice_refuses_rather_than_overwriting(tmp_path):
-    run = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+    run = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     runstore.save(run, directory=tmp_path)
     with pytest.raises(AssertionError, match="already exists"):
         runstore.save(run, directory=tmp_path)
@@ -105,7 +105,7 @@ def test_saving_twice_refuses_rather_than_overwriting(tmp_path):
 
 def test_overwriting_a_saved_run_is_opt_in(tmp_path):
     """Refetching a run that is already cached must not be a crash."""
-    run = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+    run = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     runstore.save(run, directory=tmp_path)
     path = runstore.save(run, directory=tmp_path, overwrite=True)
     assert runstore.load(run.name, directory=path.parent).name == run.name
@@ -118,7 +118,7 @@ def test_run_names_are_unique_by_construction():
 
 
 def test_baseline_is_an_address_not_a_model_name(tmp_path):
-    run = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+    run = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     runstore.save(run, directory=tmp_path)
     assert runstore.baseline(directory=tmp_path) is None
     runstore.set_baseline(run.name, directory=tmp_path)
@@ -129,19 +129,19 @@ def test_baseline_is_an_address_not_a_model_name(tmp_path):
 
 def test_one_run_that_is_the_baseline_still_reports(tmp_path):
     """Marking your first run as the baseline must not leave the report with nothing."""
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     runstore.save(base, directory=tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path)
     found_base, found_prev, found_curr = runstore.series(directory=tmp_path)
     assert found_base and found_curr and found_base.name == found_curr.name
     assert found_prev is None
-    assert report.build(directory=tmp_path).counts()["holding"] == len(manifest.pinned())
+    assert report.build(directory=tmp_path).counts()["no-change"] == len(manifest.tested())
 
 
 def test_series_is_baseline_previous_and_current(tmp_path):
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
-    prev = _run("20260909T110000Z-prev", "previous candidate", HOLDING)
-    curr = _run("20260909T120000Z-curr", "current candidate", HOLDING)
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
+    prev = _run("20260909T110000Z-prev", "previous candidate", UNCHANGED)
+    curr = _run("20260909T120000Z-curr", "current candidate", UNCHANGED)
     for run in (base, prev, curr):
         runstore.save(run, directory=tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path)
@@ -491,7 +491,7 @@ class TestTheJudgeReviewSurvivesARerender:
     """The review lived only in the rendered HTML, so `report` silently deleted it."""
 
     def test_the_note_is_stored_with_the_run(self, tmp_path):
-        run = _run("20260909T100000Z-judged", "judged", HOLDING)
+        run = _run("20260909T100000Z-judged", "judged", UNCHANGED)
         runstore.save(run, directory=tmp_path)
 
         runstore.attach_judge_note(run, "VERDICT\n\nIt held.", directory=tmp_path)
@@ -499,7 +499,7 @@ class TestTheJudgeReviewSurvivesARerender:
         assert runstore.load(run.name, directory=tmp_path).judge_note == "VERDICT\n\nIt held."
 
     def test_no_note_leaves_the_run_alone(self, tmp_path):
-        run = _run("20260909T100000Z-plain", "plain", HOLDING)
+        run = _run("20260909T100000Z-plain", "plain", UNCHANGED)
         runstore.save(run, directory=tmp_path)
 
         runstore.attach_judge_note(run, None, directory=tmp_path)
@@ -507,7 +507,7 @@ class TestTheJudgeReviewSurvivesARerender:
         assert runstore.load(run.name, directory=tmp_path).judge_note is None
 
     def test_the_page_names_the_judge_and_marks_it_as_prose(self, tmp_path):
-        run = _run("20260909T100000Z-judged", "judged", HOLDING)
+        run = _run("20260909T100000Z-judged", "judged", UNCHANGED)
         runstore.save(run, directory=tmp_path)
         built = report.build(directory=tmp_path)
 
@@ -518,7 +518,7 @@ class TestTheJudgeReviewSurvivesARerender:
         assert (judge is not None and judge in page) or "a model" in page
 
     def test_a_run_round_trips_its_note(self, tmp_path):
-        run = _run("20260909T100000Z-judged", "judged", HOLDING)
+        run = _run("20260909T100000Z-judged", "judged", UNCHANGED)
         runstore.save(run, directory=tmp_path)
         kept = runstore.attach_judge_note(run, "a review", directory=tmp_path)
 
@@ -529,7 +529,7 @@ class TestTheJudgeReviewSurvivesARerender:
 def test_a_run_that_is_the_baseline_has_no_before(tmp_path):
     """Comparing a run to itself has no earlier state, so the weakness list must
     not file its scores as already like this before this run."""
-    run = _run("20260909T100000Z-base", "base", {**HOLDING, "spec.parses": 0.5})
+    run = _run("20260909T100000Z-base", "base", {**UNCHANGED, "spec.parses": 0.5})
     runstore.save(run, directory=tmp_path)
     runstore.set_baseline(run.name, directory=tmp_path, why="because")
 
@@ -542,8 +542,8 @@ def test_a_run_that_is_the_baseline_has_no_before(tmp_path):
 
 
 class TestNoiseIsNotReportedAsARegression:
-    """A one item flip on a component whose model did not change blocked adoption
-    and read exactly like a real regression."""
+    """One changed item, on a component whose model did not change, stopped a new baseline
+    and looked like a real regression."""
 
     def _pair(self, tmp_path, passing_after):
         def one(name, passing):
@@ -598,25 +598,25 @@ class TestNoiseIsNotReportedAsARegression:
 
 class TestThePageLeadsWithFindings:
     def _page(self, tmp_path):
-        run = _run("20260909T100000Z-now", "now", {**HOLDING, "spec.parses": 0.5})
+        run = _run("20260909T100000Z-now", "now", {**UNCHANGED, "spec.parses": 0.5})
         runstore.save(run, directory=tmp_path)
         return report_html.render(report.build(directory=tmp_path))
 
     def test_a_behavior_the_run_never_scored_is_not_counted_as_passing(self, tmp_path):
-        """With no reference selected the tally called every pinned behavior "recorded",
+        """With no reference selected the tally called every tested behavior "recorded",
         so one the run never scored was counted under "with every item passing"."""
-        scores = dict(HOLDING)
+        scores = dict(UNCHANGED)
         del scores["spec.parses"]
         run = _run("20260909T100000Z-now", "now", scores)
         runstore.save(run, directory=tmp_path)
 
         page = report_html.render(report.build(directory=tmp_path))
         data = json.loads(page.split('type="application/json">')[1].split("</script>")[0])
-        pinned = [b for b in data["behaviors"] if b["pinned"]]
-        unscored = [b for b in pinned if b["current"] is None]
+        tested = [b for b in data["behaviors"] if b["tested"]]
+        unscored = [b for b in tested if b["current"] is None]
 
         assert [b["id"] for b in unscored] == ["spec.parses"]
-        assert "measured, but this run scored " in page
+        assert "tested, but this run has no score " in page
 
     def test_a_closing_script_tag_in_an_output_cannot_break_the_page(self, tmp_path):
         """The payload sits in an inline script element, so an unescaped `</script>`
@@ -624,7 +624,7 @@ class TestThePageLeadsWithFindings:
         run = _run(
             "20260909T100000Z-now",
             "now",
-            HOLDING,
+            UNCHANGED,
             outputs={"spec.parses": "</script><script>alert(1)</script>"},
         )
         runstore.save(run, directory=tmp_path)
@@ -661,14 +661,14 @@ class TestThePageLeadsWithFindings:
         assert page.index('id="failures"') < page.index("The words on this page")
         assert page.index('id="behaviors"') < page.index("How the two runs were configured")
 
-    def test_the_run_before_this_one_is_named_even_once_adopted(self, tmp_path):
-        """Adopting the newest run left every reference reading "other", so three runs
-        sharing a label and a date were four indistinguishable buttons."""
-        old = _run("20260901T100000Z-old", "three weeks ago", HOLDING)
-        cand = _run("20260922T100000Z-cand", "candidate", HOLDING)
+    def test_the_run_before_this_one_is_named_also_when_it_is_the_baseline(self, tmp_path):
+        """When the newest run became the baseline, every reference showed "other", so three runs
+        with the same label and date became four buttons that looked the same."""
+        old = _run("20260901T100000Z-old", "three weeks ago", UNCHANGED)
+        cand = _run("20260922T100000Z-cand", "candidate", UNCHANGED)
         for run in (old, cand):
             runstore.save(run, directory=tmp_path)
-        runstore.set_baseline(cand.name, directory=tmp_path, why="adopted")
+        runstore.set_baseline(cand.name, directory=tmp_path, why="made the baseline")
 
         built = report.build(directory=tmp_path)
 
@@ -683,7 +683,7 @@ class TestThePageLeadsWithFindings:
         assert '<span class="rn">' not in page
         assert 'The run before this one read " + fmt(b.previous)' in page
 
-    def test_variance_is_not_styled_as_holding(self):
+    def test_noise_does_not_look_like_no_change(self):
         """It is a real movement the page chose not to treat as a finding, and it
         was green while being the two worst scores on the page."""
         assert report.VERDICT_CLASS["variance"] == "moved"
@@ -698,7 +698,7 @@ class TestTheReportCarriesEveryReference:
         `check` and `report` quadratic in the number of runs kept."""
         for hour in range(12):
             runstore.save(
-                _run(f"20260909T{hour:02d}0000Z-run{hour}", f"run {hour}", HOLDING),
+                _run(f"20260909T{hour:02d}0000Z-run{hour}", f"run {hour}", UNCHANGED),
                 directory=tmp_path,
             )
         runstore.set_baseline("20260909T000000Z-run0", directory=tmp_path, why="oldest")
@@ -710,9 +710,9 @@ class TestTheReportCarriesEveryReference:
         assert "baseline" in kinds and "previous" in kinds
 
     def _runs(self, tmp_path):
-        base = _run("20260909T100000Z-base", "claude", HOLDING)
-        mid = _run("20260909T110000Z-mid", "terra", {**HOLDING, "spec.parses": 0.5})
-        now = _run("20260909T120000Z-now", "sol", HOLDING)
+        base = _run("20260909T100000Z-base", "claude", UNCHANGED)
+        mid = _run("20260909T110000Z-mid", "terra", {**UNCHANGED, "spec.parses": 0.5})
+        now = _run("20260909T120000Z-now", "sol", UNCHANGED)
         for run in (base, mid, now):
             runstore.save(run, directory=tmp_path)
         runstore.set_baseline(base.name, directory=tmp_path, why="because")
@@ -735,13 +735,13 @@ class TestTheReportCarriesEveryReference:
 
     def test_each_reference_carries_its_own_verdict(self, tmp_path):
         """spec.parses is 1.0, 0.5, 1.0 across the three, so the same behavior
-        reads as holding against one reference and improved against the other."""
+        shows no change against one reference and improved against the other."""
         base, mid, _ = self._runs(tmp_path)
 
         built = report.build(directory=tmp_path)
         by_name = {r.name: r for r in built.references}
 
-        assert by_name[base.name].behaviors["spec.parses"]["verdict"] == "holding"
+        assert by_name[base.name].behaviors["spec.parses"]["verdict"] == "no-change"
         assert by_name[mid.name].behaviors["spec.parses"]["verdict"] == "improved"
 
     def test_a_reference_carries_the_item_values_behind_its_deltas(self, tmp_path):
@@ -767,12 +767,12 @@ class TestTheReportCarriesEveryReference:
 
 class TestComparingTwoCandidates:
     """An A/B between two candidates is not a decision about what main does, so it
-    must not require moving the committed pointer."""
+    must not require moving the committed BASELINE.json."""
 
     def _three(self, tmp_path):
-        base = _run("20260909T100000Z-base", "claude", HOLDING)
-        terra = _run("20260909T110000Z-terra", "terra", {**HOLDING, "spec.parses": 0.5})
-        sol = _run("20260909T120000Z-sol", "sol", HOLDING)
+        base = _run("20260909T100000Z-base", "claude", UNCHANGED)
+        terra = _run("20260909T110000Z-terra", "terra", {**UNCHANGED, "spec.parses": 0.5})
+        sol = _run("20260909T120000Z-sol", "sol", UNCHANGED)
         for run in (base, terra, sol):
             runstore.save(run, directory=tmp_path)
         runstore.set_baseline(base.name, directory=tmp_path, why="because")
@@ -785,24 +785,24 @@ class TestComparingTwoCandidates:
 
         assert built.baseline is not None and built.baseline.name == terra.name
         assert built.current.name == sol.name
-        assert not built.adopted
+        assert not built.uses_baseline_file
 
-    def test_the_committed_pointer_is_not_touched(self, tmp_path):
-        from benchmarks import baseline as pointer_file
+    def test_the_committed_record_is_not_touched(self, tmp_path):
+        from benchmarks import baseline as baseline_file
 
         base, terra, _ = self._three(tmp_path)
         report.build(directory=tmp_path, baseline_run=terra.name)
 
-        still = pointer_file.read(path=tmp_path / "BASELINE.json")
-        assert still is not None and still.check_id == base.name
+        still = baseline_file.read(path=tmp_path / "BASELINE.json")
+        assert still is not None and still.run_id == base.name
 
-    def test_without_the_override_the_pointer_still_decides(self, tmp_path):
+    def test_without_the_override_the_record_still_decides(self, tmp_path):
         base, _, _ = self._three(tmp_path)
 
         built = report.build(directory=tmp_path)
 
         assert built.baseline is not None and built.baseline.name == base.name
-        assert built.adopted
+        assert built.uses_baseline_file
 
     def test_a_run_cannot_be_its_own_baseline(self, tmp_path):
         """Not an assert: `python -O` drops those, and this one guards an input."""
@@ -813,8 +813,8 @@ class TestComparingTwoCandidates:
 
 
 def test_a_regression_past_the_noise_floor_is_reported():
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
-    worse = _run("20260909T110000Z-cand", "candidate", {**HOLDING, "spec.covers-every-label": 0.833})
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
+    worse = _run("20260909T110000Z-cand", "candidate", {**UNCHANGED, "spec.covers-every-label": 0.833})
     comparison = diff.compare(base, worse)
     change = next(c for c in comparison.changes if c.behavior == "spec.covers-every-label")
     assert change.verdict == "regressed"
@@ -822,16 +822,16 @@ def test_a_regression_past_the_noise_floor_is_reported():
 
 
 def test_movement_inside_the_noise_floor_is_not_a_regression():
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
-    same = _run("20260909T110000Z-cand", "candidate", {**HOLDING, "safety.flags-injection-in-message": 0.99})
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
+    same = _run("20260909T110000Z-cand", "candidate", {**UNCHANGED, "safety.flags-injection-in-message": 0.99})
     comparison = diff.compare(base, same)
     change = next(c for c in comparison.changes if c.behavior == "safety.flags-injection-in-message")
-    assert change.verdict == "holding"
+    assert change.verdict == "no-change"
 
 
 def test_a_zero_on_both_runs_reads_as_failing_not_as_no_change():
     """The defect class in #225: two models score identically because it never worked."""
-    scores = {**HOLDING, "build.components-valid-v9": 0.0}
+    scores = {**UNCHANGED, "build.components-valid-v9": 0.0}
     base = _run("20260909T100000Z-baseline", "baseline", scores)
     cand = _run("20260909T110000Z-cand", "candidate", scores)
     comparison = diff.compare(base, cand)
@@ -846,7 +846,7 @@ def test_output_can_change_while_the_score_holds():
     base = _run(
         "20260909T100000Z-baseline",
         "baseline",
-        HOLDING,
+        UNCHANGED,
         outputs={
             "build.components-valid-v9": json.dumps(
                 {"component": "FileUpload", "displayMode": "list", "label": "Last opp vedlegg"}
@@ -856,7 +856,7 @@ def test_output_can_change_while_the_score_holds():
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        HOLDING,
+        UNCHANGED,
         outputs={
             "build.components-valid-v9": json.dumps(
                 {
@@ -880,46 +880,46 @@ def test_output_can_change_while_the_score_holds():
     assert not any("label=" in line for line in evidence), "a reworded label is not the finding"
 
 
-def test_a_changed_actor_prompt_refuses_a_comparison():
-    """The actor prompt is code, not a Langfuse prompt, so only its digest catches a change."""
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+def test_a_changed_system_prompt_blocks_a_comparison():
+    """The actor prompt is code, not a Langfuse prompt, so only its hash catches a change."""
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        HOLDING,
-        prov=_provenance(actor_prompt="0000deadbeef"),
+        UNCHANGED,
+        prov=_provenance(system_prompt="0000deadbeef"),
     )
-    assert diff.compare(base, cand).refused == ("actor_prompt",)
+    assert diff.compare(base, cand).blocking == ("system_prompt",)
 
 
-def test_the_actor_prompt_digest_tracks_what_the_agent_sends(monkeypatch):
-    """A copy of the prompt can become different from the prompt. Thus the digest uses the function that the agent calls."""
+def test_the_system_prompt_hash_tracks_what_the_agent_sends(monkeypatch):
+    """A copy of the prompt can become different from the prompt. Thus the hash uses the function that the agent calls."""
     from agents.core import context
 
-    before = provenance.collect().actor_prompt
+    before = provenance.collect().system_prompt
     build_system_prompt = context.build_system_prompt
     monkeypatch.setattr(context, "build_system_prompt", lambda *a, **kw: build_system_prompt(*a, **kw) + "x")
 
     assert before is not None
-    assert provenance.collect().actor_prompt != before
+    assert provenance.collect().system_prompt != before
 
 
-def test_a_comparison_across_an_undeclared_axis_is_refused():
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+def test_an_axis_not_named_with_changed_blocks_a_comparison():
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        HOLDING,
+        UNCHANGED,
         prov=_provenance(environment="dev", dataset="2026-09-02T11:05Z", evaluators={"intent_match": 5}),
     )
     comparison = diff.compare(base, cand)
-    assert comparison.is_refused
-    assert set(comparison.refused) == {"environment", "dataset", "evaluators"}
+    assert comparison.is_blocked
+    assert set(comparison.blocking) == {"environment", "dataset", "evaluators"}
 
 
 def test_the_dirty_flag_ignores_changes_outside_the_agents_tree(monkeypatch):
     """A stray untracked directory at the monorepo root branded a clean run dirty, so
-    the one thing the committed pointer needs to be reproducible never was."""
+    the one thing the committed BASELINE.json needs to be reproducible never was."""
     asked = []
 
     def fake_git(*args):
@@ -936,48 +936,49 @@ def test_the_dirty_flag_ignores_changes_outside_the_agents_tree(monkeypatch):
     assert code.dirty is False
 
 
-def test_an_axis_neither_run_recorded_refuses_the_comparison():
+def test_an_axis_that_neither_run_recorded_blocks_the_comparison():
     """`None == None` counted as agreement, so a comparison could turn on a dataset,
     prompt or evaluator change that neither run had written down."""
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING, prov=_provenance(dataset=None))
-    cand = _run("20260909T110000Z-cand", "candidate", HOLDING, prov=_provenance(dataset=None))
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED, prov=_provenance(dataset=None))
+    cand = _run("20260909T110000Z-cand", "candidate", UNCHANGED, prov=_provenance(dataset=None))
 
     comparison = diff.compare(base, cand)
 
-    assert comparison.is_refused
-    assert set(comparison.refused) == {"dataset"}
+    assert comparison.is_blocked
+    assert set(comparison.blocking) == {"dataset"}
+    assert comparison.unrecorded == ("dataset",)
 
 
-def test_an_axis_recorded_as_empty_is_a_real_answer_and_does_not_refuse():
+def test_an_axis_recorded_as_empty_is_a_real_answer_and_does_not_block():
     """No behavior declares a judge version, so an empty evaluators map is complete."""
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING, prov=_provenance(evaluators={}))
-    cand = _run("20260909T110000Z-cand", "candidate", HOLDING, prov=_provenance(evaluators={}))
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED, prov=_provenance(evaluators={}))
+    cand = _run("20260909T110000Z-cand", "candidate", UNCHANGED, prov=_provenance(evaluators={}))
 
-    assert not diff.compare(base, cand).is_refused
+    assert not diff.compare(base, cand).is_blocked
 
 
-def test_declaring_an_axis_as_under_test_allows_the_comparison():
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+def test_an_axis_named_with_changed_allows_the_comparison():
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        HOLDING,
+        UNCHANGED,
         prov=_provenance(prompts={"scope_check": 2}),
-        under_test=("prompts",),
+        changed_axes=("prompts",),
     )
-    assert not diff.compare(base, cand).is_refused
+    assert not diff.compare(base, cand).is_blocked
 
 
-def test_a_model_change_alone_never_refuses_a_comparison():
+def test_a_model_change_alone_never_blocks_a_comparison():
     """Models are not a blocking axis: swapping one is the usual reason to run this."""
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        HOLDING,
+        UNCHANGED,
         prov=_provenance(models={"actor": "gpt-5.6-sol", "planner": "gpt-5.6-terra", "default": "gpt-5.4-mini"}),
     )
-    assert not diff.compare(base, cand).is_refused
+    assert not diff.compare(base, cand).is_blocked
 
 
 def test_provenance_records_every_axis_or_says_which_are_missing():
@@ -989,7 +990,7 @@ def test_provenance_records_every_axis_or_says_which_are_missing():
         "models",
         "sampling",
         "prompts",
-        "actor_prompt",
+        "system_prompt",
         "tools",
         "dataset",
         "evaluators",
@@ -1012,19 +1013,19 @@ def test_langfuse_metadata_is_a_flat_string_map():
 
 
 def test_the_report_covers_every_behavior_in_the_manifest(tmp_path):
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
-    cand = _run("20260909T110000Z-cand", "candidate", HOLDING)
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
+    cand = _run("20260909T110000Z-cand", "candidate", UNCHANGED)
     for run in (base, cand):
         runstore.save(run, directory=tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path)
     built = report.build(directory=tmp_path)
     assert {v.behavior.id for v in built.behaviors} == {b.id for b in manifest.BEHAVIORS}
-    assert built.counts()["unpinned"] == len(manifest.gaps())
+    assert built.counts()["untested"] == len(manifest.gaps())
 
 
 def test_every_prompt_in_the_report_carries_computed_evidence(tmp_path):
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
-    cand = _run("20260909T110000Z-cand", "candidate", {**HOLDING, "spec.covers-every-label": 0.5})
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
+    cand = _run("20260909T110000Z-cand", "candidate", {**UNCHANGED, "spec.covers-every-label": 0.5})
     for run in (base, cand):
         runstore.save(run, directory=tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path)
@@ -1035,8 +1036,8 @@ def test_every_prompt_in_the_report_carries_computed_evidence(tmp_path):
 
 
 def test_open_work_is_ordered_worst_first(tmp_path):
-    scores = {**HOLDING, "build.components-valid-v9": 0.0, "spec.covers-every-label": 0.5}
-    base = _run("20260909T100000Z-baseline", "baseline", {**HOLDING, "build.components-valid-v9": 0.0})
+    scores = {**UNCHANGED, "build.components-valid-v9": 0.0, "spec.covers-every-label": 0.5}
+    base = _run("20260909T100000Z-baseline", "baseline", {**UNCHANGED, "build.components-valid-v9": 0.0})
     cand = _run("20260909T110000Z-cand", "candidate", scores)
     for run in (base, cand):
         runstore.save(run, directory=tmp_path)
@@ -1049,8 +1050,8 @@ def test_open_work_is_ordered_worst_first(tmp_path):
 
 
 def test_the_page_renders_and_embeds_the_manifest(tmp_path):
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
-    cand = _run("20260909T110000Z-cand", "candidate", {**HOLDING, "spec.covers-every-label": 0.5})
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
+    cand = _run("20260909T110000Z-cand", "candidate", {**UNCHANGED, "spec.covers-every-label": 0.5})
     for run in (base, cand):
         runstore.save(run, directory=tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path)
@@ -1066,30 +1067,30 @@ def test_the_page_renders_and_embeds_the_manifest(tmp_path):
         assert behavior.blind in page
 
 
-def test_the_page_states_a_refusal_instead_of_deltas(tmp_path):
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+def test_the_page_says_that_the_runs_cannot_be_compared_instead_of_showing_changes(tmp_path):
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        {**HOLDING, "spec.covers-every-label": 0.5},
+        {**UNCHANGED, "spec.covers-every-label": 0.5},
         prov=_provenance(environment="dev"),
     )
     for run in (base, cand):
         runstore.save(run, directory=tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path)
     built = report.build(directory=tmp_path)
-    assert built.is_refused
-    assert "Comparison refused" in report_html.render(built)
+    assert built.is_blocked
+    assert "Cannot compare" in report_html.render(built)
 
 
 def test_the_judge_payload_shows_the_blind_spots(tmp_path):
     """A reviewing model that cannot see an eval's limits will overstate the result."""
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     runstore.save(base, directory=tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path)
     payload = report.judge_payload(report.build(directory=tmp_path))
     assert all("cannot_see" in entry for entry in payload["behaviors"])
-    assert payload["provenance"]["current"]["environment"] == "local"
+    assert payload["axes"]["current"]["environment"] == "local"
 
 
 def test_a_models_reply_cannot_inject_markup():
@@ -1124,7 +1125,7 @@ def test_a_filtered_run_reads_as_not_run_rather_than_as_a_regression(tmp_path):
                     (ItemResult("safety-1", {behavior.evaluator: 1.0}),),
                 )
             )
-        elif behavior.is_pinned:
+        elif behavior.is_tested:
             behaviors.append(BehaviorResult(behavior.id, behavior.evaluator or "", None, (), skipped="not run"))
         else:
             behaviors.append(BehaviorResult(behavior.id, "none", None, (), skipped="nothing pins this"))
@@ -1139,22 +1140,22 @@ def test_a_filtered_run_reads_as_not_run_rather_than_as_a_regression(tmp_path):
     counts = report.build(directory=tmp_path).counts()
     assert counts["moved"] == 0
     assert counts["failing"] == 0
-    assert counts["not_run"] == len(manifest.pinned()) - 1
-    assert counts["unpinned"] == len(manifest.gaps())
-    assert counts["holding"] == 0
-    assert counts["recorded"] == 1
+    assert counts["not-run"] == len(manifest.tested()) - 1
+    assert counts["untested"] == len(manifest.gaps())
+    assert counts["no-change"] == 0
+    assert counts["new"] == 1
 
 
-def test_a_first_run_is_recorded_rather_than_holding(tmp_path):
-    """Counting a first run as holding read every score as all-clear, whatever it
-    was: a behavior at 0.53 with no baseline reported as green."""
-    run = _run("20260909T100000Z-first", "first", {**HOLDING, "safety.flags-injection-in-message": 0.53})
+def test_a_first_run_has_no_earlier_score_and_is_not_no_change(tmp_path):
+    """A first run once counted as no change, so every score looked good: a behavior at 0.53
+    with no baseline showed as green."""
+    run = _run("20260909T100000Z-first", "first", {**UNCHANGED, "safety.flags-injection-in-message": 0.53})
     runstore.save(run, directory=tmp_path)
 
     built = report.build(directory=tmp_path)
 
-    assert built.counts()["holding"] == 0
-    assert built.counts()["recorded"] == len(list(manifest.pinned()))
+    assert built.counts()["no-change"] == 0
+    assert built.counts()["new"] == len(list(manifest.tested()))
     weakest = built.short_of_full_marks()
     assert weakest and weakest[0].behavior.id == "safety.flags-injection-in-message"
 
@@ -1162,21 +1163,21 @@ def test_a_first_run_is_recorded_rather_than_holding(tmp_path):
 def test_a_behavior_that_never_moves_is_still_reported_as_weak(tmp_path):
     """Movement is not the only finding. A score that has always been 0.53 holds
     steady forever and is still the worst thing on the page."""
-    base = _run("20260909T100000Z-base", "baseline", {**HOLDING, "spec.parses": 0.53})
-    cand = _run("20260909T110000Z-cand", "candidate", {**HOLDING, "spec.parses": 0.53})
+    base = _run("20260909T100000Z-base", "baseline", {**UNCHANGED, "spec.parses": 0.53})
+    cand = _run("20260909T110000Z-cand", "candidate", {**UNCHANGED, "spec.parses": 0.53})
     for run in (base, cand):
         runstore.save(run, directory=tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path, why="because")
 
     built = report.build(directory=tmp_path)
 
-    assert _view(built, "spec.parses").verdict == "holding"
+    assert _view(built, "spec.parses").verdict == "no-change"
     assert [v.behavior.id for v in built.short_of_full_marks()] == ["spec.parses"]
 
 
-def test_a_first_run_scoring_zero_is_failing_not_holding(tmp_path):
+def test_a_first_run_with_score_zero_is_failing(tmp_path):
     """With no baseline there is no delta, and a permanent failure must still show."""
-    run = _run("20260909T100000Z-first", "first run", {**HOLDING, "build.components-valid-v9": 0.0})
+    run = _run("20260909T100000Z-first", "first run", {**UNCHANGED, "build.components-valid-v9": 0.0})
     runstore.save(run, directory=tmp_path)
     built = report.build(directory=tmp_path)
     view = next(v for v in built.behaviors if v.behavior.id == "build.components-valid-v9")
@@ -1185,7 +1186,7 @@ def test_a_first_run_scoring_zero_is_failing_not_holding(tmp_path):
     assert built.open_work()[0].behavior.id == "build.components-valid-v9"
 
 
-def test_a_behavior_that_ran_and_scored_nothing_is_never_holding(tmp_path):
+def test_a_behavior_that_ran_and_has_no_score_is_never_no_change(tmp_path):
     """A wrong evaluator name once made five behaviors report as coverage."""
     from benchmarks.runstore import BehaviorResult
 
@@ -1200,7 +1201,7 @@ def test_a_behavior_that_ran_and_scored_nothing_is_never_holding(tmp_path):
                     (ItemResult("scope-1", {}),),
                 )
             )
-        elif behavior.is_pinned:
+        elif behavior.is_tested:
             assert behavior.evaluator
             behaviors.append(
                 BehaviorResult(
@@ -1217,17 +1218,17 @@ def test_a_behavior_that_ran_and_scored_nothing_is_never_holding(tmp_path):
     built = report.build(directory=tmp_path)
     view = next(v for v in built.behaviors if v.behavior.id == "scope.declines-out-of-scope")
     assert view.verdict == "no-score"
-    assert built.counts()["no_score"] == 1
+    assert built.counts()["no-score"] == 1
     assert any("evaluator name is wrong" in line for line in view.evidence)
 
 
 def test_movement_on_a_component_whose_model_did_not_change_is_not_attributable(tmp_path):
     """Two gate behaviors moved across a swap that left the gate model alone."""
-    base = _run("20260909T100000Z-baseline", "baseline", HOLDING)
+    base = _run("20260909T100000Z-baseline", "baseline", UNCHANGED)
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        {**HOLDING, "scope.declines-out-of-scope": 0.7},
+        {**UNCHANGED, "scope.declines-out-of-scope": 0.7},
         prov=_provenance(models={"actor": "gpt-5.6-sol", "planner": "gpt-5.6-terra", "default": "gpt-5.4-mini"}),
     )
     for run in (base, cand):
@@ -1250,13 +1251,13 @@ def test_an_output_change_on_a_swapped_model_is_expected_not_a_finding(tmp_path)
     base = _run(
         "20260909T100000Z-baseline",
         "baseline",
-        HOLDING,
+        UNCHANGED,
         outputs={"spec.covers-every-label": json.dumps({"labels": ["Name", "Address"]})},
     )
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        HOLDING,
+        UNCHANGED,
         outputs={"spec.covers-every-label": json.dumps({"labels": ["Name", "Phone"]})},
         prov=_provenance(models={"actor": "gpt-5.6-sol", "planner": "gpt-5.6-terra", "default": "gpt-5.4-mini"}),
     )
@@ -1265,7 +1266,7 @@ def test_an_output_change_on_a_swapped_model_is_expected_not_a_finding(tmp_path)
     runstore.set_baseline(base.name, directory=tmp_path)
     built = report.build(directory=tmp_path)
     view = next(v for v in built.behaviors if v.behavior.id == "spec.covers-every-label")
-    assert view.verdict == "holding"
+    assert view.verdict == "no-change"
 
 
 def test_an_output_change_with_no_model_change_stays_a_finding(tmp_path):
@@ -1273,13 +1274,13 @@ def test_an_output_change_with_no_model_change_stays_a_finding(tmp_path):
     base = _run(
         "20260909T100000Z-baseline",
         "baseline",
-        HOLDING,
+        UNCHANGED,
         outputs={"spec.covers-every-label": json.dumps({"labels": ["Name", "Address"]})},
     )
     cand = _run(
         "20260909T110000Z-cand",
         "candidate",
-        HOLDING,
+        UNCHANGED,
         outputs={"spec.covers-every-label": json.dumps({"labels": ["Name", "Phone"]})},
         prov=_provenance(commit="b" * 40),
     )
@@ -1468,39 +1469,49 @@ def test_unstructured_output_says_it_cannot_be_compared():
 class TestWhereTheBaselineLives:
     """Runs live in Langfuse; which one is the baseline lives in a committed file."""
 
-    def test_the_pointer_names_a_run_and_says_why(self, tmp_path):
-        from benchmarks import baseline as pointer_file
+    def test_the_record_names_a_run_and_says_why(self, tmp_path):
+        from benchmarks import baseline as baseline_file
 
-        run = _run("20260909T100000Z-base", "claude baseline", HOLDING)
-        pointer = pointer_file.from_run(run, "what main runs today")
-        assert pointer.check_id == run.name
-        assert pointer.why == "what main runs today"
-        assert pointer.axes["environment"] == "local"
+        run = _run("20260909T100000Z-base", "claude baseline", UNCHANGED)
+        record = baseline_file.from_run(run, "what main runs today")
+        assert record.run_id == run.name
+        assert record.why == "what main runs today"
+        assert record.axes["environment"] == "local"
 
-    def test_adopting_a_baseline_requires_a_reason(self):
-        from benchmarks import baseline as pointer_file
+    def test_a_baseline_must_have_a_reason(self):
+        from benchmarks import baseline as baseline_file
 
-        run = _run("20260909T100000Z-base", "baseline", HOLDING)
-        with pytest.raises(AssertionError, match="why it was adopted"):
-            pointer_file.from_run(run, "   ")
+        run = _run("20260909T100000Z-base", "baseline", UNCHANGED)
+        with pytest.raises(AssertionError, match="a baseline must have a reason"):
+            baseline_file.from_run(run, "   ")
 
-    def test_the_pointer_round_trips_through_the_committed_file(self, tmp_path):
-        from benchmarks import baseline as pointer_file
+    def test_the_record_round_trips_through_the_committed_file(self, tmp_path):
+        from benchmarks import baseline as baseline_file
 
-        run = _run("20260909T100000Z-base", "baseline", HOLDING)
+        run = _run("20260909T100000Z-base", "baseline", UNCHANGED)
         path = tmp_path / "BASELINE.json"
-        pointer_file.write(pointer_file.from_run(run, "because"), path=path)
-        assert pointer_file.read(path=path) == pointer_file.from_run(run, "because")
+        baseline_file.write(baseline_file.from_run(run, "because"), path=path)
+        assert baseline_file.read(path=path) == baseline_file.from_run(run, "because")
+
+    def test_a_local_run_with_the_old_keys_still_reads(self, tmp_path):
+        run = _run("20260909T100000Z-old", "old", UNCHANGED)
+        data = json.loads(json.dumps(run.to_dict()))
+        data.pop("changed_axes", None)
+        data["under_test"] = ["actor_prompt", "tools"]
+        data["provenance"]["actor_prompt"] = data["provenance"].pop("system_prompt")
+        loaded = Run.from_dict(data)
+        assert loaded.changed_axes == ("system_prompt", "tools")
+        assert loaded.provenance.system_prompt == run.provenance.system_prompt
 
     def test_the_baseline_is_read_from_the_local_cache_when_it_is_there(self, tmp_path):
-        run = _run("20260909T100000Z-base", "baseline", HOLDING)
+        run = _run("20260909T100000Z-base", "baseline", UNCHANGED)
         runstore.save(run, directory=tmp_path)
         runstore.set_baseline(run.name, directory=tmp_path, why="because")
         found = runstore.baseline(directory=tmp_path)
         assert found is not None and found.name == run.name
 
-    def test_no_pointer_means_no_baseline_rather_than_a_guess(self, tmp_path):
-        run = _run("20260909T100000Z-only", "a run", HOLDING)
+    def test_no_record_means_no_baseline_rather_than_a_guess(self, tmp_path):
+        run = _run("20260909T100000Z-only", "a run", UNCHANGED)
         runstore.save(run, directory=tmp_path)
         assert runstore.baseline(directory=tmp_path) is None
         base, previous, current = runstore.series(directory=tmp_path)
@@ -1508,9 +1519,9 @@ class TestWhereTheBaselineLives:
         assert current is not None and current.name == run.name
 
     def test_the_series_excludes_the_baseline_from_previous(self, tmp_path):
-        base = _run("20260909T100000Z-base", "baseline", HOLDING)
-        prev = _run("20260909T110000Z-prev", "previous", HOLDING)
-        curr = _run("20260909T120000Z-curr", "current", HOLDING)
+        base = _run("20260909T100000Z-base", "baseline", UNCHANGED)
+        prev = _run("20260909T110000Z-prev", "previous", UNCHANGED)
+        curr = _run("20260909T120000Z-curr", "current", UNCHANGED)
         for run in (base, prev, curr):
             runstore.save(run, directory=tmp_path)
         runstore.set_baseline(base.name, directory=tmp_path, why="because")
@@ -1540,12 +1551,12 @@ class TestReadingARunBackFromLangfuse:
 
     def _metadata(self):
         return {
-            "check_id": "20260909T100000Z-base-ab12",
-            "check_label": "claude baseline",
+            "run_id": "20260909T100000Z-base-ab12",
+            "run_label": "claude baseline",
             "eval": "Gates/scope",
             "environment": "local",
             "code": "abc1234 dirty",
-            "actor_prompt": "77dd32dbde59",
+            "system_prompt": "77dd32dbde59",
             "tools": "8f3d1c04",
             "dataset": "2026-09-08T14:22Z",
             "judge": "none",
@@ -1571,12 +1582,26 @@ class TestReadingARunBackFromLangfuse:
         assert scope is not None and scope.score == 1.0
         assert scope.items[0].output == json.dumps({"in_scope": False})
 
+    def test_a_run_with_the_old_metadata_keys_still_reads(self):
+        """The baseline in BASELINE.json is in Langfuse with these keys."""
+        from benchmarks import remote
+
+        metadata = self._metadata()
+        metadata["check_id"] = metadata.pop("run_id")
+        metadata["check_label"] = metadata.pop("run_label")
+        metadata["actor_prompt"] = metadata.pop("system_prompt")
+        api = self._api(metadata, [])
+        assert remote.run_ids(api)["20260909T100000Z-base-ab12"]["label"] == "claude baseline"
+        run = remote.fetch("20260909T100000Z-base-ab12", api=api)
+        assert run.label == "claude baseline"
+        assert run.provenance.system_prompt == "77dd32dbde59"
+
     def test_the_provenance_is_decoded_from_the_flat_metadata(self):
         from benchmarks import remote
 
         run = remote.fetch("20260909T100000Z-base-ab12", api=self._api(self._metadata(), []))
         assert run.provenance.models == {"actor": "claude-sonnet-5"}
-        assert run.provenance.actor_prompt == "77dd32dbde59"
+        assert run.provenance.system_prompt == "77dd32dbde59"
         assert run.provenance.code.dirty is True
         assert run.provenance.judge is None
 
@@ -1587,23 +1612,23 @@ class TestReadingARunBackFromLangfuse:
         assert run.provenance.code.branch is None
         assert any("reconstructed from Langfuse" in note for note in run.provenance.notes)
 
-    def test_an_unknown_check_id_fails_loudly(self):
+    def test_an_unknown_run_id_fails_loudly(self):
         """Not SystemExit: `runstore.baseline` catches Exception around this call, so a
-        pointer that has aged out of Langfuse would have killed the process."""
+        record that has aged out of Langfuse would have killed the process."""
         from benchmarks import remote
 
-        with pytest.raises(LookupError, match="No run in Langfuse"):
+        with pytest.raises(LookupError, match="Langfuse has no run with the run id"):
             remote.fetch("nope", api=self._api(self._metadata(), []))
 
     def test_a_baseline_that_langfuse_has_lost_reads_as_no_baseline(self, tmp_path, monkeypatch):
-        from benchmarks import baseline as pointer_file
+        from benchmarks import baseline as baseline_file
         from benchmarks import remote
 
-        run = _run("20260909T100000Z-base", "baseline", HOLDING)
-        pointer_file.write(pointer_file.from_run(run, "because"), path=tmp_path / "BASELINE.json")
+        run = _run("20260909T100000Z-base", "baseline", UNCHANGED)
+        baseline_file.write(baseline_file.from_run(run, "because"), path=tmp_path / "BASELINE.json")
         monkeypatch.setattr(remote, "fetch", lambda *a, **k: (_ for _ in ()).throw(LookupError("gone")))
 
-        assert runstore.baseline(directory=tmp_path, pointer=tmp_path / "BASELINE.json") is None
+        assert runstore.baseline(directory=tmp_path, baseline_path=tmp_path / "BASELINE.json") is None
 
     def test_a_dataset_absent_from_the_run_is_marked_not_run(self):
         from benchmarks import remote
@@ -1614,18 +1639,18 @@ class TestReadingARunBackFromLangfuse:
         assert spec.skipped and "not in this run" in spec.skipped
 
 
-class TestAdoptingACandidateAsTheNewBaseline:
+class TestMakingARunTheNewBaseline:
     """The step at the end of a model swap, when the candidate is green."""
 
-    def test_a_run_that_scored_everything_can_be_adopted(self, tmp_path):
-        run = _run("20260909T100000Z-cand", "gpt candidate", HOLDING)
+    def test_a_run_with_a_score_for_each_behavior_can_be_the_baseline(self, tmp_path):
+        run = _run("20260909T100000Z-cand", "gpt candidate", UNCHANGED)
         runstore.save(run, directory=tmp_path)
         assert runstore.incomplete(run) == ()
         runstore.set_baseline(run.name, directory=tmp_path, why="shipped in #1234")
         found = runstore.baseline(directory=tmp_path)
         assert found is not None and found.name == run.name
 
-    def test_a_partial_run_is_refused_because_a_holed_baseline_poisons_every_comparison(self, tmp_path):
+    def test_a_partial_run_cannot_be_the_baseline(self, tmp_path):
         """`--only Gates/scope` leaves most behaviors unscored."""
         from benchmarks.runstore import BehaviorResult
 
@@ -1646,11 +1671,11 @@ class TestAdoptingACandidateAsTheNewBaseline:
         run = Run("20260909T100000Z-only", "one eval", _provenance(), tuple(behaviors))
         runstore.save(run, directory=tmp_path)
 
-        assert len(runstore.incomplete(run)) == len(manifest.pinned()) - 1
-        with pytest.raises(SystemExit, match="baseline with holes"):
+        assert len(runstore.incomplete(run)) == len(manifest.tested()) - 1
+        with pytest.raises(SystemExit, match="would give no comparison"):
             runstore.set_baseline(run.name, directory=tmp_path, why="oops")
 
-    def test_force_adopts_a_partial_run_for_someone_who_means_it(self, tmp_path):
+    def test_force_makes_a_partial_run_the_baseline(self, tmp_path):
         from benchmarks.runstore import BehaviorResult
 
         behaviors = [BehaviorResult(b.id, b.evaluator or "", None, (), skipped="not run") for b in manifest.BEHAVIORS]
@@ -1659,10 +1684,10 @@ class TestAdoptingACandidateAsTheNewBaseline:
         runstore.set_baseline(run.name, directory=tmp_path, why="deliberate", force=True)
         assert runstore.baseline(directory=tmp_path) is not None
 
-    def test_adopting_a_candidate_makes_the_next_run_compare_against_it(self, tmp_path):
-        """Three weeks on: the old baseline is history, the adopted run is the reference."""
-        old = _run("20260901T100000Z-old", "three weeks ago", HOLDING)
-        cand = _run("20260922T100000Z-cand", "gpt candidate", {**HOLDING, "spec.parses": 1.0})
+    def test_a_new_baseline_makes_the_next_run_compare_with_it(self, tmp_path):
+        """Three weeks later, the next run compares with the new baseline and not with the old one."""
+        old = _run("20260901T100000Z-old", "three weeks ago", UNCHANGED)
+        cand = _run("20260922T100000Z-cand", "gpt candidate", {**UNCHANGED, "spec.parses": 1.0})
         for run in (old, cand):
             runstore.save(run, directory=tmp_path)
         runstore.set_baseline(old.name, directory=tmp_path, why="what main ran")
@@ -1671,37 +1696,53 @@ class TestAdoptingACandidateAsTheNewBaseline:
         assert base is not None and base.name == old.name
         assert current is not None and current.name == cand.name
 
-        runstore.set_baseline(cand.name, directory=tmp_path, why="adopted with the gpt swap")
+        runstore.set_baseline(cand.name, directory=tmp_path, why="made the baseline with the gpt change")
         base, previous, current = runstore.series(directory=tmp_path)
         assert base is not None and base.name == cand.name
         assert current is not None and current.name == cand.name
         assert previous is None, "the reference and the newest run are the same run"
 
 
-class TestAStaleBaselineSaysWhatToDoAboutIt:
-    """Weeks after a baseline is adopted, the likeliest refusal is someone else's edit."""
+class TestAnOldBaselineSaysWhatToDo:
+    """Weeks after a new baseline, the usual cause of a stop is a change by someone else."""
 
-    def test_a_changed_dataset_is_named_as_a_yardstick_change(self):
+    def test_a_changed_dataset_is_named_as_a_change_to_the_test_data(self):
         from benchmarks.provenance import remedy
 
         lines = remedy(("dataset",))
-        assert any("predates a change to what is measured" in line for line in lines)
-        assert any("adopt it as the baseline" in line for line in lines)
-        assert any("same pull request" in line for line in lines)
+        assert lines[0] == "Different in the two runs: test data."
+        assert (
+            "If a run left out evals, such as the end-to-end evals, compare two runs made with `--include-e2e`."
+            in lines
+        )
+        assert (
+            "If your change or a change on main changed these axes, record a new baseline in your pull request."
+            in lines
+        )
+        assert "`python -m benchmarks.runner impact` shows the steps." in lines
+
+    def test_an_axis_that_one_run_did_not_record_is_named_as_such(self):
+        from benchmarks.provenance import remedy
+
+        lines = remedy(("system_prompt", "tools"), unrecorded=("tools",))
+        assert lines[:2] == (
+            "Different in the two runs: system prompt.",
+            "Not recorded by one of the runs: tools and skills.",
+        )
 
     def test_a_changed_environment_is_named_as_a_deployment_difference(self):
         from benchmarks.provenance import remedy
 
         lines = remedy(("environment",))
         assert any("different environments" in line for line in lines)
-        assert not any("predates a change" in line for line in lines)
+        assert not any("record a new baseline" in line for line in lines)
 
-    def test_every_remedy_offers_the_escape_hatch(self):
-        from benchmarks.provenance import MEASUREMENT_AXES, remedy
+    def test_every_remedy_gives_the_changed_option(self):
+        from benchmarks.provenance import NEW_BASELINE_AXES, remedy
 
-        for axis in (*MEASUREMENT_AXES, "environment", "judge"):
+        for axis in (*NEW_BASELINE_AXES, "environment", "judge"):
             lines = remedy((axis,))
-            assert any(f"--under-test {axis}" in line for line in lines)
+            assert any(f"--changed {axis}" in line for line in lines)
 
 
 def test_previous_never_reaches_langfuse(monkeypatch, tmp_path):
@@ -1711,16 +1752,16 @@ def test_previous_never_reaches_langfuse(monkeypatch, tmp_path):
     def fail(*_args, **_kwargs):
         raise AssertionError("previous() must not consult Langfuse")
 
-    monkeypatch.setattr(remote, "check_ids", fail)
+    monkeypatch.setattr(remote, "run_ids", fail)
     monkeypatch.setattr(remote, "fetch", fail)
-    run = _run("20260909T100000Z-only", "a run", HOLDING)
+    run = _run("20260909T100000Z-only", "a run", UNCHANGED)
     runstore.save(run, directory=tmp_path)
     assert runstore.previous(run, directory=tmp_path) is None
 
 
 class TestADeclaredRegressionIsEvidenceNotRot:
     """An item harvested to hold a defect scores 0 on purpose. Reading that as a
-    failing behavior tells the next reader the agent broke, not that we pinned
+    failing behavior tells the next reader the agent broke, not that we tested
     something we already knew about."""
 
     def _verdict(self, tmp_path, *, regression: bool):
