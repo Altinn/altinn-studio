@@ -1,3 +1,4 @@
+using Altinn.Studio.Common.Telemetry;
 using OpenTelemetry.Resources;
 
 namespace Altinn.App.Api.Infrastructure.Telemetry;
@@ -7,12 +8,6 @@ namespace Altinn.App.Api.Infrastructure.Telemetry;
 /// </summary>
 internal static class AppTelemetryResource
 {
-    /// <summary>
-    /// <c>service.instance.id</c>, unless the deployment sets one: a UUID per process, so a restart in the same pod
-    /// gets a new one. It identifies a process, not an Altinn instance.
-    /// </summary>
-    internal static string InstanceId { get; } = Guid.NewGuid().ToString();
-
     /// <summary>
     /// Builds the resource from the libraries' defaults, then lets <c>OTEL_SERVICE_NAME</c> and
     /// <c>OTEL_RESOURCE_ATTRIBUTES</c> override them, so that the runtime's <c>k8s.pod.uid</c> and anything else it
@@ -27,7 +22,7 @@ internal static class AppTelemetryResource
         // cloud_RoleName and every query on it stay the same. No service.namespace: Application Insights would then
         // name the role "<namespace>.<name>".
         return resource
-            .AddService(serviceName: app, autoGenerateServiceInstanceId: false, serviceInstanceId: InstanceId)
+            .AddService(serviceName: app, autoGenerateServiceInstanceId: false, serviceInstanceId: Workload.InstanceId)
             .AddAttributes([
                 new(Core.Features.Telemetry.InternalLabels.ServiceOwner, serviceOwner),
                 new(Core.Features.Telemetry.InternalLabels.App, app),
