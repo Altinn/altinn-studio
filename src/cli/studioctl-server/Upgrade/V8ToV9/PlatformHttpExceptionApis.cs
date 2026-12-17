@@ -34,19 +34,24 @@ internal sealed class PlatformHttpExceptionApis : IMigration
         {
             var files = run.Open(code);
             var names = CSharpNames.Of(files.Select(file => file.Root));
+            var hasGlobalAliases = names.HasGlobalAliases(files);
             foreach (var file in files)
             {
-                var meaning = new Meaning(file.Semantics, names);
-                var factories = file
-                    .Root.DescendantNodes()
-                    .OfType<InvocationExpressionSyntax>()
-                    .Select(meaning.CreateAsync)
-                    .OfType<SimpleNameSyntax>()
-                    .ToList();
+                var index = CSharpFileIndex.Of(file.Root);
+                var hasAlias = index.HasUsingAlias || hasGlobalAliases;
+                var meaning = new Meaning(file.Semantics, names, hasAlias);
+                var factories = index.HasIdentifier("CreateAsync")
+                    ? file
+                        .Root.DescendantNodes()
+                        .OfType<InvocationExpressionSyntax>()
+                        .Select(meaning.CreateAsync)
+                        .OfType<SimpleNameSyntax>()
+                        .ToList()
+                    : [];
                 var built = new List<ArgumentSyntax>();
                 foreach (var creation in file.Root.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
                 {
-                    if (!meaning.CreatesException(creation) || ResponseArgument(creation) is not { } argument)
+                    if (ResponseArgument(creation) is not { } argument || !meaning.CreatesException(creation))
                         continue;
                     switch (meaning.Classify(argument.Expression))
                     {
@@ -87,7 +92,7 @@ internal sealed class PlatformHttpExceptionApis : IMigration
     }
 
     // What the compiler says a name in the file means, or else what the code of the app says.
-    private sealed class Meaning(SemanticModel? semantics, CSharpNames names)
+    private sealed class Meaning(SemanticModel? semantics, CSharpNames names, bool hasAlias)
     {
         // The name of the method of a call of v8's PlatformHttpException.CreateAsync.
         public SimpleNameSyntax? CreateAsync(InvocationExpressionSyntax call)
@@ -104,6 +109,12 @@ internal sealed class PlatformHttpExceptionApis : IMigration
 
         public bool CreatesException(BaseObjectCreationExpressionSyntax creation)
         {
+            if (
+                !hasAlias
+                && creation is ObjectCreationExpressionSyntax typed
+                && SimpleValueText(typed.Type) != ExceptionType
+            )
+                return false;
             if (semantics is not null)
                 return IsException(semantics.GetTypeInfo(creation).Type);
             var type = ApiUses.CreationTarget(creation) switch
@@ -115,6 +126,16 @@ internal sealed class PlatformHttpExceptionApis : IMigration
             };
             return type is not null && names.Refers(type, Exception);
         }
+
+        private static string? SimpleValueText(TypeSyntax type) =>
+            type switch
+            {
+                NullableTypeSyntax nullable => SimpleValueText(nullable.ElementType),
+                QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+                AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+                SimpleNameSyntax simple => simple.Identifier.ValueText,
+                _ => null,
+            };
 
         // A response built from a status code alone can be replaced with the status code. Any other response may
         // carry a body or headers.

@@ -13,6 +13,9 @@ job signs files in between: `workflow -phase build` stages the artifacts and cop
 Windows files this way. A `RELEASE_NOTES_INTRO.md` beside a component's changelog goes at the top of each of its
 release notes.
 
+After an app release, [`app-template-update.yaml`](../../../.github/workflows/app-template-update.yaml) runs
+`update-app-template`, which moves the app template of the release's major version to it.
+
 CI also runs the releaser on pull requests. [`changelog.yml`](../../../.github/workflows/changelog.yml) checks every
 changed changelog with `validate-changelogs`, and [`cli-changelog.yaml`](../../../.github/workflows/cli-changelog.yaml)
 requires a studioctl changelog entry with `validate-changelog`.
