@@ -7,8 +7,10 @@ using System.Net;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Configuration;
+using Altinn.Studio.Designer.Constants;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Infrastructure.Models;
 using Altinn.Studio.Designer.Models;
@@ -39,6 +41,7 @@ public class ReleaseService : IReleaseService
     private readonly IAppScopesService _appScopesService;
     private readonly IReleaseAcceptor _releaseAcceptor;
     private readonly AppContract _contract;
+    private readonly IApplicationMetadataService _applicationMetadataService;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
@@ -54,6 +57,7 @@ public class ReleaseService : IReleaseService
         IAppScopesService appScopesService,
         IReleaseAcceptor releaseAcceptor,
         AppContract contract,
+        IApplicationMetadataService applicationMetadataService,
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
@@ -66,6 +70,7 @@ public class ReleaseService : IReleaseService
         _appScopesService = appScopesService;
         _releaseAcceptor = releaseAcceptor;
         _contract = contract;
+        _applicationMetadataService = applicationMetadataService;
         _httpContextAccessor = httpContextAccessor;
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
@@ -73,7 +78,7 @@ public class ReleaseService : IReleaseService
     }
 
     /// <inheritdoc/>
-    public async Task<ReleaseEntity> CreateAsync(ReleaseEntity release)
+    public async Task<ReleaseEntity> CreateAsync(ReleaseEntity release, AppStatus? appStatus = null)
     {
         var httpContext = _httpContextAccessor.HttpContext;
         var cancellationToken = httpContext.RequestAborted;
@@ -81,6 +86,24 @@ public class ReleaseService : IReleaseService
         release.PopulateBaseProperties(release.Org, release.App, httpContext);
 
         await ValidateUniquenessOfRelease(release, cancellationToken);
+
+        if (appStatus is not null)
+        {
+            // The app serves applicationmetadata.json from its image, so the status is committed, to the branch being
+            // built, before the commit is accepted and built. The commit stays there if accepting it or queuing the
+            // build fails below. A retry then finds the status in place and makes no new commit. Gitea commits on top
+            // of the head of the branch when the update is made, and only checks that this file is unchanged, so a push
+            // to another file just before that ends up in the build.
+            release.TargetCommitish = await _applicationMetadataService.CommitAppStatusAsync(
+                release.Org,
+                release.App,
+                release.Branch ?? General.DefaultBranch,
+                release.TargetCommitish,
+                appStatus.Value,
+                cancellationToken
+            );
+        }
+
         // The release and its build are of the commit the target names now, also when it names a branch.
         AcceptedCommit acceptedCommit = await _releaseAcceptor.Accept(
             release.Org,
@@ -89,6 +112,7 @@ public class ReleaseService : IReleaseService
             cancellationToken
         );
         release.TargetCommitish = acceptedCommit.Commit;
+        release.AppStatus = appStatus ?? await GetCommittedAppStatus(release);
         AcceptedRelease accepted = acceptedCommit.Release;
         IReadOnlyDictionary<string, string> record = accepted.Record();
 
@@ -121,6 +145,10 @@ public class ReleaseService : IReleaseService
             AppRuntimeVersion = Label(record, _contract.ImageLabels.RuntimeVersion),
             AppFormsAppLibraryVersion = Label(record, _contract.ImageLabels.FormsAppLibraryVersion),
             AppSpec = Label(record, _contract.ImageLabels.AppSpec),
+            AppFormsAppBaseImageLine = accepted
+                is AcceptedRelease.OnRuntimeVersion { Dockerfile: ReleaseDockerfile.FormsAppDefault dockerfile }
+                ? dockerfile.Line.Name
+                : string.Empty,
         };
 
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller
@@ -166,6 +194,18 @@ public class ReleaseService : IReleaseService
         releaseEntity.Build.Finished = release.Build.Finished;
 
         await _releaseRepository.Update(releaseEntity);
+    }
+
+    // Deploys read the same file and fail the same way, so a build that cannot read it would not deploy either.
+    private async Task<AppStatus?> GetCommittedAppStatus(ReleaseEntity release)
+    {
+        string appMetadataJson = await _applicationMetadataService.GetApplicationMetadataJsonFromSpecificReference(
+            release.Org,
+            release.App,
+            release.TargetCommitish
+        );
+        AppStatus? committedAppStatus = ApplicationMetadataJsonHelper.GetStatus(appMetadataJson);
+        return committedAppStatus?.IsReleaseStatus() == true ? committedAppStatus : null;
     }
 
     private async Task ValidateUniquenessOfRelease(ReleaseEntity release, CancellationToken _)

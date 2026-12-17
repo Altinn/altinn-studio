@@ -102,7 +102,7 @@ def survey() -> list[Line]:
         behaviors = manifest.for_eval(entry.name)
         if entry.status == "live" and not behaviors:
             problems.append("no behavior in manifest.py claims this dataset")
-        if behaviors and not any(b.is_pinned for b in behaviors):
+        if behaviors and not any(b.is_tested for b in behaviors):
             problems.append("runs but nothing scores it, so it is declared as a gap rather than coverage")
         lines.append(
             Line(
@@ -170,9 +170,9 @@ def render(lines: list[Line], drift: list[str], prompts: list[tuple[str, str]]) 
     out += ["", "BEHAVIORS"]
     for component in manifest.COMPONENTS:
         behaviors = manifest.behaviors_of(component.id)
-        held = sum(1 for b in behaviors if b.is_pinned)
+        held = sum(1 for b in behaviors if b.is_tested)
         mark = "ok " if held == len(behaviors) else "gap"
-        out.append(f"  {mark} {component.name:<22} {held}/{len(behaviors)} pinned  {component.where}")
+        out.append(f"  {mark} {component.name:<22} {held}/{len(behaviors)} tested  {component.where}")
 
     out += ["", "COMPONENT COVERAGE"]
     from . import components
@@ -195,11 +195,9 @@ def render(lines: list[Line], drift: list[str], prompts: list[tuple[str, str]]) 
     unclaimed = manifest.evals_with_no_behavior()
     out += ["", "SUMMARY"]
     out.append(f"  {len(registry.live())} live evals")
-    out.append(
-        f"  {counts['pinned']}/{counts['behaviors']} behaviors pinned, {counts['gaps']} with nothing holding them"
-    )
+    out.append(f"  {counts['tested']}/{counts['behaviors']} behaviors tested, {counts['gaps']} not tested")
     if unclaimed:
-        out.append(f"  {len(unclaimed)} live eval(s) no behavior claims: {', '.join(unclaimed)}")
+        out.append(f"  {len(unclaimed)} live eval(s) test no behavior in manifest.py: {', '.join(unclaimed)}")
     problems = sum(len(line.problems) for line in lines)
     out.append(f"  {problems} problem(s) above" if problems else "  nothing outstanding")
     return "\n".join(out) + "\n"

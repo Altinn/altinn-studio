@@ -49,15 +49,19 @@ abstract record AppDescription
     /// </summary>
     public ValueList<ExportAttributeUse> ExportAttributes { get; internal init; } = [];
 
+    /// <summary>
+    /// The Dockerfile the build builds the app with: <c>Dockerfile</c>, or else <c>App/Dockerfile</c>, as the names are
+    /// written. It is <c>null</c> for an app with neither, which a release on a runtime version may be.
+    /// </summary>
+    public AppPath? Dockerfile { get; internal init; }
+
     /// <summary>The first target framework of <see cref="AppProject"/>, such as <c>net8.0</c>.</summary>
-    public string? TargetFramework =>
-        AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: > 0 } project
-            ? project.TargetFrameworks[0]
-            : null;
+    public string? TargetFramework => (AppProject as ProjectDescription.WellFormed)?.TargetFramework.First;
 
     /// <summary>
     /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
-    /// <c>deployment/app.yaml</c> and a runtime version that is not clear refuse a release, in that order.
+    /// <c>deployment/app.yaml</c>, a runtime version that is not clear and no Dockerfile where Studio's default does
+    /// not fit refuse a release, in that order.
     /// </summary>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
     public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);
@@ -188,6 +192,20 @@ abstract record AppDescription
 
             /// <summary>What only this generation has.</summary>
             public V9Description V9 { get; }
+
+            /// <summary>
+            /// The line of forms app base images the files give: the major of <see cref="Library"/> and the .NET
+            /// version <see cref="AppPaths.Project"/> builds for. It is <c>null</c> when the app's project is
+            /// another, does not build for one <see cref="DotnetTargetFramework"/>, or the library's version is not
+            /// one version. Studio's default Dockerfile builds the app on it.
+            /// </summary>
+            public BaseImageLine? BaseImageLine =>
+                AppProject
+                    is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
+                && project.Path.Equals(AppPaths.Project, StringComparison.Ordinal)
+                && Library.SemanticVersion is { } version
+                    ? new BaseImageLine(version.Major, dotnet.Framework)
+                    : null;
         }
 
         /// <summary>
@@ -341,7 +359,8 @@ abstract record ProjectDescription
     {
         internal WellFormed(
             AppPath path,
-            ValueList<string> targetFrameworks,
+            ProjectTargetFramework targetFramework,
+            string assemblyName,
             ValueList<PackageReference> packageReferences,
             ValueList<AppPath> projectReferences,
             ProjectReferenceItems declarations,
@@ -349,7 +368,8 @@ abstract record ProjectDescription
         )
             : base(path)
         {
-            TargetFrameworks = targetFrameworks;
+            TargetFramework = targetFramework;
+            AssemblyName = assemblyName;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
             Declarations = declarations;
@@ -362,8 +382,14 @@ abstract record ProjectDescription
         /// <summary>Reference declarations in the nearest <c>Directory.Build.props</c>, if it exists and parses.</summary>
         public ProjectReferenceItems? BuildPropsReferences { get; }
 
-        /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
-        public ValueList<string> TargetFrameworks { get; }
+        /// <summary>What the project builds for.</summary>
+        public ProjectTargetFramework TargetFramework { get; }
+
+        /// <summary>
+        /// The name of the assembly the project builds, as MSBuild gives it: <c>AssemblyName</c>, or else the project
+        /// file's name without <c>.csproj</c>.
+        /// </summary>
+        public string AssemblyName { get; }
 
         /// <summary>The packages the project references, in the order they are first included.</summary>
         public ValueList<PackageReference> PackageReferences { get; }
@@ -452,7 +478,8 @@ sealed record FormsAppLibrary
 
     /// <summary>
     /// What a build of a pull request adds to the name of each package it publishes, as in
-    /// <c>Altinn.App.Api.Experimental</c>. Its versions name the pull request, such as <c>8.7.0-pr.1973.name.hash</c>.
+    /// <c>Altinn.App.Api.Experimental</c>. Its versions name the pull request, such as <c>8.7.0-pr.1973.name.hash</c>
+    /// or <c>9.0.0-preview.17.pr.22471.g4918d52e</c>. See <see cref="RuntimeVersionSupport.ExperimentalFrom"/>.
     /// </summary>
     public const string ExperimentalSuffix = ".Experimental";
 

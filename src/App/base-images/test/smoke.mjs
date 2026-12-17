@@ -1,6 +1,6 @@
 // Checks every tag's images as build.mjs built them, with the security settings the app chart gives an app on runtime
 // version 9 (charts/app/templates/deployment.yaml): the image's user, the globalization and time zone data, and that
-// the v9 app template builds and answers on the tag it names.
+// the v9 app template, built with the tag's app.Dockerfile, answers.
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
@@ -56,7 +56,8 @@ try {
     run(['run', '--rm', ...locked, check]);
   }
 
-  const dockerfile = templateWithBuiltImages(join(work, 'app'));
+  copyTemplate(join(work, 'app'));
+  const dockerfile = defaultWithBuiltImages(join(work, 'default'));
   run(['build', '--tag', app, '--file', dockerfile, join(work, 'app')]);
 
   // The app's image has the labels of the base image it was built on, which the deploy reads.
@@ -165,11 +166,8 @@ function immutable(tag, name) {
   return image.immutable;
 }
 
-/**
- * Copies the v9 template as Designer copies it into a new app: its files in git, less those .releaseignore lists. Its
- * Dockerfile names the tags apps name, so the copy names the images just built instead.
- */
-function templateWithBuiltImages(target) {
+/** Copies the v9 template as Designer copies it into a new app: its files in git, less those .releaseignore lists. */
+function copyTemplate(target) {
   const template = join(here, '..', 'template', 'v9', 'src');
   const ignored = readFileSync(join(template, '.releaseignore'), 'utf8')
     .split(/\r?\n/)
@@ -183,9 +181,30 @@ function templateWithBuiltImages(target) {
     mkdirSync(dirname(join(target, file)), { recursive: true });
     copyFileSync(join(template, file), join(target, file));
   }
-  const dockerfile = join(target, 'Dockerfile');
-  const named = readFileSync(join(here, 'test', 'app.Dockerfile'), 'utf8');
-  writeFileSync(dockerfile, withBuiltImages(named));
+}
+
+/**
+ * The Dockerfile the build gives an app without one: the app.Dockerfile of the tag for the template's .NET
+ * version, with its .dockerignore beside it. It names the tags apps name, so the copy names the images just built
+ * instead.
+ */
+function defaultWithBuiltImages(target) {
+  const project = readFileSync(
+    join(here, '..', 'template', 'v9', 'src', 'App', 'App.csproj'),
+    'utf8',
+  );
+  const dotnet = project.match(/<TargetFramework>net(\d+\.\d+)<\/TargetFramework>/)?.[1];
+  const tag = [...new Set(built.map((image) => image.tag))].find((candidate) =>
+    candidate.endsWith(`-${dotnet}`),
+  );
+  if (!tag) throw new Error(`build.mjs built no tag for the template's .NET ${dotnet}`);
+  mkdirSync(target);
+  const dockerfile = join(target, 'app.Dockerfile');
+  writeFileSync(
+    dockerfile,
+    withBuiltImages(readFileSync(join(here, tag, 'app.Dockerfile'), 'utf8')),
+  );
+  copyFileSync(join(here, tag, 'app.Dockerfile.dockerignore'), `${dockerfile}.dockerignore`);
   return dockerfile;
 }
 
