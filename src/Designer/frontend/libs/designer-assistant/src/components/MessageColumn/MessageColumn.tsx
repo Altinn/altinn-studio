@@ -27,7 +27,6 @@ export type MessageColumnProps = {
   workflowStatus?: WorkflowStatus;
   canSubmit?: boolean;
   connectionLost?: boolean;
-  enableCompactInterface: boolean;
   currentUser?: User;
 };
 
@@ -46,7 +45,6 @@ export function MessageColumn({
   workflowStatus,
   canSubmit,
   connectionLost,
-  enableCompactInterface,
   currentUser,
 }: MessageColumnProps): ReactElement {
   const workflowIsActive = workflowStatus?.isActive === true;
@@ -82,7 +80,6 @@ export function MessageColumn({
         workflowIsActive={workflowIsActive}
         canSubmit={canSubmit}
         connectionLost={connectionLost}
-        enableCompactInterface={enableCompactInterface}
       />
     </div>
   );

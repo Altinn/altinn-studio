@@ -65,7 +65,6 @@ const defaultProps: MessageColumnProps = {
   assistantDocsUrl: 'https://docs.altinn.studio/assistant/',
   messages: [],
   onSubmitMessage: vi.fn(),
-  enableCompactInterface: false,
 };
 
 const renderMessageColumn = (props?: Partial<MessageColumnProps>): RenderResult =>

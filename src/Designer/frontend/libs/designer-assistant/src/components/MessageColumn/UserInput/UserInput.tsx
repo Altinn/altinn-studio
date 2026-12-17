@@ -28,7 +28,6 @@ export type UserInputProps = {
   workflowIsActive?: boolean;
   canSubmit?: boolean;
   connectionLost?: boolean;
-  enableCompactInterface: boolean;
 };
 
 export function UserInput({
@@ -42,7 +41,6 @@ export function UserInput({
   workflowIsActive = false,
   canSubmit = true,
   connectionLost = false,
-  enableCompactInterface,
 }: UserInputProps): ReactElement {
   const [messageContent, setMessageContent] = useState<string>('');
   const [allowAppChanges, setAllowAppChanges] = useState<boolean>(false);
@@ -99,35 +97,29 @@ export function UserInput({
         />
         <div className={classes.actionsRow}>
           <div className={classes.actionsRowLeft}>
-            {!enableCompactInterface && (
-              <>
-                <input
-                  accept={allowedAttachmentFileExtensions}
-                  multiple
-                  onChange={handleAttachmentChange}
-                  ref={fileInputRef}
-                  type='file'
-                  className={classes.hiddenFileInput}
-                  aria-label={texts.addAttachment}
-                />
-                <StudioButton
-                  variant='secondary'
-                  title={texts.addAttachment}
-                  aria-label={texts.addAttachment}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <PaperclipIcon />
-                </StudioButton>
-              </>
-            )}
-            {!enableCompactInterface && (
-              <StudioSwitch
-                checked={allowAppChanges}
-                disabled={false}
-                onChange={(e) => setAllowAppChanges(e.target.checked)}
-                label={texts.allowAppChangesSwitch}
-              />
-            )}
+            <input
+              accept={allowedAttachmentFileExtensions}
+              multiple
+              onChange={handleAttachmentChange}
+              ref={fileInputRef}
+              type='file'
+              className={classes.hiddenFileInput}
+              aria-label={texts.addAttachment}
+            />
+            <StudioButton
+              variant='secondary'
+              title={texts.addAttachment}
+              aria-label={texts.addAttachment}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <PaperclipIcon />
+            </StudioButton>
+            <StudioSwitch
+              checked={allowAppChanges}
+              disabled={false}
+              onChange={(e) => setAllowAppChanges(e.target.checked)}
+              label={texts.allowAppChangesSwitch}
+            />
           </div>
           {workflowIsActive && onCancelWorkflow ? (
             <StudioButton onClick={onCancelWorkflow} variant='secondary'>

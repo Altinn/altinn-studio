@@ -35,7 +35,6 @@ export function CompactInterface({
         assistantDocsUrl={assistantDocsUrl}
         messages={[greetingMessage]}
         onSubmitMessage={onSubmitMessage}
-        enableCompactInterface={true}
         currentUser={currentUser}
       />
     </div>

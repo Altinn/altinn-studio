@@ -104,7 +104,6 @@ export function CompleteInterface({
             workflowStatus={currentThreadWorkflowStatus}
             canSubmit={canSubmit}
             connectionLost={connectionStatus === 'disconnected' || connectionStatus === 'error'}
-            enableCompactInterface={false}
             currentUser={currentUser}
           />
         </StudioResizableLayout.Element>
