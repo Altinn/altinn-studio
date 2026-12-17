@@ -5,8 +5,8 @@ using System.Linq;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// What an app needs from the runtime, as it says in <c>deployment/app.yaml</c>: its scaling, which shared secrets it
-/// reads, and for an app that is not a forms app its runtime version.
+/// What an app needs from the runtime, as it says in <c>deployment/app.yaml</c>: how it scales, which shared secrets it
+/// reads, how it runs, and for an app that is not a forms app its runtime version.
 /// </summary>
 /// <remarks>
 /// <see cref="AppDescriptionReader"/> creates one from a valid file, and <see cref="Default"/> is the spec of an app
@@ -77,7 +77,14 @@ sealed record AppSpec
         return new DeploymentSettings(
             new Scaling(match.Horizontal ?? Settings.Scaling.Horizontal, match.Vertical ?? Settings.Scaling.Vertical),
             match.Secrets ?? Settings.Secrets
-        );
+        )
+        {
+            Identity = match.Identity ?? Settings.Identity,
+            Routes = match.Routes ?? Settings.Routes,
+            HealthChecks = HealthCheckTimings.Merge(Settings.HealthChecks, match.HealthChecks),
+            Shutdown = match.Shutdown ?? Settings.Shutdown,
+            Network = match.Network ?? Settings.Network,
+        };
     }
 }
 
@@ -91,11 +98,28 @@ public
 #else
 internal
 #endif
-sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets);
+sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets)
+{
+    /// <summary>The identity the app has in the cloud, or <c>null</c> for none.</summary>
+    public WorkloadIdentity? Identity { get; init; }
+
+    /// <summary>More ways into the app than its own path, or <c>null</c> for none.</summary>
+    public AppRoutes? Routes { get; init; }
+
+    /// <summary>How the runtime checks the app's health, or <c>null</c> for the runtime's default.</summary>
+    public HealthCheckTimings? HealthChecks { get; init; }
+
+    /// <summary>How the app stops, or <c>null</c> for the runtime's default.</summary>
+    public Shutdown? Shutdown { get; init; }
+
+    /// <summary>How the app's connections behave, or <c>null</c> for the runtime's default.</summary>
+    public Network? Network { get; init; }
+}
 
 /// <summary>
 /// What an environment sets differently. Each setting it leaves out, as <c>null</c>, keeps the one of
-/// <see cref="AppSpec.Settings"/>, and one it has replaces it as a whole.
+/// <see cref="AppSpec.Settings"/>, and one it has replaces it as a whole. Health checks are replaced one check at a
+/// time.
 /// </summary>
 /// <param name="Environment">The environment.</param>
 /// <param name="Horizontal">How many replicas the app has there.</param>
@@ -111,7 +135,23 @@ sealed record EnvironmentSettings(
     HorizontalScaling? Horizontal,
     VerticalScaling? Vertical,
     SecretAccess? Secrets
-);
+)
+{
+    /// <summary>The identity the app has in the cloud there.</summary>
+    public WorkloadIdentity? Identity { get; init; }
+
+    /// <summary>The more ways into the app there.</summary>
+    public AppRoutes? Routes { get; init; }
+
+    /// <summary>How the runtime checks the app's health there.</summary>
+    public HealthCheckTimings? HealthChecks { get; init; }
+
+    /// <summary>How the app stops there.</summary>
+    public Shutdown? Shutdown { get; init; }
+
+    /// <summary>How the app's connections behave there.</summary>
+    public Network? Network { get; init; }
+}
 
 /// <summary>How the app scales. A direction left out gets the runtime's default.</summary>
 /// <param name="Horizontal">How many replicas the app has.</param>
@@ -136,6 +176,9 @@ abstract record HorizontalScaling
 
     /// <summary>The highest CPU use, in percent of the CPU the app requests, that autoscaling can aim for.</summary>
     public const int MaxCpuUtilization = 1000;
+
+    /// <summary>The highest memory use, in percent of the memory the app requests, that autoscaling can aim for.</summary>
+    public const int MaxMemoryUtilization = 1000;
 
     private HorizontalScaling() { }
 
@@ -163,14 +206,27 @@ abstract record HorizontalScaling
         internal SingleInstance() { }
     }
 
-    /// <summary>Between <see cref="Min"/> and <see cref="Max"/> replicas, by the app's CPU use.</summary>
+    /// <summary>
+    /// Between <see cref="Min"/> and <see cref="Max"/> replicas, by the app's CPU use, and by its memory use when
+    /// <see cref="MemoryUtilization"/> is set.
+    /// </summary>
     public sealed record Autoscaling : HorizontalScaling
     {
-        internal Autoscaling(int min, int max, int? cpuUtilization)
+        internal Autoscaling(
+            int min,
+            int max,
+            int? cpuUtilization,
+            int? memoryUtilization = null,
+            ScalingPace? scaleUp = null,
+            ScalingPace? scaleDown = null
+        )
         {
             Min = min;
             Max = max;
             CpuUtilization = cpuUtilization;
+            MemoryUtilization = memoryUtilization;
+            ScaleUp = scaleUp;
+            ScaleDown = scaleDown;
         }
 
         /// <summary>The fewest replicas, from 1 to <see cref="Max"/>.</summary>
@@ -183,7 +239,52 @@ abstract record HorizontalScaling
         /// The CPU use to aim for, in percent of the CPU the app requests, or <c>null</c> for the runtime's default.
         /// </summary>
         public int? CpuUtilization { get; }
+
+        /// <summary>
+        /// The memory use to aim for, in percent of the memory the app requests, or <c>null</c> to scale by CPU only.
+        /// With both, autoscaling runs the replicas the more demanding of the two asks for.
+        /// </summary>
+        public int? MemoryUtilization { get; }
+
+        /// <summary>How fast replicas are added, or <c>null</c> for the runtime's default.</summary>
+        public ScalingPace? ScaleUp { get; }
+
+        /// <summary>How fast replicas are removed, or <c>null</c> for the runtime's default.</summary>
+        public ScalingPace? ScaleDown { get; }
     }
+}
+
+/// <summary>
+/// How fast autoscaling changes the number of replicas in one direction. A field left out gets the runtime's default.
+/// </summary>
+/// <param name="WaitSeconds">
+/// How long the app's use has to ask for the change before autoscaling makes it, so that a short peak or dip does not
+/// add or remove replicas. From 0 to <see cref="MaxWaitSeconds"/>.
+/// </param>
+/// <param name="Rate">The most replicas autoscaling adds or removes in a period.</param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record ScalingPace(int? WaitSeconds, ScalingRate? Rate)
+{
+    /// <summary>The longest wait, an hour.</summary>
+    public const int MaxWaitSeconds = 3600;
+}
+
+/// <summary>At most <paramref name="Replicas"/> replicas in <paramref name="PeriodSeconds"/> seconds.</summary>
+/// <param name="Replicas">From 1 to <see cref="HorizontalScaling.MaxReplicas"/>.</param>
+/// <param name="PeriodSeconds">From 1 to <see cref="MaxPeriodSeconds"/>.</param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record ScalingRate(int Replicas, int PeriodSeconds)
+{
+    /// <summary>The longest period, half an hour.</summary>
+    public const int MaxPeriodSeconds = 1800;
 }
 
 /// <summary>How much CPU and memory each replica has.</summary>
@@ -461,4 +562,175 @@ abstract record SecretAccess
     // 1 to 127 letters, digits and hyphens, as Azure Key Vault allows.
     internal static bool IsSecretName(string name) =>
         name.Length is > 0 and <= 127 && name.All(c => AsciiText.IsLetterOrDigit(c) || c == '-');
+}
+
+/// <summary>The identity the app has in the cloud, which it uses to call the service owner's cloud resources.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record WorkloadIdentity
+{
+    private WorkloadIdentity() { }
+
+    /// <summary>
+    /// A managed identity or app registration in the service owner's Microsoft Entra ID. The service owner gives it a
+    /// federated credential for the app's own service account, which is <c>&lt;org&gt;-&lt;app&gt;-deployment</c>.
+    /// </summary>
+    public sealed record Azure : WorkloadIdentity
+    {
+        internal Azure(string clientId)
+        {
+            ClientId = clientId;
+        }
+
+        /// <summary>The identity's client id, a GUID in lower case.</summary>
+        public string ClientId { get; }
+
+        // A GUID as 8-4-4-4-12 hexadecimal digits, which is how Entra ID writes a client id.
+        internal static bool IsClientId(string value) =>
+            value.Length == 36
+            && value
+                .Select((c, i) => i is 8 or 13 or 18 or 23 ? c == '-' : AsciiText.IsDigit(c) || c is >= 'a' and <= 'f')
+                .All(ok => ok);
+    }
+}
+
+/// <summary>
+/// More ways into the app, besides its own path <c>/&lt;org&gt;/&lt;app&gt;/</c> on its service owner's host. The app
+/// answers on each of its hosts under each of its paths.
+/// </summary>
+/// <param name="HostNames">
+/// Other names of the service owner, each the first part of a host in the environment's domain, as the service owner's
+/// own code is in <c>&lt;org&gt;.apps.altinn.no</c>. Empty for none.
+/// </param>
+/// <param name="Paths">Other paths, such as <c>/api/</c>, each with everything under it. Empty for none.</param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record AppRoutes(ValueList<string> HostNames, ValueList<string> Paths)
+{
+    /// <summary>The longest path.</summary>
+    public const int MaxPathLength = 200;
+
+    // A DNS label in lower case: 1 to 63 letters, digits and hyphens, not first or last.
+    internal static bool IsHostName(string value) =>
+        value.Length is > 0 and <= 63
+        && value[0] != '-'
+        && value[value.Length - 1] != '-'
+        && value.All(c => AsciiText.IsDigit(c) || c is >= 'a' and <= 'z' || c == '-');
+
+    // A path from the root that ends with a slash, of names of letters, digits and the URL's unreserved . _ ~ -. Neither
+    // . nor .. is a name.
+    internal static bool IsPath(string value)
+    {
+        if (value.Length is < 3 or > MaxPathLength || value[0] != '/' || value[value.Length - 1] != '/')
+        {
+            return false;
+        }
+
+        foreach (string name in value.Substring(1, value.Length - 2).Split('/'))
+        {
+            if (
+                name.Length == 0
+                || name is "." or ".."
+                || !name.All(c => AsciiText.IsLetterOrDigit(c) || c is '.' or '_' or '~' or '-')
+            )
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
+/// <summary>
+/// How the runtime checks the app's health. A check left out gets the runtime's default.
+/// </summary>
+/// <param name="Startup">The check until the app has started, which holds off the others.</param>
+/// <param name="Readiness">The check that takes the app out of the way of requests while it fails.</param>
+/// <param name="Liveness">The check that restarts the app when it fails.</param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record HealthCheckTimings(HealthCheckTiming? Startup, HealthCheckTiming? Readiness, HealthCheckTiming? Liveness)
+{
+    // The checks of the spec, with each check an environment has in its place.
+    internal static HealthCheckTimings? Merge(HealthCheckTimings? spec, HealthCheckTimings? environment) =>
+        (spec, environment) switch
+        {
+            (_, null) => spec,
+            (null, _) => environment,
+            _ => new HealthCheckTimings(
+                environment.Startup ?? spec.Startup,
+                environment.Readiness ?? spec.Readiness,
+                environment.Liveness ?? spec.Liveness
+            ),
+        };
+}
+
+/// <summary>
+/// How often the runtime checks, how long it waits for an answer, and how many checks in a row fail before it acts. A
+/// field left out gets the runtime's default.
+/// </summary>
+/// <param name="IntervalSeconds">From 1 to <see cref="MaxSeconds"/>.</param>
+/// <param name="TimeoutSeconds">From 1 to <see cref="MaxSeconds"/>.</param>
+/// <param name="Failures">From 1 to <see cref="MaxFailures"/>.</param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record HealthCheckTiming(int? IntervalSeconds, int? TimeoutSeconds, int? Failures)
+{
+    /// <summary>The longest interval and timeout, five minutes.</summary>
+    public const int MaxSeconds = 300;
+
+    /// <summary>The most failures in a row.</summary>
+    public const int MaxFailures = 1000;
+}
+
+/// <summary>How the app stops.</summary>
+/// <param name="GracePeriodSeconds">
+/// How long the app has from when it is asked to stop until it is killed. The runtime keeps the last
+/// <see cref="ReservedSeconds"/> of it for the network proxy, so it is from <see cref="MinGracePeriodSeconds"/> to
+/// <see cref="MaxGracePeriodSeconds"/>.
+/// </param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record Shutdown(int GracePeriodSeconds)
+{
+    /// <summary>What the runtime keeps of the grace period for the network proxy.</summary>
+    public const int ReservedSeconds = 10;
+
+    /// <summary>The shortest grace period: a second more than the runtime keeps.</summary>
+    public const int MinGracePeriodSeconds = ReservedSeconds + 1;
+
+    /// <summary>The longest grace period, an hour.</summary>
+    public const int MaxGracePeriodSeconds = 3600;
+}
+
+/// <summary>How the app's connections behave.</summary>
+/// <param name="ConnectTimeoutSeconds">
+/// How long a connection the app opens to another service may take to open, from 1 to
+/// <see cref="MaxConnectTimeoutSeconds"/>.
+/// </param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record Network(int ConnectTimeoutSeconds)
+{
+    /// <summary>The longest timeout, five minutes.</summary>
+    public const int MaxConnectTimeoutSeconds = 300;
 }

@@ -1,0 +1,26 @@
+{
+  "apiVersion": "altinn.studio/v1",
+  "kind": "App",
+  "spec": {
+    "scaling": {
+      "horizontal": {
+        "autoscaling": {
+          "min": 2,
+          "max": 10,
+          "cpuUtilization": 75,
+          "memoryUtilization": 80,
+          "scaleUp": {
+            "waitSeconds": 0,
+            "rate": {
+              "replicas": 4,
+              "periodSeconds": 15
+            }
+          },
+          "scaleDown": {
+            "waitSeconds": 120
+          }
+        }
+      }
+    }
+  }
+}

@@ -18,10 +18,27 @@ internal sealed class AppSpecParser
     private const string Vertical = "vertical";
     private const string ScalingField = "scaling";
     private const string SecretsField = "secrets";
+    private const string IdentityField = "identity";
+    private const string RoutesField = "routes";
+    private const string HealthChecksField = "healthChecks";
+    private const string ShutdownField = "shutdown";
+    private const string NetworkField = "network";
     private const string RuntimeVersionField = "runtimeVersion";
     private const string EnvironmentsField = "environments";
     private const string Requests = "requests";
     private const string Limits = "limits";
+
+    // The settings that the spec and each environment can have, in the order the file has them.
+    private static readonly string[] SettingsFields =
+    [
+        ScalingField,
+        SecretsField,
+        IdentityField,
+        RoutesField,
+        HealthChecksField,
+        ShutdownField,
+        NetworkField,
+    ];
 
     // Deeper than any valid file, to keep nesting bounded.
     private const int MaxDepth = 32;
@@ -132,7 +149,7 @@ internal sealed class AppSpecParser
     {
         const string path = "/spec";
         Dictionary<string, NanoYamlValue> fields = node is { } present
-            ? Fields(present, path, RuntimeVersionField, ScalingField, SecretsField, EnvironmentsField)
+            ? Fields(present, path, [RuntimeVersionField, .. SettingsFields, EnvironmentsField])
             : [];
 
         RuntimeVersion? runtimeVersion = null;
@@ -213,7 +230,7 @@ internal sealed class AppSpecParser
             }
 
             DeploymentSettings? settings = Settings(
-                Fields(environmentNode, environmentPath, ScalingField, SecretsField),
+                Fields(environmentNode, environmentPath, SettingsFields),
                 environmentPath
             );
             if (settings is null)
@@ -229,6 +246,13 @@ internal sealed class AppSpecParser
                     settings.Scaling.Vertical,
                     settings.Secrets
                 )
+                {
+                    Identity = settings.Identity,
+                    Routes = settings.Routes,
+                    HealthChecks = settings.HealthChecks,
+                    Shutdown = settings.Shutdown,
+                    Network = settings.Network,
+                }
             );
         }
 
@@ -253,7 +277,288 @@ internal sealed class AppSpecParser
             valid &= secrets is not null;
         }
 
-        return valid ? new DeploymentSettings(scaling, secrets) : null;
+        WorkloadIdentity? identity = Optional(fields, path, IdentityField, IdentityOf, ref valid);
+        AppRoutes? routes = Optional(fields, path, RoutesField, RoutesOf, ref valid);
+        HealthCheckTimings? healthChecks = Optional(fields, path, HealthChecksField, HealthChecksOf, ref valid);
+        Shutdown? shutdown = Optional(fields, path, ShutdownField, ShutdownOf, ref valid);
+        Network? network = Optional(fields, path, NetworkField, NetworkOf, ref valid);
+
+        return valid
+            ? new DeploymentSettings(scaling, secrets)
+            {
+                Identity = identity,
+                Routes = routes,
+                HealthChecks = healthChecks,
+                Shutdown = shutdown,
+                Network = network,
+            }
+            : null;
+    }
+
+    // A setting that the file can leave out, or null when it does. A setting that is there and not valid makes the
+    // settings not valid.
+    private static T? Optional<T>(
+        Dictionary<string, NanoYamlValue> fields,
+        string path,
+        string name,
+        Func<NanoYamlValue, string, T?> read,
+        ref bool valid
+    )
+        where T : class
+    {
+        if (!fields.TryGetValue(name, out NanoYamlValue node))
+        {
+            return null;
+        }
+
+        T? value = read(node, $"{path}/{name}");
+        valid &= value is not null;
+        return value;
+    }
+
+    private WorkloadIdentity? IdentityOf(NanoYamlValue node, string path)
+    {
+        if (Variant(node, path, "azure") is not var (name, value))
+        {
+            return null;
+        }
+
+        string variantPath = $"{path}/{name}";
+        if (Mapping(value, variantPath) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, variantPath, "clientId");
+        if (!fields.TryGetValue("clientId", out NanoYamlValue clientIdNode))
+        {
+            Add($"{variantPath}/clientId", mapping, (p, r) => new AppSpecProblem.MissingField(p, r, "clientId"));
+            return null;
+        }
+
+        string clientIdPath = $"{variantPath}/clientId";
+        if (String(clientIdNode, clientIdPath) is not { } clientId)
+        {
+            return null;
+        }
+
+        if (!WorkloadIdentity.Azure.IsClientId(clientId))
+        {
+            Add(clientIdPath, clientIdNode, (p, r) => new AppSpecProblem.NotAClientId(p, r, clientId));
+            return null;
+        }
+
+        return new WorkloadIdentity.Azure(clientId);
+    }
+
+    private AppRoutes? RoutesOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, "hostNames", "paths");
+        if (fields.Count == 0)
+        {
+            Add(path, mapping, (p, r) => new AppSpecProblem.NoneSet(p, r, ["hostNames", "paths"]));
+            return null;
+        }
+
+        List<string>? hostNames = fields.TryGetValue("hostNames", out NanoYamlValue hostNamesNode)
+            ? Strings(
+                hostNamesNode,
+                $"{path}/hostNames",
+                AppRoutes.IsHostName,
+                (p, r, value) => new AppSpecProblem.NotAHostName(p, r, value)
+            )
+            : [];
+        List<string>? paths = fields.TryGetValue("paths", out NanoYamlValue pathsNode)
+            ? Strings(
+                pathsNode,
+                $"{path}/paths",
+                AppRoutes.IsPath,
+                (p, r, value) => new AppSpecProblem.NotARoutePath(p, r, value)
+            )
+            : [];
+        return hostNames is null || paths is null ? null : new AppRoutes([.. hostNames], [.. paths]);
+    }
+
+    // A list of strings that are each valid and each there once.
+    private List<string>? Strings(
+        NanoYamlValue node,
+        string path,
+        Func<string, bool> isValid,
+        Func<string, TextRange?, string, AppSpecProblem> invalid
+    )
+    {
+        if (!Plain(node, path))
+        {
+            return null;
+        }
+
+        if (node.Type != NanoYamlType.Sequence)
+        {
+            Add(path, node, (p, r) => new AppSpecProblem.NotAList(p, r));
+            return null;
+        }
+
+        var values = new List<string>();
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        bool valid = true;
+        int i = 0;
+        foreach (NanoYamlValue item in node.EnumerateArray())
+        {
+            string itemPath = $"{path}/{i.ToString(CultureInfo.InvariantCulture)}";
+            i++;
+            if (String(item, itemPath) is not { } value)
+            {
+                valid = false;
+            }
+            else if (!isValid(value))
+            {
+                valid = false;
+                Add(itemPath, item, (p, r) => invalid(p, r, value));
+            }
+            else if (!listed.Add(value))
+            {
+                valid = false;
+                Add(itemPath, item, (p, r) => new AppSpecProblem.DuplicateValue(p, r, value));
+            }
+            else
+            {
+                values.Add(value);
+            }
+        }
+
+        return valid ? values : null;
+    }
+
+    private HealthCheckTimings? HealthChecksOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        string[] checks = ["startup", "readiness", "liveness"];
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, checks);
+        if (fields.Count == 0)
+        {
+            Add(path, mapping, (p, r) => new AppSpecProblem.NoneSet(p, r, [.. checks]));
+            return null;
+        }
+
+        bool valid = true;
+        HealthCheckTiming? startup = Optional(fields, path, "startup", TimingOf, ref valid);
+        HealthCheckTiming? readiness = Optional(fields, path, "readiness", TimingOf, ref valid);
+        HealthCheckTiming? liveness = Optional(fields, path, "liveness", TimingOf, ref valid);
+        return valid ? new HealthCheckTimings(startup, readiness, liveness) : null;
+    }
+
+    private HealthCheckTiming? TimingOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        string[] names = ["intervalSeconds", "timeoutSeconds", "failures"];
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, names);
+        if (fields.Count == 0)
+        {
+            Add(path, mapping, (p, r) => new AppSpecProblem.NoneSet(p, r, [.. names]));
+            return null;
+        }
+
+        bool valid = true;
+        int? interval = OptionalInteger(fields, path, "intervalSeconds", 1, HealthCheckTiming.MaxSeconds, ref valid);
+        int? timeout = OptionalInteger(fields, path, "timeoutSeconds", 1, HealthCheckTiming.MaxSeconds, ref valid);
+        int? failures = OptionalInteger(fields, path, "failures", 1, HealthCheckTiming.MaxFailures, ref valid);
+        return valid ? new HealthCheckTiming(interval, timeout, failures) : null;
+    }
+
+    private Shutdown? ShutdownOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, "gracePeriodSeconds");
+        int? seconds = Required(
+            mapping,
+            fields,
+            path,
+            "gracePeriodSeconds",
+            Shutdown.MinGracePeriodSeconds,
+            Shutdown.MaxGracePeriodSeconds
+        );
+        return seconds is { } value ? new Shutdown(value) : null;
+    }
+
+    private Network? NetworkOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, "connectTimeoutSeconds");
+        int? seconds = Required(mapping, fields, path, "connectTimeoutSeconds", 1, Network.MaxConnectTimeoutSeconds);
+        return seconds is { } value ? new Network(value) : null;
+    }
+
+    private ScalingPace? PaceOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, "waitSeconds", "rate");
+        if (fields.Count == 0)
+        {
+            Add(path, mapping, (p, r) => new AppSpecProblem.NoneSet(p, r, ["waitSeconds", "rate"]));
+            return null;
+        }
+
+        bool valid = true;
+        int? wait = OptionalInteger(fields, path, "waitSeconds", 0, ScalingPace.MaxWaitSeconds, ref valid);
+        ScalingRate? rate = Optional(fields, path, "rate", RateOf, ref valid);
+        return valid ? new ScalingPace(wait, rate) : null;
+    }
+
+    private ScalingRate? RateOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, "replicas", "periodSeconds");
+        int? replicas = Required(mapping, fields, path, "replicas", 1, HorizontalScaling.MaxReplicas);
+        int? period = Required(mapping, fields, path, "periodSeconds", 1, ScalingRate.MaxPeriodSeconds);
+        return replicas is { } count && period is { } seconds ? new ScalingRate(count, seconds) : null;
+    }
+
+    private int? OptionalInteger(
+        Dictionary<string, NanoYamlValue> fields,
+        string path,
+        string name,
+        int min,
+        int max,
+        ref bool valid
+    )
+    {
+        if (!fields.TryGetValue(name, out NanoYamlValue node))
+        {
+            return null;
+        }
+
+        int? value = Integer(node, $"{path}/{name}", min, max);
+        valid &= value is not null;
+        return value;
     }
 
     private Scaling? ScalingOf(NanoYamlValue node, string path)
@@ -310,14 +615,38 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        Dictionary<string, NanoYamlValue> fields = Fields(mapping, variantPath, "min", "max", "cpuUtilization");
+        Dictionary<string, NanoYamlValue> fields = Fields(
+            mapping,
+            variantPath,
+            "min",
+            "max",
+            "cpuUtilization",
+            "memoryUtilization",
+            "scaleUp",
+            "scaleDown"
+        );
         int? min = Required(mapping, fields, variantPath, "min", 1, HorizontalScaling.MaxReplicas);
         int? max = Required(mapping, fields, variantPath, "max", 1, HorizontalScaling.MaxReplicas);
-        bool hasCpu = fields.TryGetValue("cpuUtilization", out NanoYamlValue cpuNode);
-        int? cpuUtilization = hasCpu
-            ? Integer(cpuNode, $"{variantPath}/cpuUtilization", 1, HorizontalScaling.MaxCpuUtilization)
-            : null;
-        if (min is not { } fewest || max is not { } most || (hasCpu && cpuUtilization is null))
+        bool valid = true;
+        int? cpuUtilization = OptionalInteger(
+            fields,
+            variantPath,
+            "cpuUtilization",
+            1,
+            HorizontalScaling.MaxCpuUtilization,
+            ref valid
+        );
+        int? memoryUtilization = OptionalInteger(
+            fields,
+            variantPath,
+            "memoryUtilization",
+            1,
+            HorizontalScaling.MaxMemoryUtilization,
+            ref valid
+        );
+        ScalingPace? scaleUp = Optional(fields, variantPath, "scaleUp", PaceOf, ref valid);
+        ScalingPace? scaleDown = Optional(fields, variantPath, "scaleDown", PaceOf, ref valid);
+        if (min is not { } fewest || max is not { } most || !valid)
         {
             return null;
         }
@@ -328,7 +657,7 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        return new HorizontalScaling.Autoscaling(fewest, most, cpuUtilization);
+        return new HorizontalScaling.Autoscaling(fewest, most, cpuUtilization, memoryUtilization, scaleUp, scaleDown);
     }
 
     private VerticalScaling.Fixed? VerticalOf(NanoYamlValue node, string path)

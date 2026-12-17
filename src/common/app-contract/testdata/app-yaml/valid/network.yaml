@@ -1,0 +1,6 @@
+# The app calls a service that takes long to accept a connection.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  network:
+    connectTimeoutSeconds: 30

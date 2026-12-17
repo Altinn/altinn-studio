@@ -48,8 +48,59 @@ type specBody struct {
 // Settings are the settings an environment can set differently. In the spec, a nil field gets the runtime's default.
 // In an environment, a nil field keeps the spec's setting.
 type Settings struct {
-	Scaling *Scaling `json:"scaling,omitempty"`
-	Secrets *Secrets `json:"secrets,omitempty"`
+	Scaling      *Scaling            `json:"scaling,omitempty"`
+	Secrets      *Secrets            `json:"secrets,omitempty"`
+	Identity     *WorkloadIdentity   `json:"identity,omitempty"`
+	Routes       *Routes             `json:"routes,omitempty"`
+	HealthChecks *HealthCheckTimings `json:"healthChecks,omitempty"`
+	Shutdown     *Shutdown           `json:"shutdown,omitempty"`
+	Network      *Network            `json:"network,omitempty"`
+}
+
+// WorkloadIdentity is the identity the app has in the cloud. One field is set.
+type WorkloadIdentity struct {
+	Azure *AzureIdentity `json:"azure,omitempty"`
+}
+
+// AzureIdentity is a managed identity or app registration in the service owner's Microsoft Entra ID, which has a
+// federated credential for the app's own service account.
+type AzureIdentity struct {
+	ClientID string `json:"clientId"`
+}
+
+// Routes are more ways into the app than its own path on its service owner's host. The app answers on each of its
+// hosts under each of its paths. Designer writes both lists, also when one is empty.
+type Routes struct {
+	// HostNames are other names of the service owner, each the first part of a host in the environment's domain.
+	HostNames []string `json:"hostNames"`
+	// Paths are other paths, such as /api/, each with everything under it.
+	Paths []string `json:"paths"`
+}
+
+// HealthCheckTimings are the timings of the health checks. A nil check gets the runtime's default.
+type HealthCheckTimings struct {
+	Startup   *HealthCheckTiming `json:"startup,omitempty"`
+	Readiness *HealthCheckTiming `json:"readiness,omitempty"`
+	Liveness  *HealthCheckTiming `json:"liveness,omitempty"`
+}
+
+// HealthCheckTiming is how often a check runs, how long it waits for an answer, and how many checks in a row fail
+// before the runtime acts. A nil field gets the runtime's default.
+type HealthCheckTiming struct {
+	IntervalSeconds *int `json:"intervalSeconds,omitempty"`
+	TimeoutSeconds  *int `json:"timeoutSeconds,omitempty"`
+	Failures        *int `json:"failures,omitempty"`
+}
+
+// Shutdown is how the app stops: how long it has from when it is asked to stop until it is killed. The runtime keeps
+// the last 10 seconds of it for the network proxy.
+type Shutdown struct {
+	GracePeriodSeconds int `json:"gracePeriodSeconds"`
+}
+
+// Network is how the app's connections behave: how long a connection it opens may take to open.
+type Network struct {
+	ConnectTimeoutSeconds int `json:"connectTimeoutSeconds"`
 }
 
 // Scaling is how the app scales. A nil direction gets the runtime's default.
@@ -75,11 +126,29 @@ type FixedReplicas struct {
 	Replicas int `json:"replicas"`
 }
 
-// Autoscaling is between Min and Max replicas, by the app's CPU use in percent of the CPU it requests.
+// Autoscaling is between Min and Max replicas, by the app's CPU use in percent of the CPU it requests, and by its
+// memory use in percent of the memory it requests when MemoryUtilization is set.
 type Autoscaling struct {
-	CPUUtilization *int `json:"cpuUtilization,omitempty"`
-	Min            int  `json:"min"`
-	Max            int  `json:"max"`
+	CPUUtilization    *int         `json:"cpuUtilization,omitempty"`
+	MemoryUtilization *int         `json:"memoryUtilization,omitempty"`
+	ScaleUp           *ScalingPace `json:"scaleUp,omitempty"`
+	ScaleDown         *ScalingPace `json:"scaleDown,omitempty"`
+	Min               int          `json:"min"`
+	Max               int          `json:"max"`
+}
+
+// ScalingPace is how fast autoscaling changes the number of replicas in one direction: how long the app's use has to
+// ask for a change before it is made, and the most replicas changed in a period. A nil field gets the runtime's
+// default.
+type ScalingPace struct {
+	WaitSeconds *int         `json:"waitSeconds,omitempty"`
+	Rate        *ScalingRate `json:"rate,omitempty"`
+}
+
+// ScalingRate is at most Replicas replicas in PeriodSeconds seconds.
+type ScalingRate struct {
+	Replicas      int `json:"replicas"`
+	PeriodSeconds int `json:"periodSeconds"`
 }
 
 // VerticalScaling is how much CPU and memory each replica has. One field is set.
@@ -156,7 +225,8 @@ func (s Spec) RuntimeVersion() (RuntimeVersion, bool) {
 }
 
 // ForEnvironment returns the settings in an environment. A setting the environment has replaces the same setting as a
-// whole: horizontal, vertical or secrets. The settings are a copy, so changing them does not change the spec.
+// whole: horizontal, vertical, secrets, identity, routes, shutdown or network, and each health check. The settings
+// are a copy, so changing them does not change the spec.
 func (s Spec) ForEnvironment(in environment.Runtime) Settings {
 	return copySettings(s.body.forEnvironment(in))
 }
@@ -183,7 +253,49 @@ func (s specBody) forEnvironment(in environment.Runtime) Settings {
 	if override.Secrets != nil {
 		settings.Secrets = override.Secrets
 	}
+	if override.Identity != nil {
+		settings.Identity = override.Identity
+	}
+	if override.Routes != nil {
+		settings.Routes = override.Routes
+	}
+	if override.HealthChecks != nil {
+		checks := HealthCheckTimings{}
+		if settings.HealthChecks != nil {
+			checks = *settings.HealthChecks
+		}
+		if override.HealthChecks.Startup != nil {
+			checks.Startup = override.HealthChecks.Startup
+		}
+		if override.HealthChecks.Readiness != nil {
+			checks.Readiness = override.HealthChecks.Readiness
+		}
+		if override.HealthChecks.Liveness != nil {
+			checks.Liveness = override.HealthChecks.Liveness
+		}
+		settings.HealthChecks = &checks
+	}
+	if override.Shutdown != nil {
+		settings.Shutdown = override.Shutdown
+	}
+	if override.Network != nil {
+		settings.Network = override.Network
+	}
 	return settings
+}
+
+// UnmarshalJSON reads azure.
+func (w *WorkloadIdentity) UnmarshalJSON(data []byte) error {
+	type plain WorkloadIdentity
+	var value plain
+	if err := decodeStrict(data, &value); err != nil {
+		return err
+	}
+	if value.Azure == nil {
+		return fmt.Errorf("identity: %w", errNotOneVariant)
+	}
+	*w = WorkloadIdentity(value)
+	return nil
 }
 
 // UnmarshalJSON reads one of fixed, autoscaling and single.

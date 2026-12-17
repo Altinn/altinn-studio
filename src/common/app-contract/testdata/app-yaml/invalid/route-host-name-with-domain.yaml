@@ -1,0 +1,7 @@
+# expect: /spec/routes/hostNames/0 7:9-7:31 NotAHostName value=example.apps.altinn.no
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes:
+    hostNames:
+      - example.apps.altinn.no
