@@ -1,5 +1,5 @@
-# An environment replaces identity, routes, shutdown and network as a whole, and each health check it sets. Empty
-# lists of routes leave the environment with none.
+# An environment replaces identity, routes and shutdown as a whole, and each health check it sets. An empty list of
+# paths leaves the environment with none.
 apiVersion: altinn.studio/v1
 kind: App
 spec:
@@ -9,23 +9,20 @@ spec:
   routes:
     paths:
       - /example-app/api/
-  healthChecks:
+  health:
     startup:
       failures: 300
     readiness:
       intervalSeconds: 10
-  shutdown:
-    gracePeriodSeconds: 60
   environments:
     tt02:
       identity:
         azure:
           clientId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
       routes:
-        hostNames: []
         paths: []
-      healthChecks:
+      health:
         readiness:
           failures: 5
-      network:
-        connectTimeoutSeconds: 10
+      shutdown:
+        timeoutSeconds: 50

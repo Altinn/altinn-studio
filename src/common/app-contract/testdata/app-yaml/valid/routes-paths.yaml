@@ -1,4 +1,4 @@
-# A list the file leaves out is empty.
+# A name in a path can have a dot.
 apiVersion: altinn.studio/v1
 kind: App
 spec:

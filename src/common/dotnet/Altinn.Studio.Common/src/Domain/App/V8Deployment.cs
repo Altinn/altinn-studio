@@ -34,11 +34,17 @@ sealed record V8Deployment
     /// <summary>The volume that has the service owner's Key Vault credentials.</summary>
     public const string AppSettingsSecret = "altinn-appsettings-secret";
 
-    private V8Deployment(AppSpec spec, bool mountsAppSettingsSecret, IEnumerable<V8Setting> settings)
+    private V8Deployment(
+        AppSpec spec,
+        bool mountsAppSettingsSecret,
+        IEnumerable<V8Setting> settings,
+        IEnumerable<string> serviceOwnerHosts
+    )
     {
         Spec = spec;
         MountsAppSettingsSecret = mountsAppSettingsSecret;
         Settings = [.. settings];
+        ServiceOwnerHosts = [.. serviceOwnerHosts];
     }
 
     /// <summary>
@@ -52,6 +58,13 @@ sealed record V8Deployment
 
     /// <summary>Each setting in the files, with what became of it, in the order of the files and their lines.</summary>
     public ValueList<V8Setting> Settings { get; }
+
+    /// <summary>
+    /// The hosts of the service owner's other names, such as <c>example-owner.apps.altinn.no</c>, that a route that
+    /// carries over leads to, in order. Such a route leads only to the app's own path, which v9 serves on each of the
+    /// service owner's names for every app of the service owner, so the spec has none of them.
+    /// </summary>
+    public ValueList<string> ServiceOwnerHosts { get; }
 
     /// <summary>
     /// Whether everything in the file is carried over or left out, so that v9 does what it asked for, and nothing a
@@ -152,7 +165,8 @@ sealed record V8Deployment
         return new V8Deployment(
             spec,
             mounts,
-            settings.OrderBy(s => s.File.Value, StringComparer.Ordinal).ThenBy(s => s.Line)
+            settings.OrderBy(s => s.File.Value, StringComparer.Ordinal).ThenBy(s => s.Line),
+            routeReader.ServiceOwnerHosts
         );
     }
 
@@ -199,12 +213,12 @@ sealed record V8Deployment
             where T : class => Equals(left, right) ? null : right;
 
         HealthCheckTimings? checks = null;
-        if (!Equals(shared.HealthChecks, own.HealthChecks))
+        if (!Equals(shared.Health, own.Health))
         {
             checks = new HealthCheckTimings(
-                Differs(shared.HealthChecks?.Startup, own.HealthChecks?.Startup),
-                Differs(shared.HealthChecks?.Readiness, own.HealthChecks?.Readiness),
-                Differs(shared.HealthChecks?.Liveness, own.HealthChecks?.Liveness)
+                Differs(shared.Health?.Startup, own.Health?.Startup),
+                Differs(shared.Health?.Readiness, own.Health?.Readiness),
+                Differs(shared.Health?.Liveness, own.Health?.Liveness)
             );
         }
 
@@ -217,9 +231,8 @@ sealed record V8Deployment
         {
             Identity = Differs(shared.Identity, own.Identity),
             Routes = Differs(shared.Routes, own.Routes),
-            HealthChecks = checks,
+            Health = checks,
             Shutdown = Differs(shared.Shutdown, own.Shutdown),
-            Network = Differs(shared.Network, own.Network),
         };
         return differs == new EnvironmentSettings(environment, null, null, null) ? null : differs;
     }
@@ -307,14 +320,26 @@ enum V8SettingReason
     /// <summary>A volume or mount that v9 does not give the app.</summary>
     Volume,
 
-    /// <summary>Autoscaling behavior that <c>scaleUp</c> and <c>scaleDown</c> do not have.</summary>
+    /// <summary>How fast autoscaling adds and removes replicas, which v9 decides.</summary>
     AutoscalingBehavior,
 
-    /// <summary>A route that <c>routes</c> does not have: to another service, or by another rule.</summary>
+    /// <summary>
+    /// A route that <c>routes</c> does not have: to another service, by another rule, or under another path than the
+    /// app's own on another name of its service owner.
+    /// </summary>
     Route,
 
     /// <summary>An amount of CPU or memory that <c>deployment/app.yaml</c> does not take.</summary>
     Quantity,
+
+    /// <summary>A limit of CPU or memory. v9 sets none from the app.</summary>
+    Limit,
+
+    /// <summary>
+    /// A time to stop that leaves the app none of its own, since the network proxy has the last
+    /// <see cref="Shutdown.ProxySeconds"/> of it.
+    /// </summary>
+    ShutdownTime,
 
     /// <summary>A value that is not one the setting takes in <c>deployment/app.yaml</c>.</summary>
     Value,

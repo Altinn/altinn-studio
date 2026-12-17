@@ -1,0 +1,7 @@
+# expect: /spec/shutdown/gracePeriodSeconds 7:5-7:23 UnknownField name=gracePeriodSeconds known=timeoutSeconds
+# expect: /spec/shutdown/timeoutSeconds 7:5-7:28 MissingField name=timeoutSeconds
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  shutdown:
+    gracePeriodSeconds: 300

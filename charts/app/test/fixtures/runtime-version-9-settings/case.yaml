@@ -1,9 +1,10 @@
-# A release of runtime version 9 whose app spec sets every runtime setting: the app's identity, more routes, health
-# checks, shutdown, network, and autoscaling by memory at its own pace.
+# A release of runtime version 9 whose app spec sets every runtime setting: the app's identity, more paths, health
+# checks and shutdown. Its service owner has another name.
 org: ttd
 app: runtime-version-9-settings
 environments: [tt02]
+serviceOwnerHostNames: '{"ttd":["example-owner"],"example-other-owner":["example-other"]}'
 imageLabels:
   studio.altinn.app-runtime.version: "9"
   studio.altinn.forms-app.library.version: 9.0.0
-  studio.altinn.app.spec: '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"autoscaling":{"min":2,"max":8,"memoryUtilization":80,"scaleUp":{"rate":{"replicas":4,"periodSeconds":15}},"scaleDown":{"waitSeconds":120}}}},"identity":{"azure":{"clientId":"0f8fad5b-d9cb-469f-a165-70867728950e"}},"routes":{"hostNames":["example-owner"],"paths":["/api/"]},"healthChecks":{"startup":{"intervalSeconds":10,"timeoutSeconds":5,"failures":30}},"shutdown":{"gracePeriodSeconds":300},"network":{"connectTimeoutSeconds":30}}}'
+  studio.altinn.app.spec: '{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":{"horizontal":{"autoscaling":{"min":2,"max":8}},"vertical":{"fixed":{"memory":"512Mi"}}},"identity":{"azure":{"clientId":"0f8fad5b-d9cb-469f-a165-70867728950e"}},"routes":{"paths":["/api/"]},"health":{"startup":{"intervalSeconds":10,"timeoutSeconds":5,"failures":30}},"shutdown":{"timeoutSeconds":290}}}'

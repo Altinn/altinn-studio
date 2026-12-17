@@ -1,4 +1,4 @@
-# expect: /spec/image 5:3-5:8 UnknownField name=image known=runtimeVersion,scaling,secrets,identity,routes,healthChecks,shutdown,network,environments
+# expect: /spec/image 5:3-5:8 UnknownField name=image known=runtimeVersion,scaling,secrets,identity,routes,health,shutdown,environments
 apiVersion: altinn.studio/v1
 kind: App
 spec:

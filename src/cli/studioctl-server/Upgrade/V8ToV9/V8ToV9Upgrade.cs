@@ -399,8 +399,9 @@ internal sealed class V8ToV9Upgrade(
             new DeploymentSpec(),
             // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
             new SchemaRefs(usePackageVersion: !useStudioProjects),
-            // Last, so that it asks the domain model about the app as the upgrade leaves it, and compares the Dockerfile
-            // as the assembly rename leaves it.
+            // Last, so that the description of the app it reads, and the Dockerfile it compares, are as the upgrade
+            // leaves them. Reading the description orders it after every migration that edits a file the description
+            // is read from, such as the assembly rename.
             Dockerfile(),
         ];
         // An app must never end up with v9 code or configuration on v8 packages. Checks can still report.

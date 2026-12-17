@@ -5,12 +5,7 @@
     "scaling": {
       "vertical": {
         "fixed": {
-          "requests": {
-            "cpu": "0.5"
-          },
-          "limits": {
-            "cpu": "2"
-          }
+          "cpu": "0.5"
         }
       }
     }

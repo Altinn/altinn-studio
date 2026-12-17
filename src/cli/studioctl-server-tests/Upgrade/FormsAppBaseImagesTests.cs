@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade;
@@ -39,6 +40,31 @@ public sealed class FormsAppBaseImagesTests
     private static Finding Single(UpgradeRun run, string code) =>
         Assert.Single(run.Step(Id).Findings, finding => finding.Code == code);
 
+    // The upgrade lists it last, and the engine runs it after every migration that edits a file the description of the
+    // app is read from or the Dockerfile.
+    [Fact]
+    public void ItRunsOnTheAppAsTheUpgradeLeavesIt()
+    {
+        var graph = MigrationGraph.Build(new V8ToV9Upgrade().Migrations());
+        var last = graph.Migrations.Count - 1;
+        ValueList<FilePattern> read =
+        [
+            .. AppInput.Files.Select(files => files.Pattern),
+            new FilePattern(AppPaths.Dockerfile),
+        ];
+
+        var editors = graph
+            .Migrations.Take(last)
+            .Where(migration => migration.Edits.Any(edited => read.Any(pattern => pattern.Overlaps(edited.Pattern))))
+            .Select(migration => migration.Id)
+            .ToList();
+
+        Assert.Equal(Id, graph.Migrations[last].Id);
+        Assert.Contains("project.framework", editors);
+        Assert.Contains("project.assemblyName", editors);
+        Assert.Equal(editors, graph.WaitsFor(last).Select(wait => graph.Migrations[wait.Migration].Id));
+    }
+
     [Fact]
     public async Task TheV8TemplatesDockerfileAndDockerignoreAreRemoved()
     {
@@ -51,6 +77,24 @@ public sealed class FormsAppBaseImagesTests
         var removed = Assert.Single(step.Findings);
         Assert.Equal((FindingKind.Changed, "project.dockerfileRemoved"), (removed.Kind, removed.Code));
         Assert.Contains("on 9-11.0", removed.Message, StringComparison.Ordinal);
+    }
+
+    // The upgrade leaves an index page it cannot move for a person to finish, and the page still loads the app
+    // frontend of v8. The Dockerfile moves to the line all the same.
+    [Fact]
+    public async Task AnIndexPageThatLoadsTheAppFrontendOfV8DoesNotChangeTheLine()
+    {
+        var run = await Run(
+            App(_template, _templateIgnore)
+                .WithFile(
+                    AppPaths.Index,
+                    "<script src=\"https://altinncdn.no/toolkits/altinn-app-frontend/4/altinn-app-frontend.js\"></script>"
+                )
+        );
+
+        Assert.IsType<AppDescription.FormsApp.Inconsistent>(run.Result.Description);
+        Assert.False(run.Has(AppPaths.Dockerfile));
+        Assert.Contains("on 9-11.0", Single(run, "project.dockerfileRemoved").Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -315,8 +359,8 @@ public sealed class FormsAppBaseImagesTests
         Assert.Equal(FindingKind.Changed, Single(run, "project.buildImage").Kind);
     }
 
-    // Studio has a default only for a line the app's files give, so an app without one keeps its Dockerfile on
-    // Microsoft's images, at the .NET version of v9.
+    // Studio has a default only for a line it has images for. An app whose files give no line, or the line of a v8
+    // package, keeps its Dockerfile on Microsoft's images, at the .NET version of v9.
     [Theory]
     [InlineData("<TargetFrameworks>net11.0</TargetFrameworks>", "9.0.0")]
     [InlineData("<TargetFramework>net11.0</TargetFramework>", "9.*")]
@@ -359,12 +403,12 @@ public sealed class FormsAppBaseImagesTests
         Assert.Empty(step.Findings);
     }
 
-    private static BaseImageLine Line()
-    {
-        var reader = new AppDescriptionReader();
-        reader.Read(AppPath.Parse(AppPaths.Project), System.Text.Encoding.UTF8.GetBytes(V9Project));
-        return Assert.IsType<BaseImageLine>(
-            Assert.IsType<AppDescription.FormsApp.LibraryV9OrLater>(reader.Build()).BaseImageLine
+    private static BaseImageLine Line() =>
+        Assert.IsType<BaseImageLine>(
+            Assert
+                .IsType<AppDescription.FormsApp.LibraryV9OrLater>(
+                    UpgradeRun.Snapshot(TestApp.Empty().WithFile(AppPaths.Project, V9Project)).Description
+                )
+                .BaseImageLine
         );
-    }
 }

@@ -35,9 +35,8 @@ internal static class AppSpecRecord
                     {
                         Identity = environment.Identity,
                         Routes = environment.Routes,
-                        HealthChecks = environment.HealthChecks,
+                        Health = environment.Health,
                         Shutdown = environment.Shutdown,
-                        Network = environment.Network,
                     }
                 );
                 writer.WriteEndObject();
@@ -114,14 +113,13 @@ internal static class AppSpecRecord
         if (settings.Routes is { } routes)
         {
             writer.WriteStartObject("routes");
-            Strings(writer, "hostNames", routes.HostNames);
             Strings(writer, "paths", routes.Paths);
             writer.WriteEndObject();
         }
 
-        if (settings.HealthChecks is { } checks)
+        if (settings.Health is { } checks)
         {
-            writer.WriteStartObject("healthChecks");
+            writer.WriteStartObject("health");
             Timing(writer, "startup", checks.Startup);
             Timing(writer, "readiness", checks.Readiness);
             Timing(writer, "liveness", checks.Liveness);
@@ -131,14 +129,7 @@ internal static class AppSpecRecord
         if (settings.Shutdown is { } shutdown)
         {
             writer.WriteStartObject("shutdown");
-            writer.WriteNumber("gracePeriodSeconds", shutdown.GracePeriodSeconds);
-            writer.WriteEndObject();
-        }
-
-        if (settings.Network is { } network)
-        {
-            writer.WriteStartObject("network");
-            writer.WriteNumber("connectTimeoutSeconds", network.ConnectTimeoutSeconds);
+            writer.WriteNumber("timeoutSeconds", shutdown.TimeoutSeconds);
             writer.WriteEndObject();
         }
     }
@@ -166,26 +157,6 @@ internal static class AppSpecRecord
         Number(writer, "intervalSeconds", timing.IntervalSeconds);
         Number(writer, "timeoutSeconds", timing.TimeoutSeconds);
         Number(writer, "failures", timing.Failures);
-        writer.WriteEndObject();
-    }
-
-    private static void Pace(NanoJsonWriter writer, string name, ScalingPace? pace)
-    {
-        if (pace is null)
-        {
-            return;
-        }
-
-        writer.WriteStartObject(name);
-        Number(writer, "waitSeconds", pace.WaitSeconds);
-        if (pace.Rate is { } rate)
-        {
-            writer.WriteStartObject("rate");
-            writer.WriteNumber("replicas", rate.Replicas);
-            writer.WriteNumber("periodSeconds", rate.PeriodSeconds);
-            writer.WriteEndObject();
-        }
-
         writer.WriteEndObject();
     }
 
@@ -220,10 +191,6 @@ internal static class AppSpecRecord
                 writer.WriteNumber("min", autoscaling.Min);
                 writer.WriteNumber("max", autoscaling.Max);
                 Number(writer, "cpuUtilization", autoscaling.CpuUtilization);
-                Number(writer, "memoryUtilization", autoscaling.MemoryUtilization);
-                Pace(writer, "scaleUp", autoscaling.ScaleUp);
-                Pace(writer, "scaleDown", autoscaling.ScaleDown);
-
                 writer.WriteEndObject();
                 writer.WriteEndObject();
                 break;
@@ -239,30 +206,17 @@ internal static class AppSpecRecord
 
         writer.WriteStartObject("vertical");
         writer.WriteStartObject("fixed");
-        Resources(writer, "requests", fixedResources.Requests);
-        Resources(writer, "limits", fixedResources.Limits);
-        writer.WriteEndObject();
-        writer.WriteEndObject();
-    }
-
-    private static void Resources(NanoJsonWriter writer, string name, ComputeResources? resources)
-    {
-        if (resources is null)
-        {
-            return;
-        }
-
-        writer.WriteStartObject(name);
-        if (resources.Cpu is { } cpu)
+        if (fixedResources.Cpu is { } cpu)
         {
             writer.WriteString("cpu", cpu.Value);
         }
 
-        if (resources.Memory is { } memory)
+        if (fixedResources.Memory is { } memory)
         {
             writer.WriteString("memory", memory.Value);
         }
 
+        writer.WriteEndObject();
         writer.WriteEndObject();
     }
 }

@@ -3,7 +3,7 @@
   "kind": "App",
   "spec": {
     "shutdown": {
-      "gracePeriodSeconds": 300
+      "timeoutSeconds": 290
     }
   }
 }

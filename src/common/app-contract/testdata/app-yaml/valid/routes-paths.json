@@ -3,7 +3,6 @@
   "kind": "App",
   "spec": {
     "routes": {
-      "hostNames": [],
       "paths": [
         "/api/v1.0/"
       ]

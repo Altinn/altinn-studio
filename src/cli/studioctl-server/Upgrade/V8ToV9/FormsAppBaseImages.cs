@@ -38,14 +38,7 @@ internal sealed partial class FormsAppBaseImages : IMigration
     {
         var dockerfile = migration.Edits(FormsAppFiles.Dockerfile);
         var dockerignore = migration.Edits(FormsAppFiles.Dockerignore);
-        var projects = migration.Reads(FormsAppFiles.Projects);
-        FileInput<ProjectFileDocument>[] props =
-        [
-            migration.Reads(FormsAppFiles.RootBuildProps),
-            migration.Reads(FormsAppFiles.AppBuildProps),
-            migration.Reads(FormsAppFiles.RootPackagesProps),
-            migration.Reads(FormsAppFiles.AppPackagesProps),
-        ];
+        var app = migration.ReadsApp();
         var rootBuildFiles = FormsAppFiles.RootBuildFiles.Select(migration.Reads).ToArray();
         migration.Runs(run =>
         {
@@ -53,7 +46,7 @@ internal sealed partial class FormsAppBaseImages : IMigration
                 return;
 
             if (
-                LineOf(run, projects, props) is not { } line
+                run.Read(app) is not AppDescription.FormsApp { BaseImageLine: { } line }
                 || StudioDockerfiles.Default(line) is not { } studioDefault
             )
             {
@@ -116,24 +109,6 @@ internal sealed partial class FormsAppBaseImages : IMigration
             "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
             [new Evidence(path)]
         );
-
-    // The line of base images the upgraded app's files give, as the domain model reads them.
-    private static BaseImageLine? LineOf(
-        MigrationRun run,
-        FileSetInput<ProjectFileDocument> projects,
-        FileInput<ProjectFileDocument>[] props
-    )
-    {
-        var reader = new AppDescriptionReader();
-        foreach (var project in run.Read(projects))
-            reader.Read(project.Path, project.Document.Content.Encode());
-        foreach (var input in props)
-        {
-            if (run.Read(input) is { } file)
-                reader.Read(file.Path, file.Document.Content.Encode());
-        }
-        return reader.Build() is AppDescription.FormsApp.LibraryV9OrLater app ? app.BaseImageLine : null;
-    }
 
     private static bool IsRootBuildFile(RawSource file) =>
         file.Path.Directory.Length == 0
