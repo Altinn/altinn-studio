@@ -153,11 +153,17 @@ readonly struct NanoYamlValue : IEquatable<NanoYamlValue>
     /// <summary>The name of the value's anchor, or null.</summary>
     public string? Anchor => HasAnchor ? Reader.GetAnchor(in Node).ToString() : null;
 
+    /// <summary>The index of the <c>&amp;</c> of the value's anchor in the document, or -1 when it has no anchor.</summary>
+    public int AnchorStart => _reader is null ? -1 : _reader.GetAnchorStart(in Node);
+
     /// <summary>Whether the value has a tag, such as <c>!!str</c> or the non-specific <c>!</c>.</summary>
     public bool HasTag => _reader is not null && _reader.GetTag(in Node).Length > 0;
 
     /// <summary>The value's tag as the document writes it, or null. The reader does not apply it.</summary>
     public string? Tag => HasTag ? Reader.GetTag(in Node).ToString() : null;
+
+    /// <summary>The index of the <c>!</c> of the value's tag in the document, or -1 when it has no tag.</summary>
+    public int TagStart => _reader is null ? -1 : _reader.GetTagStart(in Node);
 
     /// <summary>The text of a string, with its escapes read and its lines folded.</summary>
     public string GetString() => GetStringSpan().ToString();

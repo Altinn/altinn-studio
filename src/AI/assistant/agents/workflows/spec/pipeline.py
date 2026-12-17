@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from typing import Any
 
@@ -27,7 +28,6 @@ async def run_spec_pipeline(
     Returns None if extraction fails or no usable spec can be produced.
     """
     if not attachments:
-        log.info("No attachments provided — skipping spec extraction")
         return None
 
     # Langfuse fetches a prompt it has not cached in a synchronous call, which would stall every session.
@@ -53,7 +53,6 @@ async def run_spec_pipeline(
                 generation=Generation(name=GENERATION_NAME, role="planner", prompt=lf_prompt),
             )
         except Exception as e:
-            log.error(f"Spec extraction LLM call failed: {e}")
             span.update(output={"error": str(e)})
             return None
 
@@ -61,10 +60,6 @@ async def run_spec_pipeline(
         form_spec = _parse_spec_response(raw_response)
 
         if form_spec:
-            log.info(
-                f'✅ Spec extracted: "{form_spec.title}" — '
-                f"{form_spec.total_pages} pages, {form_spec.field_count()} fields"
-            )
             span.update(
                 output={
                     "response_length": len(raw_response),
@@ -75,11 +70,6 @@ async def run_spec_pipeline(
                 }
             )
         else:
-            log.warning(
-                f"⚠️ Could not parse spec from LLM response "
-                f"(response length: {len(raw_response)}, "
-                f"first 500 chars: {raw_response[:500]!r})"
-            )
             span.update(
                 output={
                     "response_length": len(raw_response),
@@ -94,19 +84,15 @@ async def run_spec_pipeline(
 def _try_parse_json(text: str) -> dict | None:
     """Try to parse JSON, with repair strategies for truncated output."""
     # 1. Direct parse
-    try:
+    with contextlib.suppress(json.JSONDecodeError):
         return json.loads(text)
-    except json.JSONDecodeError as e:
-        log.debug(f"Direct JSON parse failed: {e}")
 
     # 2. Extract between first { and last }
     start = text.find("{")
     end = text.rfind("}")
     if start != -1 and end != -1 and end > start:
-        try:
+        with contextlib.suppress(json.JSONDecodeError):
             return json.loads(text[start : end + 1])
-        except json.JSONDecodeError as e:
-            log.debug(f"Bracket-extraction parse failed: {e}")
 
     # 3. Truncated JSON — try closing open brackets/braces
     if start != -1:
@@ -128,35 +114,23 @@ def _try_parse_json(text: str) -> dict | None:
         repaired = fragment.rstrip(", \n\t")
         repaired += "]" * max(open_sq, 0)
         repaired += "}" * max(opens, 0)
-        try:
-            data = json.loads(repaired)
-            log.info(f"Repaired truncated JSON (closed {max(opens, 0)} braces, {max(open_sq, 0)} brackets)")
-            return data
-        except json.JSONDecodeError as e:
-            log.debug(f"Truncation repair parse failed: {e}")
+        with contextlib.suppress(json.JSONDecodeError):
+            return json.loads(repaired)
 
     # 4. Last resort: a permissive JSON repairer handles the model quirks
     #    the strict strategies miss — trailing commas, unescaped newlines
     #    in strings, single quotes, missing commas between objects, etc.
     #    Haiku-class models emit these more often than Sonnet, so without
     #    this fallback spec extraction silently fails on the Haiku path.
-    try:
+    with contextlib.suppress(Exception):
         from json_repair import repair_json
 
         repaired_text = repair_json(text, return_objects=False)
         if repaired_text and repaired_text != "{}":
             data = json.loads(repaired_text)
             if isinstance(data, dict):
-                log.info(
-                    "Recovered spec JSON via json_repair (input %d chars → %d chars)",
-                    len(text),
-                    len(repaired_text),
-                )
                 return data
-    except Exception as e:
-        log.debug(f"json_repair fallback failed: {e}")
 
-    log.error(f"All JSON parse strategies failed for text of length {len(text)} (starts with: {text[:200]!r})")
     return None
 
 
@@ -241,6 +215,5 @@ def _parse_spec_response(raw: str) -> FormSpec | None:
         )
         return spec
 
-    except Exception as e:
-        log.error(f"Failed to construct FormSpec from parsed data: {e}")
+    except Exception:
         return None

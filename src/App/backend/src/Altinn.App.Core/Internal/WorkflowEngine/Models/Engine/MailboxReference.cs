@@ -7,6 +7,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 /// named mailbox, or the fact that none can ever come. Which position it consumes is assigned by the engine
 /// under the mailbox's row lock at enqueue, in arrival order.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record MailboxReference
 {
     /// <summary>

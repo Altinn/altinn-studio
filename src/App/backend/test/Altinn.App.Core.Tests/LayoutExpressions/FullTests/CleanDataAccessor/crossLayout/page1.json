@@ -1,0 +1,23 @@
+{
+    "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layout.schema.v1.json",
+    "data": {
+        "layout": [
+            {
+                "id": "extraGroup",
+                "type": "RepeatingGroup",
+                "dataModelBindings": {
+                    "group": { "field": "Rows", "dataType": "extraLayout_dataType" }
+                },
+                "hiddenRow": ["dataModel", "Rows.HideRow", "extraLayout_dataType"],
+                "children": ["extraName"]
+            },
+            {
+                "id": "extraName",
+                "type": "Input",
+                "dataModelBindings": {
+                    "simpleBinding": { "field": "Rows.Name", "dataType": "extraLayout_dataType" }
+                }
+            }
+        ]
+    }
+}

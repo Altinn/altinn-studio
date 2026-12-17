@@ -11,6 +11,7 @@ import type { User } from '../types/User';
 
 export type AssistantProps = {
   texts: AssistantTexts;
+  assistantDocsUrl: string;
   chatThreads?: ChatThread[];
   messages?: Message[];
   enableCompactInterface?: boolean;
@@ -34,6 +35,7 @@ export type AssistantProps = {
 
 export function Assistant({
   texts,
+  assistantDocsUrl,
   chatThreads,
   messages,
   enableCompactInterface = false,
@@ -55,10 +57,16 @@ export function Assistant({
   currentUser,
 }: AssistantProps): React.ReactElement {
   return enableCompactInterface ? (
-    <CompactInterface texts={texts} onSubmitMessage={onSubmitMessage} currentUser={currentUser} />
+    <CompactInterface
+      texts={texts}
+      assistantDocsUrl={assistantDocsUrl}
+      onSubmitMessage={onSubmitMessage}
+      currentUser={currentUser}
+    />
   ) : (
     <CompleteInterface
       texts={texts}
+      assistantDocsUrl={assistantDocsUrl}
       chatThreads={chatThreads}
       messages={messages}
       activeThreadId={activeThreadId}

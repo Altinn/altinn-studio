@@ -96,7 +96,7 @@ describe('mapChatMessageToFrontend', () => {
     });
 
     it('maps sources', () => {
-      const sources = [{ tool: 'search', title: 'Doc', previewText: 'preview' }];
+      const sources = [{ title: 'Doc', url: 'https://docs.altinn.studio/' }];
       const message: ChatMessage = { ...assistantBase, sources };
       const result = mapChatMessageToFrontend(message);
       expect(result).toMatchObject({ sources });

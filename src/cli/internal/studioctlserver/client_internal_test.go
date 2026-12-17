@@ -42,7 +42,7 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 
 				body := `{}`
 				if req.URL.Path == upgradePath {
-					body = `{"message":"upgrade completed","output":"ok","error":"","exitCode":0}`
+					body = `{"message":"upgrade completed","error":"","exitCode":0}`
 				}
 				return &http.Response{
 					StatusCode: http.StatusOK,
@@ -67,8 +67,8 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpgradeApp() error = %v", err)
 	}
-	if result.Output != "ok" {
-		t.Fatalf("Output = %q, want ok", result.Output)
+	if result.Message != "upgrade completed" {
+		t.Fatalf("Message = %q, want upgrade completed", result.Message)
 	}
 
 	if _, err := client.Status(t.Context()); err != nil {

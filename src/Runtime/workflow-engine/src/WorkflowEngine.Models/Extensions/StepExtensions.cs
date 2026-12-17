@@ -60,5 +60,11 @@ public static class StepExtensions
             step.ExecutionStartedAt is { } startedAt
             && step.ResolveWaitDeadline(settings) is { } deadline
             && startedAt >= deadline;
+
+        /// <summary>
+        /// Whether an earlier attempt of this step may have done its work without the engine recording how it ended:
+        /// one failed or timed out, or a shutdown, a cancellation or the reclaim sweep cut one off.
+        /// </summary>
+        public bool EarlierAttemptUnsettled => step.ErrorHistory.Count > 0 || step.InterruptedAt is not null;
     }
 }

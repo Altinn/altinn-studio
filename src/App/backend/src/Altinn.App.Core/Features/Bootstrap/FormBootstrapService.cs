@@ -139,7 +139,7 @@ internal sealed class FormBootstrapService
         var initialValidations =
             isPdf || taskId == null
                 ? null
-                : await LoadAndPartitionInitialValidations(dataAccessor, taskId, language, cancellationToken);
+                : await LoadAndPartitionInitialValidations(dataAccessor, taskId, cancellationToken);
         AttachInitialValidationIssues(dataModels, initialValidations?.DataModelIssues);
 
         return new FormBootstrapResponse
@@ -476,7 +476,6 @@ internal sealed class FormBootstrapService
     private async Task<PartitionedInitialValidations?> LoadAndPartitionInitialValidations(
         IInstanceDataAccessor dataAccessor,
         string taskId,
-        string language,
         CancellationToken cancellationToken
     )
     {
@@ -485,8 +484,7 @@ internal sealed class FormBootstrapService
             dataAccessor,
             taskId,
             ignoredValidators: null,
-            onlyIncrementalValidators: true,
-            language
+            onlyIncrementalValidators: true
         );
         return PartitionInitialValidationIssues(issues);
     }

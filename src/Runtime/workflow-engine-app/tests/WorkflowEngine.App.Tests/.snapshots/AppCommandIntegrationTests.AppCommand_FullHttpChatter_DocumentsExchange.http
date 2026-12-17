@@ -110,7 +110,8 @@ Workflow-Id: Guid_3
   "deferCount": 0,
   "firstDeferredAt": null,
   "waitDeadline": null,
-  "isFinalWaitCheck": false
+  "isFinalWaitCheck": false,
+  "earlierAttemptUnsettled": false
 }
 
 HTTP/1.1 200
@@ -151,7 +152,8 @@ Workflow-Id: Guid_3
   "deferCount": 0,
   "firstDeferredAt": null,
   "waitDeadline": null,
-  "isFinalWaitCheck": false
+  "isFinalWaitCheck": false,
+  "earlierAttemptUnsettled": false
 }
 
 HTTP/1.1 200

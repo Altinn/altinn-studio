@@ -38,15 +38,6 @@ describe('ThreadColumn', () => {
     expect(heading).toBeInTheDocument();
   });
 
-  it('should render the about assistant button', () => {
-    renderThreadColumn();
-    const aboutButton = screen.getByRole('button', {
-      name: mockTexts.aboutAssistantDialog.heading,
-    });
-
-    expect(aboutButton).toBeInTheDocument();
-  });
-
   it('should render all chat threads in the navigation named by the heading', () => {
     renderThreadColumn({ chatThreads: mockChatThreads });
     const navigation = screen.getByRole('navigation', { name: mockTexts.previousThreads });
