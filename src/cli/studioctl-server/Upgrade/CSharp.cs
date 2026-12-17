@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Unicode;
 using Altinn.Studio.Common.Domain.App;
@@ -59,16 +61,33 @@ internal sealed class CSharpFiles : AppFileKind
 /// <param name="parseOptions">How a file of the project is parsed.</param>
 /// <param name="withoutCode">The compilation of the project, without the code in the app.</param>
 /// <param name="notCompiled">The files of the app that the project leaves out, which have no semantics.</param>
+/// <param name="sourceTrees">Syntax trees already parsed when loading the project, keyed by path and content.</param>
 internal sealed class CSharpProject(
     CSharpParseOptions parseOptions,
     CSharpCompilation withoutCode,
-    IReadOnlySet<AppPath>? notCompiled = null
+    IReadOnlySet<AppPath>? notCompiled = null,
+    IReadOnlyDictionary<AppPath, (AppFileContent Content, SyntaxTree Tree)>? sourceTrees = null
 )
 {
     public CSharpParseOptions ParseOptions => parseOptions;
     public CSharpCompilation WithoutCode => withoutCode;
 
     public bool Compiles(AppPath file) => notCompiled?.Contains(file) != true;
+
+    internal bool TryGetSourceTree(SnapshotFile file, [NotNullWhen(true)] out SyntaxTree? tree)
+    {
+        if (
+            sourceTrees is not null
+            && sourceTrees.TryGetValue(file.Path, out var entry)
+            && ReferenceEquals(entry.Content, file.Content)
+        )
+        {
+            tree = entry.Tree;
+            return true;
+        }
+        tree = null;
+        return false;
+    }
 }
 
 /// <summary>
@@ -132,6 +151,8 @@ internal sealed class CSharpDocument
         return new AppFileContent(bytes, kind, new CSharpDocument(root, _encoding));
     }
 
+    internal static bool IsUnicode(ReadOnlySpan<byte> bytes) => HasByteOrderMark(bytes) || Utf8.IsValid(bytes);
+
     private static bool HasByteOrderMark(ReadOnlySpan<byte> bytes) =>
         bytes is [0xEF, 0xBB, 0xBF, ..] or [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..];
 }
@@ -140,30 +161,41 @@ internal sealed class CSharpDocument
 /// The C# files of one snapshot that are compiled together: the tree of each, and what the names in them mean when
 /// there is a project to say it.
 /// </summary>
-internal sealed class CompiledCode
+internal sealed class CompiledCode : ISnapshotView
 {
-    private readonly FilePattern _pattern;
-    private readonly Dictionary<SnapshotFile, SyntaxTree> _trees;
+    private readonly CSharpFiles _kind;
+    private readonly CSharpProject? _project;
+    private readonly ImmutableDictionary<string, (SnapshotFile File, SyntaxTree Tree)> _byPath;
     private readonly Lazy<CSharpCompilation?> _compilation;
     private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _semantics = new();
 
     private CompiledCode(AppSnapshot app, CSharpFiles kind, CSharpProject? project)
     {
-        _pattern = kind.Pattern;
+        _kind = kind;
+        _project = project;
         var options = project?.ParseOptions ?? CSharpDocument.WithoutProject;
         var files = app.Find(kind.Pattern);
         var trees = new SyntaxTree[files.Count];
-        Parallel.For(
-            0,
-            files.Count,
-            index => trees[index] = Document(kind, files[index]).Tree(options, files[index].Path)
-        );
-        _trees = files.Zip(trees).ToDictionary(pair => pair.First, pair => pair.Second);
-        _compilation = new Lazy<CSharpCompilation?>(() =>
-            project?.WithoutCode.AddSyntaxTrees(
-                _trees.Where(tree => project.Compiles(tree.Key.Path)).Select(tree => tree.Value)
-            )
-        );
+        Parallel.For(0, files.Count, index => trees[index] = ParseTree(kind, project, options, files[index]));
+        var comparer = app.IgnoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var builder = ImmutableDictionary.CreateBuilder<string, (SnapshotFile, SyntaxTree)>(comparer);
+        for (var i = 0; i < files.Count; i++)
+            builder[files[i].Path.Value] = (files[i], trees[i]);
+        _byPath = builder.ToImmutable();
+        _compilation = CreateFullCompilation(_project, _byPath);
+    }
+
+    private CompiledCode(
+        CSharpFiles kind,
+        CSharpProject? project,
+        ImmutableDictionary<string, (SnapshotFile File, SyntaxTree Tree)> byPath,
+        Lazy<CSharpCompilation?> compilation
+    )
+    {
+        _kind = kind;
+        _project = project;
+        _byPath = byPath;
+        _compilation = compilation;
     }
 
     /// <summary>The files of a kind in a snapshot, with the files they are compiled with, as a project compiles them.</summary>
@@ -171,14 +203,113 @@ internal sealed class CompiledCode
         app.View((kind.Compiled, project), snapshot => new CompiledCode(snapshot, kind.Compiled, project));
 
     public SyntaxTree Tree(SnapshotFile file) =>
-        _trees.GetValueOrDefault(file)
-        ?? throw new InvalidOperationException($"{file.Path} is not one of the files of {_pattern}.");
+        _byPath.TryGetValue(file.Path.Value, out var entry) && ReferenceEquals(entry.File.Content, file.Content)
+            ? entry.Tree
+            : throw new InvalidOperationException($"{file.Path} is not one of the files of {_kind.Pattern}.");
 
     /// <summary>What the names in a tree mean, or <c>null</c> when no project compiles the file.</summary>
     public SemanticModel? Semantics(SyntaxTree tree) =>
         _compilation.Value is { } compilation && compilation.ContainsSyntaxTree(tree)
             ? _semantics.GetOrAdd(tree, static (key, compiled) => compiled.GetSemanticModel(key), compilation)
             : null;
+
+    bool ISnapshotView.AffectedBy(AppPath path, bool ignoreCase) => _kind.Pattern.Matches(path, ignoreCase);
+
+    ISnapshotView ISnapshotView.Update(IReadOnlyList<(AppPath Path, SnapshotFile? Updated)> changes, bool ignoreCase)
+    {
+        var options = _project?.ParseOptions ?? CSharpDocument.WithoutProject;
+        var builder = _byPath.ToBuilder();
+        var treeOps = new List<(SyntaxTree? OldTree, SyntaxTree? NewTree)>(changes.Count);
+        var anyChange = false;
+        foreach (var (path, updated) in changes)
+        {
+            var hadOld = builder.TryGetValue(path.Value, out var oldEntry);
+            if (updated is null)
+            {
+                if (!hadOld)
+                    continue;
+                builder.Remove(path.Value);
+                anyChange = true;
+                if (_project?.Compiles(oldEntry.File.Path) == true)
+                    treeOps.Add((oldEntry.Tree, null));
+            }
+            else
+            {
+                if (hadOld && ReferenceEquals(oldEntry.File.Content, updated.Content))
+                    continue;
+                var newTree = ParseTree(_kind, _project, options, updated);
+                builder[path.Value] = (updated, newTree);
+                anyChange = true;
+                var oldCompiled = hadOld && _project?.Compiles(oldEntry.File.Path) == true ? oldEntry.Tree : null;
+                var newCompiled = _project?.Compiles(updated.Path) == true ? newTree : null;
+                if (oldCompiled is not null || newCompiled is not null)
+                    treeOps.Add((oldCompiled, newCompiled));
+            }
+        }
+
+        if (!anyChange)
+            return this;
+
+        var nextByPath = builder.ToImmutable();
+        Lazy<CSharpCompilation?> nextCompilation;
+        if (_project is null)
+        {
+            nextCompilation = new Lazy<CSharpCompilation?>(() => null);
+        }
+        else if (treeOps.Count == 0 && _compilation.IsValueCreated)
+        {
+            var unchanged = _compilation.Value;
+            nextCompilation = new Lazy<CSharpCompilation?>(() => unchanged);
+        }
+        else if (_compilation.IsValueCreated && _compilation.Value is { } prev && treeOps.Count <= 16)
+        {
+            nextCompilation = new Lazy<CSharpCompilation?>(() => ApplyTreeOps(prev, treeOps));
+        }
+        else
+        {
+            nextCompilation = CreateFullCompilation(_project, nextByPath);
+        }
+
+        return new CompiledCode(_kind, _project, nextByPath, nextCompilation);
+    }
+
+    private static CSharpCompilation ApplyTreeOps(
+        CSharpCompilation compilation,
+        List<(SyntaxTree? OldTree, SyntaxTree? NewTree)> ops
+    )
+    {
+        var current = compilation;
+        foreach (var (oldTree, newTree) in ops)
+        {
+            if (oldTree is not null && newTree is not null)
+                current = current.ReplaceSyntaxTree(oldTree, newTree);
+            else if (oldTree is not null)
+                current = current.RemoveSyntaxTrees(oldTree);
+            else if (newTree is not null)
+                current = current.AddSyntaxTrees(newTree);
+        }
+        return current;
+    }
+
+    private static Lazy<CSharpCompilation?> CreateFullCompilation(
+        CSharpProject? project,
+        ImmutableDictionary<string, (SnapshotFile File, SyntaxTree Tree)> byPath
+    ) =>
+        new(() =>
+            project?.WithoutCode.AddSyntaxTrees(
+                byPath.Values.Where(entry => project.Compiles(entry.File.Path)).Select(entry => entry.Tree)
+            )
+        );
+
+    private static SyntaxTree ParseTree(
+        CSharpFiles kind,
+        CSharpProject? project,
+        CSharpParseOptions options,
+        SnapshotFile file
+    ) =>
+        project is not null && project.TryGetSourceTree(file, out var cached)
+            ? cached
+            : Document(kind, file).Tree(options, file.Path);
 
     private static CSharpDocument Document(CSharpFiles kind, SnapshotFile file) =>
         file.Content.Open(kind) as CSharpDocument
@@ -207,7 +338,45 @@ internal sealed class CSharpEdit
 /// A C# file a migration reads: the path the app has it at, its syntax tree, and what the names in the tree mean, or
 /// <c>null</c> when the file has no project or the project could not be loaded.
 /// </summary>
-internal sealed record CSharpSource(AppPath Path, CompilationUnitSyntax Root, SemanticModel? Semantics);
+internal sealed class CSharpSource
+{
+    private readonly CompiledCode? _code;
+    private readonly SyntaxTree? _tree;
+    private SemanticModel? _semantics;
+    private int _semanticsLoaded;
+
+    public CSharpSource(AppPath path, CompilationUnitSyntax root, SemanticModel? semantics)
+    {
+        Path = path;
+        Root = root;
+        _semantics = semantics;
+        _semanticsLoaded = 1;
+    }
+
+    internal CSharpSource(AppPath path, CompilationUnitSyntax root, CompiledCode code, SyntaxTree tree)
+    {
+        Path = path;
+        Root = root;
+        _code = code;
+        _tree = tree;
+    }
+
+    public AppPath Path { get; }
+    public CompilationUnitSyntax Root { get; }
+
+    public SemanticModel? Semantics
+    {
+        get
+        {
+            if (Volatile.Read(ref _semanticsLoaded) == 0)
+            {
+                _semantics = _code is not null && _tree is not null ? _code.Semantics(_tree) : null;
+                Volatile.Write(ref _semanticsLoaded, 1);
+            }
+            return _semantics;
+        }
+    }
+}
 
 /// <summary>
 /// A C# file a migration edits: the path the app has it at, and its syntax tree, which the migration replaces with
@@ -223,6 +392,10 @@ internal sealed class CSharpFile : IOpenFile
     private readonly CSharpFiles _kind;
     private readonly CSharpDocument _document;
     private readonly CompilationUnitSyntax _opened;
+    private readonly CompiledCode? _code;
+    private readonly SyntaxTree? _tree;
+    private SemanticModel? _semantics;
+    private int _semanticsLoaded;
 
     internal CSharpFile(
         AppPath path,
@@ -237,7 +410,26 @@ internal sealed class CSharpFile : IOpenFile
         _document = document;
         _opened = root;
         Root = root;
-        Semantics = semantics;
+        _semantics = semantics;
+        _semanticsLoaded = 1;
+    }
+
+    internal CSharpFile(
+        AppPath path,
+        CSharpFiles kind,
+        CSharpDocument document,
+        CompilationUnitSyntax root,
+        CompiledCode code,
+        SyntaxTree tree
+    )
+    {
+        Path = path;
+        _kind = kind;
+        _document = document;
+        _opened = root;
+        Root = root;
+        _code = code;
+        _tree = tree;
     }
 
     public AppPath Path { get; }
@@ -249,7 +441,18 @@ internal sealed class CSharpFile : IOpenFile
     /// What the names mean in the tree the file was opened with, or <c>null</c> when the file has no project or the
     /// project could not be loaded. It answers for the nodes of that tree only, so ask before replacing it.
     /// </summary>
-    public SemanticModel? Semantics { get; }
+    public SemanticModel? Semantics
+    {
+        get
+        {
+            if (Volatile.Read(ref _semanticsLoaded) == 0)
+            {
+                _semantics = _code is not null && _tree is not null ? _code.Semantics(_tree) : null;
+                Volatile.Write(ref _semanticsLoaded, 1);
+            }
+            return _semantics;
+        }
+    }
 
     /// <summary>Gives the file another tree.</summary>
     public void Replace(CompilationUnitSyntax root) => Root = root;

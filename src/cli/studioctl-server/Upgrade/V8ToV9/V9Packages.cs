@@ -115,7 +115,8 @@ internal sealed record V9Packages(
     internal static IEnumerable<Finding> LostDependencies(
         PackageUsage original,
         ResolvedPackages after,
-        AppPath project
+        AppPath project,
+        CancellationToken token = default
     )
     {
         var before = original.Graph;
@@ -131,6 +132,7 @@ internal sealed record V9Packages(
                 queue.Enqueue((id, id));
         }
 
+        var candidates = new List<(string Id, string Path)>();
         while (queue.TryDequeue(out var parent))
         {
             if (!before.Dependencies.TryGetValue(parent.Id, out var children))
@@ -142,25 +144,36 @@ internal sealed record V9Packages(
                 queue.Enqueue((id, $"{parent.Path} -> {id}"));
                 // A package the result still has keeps its assemblies, even under a new file name.
                 if (
-                    !original.UsedAssemblies.Contains(id)
-                    || after.Dependencies.ContainsKey(id)
+                    after.Dependencies.ContainsKey(id)
                     || after.ProvidedByFramework.Contains(id)
                     || (retired.Contains(id) && !before.Direct.Contains(parent.Id))
                 )
                     continue;
 
-                var missing = original
-                    .UsedAssemblies[id]
-                    .Where(file => !after.CompileAssemblies.Contains(file))
-                    .Order(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                if (missing.Length > 0)
-                    yield return Finding.Warning(
-                        "project.lostDependency",
-                        $"{project} no longer gets {string.Join(", ", missing)} from {id} through {parent.Path}. If the app uses {id} directly, add a package reference to it.",
-                        [new Evidence(project, Symbol: id)]
-                    );
+                candidates.Add((id, parent.Path));
             }
+        }
+
+        if (candidates.Count == 0)
+            yield break;
+
+        var candidateSet = candidates.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var usedAssemblies = original.FindUsedAssemblies(candidateSet, after.CompileAssemblies, token);
+        foreach (var (id, parentPath) in candidates)
+        {
+            if (!usedAssemblies.Contains(id))
+                continue;
+
+            var missing = usedAssemblies[id]
+                .Where(file => !after.CompileAssemblies.Contains(file))
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (missing.Length > 0)
+                yield return Finding.Warning(
+                    "project.lostDependency",
+                    $"{project} no longer gets {string.Join(", ", missing)} from {id} through {parentPath}. If the app uses {id} directly, add a package reference to it.",
+                    [new Evidence(project, Symbol: id)]
+                );
         }
     }
 

@@ -442,7 +442,7 @@ internal sealed class V8ToV9Upgrade(
         {
             if (run.Get(V8Code.Analysis)?.Packages is { } original && cached.Result.Packages is { } result)
             {
-                foreach (var warning in V9Packages.LostDependencies(original, result, project))
+                foreach (var warning in V9Packages.LostDependencies(original, result, project, run.Token))
                     run.Report(warning);
             }
             return new Verification(null, cached.LockFiles);
@@ -464,7 +464,7 @@ internal sealed class V8ToV9Upgrade(
 
                 if (run.Get(V8Code.Analysis)?.Packages is { } original && restore.Packages is { } result)
                 {
-                    foreach (var warning in V9Packages.LostDependencies(original, result, project))
+                    foreach (var warning in V9Packages.LostDependencies(original, result, project, run.Token))
                         run.Report(warning);
                 }
                 return new Verification(null, [.. Dotnet.UpdatedLockFiles(folder, after)]);

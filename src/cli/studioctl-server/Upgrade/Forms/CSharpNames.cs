@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -16,6 +17,8 @@ namespace Altinn.Studio.Cli.Upgrade.Forms;
 /// </remarks>
 internal sealed class CSharpNames
 {
+    private static readonly ConditionalWeakTable<CompilationUnitSyntax, FileNames> _cache = new();
+
     private readonly HashSet<string> _globalUsings;
     private readonly Dictionary<string, string?> _globalAliases;
     private readonly HashSet<string> _declared;
@@ -39,33 +42,71 @@ internal sealed class CSharpNames
         var declared = new HashSet<string>(StringComparer.Ordinal);
         foreach (var root in files)
         {
-            foreach (var directive in root.Usings)
+            var entry = _cache.GetValue(root, ScanFile);
+            foreach (var ns in entry.GlobalUsings)
+                globalUsings.Add(ns);
+            foreach (var (alias, target) in entry.GlobalAliases)
             {
-                if (!directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
-                    continue;
-                if (IsNamespaceImport(directive))
-                    globalUsings.Add(Dotted(directive.Name));
-                else if (directive.Alias is { Name.Identifier.Text: var alias })
-                {
-                    var target = NormalizedAliasTarget(directive.NamespaceOrType);
-                    if (!globalAliases.TryAdd(alias, target) && globalAliases[alias] != target)
-                        globalAliases[alias] = null;
-                }
+                if (!globalAliases.TryAdd(alias, target) && globalAliases[alias] != target)
+                    globalAliases[alias] = null;
             }
-            foreach (var node in root.DescendantNodes())
-            {
-                var name = node switch
-                {
-                    BaseTypeDeclarationSyntax type => type.Identifier.Text,
-                    DelegateDeclarationSyntax type => type.Identifier.Text,
-                    TypeParameterSyntax type => type.Identifier.Text,
-                    _ => null,
-                };
-                if (name is not null)
-                    declared.Add(name);
-            }
+            foreach (var name in entry.Declared)
+                declared.Add(name);
         }
         return new CSharpNames(globalUsings, globalAliases, declared);
+    }
+
+    private static FileNames ScanFile(CompilationUnitSyntax root)
+    {
+        List<string>? globalUsings = null;
+        List<(string Alias, string? Target)>? globalAliases = null;
+        List<string>? declared = null;
+        foreach (var directive in root.Usings)
+        {
+            if (!directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+                continue;
+            if (IsNamespaceImport(directive))
+            {
+                globalUsings ??= [];
+                globalUsings.Add(Dotted(directive.Name));
+            }
+            else if (directive.Alias is { Name.Identifier.Text: var alias })
+            {
+                globalAliases ??= [];
+                globalAliases.Add((alias, NormalizedAliasTarget(directive.NamespaceOrType)));
+            }
+        }
+        foreach (var node in root.DescendantNodes())
+        {
+            var name = node switch
+            {
+                BaseTypeDeclarationSyntax type => type.Identifier.Text,
+                DelegateDeclarationSyntax type => type.Identifier.Text,
+                TypeParameterSyntax type => type.Identifier.Text,
+                _ => null,
+            };
+            if (name is not null)
+            {
+                declared ??= [];
+                declared.Add(name);
+            }
+        }
+        return new FileNames(
+            globalUsings is null ? [] : [.. globalUsings],
+            globalAliases is null ? [] : [.. globalAliases],
+            declared is null ? [] : [.. declared]
+        );
+    }
+
+    private sealed class FileNames(
+        string[] globalUsings,
+        (string Alias, string? Target)[] globalAliases,
+        string[] declared
+    )
+    {
+        public string[] GlobalUsings { get; } = globalUsings;
+        public (string Alias, string? Target)[] GlobalAliases { get; } = globalAliases;
+        public string[] Declared { get; } = declared;
     }
 
     /// <summary>Whether the app declares a type of this name.</summary>

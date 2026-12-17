@@ -64,7 +64,7 @@ internal sealed class MigrationRun
                 .Select(file =>
                 {
                     var tree = code.Tree(file);
-                    return new CSharpSource(file.Path, Root(tree), code.Semantics(tree));
+                    return new CSharpSource(file.Path, Root(tree), code, tree);
                 }),
         ];
     }
@@ -106,13 +106,7 @@ internal sealed class MigrationRun
                     .Select(file =>
                     {
                         var tree = code.Tree(file);
-                        var open = new CSharpFile(
-                            file.Path,
-                            kind,
-                            CSharp(kind, file.Content),
-                            Root(tree),
-                            code.Semantics(tree)
-                        );
+                        var open = new CSharpFile(file.Path, kind, CSharp(kind, file.Content), Root(tree), code, tree);
                         return new Opened(open, kind, file.Content);
                     }),
             ];
