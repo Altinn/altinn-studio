@@ -171,8 +171,7 @@ public sealed class DashboardEndpointTests(EngineAppFixture<Program> fixture) : 
     [Fact]
     public async Task Query_StatusFilter_RecognizesDependencyFailed()
     {
-        // Arrange — a failing workflow with a dependent: the head fails and the dependent lands in
-        // DependencyFailed, a status the query status parser used to drop silently.
+        // Arrange — a failing workflow with a dependent: the head fails and the dependent lands in DependencyFailed.
         fixture.FailPaths("/dash-fail");
 
         var request = _testHelpers.CreateEnqueueRequest([
@@ -192,17 +191,17 @@ public sealed class DashboardEndpointTests(EngineAppFixture<Program> fixture) : 
         using var client = fixture.CreateEngineClient();
 
         // Act
-        using var depResponse = await client.GetAsync(
+        using var response = await client.GetAsync(
             "/dashboard/query?status=DEPENDENCYFAILED",
             TestContext.Current.CancellationToken
         );
 
         // Assert
-        Assert.Equal(HttpStatusCode.OK, depResponse.StatusCode);
-        var depJson = await depResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        using var depDoc = JsonDocument.Parse(depJson);
-        var depWorkflow = Assert.Single(depDoc.RootElement.GetProperty("workflows").EnumerateArray());
-        Assert.Equal(dependentId, depWorkflow.GetProperty("databaseId").GetGuid());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        using var doc = JsonDocument.Parse(json);
+        var workflow = Assert.Single(doc.RootElement.GetProperty("workflows").EnumerateArray());
+        Assert.Equal(dependentId, workflow.GetProperty("databaseId").GetGuid());
     }
 
     [Fact]
