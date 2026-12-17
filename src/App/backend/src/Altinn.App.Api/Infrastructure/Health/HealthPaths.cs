@@ -11,7 +11,7 @@ namespace Altinn.App.Api.Infrastructure.Health;
 /// <item><description><see cref="Startup"/>: the app has started. The runtime holds off the other checks until it
 /// passes.</description></item>
 /// <item><description><see cref="Ready"/>: every health check, the app's own too, and in a deployed app every file the
-/// libraries host is there. The runtime sends the app traffic only while it passes.</description></item>
+/// libraries host is there and usable. The runtime sends the app traffic only while it passes.</description></item>
 /// <item><description><see cref="Live"/>: the process answers. It runs no health check, since the runtime restarts the
 /// app when it fails, and a restart mends no dependency.</description></item>
 /// <item><description><see cref="Health"/>: the health checks it ran before the three paths, for whatever else calls
@@ -95,8 +95,8 @@ internal sealed class StartedHealthCheck(IHostApplicationLifetime lifetime) : IH
 }
 
 /// <summary>
-/// Fails while a deployed app waits for the platform to provision a file the libraries host, and passes once every one
-/// is there. See <see cref="ProvisionedSecretsWait"/>.
+/// Fails while a deployed app waits for the platform to provision a file the libraries host, or holds one it cannot
+/// use, and passes once every one is there and usable. See <see cref="ProvisionedSecretsWait"/>.
 /// </summary>
 /// <param name="wait">The files the app waits for.</param>
 internal sealed class ProvisionedSecretsHealthCheck(ProvisionedSecretsWait wait) : IHealthCheck
@@ -106,9 +106,9 @@ internal sealed class ProvisionedSecretsHealthCheck(ProvisionedSecretsWait wait)
         CancellationToken cancellationToken = default
     )
     {
-        IReadOnlyList<ProvisionedSecretFile> missing = wait.Missing();
+        string? whyNotReady = wait.WhyNotReady();
         return Task.FromResult(
-            missing.Count == 0 ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(wait.Describe(missing))
+            whyNotReady is null ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(whyNotReady)
         );
     }
 }

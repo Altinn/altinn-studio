@@ -81,6 +81,94 @@ public sealed class AppCodesStartupCheckTests : IDisposable
         );
     }
 
+    /// <summary>
+    /// Readiness holds the codes to the rule the startup check holds them to. Codes the platform writes after the app
+    /// has started, and that the app cannot use, keep it not ready, and codes it can use turn it ready, without a
+    /// restart.
+    /// </summary>
+    [Fact]
+    public async Task NotReady_WhileDeployedCodesCannotBeUsed_ReadyOnceTheyCan()
+    {
+        RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
+        await using ServiceProvider services = Build(_platformHostName);
+        await Check(services).StartAsync(CancellationToken.None);
+        var wait = services.GetRequiredService<ProvisionedSecretsWait>();
+        Assert.Contains(
+            "waits for the platform to provision app-codes.json",
+            wait.WhyNotReady(),
+            StringComparison.Ordinal
+        );
+
+        await File.WriteAllTextAsync(AppCodesPath(), """{ "AppCodes": { "WorkflowEngineCallback": [] } }""");
+        string? whyNotReady = await Until(
+            wait,
+            why => why?.Contains("cannot use app-codes.json", StringComparison.Ordinal) == true
+        );
+        Assert.Contains("WorkflowEngineCallback is not configured", whyNotReady, StringComparison.Ordinal);
+        Assert.DoesNotContain("waits for", whyNotReady, StringComparison.Ordinal);
+
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
+        Assert.Null(await Until(wait, why => why is null));
+    }
+
+    /// <summary>
+    /// The rule depends on the time, and readiness holds the codes to it now, not when they were read: an app whose
+    /// last code expires turns not ready without its file changing.
+    /// </summary>
+    [Fact]
+    public async Task NotReady_OnceEveryCodeHasExpired()
+    {
+        RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
+        DateTimeOffset expiresAt = DateTimeOffset.UtcNow.AddSeconds(2);
+        await File.WriteAllTextAsync(
+            AppCodesPath(),
+            $$"""
+            {
+              "AppCodes": {
+                "WorkflowEngineCallback": [
+                  { "Id": "soon", "Code": "a-code-that-is-long-enough", "ExpiresAt": "{{expiresAt:O}}" }
+                ]
+              }
+            }
+            """
+        );
+        await using ServiceProvider services = Build(_platformHostName);
+        await Check(services).StartAsync(CancellationToken.None);
+        var wait = services.GetRequiredService<ProvisionedSecretsWait>();
+        Assert.Null(wait.WhyNotReady());
+
+        string? whyNotReady = await Until(wait, why => why is not null);
+        Assert.Contains("only expired codes", whyNotReady, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A local run is never kept from being ready by the codes: it does not start without codes it can use.
+    /// </summary>
+    [Fact]
+    public async Task Ready_InALocalRun()
+    {
+        await using ServiceProvider services = Build(_localtestHostName);
+
+        Assert.Null(services.GetRequiredService<ProvisionedSecretsWait>().WhyNotReady());
+    }
+
+    /// <summary>
+    /// Asks <paramref name="wait"/> why the app is not ready until the answer meets <paramref name="done"/>. The
+    /// libraries poll the files, so a change reaches the app within seconds rather than at once.
+    /// </summary>
+    private static async Task<string?> Until(ProvisionedSecretsWait wait, Func<string?, bool> done)
+    {
+        string? whyNotReady = wait.WhyNotReady();
+        for (var deadline = DateTime.UtcNow.AddSeconds(30); !done(whyNotReady) && DateTime.UtcNow < deadline; )
+        {
+            await Task.Delay(100);
+            whyNotReady = wait.WhyNotReady();
+        }
+
+        Assert.True(done(whyNotReady), whyNotReady);
+        return whyNotReady;
+    }
+
     private string AppCodesPath() =>
         Path.Join(
             RuntimeDirectoryTestEnvironment.ProvisionedSecretsOf(_runtimeDirectory),

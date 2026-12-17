@@ -15,7 +15,8 @@ namespace Altinn.App.Core.Features.Maskinporten;
 /// <see cref="ProvisionedSecretsWait"/>). Credentials that are there but incomplete are a platform fault rather
 /// than something the app can do anything about, and stopping the host puts it in front of an operator - with the
 /// validator's message, which names the file the platform provisions into - instead of leaving it to a token
-/// request that fails hours later.</para>
+/// request that fails hours later. Credentials that turn incomplete after startup make the app not ready, by the same
+/// validators.</para>
 /// <para>A local run starts without one. Most apps never call a Maskinporten-protected API, and a developer
 /// working on one of those should not have to store a client before the app will start. The first token
 /// request fails instead, through <see cref="MaskinportenClient.Settings"/>, carrying the same validator's

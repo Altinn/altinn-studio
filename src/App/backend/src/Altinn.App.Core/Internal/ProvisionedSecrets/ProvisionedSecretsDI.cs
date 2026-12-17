@@ -28,9 +28,11 @@ internal static class ProvisionedSecretsDI
     }
 
     /// <summary>
-    /// Binds <typeparamref name="TOptions"/> to the contents of <paramref name="file"/>. Registered by hand
+    /// <para>Binds <typeparamref name="TOptions"/> to the contents of <paramref name="file"/>. Registered by hand
     /// rather than through <c>OptionsBuilder.Bind</c> so that the private configuration root holding the
-    /// provisioned secrets is created — and disposed — by the container.
+    /// provisioned secrets is created — and disposed — by the container.</para>
+    /// <para>The validators of <typeparamref name="TOptions"/> are the file's <see cref="IProvisionedSecretRule"/>,
+    /// which readiness holds the file to as well.</para>
     /// </summary>
     /// <typeparam name="TOptions">The options type the file's contents bind to.</typeparam>
     /// <param name="services">The service collection</param>
@@ -51,6 +53,15 @@ internal static class ProvisionedSecretsDI
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IOptionsChangeTokenSource<TOptions>, ProvisionedOptions<TOptions>>(
                 sp => new ProvisionedOptions<TOptions>(sp.GetRequiredService<ProvisionedSecrets>(), file)
+            )
+        );
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IProvisionedSecretRule, ProvisionedOptionsRule<TOptions>>(
+                sp => new ProvisionedOptionsRule<TOptions>(
+                    file,
+                    sp.GetRequiredService<IOptionsMonitor<TOptions>>(),
+                    sp.GetServices<IValidateOptions<TOptions>>()
+                )
             )
         );
 

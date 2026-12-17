@@ -10,7 +10,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 /// <para>Reads the app's callback verification codes at host startup, so that codes
 /// <see cref="WorkflowCallbackAppCodesValidator"/> refuses stop the host rather than the first callback.</para>
 /// <para>A deployed app whose codes the platform has not written yet starts without them and is not ready until they
-/// are there (see <see cref="ProvisionedSecretsWait"/>). A local run gets its codes from studioctl, and does not start
+/// are there and the validator accepts them (see <see cref="ProvisionedSecretsWait"/>). A local run gets its codes from studioctl, and does not start
 /// without them.</para>
 /// </summary>
 /// <param name="options">The monitor the codes are bound through.</param>
