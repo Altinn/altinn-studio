@@ -1,5 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -74,6 +75,69 @@ public sealed class CSharpSemanticsTests
                 });
             }
         );
+
+    [Fact]
+    public void PartialDeclarationsStayInPathOrderWhenFilesAreAddedOrReplaced()
+    {
+        var project = TestProject.Referencing();
+        var app = UpgradeRun.Snapshot(
+            TestApp
+                .Empty()
+                .WithFile("App/Z.cs", "partial class Model { int Z; }")
+                .WithFile("App/B.cs", "partial class Model { int B; }")
+        );
+        Assert.Equal(["App/B.cs", "App/Z.cs"], Paths(app));
+        app = app.With(
+            AppPath.Parse("App/A.cs"),
+            new AppFileContent(() => "partial class Model { int A; }"u8.ToArray())
+        );
+        Assert.Equal(["App/A.cs", "App/B.cs", "App/Z.cs"], Paths(app));
+        app = app.With(
+            AppPath.Parse("App/B.cs"),
+            new AppFileContent(() => "partial class Model { int Changed; }"u8.ToArray())
+        );
+        Assert.Equal(["App/A.cs", "App/B.cs", "App/Z.cs"], Paths(app));
+
+        IEnumerable<string> Paths(AppSnapshot snapshot)
+        {
+            var code = CompiledCode.Of(snapshot, _code, project);
+            var file = snapshot.Find(AppPath.Parse("App/B.cs"));
+            Assert.NotNull(file);
+            var model = code.Semantics(code.Tree(file));
+            Assert.NotNull(model);
+            return model.Compilation.SyntaxTrees.Select(source => source.FilePath);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void OnlyReusesBuildTreesWithTheSnapshotTextAndProjectOptions(bool rewritten, bool differentOptions)
+    {
+        const string source = "#if PROJECT\nclass Original { }\n#endif\n";
+        var snapshot = UpgradeRun.Snapshot(TestApp.Empty().WithFile("App/A.cs", source));
+        var file = snapshot.Find(AppPath.Parse("App/A.cs"));
+        Assert.NotNull(file);
+        var options = CSharpDocument.WithoutProject.WithPreprocessorSymbols("PROJECT");
+        var built = CSharpSyntaxTree.ParseText(
+            rewritten ? "class Generated { }" : source,
+            differentOptions ? CSharpDocument.WithoutProject : options,
+            file.Path.Value,
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+        var project = new CSharpProject(
+            options,
+            TestProject.Referencing(options).WithoutCode,
+            sourceTrees: new Dictionary<AppPath, (AppFileContent, SyntaxTree)> { [file.Path] = (file.Content, built) }
+        );
+
+        var tree = CompiledCode.Of(snapshot, _code, project).Tree(file);
+
+        Assert.Equal(source, tree.ToString());
+        Assert.Equal(options, tree.Options);
+        Assert.Equal(!rewritten && !differentOptions, ReferenceEquals(built, tree));
+    }
 
     [Fact]
     public async Task ANameMeansWhatTheFilesCompiledTogetherAndTheReferencesOfTheProjectSay()

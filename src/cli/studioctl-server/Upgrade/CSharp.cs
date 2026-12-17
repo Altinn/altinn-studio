@@ -74,12 +74,15 @@ internal sealed class CSharpProject(
 
     public bool Compiles(AppPath file) => notCompiled?.Contains(file) != true;
 
-    internal bool TryGetSourceTree(SnapshotFile file, [NotNullWhen(true)] out SyntaxTree? tree)
+    internal bool TryGetSourceTree(SnapshotFile file, CSharpDocument document, [NotNullWhen(true)] out SyntaxTree? tree)
     {
         if (
             sourceTrees is not null
             && sourceTrees.TryGetValue(file.Path, out var entry)
             && ReferenceEquals(entry.Content, file.Content)
+            // Build targets can rewrite files in the private folder before MSBuild reads them.
+            && parseOptions.Equals(entry.Tree.Options)
+            && document.Matches(entry.Tree)
         )
         {
             tree = entry.Tree;
@@ -151,6 +154,8 @@ internal sealed class CSharpDocument
         return new AppFileContent(bytes, kind, new CSharpDocument(root, _encoding));
     }
 
+    internal bool Matches(SyntaxTree tree) => _text?.ContentEquals(tree.GetText()) == true;
+
     internal static bool IsUnicode(ReadOnlySpan<byte> bytes) => HasByteOrderMark(bytes) || Utf8.IsValid(bytes);
 
     private static bool HasByteOrderMark(ReadOnlySpan<byte> bytes) =>
@@ -219,7 +224,8 @@ internal sealed class CompiledCode : ISnapshotView
     {
         var options = _project?.ParseOptions ?? CSharpDocument.WithoutProject;
         var builder = _byPath.ToBuilder();
-        var treeOps = new List<(SyntaxTree? OldTree, SyntaxTree? NewTree)>(changes.Count);
+        var treeOps = new List<(SyntaxTree OldTree, SyntaxTree? NewTree)>(changes.Count);
+        var addedTree = false;
         var anyChange = false;
         foreach (var (path, updated) in changes)
         {
@@ -242,8 +248,10 @@ internal sealed class CompiledCode : ISnapshotView
                 anyChange = true;
                 var oldCompiled = hadOld && _project?.Compiles(oldEntry.File.Path) == true ? oldEntry.Tree : null;
                 var newCompiled = _project?.Compiles(updated.Path) == true ? newTree : null;
-                if (oldCompiled is not null || newCompiled is not null)
+                if (oldCompiled is not null)
                     treeOps.Add((oldCompiled, newCompiled));
+                else if (newCompiled is not null)
+                    addedTree = true;
             }
         }
 
@@ -251,42 +259,30 @@ internal sealed class CompiledCode : ISnapshotView
             return this;
 
         var nextByPath = builder.ToImmutable();
+        // Roslyn uses tree order for members of partial types. AddSyntaxTrees appends, so rebuild in path
+        // order when inserting a file. Replacements and removals preserve that order.
         Lazy<CSharpCompilation?> nextCompilation;
-        if (_project is null)
-        {
-            nextCompilation = new Lazy<CSharpCompilation?>(() => null);
-        }
-        else if (treeOps.Count == 0 && _compilation.IsValueCreated)
-        {
-            var unchanged = _compilation.Value;
-            nextCompilation = new Lazy<CSharpCompilation?>(() => unchanged);
-        }
-        else if (_compilation.IsValueCreated && _compilation.Value is { } prev && treeOps.Count <= 16)
-        {
+        if (!addedTree && treeOps.Count == 0)
+            nextCompilation = _compilation;
+        else if (!addedTree && treeOps.Count <= 16 && _compilation.IsValueCreated && _compilation.Value is { } prev)
             nextCompilation = new Lazy<CSharpCompilation?>(() => ApplyTreeOps(prev, treeOps));
-        }
         else
-        {
             nextCompilation = CreateFullCompilation(_project, nextByPath);
-        }
 
         return new CompiledCode(_kind, _project, nextByPath, nextCompilation);
     }
 
     private static CSharpCompilation ApplyTreeOps(
         CSharpCompilation compilation,
-        List<(SyntaxTree? OldTree, SyntaxTree? NewTree)> ops
+        List<(SyntaxTree OldTree, SyntaxTree? NewTree)> ops
     )
     {
         var current = compilation;
         foreach (var (oldTree, newTree) in ops)
         {
-            if (oldTree is not null && newTree is not null)
-                current = current.ReplaceSyntaxTree(oldTree, newTree);
-            else if (oldTree is not null)
-                current = current.RemoveSyntaxTrees(oldTree);
-            else if (newTree is not null)
-                current = current.AddSyntaxTrees(newTree);
+            current = newTree is null
+                ? current.RemoveSyntaxTrees(oldTree)
+                : current.ReplaceSyntaxTree(oldTree, newTree);
         }
         return current;
     }
@@ -297,7 +293,10 @@ internal sealed class CompiledCode : ISnapshotView
     ) =>
         new(() =>
             project?.WithoutCode.AddSyntaxTrees(
-                byPath.Values.Where(entry => project.Compiles(entry.File.Path)).Select(entry => entry.Tree)
+                byPath
+                    .Values.Where(entry => project.Compiles(entry.File.Path))
+                    .OrderBy(entry => entry.File.Path)
+                    .Select(entry => entry.Tree)
             )
         );
 
@@ -306,10 +305,13 @@ internal sealed class CompiledCode : ISnapshotView
         CSharpProject? project,
         CSharpParseOptions options,
         SnapshotFile file
-    ) =>
-        project is not null && project.TryGetSourceTree(file, out var cached)
+    )
+    {
+        var document = Document(kind, file);
+        return project is not null && project.TryGetSourceTree(file, document, out var cached)
             ? cached
-            : Document(kind, file).Tree(options, file.Path);
+            : document.Tree(options, file.Path);
+    }
 
     private static CSharpDocument Document(CSharpFiles kind, SnapshotFile file) =>
         file.Content.Open(kind) as CSharpDocument

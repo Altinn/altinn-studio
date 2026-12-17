@@ -70,10 +70,11 @@ internal sealed class CorrespondenceApis : IMigration
         {
             var files = run.Open(code);
             var names = CSharpNames.Of(files.Select(file => file.Root));
+            var hasGlobalAliases = names.HasGlobalAliases(files);
             foreach (var file in files)
             {
                 var index = CSharpFileIndex.Of(file.Root);
-                var hasAlias = index.HasUsingAlias || names.HasGlobalAliases;
+                var hasAlias = index.HasUsingAlias || hasGlobalAliases;
                 var changes = new Changes(file, new Meaning(file.Semantics, names, hasAlias), index);
                 changes.Find();
                 foreach (var finding in changes.Findings)

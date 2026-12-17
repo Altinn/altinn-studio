@@ -109,8 +109,21 @@ internal sealed class CSharpNames
         public string[] Declared { get; } = declared;
     }
 
-    /// <summary>Whether any file in the app declares a global <c>using Alias = ...;</c> directive.</summary>
-    public bool HasGlobalAliases => _globalAliases.Count > 0;
+    /// <summary>Whether a global alias can hide a type name, including aliases in generated or linked files.</summary>
+    public bool HasGlobalAliases(IEnumerable<CSharpFile> files)
+    {
+        if (_globalAliases.Count > 0)
+            return true;
+        var compilation = files
+            .Select(file => file.Semantics?.Compilation)
+            .FirstOrDefault(project => project is not null);
+        return compilation?.SyntaxTrees.Any(tree =>
+                tree.GetCompilationUnitRoot()
+                    .Usings.Any(directive =>
+                        directive.Alias is not null && directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)
+                    )
+            ) == true;
+    }
 
     /// <summary>Whether the app declares a type of this name.</summary>
     public bool Declares(string name) => _declared.Contains(name);
