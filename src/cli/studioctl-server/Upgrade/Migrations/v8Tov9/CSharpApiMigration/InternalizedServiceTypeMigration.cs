@@ -18,10 +18,10 @@ namespace Altinn.Studio.Cli.Upgrade.v8Tov9.CSharpApiMigration;
 /// afterwards or reported in full by <see cref="InternalizedServiceTypeDetector"/>, never half of each. That needs
 /// the app's v8 compilation; without one nothing is rewritten.</p>
 /// <p>A reference can be migrated when it is the type of a field, local, parameter, property or return value, the
-/// type argument of <c>GetService</c> or <c>GetRequiredService</c>, or a registration that stands alone as a
-/// statement and passes no factory or instance: the class for its own interface, or the class by itself. Anything
-/// else names the class in a way an interface cannot stand in for, such as <c>new</c>, a base list, a cast or
-/// <c>typeof</c>.</p>
+/// type argument of <c>GetRequiredService</c>, or of <c>GetService</c> when the app registers the class by itself,
+/// or a registration that stands alone as a statement and passes no factory or instance: the class for its own
+/// interface, or the class by itself. Anything else names the class in a way an interface cannot stand in for,
+/// such as <c>new</c>, a base list, a cast or <c>typeof</c>.</p>
 /// <p>A registration is removed only when it gives the class the lifetime the libraries give it. With another
 /// lifetime it can be the one that decides how long the service lives, as it is when the app registers before the
 /// libraries do, and the app has to choose what replaces it.</p>
@@ -257,6 +257,8 @@ internal sealed partial class InternalizedServiceTypeMigration
         }
 
         var takesTheUnnamedHttpClient = false;
+        var looksUpTheClassOptionally = false;
+        var registersTheClassByItself = false;
         var retypes = new List<(ScannedCSharpFile File, TypeSyntax Node)>();
         var removals = new List<(ScannedCSharpFile File, ExpressionStatementSyntax Statement)>();
         foreach (var file in naming)
@@ -295,11 +297,13 @@ internal sealed partial class InternalizedServiceTypeMigration
                 if (IsDeclaredType(node) || IsResolvedService(call))
                 {
                     retypes.Add((file, node));
+                    looksUpTheClassOptionally |= call is { Method: "GetService" };
                 }
                 else if (RemovableRegistration(call, node, type, model, contract, cancellationToken) is { } statement)
                 {
                     removals.Add((file, statement));
                     takesTheUnnamedHttpClient |= type.TypedClient && call is { Method: not "AddHttpClient" };
+                    registersTheClassByItself |= call is { TypeArguments.Arguments.Count: 1 };
                 }
                 else
                 {
@@ -309,6 +313,12 @@ internal sealed partial class InternalizedServiceTypeMigration
         }
 
         if (retypes.Count == 0 && removals.Count == 0)
+        {
+            return null;
+        }
+
+        // A class the app does not register by itself is not found by `GetService`, where the interface would be.
+        if (looksUpTheClassOptionally && !registersTheClassByItself)
         {
             return null;
         }

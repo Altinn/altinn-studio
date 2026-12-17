@@ -264,7 +264,8 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     {
                         ArgumentNullException.ThrowIfNull(dataClient);
                         _dataClient = dataClient ?? throw new ArgumentNullException(nameof(dataClient));
-                        _pdf = services.GetService<PdfService>();
+                        _pdf = services.GetRequiredService<PdfService>();
+                        _ = services.GetService<DataClient>();
                     }
 
                     private DataClient Client => this._dataClient;
@@ -288,7 +289,8 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
         var handler = _app.Read("logic/Handler.cs");
         Assert.Contains("private readonly global::Altinn.App.Core.Internal.Data.IDataClient _dataClient;", handler);
         Assert.Contains("private readonly global::Altinn.App.Core.Internal.Pdf.IPdfService? _pdf;", handler);
-        Assert.Contains("services.GetService<global::Altinn.App.Core.Internal.Pdf.IPdfService>()", handler);
+        Assert.Contains("services.GetRequiredService<global::Altinn.App.Core.Internal.Pdf.IPdfService>()", handler);
+        Assert.Contains("services.GetService<global::Altinn.App.Core.Internal.Data.IDataClient>()", handler);
         var program = _app.Read("Program.cs");
         Assert.Contains("services.AddTransient<Handler>();", program);
         Assert.DoesNotContain("DataClient", program);
@@ -379,6 +381,26 @@ public sealed class InternalizedServiceTypeMigrationTests : IDisposable
                     public Handler(DataClient dataClient) => _dataClient = dataClient;
 
                 {{members}}
+                }
+                """;
+        Write("logic/Handler.cs", source);
+
+        var result = Migrate();
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(source.ReplaceLineEndings("\n"), _app.Read("logic/Handler.cs"));
+    }
+
+    [Fact]
+    public void OptionalLookupOfAClassTheAppDoesNotRegister_IsLeftAlone()
+    {
+        // The lookup finds nothing in v8, and would find the libraries' registration as the interface.
+        var source =
+            Usings
+            + """
+                public class Handler(IServiceProvider services)
+                {
+                    public bool Enabled => services.GetService<DataClient>() is not null;
                 }
                 """;
         Write("logic/Handler.cs", source);
