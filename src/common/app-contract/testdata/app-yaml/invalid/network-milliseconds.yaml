@@ -1,6 +1,0 @@
-# expect: /spec/network/connectTimeoutSeconds 6:28-6:34 NotAWholeNumber value=3000ms
-apiVersion: altinn.studio/v1
-kind: App
-spec:
-  network:
-    connectTimeoutSeconds: 3000ms

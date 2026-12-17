@@ -111,6 +111,7 @@ internal sealed class DeploymentSpec : IMigration
             if (secrets is not null)
                 run.Report(secrets.Finding);
             ReportSettings(run, deployment, app);
+            ReportServiceOwnerHosts(run, deployment, app);
             RemoveCarriedOver(run, deployment, valuesFiles, templateFiles, chart);
         });
     }
@@ -149,9 +150,8 @@ internal sealed class DeploymentSpec : IMigration
                 ("secrets", settings.Secrets),
                 ("identity", settings.Identity),
                 ("routes", settings.Routes),
-                ("healthChecks", settings.HealthChecks),
+                ("health", settings.Health),
                 ("shutdown", settings.Shutdown),
-                ("network", settings.Network),
             }
                 .Where(field => field.Value is not null)
                 .Select(field => prefix + field.Name);
@@ -165,9 +165,8 @@ internal sealed class DeploymentSpec : IMigration
                         {
                             Identity = e.Identity,
                             Routes = e.Routes,
-                            HealthChecks = e.HealthChecks,
+                            Health = e.Health,
                             Shutdown = e.Shutdown,
-                            Network = e.Network,
                         }
                     )
                 )
@@ -196,6 +195,32 @@ internal sealed class DeploymentSpec : IMigration
         }
     }
 
+    // The routes to the app's own path on other names of its service owner, which v9 serves for every app of the service
+    // owner when Studio's deploy has the names.
+    private static void ReportServiceOwnerHosts(MigrationRun run, V8Deployment deployment, AppIdentifier? app)
+    {
+        if (deployment.ServiceOwnerHosts.Count == 0)
+            return;
+        var path = app is { } id ? $"/{id.Org}/{id.App}/" : "/<org>/<app>/";
+        var hosts = string.Join(", ", deployment.ServiceOwnerHosts);
+        run.Report(
+            Finding.Info(
+                "v9.deployment.serviceOwnerHosts",
+                $"Left out the routes to {path} on {hosts}: Studio serves each other name of a service owner for all "
+                    + "its apps, on each app's own path. If the app does not answer there on v9, ask Altinn Studio to "
+                    + "add the name for the service owner.",
+                [
+                    .. deployment
+                        .Settings.Where(s =>
+                            s.Key is "spec.routes" or "customIngressRoutes"
+                            && s.Outcome is V8SettingOutcome.Carried or V8SettingOutcome.LeftOut
+                        )
+                        .Select(s => new Evidence(s.File, s.Line, s.Key)),
+                ]
+            )
+        );
+    }
+
     private static Finding NotApplied(V8Setting setting, AppIdentifier? app)
     {
         var account = app is { } id ? $"{id.Org}-{id.App}-deployment" : "<org>-<app>-deployment";
@@ -213,8 +238,7 @@ internal sealed class DeploymentSpec : IMigration
             ),
             V8SettingReason.PodAnnotation => (
                 false,
-                $"v9 sets the annotations of the app's pods. Of them, {AppPaths.Spec} sets the network proxy's connect "
-                    + "timeout, in network.connectTimeoutSeconds."
+                "v9 sets the annotations of the app's pods, and has no setting for this one."
             ),
             V8SettingReason.ServiceAccountAnnotation => (
                 false,
@@ -231,23 +255,36 @@ internal sealed class DeploymentSpec : IMigration
             ),
             V8SettingReason.AutoscalingBehavior => (
                 false,
-                $"{AppPaths.Spec} sets how fast autoscaling adds and removes replicas with waitSeconds and one rate of "
-                    + "replicas per period, in scaleUp and scaleDown of scaling.horizontal.autoscaling."
+                "v9 decides how fast autoscaling adds and removes replicas, as the v8 app chart does by default. "
+                    + $"{AppPaths.Spec} sets the number of replicas and the CPU use to aim for, in "
+                    + "scaling.horizontal.autoscaling."
             ),
             V8SettingReason.Route => (
                 true,
-                $"{AppPaths.Spec} takes routes to the app's own service, under paths on its service owner's host and on "
-                    + "other names of its service owner in the environment's domain, in routes.paths and routes.hostNames."
+                $"{AppPaths.Spec} takes routes to the app's own service under other paths on its service owner's host, "
+                    + "in routes.paths. On another name of its service owner, v9 serves only the app's own path, for "
+                    + "every app of the service owner."
             ),
             V8SettingReason.Quantity => (
                 false,
                 $"{AppPaths.Spec} takes CPU in cores or millicores above 0, such as 0.5 or 250m, and memory in Mi or Gi, "
                     + "in scaling.vertical.fixed."
             ),
+            V8SettingReason.Limit => (
+                false,
+                "v9 sets no limit of CPU or memory from the app. scaling.vertical.fixed in "
+                    + $"{AppPaths.Spec} sets what each replica is guaranteed, which the upgrade took from the requests."
+            ),
+            V8SettingReason.ShutdownTime => (
+                false,
+                $"v9 gives the app shutdown.timeoutSeconds in {AppPaths.Spec} to stop, and the network proxy "
+                    + $"{Shutdown.ProxySeconds} seconds after it. This value leaves the app none of its own, so v9 gives "
+                    + "it the default. Set shutdown.timeoutSeconds to the time the app needs."
+            ),
             V8SettingReason.InitialDelay => (
                 false,
                 "v9 holds the check off until the startup check passes, which gives the app 2 minutes by default. Set "
-                    + $"healthChecks.startup in {AppPaths.Spec} so that it gives the app as long as it needs."
+                    + $"health.startup in {AppPaths.Spec} so that it gives the app as long as it needs."
             ),
             V8SettingReason.Value => (false, $"Its value is not one that {AppPaths.Spec} takes for it."),
             _ => (false, "v9 decides this setting of the runtime, and does not apply the app's."),

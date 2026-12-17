@@ -26,7 +26,8 @@ public sealed partial class DesignTests
 
     /// <summary>
     /// A migration gets its files from the engine as documents, and changes them through writers. It does not read or
-    /// write files, take a document apart as JSON, start programs or look at the machine it runs on.
+    /// write files, take a document apart as JSON, start programs or look at the machine it runs on. It gets the
+    /// description of the app from the engine too, and does not read one itself.
     /// </summary>
     [Theory]
     [MemberData(nameof(MigrationFiles))]
@@ -78,6 +79,7 @@ public sealed partial class DesignTests
                 "Environment.GetEnvironmentVariable(name)",
                 "using System.IO;",
                 "System.IO.File.Delete(path)",
+                "var reader = new AppDescriptionReader();",
             }
         )
             Assert.Matches(OutsideTheApp(), forbidden);
@@ -117,7 +119,7 @@ public sealed partial class DesignTests
 
     [GeneratedRegex(
         @"(?<![.\w])(File|Directory|Path|Environment|Process)\.|\b(FileInfo|DirectoryInfo|FileStream|StreamReader|StreamWriter)\b"
-            + @"|using\s+(static\s+)?System\.IO\b|System\.IO\.(File|Directory|Path)\w*\b|System\.Text\.Json(?!\.Serialization\b)|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer|Converter)\b|\bNanoJson"
+            + @"|using\s+(static\s+)?System\.IO\b|System\.IO\.(File|Directory|Path)\w*\b|System\.Text\.Json(?!\.Serialization\b)|System\.Diagnostics\.Process|\bJson(Node|Object|Array|Value|Document|Element|Serializer|Converter)\b|\bNanoJson|\bAppDescriptionReader\b"
     )]
     private static partial Regex OutsideTheApp();
 }

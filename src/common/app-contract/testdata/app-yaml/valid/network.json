@@ -1,9 +1,0 @@
-{
-  "apiVersion": "altinn.studio/v1",
-  "kind": "App",
-  "spec": {
-    "network": {
-      "connectTimeoutSeconds": 30
-    }
-  }
-}

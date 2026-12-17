@@ -96,9 +96,8 @@ sealed record AppSpec
                     {
                         Identity = kept.Identity ?? added.Identity,
                         Routes = kept.Routes ?? added.Routes,
-                        HealthChecks = HealthCheckTimings.Merge(added.HealthChecks, kept.HealthChecks),
+                        Health = HealthCheckTimings.Merge(added.Health, kept.Health),
                         Shutdown = kept.Shutdown ?? added.Shutdown,
-                        Network = kept.Network ?? added.Network,
                     },
                     ({ } kept, null) => kept,
                     (null, { } added) => added,
@@ -117,9 +116,8 @@ sealed record AppSpec
         {
             Identity = Settings.Identity ?? other.Settings.Identity,
             Routes = Settings.Routes ?? other.Settings.Routes,
-            HealthChecks = HealthCheckTimings.Merge(other.Settings.HealthChecks, Settings.HealthChecks),
+            Health = HealthCheckTimings.Merge(other.Settings.Health, Settings.Health),
             Shutdown = Settings.Shutdown ?? other.Settings.Shutdown,
-            Network = Settings.Network ?? other.Settings.Network,
         };
         return new AppSpec(
             RuntimeVersion ?? other.RuntimeVersion,
@@ -147,9 +145,8 @@ sealed record AppSpec
         {
             Identity = match.Identity ?? Settings.Identity,
             Routes = match.Routes ?? Settings.Routes,
-            HealthChecks = HealthCheckTimings.Merge(Settings.HealthChecks, match.HealthChecks),
+            Health = HealthCheckTimings.Merge(Settings.Health, match.Health),
             Shutdown = match.Shutdown ?? Settings.Shutdown,
-            Network = match.Network ?? Settings.Network,
         };
     }
 }
@@ -169,17 +166,14 @@ sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets)
     /// <summary>The identity the app has in the cloud, or <c>null</c> for none.</summary>
     public WorkloadIdentity? Identity { get; init; }
 
-    /// <summary>More ways into the app than its own path, or <c>null</c> for none.</summary>
+    /// <summary>More paths into the app than its own, or <c>null</c> for none.</summary>
     public AppRoutes? Routes { get; init; }
 
     /// <summary>How the runtime checks the app's health, or <c>null</c> for the runtime's default.</summary>
-    public HealthCheckTimings? HealthChecks { get; init; }
+    public HealthCheckTimings? Health { get; init; }
 
     /// <summary>How the app stops, or <c>null</c> for the runtime's default.</summary>
     public Shutdown? Shutdown { get; init; }
-
-    /// <summary>How the app's connections behave, or <c>null</c> for the runtime's default.</summary>
-    public Network? Network { get; init; }
 }
 
 /// <summary>
@@ -206,17 +200,14 @@ sealed record EnvironmentSettings(
     /// <summary>The identity the app has in the cloud there.</summary>
     public WorkloadIdentity? Identity { get; init; }
 
-    /// <summary>The more ways into the app there.</summary>
+    /// <summary>The more paths into the app there.</summary>
     public AppRoutes? Routes { get; init; }
 
     /// <summary>How the runtime checks the app's health there.</summary>
-    public HealthCheckTimings? HealthChecks { get; init; }
+    public HealthCheckTimings? Health { get; init; }
 
     /// <summary>How the app stops there.</summary>
     public Shutdown? Shutdown { get; init; }
-
-    /// <summary>How the app's connections behave there.</summary>
-    public Network? Network { get; init; }
 }
 
 /// <summary>How the app scales. A direction left out gets the runtime's default.</summary>
@@ -242,9 +233,6 @@ abstract record HorizontalScaling
 
     /// <summary>The highest CPU use, in percent of the CPU the app requests, that autoscaling can aim for.</summary>
     public const int MaxCpuUtilization = 1000;
-
-    /// <summary>The highest memory use, in percent of the memory the app requests, that autoscaling can aim for.</summary>
-    public const int MaxMemoryUtilization = 1000;
 
     private HorizontalScaling() { }
 
@@ -272,27 +260,14 @@ abstract record HorizontalScaling
         internal SingleInstance() { }
     }
 
-    /// <summary>
-    /// Between <see cref="Min"/> and <see cref="Max"/> replicas, by the app's CPU use, and by its memory use when
-    /// <see cref="MemoryUtilization"/> is set.
-    /// </summary>
+    /// <summary>Between <see cref="Min"/> and <see cref="Max"/> replicas, by the app's CPU use.</summary>
     public sealed record Autoscaling : HorizontalScaling
     {
-        internal Autoscaling(
-            int min,
-            int max,
-            int? cpuUtilization,
-            int? memoryUtilization = null,
-            ScalingPace? scaleUp = null,
-            ScalingPace? scaleDown = null
-        )
+        internal Autoscaling(int min, int max, int? cpuUtilization)
         {
             Min = min;
             Max = max;
             CpuUtilization = cpuUtilization;
-            MemoryUtilization = memoryUtilization;
-            ScaleUp = scaleUp;
-            ScaleDown = scaleDown;
         }
 
         /// <summary>The fewest replicas, from 1 to <see cref="Max"/>.</summary>
@@ -305,52 +280,7 @@ abstract record HorizontalScaling
         /// The CPU use to aim for, in percent of the CPU the app requests, or <c>null</c> for the runtime's default.
         /// </summary>
         public int? CpuUtilization { get; }
-
-        /// <summary>
-        /// The memory use to aim for, in percent of the memory the app requests, or <c>null</c> to scale by CPU only.
-        /// With both, autoscaling runs the replicas the more demanding of the two asks for.
-        /// </summary>
-        public int? MemoryUtilization { get; }
-
-        /// <summary>How fast replicas are added, or <c>null</c> for the runtime's default.</summary>
-        public ScalingPace? ScaleUp { get; }
-
-        /// <summary>How fast replicas are removed, or <c>null</c> for the runtime's default.</summary>
-        public ScalingPace? ScaleDown { get; }
     }
-}
-
-/// <summary>
-/// How fast autoscaling changes the number of replicas in one direction. A field left out gets the runtime's default.
-/// </summary>
-/// <param name="WaitSeconds">
-/// How long the app's use has to ask for the change before autoscaling makes it, so that a short peak or dip does not
-/// add or remove replicas. From 0 to <see cref="MaxWaitSeconds"/>.
-/// </param>
-/// <param name="Rate">The most replicas autoscaling adds or removes in a period.</param>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed record ScalingPace(int? WaitSeconds, ScalingRate? Rate)
-{
-    /// <summary>The longest wait, an hour.</summary>
-    public const int MaxWaitSeconds = 3600;
-}
-
-/// <summary>At most <paramref name="Replicas"/> replicas in <paramref name="PeriodSeconds"/> seconds.</summary>
-/// <param name="Replicas">From 1 to <see cref="HorizontalScaling.MaxReplicas"/>.</param>
-/// <param name="PeriodSeconds">From 1 to <see cref="MaxPeriodSeconds"/>.</param>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed record ScalingRate(int Replicas, int PeriodSeconds)
-{
-    /// <summary>The longest period, half an hour.</summary>
-    public const int MaxPeriodSeconds = 1800;
 }
 
 /// <summary>How much CPU and memory each replica has.</summary>
@@ -363,20 +293,25 @@ abstract record VerticalScaling
 {
     private VerticalScaling() { }
 
-    /// <summary>The same requests and limits all the time.</summary>
+    /// <summary>
+    /// The same amounts all the time: what each replica is guaranteed, which the cluster sets aside for it. An amount
+    /// left out gets the runtime's default.
+    /// </summary>
     public sealed record Fixed : VerticalScaling
     {
-        internal Fixed(ComputeResources? requests, ComputeResources? limits)
+        internal Fixed(ComputeResources amounts)
         {
-            Requests = requests;
-            Limits = limits;
+            Amounts = amounts;
         }
 
-        /// <summary>What the app requests, or <c>null</c> for the runtime's default.</summary>
-        public ComputeResources? Requests { get; }
+        /// <summary>The amounts, of which there is at least one.</summary>
+        public ComputeResources Amounts { get; }
 
-        /// <summary>The most the app may use, or <c>null</c> for the runtime's default.</summary>
-        public ComputeResources? Limits { get; }
+        /// <summary>The CPU, or <c>null</c> for the runtime's default.</summary>
+        public CpuQuantity? Cpu => Amounts.Cpu;
+
+        /// <summary>The memory, or <c>null</c> for the runtime's default.</summary>
+        public MemoryQuantity? Memory => Amounts.Memory;
     }
 }
 
@@ -684,30 +619,18 @@ abstract record WorkloadIdentity
 }
 
 /// <summary>
-/// More ways into the app, besides its own path <c>/&lt;org&gt;/&lt;app&gt;/</c> on its service owner's host. The app
-/// answers on each of its hosts under each of its paths.
+/// More paths into the app, besides its own path <c>/&lt;org&gt;/&lt;app&gt;/</c>, on its service owner's host.
 /// </summary>
-/// <param name="HostNames">
-/// Other names of the service owner, each the first part of a host in the environment's domain, as the service owner's
-/// own code is in <c>&lt;org&gt;.apps.altinn.no</c>. Empty for none.
-/// </param>
 /// <param name="Paths">Other paths, such as <c>/api/</c>, each with everything under it. Empty for none.</param>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
 internal
 #endif
-sealed record AppRoutes(ValueList<string> HostNames, ValueList<string> Paths)
+sealed record AppRoutes(ValueList<string> Paths)
 {
     /// <summary>The longest path.</summary>
     public const int MaxPathLength = 200;
-
-    // A DNS label in lower case: 1 to 63 letters, digits and hyphens, not first or last.
-    internal static bool IsHostName(string value) =>
-        value.Length is > 0 and <= 63
-        && value[0] != '-'
-        && value[value.Length - 1] != '-'
-        && value.All(c => AsciiText.IsDigit(c) || c is >= 'a' and <= 'z' || c == '-');
 
     // A path from the root that ends with a slash, of names of letters, digits and the URL's unreserved . _ ~ -. Neither
     // . nor .. is a name.
@@ -783,40 +706,20 @@ sealed record HealthCheckTiming(int? IntervalSeconds, int? TimeoutSeconds, int? 
 }
 
 /// <summary>How the app stops.</summary>
-/// <param name="GracePeriodSeconds">
-/// How long the app has from when it is asked to stop until it is killed. The runtime keeps the last
-/// <see cref="ReservedSeconds"/> of it for the network proxy, so it is from <see cref="MinGracePeriodSeconds"/> to
-/// <see cref="MaxGracePeriodSeconds"/>.
+/// <param name="TimeoutSeconds">
+/// How long the app has from when it is asked to stop until it is killed, from 1 to <see cref="MaxTimeoutSeconds"/>.
+/// The runtime adds <see cref="ProxySeconds"/> for the network proxy, which stops after the app.
 /// </param>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
 internal
 #endif
-sealed record Shutdown(int GracePeriodSeconds)
+sealed record Shutdown(int TimeoutSeconds)
 {
-    /// <summary>What the runtime keeps of the grace period for the network proxy.</summary>
-    public const int ReservedSeconds = 10;
+    /// <summary>What the runtime adds to the app's time for the network proxy.</summary>
+    public const int ProxySeconds = 10;
 
-    /// <summary>The shortest grace period: a second more than the runtime keeps.</summary>
-    public const int MinGracePeriodSeconds = ReservedSeconds + 1;
-
-    /// <summary>The longest grace period, an hour.</summary>
-    public const int MaxGracePeriodSeconds = 3600;
-}
-
-/// <summary>How the app's connections behave.</summary>
-/// <param name="ConnectTimeoutSeconds">
-/// How long a connection the app opens to another service may take to open, from 1 to
-/// <see cref="MaxConnectTimeoutSeconds"/>.
-/// </param>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-sealed record Network(int ConnectTimeoutSeconds)
-{
-    /// <summary>The longest timeout, five minutes.</summary>
-    public const int MaxConnectTimeoutSeconds = 300;
+    /// <summary>The longest time, an hour.</summary>
+    public const int MaxTimeoutSeconds = 3600;
 }

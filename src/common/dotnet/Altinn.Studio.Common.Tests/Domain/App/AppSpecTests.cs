@@ -121,7 +121,7 @@ public sealed class AppSpecTests
             kind: App
             spec:
               scaling:
-                vertical: { fixed: { requests: { cpu: 1, memory: 512Mi }, limits: { cpu: 1500m } } }
+                vertical: { fixed: { cpu: 1, memory: 512Mi } }
               secrets: { names: [] }
               identity: { azure: { clientId: 0f8fad5b-d9cb-469f-a165-70867728950e } }
               routes: { paths: [/api/] }
@@ -138,18 +138,14 @@ public sealed class AppSpecTests
               scaling:
                 vertical:
                   fixed:
-                    requests:
-                      cpu: "1"
-                      memory: 512Mi
-                    limits:
-                      cpu: 1500m
+                    cpu: "1"
+                    memory: 512Mi
               secrets:
                 names: []
               identity:
                 azure:
                   clientId: 0f8fad5b-d9cb-469f-a165-70867728950e
               routes:
-                hostNames: []
                 paths:
                   - /api/
               environments:

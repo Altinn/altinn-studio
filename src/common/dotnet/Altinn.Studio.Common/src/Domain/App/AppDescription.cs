@@ -114,10 +114,22 @@ abstract record AppDescription
         /// </summary>
         public const int LastV8FrontendMajor = 4;
 
-        private FormsApp(ProjectDescription? appProject, ValueList<ProjectDescription> projects, AppSpecFile specFile)
+        private FormsApp(
+            ProjectDescription? appProject,
+            ValueList<ProjectDescription> projects,
+            AppSpecFile specFile,
+            FormsAppLibrary? library
+        )
             : base(appProject, projects)
         {
             SpecFile = specFile;
+            BaseImageLine =
+                appProject
+                    is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
+                && project.Path.Equals(AppPaths.Project, StringComparison.Ordinal)
+                && library?.SemanticVersion is { } version
+                    ? new BaseImageLine(version.Major, dotnet.Framework)
+                    : null;
         }
 
         /// <summary>
@@ -137,6 +149,14 @@ abstract record AppDescription
         public AppSpecFile SpecFile { get; }
 
         /// <summary>
+        /// The line of forms app base images the build gives: the major of the Altinn.App package and the .NET version
+        /// <see cref="AppPaths.Project"/> builds for. It is <c>null</c> when the app's project is another, does not
+        /// build for one <see cref="DotnetTargetFramework"/>, or references no package of one version. The index page
+        /// has no part in it. Studio has images, and a default Dockerfile, only for some lines, and none of v8.
+        /// </summary>
+        public BaseImageLine? BaseImageLine { get; }
+
+        /// <summary>
         /// A forms app written for v8 or earlier of the library. The package proves it. When no project in the
         /// repository references an Altinn.App package, the index page does, by loading an app frontend of version
         /// <see cref="LastV8FrontendMajor"/> or lower.
@@ -151,7 +171,7 @@ abstract record AppDescription
                 AppSpecFile specFile,
                 FormsAppLibrary? library
             )
-                : base(appProject, projects, specFile)
+                : base(appProject, projects, specFile, library)
             {
                 LibraryReference = libraryReference;
                 FrontendVersion = frontendVersion;
@@ -185,7 +205,7 @@ abstract record AppDescription
                 FormsAppLibrary library,
                 V9Description v9
             )
-                : base(appProject, projects, specFile)
+                : base(appProject, projects, specFile, library)
             {
                 LibraryReference = libraryReference;
                 FrontendVersion = frontendVersion;
@@ -204,20 +224,6 @@ abstract record AppDescription
 
             /// <summary>What only this generation has.</summary>
             public V9Description V9 { get; }
-
-            /// <summary>
-            /// The line of forms app base images the files give: the major of <see cref="Library"/> and the .NET
-            /// version <see cref="AppPaths.Project"/> builds for. It is <c>null</c> when the app's project is
-            /// another, does not build for one <see cref="DotnetTargetFramework"/>, or the library's version is not
-            /// one version. Studio's default Dockerfile builds the app on it.
-            /// </summary>
-            public BaseImageLine? BaseImageLine =>
-                AppProject
-                    is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
-                && project.Path.Equals(AppPaths.Project, StringComparison.Ordinal)
-                && Library.SemanticVersion is { } version
-                    ? new BaseImageLine(version.Major, dotnet.Framework)
-                    : null;
         }
 
         /// <summary>
@@ -235,7 +241,7 @@ abstract record AppDescription
                 AppSpecFile specFile,
                 FormsAppLibrary library
             )
-                : base(appProject, projects, specFile)
+                : base(appProject, projects, specFile, library)
             {
                 LibraryReference = libraryReference;
                 FrontendVersion = frontendVersion;
@@ -265,7 +271,7 @@ abstract record AppDescription
                 AppSpecFile specFile,
                 UnknownGenerationReason reason
             )
-                : base(appProject, projects, specFile)
+                : base(appProject, projects, specFile, library: null)
             {
                 LibraryReference = libraryReference;
                 FrontendVersion = frontendVersion;
