@@ -29,7 +29,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - request counts are those of the kept traces: count with metrics
   - request names start with `/`, as in `POST /{org}/{app}/instances`
   - the role name stays the app's name
-- A user who must log in is sent to `PlatformFrontendSettings:LoginUrl`, the login page the frontend also uses, rather than to an address built from `PlatformSettings:ApiAuthenticationEndpoint`, which can point inside the runtime cluster. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Fixed
 
