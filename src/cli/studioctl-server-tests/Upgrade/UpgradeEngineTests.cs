@@ -1,187 +1,481 @@
-using System.Security.Cryptography;
 using Altinn.Studio.Cli.Upgrade;
-using Studioctl.Tests.Upgrade.v8Tov9;
+using Altinn.Studio.Cli.Upgrade.V8ToV9;
+using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade;
 
-/// <summary>Exercises the same public API as any consumer, without a server, Git repository or CLI.</summary>
 public sealed class UpgradeEngineTests
 {
-    [Fact]
-    public async Task PlanningReturnsVerifiedChangesAndEvidenceWithoutPublishingAnything()
-    {
-        using var app = new TempAppFolder();
-        app.WriteSourceApp();
-        app.Write("../Sibling.txt", "before");
-        const string mapping = "ui/layout-sets.json";
-        app.Write(mapping, """{"sets":[{"id":"form","tasks":["Task_1"]}]}""");
-        app.Write("ui/form/layouts/Page.json", """{"data":{"layout":[]}}""");
-        var progress = new List<UpgradeProgress>();
-        var token = TestContext.Current.CancellationToken;
-        using var plan = await new UpgradeEngine().Plan(
-            new UpgradeRequest(app.Root, UpgradeTarget.V9),
-            progress.Add,
-            token
+    private static Task<UpgradePlan> Plan(AppFolder app, IUpgrade upgrade, Action<UpgradeProgress>? progress = null) =>
+        new UpgradeEngine().Plan(
+            new UpgradeRequest(app.Root, upgrade),
+            progress,
+            TestContext.Current.CancellationToken
         );
-        Assert.Equal(UpgradeOutcome.Manual, plan.Outcome);
-        Assert.True(plan.CanApply, plan.Error);
-        Assert.Contains(progress, p => p.Id == "sdk.check");
-        Assert.Contains(progress, p => p.Id == "workspace.copy");
-        Assert.Equal("workspace.verify", progress[^1].Id);
-        Assert.Equal(UpgradeProgressState.Completed, progress[^1].State);
-        Assert.NotEmpty(plan.Steps);
-        var missing = Assert.Single(plan.Findings, f => f.Code == "layouts.missingDataType");
-        Assert.Equal(UpgradeFindingKind.Manual, missing.Kind);
-        Assert.Equal("layouts.tasks", missing.RuleId);
-        Assert.Contains(progress, step => step.Id == missing.RuleId);
-        Assert.Contains(plan.Steps, step => step.RuleId == missing.RuleId);
-        var location = Assert.Single(missing.Evidence);
-        Assert.Equal("App/" + mapping, location.Path);
-        Assert.DoesNotContain(plan.Changes, c => c.Path == location.Path);
-        var project = Assert.Single(plan.Changes, c => c.Path == "App/App.csproj");
-        Assert.NotEmpty(project.Owners);
-        Assert.Contains("net10.0", app.Read("App.csproj"), StringComparison.Ordinal);
-        Assert.False(Directory.Exists(Path.Join(app.Root, "App", "obj")));
 
-        if (plan.Changes is IList<UpgradeChange> list)
-            Assert.Throws<NotSupportedException>(() => list[0] = project with { Path = "Sibling.txt" });
+    private static V8ToV9Upgrade UpgradeWithoutSdkCheck() =>
+        new((_, minimum, _) => Task.FromResult<DotnetSdk>(new DotnetSdk.Compatible(minimum)));
 
-        var applied = new List<string>();
-        plan.Apply(applied.Add, token);
-        Assert.Equivalent(plan.Changes.Select(c => c.Path), applied);
-        Assert.Equal(applied, plan.AppliedPaths);
-        Assert.Contains("net11.0", app.Read("App.csproj"), StringComparison.Ordinal);
-        Assert.Equal("before", app.Read("../Sibling.txt"));
-        Assert.False(Directory.Exists(Path.Join(app.Root, ".git")));
-        Assert.False(plan.CanApply);
-        Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
-    }
-
-    [Fact]
-    public async Task InterruptedApplyReportsOnlyFilesThatWereActuallyInstalled()
-    {
-        using var app = new TempAppFolder();
-        app.WriteSourceApp();
-        var token = TestContext.Current.CancellationToken;
-        using var plan = await new UpgradeEngine().Plan(
-            new UpgradeRequest(app.Root, UpgradeTarget.V9),
-            cancellationToken: token
-        );
-        Assert.True(plan.CanApply, plan.Error);
-        Assert.True(plan.Changes.Count >= 2);
-        var applied = new List<string>();
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Assert.ThrowsAny<OperationCanceledException>(() =>
-            plan.Apply(
-                path =>
-                {
-                    applied.Add(path);
-                    stop.Cancel();
-                },
-                stop.Token
+    // Launch settings, Dockerfile and a project the upgrade has nothing to change in, so that a test sees only the
+    // changes it is about, with an empty NuGet configuration so package discovery stays offline.
+    private static TestApp Settled(TestApp app) =>
+        app.WithFile("NuGet.Config", "<configuration><packageSources><clear /></packageSources></configuration>")
+            .WithFile(AppPaths.Dockerfile, "FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build\n")
+            .WithFile(
+                AppPaths.App + "/" + AppPaths.LaunchSettingsInProject,
+                """{"profiles":{"App":{"commandName":"Project","dotnetRunMessages":true}}}"""
             )
+            .WithFile(
+                AppPaths.Project,
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+                  <ItemGroup><Using Include="Altinn.App.Core.Features" /></ItemGroup>
+                  <ItemGroup><ProjectReference Include="../src/Altinn.App.Api/Altinn.App.Api.csproj" /></ItemGroup>
+                </Project>
+                """
+            );
+
+    [Fact]
+    public async Task ProjectAndPackageDiagnosticsNamePathsInTheApp()
+    {
+        using var app = new AppFolder(
+            TestApp
+                .Empty()
+                .WithFile(
+                    "NuGet.Config",
+                    """<configuration><packageSources><clear /><add key="local" value="packages" /></packageSources></configuration>"""
+                )
+                .WithFile(
+                    AppPaths.Project,
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk">
+                      <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                      <ItemGroup><PackageReference Include="Missing.Example.Package" Version="1.0.0" /></ItemGroup>
+                    </Project>
+                    """
+                )
         );
-        var installed = Assert.Single(applied);
-        Assert.Equal(installed, Assert.Single(plan.AppliedPaths));
-        foreach (var change in plan.Changes)
-        {
-            var path = Path.Combine(app.Root, change.Path);
-            string? actual = File.Exists(path)
-                ? Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(path, token)))
-                : null;
-            Assert.Equal(change.Path == installed ? change.AfterHash : change.BeforeHash, actual);
-        }
-        Assert.False(plan.CanApply);
-        Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
+        var migration = new TestMigration(
+            "project",
+            migration =>
+            {
+                migration.Needs(V8Code.Analysis);
+                migration.Needs(V9Packages.Value);
+                migration.Runs(_ => { });
+            }
+        );
+        var progress = new List<UpgradeProgress>();
+
+        var plan = await Plan(app, new TestUpgrade(migration), progress.Add);
+
+        var findings = plan.Steps.SelectMany(step => step.Findings).ToList();
+        Assert.Contains(
+            findings,
+            f => f.Code == "analysis.syntax" && f.Message.Contains(app.Root, StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            findings,
+            f =>
+                f.Code == "project.packageNotRead"
+                && f.Message.Contains(app.PathOf("packages"), StringComparison.Ordinal)
+        );
+        var reported = progress.Select(p => p.Step).OfType<UpgradeStep>().SelectMany(step => step.Findings);
+        Assert.Equal(
+            findings.OrderBy(f => f.Message, StringComparer.Ordinal),
+            reported.OrderBy(f => f.Message, StringComparer.Ordinal)
+        );
     }
 
     [Fact]
-    public async Task DiscardingAPlanLeavesTheCheckoutAlone()
+    public async Task PlanningLeavesTheAppAsItIsAndApplyingChangesIt()
     {
-        using var app = new TempAppFolder();
-        app.WriteSourceApp();
-        var token = TestContext.Current.CancellationToken;
-        using var plan = await new UpgradeEngine().Plan(
-            new UpgradeRequest(app.Root, UpgradeTarget.V9),
-            cancellationToken: token
+        var legacy = TaskBindingApps.Legacy.WithFile(
+            AppPaths.Metadata,
+            """{"id":"ttd/app","dataTypes":[{"id":"model","taskId":"Task_1"}]}"""
         );
-        Assert.True(plan.CanApply, plan.Error);
-        Assert.NotEmpty(plan.Changes);
-        plan.Dispose();
+        var before = legacy.ReadText(AppPaths.Metadata);
+        using var app = new AppFolder(Settled(legacy));
+
+        var plan = await Plan(app, UpgradeWithoutSdkCheck());
+
+        Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
+        Assert.Null(plan.Problem);
+        Assert.Equal(
+            [new FileChange(AppPath.Parse(AppPaths.Metadata), FileOperation.Replace, ["app.dataTypeTaskIds"])],
+            plan.Changes
+        );
+        Assert.Equal(before, app.Text(AppPaths.Metadata));
+        Assert.True(plan.CanApply);
+
+        var applied = new List<AppPath>();
+        plan.Apply(applied.Add, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            """{"id":"ttd/app","dataTypes":[{"id":"model","taskIds":["Task_1"]}]}""",
+            app.Text(AppPaths.Metadata)
+        );
+        Assert.Equal([AppPath.Parse(AppPaths.Metadata)], applied);
         Assert.False(plan.CanApply);
-        Assert.Throws<ObjectDisposedException>(() => plan.Apply(cancellationToken: token));
-        Assert.Contains("net10.0", app.Read("App.csproj"), StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => plan.Apply(token: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AFileChangedByTwoMigrationsNamesBothInOrder()
+    {
+        using var app = new AppFolder(Names.App("a.json", "b.json"));
+
+        var plan = await Plan(
+            app,
+            new TestUpgrade(Names.Adds("one", Names.A), Names.Adds("other", Names.B), Names.Adds("two", Names.A))
+        );
+        plan.Apply(token: TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [
+                new FileChange(AppPath.Parse("a.json"), FileOperation.Replace, ["one", "two"]),
+                new FileChange(AppPath.Parse("b.json"), FileOperation.Replace, ["other"]),
+            ],
+            plan.Changes
+        );
+        Assert.Contains("""["one","two"]""", app.Text("a.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ManualWorkIsAnOutcomeAndWhatCouldBeDoneCanBeApplied()
+    {
+        using var app = new AppFolder(
+            Settled(TaskBindingApps.Legacy)
+                .WithFile(
+                    AppPaths.Metadata,
+                    """{"dataTypes":[{"id":"a","taskId":"Task_1"},{"id":"b","taskId":"Task_1","taskIds":["Task_2"]}]}"""
+                )
+        );
+
+        var plan = await Plan(app, UpgradeWithoutSdkCheck());
+        plan.Apply(token: TestContext.Current.CancellationToken);
+
+        Assert.Equal(UpgradeOutcome.Manual, plan.Outcome);
+        Assert.Equal(
+            """{"dataTypes":[{"id":"a","taskIds":["Task_1"]},{"id":"b","taskId":"Task_1","taskIds":["Task_2"]}]}""",
+            app.Text(AppPaths.Metadata)
+        );
+    }
+
+    private const string LockPath = "App/packages.lock.json";
+    private const string OldLock = """{"version":1,"dependencies":{"net8.0":{}}}""";
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task TheFinalRestoreRefreshesOnlyAnExistingLockFile(bool locked, bool hasLock)
+    {
+        var source = Settled(TestApp.MinimalV8());
+        var project = source
+            .ReadText(AppPaths.Project)
+            .Replace("net11.0", "net8.0", StringComparison.Ordinal)
+            .Replace(
+                "</PropertyGroup>",
+                $"<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile><RestoreLockedMode>{locked}</RestoreLockedMode></PropertyGroup>",
+                StringComparison.Ordinal
+            );
+        source = source.WithFile(AppPaths.Project, project);
+        using var app = new AppFolder(hasLock ? source.WithFile(LockPath, OldLock) : source);
+
+        var plan = await Plan(app, UpgradeWithoutSdkCheck());
+
+        Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
+        if (hasLock)
+        {
+            Assert.Equal(OldLock, app.Text(LockPath));
+            var step = plan.Steps[^1];
+            Assert.Equal("project.lockFiles", step.Id);
+            Assert.Equal(LockPath, Assert.Single(step.ChangedFiles).Value);
+            Assert.Equal(FindingKind.Changed, Assert.Single(step.Findings).Kind);
+            var change = Assert.Single(plan.Changes, c => c.Path.Value == LockPath);
+            Assert.Equal(FileOperation.Replace, change.Operation);
+            Assert.Equal(step.Id, Assert.Single(change.ChangedBy));
+        }
+        else
+            Assert.DoesNotContain(plan.Changes, c => c.Path.Value == LockPath);
+
+        plan.Apply(token: TestContext.Current.CancellationToken);
+
+        if (hasLock)
+        {
+            Assert.Contains("net11.0", app.Text(LockPath));
+            Assert.DoesNotContain("net8.0", app.Text(LockPath));
+        }
+        else
+            Assert.False(File.Exists(app.PathOf(LockPath)));
+    }
+
+    [Fact]
+    public async Task AFailedRestoreOfThePlannedProjectLeavesTheEditsForThePerson()
+    {
+        var source = Settled(TestApp.MinimalV8());
+        var original = source
+            .ReadText(AppPaths.Project)
+            .Replace("net11.0", "net8.0", StringComparison.Ordinal)
+            .Replace(
+                "</Project>",
+                """
+                <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+                  <PackageReference Include="Missing.Example.Package" Version="1.0.0" />
+                </ItemGroup>
+                </Project>
+                """,
+                StringComparison.Ordinal
+            );
+        using var app = new AppFolder(source.WithFile(AppPaths.Project, original).WithFile(LockPath, OldLock));
+        var progress = new List<UpgradeProgress>();
+
+        var plan = await Plan(app, UpgradeWithoutSdkCheck(), progress.Add);
+
+        Assert.Equal(UpgradeOutcome.Manual, plan.Outcome);
+        Assert.True(plan.CanApply);
+        var step = plan.Steps[^1];
+        Assert.Equal(("upgrade.verify", StepStatus.Manual), (step.Id, step.Status));
+        Assert.Equal(UpgradeProgressState.Manual, progress[^1].State);
+        var finding = Assert.Single(step.Findings);
+        Assert.Equal("project.restoreFailed", finding.Code);
+        Assert.Contains("Missing.Example.Package", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(original, app.Text(AppPaths.Project));
+        Assert.False(Directory.Exists(app.PathOf("App/obj")));
+
+        plan.Apply(token: TestContext.Current.CancellationToken);
+
+        Assert.Contains("net11.0", app.Text(AppPaths.Project), StringComparison.Ordinal);
+        Assert.Equal(OldLock, app.Text(LockPath));
+        Assert.DoesNotContain(plan.Changes, change => change.Path.Value == LockPath);
+        Assert.False(Directory.Exists(app.PathOf("App/obj")));
+    }
+
+    [Fact]
+    public async Task AnAppThatNeedsNoChangeGivesAPlanThatChangesNothing()
+    {
+        using var app = new AppFolder(Settled(TestApp.MinimalV8()));
+
+        var plan = await Plan(app, UpgradeWithoutSdkCheck());
+
+        Assert.Equal(UpgradeOutcome.Completed, plan.Outcome);
+        Assert.Empty(plan.Changes);
+    }
+
+    [Fact]
+    public async Task ARefusedUpgradeDoesNotStart()
+    {
+        using var app = new AppFolder(Names.App("a.json"));
+        var refusal = Finding.Failed("test.refused", "Not this app.");
+        var progress = new List<UpgradeProgress>();
+
+        var plan = await Plan(app, new TestUpgrade(Names.Adds("one", Names.A)) { Refusal = refusal }, progress.Add);
+
+        Assert.Equal((UpgradeOutcome.Refused, refusal), (plan.Outcome, plan.Problem));
+        Assert.False(plan.CanApply);
+        Assert.Empty(plan.Steps);
+        Assert.Empty(progress);
+    }
+
+    [Fact]
+    public async Task AnAppTheUpgradeDoesNotTakeIsNotMigrated()
+    {
+        using var app = new AppFolder(TestApp.MinimalV8());
+        var reason = Finding.Failed("test.unsupported", "Not from this version.");
+        var progress = new List<UpgradeProgress>();
+        AppDescription? asked = null;
+        var upgrade = new TestUpgrade(Names.Adds("one", Names.A))
+        {
+            NotTaken = source =>
+            {
+                asked = source;
+                return reason;
+            },
+        };
+
+        var plan = await Plan(app, upgrade, progress.Add);
+
+        Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(asked);
+        Assert.Equal((UpgradeOutcome.Unsupported, reason), (plan.Outcome, plan.Problem));
+        Assert.False(plan.CanApply);
+        Assert.Empty(plan.Steps);
+        Assert.Empty(progress);
+    }
+
+    [Fact]
+    public async Task AFailedMigrationLeavesNothingToApply()
+    {
+        using var app = new AppFolder(Names.App("a.json", "b.json"));
+        var fails = new TestMigration("fails", migration => migration.Runs(_ => throw new IOException("Broken.")));
+
+        var plan = await Plan(app, new TestUpgrade(Names.Adds("one", Names.A), fails));
+
+        Assert.Equal(UpgradeOutcome.Failed, plan.Outcome);
+        Assert.False(plan.CanApply);
+        Assert.Empty(plan.Changes);
+        Assert.Equal(["one", "fails"], plan.Steps.Select(step => step.Id));
+    }
+
+    [Fact]
+    public async Task AnUpgradeThatChangesItsOwnResultFails()
+    {
+        using var app = new AppFolder(Names.App("a.json"));
+        var appends = Names.Appends();
+        var progress = new List<UpgradeProgress>();
+
+        var plan = await Plan(app, new TestUpgrade(appends), progress.Add);
+
+        Assert.Equal(UpgradeOutcome.Failed, plan.Outcome);
+        Assert.Equal("upgrade.notStable", plan.Problem?.Code);
+        Assert.Contains("'The appends' changes a.json", plan.Problem?.Message, StringComparison.Ordinal);
+        Assert.False(plan.CanApply);
+        Assert.Equal(("upgrade.verify", UpgradeProgressState.Failed), (progress[^1].Id, progress[^1].State));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task FrontendUpgradeRetiresOnlyTheMovedLayoutsFolderWhenEmpty(bool newChild)
+    public async Task AnUpgradeWhoseMigrationFailsOnSecondRunFailsAndKeepsFirstRunSteps(bool throws)
     {
-        using var app = new TempAppFolder();
-        app.Write(
-            "views/Home/Index.cshtml",
-            """<script src="/altinn-app-frontend/3/altinn-app-frontend.js"></script>"""
+        using var app = new AppFolder(Names.App("a.json"));
+        var check = new TestMigration(
+            "check",
+            migration =>
+            {
+                var read = migration.Reads(Names.A);
+                migration.Runs(run =>
+                {
+                    var file = run.Read(read) ?? throw new InvalidOperationException("No file.");
+                    if (!Names.In(file.Document).Contains("bad"))
+                        return;
+                    if (throws)
+                        throw new InvalidOperationException("specific error");
+                    run.Report(Finding.Failed("check.invalid", "bad entry"));
+                });
+            }
         );
-        app.Write("config/texts/resource.nb.json", """{"resources":[]}""");
-        app.Write(
-            "config/applicationmetadata.json",
-            """{"dataTypes":[{"id":"model","taskId":"Task_1","appLogic":{"classRef":"Example.Model"}}]}"""
+        var progress = new List<UpgradeProgress>();
+
+        var plan = await Plan(app, new TestUpgrade(check, Names.Adds("bad", Names.A)), progress.Add);
+
+        Assert.Equal(UpgradeOutcome.Failed, plan.Outcome);
+        Assert.False(plan.CanApply);
+        Assert.Equal(["check", "bad"], plan.Steps.Select(step => step.Id));
+        Assert.Equal("upgrade.notStable", plan.Problem?.Code);
+        Assert.Contains(
+            "'The check' failed when run on its own result",
+            plan.Problem?.Message,
+            StringComparison.Ordinal
         );
-        var page = app.Write("ui/layouts/Page.json", """{"data":{"layout":[]}}""");
-        app.Write("ui/layouts/assets/notes.txt", "keep");
-        var layouts = Path.GetDirectoryName(page);
-        Assert.NotNull(layouts);
-        var unrelated = Directory.CreateDirectory(Path.Join(app.Root, "other"));
-        var token = TestContext.Current.CancellationToken;
-        var engine = new UpgradeEngine();
-        var request = new UpgradeRequest(app.Root, UpgradeTarget.FrontendV4);
-        using var plan = await engine.Plan(request, cancellationToken: token);
-
-        Assert.True(plan.CanApply, plan.Error);
-        Assert.True(File.Exists(page));
-        if (newChild)
-            Directory.CreateDirectory(Path.Join(layouts, "local"));
-
-        plan.Apply(cancellationToken: token);
-
-        Assert.True(File.Exists(Path.Join(app.Root, "App/ui/form/layouts/Page.json")));
-        Assert.Equal("keep", app.Read("ui/form/layouts/assets/notes.txt"));
-        Assert.False(File.Exists(page));
-        Assert.False(Directory.Exists(Path.Join(layouts, "assets")));
-        Assert.True(Directory.Exists(unrelated.FullName));
-        Assert.Equal(newChild, Directory.Exists(Path.Join(layouts, "local")));
-        Assert.Equal(newChild, Directory.Exists(layouts));
-        if (!newChild)
-        {
-            using var repeat = await engine.Plan(request, cancellationToken: token);
-            Assert.True(repeat.CanApply, repeat.Error);
-            Assert.DoesNotContain("No layouts folder found", repeat.Output, StringComparison.Ordinal);
-        }
+        Assert.Contains(throws ? "specific error" : "bad entry", plan.Problem?.Message, StringComparison.Ordinal);
+        Assert.Equal(("upgrade.verify", UpgradeProgressState.Failed), (progress[^1].Id, progress[^1].State));
     }
 
-    [Theory]
-    [InlineData(UpgradeTarget.BackendV8, UpgradeOutcome.Unsupported)]
-    [InlineData(UpgradeTarget.FrontendV4, UpgradeOutcome.Failed)]
-    [InlineData(UpgradeTarget.V9, UpgradeOutcome.Refused)]
-    public async Task NoCandidateIsExposedOnFailure(UpgradeTarget target, UpgradeOutcome expected)
+    [Fact]
+    public async Task TheUpgradeChecksTheAppBeforeAndAfter()
     {
-        using var app = new TempAppFolder();
-        app.Write("App.csproj", "<Project/>");
-        var engine = new UpgradeEngine(
-            (_, _, _) => Task.FromResult<UpgradeFinding?>(UpgradeFinding.Failed("sdk.start", "dotnet could not start"))
-        );
-        var token = TestContext.Current.CancellationToken;
-        using var plan = await engine.Plan(new UpgradeRequest(app.Root, target), cancellationToken: token);
-        Assert.Equal(expected, plan.Outcome);
+        using var app = new AppFolder(TestApp.MinimalV8());
+        var problem = Finding.Failed("test.wrong", "Not what was meant.");
+
+        var plan = await Plan(app, new TestUpgrade { Problem = problem });
+
+        Assert.Equal((UpgradeOutcome.Failed, problem), (plan.Outcome, plan.Problem));
         Assert.False(plan.CanApply);
-        Assert.Empty(plan.Changes);
-        if (target == UpgradeTarget.V9)
-            Assert.Equal("sdk.start", plan.Problem?.Code);
-        else
-            Assert.NotEmpty(plan.Error);
-        Assert.DoesNotContain("studioctl-upgrade-", plan.Error, StringComparison.Ordinal);
-        Assert.Throws<InvalidOperationException>(() => plan.Apply(cancellationToken: token));
-        Assert.Equal("<Project/>", app.Read("App.csproj"));
+    }
+
+    [Fact]
+    public async Task APlanIsNotAppliedToAFileThatChangedSinceItWasMade()
+    {
+        using var app = new AppFolder(Names.App("a.json", "b.json"));
+        var plan = await Plan(app, new TestUpgrade(Names.Adds("one", Names.A), Names.Adds("two", Names.B)));
+        var changed = Names.None + "\n";
+        app.Write("b.json", changed);
+
+        Assert.Throws<IOException>(() => plan.Apply(token: TestContext.Current.CancellationToken));
+
+        Assert.Equal(Names.None, app.Text("a.json"));
+        Assert.Equal(changed, app.Text("b.json"));
+    }
+
+    [Fact]
+    public async Task AnAppThatCannotBeReadFromDiskFails()
+    {
+        using var app = new AppFolder(Names.App("a.json"));
+        File.CreateSymbolicLink(app.PathOf("link.json"), app.PathOf("a.json"));
+
+        var plan = await Plan(app, new TestUpgrade(Names.Adds("one", Names.A)));
+
+        Assert.Equal((UpgradeOutcome.Failed, "upgrade.interrupted"), (plan.Outcome, plan.Problem?.Code));
+    }
+
+    [Fact]
+    public async Task CancellingWaitsForStartedDerivationsBeforeRemovingTheToolFolder()
+    {
+        var testToken = TestContext.Current.CancellationToken;
+        using var app = new AppFolder(Names.App("a.json"));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        var entered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var value = Derived.ByTools<string>(
+            "slow",
+            "tool",
+            async (_, folder) =>
+            {
+                entered.SetResult(folder.Path);
+                await release.Task.WaitAsync(testToken);
+                finished.SetResult();
+                return "done";
+            }
+        );
+        using var barrier = new Barrier(2, _ => running.TrySetResult());
+        TestMigration Cancels(string id) =>
+            new(
+                id,
+                migration =>
+                    migration.Runs(run =>
+                    {
+                        if (!barrier.SignalAndWait(TimeSpan.FromSeconds(10), run.Token))
+                            throw new TimeoutException("The other migration did not start.");
+                        run.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
+                        run.Token.ThrowIfCancellationRequested();
+                    })
+            );
+        var later = new TestMigration(
+            "later",
+            migration =>
+            {
+                migration.Requires("one");
+                migration.Needs(value);
+                migration.Runs(_ => { });
+            }
+        );
+
+        var planning = new UpgradeEngine().Plan(
+            new UpgradeRequest(app.Root, new TestUpgrade(Cancels("one"), Cancels("two"), later)),
+            token: cancel.Token
+        );
+        var path = await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), testToken);
+        await running.Task.WaitAsync(TimeSpan.FromSeconds(10), testToken);
+        await cancel.CancelAsync();
+
+        try
+        {
+            var first = await Task.WhenAny(planning, Task.Delay(300, testToken));
+            Assert.NotSame(planning, first);
+            Assert.False(finished.Task.IsCompleted);
+            Assert.True(Directory.Exists(path));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(10), testToken);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => planning);
+        }
+
+        Assert.False(Directory.Exists(path));
     }
 }

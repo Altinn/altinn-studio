@@ -36,6 +36,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` leaves the app untouched when it cannot select a target version, while still reporting independent checks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
 - `studioctl app upgrade v9` no longer tells you to register only one `IOnProcessEndedHandler` when it reports `IProcessEnd` or `IAppEvents`, since version 9 now runs every one an app registers. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
+- `studioctl app upgrade` for `frontend-v4`, `backend-v8` and `v9` ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
+    - reports what each step found and changed
+    - summarizes unchanged steps unless you use `--json`
+    - preserves formatting, comments and line endings in unchanged sections
+    - `v9` lists referenced v8 packages without a v9 version for you to update
+    - `v9` warns when your code loses a transitive dependency
 - `studioctl app upgrade v9` reports TODO only for steps you must finish by hand: ([#22616](https://github.com/Altinn/altinn-studio/pull/22616))
     - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
     - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
@@ -59,6 +65,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - On affected Windows 11 installations, `studioctl app run` no longer times out with "no matching app metadata endpoint was discovered" when the app is already listening. ([#21931](https://github.com/Altinn/altinn-studio/pull/21931))
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
 - Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
+- `studioctl app upgrade backend-v8` no longer leaves an app that fails to restore with `NU1605` for `Swashbuckle.AspNetCore`, or to compile because a `using` directive is missing. ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
 
 ## [0.1.0-preview.36] - 2026-12-08
 

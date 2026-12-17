@@ -117,7 +117,7 @@ internal static class Endpoints
             return Results.BadRequest(new CommandResponse(result.Message));
 
         return Results.Ok(
-            new UpgradeResponse(result.Message, result.ExitCode, result.Output, result.Error, [.. ProjectSteps(result)])
+            new UpgradeResponse(result.Message, result.ExitCode, result.Error, [.. ProjectSteps(result)])
         );
     }
 
@@ -125,48 +125,45 @@ internal static class Endpoints
     {
         if (result.Steps.Count == 0)
             yield break;
-        foreach (var step in ProjectSteps(result.Steps, result.Paths))
+        foreach (var step in ProjectSteps(result.Steps))
             yield return step;
-        if (result.StagingStep is { Findings: [{ IsFailure: false }] } staging)
-            yield return ToStepResponse(staging, result.Paths);
+        if (result.StagingStep is { Findings: [{ Kind: not FindingKind.Failed }] } staging)
+            yield return ToStepResponse(staging);
     }
 
-    internal static IEnumerable<UpgradeStepResponse> ProjectSteps(
-        IReadOnlyList<UpgradeStep> steps,
-        CheckoutPaths? paths = null
-    )
+    internal static IEnumerable<UpgradeStepResponse> ProjectSteps(IReadOnlyList<UpgradeStep> steps)
     {
         foreach (var step in steps)
         {
-            if (step.OmitWhenEmpty && step.Findings.Count == 0)
+            if (step.Status == StepStatus.Blocked && step.Findings.Count == 0)
                 continue;
-            yield return ToStepResponse(step, paths);
+            yield return ToStepResponse(step);
         }
     }
 
-    internal static UpgradeStepResponse ToStepResponse(UpgradeStep step, CheckoutPaths? paths = null)
+    internal static UpgradeStepResponse ToStepResponse(UpgradeStep step)
     {
         if (step.Findings.Count > 0)
-            return new(step.Name, [.. step.Findings.Select(f => ToMessageResponse(f, paths))]);
+            return new(step.Name, [.. step.Findings.Select(ToMessageResponse)]);
 
         var message =
-            step.EditCount > 0
-                ? new UpgradeMessageResponse($"Updated {step.EditCount} file(s)", "OK")
+            step.ChangedFiles.Count > 0
+                ? new UpgradeMessageResponse($"Updated {step.ChangedFiles.Count} file(s)", "OK")
                 : new UpgradeMessageResponse(step.CleanMessage, "SKIP");
         return new(step.Name, [message]);
     }
 
-    internal static UpgradeMessageResponse ToMessageResponse(UpgradeFinding finding, CheckoutPaths? paths = null) =>
-        new(paths?.Local(finding.Message) ?? finding.Message, ToWire(finding.Kind));
+    internal static UpgradeMessageResponse ToMessageResponse(Finding finding) =>
+        new(finding.Message, ToWire(finding.Kind));
 
-    private static string ToWire(UpgradeFindingKind kind) =>
+    private static string ToWire(FindingKind kind) =>
         kind switch
         {
-            UpgradeFindingKind.Failed => "FAIL",
-            UpgradeFindingKind.Manual => "TODO",
-            UpgradeFindingKind.Warning => "WARN",
-            UpgradeFindingKind.Changed or UpgradeFindingKind.Checked => "OK",
-            UpgradeFindingKind.Unchanged => "SKIP",
+            FindingKind.Failed => "FAIL",
+            FindingKind.Manual => "TODO",
+            FindingKind.Warning => "WARN",
+            FindingKind.Changed or FindingKind.Checked => "OK",
+            FindingKind.Unchanged => "SKIP",
             _ => "INFO",
         };
 
@@ -212,7 +209,6 @@ internal static class Endpoints
     private sealed record UpgradeResponse(
         string Message,
         int ExitCode,
-        string Output,
         string Error,
         IReadOnlyList<UpgradeStepResponse> Steps
     );

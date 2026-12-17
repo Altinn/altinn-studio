@@ -39,12 +39,10 @@ internal sealed class AppSpecParser
         _text = text;
     }
 
-    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content)
-    {
-        return AppFileText.TryDecodeRaw(content, out var text)
-            ? Read(text)
+    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content) =>
+        TextContent.TryDecode(content.Span, out TextContent? text)
+            ? Read(text.Value)
             : AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/", null));
-    }
 
     public static AppSpecFile.Present Read(string text)
     {
@@ -192,7 +190,7 @@ internal sealed class AppSpecParser
                 continue;
             }
 
-            string environmentPath = $"{path}/{Escape(name)}";
+            string environmentPath = $"{path}/{AppFileJson.Escape(name)}";
             // The runtime calls production prod, but the file uses the name that Designer and the values files use.
             if (name == "prod" || !RuntimeEnvironment.TryParse(name, out RuntimeEnvironment environment))
             {
@@ -562,7 +560,7 @@ internal sealed class AppSpecParser
                 continue;
             }
 
-            string fieldPath = $"{path}/{Escape(name)}";
+            string fieldPath = $"{path}/{AppFileJson.Escape(name)}";
             if (Array.IndexOf(known, name) < 0)
             {
                 Add(fieldPath, entry.Key, (p, r) => new AppSpecProblem.UnknownField(p, r, name, [.. known]));
@@ -763,17 +761,4 @@ internal sealed class AppSpecParser
     }
 
     private static string Display(string path) => path.Length == 0 ? "/" : path;
-
-    // A JSON pointer escapes ~ and / in a name.
-    private static string Escape(string name) =>
-        string.Concat(
-            name.Select(c =>
-                c switch
-                {
-                    '~' => "~0",
-                    '/' => "~1",
-                    _ => c.ToString(),
-                }
-            )
-        );
 }

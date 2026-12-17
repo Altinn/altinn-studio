@@ -33,6 +33,7 @@ func TestRenderUpgradeStepsRendersStatusLabels(t *testing.T) {
 		{
 			Name: "Dockerfile",
 			Messages: []studioctlserver.AppUpgradeMessage{
+				{Text: "Updated base image", Status: studioctlserver.AppUpgradeStatusOK},
 				{Text: "Already targets net10.0", Status: studioctlserver.AppUpgradeStatusSkip},
 			},
 		},
@@ -56,6 +57,7 @@ func TestRenderUpgradeStepsRendersStatusLabels(t *testing.T) {
 	// stands on its own and the statuses line up down the left edge.
 	want := []string{
 		" OK    Project file        Altinn.App packages set to 9.0.1",
+		" OK    Dockerfile          Updated base image",
 		" SKIP  Dockerfile          Already targets net10.0",
 		" INFO  Removed v9 C# APIs  Folder operations: 2 renamed",
 		" WARN  Removed v9 C# APIs  SqlClient stays pinned at 5.1.0",
@@ -85,5 +87,38 @@ func TestRenderUpgradeStepsKeepsMultilineTextAligned(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)
+	}
+}
+
+func TestRenderUpgradeStepsSummarizesSkippedSteps(t *testing.T) {
+	skip := studioctlserver.AppUpgradeMessage{Text: "No change", Status: studioctlserver.AppUpgradeStatusSkip}
+	skipped := studioctlserver.AppUpgradeStep{
+		Name:     "Skipped",
+		Messages: []studioctlserver.AppUpgradeMessage{skip, skip},
+	}
+	got := renderedLines(t, []studioctlserver.AppUpgradeStep{skipped})
+	if !slices.Equal(got, []string{"1 step had nothing to change"}) {
+		t.Errorf("one skipped step: %q", got)
+	}
+	changed := studioctlserver.AppUpgradeStep{
+		Name:     "Project",
+		Messages: []studioctlserver.AppUpgradeMessage{{Text: "Updated", Status: studioctlserver.AppUpgradeStatusOK}},
+	}
+	got = renderedLines(t, []studioctlserver.AppUpgradeStep{skipped, changed, skipped})
+	want := []string{" OK    Project  Updated", "2 steps had nothing to change"}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+}
+
+func TestManualUpgradeShowsTheServerVerdict(t *testing.T) {
+	var output bytes.Buffer
+	result := studioctlserver.AppUpgradeResult{
+		ExitCode: studioctlserver.AppUpgradeExitManualRequired,
+		Message:  "Finish the work and run 'studioctl app upgrade v9' again.",
+	}
+	PrintUpgradeResult(ui.NewOutput(&output, &output, false), result)
+	if !strings.Contains(output.String(), result.Message) {
+		t.Errorf("missing verdict in %q", output.String())
 	}
 }

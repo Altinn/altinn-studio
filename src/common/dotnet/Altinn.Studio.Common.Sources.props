@@ -18,7 +18,7 @@
 
   <ItemGroup Condition="'$(AltinnStudioCommonNanoJson)' == 'true'">
     <Compile
-      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoJson*.cs"
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/NanoJson*.cs;$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/Splice.cs"
       LinkBase="AltinnStudioCommon/Serialization"
     />
   </ItemGroup>
@@ -31,6 +31,11 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(AltinnStudioCommonDomain)' == 'true'">
+    <!-- The domain model reads and changes its XML files as written. -->
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Serialization/XmlSource*.cs"
+      LinkBase="AltinnStudioCommon/Serialization"
+    />
     <Compile
       Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common/src/Domain/**/*.cs"
       LinkBase="AltinnStudioCommon/Domain"
