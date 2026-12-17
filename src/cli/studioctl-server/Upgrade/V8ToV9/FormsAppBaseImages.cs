@@ -38,24 +38,14 @@ internal sealed partial class FormsAppBaseImages : IMigration
     {
         var dockerfile = migration.Edits(FormsAppFiles.Dockerfile);
         var dockerignore = migration.Edits(FormsAppFiles.Dockerignore);
-        var projects = migration.Reads(FormsAppFiles.Projects);
-        FileInput<ProjectFileDocument>[] props =
-        [
-            migration.Reads(FormsAppFiles.RootBuildProps),
-            migration.Reads(FormsAppFiles.AppBuildProps),
-            migration.Reads(FormsAppFiles.RootPackagesProps),
-            migration.Reads(FormsAppFiles.AppPackagesProps),
-        ];
+        var app = migration.ReadsApp();
         var rootBuildFiles = FormsAppFiles.RootBuildFiles.Select(migration.Reads).ToArray();
         migration.Runs(run =>
         {
             if (run.Open(dockerfile) is not { } file)
                 return;
 
-            if (
-                LineOf(run, projects, props) is not { } line
-                || StudioDockerfiles.Default(line) is not { } studioDefault
-            )
+            if (LineOf(run.Read(app)) is not { } line || StudioDockerfiles.Default(line) is not { } studioDefault)
             {
                 DockerfileImages.Update(run, file, DockerfileImages.ImageTagFor(V9Framework.Base), NoImage);
                 return;
@@ -117,23 +107,15 @@ internal sealed partial class FormsAppBaseImages : IMigration
             [new Evidence(path)]
         );
 
-    // The line of base images the upgraded app's files give, as the domain model reads them.
-    private static BaseImageLine? LineOf(
-        MigrationRun run,
-        FileSetInput<ProjectFileDocument> projects,
-        FileInput<ProjectFileDocument>[] props
-    )
-    {
-        var reader = new AppDescriptionReader();
-        foreach (var project in run.Read(projects))
-            reader.Read(project.Path, project.Document.Content.Encode());
-        foreach (var input in props)
+    // An index page that the upgrade left for a person to finish still loads the app frontend of v8, which makes the
+    // app inconsistent. The line does not depend on the page.
+    private static BaseImageLine? LineOf(AppDescription app) =>
+        app switch
         {
-            if (run.Read(input) is { } file)
-                reader.Read(file.Path, file.Document.Content.Encode());
-        }
-        return reader.Build() is AppDescription.FormsApp.LibraryV9OrLater app ? app.BaseImageLine : null;
-    }
+            AppDescription.FormsApp.LibraryV9OrLater v9 => v9.BaseImageLine,
+            AppDescription.FormsApp.Inconsistent inconsistent => inconsistent.BaseImageLine,
+            _ => null,
+        };
 
     private static bool IsRootBuildFile(RawSource file) =>
         file.Path.Directory.Length == 0

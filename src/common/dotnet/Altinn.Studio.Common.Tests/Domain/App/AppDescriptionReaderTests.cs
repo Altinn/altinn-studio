@@ -205,6 +205,28 @@ public sealed class AppDescriptionReaderTests
         Assert.Equal(new PackageReference("Altinn.App.Api", "9.0.0"), description.LibraryReference);
     }
 
+    // The index page has no part in how the app is built, so an inconsistent app is on the line its project gives.
+    [Fact]
+    public void Build_GivesAnInconsistentAppTheLineOfItsProject()
+    {
+        const string project = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0" /></ItemGroup>
+            </Project>
+            """;
+
+        var consistent = Assert.IsType<AppDescription.FormsApp.LibraryV9OrLater>(
+            TestAppSource.Describe(("App/App.csproj", project))
+        );
+        var inconsistent = Assert.IsType<AppDescription.FormsApp.Inconsistent>(
+            TestAppSource.Describe(("App/App.csproj", project), ("App/views/Home/Index.cshtml", Index("4")))
+        );
+
+        Assert.Equal("9-11.0", consistent.BaseImageLine?.Name);
+        Assert.Equal(consistent.BaseImageLine, inconsistent.BaseImageLine);
+    }
+
     // A page that names no version, or one later than those that go with v8, contradicts nothing.
     [Theory]
     [InlineData("<html><body>custom</body></html>")]
@@ -1166,6 +1188,33 @@ public sealed class AppDescriptionReaderTests
         Assert.Empty(description.Projects);
         Assert.Null(description.AppProject);
         Assert.Null(description.TargetFramework);
+    }
+
+    [Fact]
+    public void Describe_ReadsTheFilesItNeedsAndNoOther()
+    {
+        var files = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["App/App.csproj"] = AppProject,
+            ["App/views/Home/Index.cshtml"] = Index("4"),
+            ["App/config/applicationmetadata.json"] = "{}",
+        };
+        var asked = new System.Collections.Generic.List<string>();
+
+        var description = AppDescriptionReader.Describe(
+            files.Keys.Select(AppPath.Parse),
+            path =>
+            {
+                asked.Add(path.Value);
+                return Encoding.UTF8.GetBytes(files[path.Value]);
+            }
+        );
+
+        var reader = new AppDescriptionReader();
+        Read(reader, "App/App.csproj", AppProject);
+        Read(reader, "App/views/Home/Index.cshtml", Index("4"));
+        Assert.Equal(reader.Build(), description);
+        Assert.Equal(["App/App.csproj", "App/views/Home/Index.cshtml"], asked);
     }
 
     [Theory]

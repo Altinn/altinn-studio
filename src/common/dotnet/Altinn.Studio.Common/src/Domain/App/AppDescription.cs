@@ -136,6 +136,16 @@ abstract record AppDescription
         /// <summary>What the app has at <c>deployment/app.yaml</c>.</summary>
         public AppSpecFile SpecFile { get; }
 
+        // The major of the package and the .NET version the app's project builds for, when it is at AppPaths.Project
+        // and builds for one framework, and the package's version is one version.
+        private static BaseImageLine? LineOf(ProjectDescription? appProject, FormsAppLibrary library) =>
+            appProject
+                is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
+            && project.Path.Equals(AppPaths.Project, StringComparison.Ordinal)
+            && library.SemanticVersion is { } version
+                ? new BaseImageLine(version.Major, dotnet.Framework)
+                : null;
+
         /// <summary>
         /// A forms app written for v8 or earlier of the library. The package proves it. When no project in the
         /// repository references an Altinn.App package, the index page does, by loading an app frontend of version
@@ -211,13 +221,7 @@ abstract record AppDescription
             /// another, does not build for one <see cref="DotnetTargetFramework"/>, or the library's version is not
             /// one version. Studio's default Dockerfile builds the app on it.
             /// </summary>
-            public BaseImageLine? BaseImageLine =>
-                AppProject
-                    is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
-                && project.Path.Equals(AppPaths.Project, StringComparison.Ordinal)
-                && Library.SemanticVersion is { } version
-                    ? new BaseImageLine(version.Major, dotnet.Framework)
-                    : null;
+            public BaseImageLine? BaseImageLine => LineOf(AppProject, Library);
         }
 
         /// <summary>
@@ -250,6 +254,12 @@ abstract record AppDescription
 
             /// <summary>The Altinn.App package, of v9 or later.</summary>
             public FormsAppLibrary Library { get; }
+
+            /// <summary>
+            /// The line of forms app base images the files give, as <see cref="LibraryV9OrLater.BaseImageLine"/> says.
+            /// The index page has no part in how the app is built.
+            /// </summary>
+            public BaseImageLine? BaseImageLine => LineOf(AppProject, Library);
         }
 
         /// <summary>
