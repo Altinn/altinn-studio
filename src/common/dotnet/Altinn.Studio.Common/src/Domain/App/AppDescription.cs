@@ -49,11 +49,14 @@ abstract record AppDescription
     /// </summary>
     public ValueList<ExportAttributeUse> ExportAttributes { get; internal init; } = [];
 
+    /// <summary>
+    /// The Dockerfile the build builds the app with: <c>Dockerfile</c>, or else <c>App/Dockerfile</c>, as the names are
+    /// written. It is <c>null</c> for an app with neither, which a release on a runtime version may be.
+    /// </summary>
+    public AppPath? Dockerfile { get; internal init; }
+
     /// <summary>The first target framework of <see cref="AppProject"/>, such as <c>net8.0</c>.</summary>
-    public string? TargetFramework =>
-        AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: > 0 } project
-            ? project.TargetFrameworks[0]
-            : null;
+    public string? TargetFramework => (AppProject as ProjectDescription.WellFormed)?.TargetFramework.First;
 
     /// <summary>
     /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
@@ -188,6 +191,20 @@ abstract record AppDescription
 
             /// <summary>What only this generation has.</summary>
             public V9Description V9 { get; }
+
+            /// <summary>
+            /// The line of forms app base images the files give: the major of <see cref="Library"/> and the .NET
+            /// version <see cref="AppPaths.Project"/> builds for. It is <c>null</c> when the app's project is
+            /// another, does not build for one <see cref="DotnetTargetFramework"/>, or the library's version is not
+            /// one version. Studio's default Dockerfile builds the app on it.
+            /// </summary>
+            public BaseImageLine? BaseImageLine =>
+                AppProject
+                    is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
+                && project.Path.Equals(AppPaths.Project, StringComparison.Ordinal)
+                && Library.SemanticVersion is { } version
+                    ? new BaseImageLine(version.Major, dotnet.Framework)
+                    : null;
         }
 
         /// <summary>
@@ -341,7 +358,7 @@ abstract record ProjectDescription
     {
         internal WellFormed(
             AppPath path,
-            ValueList<string> targetFrameworks,
+            ProjectTargetFramework targetFramework,
             ValueList<PackageReference> packageReferences,
             ValueList<AppPath> projectReferences,
             ProjectReferenceItems declarations,
@@ -349,7 +366,7 @@ abstract record ProjectDescription
         )
             : base(path)
         {
-            TargetFrameworks = targetFrameworks;
+            TargetFramework = targetFramework;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
             Declarations = declarations;
@@ -362,8 +379,8 @@ abstract record ProjectDescription
         /// <summary>Reference declarations in the nearest <c>Directory.Build.props</c>, if it exists and parses.</summary>
         public ProjectReferenceItems? BuildPropsReferences { get; }
 
-        /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
-        public ValueList<string> TargetFrameworks { get; }
+        /// <summary>What the project builds for.</summary>
+        public ProjectTargetFramework TargetFramework { get; }
 
         /// <summary>The packages the project references, in the order they are first included.</summary>
         public ValueList<PackageReference> PackageReferences { get; }

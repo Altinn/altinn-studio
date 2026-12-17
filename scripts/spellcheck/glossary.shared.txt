@@ -73,6 +73,7 @@ config
 cshtml
 csproj
 devtool
+dockerfile    # the Dockerfile an app is built with
 ecdsa
 fsck
 gemfile       # Ruby Gemfile
@@ -133,6 +134,7 @@ pagebreak
 pageref
 runtimeversion
 showaddbutton
+targetframework # the TargetFramework property of App/App.csproj
 taxform     # "taxform-2019", an example app name
 tt
 

@@ -15,8 +15,8 @@ abstract record ReleaseDecision
     private ReleaseDecision() { }
 
     // What refuses a release is this list, in this order: an export attribute, since then the files were not read as
-    // the commit has them, then an invalid deployment/app.yaml, then a runtime version that is not clear. Nothing else
-    // that the description holds refuses one.
+    // the commit has them, then an invalid deployment/app.yaml, then a runtime version that is not clear, then no
+    // Dockerfile where Studio's default does not fit. Nothing else that the description holds refuses one.
     internal static ReleaseDecision Accept(AppDescription app, AppContract contract)
     {
         if (app.ExportAttributes.Count > 0)
@@ -34,12 +34,38 @@ abstract record ReleaseDecision
         return RuntimeVersionDecision.Decide(app, contract) switch
         {
             RuntimeVersionDecision.Refused refused => new RefusedRuntimeVersion(refused.Refusal),
-            RuntimeVersionDecision.OnRuntimeVersion decided => new Accepted(
-                new AcceptedRelease.OnRuntimeVersion(contract.ImageLabels, decided.Version, decided.Spec, library)
-            ),
-            _ => new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
+            RuntimeVersionDecision.OnRuntimeVersion decided => DockerfileOf(app) switch
+            {
+                ReleaseDockerfile dockerfile => new Accepted(
+                    new AcceptedRelease.OnRuntimeVersion(
+                        contract.ImageLabels,
+                        decided.Version,
+                        decided.Spec,
+                        library,
+                        dockerfile
+                    )
+                ),
+                _ => new RefusedDockerfile(
+                    app is AppDescription.FormsApp.LibraryV9OrLater
+                        ? new DockerfileRefusal.NoBaseImageLine()
+                        : new DockerfileRefusal.OtherKindOfApp()
+                ),
+            },
+            _ => app.Dockerfile is null
+                ? new RefusedDockerfile(new DockerfileRefusal.NotOnRuntimeVersion())
+                : new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
         };
     }
+
+    // The app's own Dockerfile, or else Studio's default for the line a forms app on v9 or later gives, or null.
+    private static ReleaseDockerfile? DockerfileOf(AppDescription app) =>
+        app switch
+        {
+            { Dockerfile: { } own } => new ReleaseDockerfile.Own(own),
+            AppDescription.FormsApp.LibraryV9OrLater { BaseImageLine: { } line } =>
+                new ReleaseDockerfile.FormsAppDefault(line),
+            _ => null,
+        };
 
     /// <summary>The release is accepted.</summary>
     /// <param name="Release">What was accepted.</param>
@@ -67,6 +93,10 @@ abstract record ReleaseDecision
     /// <summary>The release is refused, since its runtime version is not clear.</summary>
     /// <param name="Refusal">Why, with what explains it.</param>
     public sealed record RefusedRuntimeVersion(RuntimeVersionRefusal Refusal) : ReleaseDecision;
+
+    /// <summary>The release is refused, since the app has no Dockerfile, and Studio's default does not fit it.</summary>
+    /// <param name="Refusal">Why the default does not fit.</param>
+    public sealed record RefusedDockerfile(DockerfileRefusal Refusal) : ReleaseDecision;
 }
 
 /// <summary>
@@ -110,7 +140,10 @@ abstract record AcceptedRelease
         return labels;
     }
 
-    /// <summary>A release without a runtime version, which gets the setup v8 apps have and has no app spec.</summary>
+    /// <summary>
+    /// A release without a runtime version, which gets the setup v8 apps have and has no app spec. The build builds it
+    /// with the app's Dockerfile.
+    /// </summary>
     public sealed record WithoutRuntimeVersion : AcceptedRelease
     {
         internal WithoutRuntimeVersion(ImageLabels labels, SemanticVersion? libraryVersion)
@@ -124,12 +157,14 @@ abstract record AcceptedRelease
             ImageLabels labels,
             RuntimeVersion runtimeVersion,
             AppSpec spec,
-            SemanticVersion? libraryVersion
+            SemanticVersion? libraryVersion,
+            ReleaseDockerfile dockerfile
         )
             : base(labels, libraryVersion)
         {
             RuntimeVersion = runtimeVersion;
             Spec = spec;
+            Dockerfile = dockerfile;
         }
 
         /// <summary>The runtime version.</summary>
@@ -137,5 +172,8 @@ abstract record AcceptedRelease
 
         /// <summary>The app spec, which is <see cref="AppSpec.Default"/> for an app without the file.</summary>
         public AppSpec Spec { get; }
+
+        /// <summary>The Dockerfile the build builds the app with.</summary>
+        public ReleaseDockerfile Dockerfile { get; }
     }
 }

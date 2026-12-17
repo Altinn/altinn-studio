@@ -31,6 +31,9 @@ sealed class AppDescriptionReader : IAppSourceReader
 {
     private const int LastV8Major = 8;
 
+    // Where the build looks for the app's Dockerfile, in its order. The build's file system tells case apart.
+    private static readonly string[] DockerfilePaths = [AppPaths.Dockerfile, AppPaths.App + "/" + AppPaths.Dockerfile];
+
     // What describing one app may cost: an element applied to a project costs one, and so does each character of a
     // property's value and of the names an item lists. The project files of an app need a few thousand. Projects
     // past the limit are not read, so that a repository made to cost more does not.
@@ -46,6 +49,7 @@ sealed class AppDescriptionReader : IAppSourceReader
     private readonly SortedDictionary<string, (AppPath Path, List<ExportAttributeKind> Found)> _exportAttributes = new(
         StringComparer.Ordinal
     );
+    private readonly Dictionary<string, AppPath> _dockerfiles = new(StringComparer.Ordinal);
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
 
@@ -59,7 +63,8 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     /// <inheritdoc />
     public bool Needs(AppPath path) =>
-        IsSpecFile(path)
+        IsDockerfile(path)
+        || IsSpecFile(path)
         || IsAttributesFile(path)
         || Kind(path) != FileKind.Other
         || path.Equals(AppPaths.Index, StringComparison.OrdinalIgnoreCase)
@@ -68,7 +73,11 @@ sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppPath path, ReadOnlyMemory<byte> content)
     {
-        if (IsAttributesFile(path))
+        if (IsDockerfile(path))
+        {
+            _dockerfiles[path.Value] = path;
+        }
+        else if (IsAttributesFile(path))
         {
             _exportAttributes[path.Value] = (
                 path,
@@ -97,6 +106,9 @@ sealed class AppDescriptionReader : IAppSourceReader
     public AppDescription Build() =>
         Describe() with
         {
+            Dockerfile = DockerfilePaths
+                .Select(name => _dockerfiles.TryGetValue(name, out AppPath? path) ? path : null)
+                .FirstOrDefault(path => path is not null),
             ExportAttributes =
             [
                 .. _exportAttributes.Values.SelectMany(file =>
@@ -207,6 +219,8 @@ sealed class AppDescriptionReader : IAppSourceReader
         string.Equals(path.FileName, ExportAttributeUse.FileName, StringComparison.Ordinal);
 
     private static bool IsSpecFile(AppPath path) => string.Equals(path.Value, AppPaths.Spec, StringComparison.Ordinal);
+
+    private static bool IsDockerfile(AppPath path) => Array.IndexOf(DockerfilePaths, path.Value) >= 0;
 
     private static FileKind Kind(AppPath path)
     {
@@ -327,7 +341,10 @@ sealed class AppDescriptionReader : IAppSourceReader
             ? new ProjectDescription.NotRead(path)
             : new ProjectDescription.WellFormed(
                 path,
-                [.. TargetFrameworks(properties)],
+                ProjectTargetFramework.Read(
+                    properties.TryGetValue("TargetFramework", out string? single) ? single : null,
+                    properties.TryGetValue("TargetFrameworks", out string? several) ? several : null
+                ),
                 [.. references],
                 [.. projectReferences],
                 project.References,
@@ -405,30 +422,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
 
         return string.Join("/", segments);
-    }
-
-    private static List<string> TargetFrameworks(Dictionary<string, string?> properties)
-    {
-        var frameworks = new List<string>();
-        if (!properties.TryGetValue("TargetFrameworks", out string? value) || value?.Trim().Length == 0)
-        {
-            properties.TryGetValue("TargetFramework", out value);
-        }
-
-        if (value is null)
-        {
-            return frameworks;
-        }
-
-        foreach (string framework in value.Split(';'))
-        {
-            if (framework.Trim().Length > 0)
-            {
-                frameworks.Add(framework.Trim());
-            }
-        }
-
-        return frameworks;
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
