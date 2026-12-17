@@ -169,8 +169,20 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 	if err != nil {
 		return fmt.Errorf("%w: %w", errDeployment, err)
 	}
-	files := onVersion.Setup().RuntimeDirectory.AppSecrets.Files
-	if len(files) != 1 {
+	// The vault's secrets are the one file every app has. Another writer, such as cnpgsync, writes the optional ones.
+	var vaultFile string
+	var kept []string
+	for _, file := range onVersion.Setup().RuntimeDirectory.AppSecrets.Files {
+		switch {
+		case file.Optional:
+			kept = append(kept, file.Name)
+		case vaultFile != "":
+			return fmt.Errorf("%w: runtime version %d has more than one", errNoFile, onVersion.RuntimeVersion())
+		default:
+			vaultFile = file.Name
+		}
+	}
+	if vaultFile == "" {
 		return fmt.Errorf("%w: runtime version %d", errNoFile, onVersion.RuntimeVersion())
 	}
 
@@ -188,11 +200,11 @@ func (r *Reconciler) write(ctx context.Context, span trace.Span, release *helmv2
 			"app", deployment.ID().String(), "missing", file.Missing)
 	}
 
-	desired := desiredSecret(key, release, deployment, files[0].Name, file.Content())
+	desired := desiredSecret(key, release, deployment, vaultFile, file.Content())
 	if !found {
-		return r.create(ctx, desired)
+		return r.create(ctx, desired, kept)
 	}
-	return r.update(ctx, current, desired)
+	return r.update(ctx, current, desired, kept)
 }
 
 // errorType names a failed run's cause on its span and in the run metric.

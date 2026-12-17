@@ -931,6 +931,41 @@ func TestReconciler_UpdatesAppSecretWithConnectionString(t *testing.T) {
 	g.Expect(connJson).To(ContainSubstring("Username=testapp"))
 }
 
+// A v9 app reads postgresql.json from its app secrets as configuration, so it goes into the Secret with the app's
+// secrets too, beside the file appsecretsync writes there.
+func TestReconciler_WritesTheDatabaseIntoTheSecretsOfAV9App(t *testing.T) {
+	g := NewWithT(t)
+
+	targets := []CnpgTarget{{ServiceOwnerId: "ttd", Environment: "localtest", Apps: []string{"testapp"}}}
+	h := newTestHarness(t, "localtest", targets)
+
+	v9Secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "ttd-testapp-deployment-app-secrets", Namespace: "default"},
+		Data:       map[string][]byte{"secrets.json": []byte(`{"ApiKey":"made-up"}`)},
+	}
+	g.Expect(h.k8sClient.Create(h.ctx(), v9Secret)).To(Succeed())
+
+	h.mustSyncAll(g)
+	h.setHelmReleaseReady(t)
+	h.mustSyncAll(g)
+	setClusterReconciledRoles(g, h, getCluster(g, h), "testapp")
+	h.mustSyncAll(g)
+	setDatabaseApplied(g, h, getDatabase(g, h, "db-testapp"))
+	h.mustSyncAll(g)
+
+	key := client.ObjectKey{Name: "ttd-testapp-deployment-app-secrets", Namespace: "default"}
+	g.Expect(h.k8sClient.Get(h.ctx(), key, v9Secret)).To(Succeed())
+	g.Expect(string(v9Secret.Data["secrets.json"])).To(Equal(`{"ApiKey":"made-up"}`))
+	g.Expect(string(v9Secret.Data["postgresql.json"])).To(ContainSubstring(`"PostgreSQL":{"ConnectionString":"Host=`))
+
+	h.reconciler.targets = []CnpgTarget{{ServiceOwnerId: "ttd", Environment: "localtest", Apps: []string{}}}
+	h.mustSyncAll(g)
+
+	g.Expect(h.k8sClient.Get(h.ctx(), key, v9Secret)).To(Succeed())
+	g.Expect(v9Secret.Data).NotTo(HaveKey("postgresql.json"))
+	g.Expect(v9Secret.Data).To(HaveKey("secrets.json"))
+}
+
 func TestReconciler_NoRetryWhenNoApps(t *testing.T) {
 	g := NewWithT(t)
 
