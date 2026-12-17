@@ -1711,7 +1711,10 @@ class TestAnOldBaselineSaysWhatToDo:
 
         lines = remedy(("dataset",))
         assert lines[0] == "Different in the two runs: test data."
-        assert "If this run left out evals, such as the end-to-end evals, run the check with `--include-e2e`." in lines
+        assert (
+            "If a run left out evals, such as the end-to-end evals, compare two runs made with `--include-e2e`."
+            in lines
+        )
         assert (
             "If your change or a change on main changed these axes, record a new baseline in your pull request."
             in lines

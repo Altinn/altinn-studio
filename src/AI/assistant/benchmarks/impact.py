@@ -277,14 +277,14 @@ class Impact:
             headline = "BASELINE.json is out of date."
         body = self._why_new_baseline()
         if has_new_baseline_file:
-            body.append("Run the benchmark again on the last commit of this pull request.")
+            body.append("Run the benchmark again on this pull request.")
         elif self.drift:
             body.append("Your change or a change on main caused this difference.")
         body += [
             "",
             "The scores in BASELINE.json do not compare with new scores.",
             "Record a new baseline in this pull request. CI does not run the benchmark,",
-            "so do these steps on your computer:",
+            "so update the branch with main, then do these steps on your computer:",
             f"  1. Run: {CHECK_COMMAND}",
             "  2. Read benchmarks/reports/benchmark.html. Make sure that you accept the scores.",
             "     The benchmark compares later runs with them.",

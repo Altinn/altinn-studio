@@ -344,10 +344,10 @@ def remedy(blocking: tuple[str, ...], unrecorded: tuple[str, ...] = ()) -> tuple
     if missing:
         lines.append("Not recorded by one of the runs: " + ", ".join(AXIS_WORDS[s] for s in missing) + ".")
     if any(s in NEW_BASELINE_AXES for s in blocking):
-        lines.append("The scores of the baseline do not compare with the scores of this run.")
+        lines.append("The scores of the two runs do not compare.")
         if "dataset" in different:
             lines.append(
-                "If this run left out evals, such as the end-to-end evals, run the check with `--include-e2e`."
+                "If a run left out evals, such as the end-to-end evals, compare two runs made with `--include-e2e`."
             )
         lines.append(
             "If your change or a change on main changed these axes, record a new baseline in your pull request."

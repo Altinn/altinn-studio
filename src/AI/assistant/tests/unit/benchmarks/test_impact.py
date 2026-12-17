@@ -15,7 +15,7 @@ ASSISTANT_ROOT = Path(__file__).resolve().parents[3]
 STEPS = """\
 The scores in BASELINE.json do not compare with new scores.
 Record a new baseline in this pull request. CI does not run the benchmark,
-so do these steps on your computer:
+so update the branch with main, then do these steps on your computer:
   1. Run: python -m benchmarks.runner check --include-e2e --label "<your change>"
   2. Read benchmarks/reports/benchmark.html. Make sure that you accept the scores.
      The benchmark compares later runs with them.
@@ -189,7 +189,7 @@ class TestTheHashesDecideForThePromptAndTheTools:
         )
         assert code == 1
         assert "The new BASELINE.json is not from this code." in said
-        assert "Run the benchmark again on the last commit of this pull request." in said
+        assert "Run the benchmark again on this pull request." in said
         assert "and it has one" not in said
 
     def test_a_new_baseline_from_this_code_passes(self, capsys):
