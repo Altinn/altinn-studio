@@ -359,8 +359,8 @@ public sealed class FormsAppBaseImagesTests
         Assert.Equal(FindingKind.Changed, Single(run, "project.buildImage").Kind);
     }
 
-    // Studio has a default only for a line the app's files give, so an app without one keeps its Dockerfile on
-    // Microsoft's images, at the .NET version of v9.
+    // Studio has a default only for a line it has images for. An app whose files give no line, or the line of a v8
+    // package, keeps its Dockerfile on Microsoft's images, at the .NET version of v9.
     [Theory]
     [InlineData("<TargetFrameworks>net11.0</TargetFrameworks>", "9.0.0")]
     [InlineData("<TargetFramework>net11.0</TargetFramework>", "9.*")]

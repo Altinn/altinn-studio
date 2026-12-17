@@ -205,26 +205,42 @@ public sealed class AppDescriptionReaderTests
         Assert.Equal(new PackageReference("Altinn.App.Api", "9.0.0"), description.LibraryReference);
     }
 
-    // The index page has no part in how the app is built, so an inconsistent app is on the line its project gives.
-    [Fact]
-    public void Build_GivesAnInconsistentAppTheLineOfItsProject()
+    // The project and the one version of the package it references give the line, whatever the generation, and the
+    // index page has no part in it. An app without a package has none.
+    [Theory]
+    [InlineData("9.0.0", null, nameof(AppDescription.FormsApp.LibraryV9OrLater), "9-11.0")]
+    [InlineData("9.0.0", "4", nameof(AppDescription.FormsApp.Inconsistent), "9-11.0")]
+    [InlineData("8.1.0", "4", nameof(AppDescription.FormsApp.LibraryV8OrEarlier), "8-11.0")]
+    [InlineData("[9.0.0,10.0.0)", null, nameof(AppDescription.FormsApp.LibraryV9OrLater), null)]
+    [InlineData(null, "4", nameof(AppDescription.FormsApp.LibraryV8OrEarlier), null)]
+    [InlineData("$(AltinnAppVersion)", "4", nameof(AppDescription.FormsApp.UnknownGeneration), null)]
+    public void Build_GivesTheLineOfTheProjectAndItsPackage(
+        string? version,
+        string? frontend,
+        string kind,
+        string? line
+    )
     {
-        const string project = """
+        string reference = version is null
+            ? ""
+            : $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{version}\" /></ItemGroup>";
+        string project = $"""
             <Project Sdk="Microsoft.NET.Sdk.Web">
               <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
-              <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0" /></ItemGroup>
+              {reference}
             </Project>
             """;
+        var reader = new AppDescriptionReader();
+        Read(reader, "App/App.csproj", project);
+        if (frontend is not null)
+        {
+            Read(reader, "App/views/Home/Index.cshtml", Index(frontend));
+        }
 
-        var consistent = Assert.IsType<AppDescription.FormsApp.LibraryV9OrLater>(
-            TestAppSource.Describe(("App/App.csproj", project))
-        );
-        var inconsistent = Assert.IsType<AppDescription.FormsApp.Inconsistent>(
-            TestAppSource.Describe(("App/App.csproj", project), ("App/views/Home/Index.cshtml", Index("4")))
-        );
+        var description = Assert.IsAssignableFrom<AppDescription.FormsApp>(reader.Build());
 
-        Assert.Equal("9-11.0", consistent.BaseImageLine?.Name);
-        Assert.Equal(consistent.BaseImageLine, inconsistent.BaseImageLine);
+        Assert.Equal(kind, description.GetType().Name);
+        Assert.Equal(line, description.BaseImageLine?.Name);
     }
 
     // A page that names no version, or one later than those that go with v8, contradicts nothing.

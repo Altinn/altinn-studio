@@ -45,7 +45,10 @@ internal sealed partial class FormsAppBaseImages : IMigration
             if (run.Open(dockerfile) is not { } file)
                 return;
 
-            if (LineOf(run.Read(app)) is not { } line || StudioDockerfiles.Default(line) is not { } studioDefault)
+            if (
+                run.Read(app) is not AppDescription.FormsApp { BaseImageLine: { } line }
+                || StudioDockerfiles.Default(line) is not { } studioDefault
+            )
             {
                 DockerfileImages.Update(run, file, DockerfileImages.ImageTagFor(V9Framework.Base), NoImage);
                 return;
@@ -106,16 +109,6 @@ internal sealed partial class FormsAppBaseImages : IMigration
             "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
             [new Evidence(path)]
         );
-
-    // An index page that the upgrade left for a person to finish still loads the app frontend of v8, which makes the
-    // app inconsistent. The line does not depend on the page.
-    private static BaseImageLine? LineOf(AppDescription app) =>
-        app switch
-        {
-            AppDescription.FormsApp.LibraryV9OrLater v9 => v9.BaseImageLine,
-            AppDescription.FormsApp.Inconsistent inconsistent => inconsistent.BaseImageLine,
-            _ => null,
-        };
 
     private static bool IsRootBuildFile(RawSource file) =>
         file.Path.Directory.Length == 0
