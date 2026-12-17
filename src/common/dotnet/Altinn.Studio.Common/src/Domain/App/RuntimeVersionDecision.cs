@@ -119,7 +119,7 @@ abstract record RuntimeVersionDecision
     {
         if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.Version == declared) is not { } support)
         {
-            return new Refused(new RuntimeVersionRefusal.UnknownDeclared(declared));
+            return new Refused(new RuntimeVersionRefusal.OfDeclaredVersion.Unknown(declared));
         }
 
         FormsAppLibrary? package = app.LibraryOfApp;
@@ -139,7 +139,7 @@ abstract record RuntimeVersionDecision
         {
             return new Refused(
                 package is null
-                    ? new RuntimeVersionRefusal.DeclaredAndFrontendDisagree(declared, frontend)
+                    ? new RuntimeVersionRefusal.OfDeclaredVersion.FrontendOfV8(declared, frontend)
                     : new RuntimeVersionRefusal.LibraryAndFrontendDisagree(package, frontend)
             );
         }
@@ -151,7 +151,7 @@ abstract record RuntimeVersionDecision
     // version that cannot be resolved, or no package at all.
     private static RuntimeVersionDecision DecideDeclaredWithoutLibrary(AppSpec? spec, RuntimeVersion declared) =>
         spec?.RuntimeVersion is { } inSpecFile
-            ? new Refused(new RuntimeVersionRefusal.SetBesideDeclared(declared, inSpecFile))
+            ? new Refused(new RuntimeVersionRefusal.OfDeclaredVersion.SetInSpecFile(declared, inSpecFile))
             : new OnRuntimeVersion(declared, spec ?? AppSpec.Default);
 
     private static RuntimeVersionDecision DecideDeclaredLibrary(
@@ -173,7 +173,7 @@ abstract record RuntimeVersionDecision
             return new Refused(
                 hasSpecFile
                     ? new RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions(package, first)
-                    : new RuntimeVersionRefusal.DeclaredNotOfLibrary(support.Version, package, null)
+                    : new RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary(support.Version, package, null)
             );
         }
 
@@ -190,14 +190,16 @@ abstract record RuntimeVersionDecision
 
             return range.Version == support.Version
                 ? new OnRuntimeVersion(support.Version, spec ?? AppSpec.Default)
-                : new Refused(new RuntimeVersionRefusal.DeclaredNotOfLibrary(support.Version, package, range.Version));
+                : new Refused(
+                    new RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary(support.Version, package, range.Version)
+                );
         }
 
         // A range cannot tell which version NuGet restores, such as *-* from a local feed, but it has to hold one of
         // the declared runtime version.
         return package.Versions.Holds(support.FromFor(package), support.Before)
             ? new OnRuntimeVersion(support.Version, spec ?? AppSpec.Default)
-            : new Refused(new RuntimeVersionRefusal.DeclaredNotOfLibrary(support.Version, package, null));
+            : new Refused(new RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary(support.Version, package, null));
     }
 
     // An app without Altinn.App.
@@ -315,36 +317,50 @@ abstract record RuntimeVersionRefusal
     /// </summary>
     public sealed record SpecFileNotValid : RuntimeVersionRefusal;
 
-    /// <summary>A developer declares a runtime version that this build does not know.</summary>
-    /// <param name="Declared">The runtime version declared.</param>
-    public sealed record UnknownDeclared(RuntimeVersion Declared) : RuntimeVersionRefusal;
-
     /// <summary>
-    /// A developer declares a runtime version that the version of the library the app references is not on.
+    /// Why the runtime version a developer declares for a local run is refused. Only a local run declares one, so a
+    /// release never meets these.
     /// </summary>
-    /// <param name="Declared">The runtime version declared.</param>
-    /// <param name="Library">The library the app references.</param>
-    /// <param name="Implied">
-    /// The runtime version the library's version implies, or <c>null</c> when it implies none or the reference is a
-    /// range that holds no version of the declared one.
-    /// </param>
-    public sealed record DeclaredNotOfLibrary(RuntimeVersion Declared, FormsAppLibrary Library, RuntimeVersion? Implied)
-        : RuntimeVersionRefusal;
+    public abstract record OfDeclaredVersion : RuntimeVersionRefusal
+    {
+        private OfDeclaredVersion(RuntimeVersion declared)
+        {
+            Declared = declared;
+        }
 
-    /// <summary>
-    /// A developer declares the runtime version of the app's library, and <c>deployment/app.yaml</c> sets
-    /// <c>spec.runtimeVersion</c>, which only an app that is not a forms app sets.
-    /// </summary>
-    /// <param name="Declared">The runtime version declared.</param>
-    /// <param name="InSpecFile">The runtime version the file sets.</param>
-    public sealed record SetBesideDeclared(RuntimeVersion Declared, RuntimeVersion InSpecFile) : RuntimeVersionRefusal;
+        /// <summary>The runtime version declared.</summary>
+        public RuntimeVersion Declared { get; }
 
-    /// <summary>
-    /// A developer declares the runtime version of the app's library, but the index page loads an app frontend that
-    /// goes with v8, so the app would work on none.
-    /// </summary>
-    /// <param name="Declared">The runtime version declared.</param>
-    /// <param name="Frontend">The app frontend the index page loads.</param>
-    public sealed record DeclaredAndFrontendDisagree(RuntimeVersion Declared, AppFrontendVersion Frontend)
-        : RuntimeVersionRefusal;
+        /// <summary>The declared runtime version is not one this build knows.</summary>
+        /// <param name="Declared">The runtime version declared.</param>
+        public sealed record Unknown(RuntimeVersion Declared) : OfDeclaredVersion(Declared);
+
+        /// <summary>The version of the library the app references is not on the declared runtime version.</summary>
+        /// <param name="Declared">The runtime version declared.</param>
+        /// <param name="Library">The library the app references.</param>
+        /// <param name="Implied">
+        /// The runtime version the library's version implies, or <c>null</c> when it implies none or the reference is
+        /// a range that holds no version of the declared one.
+        /// </param>
+        public sealed record NotOfLibrary(RuntimeVersion Declared, FormsAppLibrary Library, RuntimeVersion? Implied)
+            : OfDeclaredVersion(Declared);
+
+        /// <summary>
+        /// <c>deployment/app.yaml</c> sets <c>spec.runtimeVersion</c>, which only an app that is not a forms app sets,
+        /// beside the declared runtime version of the app's library.
+        /// </summary>
+        /// <param name="Declared">The runtime version declared.</param>
+        /// <param name="InSpecFile">The runtime version the file sets.</param>
+        public sealed record SetInSpecFile(RuntimeVersion Declared, RuntimeVersion InSpecFile)
+            : OfDeclaredVersion(Declared);
+
+        /// <summary>
+        /// The index page loads an app frontend that goes with v8, so the app would not work on the declared runtime
+        /// version.
+        /// </summary>
+        /// <param name="Declared">The runtime version declared.</param>
+        /// <param name="Frontend">The app frontend the index page loads.</param>
+        public sealed record FrontendOfV8(RuntimeVersion Declared, AppFrontendVersion Frontend)
+            : OfDeclaredVersion(Declared);
+    }
 }

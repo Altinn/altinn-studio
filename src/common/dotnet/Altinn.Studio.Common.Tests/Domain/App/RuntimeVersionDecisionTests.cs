@@ -419,7 +419,7 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.0.0-preview.17")]
     public void Declared_RefusesALibraryOfNoRuntimeVersionAndNamesBoth(string library)
     {
-        var refusal = Refused<RuntimeVersionRefusal.DeclaredNotOfLibrary>(Declare(_nine, FormsApp(library)));
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary>(Declare(_nine, FormsApp(library)));
 
         Assert.Equal(_nine, refusal.Declared);
         Assert.Equal(library, refusal.Library.Version);
@@ -429,7 +429,9 @@ public sealed class RuntimeVersionDecisionTests
     [Fact]
     public void Declared_RefusesARangeThatHoldsNoVersionOfTheDeclaredOne()
     {
-        var refusal = Refused<RuntimeVersionRefusal.DeclaredNotOfLibrary>(Declare(_nine, FormsApp("[10.0.0,)")));
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary>(
+            Declare(_nine, FormsApp("[10.0.0,)"))
+        );
 
         Assert.Equal("[10.0.0,)", refusal.Library.Version);
         Assert.Null(refusal.Implied);
@@ -440,7 +442,9 @@ public sealed class RuntimeVersionDecisionTests
     {
         AppContract contract = ContractWithTen();
 
-        var refusal = Refused<RuntimeVersionRefusal.DeclaredNotOfLibrary>(Declare(_nine, contract, FormsApp("10.0.0")));
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary>(
+            Declare(_nine, contract, FormsApp("10.0.0"))
+        );
 
         Assert.Equal(_nine, refusal.Declared);
         Assert.Equal(Version(10), refusal.Implied);
@@ -452,7 +456,7 @@ public sealed class RuntimeVersionDecisionTests
     {
         Assert.Equal(
             Version(10),
-            Refused<RuntimeVersionRefusal.UnknownDeclared>(Declare(Version(10), FormsApp("*-*"))).Declared
+            Refused<RuntimeVersionRefusal.OfDeclaredVersion.Unknown>(Declare(Version(10), FormsApp("*-*"))).Declared
         );
     }
 
@@ -473,7 +477,7 @@ public sealed class RuntimeVersionDecisionTests
     [Fact]
     public void Declared_RefusesASpecFileThatSetsARuntimeVersionForAnAppWithoutAPackage()
     {
-        var refusal = Refused<RuntimeVersionRefusal.SetBesideDeclared>(
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.SetInSpecFile>(
             Declare(_nine, OtherApp(), (AppSpec.FilePath, WithRuntimeVersion))
         );
 
@@ -510,7 +514,7 @@ public sealed class RuntimeVersionDecisionTests
     [Fact]
     public void Declared_RefusesAnAppWithoutAPackageWithTheFrontendOfV8()
     {
-        var refusal = Refused<RuntimeVersionRefusal.DeclaredAndFrontendDisagree>(
+        var refusal = Refused<RuntimeVersionRefusal.OfDeclaredVersion.FrontendOfV8>(
             Declare(_nine, OtherApp(), ("App/views/Home/Index.cshtml", Index("4.37.0")))
         );
 

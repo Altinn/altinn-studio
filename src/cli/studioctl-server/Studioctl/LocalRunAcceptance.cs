@@ -119,18 +119,18 @@ internal sealed class LocalRunAcceptance
                 $"{AppSpec.FilePath} sets no spec.runtimeVersion, which an app that is not a forms app has to.",
             RuntimeVersionRefusal.SpecFileNotValid =>
                 $"{AppSpec.FilePath} is not valid, so the runtime version the app sets there is not known.",
-            RuntimeVersionRefusal.UnknownDeclared r => UnknownDeclared(r.Declared.Number),
-            RuntimeVersionRefusal.DeclaredNotOfLibrary r => r.Implied is { } implied
+            RuntimeVersionRefusal.OfDeclaredVersion.Unknown r => UnknownDeclared(r.Declared.Number),
+            RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary r => r.Implied is { } implied
                 ? $"--runtime-version {r.Declared.Number} doesn't match {r.Library.Name} {r.Library.Version}, which "
                     + $"runs on runtime version {implied.Number}. Leave out --runtime-version."
                 : $"--runtime-version {r.Declared.Number} doesn't match {r.Library.Name} {r.Library.Version}, which "
                     + $"doesn't run on runtime version {r.Declared.Number}. Reference a version that does, or leave out "
                     + "--runtime-version.",
-            RuntimeVersionRefusal.SetBesideDeclared r =>
+            RuntimeVersionRefusal.OfDeclaredVersion.SetInSpecFile r =>
                 $"{AppSpec.FilePath} sets spec.runtimeVersion {r.InSpecFile.Number}, which only an app that isn't a "
                     + $"forms app sets, and --runtime-version {r.Declared.Number} names the runtime version of a forms "
                     + "app's library. Remove one of them.",
-            RuntimeVersionRefusal.DeclaredAndFrontendDisagree r =>
+            RuntimeVersionRefusal.OfDeclaredVersion.FrontendOfV8 r =>
                 $"--runtime-version {r.Declared.Number} names a runtime version, but the index page loads app frontend "
                     + $"{r.Frontend.Value}, which goes with v8. Load the app frontend that goes with the library.",
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
