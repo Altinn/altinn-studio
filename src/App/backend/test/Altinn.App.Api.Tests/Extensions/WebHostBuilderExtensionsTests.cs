@@ -77,7 +77,7 @@ public sealed class WebHostBuilderExtensionsTests
 
         Assert.Equal("studioctl", startInfo.FileName);
         Assert.Equal(
-            new[] { "app", "env", "--json", "--project", "/apps/test/App/App.csproj" },
+            new[] { "app", "env", "--json", "--project", "/apps/test/App/App.csproj", "--runtime-version", "9" },
             startInfo.ArgumentList
         );
         Assert.DoesNotContain("--random-host-port=false", startInfo.ArgumentList);
