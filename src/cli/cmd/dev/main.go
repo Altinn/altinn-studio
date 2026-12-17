@@ -301,6 +301,15 @@ func buildStudioctlFor(goos, goarch, outputDir, binaryName, buildVersion string)
 		return "", fmt.Errorf("build studioctl: %w", err)
 	}
 
+	if goos == osutil.OSWindows {
+		info, err := windowsVersionInfo("studioctl", "Altinn Studio CLI", buildVersion)
+		if err != nil {
+			return "", err
+		}
+		if err := stampWindowsExecutable(binaryPath, info); err != nil {
+			return "", err
+		}
+	}
 	return binaryPath, nil
 }
 

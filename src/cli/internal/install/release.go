@@ -3,6 +3,7 @@ package install
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,29 @@ func studioctlReleaseTag(buildVersion string) (string, error) {
 		return "", fmt.Errorf("%w: expected vX.Y.Z or studioctl/vX.Y.Z", errInvalidReleaseVersion)
 	}
 	return releaseTag, nil
+}
+
+// WindowsFileVersion maps a studioctl release to four unsigned 16-bit numbers.
+// The highest revision sorts the stable release after all previews of the same version.
+func WindowsFileVersion(buildVersion string) ([4]uint16, error) {
+	tag, err := normalizeReleaseVersion(buildVersion)
+	if err != nil {
+		return [4]uint16{}, err
+	}
+	v, ok := parseStudioctlTagVersion(tag)
+	if !ok || max(v.major, v.minor, v.patch) > math.MaxUint16 || v.preview >= math.MaxUint16 {
+		return [4]uint16{}, fmt.Errorf(
+			"%w: cannot encode %q as a Windows file version",
+			errInvalidReleaseVersion,
+			buildVersion,
+		)
+	}
+	revision := math.MaxUint16
+	if v.isPreview {
+		revision = v.preview
+	}
+	//nolint:gosec // G115: all components are nonnegative and bounded above.
+	return [4]uint16{uint16(v.major), uint16(v.minor), uint16(v.patch), uint16(revision)}, nil
 }
 
 func copyInstallScript(src, outputDir, releaseTag string) (string, error) {

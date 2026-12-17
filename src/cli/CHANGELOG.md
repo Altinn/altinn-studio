@@ -11,6 +11,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- On Windows, the file properties of `studioctl.exe` and `studioctl-server.exe` show the product name `Altinn Studio`, the original file name and the release version. IT administrators can use these details in application control rules. ([#21082](https://github.com/Altinn/altinn-studio/issues/21082))
 - `studioctl app upgrade v9` converts v8 task and process hooks to separate v9 handlers and keeps their registration order, even when several run for the same task. It moves supported Storage calls to the instance data mutator, including form replacements whose result the app ignores. It lists calls that need manual changes. The upgrade requires Altinn.App 9.0.0-preview.18 or later. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
 - `studioctl app upgrade v9` replaces a process-end hook that only deletes a single app-owned element per data type with `autoDeleteOnProcessEnd`. For a hook that unlocks a form in a later task, it explains the effects of adding that task to `taskIds` and leaves the decision to you. ([#21531](https://github.com/Altinn/altinn-studio/pull/21531))
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
