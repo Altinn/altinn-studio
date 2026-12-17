@@ -54,9 +54,8 @@ The other states:
 - **Waiting**: a step [deferred](#deferral-durable-yield), and the workflow waits for its next check.
 - **Held**: a mailbox [receive workflow](#held-and-what-releases-it) waits for its message.
 - **DependencyFailed**: a workflow it depends on failed.
-- **Abandoned**: a caller [wrote off](#abandon) its failure.
 
-Failed, Canceled, DependencyFailed and Abandoned are terminal, and a caller can [resume](#resume) any of them.
+Failed, Canceled and DependencyFailed are terminal, and a caller can [resume](#resume) any of them.
 
 The `WorkflowProcessor` claims as many workflows as it has free worker slots and hands each to `WorkflowHandler`,
 which runs the steps in order through `WorkflowExecutor`. A crashed worker's workflows are
@@ -280,9 +279,9 @@ The flag guarantees that the workflow will be canceled. When it stops depends on
 
 ## Resume
 
-A caller resumes a terminal workflow (Failed, Canceled, DependencyFailed or Abandoned) to process it again. The engine
-resets the workflow and its unfinished steps to `Enqueued`, and clears the cancellation flag, the backoff, the
-heartbeat, the reclaim count and `throttled_until`. An explicit resume wins over the
+A caller resumes a terminal workflow (Failed, Canceled or DependencyFailed) to process it again. The engine resets
+the workflow and its unfinished steps to `Enqueued`, and clears the cancellation flag, the backoff, the heartbeat, the
+reclaim count and `throttled_until`. An explicit resume wins over the
 [namespace circuit breaker](#failure-storm-throttling). The processor picks the workflow up on its next cycle.
 
 A step's retry allowance is measured from no earlier than the resume, so a step that had used up its `MaxDuration`
@@ -296,32 +295,6 @@ dependent does not run while the parent runs again: it settles as `DependencyFai
 re-enqueues it once all its dependencies have completed.
 
 `409 Conflict` means the workflow is not in a resumable state, such as `Completed` or `Processing`.
-
-## Abandon
-
-A caller abandons an unsuccessful terminal workflow (Failed, Canceled or DependencyFailed) to write off its failure.
-
-A dependency edge carries two things: sequencing (a dependent waits until its dependencies are terminal) and outcome
-gating (a failed dependency condemns its dependents to `DependencyFailed`). Abandoning removes only the gating, and
-only from now on:
-
-- **New work can build past it.** A workflow enqueued later with a dependency on the abandoned one runs normally.
-  `Abandoned` is terminal, but not a failure for dependency evaluation.
-- **Existing consequences stand.** Dependents already in `DependencyFailed` stay as a record. They required success,
-  and the dependency-recovery sweep releases them only when every dependency is `Completed`. To build past one of
-  them as well, abandon it too.
-- **It is not a tombstone.** A caller can still resume an abandoned workflow. If it then completes, the sweep
-  recovers its `DependencyFailed` dependents as usual.
-- **It releases the enqueue fingerprint.** Abandoning means the action may be retried, so the engine deletes the
-  idempotency key of the request that created the workflow in the same transaction. Replaying that request, even with
-  an identical body, creates and runs a fresh workflow (`201 Created`). A batch enqueue has one key for the whole
-  batch, so abandoning any member releases it for all of them. The other members are untouched.
-
-The canonical use is to supersede a failed predecessor: abandon it, then enqueue its replacement with an ordinary
-dependency on it. The graph stays connected, and the write-off lives in the node's state, not in the edges.
-
-The transition is a compare-and-set from the three source states, so `409 Conflict` also catches a concurrent resume
-that revived the workflow first. Abandoning an abandoned workflow answers `200 OK` with the original `abandonedAt`.
 
 ## Nudge
 
@@ -353,9 +326,9 @@ workflow. Failing it rules on the step's outcome, and the step reads as failed e
 known to be bad and people should see a failure. Cancel when the work is no longer wanted.
 
 `409 Conflict` means the workflow is not parked, including when it is already `Failed`. A manual failure looks the
-same as one the engine produced, so unlike [abandon](#abandon) there is no idempotent replay, and a client that must
-retry the call reads the workflow's status first. `400 Bad Request` means the reason is blank or too long. The engine
-counts the failure with the reason `manual`, which stays out of the default ops alert.
+same as one the engine produced, so there is no idempotent replay, and a client that must retry the call reads the
+workflow's status first. `400 Bad Request` means the reason is blank or too long. The engine counts the failure with
+the reason `manual`, which stays out of the default ops alert.
 
 ## Failure-storm throttling
 
@@ -685,8 +658,8 @@ streams on a replica share one read loop, and so at most one database slot.
 
 A write sends a `collection_changed` notification naming the collection when it changes something a waiter acts on:
 the status write-back when it takes a workflow out of `Processing`, so when the workflow settles, parks, is requeued
-or is canceled, and resume, fail, abandon and the mailbox releases. That holds for every workflow in the collection,
-head or not, primary or auxiliary. The same statement sends the dashboard's `status_changed`, inside the write's
+or is canceled, and resume, fail and the mailbox releases. That holds for every workflow in the collection, head or
+not, primary or auxiliary. The same statement sends the dashboard's `status_changed`, inside the write's
 transaction. The payload is the JSON array `[namespace, key]`. PostgreSQL delivers it on commit to the `LISTEN`
 connection of every replica. A replica where no stream follows the collection drops it after one lookup. Otherwise
 it marks the collection dirty, and the read loop reads the dirty collections in batches of up to
@@ -857,7 +830,7 @@ them and not with the table. `workflow.count` reports it with `altinn.workflow_e
 `altinn.workflow_engine.workflow.status`: `scheduled`, `enqueued`, `processing`, `requeued`, `waiting`, `held`,
 `failed`, `canceled` and `dependency_failed`, the status names in snake_case. `scheduled` holds the enqueued workflows
 with a future start and `enqueued` the rest, so no workflow is in two statuses and any of them can be summed.
-Completed and abandoned workflows are only in the database-wide gauges. The two reads run at different times, so the
+Completed workflows are only in the database-wide gauges. The two reads run at different times, so the
 per-namespace counts can differ from the database-wide ones for a moment.
 
 - **A namespace keeps every status's series until the process stops,** at 0 where it has no workflows in that status.
@@ -958,9 +931,8 @@ happened. `404 Not Found` means the namespace has no such resource. Refusals car
 atomically. The `idempotencyKey` query parameter identifies the request, and the optional `collectionKey` chains it
 onto a [collection](workflow-collections.md). `201 Created` means the engine stored them. `200 OK` means the key has
 already enqueued this request, and returns the original workflows. That guarantee lasts until retention purges the
-key, or until a workflow it created is [abandoned](#abandon). `409 Conflict` means the key was used for a different
-request, `400 Bad Request` that validation failed, and `429 Too Many Requests` that the engine is at
-`BackpressureThreshold`.
+key. `409 Conflict` means the key was used for a different request, `400 Bad Request` that validation failed, and
+`429 Too Many Requests` that the engine is at `BackpressureThreshold`.
 
 The engine compares a fingerprint of the request, not the body itself. The fingerprint covers the work: the
 collection key, the steps with their commands and options, the dependencies and the schedule. It leaves out the data
@@ -979,8 +951,7 @@ label, collection and `role` filters combine; `role` is `Primary` or `Auxiliary`
 as `cursor`, and a null `nextCursor` marks the last page. `includeState=false` works as on the single read.
 `204 No Content` means nothing matched, and `400 Bad Request` that a status or role value is unknown.
 
-A collection's failed auxiliary workflows are one call, drained to zero by `resume` and `abandon`. `Abandoned` is left
-out of the status set on purpose: it marks a failure that has been written off.
+A collection's failed auxiliary workflows are one call, and resuming them drains it to zero.
 
 ```http
 GET /api/v1/ttd%2Fmy-app/workflows?collectionKey={key}&role=Auxiliary&status=Failed&status=Canceled&status=DependencyFailed
