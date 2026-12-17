@@ -3,8 +3,9 @@ name: App - update the app template
 # When a maintainer publishes an app release, opens a draft pull request that moves the app template of that
 # major version to it, assigns them and asks them for review. Run it by hand with a version to catch up.
 #
-# GITHUB_TOKEN creates the pull request, so it starts no workflows. The template's checks run when the reviewer
-# marks it ready for review. While a pull request is open, the next release adds a commit to its branch.
+# GITHUB_TOKEN creates the pull request, so the workflows it starts wait for approval instead of running. The
+# template's checks run when the reviewer marks it ready for review. While a pull request is open, the next release
+# adds a commit to its branch.
 
 on:
   release:
