@@ -186,11 +186,8 @@ type AppUpgradeStep struct {
 }
 
 // AppUpgradeResult describes a studioctl-server upgrade result.
-//
-// Steps carries the structured report the CLI renders itself and is only used for newer migrations (v9). Output is used for older migrations (v4, v8) and is printed verbatim by the CLI.
 type AppUpgradeResult struct {
 	Message  string           `json:"message"`
-	Output   string           `json:"output"`
 	Error    string           `json:"error"`
 	Steps    []AppUpgradeStep `json:"steps"`
 	ExitCode int              `json:"exitCode"`

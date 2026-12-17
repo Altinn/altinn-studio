@@ -30,12 +30,14 @@ func TestCreateResourcesArchiveOwnsResourcesLayout(t *testing.T) {
 	writeTestFile(t, filepath.Join(skillsDir, "unshipped", "SKILL.md"), "---\nname: unshipped\ndescription: d\n---\n")
 
 	archivePath, err := CreateResourcesArchive(ResourcesArchiveOptions{
-		GOOS:           osutil.OSLinux,
-		GOARCH:         "amd64",
-		OutputDir:      outputDir,
-		ServerDir:      serverDir,
-		LocaltestDir:   localtestDir,
-		AgentSkillDirs: []string{filepath.Join(skillsDir, "app-development")},
+		GOOS:      osutil.OSLinux,
+		GOARCH:    "amd64",
+		OutputDir: outputDir,
+		Sources: ResourcesSources{
+			ServerDir:      serverDir,
+			LocaltestDir:   localtestDir,
+			AgentSkillDirs: []string{filepath.Join(skillsDir, "app-development")},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateResourcesArchive() error = %v", err)
@@ -90,12 +92,14 @@ func TestInstallBundleResourcesInstallsAgentSkills(t *testing.T) {
 	writeTestFile(t, filepath.Join(skillDir, "SKILL.md"), testSkill)
 
 	archivePath, err := CreateResourcesArchive(ResourcesArchiveOptions{
-		GOOS:           runtime.GOOS,
-		GOARCH:         runtime.GOARCH,
-		OutputDir:      filepath.Join(dir, "dist"),
-		ServerDir:      serverDir,
-		LocaltestDir:   localtestDir,
-		AgentSkillDirs: []string{skillDir},
+		GOOS:      runtime.GOOS,
+		GOARCH:    runtime.GOARCH,
+		OutputDir: filepath.Join(dir, "dist"),
+		Sources: ResourcesSources{
+			ServerDir:      serverDir,
+			LocaltestDir:   localtestDir,
+			AgentSkillDirs: []string{skillDir},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateResourcesArchive() error = %v", err)

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.App.Core.Extensions;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
@@ -333,7 +332,7 @@ internal sealed class DataModelFieldCalculator
 
             for (var index = currentRowCount - 1; index >= sources.Length; index--)
             {
-                formDataWrapper.RemoveField($"{path}[{index}]", RowRemovalOption.DeleteRow);
+                formDataWrapper.RemoveField($"{path}[{index}]");
             }
         }
         else

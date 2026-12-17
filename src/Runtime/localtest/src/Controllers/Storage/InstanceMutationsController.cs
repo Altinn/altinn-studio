@@ -69,17 +69,23 @@ public class InstanceMutationsController(
     /// A mutation that raised no version, such as one that carries only a caller result, is found to
     /// be a replay when it is applied, after authorization. Replayed responses use the instance
     /// snapshot returned by LocalTest's mutation repository. A version precondition that differs from
-    /// the instance's versions is answered with 412 next, before delete, confirmation, caller-result,
-    /// process and data-type authorization.
+    /// the instance's versions is answered with 412 next, before delete, confirmation, substatus,
+    /// caller-result, process and data-type authorization.
     /// Delete-instance mutations check instance existence before delete authorization, so a missing
     /// instance returns 404 before a possible delete-policy 403. A complete confirmation is subject
     /// to the <c>InstanceComplete</c> policy and is recorded for the calling organization only; an
     /// organization that already has a confirmation keeps the one it has, and the remaining
     /// operations commit either way. A mutation that sets the process state cannot also create,
     /// update, or delete data elements (400), so every data element write is made in the current task.
-    /// Only the instance's own organization can store a caller result. A mutation that carries only a
-    /// caller result writes its idempotency record and nothing else: it raises no version and writes
-    /// no event.
+    /// Only the instance's own organization can set the substatus or store a caller result. A
+    /// mutation that carries only a caller result writes its idempotency record and nothing else: it
+    /// raises no version and writes no event.
+    /// A request with no operations and an idempotency key is a lookup that commits nothing and needs
+    /// only <c>write</c> on the instance. When a mutation is committed under the key it returns that
+    /// mutation's replay, 412 when the instance has moved past the version the mutation produced or
+    /// the expected instance version is not the one it was committed on, or 409 when the key belongs
+    /// to another instance. When no mutation is committed under the key it returns 204 if the version
+    /// preconditions hold, and 412 otherwise.
     /// </remarks>
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
     [HttpPost]
@@ -123,7 +129,8 @@ public class InstanceMutationsController(
             return requestError;
         }
 
-        if (!HasMutationOperations(mutationRequest))
+        bool isReplayLookup = !HasMutationOperations(mutationRequest);
+        if (isReplayLookup && idempotencyKey is null)
         {
             return BadRequest("The mutation request must contain at least one operation.");
         }
@@ -142,6 +149,12 @@ public class InstanceMutationsController(
         if (processStateRequestError is not null)
         {
             return processStateRequestError;
+        }
+
+        ActionResult substatusError = ValidateSubstatus(mutationRequest);
+        if (substatusError is not null)
+        {
+            return substatusError;
         }
 
         ObjectResult callerResultError = ValidateCallerResult(mutationRequest, idempotencyKey);
@@ -180,24 +193,26 @@ public class InstanceMutationsController(
             );
         }
 
+        // A mutation with operations at the current version finds its replay when it is applied.
         if (
             !string.IsNullOrWhiteSpace(idempotencyKey)
             && preconditions.InstanceVersion is { } expectedInstanceVersion
-            && expectedInstanceVersion != snapshotVersions.InstanceVersion
+            && (isReplayLookup || expectedInstanceVersion != snapshotVersions.InstanceVersion)
         )
         {
             try
             {
                 InstanceMutationApplyResult replayAdmission =
-                    await _instanceMutationRepository.TryReplayAdmission(
+                    await _instanceMutationRepository.FindCommittedMutation(
                         instanceGuid,
                         expectedInstanceVersion,
-                        snapshotVersions.InstanceVersion,
-                        snapshotVersions.ProcessStateVersion,
                         idempotencyKey,
                         cancellationToken
                     );
-                return BuildMutationResponse(replayAdmission);
+                if (replayAdmission is not null)
+                {
+                    return BuildMutationResponse(replayAdmission);
+                }
             }
             catch (StorageVersionMismatchException exception)
             {
@@ -237,6 +252,11 @@ public class InstanceMutationsController(
             );
         }
 
+        if (isReplayLookup)
+        {
+            return NoContent();
+        }
+
         ActionResult deleteInstanceAuthorizationError = await AuthorizeDeleteInstanceMutation(
             mutationRequest
         );
@@ -252,7 +272,11 @@ public class InstanceMutationsController(
             return completeConfirmationAuthorizationError;
         }
 
-        if (mutationRequest.CallerResult is not null && User.GetOrg() != instance.Org)
+        // Only the instance's own org may set the substatus or store a caller result
+        if (
+            (mutationRequest.Substatus is not null || mutationRequest.CallerResult is not null)
+            && User.GetOrg() != instance.Org
+        )
         {
             return Forbid();
         }
@@ -344,6 +368,7 @@ public class InstanceMutationsController(
         List<InstanceEvent> mutationInstanceEvents = [];
         List<DataElement> postCommitBlobCleanupDataElements = [];
         InstanceMutationApplyResult applyResult;
+        bool applyAttempted = false;
 
         async Task CleanupStagedBlobs()
         {
@@ -734,6 +759,13 @@ public class InstanceMutationsController(
                 instanceUpdateProperties.Add(nameof(Instance.CompleteConfirmations));
             }
 
+            if (mutationRequest.Substatus is not null)
+            {
+                instanceStatus ??= new InstanceStatus();
+                instanceStatus.Substatus = mutationRequest.Substatus;
+                instanceUpdateProperties.Add(nameof(InstanceStatus.Substatus));
+            }
+
             Instance instanceUpdates = new()
             {
                 Id = instance.Id,
@@ -765,6 +797,16 @@ public class InstanceMutationsController(
                 mutationInstanceEvents.Add(
                     _instanceEventService.BuildInstanceEvent(
                         InstanceEventType.ConfirmedComplete,
+                        instanceUpdates
+                    )
+                );
+            }
+
+            if (mutationRequest.Substatus is not null)
+            {
+                mutationInstanceEvents.Add(
+                    _instanceEventService.BuildInstanceEvent(
+                        InstanceEventType.SubstatusUpdated,
                         instanceUpdates
                     )
                 );
@@ -811,6 +853,7 @@ public class InstanceMutationsController(
                 mutationRequest.CallerResult
             );
 
+            applyAttempted = true;
             applyResult = await _instanceMutationRepository.Apply(
                 instanceGuid,
                 instanceInternalId,
@@ -838,6 +881,13 @@ public class InstanceMutationsController(
         {
             await CleanupStagedBlobs();
             return StatusCode((int)exception.StatusCodeSuggestion.Value, exception.Message);
+        }
+        catch when (!applyAttempted)
+        {
+            // Nothing references the staged blobs before Apply. A failure from Apply itself may come
+            // after the mutation committed, so only the typed failures above clean up after it.
+            await CleanupStagedBlobs();
+            throw;
         }
 
         if (applyResult.Replayed)
@@ -1110,6 +1160,7 @@ public class InstanceMutationsController(
         || request.DataValues?.Count > 0
         || request.PresentationTexts?.Count > 0
         || request.AddCompleteConfirmation
+        || request.Substatus is not null
         || request.ProcessState?.State is not null
         || request.ProcessState?.Events?.Count > 0
         || request.CallerResult is not null;
@@ -1172,7 +1223,8 @@ public class InstanceMutationsController(
             || request.UpdateDataElements?.Count > 0
             || request.DataValues?.Count > 0
             || request.PresentationTexts?.Count > 0
-            || request.AddCompleteConfirmation;
+            || request.AddCompleteConfirmation
+            || request.Substatus is not null;
         bool isStandaloneDelete =
             !hasUnrelatedMutationOperations
             && request.DeleteDataElements?.Count is not > 0
@@ -1187,6 +1239,16 @@ public class InstanceMutationsController(
             return BadRequest(
                 "deleteInstance cannot be combined with other aggregate mutation operations."
             );
+        }
+
+        return null;
+    }
+
+    private ActionResult ValidateSubstatus(InstanceMutationRequest request)
+    {
+        if (request.Substatus is not null && string.IsNullOrEmpty(request.Substatus.Label))
+        {
+            return BadRequest("substatus.label is required.");
         }
 
         return null;

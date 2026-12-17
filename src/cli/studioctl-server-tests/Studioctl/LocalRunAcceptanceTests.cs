@@ -1,11 +1,12 @@
+using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.StudioctlServer.Studioctl;
-using Studioctl.Tests.Upgrade.v8Tov9;
+using Studioctl.Tests.Upgrade;
 
 namespace Studioctl.Tests.Studioctl;
 
 public sealed class LocalRunAcceptanceTests : IDisposable
 {
-    private readonly TempAppFolder _app = new();
+    private readonly AppFolder _app = new(TestApp.Empty());
 
     public void Dispose() => _app.Dispose();
 
@@ -13,7 +14,7 @@ public sealed class LocalRunAcceptanceTests : IDisposable
 
     private void Library(string version) =>
         _app.Write(
-            "App.csproj",
+            "App/App.csproj",
             $"""<Project><ItemGroup><PackageReference Include="Altinn.App.Api" Version="{version}" /></ItemGroup></Project>"""
         );
 
@@ -85,7 +86,7 @@ public sealed class LocalRunAcceptanceTests : IDisposable
         File.WriteAllText(Path.Combine(_app.Root, ".gitignore"), "generated/\n");
         Directory.CreateDirectory(Path.Combine(_app.Root, "generated"));
         File.WriteAllText(Path.Combine(_app.Root, "generated", ".gitattributes"), "* export-ignore\n");
-        _app.CommitEverything();
+        UpgradeCheckout.CommitEverything(_app);
 
         var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
 

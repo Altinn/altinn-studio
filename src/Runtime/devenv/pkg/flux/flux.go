@@ -104,13 +104,15 @@ func LocalInstallOptions() InstallOptions {
 	}
 }
 
-// Install installs Flux to the cluster with the specified components and options using ctx.
+// Install installs the Flux release version, as v2.8.8, to the cluster with the specified components and options
+// using ctx.
 func (c *FluxClient) Install(
 	ctx context.Context,
+	version string,
 	components []string,
 	installOpts InstallOptions,
 ) error {
-	manifest, err := generateInstallManifest(ctx, components)
+	manifest, err := generateInstallManifest(ctx, version, components)
 	if err != nil {
 		return fmt.Errorf("failed to generate flux install manifests: %w", err)
 	}
@@ -137,10 +139,10 @@ func (c *FluxClient) Install(
 	return nil
 }
 
-func generateInstallManifest(ctx context.Context, components []string) (string, error) {
+func generateInstallManifest(ctx context.Context, version string, components []string) (string, error) {
 	var lastErr error
 	for attempt := 1; attempt <= fluxInstallGenerateAttempts; attempt++ {
-		manifest, err := installGenerate(ctx, components)
+		manifest, err := installGenerate(ctx, version, components)
 		if err == nil {
 			return manifest, nil
 		}

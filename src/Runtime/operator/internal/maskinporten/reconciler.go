@@ -302,6 +302,7 @@ func syncStatusFromState(instance *resourcesv1alpha1.MaskinportenClient, state *
 		})
 		instance.Status.Authority = ""
 		instance.Status.KeyIds = nil
+		instance.Status.ActiveKeyExpiresAt = nil
 		return
 	}
 	if !apimeta.IsStatusConditionTrue(instance.Status.Conditions, ConditionTypeSecretSynced) {
@@ -325,6 +326,20 @@ func syncStatusFromState(instance *resourcesv1alpha1.MaskinportenClient, state *
 		}
 	}
 	instance.Status.KeyIds = keyIds
+	instance.Status.ActiveKeyExpiresAt = activeKeyExpiresAt(content.Jwk)
+}
+
+// activeKeyExpiresAt is when the key the app signs with expires, or nil when there is no such key.
+func activeKeyExpiresAt(jwk *crypto.Jwk) *metav1.Time {
+	if jwk == nil {
+		return nil
+	}
+	expiry, ok := jwk.Expiry()
+	if !ok {
+		return nil
+	}
+	expiresAt := metav1.NewTime(expiry.UTC())
+	return &expiresAt
 }
 
 func hasAuthoritativeClientIdentity(secretStateContent *SecretStateContent, statusClientId string) bool {
@@ -431,6 +446,7 @@ func setResult(b *CommandResultBuilder, data any, createdClientId string, err er
 					result.KeyIds[j] = key.KeyID()
 				}
 			}
+			result.ActiveKeyExpiresAt = activeKeyExpiresAt(data.SecretContent.Jwk)
 		}
 		b.WithUpdateSecretContentResult(result)
 	case *DeleteClientInApiCommand:

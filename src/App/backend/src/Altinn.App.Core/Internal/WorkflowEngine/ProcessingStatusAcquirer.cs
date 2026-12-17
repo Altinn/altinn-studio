@@ -164,6 +164,7 @@ internal sealed class ProcessingStatusAcquirer
                     ?? throw new InvalidOperationException("A process-next continuation requires a collection key."),
                 acquiredState,
                 actor,
+                payload.StepId.ToString(),
                 cancellationToken: cancellationToken
             );
         }
@@ -186,7 +187,10 @@ internal sealed class ProcessingStatusAcquirer
         }
         catch (Exception exception) when (exception is JsonException or NotSupportedException)
         {
-            return false;
+            throw new WorkflowCallbackUnreadableException(
+                $"This pod cannot read the {Key} payload: {exception.Message}",
+                exception
+            );
         }
 
         return acquirePayload?.ProcessStateChange

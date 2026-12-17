@@ -28,8 +28,8 @@ internal sealed record TaskStartContext
     public required ResolvedServiceTask? ServiceTask { get; init; }
 
     /// <summary>
-    /// The <see cref="IOnTaskStartingHandler"/> that runs for the task, whose step options its hook step carries, or
-    /// null when none does and no hook step is planned.
+    /// The <see cref="IOnTaskStartingHandler"/> whose step options the task's hook step carries, or null when none
+    /// runs for the task and no hook step is planned. The step runs every handler for the task.
     /// </summary>
     public required IOnTaskStartingHandler? StartingHook { get; init; }
 
@@ -67,8 +67,8 @@ internal sealed record TaskStartContext
 internal sealed record ProcessEndContext
 {
     /// <summary>
-    /// The app's <see cref="IOnProcessEndedHandler"/>, whose step options its hook step carries, or null when the
-    /// app registers none and no hook step is planned.
+    /// The <see cref="IOnProcessEndedHandler"/> whose step options the hook step carries, or null when the app
+    /// registers none and no hook step is planned. The step runs every one the app registers.
     /// </summary>
     public required IOnProcessEndedHandler? ProcessEndedHook { get; init; }
 

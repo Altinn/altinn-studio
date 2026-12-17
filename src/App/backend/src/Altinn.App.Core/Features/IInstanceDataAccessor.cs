@@ -1,8 +1,8 @@
 using Altinn.App.Core.Extensions;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -51,10 +51,36 @@ public interface IInstanceDataAccessor
     Task<IFormDataWrapper> GetFormDataWrapper(DataElementIdentifier dataElementIdentifier);
 
     /// <summary>
-    /// Get a <see cref="IInstanceDataAccessor"/> that provides access to the cleaned data (where all fields marked as "hidden" are removed).
+    /// Every UI folder of the app, with the folder of the task the accessor reads the data of as the default, or null
+    /// when there is no task or the accessor doesn't know the layouts.
     /// </summary>
-    /// <param name="rowRemovalOption">The strategy for "hiddenRow" on group components</param>
-    IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull);
+    /// <remarks>
+    /// Internal until there is an abstraction for the components of a task and its subforms that is fit to be public.
+    /// </remarks>
+    internal LayoutModel? Layout => null;
+
+    /// <summary>
+    /// Translate a text key of the app to <see cref="Language"/>, with the text's variables read from the data of this
+    /// accessor.
+    /// </summary>
+    /// <param name="key">The text key</param>
+    /// <param name="context">The component, and its row, that the variables in repeating groups are read in</param>
+    /// <param name="customTextParameters">Values for the text's parameters</param>
+    /// <returns>The text, or null when the app has no text with the key</returns>
+    Task<string?> TranslateTextKey(
+        string key,
+        ComponentContext? context = null,
+        Dictionary<string, string>? customTextParameters = null
+    );
+
+    /// <summary>
+    /// Get a <see cref="ICleanInstanceDataAccessor"/> that provides access to the cleaned data (where all fields marked as "hidden" are removed).
+    /// </summary>
+    /// <remarks>
+    /// Rows hidden with "hiddenRow" on group components are deleted, so the rows after them get a lower index.
+    /// <see cref="CleanInstanceDataAccessorExtensions.ToOriginalField"/> finds the same field in the original data.
+    /// </remarks>
+    ICleanInstanceDataAccessor GetCleanAccessor();
 
     /// <summary>
     /// Get a <see cref="IInstanceDataAccessor"/> that provides access to the

@@ -121,7 +121,7 @@ public class WorkflowHandlerTests
             Steps = [.. steps],
         };
 
-    private static Workflow CreateWorkflowWithFailedDependency(Step step) =>
+    private static Workflow CreateWorkflowWithDependency(Step step, PersistentItemStatus dependencyStatus) =>
         new()
         {
             OperationId = "test-op",
@@ -138,7 +138,7 @@ public class WorkflowHandlerTests
                     IdempotencyKey = "dep-key",
                     Namespace = "test-ns",
                     Context = JsonSerializer.SerializeToElement(new { }),
-                    Status = PersistentItemStatus.Failed,
+                    Status = dependencyStatus,
                     Steps = [],
                 },
             ],
@@ -381,7 +381,35 @@ public class WorkflowHandlerTests
         var executor = MockExecutor();
         var handler = CreateHandler(executor.Object);
         var step = CreateStep();
-        var workflow = CreateWorkflowWithFailedDependency(step);
+        var workflow = CreateWorkflowWithDependency(step, PersistentItemStatus.Failed);
+
+        await handler.Handle(workflow, CancellationToken.None);
+
+        Assert.Equal(PersistentItemStatus.DependencyFailed, workflow.Status);
+        Assert.Equal(PersistentItemStatus.Enqueued, step.Status);
+        executor.Verify(
+            e => e.Execute(It.IsAny<Workflow>(), It.IsAny<Step>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
+    public static TheoryData<PersistentItemStatus> UnfinishedStatuses =>
+        [
+            PersistentItemStatus.Enqueued,
+            PersistentItemStatus.Processing,
+            PersistentItemStatus.Requeued,
+            PersistentItemStatus.Waiting,
+            PersistentItemStatus.Held,
+        ];
+
+    [Theory]
+    [MemberData(nameof(UnfinishedStatuses))]
+    public async Task Handle_DependencyNotFinished_WorkflowMarkedDependencyFailed(PersistentItemStatus dependencyStatus)
+    {
+        var executor = MockExecutor();
+        var handler = CreateHandler(executor.Object);
+        var step = CreateStep();
+        var workflow = CreateWorkflowWithDependency(step, dependencyStatus);
 
         await handler.Handle(workflow, CancellationToken.None);
 
@@ -435,7 +463,7 @@ public class WorkflowHandlerTests
     {
         using var counters = new CounterCollector("altinn.workflow_engine.workflow.execution.failed");
         var handler = CreateHandler(MockExecutor().Object);
-        var workflow = CreateWorkflowWithFailedDependency(CreateStep());
+        var workflow = CreateWorkflowWithDependency(CreateStep(), PersistentItemStatus.Failed);
 
         await handler.Handle(workflow, TestContext.Current.CancellationToken);
 
@@ -1114,6 +1142,50 @@ public class WorkflowHandlerTests
         // still counted from the first deferral, while the retry deadline moves with the latest one.
         Assert.Equal(_t0, step.FirstDeferredAt);
         Assert.Equal(_t0.AddMinutes(5), step.LastDeferredAt);
+    }
+
+    /// <summary>
+    /// An app pod that cannot read a callback, such as one a newer version of the app planned, defers it until a pod
+    /// that can runs it. That holds for a step that allows no retries, and for one whose retry window ran out long
+    /// ago, as a receive step's does when a late reply releases it: a deferral is not a retry.
+    /// </summary>
+    [Fact]
+    public async Task Handle_StepWithNoRetriesLeft_DefersAgainAndAgain_ThenRuns()
+    {
+        var executor = MockExecutor(
+            ExecutionResult.Defer(TimeSpan.FromMinutes(5)),
+            ExecutionResult.Defer(TimeSpan.FromMinutes(5)),
+            ExecutionResult.Defer(TimeSpan.FromMinutes(5)),
+            ExecutionResult.Success()
+        );
+        var time = new FakeTimeProvider(_t0);
+        var handler = CreateHandler(executor.Object, timeProvider: time);
+        var step = new Step
+        {
+            OperationId = "receive",
+            ProcessingOrder = 0,
+            Command = CommandDefinition.Create("webhook"),
+            RetryStrategy = RetryStrategy.Constant(TimeSpan.FromMinutes(1), maxDuration: TimeSpan.FromDays(1)),
+            CreatedAt = _t0.AddDays(-3),
+        };
+        var workflow = CreateWorkflow(step);
+
+        for (var deferral = 1; deferral <= 3; deferral++)
+        {
+            workflow.Status = PersistentItemStatus.Processing;
+            await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+            Assert.Equal(PersistentItemStatus.Waiting, step.Status);
+            Assert.Equal(deferral, step.DeferCount);
+            Assert.Equal(0, step.RequeueCount);
+            Assert.Empty(step.ErrorHistory);
+            time.SetUtcNow(Assert.IsType<DateTimeOffset>(workflow.BackoffUntil));
+        }
+
+        workflow.Status = PersistentItemStatus.Processing;
+        await handler.Handle(workflow, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PersistentItemStatus.Completed, step.Status);
     }
 
     [Fact]

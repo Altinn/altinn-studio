@@ -88,7 +88,8 @@ func workflowEngineImage(ctx *Options) resource.ImageResource {
 				CacheFrom: nil,
 				CacheTo:   nil,
 			},
-			Tag: devImageTagWorkflowEngine,
+			Tag:       devImageTagWorkflowEngine,
+			DependsOn: nil,
 		})
 	}
 	return &resource.PulledImage{

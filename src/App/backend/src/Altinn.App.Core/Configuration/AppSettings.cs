@@ -92,6 +92,17 @@ public class AppSettings
     public bool RemoveHiddenData { get; set; } = true;
 
     /// <summary>
+    /// Run the built-in data annotation and XSD validation on a copy of the data where data from hidden components
+    /// is removed, without removing the hidden data from the stored data model.
+    /// </summary>
+    /// <remarks>
+    /// This is always done when <see cref="RemoveHiddenData"/> is enabled. Enable this setting when it is disabled,
+    /// to avoid errors on hidden fields that the user can't see or fix. Custom validators choose for themselves
+    /// with <see cref="Features.IValidator.ShouldRunAfterRemovingHiddenData"/>.
+    /// </remarks>
+    public bool ValidateWithoutHiddenData { get; set; }
+
+    /// <summary>
     /// Enable the functionality to load layout in backend and validate required fields as defined in the layout.
     /// Enabled by default. When a component is marked as required using expressions, that is evaluated on the backend.
     /// </summary>
@@ -117,4 +128,15 @@ public class AppSettings
     /// the app does not recognize.
     /// </summary>
     public bool? CacheFormDataInWorkflowState { get; set; }
+
+    /// <summary>
+    /// Whether the app encrypts the callback state, command payloads and forwarded mailbox messages it hands the
+    /// workflow engine, so the engine's database does not hold them in readable form. The request context, including
+    /// the acting user, stays readable. The key is derived from the app's <c>WorkflowEngineCallback</c> codes: the
+    /// newest one issued at least an hour ago, so every pod has loaded it. Only writing follows this setting: the app
+    /// reads both encrypted and plain values, so changing it does not break running workflows. When not set, it is off
+    /// in development, such as localtest, and on in every other environment, TT02 included, and in one whose name the
+    /// app does not recognize.
+    /// </summary>
+    public bool? EncryptWorkflowEngineData { get; set; }
 }
