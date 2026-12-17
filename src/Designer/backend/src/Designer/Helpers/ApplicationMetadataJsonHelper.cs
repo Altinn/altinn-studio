@@ -55,7 +55,7 @@ public static class ApplicationMetadataJsonHelper
     public static string SetStatus(string json, AppStatus status, JsonSerializerOptions? serializationOptions = null)
     {
         var jsonObj = ParseAndEnsureJsonObject(json);
-        string key = UsesPascalCaseProps(jsonObj) ? "Status" : "status";
+        string key = StatusKey(jsonObj);
 
         jsonObj[key] = status.ToString();
 
@@ -72,7 +72,7 @@ public static class ApplicationMetadataJsonHelper
     public static bool TryGetStatus(string json, out AppStatus? status, out string? value)
     {
         var jsonObj = ParseAndEnsureJsonObject(json);
-        string key = UsesPascalCaseProps(jsonObj) ? "Status" : "status";
+        string key = StatusKey(jsonObj);
         status = null;
         value = null;
         JsonNode? node = jsonObj[key];
@@ -112,6 +112,21 @@ public static class ApplicationMetadataJsonHelper
         }
 
         return jsonObj;
+    }
+
+    // The status property as the file has it, since the app reads property names in any case. Otherwise the name in
+    // the casing of the file's other properties.
+    private static string StatusKey(JsonObject obj)
+    {
+        foreach (var property in obj)
+        {
+            if (string.Equals(property.Key, "status", StringComparison.OrdinalIgnoreCase))
+            {
+                return property.Key;
+            }
+        }
+
+        return UsesPascalCaseProps(obj) ? "Status" : "status";
     }
 
     private static bool UsesPascalCaseProps(JsonObject obj)

@@ -672,6 +672,8 @@ public class ReleaseServiceTest
     [InlineData("""{"status": "1"}""", "1")]
     [InlineData("""{"status": 123}""", "123")]
     [InlineData("""{"Id": "ttd/app", "Status": "Done"}""", "Done")]
+    [InlineData("""{"id": "ttd/app", "Status": "Withdrawn"}""", "Withdrawn")]
+    [InlineData("""{"Id": "ttd/app", "status": "Done"}""", "Done")]
     public async Task CreateAsync_WithoutAppStatus_WhenTheCommittedStatusIsInvalid_RefusesTheRelease(
         string appMetadataJson,
         string expectedValue

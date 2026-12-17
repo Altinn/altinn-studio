@@ -47,6 +47,25 @@ public class ApplicationMetadataJsonHelperTests
     }
 
     [Theory]
+    [InlineData("""{ "id": "ttd/app", "Status": "Completed" }""", AppStatus.Completed)]
+    [InlineData("""{ "Id": "ttd/app", "status": "Completed" }""", AppStatus.Completed)]
+    public void TryGetStatus_FindsTheStatusInAnyCase(string json, AppStatus expectedStatus)
+    {
+        Assert.True(ApplicationMetadataJsonHelper.TryGetStatus(json, out AppStatus? status, out _));
+        Assert.Equal(expectedStatus, status);
+    }
+
+    [Theory]
+    [InlineData("""{ "id": "ttd/app", "Status": "Done" }""", """{"id":"ttd/app","Status":"Completed"}""")]
+    [InlineData("""{ "Id": "ttd/app", "status": "Done" }""", """{"Id":"ttd/app","status":"Completed"}""")]
+    [InlineData("""{ "id": "ttd/app" }""", """{"id":"ttd/app","status":"Completed"}""")]
+    [InlineData("""{ "Id": "ttd/app" }""", """{"Id":"ttd/app","Status":"Completed"}""")]
+    public void SetStatus_ReplacesTheStatusInTheCaseTheFileHasIt(string json, string expectedJson)
+    {
+        Assert.Equal(expectedJson, ApplicationMetadataJsonHelper.SetStatus(json, AppStatus.Completed));
+    }
+
+    [Theory]
     [InlineData("""{ "status": "Done" }""", "Done")]
     [InlineData("""{ "status": "1" }""", "1")]
     [InlineData("""{ "status": 1 }""", "1")]
