@@ -32,6 +32,13 @@ describe('CompleteInterface', () => {
     expect(heading).toBeInTheDocument();
   });
 
+  it('should link to the assistant documentation', () => {
+    renderCompleteInterface();
+    const docsLink = screen.getByRole('link', { name: mockTexts.privacyNoticeLink });
+
+    expect(docsLink).toHaveAttribute('href', assistantDocsUrl);
+  });
+
   it('should render the tool mode toggle group', () => {
     renderCompleteInterface();
     const previewToggle = screen.getByRole('radio', { name: mockTexts.preview });
@@ -174,9 +181,11 @@ describe('CompleteInterface', () => {
   });
 });
 
+const assistantDocsUrl = 'https://docs.altinn.studio/assistant/';
+
 const defaultProps: CompleteInterfaceProps = {
   texts: mockTexts,
-  aboutAssistantUrl: 'https://docs.altinn.studio/assistant/',
+  assistantDocsUrl,
   onSubmitMessage,
   onSelectThread,
   chatThreads: mockChatThreads,

@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models.ContactPoints;
 using Altinn.Studio.Designer.Models.Dto;
+using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Fixtures;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -109,6 +110,31 @@ public class AddContactPointTests
         };
 
         using var response = await HttpClient.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        DesignerDbFixture.DbContext.ChangeTracker.Clear();
+        Assert.False(
+            await DesignerDbFixture.DbContext.ContactPoints.AnyAsync(contactPoint => contactPoint.Name == name)
+        );
+    }
+
+    [Fact]
+    public async Task AddContactPoint_WithoutAnAntiforgeryToken_IsRefused()
+    {
+        using HttpClient clientWithoutXsrf = CreateTestClientWithAuthHandler<TestAuthHandler>();
+        var name = $"contact-points-post-{Guid.NewGuid():N}";
+        var payload = CreateRequest(
+            name,
+            true,
+            ["test"],
+            [CreateMethodRequest(ContactMethodType.Email, "a@example.com")]
+        );
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, VersionPrefix(AllowedOrg))
+        {
+            Content = CreateJsonContent(payload),
+        };
+        using var response = await clientWithoutXsrf.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         DesignerDbFixture.DbContext.ChangeTracker.Clear();

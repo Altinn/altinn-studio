@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { KeyboardEvent, ReactElement, Ref } from 'react';
 import {
   StudioButton,
+  StudioLink,
   StudioParagraph,
   StudioSwitch,
   StudioTextarea,
   StudioValidationMessage,
 } from '@designer/components';
-import { PaperclipIcon, PaperplaneFillIcon, XMarkIcon } from '@designer/icons';
+import { ExternalLinkIcon, PaperclipIcon, PaperplaneFillIcon, XMarkIcon } from '@designer/icons';
 import type { UserMessage } from '../../../types/ChatThread';
 import classes from './UserInput.module.css';
 import { createUserMessage } from '../../../utils/messageUtils';
@@ -19,6 +20,7 @@ import { AttachmentList } from './AttachmentList';
 export type UserInputProps = {
   ref?: Ref<HTMLDivElement>;
   texts: AssistantTexts;
+  assistantDocsUrl: string;
   onSubmitMessage: (message: UserMessage) => void;
   onCancelWorkflow?: () => void;
   cancelledMessageContent?: string | null;
@@ -26,12 +28,12 @@ export type UserInputProps = {
   workflowIsActive?: boolean;
   canSubmit?: boolean;
   connectionLost?: boolean;
-  enableCompactInterface: boolean;
 };
 
 export function UserInput({
   ref,
   texts,
+  assistantDocsUrl,
   onSubmitMessage,
   onCancelWorkflow,
   cancelledMessageContent,
@@ -39,7 +41,6 @@ export function UserInput({
   workflowIsActive = false,
   canSubmit = true,
   connectionLost = false,
-  enableCompactInterface,
 }: UserInputProps): ReactElement {
   const [messageContent, setMessageContent] = useState<string>('');
   const [allowAppChanges, setAllowAppChanges] = useState<boolean>(false);
@@ -96,35 +97,29 @@ export function UserInput({
         />
         <div className={classes.actionsRow}>
           <div className={classes.actionsRowLeft}>
-            {!enableCompactInterface && (
-              <>
-                <input
-                  accept={allowedAttachmentFileExtensions}
-                  multiple
-                  onChange={handleAttachmentChange}
-                  ref={fileInputRef}
-                  type='file'
-                  className={classes.hiddenFileInput}
-                  aria-label={texts.addAttachment}
-                />
-                <StudioButton
-                  variant='secondary'
-                  title={texts.addAttachment}
-                  aria-label={texts.addAttachment}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <PaperclipIcon />
-                </StudioButton>
-              </>
-            )}
-            {!enableCompactInterface && (
-              <StudioSwitch
-                checked={allowAppChanges}
-                disabled={false}
-                onChange={(e) => setAllowAppChanges(e.target.checked)}
-                label={texts.allowAppChangesSwitch}
-              />
-            )}
+            <input
+              accept={allowedAttachmentFileExtensions}
+              multiple
+              onChange={handleAttachmentChange}
+              ref={fileInputRef}
+              type='file'
+              className={classes.hiddenFileInput}
+              aria-label={texts.addAttachment}
+            />
+            <StudioButton
+              variant='secondary'
+              title={texts.addAttachment}
+              aria-label={texts.addAttachment}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <PaperclipIcon />
+            </StudioButton>
+            <StudioSwitch
+              checked={allowAppChanges}
+              disabled={false}
+              onChange={(e) => setAllowAppChanges(e.target.checked)}
+              label={texts.allowAppChangesSwitch}
+            />
           </div>
           {workflowIsActive && onCancelWorkflow ? (
             <StudioButton onClick={onCancelWorkflow} variant='secondary'>
@@ -146,7 +141,16 @@ export function UserInput({
           <AttachmentList attachments={attachments} onRemove={handleRemoveAttachment} />
         )}
         <StudioParagraph data-size='xs' className={classes.privacyNotice}>
-          {texts.privacyNotice}
+          {texts.privacyNotice}{' '}
+          <StudioLink
+            href={assistantDocsUrl}
+            target='_blank'
+            rel='noopener noreferrer'
+            className={classes.privacyNoticeLink}
+          >
+            <span>{texts.privacyNoticeLink}</span>
+            <ExternalLinkIcon />
+          </StudioLink>
         </StudioParagraph>
       </div>
     </div>

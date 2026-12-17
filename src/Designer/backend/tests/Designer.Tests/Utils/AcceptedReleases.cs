@@ -24,15 +24,9 @@ internal static class AcceptedReleases
         }
 
         var reader = new AppDescriptionReader();
-        reader.Read(Files.Path("App/App.csproj"), project);
+        reader.Read(AppPath.Parse("App/App.csproj"), project);
         return reader.Build().AcceptRelease(Contract) is ReleaseDecision.Accepted accepted
             ? accepted.Release
             : throw new InvalidOperationException($"A release on {libraryVersion} is refused.");
-    }
-
-    private sealed class Files : AppSource
-    {
-        public static AppFilePath Path(string relativePath) =>
-            TryCreatePath(relativePath, out AppFilePath path) ? path : throw new ArgumentException(relativePath);
     }
 }
