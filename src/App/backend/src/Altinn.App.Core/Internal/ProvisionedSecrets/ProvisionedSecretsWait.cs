@@ -4,8 +4,8 @@ namespace Altinn.App.Core.Internal.ProvisionedSecrets;
 /// <para>Which of the files the libraries host a deployed app waits for. The runtime operator writes them into the
 /// app's Secret, and the runtime mounts the Secret as it is, so a new app can start before the operator has written
 /// one. A deployed app then starts without it, and reports not ready on its readiness path until every file is there
-/// and meets its <see cref="IProvisionedSecretRule"/>, the rule its startup check holds it to. A file that appears or
-/// is mended turns the app ready without a restart, and one that turns unusable turns it not ready.</para>
+/// and meets its <see cref="IProvisionedSecretRule"/>, the rule its startup check also holds it to. A file that
+/// appears or is mended turns the app ready without a restart, and one that turns unusable turns it not ready.</para>
 /// <para>A local run waits for nothing. studioctl writes the files before it starts the app, and a file that is missing
 /// fails where it is read, with a message that says how to supply it.</para>
 /// </summary>
