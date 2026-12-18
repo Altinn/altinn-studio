@@ -66,7 +66,7 @@ Run `studioctl app upgrade --dry-run --json --summary` to preview the upgrade as
 | Outcome     | `exitCode` | Meaning                                                                               |
 | ----------- | ---------- | ------------------------------------------------------------------------------------- |
 | Completed   | 0          | All steps completed. A dry run leaves the plan unapplied.                             |
-| Manual      | 3          | The report lists the work left for a person to do.                                   |
+| Manual      | 3          | The report lists the work left for a person to do.                                    |
 | Unsupported | 2          | The upgrade does not take this app, such as an app on another version. Nothing ran.   |
 | Refused     | 1          | The upgrade did not start, such as a tree with local changes or a missing .NET SDK.   |
 | Failed      | 1          | The upgrade could not be planned or applied. When planning fails, nothing is changed. |

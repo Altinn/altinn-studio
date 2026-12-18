@@ -781,7 +781,8 @@ internal sealed class SigningSetup : IMigration
                 Finding.Changed(
                     "signing.requiredSignature",
                     $"Signing task '{id}' now requires {requires} before the instance can move on: the upgrade {changes}.{gives} Change it back if an instance is meant to leave the task unsigned.",
-                    [.. where]
+                    [.. where],
+                    needsReview: true
                 )
             );
 

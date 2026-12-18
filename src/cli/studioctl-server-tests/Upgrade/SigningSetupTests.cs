@@ -973,6 +973,7 @@ public sealed class SigningSetupTests
             Metadata(Configured("signatures", "", propertiesAfter), Configured("signeeStates", "")),
             _app.Read(MetadataPath)
         );
+        Assert.True(Assert.Single(result.Findings, f => f.Code == "signing.requiredSignature").NeedsReview);
         var message = Assert.Single(result.Messages);
         Assert.Equal("CHANGED", message.Status);
         Assert.Equal(
