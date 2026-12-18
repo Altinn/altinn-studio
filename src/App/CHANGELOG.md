@@ -10,6 +10,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [9.0.0-preview.19] - 2026-12-18
+
 ### Added
 
 - `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host outside `/<org>/` and the runtime's paths (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
