@@ -196,10 +196,16 @@ public class EFormidlingClientTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("not a url")]
-    public void An_unusable_base_url_is_a_configuration_error(string? baseUrl)
+    public async Task An_unusable_base_url_is_a_configuration_error_when_the_client_sends(string? baseUrl)
     {
-        var exception = Assert.Throws<ConfigurationException>(() => CreateClient(baseUrl: baseUrl));
+        // Created without one, as for an app whose eFormidling task is turned off where the runtime has no address.
+        var harness = CreateClient(baseUrl: baseUrl);
+
+        var exception = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            harness.Client.SendMessage("message-id")
+        );
 
         Assert.Contains(nameof(EFormidlingClientSettings.BaseUrl), exception.Message);
+        Assert.Empty(harness.Requests);
     }
 }
