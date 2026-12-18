@@ -10,6 +10,7 @@ using Altinn.App.Api.Tests.Data.apps.tdd.task_action.config.models;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.UserAction;
 using Altinn.App.Core.Models.Validation;
@@ -457,6 +458,37 @@ public class ActionsControllerTests : ApiTestBase
             .Should()
             .Contain("Her kommer det data fra backend");
 
+        // Run buttonId "replace"
+        using var replaceContent = JsonContent.Create(new { action = "fill", buttonId = "replace" });
+        using HttpResponseMessage replaceResponse = await client.PostAsync(
+            $"/{org}/{app}/instances/{instanceOwner}/{instanceGuid}/actions",
+            replaceContent
+        );
+        var parsedReplaceResponse = await VerifyStatusAndDeserialize<UserActionResponse>(
+            replaceResponse,
+            HttpStatusCode.OK
+        );
+        parsedReplaceResponse.ClientActions.Should().BeEmpty();
+        parsedReplaceResponse.Instance.Should().NotBeNull();
+        parsedReplaceResponse.Instance.Id.Should().Be($"{instanceOwner}/{instanceGuid}");
+        var replacedDataElement = parsedReplaceResponse.Instance.Data.Should().ContainSingle().Which;
+        var replacedSchemeElement = parsedReplaceResponse
+            .UpdatedDataModels.Should()
+            .HaveCount(1)
+            .And.ContainKey(replacedDataElement.Id)
+            .WhoseValue.Should()
+            .BeOfType<JsonElement>()
+            .Which;
+        var replacedScheme =
+            replacedSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
+            ?? throw new Exception("Failed to deserialize Scheme");
+        replacedScheme.description.Should().Be("Replaced data");
+
+        TestData
+            .GetDataElementBlobContnet(org, app, instanceOwner, instanceGuid, Guid.Parse(updatedDataElement.Id))
+            .Should()
+            .Contain("Replaced data");
+
         // Run buttonId "delete"
         using var deleteContent = JsonContent.Create(new { action = "fill", buttonId = "delete" });
         using HttpResponseMessage deleteResponse = await client.PostAsync(
@@ -718,12 +750,14 @@ public class ActionsControllerTests : ApiTestBase
 public class FillAction : IUserAction
 {
     private readonly ILogger<FillAction> _logger;
+    private readonly IDataClient _dataClient;
 
     public string Id => "fill";
 
-    public FillAction(ILogger<FillAction> logger)
+    public FillAction(ILogger<FillAction> logger, IDataClient dataClient)
     {
         _logger = logger;
+        _dataClient = dataClient;
     }
 
     public async Task<UserActionResult> HandleAction(UserActionContext context)
@@ -750,6 +784,12 @@ public class FillAction : IUserAction
                 var data = await context.DataMutator.GetFormData<Scheme>(originalDataElement);
 
                 data.TestCustomButtonReadOnlyInput = "Her kommer det data fra backend";
+                break;
+            case "replace":
+                var dataElement = context.Instance.Data.Single();
+                var replacement = await _dataClient.GetFormData<Scheme>(context.Instance, dataElement);
+                replacement.description = "Replaced data";
+                await context.DataMutator.ReplaceFormData(new DataElementIdentifier(dataElement.Id), replacement);
                 break;
             case "delete":
                 var elementToDelete = context.DataMutator.GetDataElementsForType("Scheme").First();
