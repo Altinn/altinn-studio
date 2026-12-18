@@ -950,9 +950,11 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("copyDataType")]
-    public async Task RunProcessNext_ShadowFields_GetsRemoved(string? saveToDataType)
+    [InlineData(null, null)]
+    [InlineData("copyDataType", null)]
+    [InlineData(null, "secretRead")]
+    [InlineData("copyDataType", "secretRead")]
+    public async Task RunProcessNext_ShadowFields_GetsRemoved(string? saveToDataType, string? actionRequiredToRead)
     {
         // Mock pdf generation so that the test does not fail due to pof service not running.
         var pdfMock = SetupPdfGeneratorMock();
@@ -963,6 +965,7 @@ public class ProcessControllerTests : ApiTestBase
                 AppFilesMutationHook.ApplicationMetadata(appMetadata =>
                 {
                     var defaultDataType = appMetadata.DataTypes.Single(dt => dt.Id == "default");
+                    defaultDataType.ActionRequiredToRead = actionRequiredToRead;
                     defaultDataType.AppLogic.ShadowFields = new() { Prefix = "SF_", SaveToDataType = saveToDataType };
 
                     if (saveToDataType is not null)
@@ -1050,6 +1053,7 @@ public class ProcessControllerTests : ApiTestBase
         OutputHelper.WriteLine("Data after process next:");
         OutputHelper.WriteLine(dataString);
         dataString.Should().NotContain("<SF_test>value that is in shadow field</SF_test>");
+        dataString.Should().Contain("<name>Per Olsen</name>");
 
         _dataProcessorMock.Verify();
     }

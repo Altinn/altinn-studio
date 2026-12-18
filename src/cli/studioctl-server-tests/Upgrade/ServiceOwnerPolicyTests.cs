@@ -90,6 +90,7 @@ public sealed class ServiceOwnerPolicyTests
         Assert.Equal(StepStatus.Completed, step.Status);
         var finding = Assert.Single(step.Findings);
         Assert.Equal(("policy.addedOwnerGrant", FindingKind.Changed), (finding.Code, finding.Kind));
+        Assert.True(finding.NeedsReview);
         Assert.Equal(
             [new Evidence(AppPath.Parse(AppPaths.Policy), 0, "urn:altinn:example:ruleid:8")],
             finding.Evidence

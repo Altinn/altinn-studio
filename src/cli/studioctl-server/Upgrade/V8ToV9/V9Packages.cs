@@ -14,16 +14,10 @@ internal sealed record PackageRemoval(string Id, string Name, string PackageId, 
 /// <param name="Id">The package, as the project names it.</param>
 /// <param name="From">The version the project asks for.</param>
 /// <param name="To">The version to ask for.</param>
-/// <param name="Replacement">The package to reference instead, or <c>null</c> for another version of the same.</param>
-internal sealed record PackageMove(string Id, string From, string To, string? Replacement = null)
+/// <param name="ReplacementId">The package to reference instead, or <c>null</c> for another version of the same.</param>
+internal sealed record PackageMove(string Id, string From, string To, string? ReplacementId = null)
 {
-    public void Write(ProjectFileWriter writer)
-    {
-        if (Replacement is null)
-            writer.SetPackageReferenceVersion(Id, To);
-        else
-            writer.ReplacePackageReference(Id, Replacement, To);
-    }
+    public void Write(ProjectFileWriter writer) => writer.SetPackageReferenceVersion(Id, To, ReplacementId);
 }
 
 internal sealed record RestoredPlan(
@@ -149,7 +143,7 @@ internal sealed record V9Packages(
         var before = original.Graph;
         var seen = Removals
             .Select(removal => removal.PackageId)
-            .Concat(AppLibrary.SelectMany(id => new[] { id, id + FormsAppLibrary.ExperimentalSuffix }))
+            .Concat(FormsAppLibrary.PackageNames)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var retired = before.ReachableFrom(seen);
         var queue = new Queue<(string Id, string Path)>();
@@ -375,10 +369,11 @@ internal sealed record V9Packages(
         var references = project?.References.Packages ?? [];
         var target = Target(published, references.Any(item => ReleasedName(item.Name) == FiksClient));
         var library = new List<PackageMove>();
-        foreach (var item in references.Where(item => IsAppLibrary(item.Name)))
+        foreach (var item in references)
         {
             if (
                 target is not null
+                && FormsAppLibrary.FindBaseName(item.Name) is not null
                 && item.Version is { } from
                 && PackageVersions.TryReadEditable(item, out var version, out _)
                 && (version < target || IsPullRequestBuild(item.Name))
@@ -445,7 +440,7 @@ internal sealed record V9Packages(
     /// <summary>What a person is told about the move of one of the packages released together.</summary>
     public static Finding Moved(AppPath path, PackageMove move, string code)
     {
-        if (move.Replacement is not { } released)
+        if (move.ReplacementId is not { } released)
             return Finding.Changed(
                 code,
                 $"Moved {move.Id} from {move.From} to {move.To} in {path}.",

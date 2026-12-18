@@ -1069,6 +1069,10 @@ public sealed class AppDescriptionReaderTests
 
         Assert.Equal(experimental, package.IsExperimental);
         Assert.Equal(
+            package.Name.Replace(FormsAppLibrary.ExperimentalSuffix, "", StringComparison.Ordinal),
+            FormsAppLibrary.FindBaseName(name)
+        );
+        Assert.Equal(
             FormsAppLibrary.LibraryPackageNames.Select(n => experimental ? n + ".Experimental" : n),
             package.VersionPackageNames
         );

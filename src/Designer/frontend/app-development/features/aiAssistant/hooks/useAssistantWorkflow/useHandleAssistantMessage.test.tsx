@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
-import { act, waitFor } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import type { AssistantMessageEvent, UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
-import { app, org } from '@designer/testing/testids';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
-import { createThreadState, renderUseAssistantWorkflow } from './testUtils';
+import { createThreadState, renderUseAssistantWorkflow, renderWithAgentEvents } from './testUtils';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
 
@@ -17,74 +16,50 @@ describe('useHandleAssistantMessage', () => {
   it.each([{ eventId: 'event-1' }, { traceId: 'trace-1' }])(
     'handles the copies of an answer with %o once, and gets the messages for each copy',
     async (answerId) => {
-      const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
       const threads = createThreadState({ selectedThreadId: 'thread-a' });
-
-      let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-      mockUseAssistantWebSocket.mockReturnValue({
-        connectionStatus: 'connected',
-        onAgentMessage: vi.fn((callback) => {
-          capturedOnAgentMessage = callback;
-        }),
-      });
-
-      const { result } = renderUseAssistantWorkflow(threads, { resetRepoChanges });
+      const { result, sendEvent } = renderWithAgentEvents(threads);
 
       // Each Designer replica forwards its own copy of the event. The copy from a replica that could not
       // save the answer can come first, so each copy gets the messages again.
       const copyOfAnswer: AssistantMessageEvent = {
         type: 'assistant_message',
         session_id: 'thread-a',
-        data: { pushedBranch: 'assistant_thread-a', ...answerId },
+        data: answerId,
       };
 
-      await act(async () => {
-        capturedOnAgentMessage!(copyOfAnswer);
-        capturedOnAgentMessage!(copyOfAnswer);
-      });
+      await act(async () => sendEvent(copyOfAnswer));
+      await act(async () => result.current.onSubmitMessage(nextMessage));
+      // A late copy must not stop the run that started after the answer.
+      await act(async () => sendEvent(copyOfAnswer));
 
       expect(threads.refreshMessages).toHaveBeenCalledTimes(2);
-      expect(threads.createMessage).not.toHaveBeenCalled();
-      expect(resetRepoChanges).toHaveBeenCalledTimes(1);
-      expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(false);
+      expect(threads.createMessage).toHaveBeenCalledTimes(1);
+      expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(true);
     },
   );
 
   it('evicts the oldest dedupe keys so late duplicates of old runs are reprocessed', async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
     const threads = createThreadState({ selectedThreadId: 'thread-a' });
-
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-
-    renderUseAssistantWorkflow(threads, { resetRepoChanges });
+    const { result, sendEvent } = renderWithAgentEvents(threads);
 
     const dedupeCapacity = 200;
     const sendAssistantMessage = (traceId: string) =>
-      capturedOnAgentMessage!({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: { traceId, pushedBranch: 'assistant_thread-a' },
-      });
+      sendEvent({ type: 'assistant_message', session_id: 'thread-a', data: { traceId } });
+    const isActive = () => result.current.workflowStatusByThread['thread-a']?.isActive;
 
     await act(async () => {
       for (let index = 0; index <= dedupeCapacity; index++) {
         sendAssistantMessage(`trace-${index}`);
       }
     });
-    expect(resetRepoChanges).toHaveBeenCalledTimes(dedupeCapacity + 1);
+    await act(async () => result.current.onSubmitMessage(nextMessage));
+    await act(async () => sendAssistantMessage(`trace-${dedupeCapacity}`));
+    expect(isActive()).toBe(true);
 
     // trace-0 was evicted from the bounded set — a late duplicate is
     // processed again instead of leaking memory forever.
-    await act(async () => {
-      sendAssistantMessage('trace-0');
-    });
-    expect(resetRepoChanges).toHaveBeenCalledTimes(dedupeCapacity + 2);
+    await act(async () => sendAssistantMessage('trace-0'));
+    expect(isActive()).toBe(false);
   });
 
   it('refreshes the submission thread even when the user has switched to another thread', async () => {
@@ -127,108 +102,11 @@ describe('useHandleAssistantMessage', () => {
     expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
     expect(threads.refreshMessages).not.toHaveBeenCalledWith('thread-b');
   });
-
-  it('checks out the branch that the finished run pushed', async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
-    const checkoutBranch = vi.fn().mockResolvedValue({});
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
-
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-
-    renderUseAssistantWorkflow(threads, { resetRepoChanges, checkoutBranch });
-
-    await act(async () => {
-      capturedOnAgentMessage!({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: { pushedBranch: 'assistant_thread-a' },
-      });
-    });
-
-    expect(resetRepoChanges).toHaveBeenCalledTimes(1);
-    await waitFor(() =>
-      expect(checkoutBranch).toHaveBeenCalledWith(org, app, 'assistant_thread-a'),
-    );
-  });
-
-  it('checks out the pushed branch when the hook unmounts during the reset', async () => {
-    let finishReset: () => void = () => {};
-    const resetRepoChanges = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finishReset = resolve;
-        }),
-    );
-    const checkoutBranch = vi.fn().mockResolvedValue({});
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
-
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-
-    const { unmount } = renderUseAssistantWorkflow(threads, { resetRepoChanges, checkoutBranch });
-
-    await act(async () => {
-      capturedOnAgentMessage!({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: { pushedBranch: 'assistant_thread-a' },
-      });
-    });
-    expect(resetRepoChanges).toHaveBeenCalledTimes(1);
-
-    unmount();
-    finishReset();
-
-    await waitFor(() =>
-      expect(checkoutBranch).toHaveBeenCalledWith(org, app, 'assistant_thread-a'),
-    );
-  });
-
-  it('leaves the repository and branch as they were when the finished run pushed nothing', async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
-    const checkoutBranch = vi.fn().mockResolvedValue({});
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
-
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-
-    renderUseAssistantWorkflow(threads, { resetRepoChanges, checkoutBranch });
-
-    await act(async () => {
-      capturedOnAgentMessage!({
-        type: 'assistant_message',
-        session_id: 'thread-a',
-        data: {},
-      });
-    });
-
-    expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
-    expect(resetRepoChanges).not.toHaveBeenCalled();
-    expect(checkoutBranch).not.toHaveBeenCalled();
-  });
 });
+
+const nextMessage: UserMessage = {
+  role: MessageAuthor.User,
+  content: 'Neste oppgave',
+  createdAt: '2026-12-02T10:00:00Z',
+  allowAppChanges: false,
+};

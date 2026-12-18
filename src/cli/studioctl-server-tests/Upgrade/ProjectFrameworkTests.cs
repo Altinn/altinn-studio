@@ -82,6 +82,38 @@ public sealed class ProjectFrameworkTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("""<PackageReference Include="Altinn.App.Core.Experimental" Version="8.11.3-pr.1" />""")]
+    public async Task MovesExperimentalReferencesToPublishedV9Packages(string core)
+    {
+        var project = $"""
+            <Project>
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="altinn.app.api.experimental" Version="8.11.3-pr.1" PrivateAssets="all" />
+                {core}
+                <PackageReference Include="Other.Experimental" Version="8.11.3-pr.1" />
+              </ItemGroup>
+            </Project>
+            """;
+        var app = TestApp.Empty().WithFile(AppPaths.Project, project);
+        var before = UpgradeRun.Snapshot(app).Description;
+        var upgrade = new V8ToV9Upgrade();
+        Assert.Null(upgrade.Unsupported(before));
+
+        var run = await Run(app);
+        var after = run.Text(AppPaths.Project);
+        Assert.Contains($"""Include="Altinn.App.Api" Version="{Target}" PrivateAssets="all" """, after);
+        Assert.Contains("""Include="Other.Experimental" Version="8.11.3-pr.1" """, after);
+        Assert.Equal(
+            core.Length > 0,
+            after.Contains($"""Include="Altinn.App.Core" Version="{Target}" """, StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain("Core.Experimental", after, StringComparison.Ordinal);
+        Assert.Null(upgrade.VerifyProject(before, run.Result.Description));
+    }
+
+    [Theory]
     [InlineData("net10.0-windows", "net11.0-windows")]
     [InlineData("net10.0", "net11.0")]
     public async Task PreservesPlatformSuffixWhenMovingFramework(string current, string expected)
@@ -424,6 +456,10 @@ public sealed class ProjectFrameworkTests
     )]
     [InlineData(
         "<PackageReference Include=\"Altinn.App.Api\" Version=\"8.11.3\" /><PackageReference Include=\"Altinn.App.Api\" Version=\"8.12.0\" />",
+        "project.uneditableVersion"
+    )]
+    [InlineData(
+        """<PackageReference Include="Altinn.App.Api" Version="8.11.3" /><PackageReference Include="Altinn.App.Api.Experimental" Version="8.11.3-pr.1" />""",
         "project.uneditableVersion"
     )]
     [InlineData("<PackageReference Include=\"Altinn.App.Api\" Version=\"9.*\" />", "project.ambiguousVersions")]

@@ -65,12 +65,13 @@ public partial class EngineTests
         for (int i = 0; i < logs.Count; i++)
         {
             var log = logs[i];
+            var callback = log.RequestMessage!;
             var stepNumber = i + 1;
 
             http.AppendLine();
             http.AppendLine("###");
             http.AppendLine(
-                $"### {stepNumber + 1}. Engine → Webhook: Step {stepNumber} ({log.RequestMessage.Method} {log.RequestMessage.AbsolutePath})"
+                $"### {stepNumber + 1}. Engine → Webhook: Step {stepNumber} ({callback.Method} {callback.AbsolutePath})"
             );
             http.AppendLine("###");
             http.AppendLine();
@@ -104,20 +105,22 @@ public partial class EngineTests
         Assert.Equal(2, logs.Count);
 
         // Step 1: POST with payload
-        Assert.Equal("POST", logs[0].RequestMessage.Method, ignoreCase: true);
-        Assert.Contains("/step-1", logs[0].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("step-1-data", logs[0].RequestMessage.Body);
+        var step1Callback = logs[0].RequestMessage!;
+        Assert.Equal("POST", step1Callback.Method, ignoreCase: true);
+        Assert.Contains("/step-1", step1Callback.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("step-1-data", step1Callback.Body);
 
         // Step 2: GET without payload
-        Assert.Equal("GET", logs[1].RequestMessage.Method, ignoreCase: true);
-        Assert.Contains("/step-2", logs[1].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        var step2Callback = logs[1].RequestMessage!;
+        Assert.Equal("GET", step2Callback.Method, ignoreCase: true);
+        Assert.Contains("/step-2", step2Callback.AbsolutePath, StringComparison.OrdinalIgnoreCase);
 
         // Assert metadata headers on each outbound request
         for (int i = 0; i < logs.Count; i++)
         {
             var step = status.Steps[i];
 
-            var headers = logs[i].RequestMessage.Headers;
+            var headers = logs[i].RequestMessage!.Headers;
             Assert.NotNull(headers);
 
             var workflowIdHeader = HttpChatterHelpers.GetHeader(headers, WorkflowMetadataConstants.Headers.WorkflowId);

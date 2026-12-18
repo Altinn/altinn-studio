@@ -5,8 +5,8 @@ namespace Altinn.App.Core.Features;
 partial class Telemetry
 {
     internal Activity? StartAppInstanceDelegationActivity() =>
-        LibraryActivitySource.StartActivity("AccessManagementClient.Delegate");
+        LibraryActivitySource.StartActivity("access_management.delegate");
 
     internal Activity? StartAppInstanceRevokeActivity() =>
-        LibraryActivitySource.StartActivity("AccessManagementClient.Revoke");
+        LibraryActivitySource.StartActivity("access_management.revoke");
 }

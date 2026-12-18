@@ -36,11 +36,7 @@ internal enum PersistentItemStatus
     /// <summary>The item failed because a dependency failed.</summary>
     DependencyFailed = 6,
 
-    /// <summary>
-    /// The workflow ended unsuccessfully and a caller explicitly wrote it off. Terminal, but not a
-    /// failure for dependency evaluation: workflows enqueued afterwards may depend on it and run.
-    /// </summary>
-    Abandoned = 7,
+    // 7 is retired: never reuse it. The engine stores statuses as integers, and older apps read 7 as Abandoned.
 
     /// <summary>
     /// A step ran without error but the outcome it awaits is not available yet, so the engine parked

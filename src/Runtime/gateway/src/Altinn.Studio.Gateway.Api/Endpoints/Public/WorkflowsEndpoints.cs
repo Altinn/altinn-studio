@@ -4,10 +4,8 @@ namespace Altinn.Studio.Gateway.Api.Endpoints.Public;
 
 /// <summary>
 /// Whitelisted pass-through to the workflow engine for Studio's admin surface. Exactly these
-/// seven routes are exposed — the rest of the engine's surface (enqueue, cancel, abandon,
-/// dependency graphs, namespaces, throttling, mailboxes, dashboard) stays unreachable through
-/// the gateway. Abandon (writing a failure off) is deliberately left out for now: Studio offers
-/// no write-off verb until its consequences for the instance are settled.
+/// seven routes are exposed — the rest of the engine's surface (enqueue, cancel, dependency
+/// graphs, namespaces, throttling, mailboxes, dashboard) stays unreachable through the gateway.
 /// </summary>
 internal static class WorkflowsEndpoints
 {

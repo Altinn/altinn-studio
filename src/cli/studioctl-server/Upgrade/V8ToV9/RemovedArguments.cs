@@ -131,7 +131,8 @@ internal sealed class RemovedArguments : IMigration
                     $"Removed the language argument {language.Expression} of {name} in {file.Path}. v9 validates, and "
                         + "translates the issues, in the language of the data accessor. Check that the accessor has the "
                         + "language that was passed.",
-                    [CSharpFile.At(file.Path, language, name)]
+                    [CSharpFile.At(file.Path, language, name)],
+                    needsReview: true
                 )
             );
         }

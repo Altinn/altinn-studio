@@ -295,7 +295,7 @@ func TestParseAppUpgradeFlagsAcceptsSupportedKinds(t *testing.T) {
 	}
 }
 
-func TestParseAppUpgradeFlagsDefaultsToV9(t *testing.T) {
+func TestParseAppUpgradeFlagsLeavesKindForServerToInfer(t *testing.T) {
 	t.Parallel()
 
 	flags, help, err := (&AppCommand{}).parseAppUpgradeFlags([]string{"-p", "/tmp/app"})
@@ -305,8 +305,8 @@ func TestParseAppUpgradeFlagsDefaultsToV9(t *testing.T) {
 	if help {
 		t.Fatal("parseAppUpgradeFlags() help = true, want false")
 	}
-	if flags.kind != appUpgradeKindV9 {
-		t.Fatalf("kind = %q, want %q", flags.kind, appUpgradeKindV9)
+	if flags.kind != "" {
+		t.Fatalf("kind = %q, want no explicit kind", flags.kind)
 	}
 }
 
@@ -688,5 +688,34 @@ func assertEnvCommandValue(t *testing.T, values map[string]string, key, want str
 
 	if got := values[key]; got != want {
 		t.Fatalf("%s = %q, want %q", key, got, want)
+	}
+}
+
+func TestUpgradeSummaryJSON(t *testing.T) {
+	t.Parallel()
+	flags, _, err := (&AppCommand{}).parseAppUpgradeFlags([]string{"--dry-run", "--json", "--summary", "v9"})
+	if err != nil || !flags.dryRun || !flags.jsonOutput || !flags.summary || flags.kind != "v9" {
+		t.Fatalf("unexpected flags %+v, %v", flags, err)
+	}
+	if _, _, err := (&AppCommand{}).parseAppUpgradeFlags([]string{"--summary"}); !errors.Is(err, ErrInvalidFlagValue) {
+		t.Errorf("summary without JSON returned %v", err)
+	}
+	result := studioctlserver.AppUpgradeResult{
+		ExitCode: 1, Report: &studioctlserver.AppUpgradeReport{Outcome: "Refused", DryRun: true},
+		Steps: []studioctlserver.AppUpgradeStep{{Name: "Example"}},
+	}
+	for _, summary := range []bool{false, true} {
+		var output bytes.Buffer
+		if err := printUpgradeJSON(ui.NewOutput(&output, io.Discard, false), result, summary); err != nil {
+			t.Fatal(err)
+		}
+		var got studioctlserver.AppUpgradeResult
+		if err := json.Unmarshal(output.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if (got.Steps == nil) != summary || got.Report == nil || got.Report.Outcome != "Refused" ||
+			!got.Report.DryRun || got.ExitCode != 1 {
+			t.Errorf("summary=%v, unexpected output %s", summary, output.String())
+		}
 	}
 }

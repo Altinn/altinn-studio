@@ -44,8 +44,7 @@ anything, read [references/v8.md](references/v8.md) for a v8 app or [references/
 ### What happens to instances
 
 - `autoDeleteOnProcessEnd: true` at the top level makes the app hard-delete the instance when the process ends. The
-  user loses access at once, and Storage removes the instance after the service owner has confirmed that it is
-  received. The same key under a data type's `appLogic` deletes only the data of that type.
+  same key under a data type's `appLogic` deletes only the data of that type.
 - `preventInstanceDeletionForDays` makes Storage refuse to delete an archived instance for that many days. Do not
   combine it with the top-level `autoDeleteOnProcessEnd: true`. The two settings contradict each other.
 - `messageBoxConfig.hideSettings` hides instances in the inbox: `hideAlways: true`, or `hideOnTask` with a list of
@@ -89,8 +88,8 @@ is the data type it uploads to.
 - `allowedContributors` limits who may write data of the type. `["app:owned"]` lets only the app's own code write it.
   `org:<org>` or `orgno:<number>` lets only that service owner write it. Write `allowedContributors`. The app also
   reads the old spelling `allowedContributers`. When both are set, the old spelling wins if it lists anything.
-- `actionRequiredToRead` and `actionRequiredToWrite` override the policy action that reading or writing the data
-  needs. The `studio-policy` skill writes the rule for that action.
+- `actionRequiredToRead` and `actionRequiredToWrite` add an action that reading or writing the data also needs. The
+  `studio-policy` skill writes the rule for that action.
 - `enableFileScan` and `validationErrorOnPendingFileScan`: see [File scanning](#file-scanning).
 
 Some data types belong to a feature: `ref-data-as-pdf` holds generated PDFs, and signing and payment have their own.

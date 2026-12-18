@@ -158,6 +158,9 @@ public sealed class V8ToV9UnsupportedTests
         "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Core\" Version=\"8.11.3\" /></ItemGroup></Project>"
     )]
     [InlineData(
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Core.Experimental\" Version=\"8.11.3-pr.1\" /></ItemGroup></Project>"
+    )]
+    [InlineData(
         "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Custom.Wrapper.AltinnApps\" Version=\"1.0.0\" /></ItemGroup></Project>"
     )]
     public void RejectsProjectsWithoutADirectAltinnAppApiReference(string project)
@@ -211,28 +214,30 @@ public sealed class V8ToV9UnsupportedTests
         Assert.Equal(AppPath.Parse(AppPaths.Project), Assert.Single(finding.Evidence).Path);
     }
 
-    [Fact]
-    public void ReportsUneditableVersionForExactV8FromPropertyChildElementOrVersionOverride()
+    [Theory]
+    [InlineData("Altinn.App.Api")]
+    [InlineData("Altinn.App.Api.Experimental")]
+    public void ReportsUneditableVersionForExactV8FromPropertyChildElementOrVersionOverride(string api)
     {
         var fromProperty = Describe(
-            """
+            $"""
             <Project Sdk="Microsoft.NET.Sdk.Web">
               <PropertyGroup>
                 <TargetFramework>net8.0</TargetFramework>
                 <AppVersion>8.11.3</AppVersion>
               </PropertyGroup>
               <ItemGroup>
-                <PackageReference Include="Altinn.App.Api" Version="$(AppVersion)" />
+                <PackageReference Include="{api}" Version="$(AppVersion)" />
               </ItemGroup>
             </Project>
             """
         );
         var fromChildElement = Describe(
-            """
+            $"""
             <Project Sdk="Microsoft.NET.Sdk.Web">
               <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
               <ItemGroup>
-                <PackageReference Include="Altinn.App.Api">
+                <PackageReference Include="{api}">
                   <Version>8.11.3</Version>
                 </PackageReference>
               </ItemGroup>
@@ -240,11 +245,11 @@ public sealed class V8ToV9UnsupportedTests
             """
         );
         var fromVersionOverride = Describe(
-            """
+            $"""
             <Project Sdk="Microsoft.NET.Sdk.Web">
               <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
               <ItemGroup>
-                <PackageReference Include="Altinn.App.Api" Version="8.11.3" VersionOverride="8.11.3" />
+                <PackageReference Include="{api}" Version="8.11.3" VersionOverride="8.11.3" />
               </ItemGroup>
             </Project>
             """
@@ -431,6 +436,7 @@ public sealed class V8ToV9UnsupportedTests
 
     [Theory]
     [InlineData("<PackageReference Include=\"Altinn.App.Api\" Version=\"7.5.0\" />")]
+    [InlineData("<PackageReference Include=\"Altinn.App.Api.Experimental\" Version=\"7.5.0-pr.1\" />")]
     [InlineData("<PackageReference Include=\"Custom.Wrapper.AltinnApps\" Version=\"1.0.0\" />")]
     [InlineData("")]
     public async Task EnginePlanReturnsUnsupportedWithNoStepsForUnsupportedSourceApps(string packageItems)

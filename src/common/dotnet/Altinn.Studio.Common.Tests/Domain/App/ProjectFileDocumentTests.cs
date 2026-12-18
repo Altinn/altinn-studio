@@ -28,6 +28,17 @@ public sealed class ProjectFileDocumentTests
     private static string Property(string text) => Assert.Single(ProjectFile.Read(Document(text)).Properties).Value;
 
     [Fact]
+    public void ReplacesAPackageAndItsVersionWithoutLosingMetadata()
+    {
+        const string xml =
+            """<Project><ItemGroup><PackageReference include="Old" PrivateAssets="all"><Version>1</Version></PackageReference></ItemGroup></Project>""";
+        Assert.Equal(
+            xml.Replace("Old", "New").Replace(">1<", ">2<"),
+            Write(xml, writer => writer.SetPackageReferenceVersion("old", "2", "New"))
+        );
+    }
+
+    [Fact]
     public void ReplacesOnlyMatchingPropertyValues()
     {
         const string text =
@@ -281,6 +292,18 @@ public sealed class ProjectFileDocumentTests
         Assert.Equal(expected, Write(text, writer => Assert.True(writer.RemoveFileItems("a.cer"))));
 
     [Fact]
+    public void APatternIsRemovedWithEitherSeparatorButNotExpanded()
+    {
+        const string text =
+            "<Project><ItemGroup><None Update=\"**\\RuleHandler.js\" /><None Update=\"**/RuleHandler.js\" /><None Update=\"ui/RuleHandler.js\" /></ItemGroup></Project>";
+
+        Assert.Equal(
+            "<Project><ItemGroup><None Update=\"ui/RuleHandler.js\" /></ItemGroup></Project>",
+            Write(text, writer => Assert.True(writer.RemoveFileItems("**/RuleHandler.js")))
+        );
+    }
+
+    [Fact]
     public void FileItemsForOtherFilesStay()
     {
         const string text =
@@ -341,9 +364,9 @@ public sealed class ProjectFileDocumentTests
 
         Assert.Equal(
             "<Project><ItemGroup><PackageReference include=\"B\" Version=\"2.0.0\" PrivateAssets=\"all\" /><PackageReference Include=\"B\" Condition=\"true\"><Version>2.0.0</Version></PackageReference><PackageReference Include=\"C\" Version=\"1.0.0\" /></ItemGroup></Project>",
-            Write(text, writer => Assert.True(writer.ReplacePackageReference("A", "B", "2.0.0")))
+            Write(text, writer => Assert.True(writer.SetPackageReferenceVersion("A", "2.0.0", "B")))
         );
-        Assert.Equal(text, Write(text, writer => Assert.False(writer.ReplacePackageReference("D", "B", "2.0.0"))));
+        Assert.Equal(text, Write(text, writer => Assert.False(writer.SetPackageReferenceVersion("D", "2.0.0", "B"))));
     }
 
     [Fact]

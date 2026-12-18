@@ -77,32 +77,11 @@ public class ValidationIssue
     public string? Description { get; set; }
 
     /// <summary>
-    /// The short name of the class that crated the message (set automatically after return of list)
-    /// </summary>
-    [JsonProperty(PropertyName = "source")]
-    [JsonPropertyName("source")]
-    [Obsolete("Source is set automatically by the validation service. Setting it explicitly will be an error in v9")]
-    public string? Source { get; set; }
-
-    /// <summary>
     /// The custom text key to use for the localized text in the frontend.
     /// </summary>
     [JsonProperty(PropertyName = "customTextKey")]
     [JsonPropertyName("customTextKey")]
     public string? CustomTextKey { get; set; }
-
-    /// <summary>
-    /// <see cref="CustomTextKey"/> might include some parameters (typically the field value, or some derived value)
-    /// that should be included in error message.
-    /// </summary>
-    /// <example>
-    /// The localized text for the key might be "Date must be between {0} and {1}"
-    /// and the param will provide the dynamical range of allowable dates (eg the reporting period)
-    /// </example>
-    [Obsolete("Use customTextParameters instead")]
-    [JsonProperty(PropertyName = "customTextParams")]
-    [JsonPropertyName("customTextParams")]
-    public List<string>? CustomTextParams { get; set; }
 
     /// <summary>
     /// <see cref="CustomTextKey"/> might include some parameters (typically the field value, or some derived value)

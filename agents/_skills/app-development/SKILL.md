@@ -74,8 +74,17 @@ Altinn Studio platform developers may use `dev` or `staging`.
 
 ## Upgrading an app from v8 to v9
 
-`studioctl app upgrade v9` migrates the app and reports what it will not change for you. Read its output before
-changing anything yourself; it names every file and configuration path it found.
+`studioctl app upgrade` selects one upgrade from the app directory. It moves v7 to v8 first, then frontend 3 to 4
+if needed, then v8 to v9. Both backend upgrades replace experimental API and Core packages with the regular
+packages for the new major version.
+
+Preview with `studioctl app upgrade --dry-run --json --summary`. Even a preview can run project code during restore
+and compilation. Sandbox untrusted apps. Omit `--dry-run` to apply the upgrade. Check `report.outcome` after each
+run. A process exit of 0 includes `Manual` (JSON `exitCode` 3). Review `report.changes` for the files actually
+applied and staged. Use `report.findings` for the codes, paths, lines and symbols behind each action or warning.
+Address findings whose `stepId` appears in `report.blockedBy` first. If `report.retry` is true, fix the blockers
+and repeat the explicit upgrade from `report.kind`, for example `studioctl app upgrade v9`. Omit `--summary`
+for the full migration log.
 
 Check that each converted handler is registered once per hook, in the original order. Verify that
 `ShouldRunForTask` selects the intended tasks for each handler.

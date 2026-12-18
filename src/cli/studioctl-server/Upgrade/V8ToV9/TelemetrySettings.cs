@@ -80,7 +80,8 @@ internal sealed class TelemetrySettings : IMigration
                             Finding.Changed(
                                 removal.Code,
                                 $"Removed {described ?? key} from {file.Path}{removal.Why}",
-                                [new Evidence(file.Path, line, key)]
+                                [new Evidence(file.Path, line, key)],
+                                needsReview: removal.Code == Review
                             )
                         );
                 }

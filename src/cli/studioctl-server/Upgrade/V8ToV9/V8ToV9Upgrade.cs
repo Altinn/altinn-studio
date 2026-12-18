@@ -170,7 +170,9 @@ internal sealed class V8ToV9Upgrade(
         if (HasAppLibraryProjectReferences(project, buildProps))
             return null;
 
-        var appPackages = project.Declarations.Packages.Where(item => V9Packages.IsAppLibrary(item.Name)).ToList();
+        var appPackages = project
+            .Declarations.Packages.Where(item => FormsAppLibrary.FindName(item.Name) is not null)
+            .ToList();
         var editable = appPackages.Select(EditableAppPackage).OfType<FormsAppLibrary>().ToList();
         if (
             TargetsMajor(editable, appPackages.Count, SourceMajorVersion)
@@ -208,7 +210,7 @@ internal sealed class V8ToV9Upgrade(
 
     private static bool TargetsMajor(List<FormsAppLibrary> editable, int declaredCount, int major) =>
         editable.Count == declaredCount
-        && editable.Any(package => V9Packages.ReleasedName(package.Name) == FormsAppLibrary.ApiPackageName)
+        && editable.Any(package => FormsAppLibrary.FindBaseName(package.Name) == FormsAppLibrary.ApiPackageName)
         && editable.All(package => package.TargetsMajor(major));
 
     private static bool IsUneditableV8Source(
@@ -222,11 +224,11 @@ internal sealed class V8ToV9Upgrade(
             source
                 is not AppDescription.FormsApp.LibraryV8OrEarlier
                 {
-                    Library: { Major: SourceMajorVersion, SemanticVersion: not null } api,
+                    Library: { Name: var name, Major: SourceMajorVersion, SemanticVersion: not null },
                 }
-            || V9Packages.ReleasedName(api.Name) != FormsAppLibrary.ApiPackageName
+            || FormsAppLibrary.FindBaseName(name) != FormsAppLibrary.ApiPackageName
             || editableCount == appPackages.Count
-            || !appPackages.Any(item => V9Packages.ReleasedName(item.Name) == FormsAppLibrary.ApiPackageName)
+            || !appPackages.Any(item => FormsAppLibrary.FindBaseName(item.Name) == FormsAppLibrary.ApiPackageName)
         )
             return false;
 
@@ -524,7 +526,9 @@ internal sealed class V8ToV9Upgrade(
         ProjectDescription.WellFormed project
     )
     {
-        var items = project.Declarations.Packages.Where(item => V9Packages.IsAppLibrary(item.Name)).ToList();
+        var items = project
+            .Declarations.Packages.Where(item => FormsAppLibrary.FindName(item.Name) is not null)
+            .ToList();
         if (items.Count == 0)
             return [];
 

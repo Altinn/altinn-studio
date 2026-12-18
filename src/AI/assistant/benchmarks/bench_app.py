@@ -20,7 +20,6 @@ from .app_templates import template_source
 
 DEFAULT_ORG = "ttd"
 DEFAULT_CLONE_BASE = "http://localhost/repos"
-DEFAULT_GITEA_PROXY_URL = "http://gitea-proxy:81"
 HTTP_TIMEOUT_SECONDS = 30
 
 # Designer's General.DefaultBranch, which is also DEFAULT_BRANCH in src/gitea/files/conf/app.ini.
@@ -31,9 +30,11 @@ COMMIT_EMAIL_DOMAIN = "noreply.altinn.studio"
 # The route constraint on the app name in Designer's RepositoryController.
 APP_NAME_PATTERN = re.compile(r"^(?!datamodels$)[a-z][a-z0-9-]{1,28}[a-z0-9]$")
 
-# What RepositoryService.CreateServiceMetadata copies from a template.
+# What RepositoryService.CreateServiceMetadata copies from a template. It copies the Docker files only when the
+# template has them: v8 has them, and v9 builds with Studio's default.
 COPIED_FOLDERS = ("App", "deployment")
-COPIED_FILES = ("Dockerfile", "App.sln", ".gitignore", ".dockerignore", ".editorconfig", ".gitattributes")
+COPIED_FILES = ("App.sln", ".gitignore", ".editorconfig", ".gitattributes")
+DOCKER_FILES = ("Dockerfile", ".dockerignore")
 
 
 class BenchAppError(RuntimeError):
@@ -50,11 +51,6 @@ class BenchApp:
     def repo(self) -> str:
         return f"{self.org}/{self.app}"
 
-    @property
-    def agent_url(self) -> str:
-        """The repository as the agent container reaches it."""
-        return f"{gitea_proxy_url()}/{self.repo}.git"
-
 
 def bench_org() -> str:
     return os.environ.get("BENCH_ORG") or DEFAULT_ORG
@@ -69,10 +65,6 @@ def clone_url(repo: str) -> str:
     return f"{clone_base()}/{repo}.git"
 
 
-def gitea_proxy_url() -> str:
-    return os.environ.get("BENCH_GITEA_PROXY_URL", DEFAULT_GITEA_PROXY_URL).rstrip("/")
-
-
 def app_name(template: str, now: datetime) -> str:
     """`bench-<template>-<local time to the second>`, which Designer accepts as an app name."""
     name = f"bench-{template}-{now.astimezone():%Y%m%d-%H%M%S}"
@@ -85,7 +77,7 @@ def build_app_tree(template: str, org: str, app: str, destination: Path, *, now:
     """Write the files a new app made from `template` has in its first commit to `destination`."""
     source = template_source(template)
     for path in _release_files(source):
-        if path.parts[0] in COPIED_FOLDERS or str(path) in COPIED_FILES:
+        if path.parts[0] in COPIED_FOLDERS or str(path) in COPIED_FILES + DOCKER_FILES:
             target = destination / path
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / path, target)

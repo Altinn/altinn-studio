@@ -53,7 +53,6 @@ public partial class WorkflowEngineServiceTests
     [InlineData(nameof(PersistentItemStatus.Failed))]
     [InlineData(nameof(PersistentItemStatus.Canceled))]
     [InlineData(nameof(PersistentItemStatus.DependencyFailed))]
-    [InlineData(nameof(PersistentItemStatus.Abandoned))]
     public async Task ResumeAndWaitForWorkflow_OnAnUnsuccessfulHead_ReportsTheListedChainsFailure(string status)
     {
         // Arrange

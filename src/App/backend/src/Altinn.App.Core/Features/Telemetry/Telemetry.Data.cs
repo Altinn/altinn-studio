@@ -16,26 +16,15 @@ partial class Telemetry
 
     internal Activity? StartDataPatchActivity(Instance instance)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.Patch");
+        var activity = LibraryActivitySource.StartActivity("data.patch");
         activity?.SetInstanceId(instance);
         return activity;
     }
 
-    internal Activity? StartDataProcessWriteActivity(IDataProcessor dataProcessor)
-    {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.ProcessWrite.{dataProcessor.GetType().Name}");
-        return activity;
-    }
-
-    internal Activity? StartDataProcessWriteActivity(IDataWriteProcessor dataProcessor)
-    {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.ProcessWrite.{dataProcessor.GetType().Name}");
-        return activity;
-    }
+    internal Activity? StartDataProcessWriteActivity() => LibraryActivitySource.StartActivity("data.process_write");
 
     internal static class Data
     {
-        internal const string Prefix = "Data";
         internal static readonly string MetricNameDataPatched = Metrics.CreateLibName("data.patched");
 
         [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]

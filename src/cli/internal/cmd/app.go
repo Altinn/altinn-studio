@@ -537,28 +537,36 @@ func (c *AppCommand) runUpgrade(ctx context.Context, args []string) error {
 		return startStudioctlServerError(ensureErr)
 	}
 
+	progress := appsvc.NewUpgradeProgress(c.out)
 	upgrade := studioctlserver.AppUpgrade{
+		OnProgress:               nil,
 		ProjectFolder:            detection.AppRoot,
 		StudioRoot:               "",
 		Kind:                     flags.kind,
 		ConvertPackageReferences: false,
 		AllowDirty:               flags.allowDirty,
+		IncludeReport:            true,
+		DryRun:                   flags.dryRun,
 	}
-	if flags.kind == appUpgradeKindV9 && detection.InStudioRepo {
+	if detection.InStudioRepo && (flags.kind == "" || flags.kind == appUpgradeKindV9) {
 		upgrade.ConvertPackageReferences = true
 		upgrade.StudioRoot = detection.StudioRoot
 	}
 
+	if !flags.jsonOutput && c.out.CanRedraw() {
+		upgrade.OnProgress = progress.Update
+	}
 	result, err := c.server.client.UpgradeApp(ctx, upgrade)
+	progress.Clear()
 	if err != nil {
 		return fmt.Errorf("upgrade app: %w", err)
 	}
 	if flags.jsonOutput {
-		if err := printJSONOutput(c.out, "app upgrade", result); err != nil {
+		if err := printUpgradeJSON(c.out, result, flags.summary); err != nil {
 			return err
 		}
 	} else {
-		appsvc.PrintUpgradeResult(c.out, result)
+		appsvc.PrintUpgradeResult(c.out, result, flags.verbose || c.cfg.Verbose)
 	}
 	if result.Failed() {
 		return fmt.Errorf("%w with exit code %d", errAppUpgradeFailed, result.ExitCode)
@@ -566,10 +574,25 @@ func (c *AppCommand) runUpgrade(ctx context.Context, args []string) error {
 	return nil
 }
 
+// Keep the same report and exitCode in both JSON modes. Fall back to the
+// execution log when talking to a server that predates structured reports.
+func printUpgradeJSON(out *ui.Output, result studioctlserver.AppUpgradeResult, summary bool) error {
+	if summary && result.Report != nil {
+		return printJSONOutput(out, "app upgrade", struct {
+			Report   *studioctlserver.AppUpgradeReport `json:"report"`
+			ExitCode int                               `json:"exitCode"`
+		}{Report: result.Report, ExitCode: result.ExitCode})
+	}
+	return printJSONOutput(out, "app upgrade", result)
+}
+
 type appUpgradeFlags struct {
 	appPath    string
 	kind       string
 	allowDirty bool
+	dryRun     bool
+	verbose    bool
+	summary    bool
 	jsonOutput bool
 }
 
@@ -585,6 +608,10 @@ func (c *AppCommand) parseAppUpgradeFlags(args []string) (appUpgradeFlags, bool,
 	var flags appUpgradeFlags
 	fs.StringVar(&flags.appPath, "p", "", "App directory path")
 	fs.StringVar(&flags.appPath, "path", "", "App directory path")
+	fs.BoolVar(&flags.dryRun, "dry-run", false, "Preview without applying or staging changes")
+	fs.BoolVar(&flags.verbose, "verbose", false, "Include migration details")
+	fs.BoolVar(&flags.verbose, "v", false, "Include migration details")
+	fs.BoolVar(&flags.summary, "summary", false, "Omit the execution log from JSON")
 	fs.BoolVar(&flags.allowDirty, "allow-dirty", false, "Upgrade even with uncommitted local changes")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
 
@@ -600,9 +627,11 @@ func (c *AppCommand) parseAppUpgradeFlags(args []string) (appUpgradeFlags, bool,
 		return flags, false, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	if flags.summary && !flags.jsonOutput {
+		return flags, false, fmt.Errorf("%w: --summary requires --json", ErrInvalidFlagValue)
+	}
 	remaining := fs.Args()
 	if flags.kind == "" && len(remaining) == 0 {
-		flags.kind = appUpgradeKindV9
 		return flags, false, nil
 	}
 	if flags.kind == "" && len(remaining) == 1 {
@@ -622,19 +651,24 @@ func isSupportedAppUpgradeKind(kind string) bool {
 }
 
 func (c *AppCommand) appUpgradeUsageLine() string {
-	return osutil.CurrentBin() + " app upgrade [frontend-v4|backend-v8|v9] [-p PATH] [--allow-dirty] [--json]"
+	return osutil.CurrentBin() + " app upgrade [frontend-v4|backend-v8|v9] [-p PATH] [--allow-dirty] [--dry-run] [--verbose | --json [--summary]]"
 }
 
 func (c *AppCommand) appUpgradeUsage() string {
 	return joinLines(
 		"Usage: "+c.appUpgradeUsageLine(),
 		"",
-		"Upgrades an Altinn app. Defaults to v9 when no kind is specified. Package references are converted to project references only for v9 apps inside an Altinn Studio repo.",
+		"Upgrades an Altinn app one step at a time. Without a kind, studioctl reads the app directory",
+		"and selects backend-v8 for v7, frontend-v4 for frontend 3, or v9 for v8 and v9 apps.",
+		"Only the v9 upgrade in an Altinn Studio repo converts package references to project references.",
 		"",
 		"Options:",
 		"  -p, --path PATH             Specify app directory (overrides auto-detect)",
 		"  --allow-dirty               Allow updating when the repository contains modified or untracked files.",
-		"  --json                      Output the upgrade result as JSON instead of the rendered report.",
+		"  --dry-run                   Plan and check the upgrade without changing or staging app files.",
+		"  -v, --verbose               Include individual migration messages.",
+		"  --json                      Output the report, exitCode and migration log as JSON.",
+		"  --summary                   With --json, return only the report and exitCode.",
 		"  -h, --help                  Show this help",
 	)
 }
