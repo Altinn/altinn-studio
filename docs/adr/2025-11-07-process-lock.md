@@ -38,6 +38,7 @@ which would hold the lock for the duration of process/next request.
 The lock would be scoped to connection/transaction.
 
 How it works:
+
 - Acquire an advisory lock using instance ID as the lock key
 - Hold the lock for the duration of the request
 - Release the lock when processing completes
@@ -172,10 +173,12 @@ Decision: Selected.
 ### Option A3: Distributed locks/leader election
 
 There are various mechanisms that could allow us to have a leader process to coordinate/keep state relating to active process/next requests:
+
 - Kubernetes API with its optimistic concurrency mechanism (`resourceVersion` as a precondition)
 - PostgreSQL long-running advisory locks (connection scoped)
 
 We could then have processes, e.g. in Storage
+
 - Compete for leadership
 - Track process/next requests
 
@@ -186,6 +189,7 @@ Decision: Rejected.
 Implement optimistic updates with use of idempotency keys throughout the process.
 
 How it works:
+
 - Each operation in the process uses an idempotency key.
 - Instance state updates need to happen such that they don't revert state or result in an invalid state if we do the same update multiple times.
 
@@ -238,8 +242,10 @@ Decision: Rejected. Idempotency ensures operations can be retried without duplic
 ### A4
 
 #### Pros
+
 - Operations can be safely retried
 
 #### Cons
+
 - Does not support B1: Requires significant changes to the process handling
 - Requires changes to the storage API. We may end up with needing some sort of lock there instead
