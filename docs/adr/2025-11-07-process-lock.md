@@ -2,11 +2,13 @@
 
 - Status: Accepted
 - Deciders: Team Altinn Studio, squad flyt
-- Date: 03.11.2025
+- Date: 07.11.2025
 
 ## Result
 
 A2: PostgreSQL lock table
+
+v9 apps don't use this lock: [Use version-based admission for instance mutations](./2026-05-21-version-based-instance-mutation-admission.md) replaces it. Storage still serves it for v8 apps.
 
 ## Problem context
 
@@ -40,7 +42,7 @@ How it works:
 - Hold the lock for the duration of the request
 - Release the lock when processing completes
 
-Decision: Rejected due to connection pool concerns, connections are expensive in PostgreSQL due to its' process-per-connection model
+Decision: Rejected due to connection pool concerns, connections are expensive in PostgreSQL due to its process-per-connection model
 
 ### Option A2: PostgreSQL lock table (SELECTED)
 
@@ -170,7 +172,7 @@ Decision: Selected.
 ### Option A3: Distributed locks/leader election
 
 There are various mechanisms that could allow us to have a leader process to coordinate/keep state relating to active process/next requests:
-- Kubernetes API with it's optimstic concurrency mechanism (`resourceVersion` as a precondition)
+- Kubernetes API with its optimistic concurrency mechanism (`resourceVersion` as a precondition)
 - PostgreSQL long-running advisory locks (connection scoped)
 
 We could then have processes, e.g. in Storage
