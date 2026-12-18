@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   hasChangesToShare,
+  hasUncommittedChanges,
   isCheckoutConflict,
   isMergeConflict,
   toMergeConflictRepoStatus,
@@ -41,6 +42,18 @@ describe('repoStatus', () => {
         hasMergeConflict: true,
         repositoryStatus: 'MergeConflict',
       });
+    });
+  });
+
+  describe('hasUncommittedChanges', () => {
+    it('should count changed files, but not commits that were not pushed', () => {
+      const status = {
+        ...mockRepoStatus,
+        contentStatus: [{ filePath: 'App/ui/layouts/Side1.json', fileStatus: 'ModifiedInWorkdir' }],
+      };
+
+      expect(hasUncommittedChanges(status)).toBe(true);
+      expect(hasUncommittedChanges({ ...mockRepoStatus, aheadBy: 1 })).toBe(false);
     });
   });
 
