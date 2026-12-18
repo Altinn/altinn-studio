@@ -44,7 +44,7 @@ public class RunTest2
         };
         var state = await LayoutTestUtils.GetLayoutModelTools(data, "Test2");
 
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
         hidden
             .Select(d => d.Field)
             .Should()
@@ -89,7 +89,7 @@ public class RunTest2
             },
             "Test2"
         );
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
 
         hidden.Select(d => d.Field).Should().BeEquivalentTo(["some.data[1].binding2"]);
     }
@@ -113,7 +113,7 @@ public class RunTest2
             "Test2"
         );
 
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
         hidden.Select(d => d.Field).Should().BeEquivalentTo(["some.data[1].binding2"]);
 
         // ["component", ...] lookups go through context.State, so a fresh state per call would regenerate all contexts

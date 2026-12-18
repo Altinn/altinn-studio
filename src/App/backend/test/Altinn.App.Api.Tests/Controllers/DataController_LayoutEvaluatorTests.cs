@@ -42,7 +42,10 @@ public class DataController_LayoutEvaluatorTests : ApiTestBase
         {
             var uiFolder = "Task_1";
             var layoutEvaluatorState = await _layoutEvaluatorStateInitializer.Init(instance, data, uiFolder);
-            var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(layoutEvaluatorState);
+            var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(
+                layoutEvaluatorState,
+                evaluateRemoveWhenHidden: false
+            );
             if (dataId.HasValue)
             {
                 var id = new DataElementIdentifier(dataId.Value);
