@@ -375,7 +375,9 @@ public class AuthorizationClientTests
         services.AddSingleton(authTokenResolver.Object);
         services.AddSingleton(pdp);
         services.AddSingleton<ILogger<AuthorizationClient>>(NullLogger<AuthorizationClient>.Instance);
-        services.AddSingleton(Options.Create(new PlatformSettings()));
+        services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(new PlatformSettings())
+        );
         if (telemetry != null)
             services.AddSingleton(telemetry);
         var serviceProvider = services.BuildServiceProvider();

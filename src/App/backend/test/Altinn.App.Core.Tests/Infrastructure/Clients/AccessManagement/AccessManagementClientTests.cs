@@ -714,8 +714,10 @@ public class AccessManagementClientTests
         accessTokenGenerator.Setup(a => a.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>())).Returns("token");
         services.AddSingleton(accessTokenGenerator.Object);
 
-        services.AddSingleton(
-            Options.Create(new PlatformSettings { ApiAccessManagementEndpoint = "http://localhost:5101/" })
+        services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiAccessManagementEndpoint = "http://localhost:5101/" }
+            )
         );
 
         if (withTelemetry)

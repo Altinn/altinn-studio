@@ -41,7 +41,8 @@ public class PdfServiceTests
         new() { HostName = HostName }
     );
 
-    private readonly IOptions<PlatformSettings> _platformSettingsOptions = Options.Create<PlatformSettings>(new() { });
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettingsOptions =
+        new TestOptionsMonitor<PlatformSettings>(new());
 
     public PdfServiceTests(ITestOutputHelper outputHelper)
     {
