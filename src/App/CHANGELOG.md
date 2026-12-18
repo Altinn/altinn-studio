@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Fixed
+
+- Headings in automatically generated PDFs now show values from the form instead of `...`.
+
 ### Removed
 
 - Breaking: The experimental components `SimpleTable` and `AddToList` are removed, with the feature flag `SimpleTableEnabled`. Use `RepeatingGroup` for rows in the data model, or `List` with `secure` and an `IInstanceDataListProvider` for other rows, such as from an external API. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))

@@ -5,6 +5,7 @@ import { CompCategory } from '@app/layout-contract';
 import { CommonExpressions } from '@app/layout-contract/generated/expressions.generated';
 import cn from 'classnames';
 
+import { AppLanguageTranslatorProvider } from 'src/AppLanguageTranslatorProvider';
 import { useDevToolsStore } from 'src/features/devtools/data/DevToolsStore';
 import { getComponentDef } from 'src/layout';
 import { FormComponentContextProvider } from 'src/layout/FormComponentContext';
@@ -56,7 +57,9 @@ export function ComponentSummary({ targetBaseComponentId }: ComponentSummaryProp
   const SummaryRenderer = def.renderSummary2;
   return SummaryRenderer ? (
     <FormComponentContextProvider value={{ baseComponentId: targetBaseComponentId }}>
-      <SummaryRenderer targetBaseComponentId={targetBaseComponentId} />
+      <AppLanguageTranslatorProvider>
+        <SummaryRenderer targetBaseComponentId={targetBaseComponentId} />
+      </AppLanguageTranslatorProvider>
     </FormComponentContextProvider>
   ) : null;
 }
