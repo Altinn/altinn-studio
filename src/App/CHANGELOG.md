@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- The page of a service task no longer shows "Ukjent feil" when the task saves data while the page loads. The page and `GET .../validate` now read the data again, up to five times in all, before they answer 409.
+- The page of a service task no longer shows "Ukjent feil" when the task saves data while the page loads. The page and `GET .../validate` now read the data again, up to five times in all, before they answer 409. ([#22664](https://github.com/Altinn/altinn-studio/pull/22664))
 
 ### Removed
 
