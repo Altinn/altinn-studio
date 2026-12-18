@@ -14,7 +14,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 - `activity.SetAlwaysSample()` marks a span so that the runtime's collectors keep its whole trace, for rare work where each case matters. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- The app reads the settings of each service the platform provisions for it as configuration, such as `PostgreSQL:ConnectionString` for a database the runtime made for the app. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
+- The app reads the settings of each service the platform provisions for it as configuration. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
 ### Changed
 
