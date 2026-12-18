@@ -38,20 +38,38 @@ sealed class ProjectFileWriter
     public bool RemovePackageReference(string packageId)
     {
         SerializationCompat.ThrowIfNull(packageId, nameof(packageId));
+        return RemoveItems(
+            _document.PackageReferences,
+            reference => string.Equals(Include(reference), packageId, StringComparison.OrdinalIgnoreCase)
+        );
+    }
+
+    /// <summary>
+    /// Removes every <c>None</c> and <c>Content</c> item that includes or updates exactly one file in the project's
+    /// folder, and an item group that is left with nothing in it. Returns whether the file had one.
+    /// </summary>
+    /// <param name="fileName">
+    /// The name of the file, in any case. An item that writes it after <c>.\</c> or <c>./</c> names it too.
+    /// </param>
+    public bool RemoveFileItems(string fileName)
+    {
+        SerializationCompat.ThrowIfNull(fileName, nameof(fileName));
+        return RemoveItems(_document.FileItems, item => NamesFile(item, fileName));
+    }
+
+    private bool RemoveItems(ValueList<XmlSourceElement> items, Func<XmlSourceElement, bool> matches)
+    {
         var groups = new List<XmlSourceElement>();
-        foreach (XmlSourceElement reference in _document.PackageReferences)
+        foreach (XmlSourceElement item in items)
         {
-            if (
-                _removed.Contains(reference)
-                || !string.Equals(Include(reference), packageId, StringComparison.OrdinalIgnoreCase)
-            )
+            if (_removed.Contains(item) || !matches(item))
             {
                 continue;
             }
 
-            _removed.Add(reference);
-            _edit.Xml.Remove(reference);
-            var group = ProjectFileDocument.Group(reference);
+            _removed.Add(item);
+            _edit.Xml.Remove(item);
+            var group = ProjectFileDocument.Group(item);
             if (!groups.Contains(group))
             {
                 groups.Add(group);
@@ -452,6 +470,33 @@ sealed class ProjectFileWriter
         }
 
         _edit.Xml.AddAttribute(reference, "Version", version);
+    }
+
+    private static bool NamesFile(XmlSourceElement item, string fileName)
+    {
+        foreach (XmlSourceAttribute attribute in item.Attributes)
+        {
+            if (
+                !string.Equals(attribute.LocalName, "Include", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(attribute.LocalName, "Update", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                continue;
+            }
+
+            string name = attribute.Value.Trim();
+            if (name.StartsWith(".\\", StringComparison.Ordinal) || name.StartsWith("./", StringComparison.Ordinal))
+            {
+                name = name.Substring(2);
+            }
+
+            if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? Include(XmlSourceElement item)

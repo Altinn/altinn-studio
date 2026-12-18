@@ -256,6 +256,7 @@ internal sealed class V8ToV9Upgrade(
             new AssemblyName(),
             .. V9Packages.Removals.Select(removal => new RemovedPackage(removal)),
             new ImplicitUsings(),
+            new JwtValidationCert(),
             // After RemovedPackage so removed packages are not checked. Studio projects use local references.
             .. (useStudioProjects ? Array.Empty<IMigration>() : [new PackagesForV9(), new PackageFloors()]),
             new UnusedPdfFormatters(),
