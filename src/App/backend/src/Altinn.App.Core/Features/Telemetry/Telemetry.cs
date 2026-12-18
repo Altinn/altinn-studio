@@ -307,8 +307,6 @@ public sealed partial class Telemetry : IDisposable
         /// </summary>
         internal const string MaskinportenTokenCached = "altinn.maskinporten.token.cached";
         internal const string AuthorizationAction = "altinn.authorization.action";
-        internal const string AuthorizerAction = "altinn.authorization.authorizer.action";
-        internal const string AuthorizerTaskId = "altinn.authorization.authorizer.task.id";
 
         /// <summary>
         /// Set (to true, and otherwise absent) when a platform call was refused while the app acted

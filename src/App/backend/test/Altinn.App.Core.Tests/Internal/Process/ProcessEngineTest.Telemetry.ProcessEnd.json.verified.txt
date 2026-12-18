@@ -56,30 +56,6 @@
         }
       ],
       HasParent: false
-    },
-    {
-      Name: process.next,
-      IdFormat: W3C,
-      Status: Ok,
-      Tags: [
-        {
-          altinn.instance.guid: Guid_1
-        }
-      ],
-      Events: [
-        {
-          Name: change,
-          Timestamp: DateTimeOffset_2,
-          Tags: [
-            {},
-            {},
-            {},
-            {},
-            {}
-          ]
-        }
-      ],
-      HasParent: true
     }
   ]
 }
