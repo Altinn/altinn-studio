@@ -35,6 +35,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` removes the settings the runtime supplies, such as the platform addresses and the address the app listens on, from `appsettings*.json`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` writes `deployment/app.yaml` from `deployment/values*.yaml` and the IngressRoutes in `deployment/templates`, and lists in `secrets` the Key Vault secrets the code reads. It removes the files whose settings v9 applies, and names each setting it does not apply, with what to do instead. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 - `studioctl app build` and `studioctl app run --mode container` build an app without a Dockerfile with Studio's default for its line of base images, as a deploy does. ([#22379](https://github.com/Altinn/altinn-studio/pull/22379))
+- `studioctl app upgrade v9` turns the eFormidling service task it adds off for Development with `<altinn:disabled env="development">`, since a local run has no eFormidling and v9 does not start locally with the task on. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 
 ### Changed
 
