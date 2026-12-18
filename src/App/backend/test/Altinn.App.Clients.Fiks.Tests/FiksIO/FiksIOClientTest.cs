@@ -185,6 +185,43 @@ public class FiksIOClientTest
         existingClientMock.Verify();
     }
 
+    /// <summary>
+    /// Creating a client opens an AMQP connection and, since Fiks IO client 8, first reads the catalog, so it can
+    /// outlast a caller's deadline. The client it then produces is nobody's, and must not keep its connection.
+    /// </summary>
+    [Fact]
+    public async Task InitialiseFiksIOClient_AClientCreatedAfterTheCallerGaveUp_IsDisposed()
+    {
+        // Arrange
+        var lateClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lateClientMock
+            .Setup(x => x.DisposeAsync())
+            .Returns(() =>
+            {
+                disposed.TrySetResult();
+                return ValueTask.CompletedTask;
+            });
+        var creation = new TaskCompletionSource<KS.Fiks.IO.Client.IFiksIOClient>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        fixture
+            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
+            .Returns(creation.Task);
+        using var deadline = new CancellationTokenSource();
+
+        // Act
+        Task initializing = fixture.FiksIOClient.InitializeFiksIOClient(deadline.Token);
+        await deadline.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => initializing);
+        creation.SetResult(lateClientMock.Object);
+
+        // Assert
+        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Null(fixture.FiksIOClient.GetUnderlyingFiksIOClient());
+    }
+
     [Fact]
     public async Task InitialiseFiksIOClient_WhenRetiringTheOldClientFails_StillReturnsTheReplacement()
     {

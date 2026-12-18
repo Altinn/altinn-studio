@@ -1,3 +1,4 @@
+using Altinn.App.Clients.Fiks.Constants;
 using Altinn.App.Clients.Fiks.Extensions;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
 
@@ -18,7 +19,7 @@ internal sealed record FiksArkivDocuments
         AttachmentDocuments = attachmentDocuments;
         _allDocuments = [PrimaryDocument, .. AttachmentDocuments];
 
-        _allDocuments.EnsureUniqueFilenames();
+        _allDocuments.EnsureUniqueFilenames(reservedFilenames: [FiksArkivConstants.Filenames.ArchiveRecord]);
     }
 
     public IEnumerable<FiksIOMessagePayload> ToPayloads() => _allDocuments.Select(x => x.Payload);

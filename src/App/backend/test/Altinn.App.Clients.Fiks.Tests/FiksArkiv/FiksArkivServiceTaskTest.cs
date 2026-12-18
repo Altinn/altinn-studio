@@ -5,6 +5,7 @@ using Altinn.App.Clients.Fiks.FiksArkiv;
 using Altinn.App.Clients.Fiks.FiksArkiv.Models;
 using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
+using Altinn.App.Clients.Fiks.Tests.FiksIO;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
@@ -287,9 +288,7 @@ public class FiksArkivServiceTaskTest
         };
         var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
         var sender = FailingSenderMockFactory(
-            new KS.Fiks.IO.Send.Client.Exceptions.FiksIOSendUnexpectedResponseException(
-                "Send failed with status code NotFound"
-            )
+            await RealFiksIO.SendFailure(recipientKey: RealFiksIO.CatalogAnswer.NotFound)
         );
         await using var fixture = TestFixture.Create(
             services =>
@@ -321,9 +320,7 @@ public class FiksArkivServiceTaskTest
             : new FiksArkivSettings();
         var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
         var sender = FailingSenderMockFactory(
-            new KS.Fiks.IO.Send.Client.Exceptions.FiksIOSendUnexpectedResponseException(
-                "Send failed with status code NotFound"
-            )
+            await RealFiksIO.SendFailure(recipientKey: RealFiksIO.CatalogAnswer.NotFound)
         );
         await using var fixture = TestFixture.Create(
             services =>
@@ -356,7 +353,7 @@ public class FiksArkivServiceTaskTest
         };
         var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
         var sender = FailingSenderMockFactory(
-            new KS.Fiks.IO.Send.Client.Exceptions.FiksIOSendUnauthorizedException("credentials refused")
+            await RealFiksIO.SendFailure(sendStatus: System.Net.HttpStatusCode.Unauthorized)
         );
         await using var fixture = TestFixture.Create(
             services =>
@@ -373,6 +370,36 @@ public class FiksArkivServiceTaskTest
         Assert.Equal(FailureKind.Permanent, failed.Kind);
         Assert.Contains("integration credentials", failed.ErrorMessage);
         Assert.Contains("resume the workflow", failed.ErrorMessage);
+        sender.Verify();
+    }
+
+    /// <summary>
+    /// App-level like refused credentials: the Fiks IO client refuses the same payloads on every attempt, so
+    /// retrying only spends the budget, and the reply address stays open for the send a resume re-runs.
+    /// </summary>
+    [Fact]
+    public async Task SendToArchive_MessageRefused_FailsTheWorkflowWithoutRetrying()
+    {
+        var settings = new FiksArkivSettings
+        {
+            ErrorHandling = new FiksArkivErrorHandlingSettings { Action = "reject" },
+        };
+        var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
+        var sender = FailingSenderMockFactory(await RealFiksIO.SendFailure(filenames: ["a.pdf", "a.pdf"]));
+        await using var fixture = TestFixture.Create(
+            services =>
+            {
+                services.AddFiksArkiv().WithFiksArkivConfig("CustomFiksArkivSettings");
+                services.AddSingleton(sender.Object);
+            },
+            [("CustomFiksArkivSettings", settings)]
+        );
+
+        ServiceTaskResult result = await Send(fixture)(CreateContext(dataMutator.Object), ReplyAddressFactory());
+
+        var failed = Assert.IsType<FailedServiceTaskResult>(result);
+        Assert.Equal(FailureKind.Permanent, failed.Kind);
+        Assert.Contains("refused the message", failed.ErrorMessage);
         sender.Verify();
     }
 

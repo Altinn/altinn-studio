@@ -131,4 +131,26 @@ public class StringExtensionsTests
         string? result = input.EnsureNotEmpty("paramName");
         Assert.Equal(input, result);
     }
+
+    [Theory]
+    // Names the package format accepts are left alone.
+    [InlineData("Søknad om løyve.pdf", "Søknad om løyve.pdf")]
+    [InlineData("tid 12:30.pdf", "tid 12:30.pdf")]
+    [InlineData("mimetype.pdf", "mimetype.pdf")]
+    // The Fiks IO client keeps only the part after the last '/'.
+    [InlineData("mappe/under/fil.pdf", "fil.pdf")]
+    // Refused by the Fiks IO client, so made acceptable.
+    [InlineData("mappe\\fil.pdf", "mappe_fil.pdf")]
+    [InlineData("C:fil.pdf", "C_fil.pdf")]
+    // Nothing usable is left: the caller falls back to a name of its own.
+    [InlineData("MIMETYPE", null)]
+    [InlineData("meta-inf", null)]
+    [InlineData("..", null)]
+    [InlineData("mappe/", null)]
+    [InlineData("  ", null)]
+    [InlineData(null, null)]
+    public void ToPackageFilename_GivesANameTheFiksIOPackageAccepts(string? filename, string? expected)
+    {
+        Assert.Equal(expected, filename.ToPackageFilename());
+    }
 }

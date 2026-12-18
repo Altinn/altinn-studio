@@ -156,7 +156,9 @@ internal sealed class FiksIOClient : IFiksIOClient
                 amqpHostUri?.Host ?? _defaultAmqpHost,
                 amqpHostUri?.Port > -1 ? amqpHostUri.Port : 5671,
                 applicationName: GetFiksAmqpApplicationName(appMeta.AppIdentifier),
-                prefetchCount: 0
+                // The client hands messages over one at a time anyway. Every message fetched but not settled when
+                // the connection closes counts toward Fiks's delivery limit, so fetch no more than the one in hand.
+                prefetchCount: 1
             ),
             apiConfiguration: new ApiConfiguration(
                 apiHostUri?.Scheme ?? "https",
@@ -176,7 +178,19 @@ internal sealed class FiksIOClient : IFiksIOClient
         // an expired integration secret, a Maskinporten outage. Retiring the incumbent first would leave a disposed
         // client behind on every such failure, throwing away a connection that still works because a replacement
         // could not be built.
-        var replacement = await _fiksIOClientFactory.CreateClient(fiksConfiguration).WaitAsync(cancellationToken);
+        var creation = _fiksIOClientFactory.CreateClient(fiksConfiguration);
+        IExternalFiksIOClient replacement;
+        try
+        {
+            replacement = await creation.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Creation goes on without the caller, and its client would hold an AMQP connection nobody uses.
+            _ = DisposeWhenCreated(creation);
+            throw;
+        }
+
         var retired = _fiksIoClient;
         _fiksIoClient = replacement;
 
@@ -201,6 +215,22 @@ internal sealed class FiksIOClient : IFiksIOClient
         catch (Exception e)
         {
             _logger.LogWarning(e, "Failed to dispose the previous Fiks IO client: {ErrorMessage}", e.Message);
+        }
+    }
+
+    private async Task DisposeWhenCreated(Task<IExternalFiksIOClient> creation)
+    {
+        try
+        {
+            await (await creation).DisposeAsync();
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(
+                e,
+                "A Fiks IO client created after its caller gave up failed to start or to dispose: {ErrorMessage}",
+                e.Message
+            );
         }
     }
 
