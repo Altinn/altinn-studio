@@ -34,7 +34,7 @@ Start the App frontend's dev server with `yarn start --host 0.0.0.0`, then:
 
 ```sh
 studioctl env up
-studioctl run --mode process --dev-frontend --path src/test/apps/process-transition-test
+studioctl run --mode process --dev-frontend --runtime-version 9 --path src/test/apps/process-transition-test
 ```
 
 The app is at <http://local.altinn.cloud:8000/ttd/process-transition-test/>.

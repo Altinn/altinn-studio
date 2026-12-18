@@ -150,9 +150,8 @@ internal sealed partial class EngineRepository
     /// <summary>
     /// Computes the per-collection workflow status rollup for a page of collection keys in a single
     /// grouped query (translated to <c>COUNT(*) FILTER (WHERE …)</c>). Every bucket is split by
-    /// <see cref="WorkflowRole"/> (<c>is_head IS DISTINCT FROM false</c> vs <c>is_head = false</c>);
-    /// the failed buckets exclude <see cref="PersistentItemStatus.Abandoned"/> — a written-off failure
-    /// is not an open one — while the total counts every workflow in the collection.
+    /// <see cref="WorkflowRole"/> (<c>is_head IS DISTINCT FROM false</c> vs <c>is_head = false</c>), while the
+    /// total counts every workflow in the collection.
     /// </summary>
     private static async Task<Dictionary<string, CollectionWorkflowCounts>> GetCollectionWorkflowCounts(
         Context.EngineDbContext context,
@@ -851,7 +850,7 @@ internal sealed partial class EngineRepository
     /// <summary>
     /// Each branch reads only the statuses it counts, from <c>ix_workflows_namespace_status_incomplete</c>,
     /// <c>ix_workflows_namespace_status_failed</c> and the enqueued rows, so the statement grows with the incomplete
-    /// and failed workflows and never reads the completed and abandoned ones that fill the table.
+    /// and failed workflows and never reads the completed ones that fill the table.
     /// </summary>
     /// <remarks>
     /// Every status is counted by one branch, the enqueued ones split by whether they start in the future, and the
@@ -946,39 +945,6 @@ internal sealed partial class EngineRepository
                 .SingleOrDefaultAsync(cancellationToken);
 
             return entity?.Status;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            activity?.Errored(ex);
-            logger.FailedToFetchWorkflows(ex.Message, ex);
-            throw;
-        }
-    }
-
-    /// <inheritdoc/>
-    public async Task<WorkflowStatusInfo?> GetWorkflowStatusInfo(
-        Guid workflowId,
-        string ns,
-        CancellationToken cancellationToken = default
-    )
-    {
-        using var activity = Metrics.Source.StartActivity("EngineRepository.GetWorkflowStatusInfo");
-        using var slot = await limiter.AcquireDbSlot(activity?.Context, cancellationToken);
-
-        try
-        {
-            await using var context = await dbContextFactory.CreateDbContextAsync(cancellationToken);
-            var entity = await context
-                .GetWorkflowById(workflowId, includeSteps: false, includeDependencies: false, includeLinks: false)
-                .Where(wf => wf.Namespace == ns)
-                .Select(w => new { w.Status, w.UpdatedAt })
-                .SingleOrDefaultAsync(cancellationToken);
-
-            return entity is null ? null : new WorkflowStatusInfo(entity.Status, entity.UpdatedAt);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

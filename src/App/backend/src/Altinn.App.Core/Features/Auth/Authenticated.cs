@@ -11,7 +11,6 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Models;
-using AltinnCore.Authentication.Constants;
 
 namespace Altinn.App.Core.Features.Auth;
 
@@ -802,16 +801,16 @@ public abstract class Authenticated
             {
                 TryAssign(claim, JwtClaimTypes.Issuer, ref IssuerClaim);
                 TryAssign(claim, "actual_iss", ref ActualIssuerClaim);
-                TryAssign(claim, AltinnCoreClaimTypes.AuthenticationLevel, ref AuthLevelClaim);
-                TryAssign(claim, AltinnCoreClaimTypes.AuthenticateMethod, ref AuthMethodClaim);
+                TryAssign(claim, AltinnClaimTypes.AuthenticationLevel, ref AuthLevelClaim);
+                TryAssign(claim, AltinnClaimTypes.AuthenticationMethod, ref AuthMethodClaim);
                 TryAssign(claim, JwtClaimTypes.Scope, ref ScopeClaim);
                 TryAssign(claim, "acr", ref AcrClaim);
-                TryAssign(claim, AltinnCoreClaimTypes.Org, ref OrgClaim);
-                TryAssign(claim, AltinnCoreClaimTypes.OrgNumber, ref OrgNoClaim);
-                TryAssign(claim, AltinnCoreClaimTypes.PartyID, ref PartyIdClaim);
+                TryAssign(claim, AltinnClaimTypes.Org, ref OrgClaim);
+                TryAssign(claim, AltinnClaimTypes.OrgNumber, ref OrgNoClaim);
+                TryAssign(claim, AltinnClaimTypes.PartyId, ref PartyIdClaim);
                 TryAssign(claim, "authorization_details", ref AuthorizationDetailsClaim);
-                TryAssign(claim, AltinnCoreClaimTypes.UserId, ref UserIdClaim);
-                TryAssign(claim, AltinnCoreClaimTypes.UserName, ref UsernameClaim);
+                TryAssign(claim, AltinnClaimTypes.UserId, ref UserIdClaim);
+                TryAssign(claim, AltinnClaimTypes.UserName, ref UsernameClaim);
                 TryAssign(claim, "consumer", ref ConsumerClaim);
                 TryAssign(claim, "client_id", ref ClientIdClaim);
             }

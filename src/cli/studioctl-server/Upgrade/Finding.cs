@@ -85,6 +85,10 @@ internal sealed record Finding
                 $"it is not XML at line {at.Line}, column {at.Column}",
                 at.Line
             ),
+            AppFileError.NotYaml { Position: var at } => (
+                $"it is not YAML that can be read, at line {at.Line}, column {at.Column}",
+                at.Line
+            ),
             _ => ("it is not a JSON object", 0),
         };
         return Manual(

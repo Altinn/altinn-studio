@@ -47,7 +47,7 @@ func TestBuildSpecForApp_GeneratesDockerfileForStudioRepoApp(t *testing.T) {
 		StudioRoot:   studioRoot,
 		InAppRepo:    true,
 		InStudioRepo: true,
-	}, "")
+	}, "", nil)
 	if err != nil {
 		t.Fatalf("BuildSpecForApp() error = %v", err)
 	}
@@ -154,7 +154,7 @@ func TestBuildSpecForApp_GeneratedDockerfileUsesAppDockerfileEntrypoint(t *testi
 		StudioRoot:   studioRoot,
 		InAppRepo:    true,
 		InStudioRepo: true,
-	}, "")
+	}, "", nil)
 	if err != nil {
 		t.Fatalf("BuildSpecForApp() error = %v", err)
 	}
@@ -178,7 +178,7 @@ func TestBuildSpecForApp_GeneratedDockerfileRejectsSingleStageAppDockerfile(t *t
 		StudioRoot:   studioRoot,
 		InAppRepo:    true,
 		InStudioRepo: true,
-	}, "")
+	}, "", nil)
 	if err == nil {
 		t.Fatal("BuildSpecForApp() error = nil, want error")
 	}
@@ -206,7 +206,7 @@ ENTRYPOINT ["dotnet","App.dll"]
 		StudioRoot:   studioRoot,
 		InAppRepo:    true,
 		InStudioRepo: true,
-	}, "")
+	}, "", nil)
 	if err == nil {
 		t.Fatal("BuildSpecForApp() error = nil, want error")
 	}
@@ -230,7 +230,7 @@ func TestBuildSpecForApp_GeneratedDockerfileUsesAppSpecificCacheRef(t *testing.T
 		StudioRoot:   studioRoot,
 		InAppRepo:    true,
 		InStudioRepo: true,
-	}, "")
+	}, "", nil)
 	if err != nil {
 		t.Fatalf("BuildSpecForApp() error = %v", err)
 	}
@@ -245,10 +245,11 @@ func TestBuildSpecForApp_StandaloneAppUsesAppDockerfile(t *testing.T) {
 	t.Parallel()
 
 	appRoot := t.TempDir()
+	writeTestAppDockerfile(t, appRoot, "Altinn.Application.dll")
 	spec, err := appimage.BuildSpecForApp(repocontext.Detection{
 		AppRoot:   appRoot,
 		InAppRepo: true,
-	}, "")
+	}, "", nil)
 	if err != nil {
 		t.Fatalf("BuildSpecForApp() error = %v", err)
 	}
@@ -276,7 +277,7 @@ func TestBuildSpecForApp_StandaloneAppInjectsConfigCopy(t *testing.T) {
 	spec, err := appimage.BuildSpecForApp(repocontext.Detection{
 		AppRoot:   appRoot,
 		InAppRepo: true,
-	}, "")
+	}, "", nil)
 	if err != nil {
 		t.Fatalf("BuildSpecForApp() error = %v", err)
 	}
@@ -314,7 +315,7 @@ ENTRYPOINT ["dotnet","Altinn.Application.dll"]
 	spec, err := appimage.BuildSpecForApp(repocontext.Detection{
 		AppRoot:   appRoot,
 		InAppRepo: true,
-	}, "")
+	}, "", nil)
 	if err != nil {
 		t.Fatalf("BuildSpecForApp() error = %v", err)
 	}
@@ -350,7 +351,7 @@ ENTRYPOINT ["dotnet","Altinn.Application.dll"]
 	spec, err := appimage.BuildSpecForApp(repocontext.Detection{
 		AppRoot:   appRoot,
 		InAppRepo: true,
-	}, "")
+	}, "", nil)
 	if err != nil {
 		t.Fatalf("BuildSpecForApp() error = %v", err)
 	}

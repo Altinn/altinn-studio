@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 namespace Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 
 /// <summary>
@@ -11,4 +13,10 @@ internal static class WorkflowCallbackAuthentication
     /// claim and carries the actor the callback acts for.
     /// </summary>
     public const string Scheme = "WorkflowEngineCallback";
+
+    /// <summary>
+    /// Whether <paramref name="user"/> was authenticated by the workflow engine callback scheme.
+    /// </summary>
+    public static bool IsCallback(ClaimsPrincipal? user) =>
+        string.Equals(user?.Identity?.AuthenticationType, Scheme, StringComparison.Ordinal);
 }

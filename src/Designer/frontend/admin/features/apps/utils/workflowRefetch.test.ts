@@ -62,15 +62,12 @@ describe('workflowRefetch', () => {
     },
   );
 
-  it.each<PersistentItemStatus>([
-    'Completed',
-    'Failed',
-    'Canceled',
-    'DependencyFailed',
-    'Abandoned',
-  ])('leaves a %s workflow alone', (status) => {
-    expect(hasActiveWorkflows(workflowPages([status]))).toBe(false);
-  });
+  it.each<PersistentItemStatus>(['Completed', 'Failed', 'Canceled', 'DependencyFailed'])(
+    'leaves a %s workflow alone',
+    (status) => {
+      expect(hasActiveWorkflows(workflowPages([status]))).toBe(false);
+    },
+  );
 
   it('reads an empty or missing page as nothing in flight', () => {
     expect(hasActiveWorkflows(undefined)).toBe(false);

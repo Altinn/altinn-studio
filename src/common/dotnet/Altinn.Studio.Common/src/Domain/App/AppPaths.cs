@@ -19,6 +19,9 @@ static class AppPaths
     /// <summary>The container build file at the repository root.</summary>
     public const string Dockerfile = "Dockerfile";
 
+    /// <summary>What the container build leaves out of what it copies, beside the Dockerfile at the root.</summary>
+    public const string Dockerignore = ".dockerignore";
+
     /// <summary>The VS Code launch configuration relative to a workspace or project root.</summary>
     public const string VsCodeLaunch = ".vscode/launch.json";
 

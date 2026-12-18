@@ -2007,7 +2007,7 @@ internal sealed partial class EngineRepository
                             updated_at = @now
                         WHERE id = @id
                           AND namespace = @ns
-                          AND status IN (@failed, @canceled, @depFailed, @requeued, @abandoned, @waiting)
+                          AND status IN (@failed, @canceled, @depFailed, @requeued, @waiting)
                         RETURNING id, namespace, collection_key
                         """;
                     await using (var cmd = new NpgsqlCommand(resetPrimarySql, conn, tx))
@@ -2021,7 +2021,6 @@ internal sealed partial class EngineRepository
                             new NpgsqlParameter<int>("depFailed", (int)PersistentItemStatus.DependencyFailed)
                         );
                         cmd.Parameters.Add(new NpgsqlParameter<int>("requeued", (int)PersistentItemStatus.Requeued));
-                        cmd.Parameters.Add(new NpgsqlParameter<int>("abandoned", (int)PersistentItemStatus.Abandoned));
                         cmd.Parameters.Add(new NpgsqlParameter<int>("waiting", (int)PersistentItemStatus.Waiting));
                         cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", resumedAt));
 
@@ -2287,96 +2286,6 @@ internal sealed partial class EngineRepository
         {
             activity?.Errored(ex);
             logger.FailedToUpdateWorkflow("fail", workflowId, ex.Message, ex);
-            throw;
-        }
-    }
-
-    /// <inheritdoc/>
-    public async Task<bool> AbandonWorkflow(
-        Guid workflowId,
-        string ns,
-        DateTimeOffset abandonedAt,
-        CancellationToken cancellationToken = default
-    )
-    {
-        using var activity = Metrics.Source.StartActivity("EngineRepository.AbandonWorkflow");
-        using var slot = await limiter.AcquireDbSlot(activity?.Context, cancellationToken);
-
-        try
-        {
-            bool abandoned = false;
-            await ExecuteWithRetry(
-                async ct =>
-                {
-                    await using var conn = await dataSource.OpenConnectionAsync(ct);
-                    await using var tx = await conn.BeginTransactionAsync(ct);
-
-                    // Compare-and-set from the unsuccessful terminal states only. A concurrent resume
-                    // moves the row out of the source set and this becomes a no-op — the caller must
-                    // re-read and re-decide rather than write off a workflow that is running again.
-                    //
-                    // The released_keys CTE atomically releases the enqueue fingerprint: abandoned
-                    // means the action may be retried, so replaying the request that created this
-                    // workflow must enqueue a fresh one instead of deduplicating onto the write-off.
-                    // For a batch enqueue the key covers the whole batch — abandoning any member
-                    // releases the fingerprint for all of them. The DELETE joins the CAS result, so
-                    // it only fires when this statement performed the transition (concurrent abandons
-                    // race on the CAS, exactly one releases the key). The unindexed @> containment
-                    // scan is fine: abandon is a rare operator/supersede action and the key table is
-                    // bounded by retention.
-                    const string sql = """
-                        WITH abandoned AS (
-                            UPDATE engine.workflows
-                            SET status = @abandoned, updated_at = @now
-                            WHERE id = @id
-                              AND namespace = @ns
-                              AND status IN (@failed, @canceled, @depFailed)
-                            RETURNING id, namespace, collection_key
-                        ),
-                        released_keys AS (
-                            DELETE FROM engine.idempotency_keys ik
-                            USING abandoned a
-                            WHERE ik.namespace = a.namespace
-                              AND ik.workflow_ids @> ARRAY[a.id]
-                        )
-                        SELECT namespace, collection_key FROM abandoned
-                        """;
-                    await using var cmd = new NpgsqlCommand(sql, conn, tx);
-                    cmd.Parameters.Add(new NpgsqlParameter<Guid>("id", workflowId));
-                    cmd.Parameters.Add(new NpgsqlParameter<string>("ns", ns));
-                    cmd.Parameters.Add(new NpgsqlParameter<int>("abandoned", (int)PersistentItemStatus.Abandoned));
-                    cmd.Parameters.Add(new NpgsqlParameter<int>("failed", (int)PersistentItemStatus.Failed));
-                    cmd.Parameters.Add(new NpgsqlParameter<int>("canceled", (int)PersistentItemStatus.Canceled));
-                    cmd.Parameters.Add(
-                        new NpgsqlParameter<int>("depFailed", (int)PersistentItemStatus.DependencyFailed)
-                    );
-                    cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", abandonedAt));
-                    CollectionId? collection = null;
-                    await using (var reader = await cmd.ExecuteReaderAsync(ct))
-                    {
-                        abandoned = await reader.ReadAsync(ct);
-                        if (abandoned)
-                            collection = await ReadCollectionId(reader, 0, ct);
-                    }
-
-                    if (abandoned)
-                        await NotifyChanged(conn, tx, [collection], ct);
-
-                    await tx.CommitAsync(ct);
-                },
-                cancellationToken
-            );
-
-            return abandoned;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            activity?.Errored(ex);
-            logger.FailedToUpdateWorkflow("abandon", workflowId, ex.Message, ex);
             throw;
         }
     }

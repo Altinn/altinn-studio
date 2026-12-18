@@ -4,9 +4,10 @@ using Altinn.Studio.Common.Domain.App;
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
 /// <summary>
-/// Removes the settings v9 no longer reads because it always does what they turned on, or because the platform sets
-/// them. An app that had one of the two switches off gets the behavior it had turned off, so the finding says what to
-/// look at.
+/// Removes the settings v9 no longer reads because it always does what they turned on. An app that had one of them off
+/// gets the behavior it had turned off, so the finding says what to look at. Also removes the address of the old PDF
+/// service, which no version reads any more. <see cref="RuntimeSettings"/> removes the settings v9 takes from the
+/// runtime.
 /// </summary>
 internal sealed class ObsoleteSettings : IMigration
 {
@@ -24,17 +25,6 @@ internal sealed class ObsoleteSettings : IMigration
                 var parser = new AppSettingsParser(file.Document);
                 var writer = new AppSettingsWriter(file.Document, file.Edit);
 
-                if (writer.Remove(V8Settings.HostName))
-                    run.Report(
-                        Finding.Changed(
-                            "settings.removed",
-                            $"Removed {V8Settings.HostName.Key} from {file.Path}: the platform and studioctl set it.",
-                            [new Evidence(file.Path, Symbol: V8Settings.HostName.Key)]
-                        )
-                    );
-                else
-                    ReportKept(V8Settings.HostName.Key, "the platform and studioctl set it", "");
-
                 RemoveSwitch(
                     V8Settings.JsonObjectInDataResponse,
                     "always returns validation issues from the data API as JSON",
@@ -45,6 +35,18 @@ internal sealed class ObsoleteSettings : IMigration
                     "always refuses changes through the app APIs to a data type's data outside the tasks it is bound to",
                     "If the app writes such data in another task, fix a data binding that points at another task's data model, or, if that task writes it on purpose, add the task to the data type's taskIds in applicationmetadata.json."
                 );
+
+                // Whatever it says, nothing reads it, and the section it leaves empty goes with it.
+                var pdf = V8Settings.ApiPdfEndpoint;
+                _ = parser.TryParse(pdf, out var pdfValue, out _);
+                if (writer.RemoveWithEmptiedSections([pdf]))
+                    run.Report(
+                        Finding.Changed(
+                            "settings.unread",
+                            $"Removed {pdf.Key} from {file.Path}: no version of the libraries reads it since the old PDF service was removed.",
+                            [new Evidence(file.Path, pdfValue?.Range.Start.Line ?? 0, pdf.Key)]
+                        )
+                    );
 
                 // A switch that was not on, or that says something else than on or off, turned off what v9 always
                 // does.

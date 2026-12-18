@@ -950,9 +950,11 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("copyDataType")]
-    public async Task RunProcessNext_ShadowFields_GetsRemoved(string? saveToDataType)
+    [InlineData(null, null)]
+    [InlineData("copyDataType", null)]
+    [InlineData(null, "secretRead")]
+    [InlineData("copyDataType", "secretRead")]
+    public async Task RunProcessNext_ShadowFields_GetsRemoved(string? saveToDataType, string? actionRequiredToRead)
     {
         // Mock pdf generation so that the test does not fail due to pof service not running.
         var pdfMock = SetupPdfGeneratorMock();
@@ -963,6 +965,7 @@ public class ProcessControllerTests : ApiTestBase
                 AppFilesMutationHook.ApplicationMetadata(appMetadata =>
                 {
                     var defaultDataType = appMetadata.DataTypes.Single(dt => dt.Id == "default");
+                    defaultDataType.ActionRequiredToRead = actionRequiredToRead;
                     defaultDataType.AppLogic.ShadowFields = new() { Prefix = "SF_", SaveToDataType = saveToDataType };
 
                     if (saveToDataType is not null)
@@ -1050,6 +1053,7 @@ public class ProcessControllerTests : ApiTestBase
         OutputHelper.WriteLine("Data after process next:");
         OutputHelper.WriteLine(dataString);
         dataString.Should().NotContain("<SF_test>value that is in shadow field</SF_test>");
+        dataString.Should().Contain("<name>Per Olsen</name>");
 
         _dataProcessorMock.Verify();
     }
@@ -1118,6 +1122,37 @@ public class ProcessControllerTests : ApiTestBase
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
         instance.Process.CurrentTask.Should().BeNull();
         instance.Process.EndEvent.Should().Be("EndEvent_1");
+    }
+
+    [Fact]
+    public async Task RunProcessNext_ToTheEndEvent_CountsTheProcessEndOnce()
+    {
+        var pdfMock = SetupPdfGeneratorMock();
+        OverrideServicesForThisTest = (services) => services.AddSingleton(pdfMock.Object);
+        using var client = GetRootedUserClient(Org, App, 1337, InstanceOwnerPartyId);
+        // This host's own library meter: other test hosts have meters of the same name.
+        var libraryMeter = Services.GetRequiredService<Telemetry>().LibraryMeter;
+        var measurements = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (
+                ReferenceEquals(instrument.Meter, libraryMeter)
+                && instrument.Name.StartsWith("altinn.app_lib.processes.")
+            )
+                l.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, _, _, _) => measurements.Enqueue(instrument.Name));
+        listener.SetMeasurementEventCallback<double>((instrument, _, _, _) => measurements.Enqueue(instrument.Name));
+        listener.Start();
+
+        var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
+        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+
+        var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
+        instance.Process.EndEvent.Should().Be("EndEvent_1");
+        // Counted in the callback that committed the end, once, and not as a start.
+        measurements.Should().BeEquivalentTo(["altinn.app_lib.processes.ended", "altinn.app_lib.processes.duration"]);
     }
 
     [Fact]

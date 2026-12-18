@@ -19,7 +19,7 @@ abstract record ReleaseDockerfile
     /// publishes <see cref="AppPaths.Project"/> on the line's images and starts the app as the
     /// template does.
     /// </summary>
-    /// <param name="Line">The line, as <see cref="AppDescription.FormsApp.LibraryV9OrLater.BaseImageLine"/> gives it.</param>
+    /// <param name="Line">The line, as <see cref="AppDescription.FormsApp.BaseImageLine"/> gives it.</param>
     public sealed record FormsAppDefault(BaseImageLine Line) : ReleaseDockerfile
     {
         /// <summary>The assembly the default starts, which the template's project builds.</summary>
@@ -46,8 +46,7 @@ abstract record DockerfileRefusal
     public sealed record OtherKindOfApp : DockerfileRefusal;
 
     /// <summary>
-    /// The app is a forms app on v9 or later whose files give no
-    /// <see cref="AppDescription.FormsApp.LibraryV9OrLater.BaseImageLine"/>.
+    /// The app is a forms app on v9 or later whose files give no <see cref="AppDescription.FormsApp.BaseImageLine"/>.
     /// </summary>
     public sealed record NoBaseImageLine : DockerfileRefusal;
 

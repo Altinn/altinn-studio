@@ -200,28 +200,6 @@ def delete_score(score_id: str) -> None:
         log.warning("Could not delete a score in Langfuse", extra={ERROR_TYPE: error_type(e)})
 
 
-def get_trace_developer(trace_id: str) -> str | None:
-    """Return the developer stored on a Langfuse trace's root-span metadata."""
-    client = get_langfuse_client()
-    if not client or not trace_id:
-        return None
-    try:
-        root_observations = client.api.observations.get_many(
-            trace_id=trace_id,
-            is_root_observation=True,
-            fields="core,metadata",
-            limit=1,
-        ).data
-    except Exception as exc:
-        log.warning("Could not look up the trace in Langfuse", extra={ERROR_TYPE: error_type(exc)})
-        return None
-
-    if not root_observations:
-        return None
-    metadata = root_observations[0].metadata or {}
-    return metadata.get("developer")
-
-
 def get_current_trace_id() -> str | None:
     """Return the current Langfuse trace id, or None if unavailable or disabled."""
     if not is_langfuse_enabled():

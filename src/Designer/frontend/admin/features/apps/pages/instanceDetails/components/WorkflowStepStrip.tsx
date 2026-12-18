@@ -30,7 +30,6 @@ const DOT_TONE: Record<PersistentItemStatus, DotTone> = {
   Failed: 'danger',
   Canceled: 'danger',
   DependencyFailed: 'danger',
-  Abandoned: 'neutral',
 };
 
 const recoveredFromErrors = (step: WorkflowStepStatus): boolean =>

@@ -227,7 +227,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
 
         // A head that is active means a transition is in flight (processing); a head that failed
         // terminally means it needs resuming (failed). Active wins if both are somehow present.
-        // Everything else (completed / abandoned heads) is settled.
+        // A completed head is settled.
         CollectionHeadStatus? activeHead = collection.Heads.FirstOrDefault(IsActiveCollectionHeadStatus);
 
         // A processing transition is fully described by the collection view: the head's labels carry
@@ -355,7 +355,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
                 workflow.Namespace == bundle.Namespace
                 && workflow.CollectionKey == collectionKey
                 && workflow.IdempotencyKey == bundle.IdempotencyKey
-                && workflow.OverallStatus != PersistentItemStatus.Abandoned
                 && !IsAuxiliaryWorkflow(workflow)
                 && workflow.Labels?.GetValueOrDefault(ProcessNextRequestFactory.ProcessNextSourceTaskLabel)
                     == sourceTask
@@ -365,18 +364,13 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             var candidates = workflows.Where(MatchesContinuation).ToArray();
             if (candidates.Length == 1)
             {
-                // List responses omit dependencies. Read the detail to verify the parent and
-                // recheck eligibility in case the candidate was abandoned after the list read.
+                // List responses omit dependencies, so read the detail to verify the parent.
                 var accepted = await _workflowEngineClient.GetWorkflow(
                     bundle.Namespace,
                     candidates[0].DatabaseId,
                     cancellationToken
                 );
-                if (
-                    accepted is not null
-                    && MatchesContinuation(accepted)
-                    && accepted.Dependencies?.ContainsKey(dependsOnWorkflowId) == true
-                )
+                if (accepted?.Dependencies?.ContainsKey(dependsOnWorkflowId) == true)
                 {
                     return accepted.DatabaseId;
                 }
@@ -592,12 +586,12 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// <summary>
     /// Scopes collection workflows to the chain started by <paramref name="sinceWorkflowId"/>: that
     /// workflow and everything created after it (e.g. service-task continuations). The collection is
-    /// shared by every transition of the instance, so older workflows - completed earlier
-    /// transitions, or terminally failed workflows that were written off - must not influence the
-    /// current wait's failure reporting. The anchor itself is matched by id and other workflows by a
-    /// strictly-newer timestamp, so a stale workflow sharing the anchor's exact timestamp cannot
-    /// leak in (dependents are enqueued after the anchor's steps have run, so they are always
-    /// meaningfully newer). Falls back to the full list when the anchor is unknown or not present.
+    /// shared by every transition of the instance, so the workflows of earlier transitions, whatever
+    /// their outcome, must not influence the current wait's failure reporting. The anchor itself is
+    /// matched by id and other workflows by a strictly-newer timestamp, so a stale workflow sharing
+    /// the anchor's exact timestamp cannot leak in (dependents are enqueued after the anchor's steps
+    /// have run, so they are always meaningfully newer). Falls back to the full list when the anchor
+    /// is unknown or not present.
     /// Auxiliary workflows are excluded from every path: the process never waits on them, so they
     /// must not extend the wait or be classified as transition failures. Exclusion cannot rely on
     /// the timestamp filter alone - a same-batch auxiliary workflow shares the anchor's timestamp,
@@ -751,26 +745,6 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
 
     internal static WorkflowFailure? BuildWorkflowFailure(IReadOnlyList<WorkflowStatusResponse> hierarchyWorkflows)
     {
-        // A newer enqueue supersedes an abandoned workflow; without one, the action never ran.
-        WorkflowStatusResponse? newestWorkflow = hierarchyWorkflows
-            .OrderByDescending(workflow => workflow.CreatedAt)
-            .FirstOrDefault();
-        if (newestWorkflow?.OverallStatus == PersistentItemStatus.Abandoned)
-        {
-            return new WorkflowFailure
-            {
-                Kind = WorkflowFailureKind.EngineFault,
-                WorkflowId = newestWorkflow.DatabaseId,
-                WorkflowOperationId = newestWorkflow.OperationId,
-                LastError = new WorkflowFailureError
-                {
-                    Timestamp = newestWorkflow.UpdatedAt ?? newestWorkflow.CreatedAt,
-                    Message = "The workflow was abandoned before the process action completed. Try the action again.",
-                    WasRetryable = true,
-                },
-            };
-        }
-
         WorkflowStatusResponse? stepFailedWorkflow = hierarchyWorkflows.FirstOrDefault(workflow =>
             workflow.OverallStatus == PersistentItemStatus.Failed
             && workflow.Steps.Any(step => step.Status == PersistentItemStatus.Failed)

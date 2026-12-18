@@ -8,7 +8,6 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Models;
-using AltinnCore.Authentication.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -68,7 +67,8 @@ internal sealed class AuthenticationContext : IAuthenticationContext
             {
                 var appSettings = _appSettings.CurrentValue;
                 var generalSettings = _generalSettings.CurrentValue;
-                var token = JwtTokenUtil.GetTokenFromContext(httpContext, appSettings.RuntimeCookieName);
+                var isLocaltest = _runtimeEnvironment.IsLocaltestPlatform() && !generalSettings.IsTest;
+                var token = RequestToken.Caller(httpContext, appSettings.RuntimeCookieName, isLocaltest);
                 bool isNewLocaltestToken = false;
                 JwtSecurityToken? parsedToken = null;
                 if (!string.IsNullOrWhiteSpace(token))
@@ -88,13 +88,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                 // parser would even throw on). The app identity comes from the running app's metadata; the targeted
                 // instance (when the callback is instance-scoped) is taken from the route, whose instance guid the
                 // callback auth handler has already validated against the token.
-                var isWorkflowCallback = string.Equals(
-                    httpContext.User?.Identity?.AuthenticationType,
-                    WorkflowCallbackAuthentication.Scheme,
-                    StringComparison.Ordinal
-                );
-
-                if (isWorkflowCallback)
+                if (WorkflowCallbackAuthentication.IsCallback(httpContext.User))
                 {
                     var appId =
                         ResolveAppFromRoute(httpContext)
@@ -114,7 +108,6 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                 }
                 else
                 {
-                    var isLocaltest = _runtimeEnvironment.IsLocaltestPlatform() && !generalSettings.IsTest;
                     if (isLocaltest && !isNewLocaltestToken)
                     {
                         authInfo = Authenticated.FromOldLocalTest(

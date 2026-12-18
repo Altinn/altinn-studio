@@ -34,6 +34,7 @@ const (
 	statusPath   = "/api/v1/studioctl/status"
 	registerPath = "/api/v1/studioctl/apps"
 	upgradePath  = "/api/v1/studioctl/apps/upgrades"
+	acceptPath   = "/api/v1/studioctl/apps/acceptance"
 	shutdownPath = "/api/v1/studioctl/shutdown"
 
 	studioctlServerUnixSocketEnv    = "STUDIOCTL_SERVER_UNIX_SOCKET_PATH"
@@ -49,11 +50,13 @@ const (
 	// the request runs for minutes, not seconds. Output is buffered server-side and only returned
 	// when the whole upgrade finishes.
 	studioctlServerUpgradeTimeout = 10 * time.Minute
-	studioctlServerShutdownWait   = 3 * time.Second
-	studioctlServerPollInterval   = 100 * time.Millisecond
-	hostBridgeEndpointPath        = "/internal/host-bridge"
-	studioctlServerLogTailLines   = 40
-	studioctlServerLogSuffix      = ".log"
+	// Deciding a local run reads the app's project files and settings from the working copy.
+	studioctlServerAcceptTimeout = 15 * time.Second
+	studioctlServerShutdownWait  = 3 * time.Second
+	studioctlServerPollInterval  = 100 * time.Millisecond
+	hostBridgeEndpointPath       = "/internal/host-bridge"
+	studioctlServerLogTailLines  = 40
+	studioctlServerLogSuffix     = ".log"
 )
 
 type startConfig struct {
@@ -122,6 +125,7 @@ var (
 	errUnexpectedUnregisterStatus      = errors.New("unexpected studioctl-server unregister response")
 	errUnexpectedStatusStatus          = errors.New("unexpected studioctl-server status response")
 	errUnexpectedUpgradeStatus         = errors.New("unexpected studioctl-server upgrade response")
+	errUnexpectedAcceptStatus          = errors.New("unexpected studioctl-server local run response")
 	errUnexpectedShutdownStatus        = errors.New("unexpected studioctl-server shutdown response")
 	errStudioctlServerStartTimedOut    = errors.New("studioctl-server start timed out")
 	errInvalidPIDFile                  = errors.New("pid file does not contain a positive pid")
@@ -169,10 +173,18 @@ const (
 	AppUpgradeStatusFail AppUpgradeStatus = "FAIL" // A step that tried and failed.
 )
 
-// AppUpgradeMessage is the text and status of one message a migration step reported.
+// AppUpgradeLocation identifies a file or a particular use within it.
+type AppUpgradeLocation struct {
+	Path   string `json:"path"`
+	Symbol string `json:"symbol,omitempty"`
+	Line   int    `json:"line,omitempty"`
+}
+
+// AppUpgradeMessage is one finding and the places it refers to.
 type AppUpgradeMessage struct {
-	Text   string           `json:"text"`
-	Status AppUpgradeStatus `json:"status"`
+	Text     string               `json:"text"`
+	Status   AppUpgradeStatus     `json:"status"`
+	Evidence []AppUpgradeLocation `json:"evidence,omitempty"`
 }
 
 // AppUpgradeStep groups everything one migration step reported.
@@ -201,6 +213,46 @@ const (
 // Mirrors V8Tov9Upgrade.IsError.
 func (r AppUpgradeResult) Failed() bool {
 	return r.ExitCode != AppUpgradeExitSuccess && r.ExitCode != AppUpgradeExitManualRequired
+}
+
+// The setups studioctl-server answers with for a local run.
+const (
+	// LocalRunOnRuntimeVersion is an app on a runtime version, which gets that version's setup.
+	LocalRunOnRuntimeVersion = "onRuntimeVersion"
+	// LocalRunWithoutRuntimeVersion is an app without a runtime version, which gets the setup v8 apps have.
+	LocalRunWithoutRuntimeVersion = "withoutRuntimeVersion"
+	// LocalRunRefused is an app whose runtime version is not clear, which gets no setup.
+	LocalRunRefused = "refused"
+)
+
+// LocalRunAcceptance is the setup a local run of an app gets, which Designer's model decides as it does for a
+// release, and what would refuse a release of the app.
+type LocalRunAcceptance struct {
+	// Release is what would refuse a release of the app, nil when nothing would. For a refused setup, it is why.
+	Release *ReleaseRefusal `json:"release"`
+	// DefaultDockerfile is Studio's default Dockerfile, which a release of the app is built with, nil when a release
+	// is built with the app's own Dockerfile or is refused.
+	DefaultDockerfile *DefaultDockerfile `json:"defaultDockerfile"`
+	// Setup is LocalRunOnRuntimeVersion, LocalRunWithoutRuntimeVersion or LocalRunRefused.
+	Setup string `json:"setup"`
+	// RuntimeVersion is the runtime version, for LocalRunOnRuntimeVersion.
+	RuntimeVersion int `json:"runtimeVersion"`
+}
+
+// DefaultDockerfile is Studio's default Dockerfile for a line of forms app base images.
+type DefaultDockerfile struct {
+	// Line is the line of base images, such as 9-11.0.
+	Line string `json:"line"`
+	// Dockerfile is the Dockerfile, empty when studioctl-server is built without the line's.
+	Dockerfile string `json:"dockerfile"`
+	// Dockerignore is the Dockerfile's own ignore file.
+	Dockerignore string `json:"dockerignore"`
+}
+
+// ReleaseRefusal is why Designer would refuse to release an app, in studioctl's words.
+type ReleaseRefusal struct {
+	Reason  string   `json:"reason"`
+	Details []string `json:"details"`
 }
 
 // NewClient constructs a studioctl-server control-plane client.
@@ -490,6 +542,48 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 	}
 
 	return result, nil
+}
+
+// LocalRun is the app whose local run studioctl-server decides the setup of.
+type LocalRun struct {
+	// AppRoot is the folder with App/ in it.
+	AppRoot string `json:"appRoot"`
+	// RuntimeVersion is the runtime version of the app's libraries that the developer names with --runtime-version,
+	// or zero when they name none. studioctl-server decides with it.
+	RuntimeVersion int `json:"runtimeVersion,omitempty"`
+}
+
+// AcceptLocalRun asks studioctl-server for the setup a local run of the app gets.
+func (c *Client) AcceptLocalRun(ctx context.Context, run LocalRun) (LocalRunAcceptance, error) {
+	body, err := json.Marshal(run)
+	if err != nil {
+		return LocalRunAcceptance{}, fmt.Errorf("encode local run request: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, studioctlServerAcceptTimeout)
+	defer cancel()
+
+	req, err := c.newRequest(ctx, http.MethodPost, acceptPath, bytes.NewReader(body))
+	if err != nil {
+		return LocalRunAcceptance{}, fmt.Errorf("build local run request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return LocalRunAcceptance{}, classifyClientError(err)
+	}
+	defer closeResponseBody(resp)
+
+	if resp.StatusCode != http.StatusOK {
+		return LocalRunAcceptance{}, fmt.Errorf("%w: %s", errUnexpectedAcceptStatus, resp.Status)
+	}
+
+	var acceptance LocalRunAcceptance
+	if err := json.NewDecoder(resp.Body).Decode(&acceptance); err != nil {
+		return LocalRunAcceptance{}, fmt.Errorf("decode local run response: %w", err)
+	}
+	return acceptance, nil
 }
 
 func (c *Client) newRequest(
