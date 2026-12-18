@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Fixed
+
+- Whether a user may read a data element is decided by the data type with exactly its id. Before, a data type whose id differed only in case could be used instead.
+
 ### Removed
 
 - Breaking: The experimental components `SimpleTable` and `AddToList` are removed, with the feature flag `SimpleTableEnabled`. Use `RepeatingGroup` for rows in the data model, or `List` with `secure` and an `IInstanceDataListProvider` for other rows, such as from an external API. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))

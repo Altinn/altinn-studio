@@ -98,6 +98,39 @@ public class DataElementAccessCheckerTest
         Assert.Contains("Access denied", result1.Detail);
     }
 
+    [Fact]
+    public async Task GetReaderProblem_JudgesADataElementByTheDataTypeWithItsExactId()
+    {
+        var fixture = Fixture.Create();
+        var upperCaseType = new DataType { Id = "TEST-A", ActionRequiredToRead = "read-upper" };
+        var lowerCaseType = new DataType { Id = "test-a", ActionRequiredToRead = "read-lower" };
+        fixture.Data.AppMetadata.DataTypes = [upperCaseType, lowerCaseType];
+        fixture
+            .Mocks.AuthorizationServiceMock.Setup(x =>
+                x.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    "read-lower",
+                    It.IsAny<string>()
+                )
+            )
+            .ReturnsAsync(true);
+        var instance = fixture.Data.DefaultInstance;
+
+        var lowerCaseProblem = await fixture.DataElementAccessChecker.GetReaderProblem(
+            instance,
+            new DataElement { Id = Guid.NewGuid().ToString(), DataType = "test-a" }
+        );
+        var upperCaseProblem = await fixture.DataElementAccessChecker.GetReaderProblem(
+            instance,
+            new DataElement { Id = Guid.NewGuid().ToString(), DataType = "TEST-A" }
+        );
+
+        Assert.Null(lowerCaseProblem);
+        Assert.NotNull(upperCaseProblem);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

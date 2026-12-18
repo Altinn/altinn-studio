@@ -83,9 +83,8 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
     {
         ApplicationMetadata appMetadata = _appMetadata.ApplicationMetadata;
         DataType dataType =
-            appMetadata.DataTypes.FirstOrDefault(x =>
-                x.Id.Equals(dataElement.DataType, StringComparison.OrdinalIgnoreCase)
-            ) ?? throw new ArgumentException($"Unknown data type {dataElement.DataType}");
+            appMetadata.DataTypes.FirstOrDefault(x => x.Id.Equals(dataElement.DataType, StringComparison.Ordinal))
+            ?? throw new ArgumentException($"Unknown data type {dataElement.DataType}");
 
         return await GetReaderProblem(instance, dataType);
     }
