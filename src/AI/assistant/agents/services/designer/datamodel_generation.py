@@ -31,6 +31,7 @@ class DatamodelGenerationRequest:
     schema: Any
     application_metadata: dict[str, Any]
     use_nullable_reference_types: bool
+    use_required_for_reference_types: bool
     is_v9_or_newer: bool
 
 
@@ -78,6 +79,7 @@ def _get_request_body(request: DatamodelGenerationRequest) -> dict[str, Any]:
         "schema": request.schema,
         "applicationMetadata": request.application_metadata,
         "useNullableReferenceTypes": request.use_nullable_reference_types,
+        "useRequiredForReferenceTypes": request.use_required_for_reference_types,
         "isV9OrNewer": request.is_v9_or_newer,
     }
 

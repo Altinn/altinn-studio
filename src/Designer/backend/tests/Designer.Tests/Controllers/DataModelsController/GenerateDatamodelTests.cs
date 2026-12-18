@@ -123,6 +123,26 @@ public class GenerateDatamodelTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task GenerateDatamodel_UseRequiredForReferenceTypes_AddsRequiredToRequiredStrings(
+        bool useRequiredForReferenceTypes,
+        bool expectRequired
+    )
+    {
+        using HttpResponseMessage response = await PostGenerate(
+            NewModelName,
+            NewModelJsonSchema,
+            useRequiredForReferenceTypes: useRequiredForReferenceTypes
+        );
+
+        Assert.Equal(
+            expectRequired,
+            (await ReadGeneratedDatamodel(response)).CsharpClasses.Contains("[Required(AllowEmptyStrings = true)]")
+        );
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, null)]
     public async Task GenerateDatamodel_NewModel_TurnsOffPdfCreationOnlyBeforeV9(
@@ -258,6 +278,7 @@ public class GenerateDatamodelTests
         string modelName,
         string jsonSchema,
         bool useNullableReferenceTypes = false,
+        bool useRequiredForReferenceTypes = true,
         bool isV9OrNewer = false,
         HttpClient client = null,
         JsonNode applicationMetadata = null
@@ -270,6 +291,7 @@ public class GenerateDatamodelTests
                 schema = JsonNode.Parse(jsonSchema),
                 applicationMetadata = applicationMetadata ?? JsonNode.Parse(ApplicationMetadata),
                 useNullableReferenceTypes,
+                useRequiredForReferenceTypes,
                 isV9OrNewer,
             },
             JsonSerializerOptions

@@ -184,6 +184,7 @@ public class SchemaModelService : ISchemaModelService
             modelMetadata,
             applicationMetadata,
             altinnStudioSettings.UseNullableReferenceTypes,
+            altinnStudioSettings.UseRequiredForReferenceTypes,
             isV9OrNewer
         );
 
@@ -207,6 +208,7 @@ public class SchemaModelService : ISchemaModelService
             modelMetadata,
             applicationMetadata,
             request.UseNullableReferenceTypes,
+            request.UseRequiredForReferenceTypes,
             request.IsV9OrNewer
         );
 
@@ -256,11 +258,17 @@ public class SchemaModelService : ISchemaModelService
         ModelMetadata modelMetadata,
         ApplicationMetadata applicationMetadata,
         bool useNullableReferenceTypes,
+        bool useRequiredForReferenceTypes,
         bool isV9OrNewer
     )
     {
         string csharpModelName = modelMetadata.GetRootElement().TypeName;
-        string csharpClasses = CreateCSharpClasses(modelMetadata, applicationMetadata, useNullableReferenceTypes);
+        string csharpClasses = CreateCSharpClasses(
+            modelMetadata,
+            applicationMetadata,
+            useNullableReferenceTypes,
+            useRequiredForReferenceTypes
+        );
         XmlSchema xsd = _jsonSchemaToXmlSchemaConverter.Convert(jsonSchema);
         UpdateApplicationWithAppLogicModel(applicationMetadata, schemaFileName, csharpModelName, isV9OrNewer);
 
@@ -714,13 +722,19 @@ public class SchemaModelService : ISchemaModelService
         ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
         AltinnStudioSettings altinnStudioSettings = await altinnAppGitRepository.GetAltinnStudioSettings();
 
-        return CreateCSharpClasses(modelMetadata, applicationMetadata, altinnStudioSettings.UseNullableReferenceTypes);
+        return CreateCSharpClasses(
+            modelMetadata,
+            applicationMetadata,
+            altinnStudioSettings.UseNullableReferenceTypes,
+            altinnStudioSettings.UseRequiredForReferenceTypes
+        );
     }
 
     private string CreateCSharpClasses(
         ModelMetadata modelMetadata,
         ApplicationMetadata applicationMetadata,
-        bool useNullableReferenceTypes
+        bool useNullableReferenceTypes,
+        bool useRequiredForReferenceTypes
     )
     {
         string csharpModelName = modelMetadata.GetRootElement().TypeName;
@@ -729,7 +743,8 @@ public class SchemaModelService : ISchemaModelService
         return _modelMetadataToCsharpConverter.CreateModelFromMetadata(
             modelMetadata,
             separateNamespace,
-            useNullableReferenceTypes
+            useNullableReferenceTypes,
+            useRequiredForReferenceTypes
         );
     }
 

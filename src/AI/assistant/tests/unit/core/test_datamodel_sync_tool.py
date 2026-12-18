@@ -66,7 +66,9 @@ async def _run(ctx: LoopContext, schema_path: str = SCHEMA_PATH) -> ToolResult:
 
 async def test_sends_the_schema_and_the_app_files_that_the_generation_reads(repo: Path, generation_requests):
     (repo / ".altinnstudio").mkdir()
-    (repo / ".altinnstudio" / "settings.json").write_text('{"useNullableReferenceTypes": true}', encoding="utf-8")
+    (repo / ".altinnstudio" / "settings.json").write_text(
+        '{"useNullableReferenceTypes": true, "useRequiredForReferenceTypes": true}', encoding="utf-8"
+    )
 
     result = await _run(_ctx(repo))
 
@@ -79,6 +81,7 @@ async def test_sends_the_schema_and_the_app_files_that_the_generation_reads(repo
             schema={"type": "object"},
             application_metadata={"dataTypes": []},
             use_nullable_reference_types=True,
+            use_required_for_reference_types=True,
             is_v9_or_newer=True,
         )
     ]
@@ -92,6 +95,7 @@ async def test_an_app_without_studio_settings_has_no_nullable_reference_types(re
 
     [request] = generation_requests
     assert request.use_nullable_reference_types is False
+    assert request.use_required_for_reference_types is False
     assert request.is_v9_or_newer is False
 
 

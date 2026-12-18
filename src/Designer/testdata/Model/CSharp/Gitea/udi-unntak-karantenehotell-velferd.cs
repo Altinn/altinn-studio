@@ -19,12 +19,14 @@ namespace Altinn.App.Models
     [XmlElement("soker", Order = 1)]
     [JsonProperty("soker")]
     [JsonPropertyName("soker")]
-    public Soker soker { get; set; }
+    [Required]
+    public Soker soker { get; set; } = new();
 
     [XmlElement("personopplysninger", Order = 2)]
     [JsonProperty("personopplysninger")]
     [JsonPropertyName("personopplysninger")]
-    public Personopplysninger personopplysninger { get; set; }
+    [Required]
+    public Personopplysninger personopplysninger { get; set; } = new();
 
     [XmlElement("fullmaktsperson", Order = 3)]
     [JsonProperty("fullmaktsperson")]
@@ -39,12 +41,14 @@ namespace Altinn.App.Models
     [XmlElement("velferdsgrunner", Order = 5)]
     [JsonProperty("velferdsgrunner")]
     [JsonPropertyName("velferdsgrunner")]
-    public Velferdsgrunner velferdsgrunner { get; set; }
+    [Required]
+    public Velferdsgrunner velferdsgrunner { get; set; } = new();
 
     [XmlElement("applogic", Order = 6)]
     [JsonProperty("applogic")]
     [JsonPropertyName("applogic")]
-    public Applogic applogic { get; set; }
+    [Required]
+    public Applogic applogic { get; set; } = new();
 
   }
 
@@ -53,6 +57,7 @@ namespace Altinn.App.Models
     [XmlElement("hvemSokesDetFor", Order = 1)]
     [JsonProperty("hvemSokesDetFor")]
     [JsonPropertyName("hvemSokesDetFor")]
+    [Required(AllowEmptyStrings = true)]
     public string hvemSokesDetFor { get; set; }
 
   }
@@ -64,6 +69,7 @@ namespace Altinn.App.Models
     [XmlElement("fornavn", Order = 1)]
     [JsonProperty("fornavn")]
     [JsonPropertyName("fornavn")]
+    [Required(AllowEmptyStrings = true)]
     public string fornavn { get; set; }
 
     [MinLength(1)]
@@ -78,12 +84,14 @@ namespace Altinn.App.Models
     [XmlElement("etternavn", Order = 3)]
     [JsonProperty("etternavn")]
     [JsonPropertyName("etternavn")]
+    [Required(AllowEmptyStrings = true)]
     public string etternavn { get; set; }
 
     [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
     [XmlElement("fodselsdato", Order = 4)]
     [JsonProperty("fodselsdato")]
     [JsonPropertyName("fodselsdato")]
+    [Required(AllowEmptyStrings = true)]
     public string fodselsdato { get; set; }
 
     [RegularExpression(@"[0-9]{11}")]
@@ -97,26 +105,31 @@ namespace Altinn.App.Models
     [XmlElement("nummerPaaReisedokument", Order = 6)]
     [JsonProperty("nummerPaaReisedokument")]
     [JsonPropertyName("nummerPaaReisedokument")]
+    [Required(AllowEmptyStrings = true)]
     public string nummerPaaReisedokument { get; set; }
 
     [XmlElement("Adresse", Order = 7)]
     [JsonProperty("Adresse")]
     [JsonPropertyName("Adresse")]
+    [Required(AllowEmptyStrings = true)]
     public string Adresse { get; set; }
 
     [XmlElement("Postnummer", Order = 8)]
     [JsonProperty("Postnummer")]
     [JsonPropertyName("Postnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string Postnummer { get; set; }
 
     [XmlElement("Poststed", Order = 9)]
     [JsonProperty("Poststed")]
     [JsonPropertyName("Poststed")]
+    [Required(AllowEmptyStrings = true)]
     public string Poststed { get; set; }
 
     [XmlElement("Land", Order = 10)]
     [JsonProperty("Land")]
     [JsonPropertyName("Land")]
+    [Required(AllowEmptyStrings = true)]
     public string Land { get; set; }
 
     [MinLength(1)]
@@ -125,6 +138,7 @@ namespace Altinn.App.Models
     [XmlElement("telefonnummer", Order = 11)]
     [JsonProperty("telefonnummer")]
     [JsonPropertyName("telefonnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string telefonnummer { get; set; }
 
     [MinLength(1)]
@@ -133,6 +147,7 @@ namespace Altinn.App.Models
     [XmlElement("epost", Order = 12)]
     [JsonProperty("epost")]
     [JsonPropertyName("epost")]
+    [Required(AllowEmptyStrings = true)]
     public string epost { get; set; }
 
   }
@@ -144,6 +159,7 @@ namespace Altinn.App.Models
     [XmlElement("fornavn", Order = 1)]
     [JsonProperty("fornavn")]
     [JsonPropertyName("fornavn")]
+    [Required(AllowEmptyStrings = true)]
     public string fornavn { get; set; }
 
     [MinLength(1)]
@@ -158,6 +174,7 @@ namespace Altinn.App.Models
     [XmlElement("etternavn", Order = 3)]
     [JsonProperty("etternavn")]
     [JsonPropertyName("etternavn")]
+    [Required(AllowEmptyStrings = true)]
     public string etternavn { get; set; }
 
     [RegularExpression(@"[0-9]{11}")]
@@ -169,21 +186,25 @@ namespace Altinn.App.Models
     [XmlElement("Adresse", Order = 5)]
     [JsonProperty("Adresse")]
     [JsonPropertyName("Adresse")]
+    [Required(AllowEmptyStrings = true)]
     public string Adresse { get; set; }
 
     [XmlElement("Postnummer", Order = 6)]
     [JsonProperty("Postnummer")]
     [JsonPropertyName("Postnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string Postnummer { get; set; }
 
     [XmlElement("Poststed", Order = 7)]
     [JsonProperty("Poststed")]
     [JsonPropertyName("Poststed")]
+    [Required(AllowEmptyStrings = true)]
     public string Poststed { get; set; }
 
     [XmlElement("Land", Order = 8)]
     [JsonProperty("Land")]
     [JsonPropertyName("Land")]
+    [Required(AllowEmptyStrings = true)]
     public string Land { get; set; }
 
     [MinLength(1)]
@@ -210,6 +231,7 @@ namespace Altinn.App.Models
     [XmlElement("ankomstdato", Order = 1)]
     [JsonProperty("ankomstdato")]
     [JsonPropertyName("ankomstdato")]
+    [Required(AllowEmptyStrings = true)]
     public string ankomstdato { get; set; }
 
     [XmlElement("landOppholdtI", Order = 2)]
@@ -229,6 +251,7 @@ namespace Altinn.App.Models
     [XmlElement("sammenstilling", Order = 1)]
     [JsonProperty("sammenstilling")]
     [JsonPropertyName("sammenstilling")]
+    [Required(AllowEmptyStrings = true)]
     public string sammenstilling { get; set; }
 
     [XmlElement("helseproblemer", Order = 2)]
@@ -309,11 +332,13 @@ namespace Altinn.App.Models
     [XmlElement("avsender", Order = 2)]
     [JsonProperty("avsender")]
     [JsonPropertyName("avsender")]
+    [Required(AllowEmptyStrings = true)]
     public string avsender { get; set; }
 
     [XmlElement("altinnRef", Order = 3)]
     [JsonProperty("altinnRef")]
     [JsonPropertyName("altinnRef")]
+    [Required(AllowEmptyStrings = true)]
     public string altinnRef { get; set; }
 
   }

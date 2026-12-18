@@ -393,6 +393,7 @@ public class RepositoryService : IRepository
         {
             RepoType = AltinnRepositoryType.App,
             UseNullableReferenceTypes = true,
+            UseRequiredForReferenceTypes = true,
             Templates = templates,
         };
         await altinnGitRepository.SaveAltinnStudioSettings(settings);

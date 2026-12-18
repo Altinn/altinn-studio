@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
+using Altinn.Studio.Designer.Models;
 using Designer.Tests.Utils;
 using Xunit;
 
@@ -101,6 +102,29 @@ public class AltinnGitRepositoryTests
         var altinnGitRepository = GetTestRepository("ttd", "ttd-datamodels", "testUser");
 
         Assert.Equal(AltinnRepositoryType.Datamodels, await altinnGitRepository.GetRepositoryType());
+    }
+
+    [Fact]
+    public async Task GetAltinnStudioSettings_SettingsWithoutUseRequiredForReferenceTypes_IsFalse()
+    {
+        var org = "ttd";
+        var developer = "testUser";
+        var targetRepository = TestDataHelper.GenerateTestRepoName();
+
+        await TestDataHelper.CopyRepositoryForTest(org, "xyz-datamodels", developer, targetRepository);
+
+        try
+        {
+            var altinnGitRepository = GetTestRepository(org, targetRepository, developer);
+
+            AltinnStudioSettings settings = await altinnGitRepository.GetAltinnStudioSettings();
+
+            Assert.False(settings.UseRequiredForReferenceTypes);
+        }
+        finally
+        {
+            TestDataHelper.DeleteAppRepository(org, targetRepository, developer);
+        }
     }
 
     [Fact]

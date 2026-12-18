@@ -27,7 +27,8 @@ namespace Altinn.App.Models
     [XmlElement("skjemainnhold", Order = 1)]
     [JsonProperty("skjemainnhold")]
     [JsonPropertyName("skjemainnhold")]
-    public Skjemainnhold skjemainnhold { get; set; }
+    [Required]
+    public Skjemainnhold skjemainnhold { get; set; } = new();
 
   }
 
@@ -36,7 +37,8 @@ namespace Altinn.App.Models
     [XmlElement("metadata", Order = 1)]
     [JsonProperty("metadata")]
     [JsonPropertyName("metadata")]
-    public Metadata metadata { get; set; }
+    [Required]
+    public Metadata metadata { get; set; } = new();
 
     [XmlElement("integrasjon", Order = 2)]
     [JsonProperty("integrasjon")]
@@ -46,7 +48,8 @@ namespace Altinn.App.Models
     [XmlElement("skjemadata", Order = 3)]
     [JsonProperty("skjemadata")]
     [JsonPropertyName("skjemadata")]
-    public Skjemadata skjemadata { get; set; }
+    [Required]
+    public Skjemadata skjemadata { get; set; } = new();
 
   }
 
@@ -55,11 +58,13 @@ namespace Altinn.App.Models
     [XmlElement("tjeneste", Order = 1)]
     [JsonProperty("tjeneste")]
     [JsonPropertyName("tjeneste")]
+    [Required(AllowEmptyStrings = true)]
     public string tjeneste { get; set; }
 
     [XmlElement("tjenestehandling", Order = 2)]
     [JsonProperty("tjenestehandling")]
     [JsonPropertyName("tjenestehandling")]
+    [Required(AllowEmptyStrings = true)]
     public string tjenestehandling { get; set; }
 
   }
@@ -102,7 +107,8 @@ namespace Altinn.App.Models
     [XmlElement("registreringspliktigVirksomhet", Order = 4)]
     [JsonProperty("registreringspliktigVirksomhet")]
     [JsonPropertyName("registreringspliktigVirksomhet")]
-    public NorskVirksomhet registreringspliktigVirksomhet { get; set; }
+    [Required]
+    public NorskVirksomhet registreringspliktigVirksomhet { get; set; } = new();
 
     [XmlElement("reelleRettighetshavereidentifikasjon", Order = 5)]
     [JsonProperty("reelleRettighetshavereidentifikasjon")]
@@ -169,6 +175,7 @@ namespace Altinn.App.Models
     [XmlElement("organisasjonsnummer", Order = 1)]
     [JsonProperty("organisasjonsnummer")]
     [JsonPropertyName("organisasjonsnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string organisasjonsnummer { get; set; }
 
     [XmlElement("hfSoekOrganisasjonsnummerFeilkode", Order = 2)]
@@ -390,11 +397,13 @@ namespace Altinn.App.Models
     [XmlElement("stoerrelsesintervall", Order = 1)]
     [JsonProperty("stoerrelsesintervall")]
     [JsonPropertyName("stoerrelsesintervall")]
+    [Required(AllowEmptyStrings = true)]
     public string stoerrelsesintervall { get; set; }
 
     [XmlElement("grunnlag", Order = 2)]
     [JsonProperty("grunnlag")]
     [JsonPropertyName("grunnlag")]
+    [Required(AllowEmptyStrings = true)]
     public string grunnlag { get; set; }
 
     [XmlElement("mellomliggendeVirksomhet", Order = 3)]
@@ -457,12 +466,14 @@ namespace Altinn.App.Models
     [XmlElement("navn", Order = 2)]
     [JsonProperty("navn")]
     [JsonPropertyName("navn")]
+    [Required(AllowEmptyStrings = true)]
     public string navn { get; set; }
 
     [XmlElement("adresse", Order = 3)]
     [JsonProperty("adresse")]
     [JsonPropertyName("adresse")]
-    public InternasjonalAdresse adresse { get; set; }
+    [Required]
+    public InternasjonalAdresse adresse { get; set; } = new();
 
   }
 
@@ -471,6 +482,7 @@ namespace Altinn.App.Models
     [XmlElement("friAdressetekst1", Order = 1)]
     [JsonProperty("friAdressetekst1")]
     [JsonPropertyName("friAdressetekst1")]
+    [Required(AllowEmptyStrings = true)]
     public string friAdressetekst1 { get; set; }
 
     [XmlElement("friAdressetekst2", Order = 2)]
@@ -486,6 +498,7 @@ namespace Altinn.App.Models
     [XmlElement("landkode", Order = 4)]
     [JsonProperty("landkode")]
     [JsonPropertyName("landkode")]
+    [Required(AllowEmptyStrings = true)]
     public string landkode { get; set; }
 
   }
@@ -495,6 +508,7 @@ namespace Altinn.App.Models
     [XmlElement("grunnlag", Order = 1)]
     [JsonProperty("grunnlag")]
     [JsonPropertyName("grunnlag")]
+    [Required(AllowEmptyStrings = true)]
     public string grunnlag { get; set; }
 
     [XmlElement("mellomliggendeVirksomhet", Order = 2)]
@@ -509,6 +523,7 @@ namespace Altinn.App.Models
     [XmlElement("markedstype", Order = 1)]
     [JsonProperty("markedstype")]
     [JsonPropertyName("markedstype")]
+    [Required(AllowEmptyStrings = true)]
     public string markedstype { get; set; }
 
     [XmlElement("hfLandnavn", Order = 2)]
@@ -533,11 +548,13 @@ namespace Altinn.App.Models
     [XmlElement("navn", Order = 1)]
     [JsonProperty("navn")]
     [JsonPropertyName("navn")]
+    [Required(AllowEmptyStrings = true)]
     public string navn { get; set; }
 
     [XmlElement("landkode", Order = 2)]
     [JsonProperty("landkode")]
     [JsonPropertyName("landkode")]
+    [Required(AllowEmptyStrings = true)]
     public string landkode { get; set; }
 
   }
@@ -547,6 +564,7 @@ namespace Altinn.App.Models
     [XmlElement("registertype", Order = 1)]
     [JsonProperty("registertype")]
     [JsonPropertyName("registertype")]
+    [Required(AllowEmptyStrings = true)]
     public string registertype { get; set; }
 
     [XmlElement("hfLandnavn", Order = 2)]
@@ -575,16 +593,19 @@ namespace Altinn.App.Models
     [XmlElement("foedselsdato", Order = 1)]
     [JsonProperty("foedselsdato")]
     [JsonPropertyName("foedselsdato")]
+    [Required(AllowEmptyStrings = true)]
     public string foedselsdato { get; set; }
 
     [XmlElement("fulltNavn", Order = 2)]
     [JsonProperty("fulltNavn")]
     [JsonPropertyName("fulltNavn")]
+    [Required(AllowEmptyStrings = true)]
     public string fulltNavn { get; set; }
 
     [XmlElement("rolle", Order = 3)]
     [JsonProperty("rolle")]
     [JsonPropertyName("rolle")]
+    [Required(AllowEmptyStrings = true)]
     public string rolle { get; set; }
 
   }

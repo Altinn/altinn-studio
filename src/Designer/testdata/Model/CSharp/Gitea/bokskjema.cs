@@ -19,26 +19,31 @@ namespace Altinn.App.Models
     [XmlElement("userLanguage", Order = 1)]
     [JsonProperty("userLanguage")]
     [JsonPropertyName("userLanguage")]
+    [Required(AllowEmptyStrings = true)]
     public string userLanguage { get; set; }
 
     [XmlElement("materialType", Order = 2)]
     [JsonProperty("materialType")]
     [JsonPropertyName("materialType")]
+    [Required(AllowEmptyStrings = true)]
     public string materialType { get; set; }
 
     [XmlElement("theaterType", Order = 3)]
     [JsonProperty("theaterType")]
     [JsonPropertyName("theaterType")]
+    [Required(AllowEmptyStrings = true)]
     public string theaterType { get; set; }
 
     [XmlElement("title", Order = 4)]
     [JsonProperty("title")]
     [JsonPropertyName("title")]
+    [Required(AllowEmptyStrings = true)]
     public string title { get; set; }
 
     [XmlElement("subtitle", Order = 5)]
     [JsonProperty("subtitle")]
     [JsonPropertyName("subtitle")]
+    [Required(AllowEmptyStrings = true)]
     public string subtitle { get; set; }
 
     [XmlElement("persons", Order = 6)]
@@ -54,12 +59,14 @@ namespace Altinn.App.Models
     [XmlElement("submitter", Order = 8)]
     [JsonProperty("submitter")]
     [JsonPropertyName("submitter")]
+    [Required(AllowEmptyStrings = true)]
     public string submitter { get; set; }
 
     [RegularExpression(@"^(19|20)[0-9]{2}$")]
     [XmlElement("publishYear", Order = 9)]
     [JsonProperty("publishYear")]
     [JsonPropertyName("publishYear")]
+    [Required(AllowEmptyStrings = true)]
     public string publishYear { get; set; }
 
     [XmlElement("meantForPress", Order = 10)]
@@ -72,26 +79,31 @@ namespace Altinn.App.Models
     [XmlElement("language", Order = 11)]
     [JsonProperty("language")]
     [JsonPropertyName("language")]
+    [Required(AllowEmptyStrings = true)]
     public string language { get; set; }
 
     [XmlElement("edition", Order = 12)]
     [JsonProperty("edition")]
     [JsonPropertyName("edition")]
+    [Required(AllowEmptyStrings = true)]
     public string edition { get; set; }
 
     [XmlElement("publishPlace", Order = 13)]
     [JsonProperty("publishPlace")]
     [JsonPropertyName("publishPlace")]
+    [Required(AllowEmptyStrings = true)]
     public string publishPlace { get; set; }
 
     [XmlElement("numberOfPages", Order = 14)]
     [JsonProperty("numberOfPages")]
     [JsonPropertyName("numberOfPages")]
+    [Required(AllowEmptyStrings = true)]
     public string numberOfPages { get; set; }
 
     [XmlElement("premiereDateAndPlace", Order = 15)]
     [JsonProperty("premiereDateAndPlace")]
     [JsonPropertyName("premiereDateAndPlace")]
+    [Required(AllowEmptyStrings = true)]
     public string premiereDateAndPlace { get; set; }
 
     [XmlElement("hasISBN", Order = 16)]
@@ -105,11 +117,13 @@ namespace Altinn.App.Models
     [XmlElement("isbn", Order = 17)]
     [JsonProperty("isbn")]
     [JsonPropertyName("isbn")]
+    [Required(AllowEmptyStrings = true)]
     public string isbn { get; set; }
 
     [XmlElement("originalTitle", Order = 18)]
     [JsonProperty("originalTitle")]
     [JsonPropertyName("originalTitle")]
+    [Required(AllowEmptyStrings = true)]
     public string originalTitle { get; set; }
 
     [XmlElement("isSeries", Order = 19)]
@@ -123,41 +137,49 @@ namespace Altinn.App.Models
     [XmlElement("issn", Order = 20)]
     [JsonProperty("issn")]
     [JsonPropertyName("issn")]
+    [Required(AllowEmptyStrings = true)]
     public string issn { get; set; }
 
     [XmlElement("seriesTitle", Order = 21)]
     [JsonProperty("seriesTitle")]
     [JsonPropertyName("seriesTitle")]
+    [Required(AllowEmptyStrings = true)]
     public string seriesTitle { get; set; }
 
     [XmlElement("numberInSeries", Order = 22)]
     [JsonProperty("numberInSeries")]
     [JsonPropertyName("numberInSeries")]
+    [Required(AllowEmptyStrings = true)]
     public string numberInSeries { get; set; }
 
     [XmlElement("summary", Order = 23)]
     [JsonProperty("summary")]
     [JsonPropertyName("summary")]
+    [Required(AllowEmptyStrings = true)]
     public string summary { get; set; }
 
     [XmlElement("missionClient", Order = 24)]
     [JsonProperty("missionClient")]
     [JsonPropertyName("missionClient")]
+    [Required(AllowEmptyStrings = true)]
     public string missionClient { get; set; }
 
     [XmlElement("missionExecutor", Order = 25)]
     [JsonProperty("missionExecutor")]
     [JsonPropertyName("missionExecutor")]
+    [Required(AllowEmptyStrings = true)]
     public string missionExecutor { get; set; }
 
     [XmlElement("documentType", Order = 26)]
     [JsonProperty("documentType")]
     [JsonPropertyName("documentType")]
+    [Required(AllowEmptyStrings = true)]
     public string documentType { get; set; }
 
     [XmlElement("scale", Order = 27)]
     [JsonProperty("scale")]
     [JsonPropertyName("scale")]
+    [Required(AllowEmptyStrings = true)]
     public string scale { get; set; }
 
     [XmlElement("hasISMN", Order = 28)]
@@ -171,6 +193,7 @@ namespace Altinn.App.Models
     [XmlElement("ismn", Order = 29)]
     [JsonProperty("ismn")]
     [JsonPropertyName("ismn")]
+    [Required(AllowEmptyStrings = true)]
     public string ismn { get; set; }
 
     [RegularExpression(@"^[\-\u2212]?[0-9]+(?:[.,]0+)?$")]
@@ -192,6 +215,7 @@ namespace Altinn.App.Models
     [XmlElement("comment", Order = 32)]
     [JsonProperty("comment")]
     [JsonPropertyName("comment")]
+    [Required(AllowEmptyStrings = true)]
     public string comment { get; set; }
 
     [XmlElement("publishers", Order = 33)]
@@ -214,16 +238,19 @@ namespace Altinn.App.Models
     [XmlElement("role", Order = 1)]
     [JsonProperty("role")]
     [JsonPropertyName("role")]
+    [Required(AllowEmptyStrings = true)]
     public string role { get; set; }
 
     [XmlElement("firstname", Order = 2)]
     [JsonProperty("firstname")]
     [JsonPropertyName("firstname")]
+    [Required(AllowEmptyStrings = true)]
     public string firstname { get; set; }
 
     [XmlElement("lastname", Order = 3)]
     [JsonProperty("lastname")]
     [JsonPropertyName("lastname")]
+    [Required(AllowEmptyStrings = true)]
     public string lastname { get; set; }
 
   }
@@ -241,11 +268,13 @@ namespace Altinn.App.Models
     [XmlElement("orgName", Order = 1)]
     [JsonProperty("orgName")]
     [JsonPropertyName("orgName")]
+    [Required(AllowEmptyStrings = true)]
     public string orgName { get; set; }
 
     [XmlElement("orgRole", Order = 2)]
     [JsonProperty("orgRole")]
     [JsonPropertyName("orgRole")]
+    [Required(AllowEmptyStrings = true)]
     public string orgRole { get; set; }
 
   }
@@ -263,6 +292,7 @@ namespace Altinn.App.Models
     [XmlElement("publisherName", Order = 1)]
     [JsonProperty("publisherName")]
     [JsonPropertyName("publisherName")]
+    [Required(AllowEmptyStrings = true)]
     public string publisherName { get; set; }
 
   }

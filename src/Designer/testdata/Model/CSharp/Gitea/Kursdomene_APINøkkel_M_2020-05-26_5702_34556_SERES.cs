@@ -31,12 +31,14 @@ namespace Altinn.App.Models
     [XmlElement("Applikasjon", Order = 1)]
     [JsonProperty("Applikasjon")]
     [JsonPropertyName("Applikasjon")]
-    public Applikasjon Applikasjon { get; set; }
+    [Required]
+    public Applikasjon Applikasjon { get; set; } = new();
 
     [XmlElement("Produsent", Order = 2)]
     [JsonProperty("Produsent")]
     [JsonPropertyName("Produsent")]
-    public Produsent Produsent { get; set; }
+    [Required]
+    public Produsent Produsent { get; set; } = new();
 
   }
 
@@ -45,26 +47,31 @@ namespace Altinn.App.Models
     [XmlElement("aPIRessurs", Order = 1)]
     [JsonProperty("aPIRessurs")]
     [JsonPropertyName("aPIRessurs")]
-    public APIRessurs aPIRessurs { get; set; }
+    [Required]
+    public APIRessurs aPIRessurs { get; set; } = new();
 
     [XmlElement("applikasjonNavn", Order = 2)]
     [JsonProperty("applikasjonNavn")]
     [JsonPropertyName("applikasjonNavn")]
+    [Required(AllowEmptyStrings = true)]
     public string applikasjonNavn { get; set; }
 
     [XmlElement("applikasjonType", Order = 3)]
     [JsonProperty("applikasjonType")]
     [JsonPropertyName("applikasjonType")]
+    [Required(AllowEmptyStrings = true)]
     public string applikasjonType { get; set; }
 
     [XmlElement("begrunnelse", Order = 4)]
     [JsonProperty("begrunnelse")]
     [JsonPropertyName("begrunnelse")]
+    [Required(AllowEmptyStrings = true)]
     public string begrunnelse { get; set; }
 
     [XmlElement("beskrivelse", Order = 5)]
     [JsonProperty("beskrivelse")]
     [JsonPropertyName("beskrivelse")]
+    [Required(AllowEmptyStrings = true)]
     public string beskrivelse { get; set; }
 
     [XmlElement("miljoe", Order = 6, IsNullable = true)]
@@ -118,16 +125,19 @@ namespace Altinn.App.Models
     [XmlElement("kontaktpersonEpost", Order = 1)]
     [JsonProperty("kontaktpersonEpost")]
     [JsonPropertyName("kontaktpersonEpost")]
+    [Required(AllowEmptyStrings = true)]
     public string kontaktpersonEpost { get; set; }
 
     [XmlElement("kontaktpersonNavn", Order = 2)]
     [JsonProperty("kontaktpersonNavn")]
     [JsonPropertyName("kontaktpersonNavn")]
+    [Required(AllowEmptyStrings = true)]
     public string kontaktpersonNavn { get; set; }
 
     [XmlElement("kontaktpersonTelefon", Order = 3)]
     [JsonProperty("kontaktpersonTelefon")]
     [JsonPropertyName("kontaktpersonTelefon")]
+    [Required(AllowEmptyStrings = true)]
     public string kontaktpersonTelefon { get; set; }
 
     [RegularExpression(@"^[\-\u2212]?[0-9]+(?:[.,]0+)?$")]
@@ -141,6 +151,7 @@ namespace Altinn.App.Models
     [XmlElement("produsentNavn", Order = 5)]
     [JsonProperty("produsentNavn")]
     [JsonPropertyName("produsentNavn")]
+    [Required(AllowEmptyStrings = true)]
     public string produsentNavn { get; set; }
 
   }

@@ -30,7 +30,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     public string CreateModelFromMetadata(
         ModelMetadata serviceMetadata,
         bool separateNamespaces,
-        bool useNullableReferenceTypes
+        bool useNullableReferenceTypes,
+        bool useRequiredForReferenceTypes
     )
     {
         Dictionary<string, string> classes = new();
@@ -44,7 +45,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             rootElementType,
             serviceMetadata,
             serviceMetadata.TargetNamespace,
-            useNullableReferenceTypes
+            useNullableReferenceTypes,
+            useRequiredForReferenceTypes
         );
 
         StringBuilder writer = new StringBuilder();
@@ -87,12 +89,14 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     /// <param name="serviceMetadata">Model metadata</param>
     /// <param name="targetNamespace">Target namespace in xsd schema.</param>
     /// <param name="useNullableReferenceTypes">Toggle nullable for reference types.</param>
+    /// <param name="useRequiredForReferenceTypes">Enforce required reference types: strings, objects and lists.</param>
     private void CreateModelFromMetadataRecursive(
         Dictionary<string, string> classes,
         ElementMetadata parentElement,
         ModelMetadata serviceMetadata,
         string targetNamespace,
-        bool useNullableReferenceTypes
+        bool useNullableReferenceTypes,
+        bool useRequiredForReferenceTypes
     )
     {
         List<ElementMetadata> referredTypes = new List<ElementMetadata>();
@@ -138,7 +142,14 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
             if (element.Type == ElementType.Field)
             {
-                ParseFieldProperty(element, classBuilder, ref elementOrder, required, useNullableReferenceTypes);
+                ParseFieldProperty(
+                    element,
+                    classBuilder,
+                    ref elementOrder,
+                    required,
+                    useRequiredForReferenceTypes,
+                    useNullableReferenceTypes
+                );
             }
             else if (element.Type == ElementType.Group)
             {
@@ -148,12 +159,20 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
                     serviceMetadata,
                     referredTypes,
                     ref elementOrder,
+                    required,
+                    useRequiredForReferenceTypes,
                     useNullableReferenceTypes
                 );
             }
             else if (element.Type == ElementType.Attribute)
             {
-                ParseAttributeProperty(element, classBuilder, required, useNullableReferenceTypes);
+                ParseAttributeProperty(
+                    element,
+                    classBuilder,
+                    required,
+                    useRequiredForReferenceTypes,
+                    useNullableReferenceTypes
+                );
             }
         }
 
@@ -171,7 +190,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
                 refType,
                 serviceMetadata,
                 targetNamespace: null,
-                useNullableReferenceTypes
+                useNullableReferenceTypes,
+                useRequiredForReferenceTypes
             );
         }
     }
@@ -181,6 +201,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         StringBuilder classBuilder,
         ref int elementOrder,
         bool required,
+        bool useRequiredForReferenceTypes,
         bool useNullableReferenceTypes
     )
     {
@@ -218,7 +239,10 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         else if (element.IsTagContent)
         {
             classBuilder.AppendLine(Indent(2) + "[XmlText()]");
-            if (required && isValueType) // Why [Required] only on value types?
+            // No [Required] on text strings: the XSD has no required text, and empty text reaches validation as null,
+            // since XmlSerializer and ObjectUtils.PrepareModelForXmlStorage read it that way.
+            // Empty text is not a valid number, so value types keep [Required].
+            if (required && isValueType)
             {
                 classBuilder.AppendLine(Indent(2) + "[Required]");
             }
@@ -237,15 +261,19 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
             if (element.MaxOccurs > 1)
             {
+                if (required && useRequiredForReferenceTypes)
+                {
+                    WriteMinOccursAnnotation(classBuilder, element);
+                }
                 classBuilder.AppendLine(
                     $"{Indent(2)}public List<{dataType}>{nullableReference} {element.Name} {{ get; set; }}\n"
                 );
             }
             else
             {
-                if (required && isValueType)
+                if (required && (isValueType || useRequiredForReferenceTypes))
                 {
-                    classBuilder.AppendLine(Indent(2) + "[Required]");
+                    classBuilder.AppendLine(Indent(2) + RequiredAnnotation(isValueType));
                 }
 
                 if (isValueType)
@@ -273,6 +301,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         ModelMetadata modelMetadata,
         List<ElementMetadata> referredTypes,
         ref int elementOrder,
+        bool required,
+        bool useRequiredForReferenceTypes,
         bool useNullableReferenceTypes
     )
     {
@@ -301,16 +331,29 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             }
         }
 
+        bool requiredReference = required && useRequiredForReferenceTypes;
         if (element.MaxOccurs > 1)
         {
+            if (requiredReference)
+            {
+                WriteMinOccursAnnotation(classBuilder, element);
+            }
             classBuilder.AppendLine(
                 $"{Indent(2)}public List<{dataType}>{nullableReference} {element.Name} {{ get; set; }}\n"
             );
         }
         else
         {
+            // A required object starts out created, so that validation reaches the required properties inside it and
+            // reports them on the fields that bind to them. [Required] catches code or API clients that set it to null.
+            string initializer = string.Empty;
+            if (requiredReference && !primitiveType)
+            {
+                classBuilder.AppendLine(Indent(2) + "[Required]");
+                initializer = " = new();";
+            }
             classBuilder.AppendLine(
-                $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}\n"
+                $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}{initializer}\n"
             );
 
             if (_generationSettings.AddShouldSerializeForTagContent)
@@ -377,6 +420,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         ElementMetadata element,
         StringBuilder classBuilder,
         bool required,
+        bool useRequiredForReferenceTypes,
         bool useNullableReferenceTypes
     )
     {
@@ -416,15 +460,35 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         }
         else
         {
-            if (required && isValueType)
+            if (required && (isValueType || useRequiredForReferenceTypes))
             {
-                classBuilder.AppendLine(Indent(2) + "[Required]");
+                classBuilder.AppendLine(Indent(2) + RequiredAnnotation(isValueType));
             }
             classBuilder.AppendLine(
                 $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}\n"
             );
         }
     }
+
+    /// <summary>
+    /// A list's minOccurs is a minimum number of items. A null list passes, as it does when the app removes the data of
+    /// a hidden repeating group, and the app stores a missing list as an empty one.
+    /// </summary>
+    private void WriteMinOccursAnnotation(StringBuilder classBuilder, ElementMetadata element)
+    {
+        // A minLength restriction already wrote [MinLength], which can only appear once.
+        if (element.Restrictions.ContainsKey("minLength"))
+        {
+            return;
+        }
+        classBuilder.AppendLine(Indent(2) + $"[MinLength({element.MinOccurs})]");
+    }
+
+    /// <summary>
+    /// A required string may be empty, as in the XSD. A schema that needs content says so with minLength.
+    /// </summary>
+    private static string RequiredAnnotation(bool isValueType) =>
+        isValueType ? "[Required]" : "[Required(AllowEmptyStrings = true)]";
 
     private void WriteRestrictionAnnotations(StringBuilder classBuilder, ElementMetadata element)
     {

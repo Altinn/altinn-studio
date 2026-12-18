@@ -32,6 +32,12 @@ public sealed class GenerateDatamodelRequest
     public bool UseNullableReferenceTypes { get; init; }
 
     /// <summary>
+    /// The <c>useRequiredForReferenceTypes</c> value in <c>.altinnstudio/settings.json</c> of the app. If the app
+    /// does not have this file, the value is false.
+    /// </summary>
+    public bool UseRequiredForReferenceTypes { get; init; }
+
+    /// <summary>
     /// If true, the app uses version 9 or a newer version of the app backend.
     /// </summary>
     public bool IsV9OrNewer { get; init; }

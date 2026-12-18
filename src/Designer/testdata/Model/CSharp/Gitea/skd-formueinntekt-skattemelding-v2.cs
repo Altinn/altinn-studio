@@ -20,6 +20,7 @@ namespace Altinn.App.Models
     [XmlElement("inntektsaar", Order = 1)]
     [JsonProperty("inntektsaar")]
     [JsonPropertyName("inntektsaar")]
+    [Required(AllowEmptyStrings = true)]
     public string inntektsaar { get; set; }
 
   }
