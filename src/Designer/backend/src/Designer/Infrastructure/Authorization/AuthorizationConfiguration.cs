@@ -98,6 +98,15 @@ public static class AuthorizationConfiguration
                     policy.Requirements.Add(new OrgOwnerRequirement());
                 }
             );
+
+            options.AddPolicy(
+                AltinnPolicy.MustHaveStudioPlatformAccess,
+                policy =>
+                {
+                    policy.RequireAuthenticatedUser();
+                    policy.Requirements.Add(new StudioPlatformAccessRequirement());
+                }
+            );
         });
 
         services.AddScoped<IAuthorizationHandler, GiteaPushPermissionHandler>();
@@ -109,6 +118,7 @@ public static class AuthorizationConfiguration
         services.AddScoped<IAuthorizationHandler, OrganizationPermissionHandler>();
         services.AddScoped<IAuthorizationHandler, AdminPermissionHandler>();
         services.AddScoped<IAuthorizationHandler, OrgOwnerHandler>();
+        services.AddScoped<IAuthorizationHandler, StudioPlatformAccessHandler>();
 
         return services;
     }

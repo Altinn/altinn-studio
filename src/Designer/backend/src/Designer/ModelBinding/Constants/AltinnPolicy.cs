@@ -55,4 +55,9 @@ public static class AltinnPolicy
     /// User must be in the Owners team of the organization.
     /// </summary>
     public const string MustBeOrgOwner = "MustBeOrgOwner";
+
+    /// <summary>
+    /// MustHaveStudioPlatformAccess: member of the Gitea team in <see cref="Configuration.StudioPlatformAccessSettings"/>
+    /// </summary>
+    public const string MustHaveStudioPlatformAccess = "MustHaveStudioPlatformAccess";
 }
