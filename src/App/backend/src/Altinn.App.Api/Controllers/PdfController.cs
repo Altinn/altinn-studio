@@ -228,7 +228,7 @@ public class PdfController : ControllerBase
     private async Task<StorageAuthenticationMethod?> GetServiceTaskAuthenticationMethod(Instance instance)
     {
         DataType? pdfDataType = _appMetadata.ApplicationMetadata.DataTypes.Find(dataType =>
-            string.Equals(dataType.Id, PdfService.PdfElementType, StringComparison.OrdinalIgnoreCase)
+            string.Equals(dataType.Id, PdfService.PdfElementType, StringComparison.Ordinal)
         );
         return pdfDataType is not null && await _dataElementAccessChecker.CanRead(instance, pdfDataType)
             ? StorageAuthenticationMethod.ServiceOwner()

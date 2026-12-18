@@ -639,12 +639,16 @@ public class PdfControllerTests
 
         /// <summary>The app has no data type for them.</summary>
         NoDataType,
+
+        /// <summary>The user may read a data type whose id differs from theirs only in case, but not them.</summary>
+        OnlyAnotherCaseReadable,
     }
 
     [Theory]
     [InlineData("Task_Pdf", StoredPdfs.Readable, true)]
     [InlineData("Task_Pdf", StoredPdfs.NotReadable, false)]
     [InlineData("Task_Pdf", StoredPdfs.NoDataType, false)]
+    [InlineData("Task_Pdf", StoredPdfs.OnlyAnotherCaseReadable, false)]
     [InlineData("Task_SubformPdf", StoredPdfs.Readable, true)]
     [InlineData("Task_SubformPdf", StoredPdfs.NotReadable, false)]
     [InlineData("Task_SubformPdf", StoredPdfs.NoDataType, false)]
@@ -658,7 +662,14 @@ public class PdfControllerTests
     {
         SetupSubformPdfTask();
         SetupPdfTask();
-        SetupDataTypes(storedPdfs == StoredPdfs.NoDataType ? "model" : "ref-data-as-pdf");
+        SetupDataTypes(
+            storedPdfs switch
+            {
+                StoredPdfs.NoDataType => ["model"],
+                StoredPdfs.OnlyAnotherCaseReadable => ["Ref-Data-As-Pdf", "ref-data-as-pdf"],
+                _ => ["ref-data-as-pdf"],
+            }
+        );
         // The app's own access checker, so the test covers the action the data type requires
         var authorizationService = new Mock<IAuthorizationService>();
         authorizationService
@@ -667,12 +678,24 @@ public class PdfControllerTests
                     It.IsAny<AppIdentifier>(),
                     It.IsAny<InstanceIdentifier>(),
                     It.IsAny<ClaimsPrincipal>(),
-                    "read-ref-data-as-pdf",
+                    It.IsAny<string>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(storedPdfs == StoredPdfs.Readable);
+            .ReturnsAsync(
+                (
+                    AppIdentifier _,
+                    InstanceIdentifier _,
+                    ClaimsPrincipal _,
+                    string action,
+                    string? _,
+                    CancellationToken _
+                ) =>
+                    action == "read-ref-data-as-pdf"
+                        ? storedPdfs == StoredPdfs.Readable
+                        : storedPdfs == StoredPdfs.OnlyAnotherCaseReadable
+            );
         var accessChecker = new DataElementAccessChecker(
             authorizationService.Object,
             new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
