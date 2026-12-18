@@ -669,6 +669,52 @@ abstract record AppSpecProblem
             + $"digits, ., _, ~ and -, at most {AppRoutes.MaxPathLength} characters.";
     }
 
+    /// <summary>
+    /// A path under <see cref="AppRoutes.AppsPath"/>, where each app of the service owner answers under its own path.
+    /// The app answers under its own path without a route.
+    /// </summary>
+    public sealed record RoutePathOfApps : AppSpecProblem
+    {
+        internal RoutePathOfApps(string path, TextRange? range, string value, string appsPath)
+            : base(path, range)
+        {
+            Value = value;
+            AppsPath = appsPath;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+
+        /// <summary>The path of the service owner's apps, such as <c>/ttd/</c>.</summary>
+        public string AppsPath { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is under {AppsPath}, where each app of the service owner answers under its own path. The app "
+            + $"answers under its own path without a route. Use a path outside {AppsPath}.";
+    }
+
+    /// <summary>A path under one of <see cref="AppRoutes.RuntimePaths"/>, which the runtime answers under.</summary>
+    public sealed record RoutePathOfRuntime : AppSpecProblem
+    {
+        internal RoutePathOfRuntime(string path, TextRange? range, string value, string runtimePath)
+            : base(path, range)
+        {
+            Value = value;
+            RuntimePath = runtimePath;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+
+        /// <summary>The runtime's path it is under, such as <c>/runtime/</c>.</summary>
+        public string RuntimePath { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is under {RuntimePath}, which the runtime answers under. Use a path outside {RuntimePath}.";
+    }
+
     /// <summary>A value is in the list twice.</summary>
     public sealed record DuplicateValue : AppSpecProblem
     {

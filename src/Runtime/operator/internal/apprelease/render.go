@@ -240,7 +240,8 @@ func hostName(in environment.Runtime) string {
 // routeMatch is the gateway's rule for the routes: each path with what follows it, and the path without its last
 // slash. All of them lead to one port, the one the app's Service leads to. The app's own routes, on its service
 // owner's host, come first, then the paths the app spec adds there, and then the app's own routes on each of the
-// service owner's other names. The models refuse a name or path that could end the rule's quotes.
+// service owner's other names. The models refuse a name or path that could end the rule's quotes, and a path that
+// another app of the service owner or the runtime answers under.
 func routeMatch(setup app.RuntimeVersionSetup, spec Deployment, routes *app.Routes) (string, int, error) {
 	if len(setup.Routes) == 0 {
 		return "", 0, fmt.Errorf("%w: runtime version %d has no route", errInvalidReleaseDeployment, setup.Version)
@@ -256,6 +257,9 @@ func routeMatch(setup app.RuntimeVersionSetup, spec Deployment, routes *app.Rout
 	}
 	paths := own
 	if routes != nil {
+		if err := routes.CheckFor(spec.Org.String()); err != nil {
+			return "", 0, fmt.Errorf("%w: %w", errInvalidReleaseDeployment, err)
+		}
 		paths = append(slices.Clip(own), routes.Paths...)
 	}
 	var rules []string

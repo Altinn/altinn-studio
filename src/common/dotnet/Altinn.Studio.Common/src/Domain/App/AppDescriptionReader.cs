@@ -50,8 +50,22 @@ sealed class AppDescriptionReader : IAppSourceReader
         StringComparer.Ordinal
     );
     private readonly Dictionary<string, AppPath> _dockerfiles = new(StringComparer.Ordinal);
+    private readonly ServiceOwnerCode? _org;
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
+
+    /// <summary>A reader for an app whose service owner it is not told.</summary>
+    public AppDescriptionReader() { }
+
+    /// <summary>
+    /// A reader for an app of the service owner, which also refuses a route in <c>deployment/app.yaml</c> under the
+    /// path of the service owner's apps, <see cref="AppRoutes.AppsPath"/>.
+    /// </summary>
+    /// <param name="org">The app's service owner.</param>
+    public AppDescriptionReader(ServiceOwnerCode org)
+    {
+        _org = org;
+    }
 
     /// <summary>
     /// Where the files it may need are, as patterns in which <c>*</c> stands for any part of one name and <c>**</c> for
@@ -103,7 +117,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
         else if (IsSpecFile(path))
         {
-            _specFile = AppSpecParser.Read(content);
+            _specFile = AppSpecParser.Read(content, _org);
         }
         else if (path.Equals(AppPaths.Index, StringComparison.OrdinalIgnoreCase))
         {
@@ -122,9 +136,14 @@ sealed class AppDescriptionReader : IAppSourceReader
     /// <summary>Describes the app whose files are at the paths, from the content of those it <see cref="Needs"/>.</summary>
     /// <param name="paths">The path of every file of the app.</param>
     /// <param name="content">The content of the file at a path, as UTF-8 bytes.</param>
-    public static AppDescription Describe(IEnumerable<AppPath> paths, Func<AppPath, ReadOnlyMemory<byte>> content)
+    /// <param name="org">The app's service owner, when it is known.</param>
+    public static AppDescription Describe(
+        IEnumerable<AppPath> paths,
+        Func<AppPath, ReadOnlyMemory<byte>> content,
+        ServiceOwnerCode? org = null
+    )
     {
-        var reader = new AppDescriptionReader();
+        var reader = org is { } code ? new AppDescriptionReader(code) : new AppDescriptionReader();
         foreach (AppPath path in paths)
         {
             if (reader.Needs(path))
