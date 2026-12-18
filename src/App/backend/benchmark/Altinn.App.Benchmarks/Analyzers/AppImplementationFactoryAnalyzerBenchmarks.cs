@@ -2,9 +2,8 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Altinn.App.Analyzers.Tests.Fixtures;
 using Altinn.App.Internal.Analyzers;
-using Buildalyzer;
-using Buildalyzer.Workspaces;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Diagnostics.Telemetry;
@@ -24,13 +23,11 @@ public class AppImplementationFactoryAnalyzerBenchmarks
     {
         var dir = Fixture.ProjectFolder;
 
-        var manager = new AnalyzerManager();
-        var analyzer = manager.GetProject(
-            Path.Join(dir.FullName, "..", "..", "src", "Altinn.App.Core", "Altinn.App.Core.csproj")
-        );
-        _workspace = analyzer.GetWorkspace();
-        var solution = _workspace.CurrentSolution;
-        _project = solution.Projects.Single(p => p.Name == "Altinn.App.Core");
+        _workspace = new AdhocWorkspace();
+        _project = ProjectLoader
+            .Load(_workspace, Path.Join(dir.FullName, "..", "..", "src", "Altinn.App.Core", "Altinn.App.Core.csproj"))
+            .GetAwaiter()
+            .GetResult();
         _analyzers = [new AppImplementationInjectionAnalyzer()];
 
         var analyzerOptions = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty);

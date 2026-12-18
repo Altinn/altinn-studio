@@ -3,8 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Altinn.App.Analyzers;
-using Buildalyzer;
-using Buildalyzer.Workspaces;
+using Altinn.App.Analyzers.Tests.Fixtures;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Diagnostics.Telemetry;
@@ -24,13 +23,23 @@ public class HttpContextAccessorUseAnalyzerBenchmarks
     {
         var dir = Fixture.ProjectFolder;
 
-        var manager = new AnalyzerManager();
-        var analyzer = manager.GetProject(
-            Path.Join(dir.FullName, "..", "..", "test", "Altinn.App.Analyzers.Tests", "testapp", "App", "App.csproj")
-        );
-        _workspace = analyzer.GetWorkspace();
-        var solution = _workspace.CurrentSolution;
-        _project = solution.Projects.Single(p => p.Name == "App");
+        _workspace = new AdhocWorkspace();
+        _project = ProjectLoader
+            .Load(
+                _workspace,
+                Path.Join(
+                    dir.FullName,
+                    "..",
+                    "..",
+                    "test",
+                    "Altinn.App.Analyzers.Tests",
+                    "testapp",
+                    "App",
+                    "App.csproj"
+                )
+            )
+            .GetAwaiter()
+            .GetResult();
         _analyzers = [new HttpContextAccessorUsageAnalyzer()];
 
         var analyzerOptions = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty);

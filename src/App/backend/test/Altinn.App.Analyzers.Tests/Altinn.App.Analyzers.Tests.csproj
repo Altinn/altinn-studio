@@ -22,7 +22,7 @@
     </PackageReference>
     <PackageReference Include="Verify.Xunit"/>
 
-    <PackageReference Include="Buildalyzer.Workspaces"/>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
   </ItemGroup>
 
   <ItemGroup>
