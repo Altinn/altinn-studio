@@ -157,11 +157,19 @@ public sealed class HealthPathsTests : IDisposable
     }
 
     /// <summary>
-    /// The app's own health checks decide readiness, and keep deciding <c>/health</c>, but never liveness or startup:
-    /// a dependency that fails takes the app out of traffic, and a restart would not mend it.
+    /// An app's own health check reaches a probe only when the app tags it: <c>ready</c> takes the app out of traffic
+    /// while the check fails, <c>live</c> restarts it. Untagged, it decides only <c>/health</c>, as an app that
+    /// checks its dependencies for diagnostics wants. No check of the app's decides startup.
     /// </summary>
-    [Fact]
-    public async Task AnAppsOwnCheck_DecidesReadyAndHealth_NotStartupOrLive()
+    [Theory]
+    [InlineData(null, HttpStatusCode.OK, HttpStatusCode.OK)]
+    [InlineData("ready", HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK)]
+    [InlineData("live", HttpStatusCode.OK, HttpStatusCode.ServiceUnavailable)]
+    public async Task AnAppsOwnCheck_ReachesAProbe_OnlyWhenTagged(
+        string? tag,
+        HttpStatusCode ready,
+        HttpStatusCode live
+    )
     {
         RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
         RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
@@ -170,17 +178,16 @@ public sealed class HealthPathsTests : IDisposable
             services =>
                 services
                     .AddHealthChecks()
-                    .AddCheck("app_dependency", () => HealthCheckResult.Unhealthy("The dependency is down."))
+                    .AddCheck(
+                        "app_dependency",
+                        () => HealthCheckResult.Unhealthy("The dependency is down."),
+                        tags: tag is null ? [] : [tag]
+                    )
         );
         using HttpClient client = ClientFor(app);
 
         Assert.Equal(
-            [
-                HttpStatusCode.OK,
-                HttpStatusCode.ServiceUnavailable,
-                HttpStatusCode.OK,
-                HttpStatusCode.ServiceUnavailable,
-            ],
+            [HttpStatusCode.OK, ready, live, HttpStatusCode.ServiceUnavailable],
             await StatusOf(client, _paths)
         );
     }

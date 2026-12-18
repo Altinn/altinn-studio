@@ -6,16 +6,19 @@ namespace Altinn.App.Api.Infrastructure.Health;
 
 /// <summary>
 /// <para>The paths the runtime checks the app's health on, as runtime version 9's contract names them, and which
-/// health checks each one runs.</para>
+/// health checks each one runs. An app's own health check reaches a probe only when the app tags it <c>ready</c> or
+/// <c>live</c>, as in <c>AddCheck("database", ..., tags: ["ready"])</c>.</para>
 /// <list type="bullet">
 /// <item><description><see cref="Startup"/>: the app has started. The runtime holds off the other checks until it
 /// passes.</description></item>
-/// <item><description><see cref="Ready"/>: every health check, the app's own too, and in a deployed app every file the
-/// libraries host is there and usable. The runtime sends the app traffic only while it passes.</description></item>
-/// <item><description><see cref="Live"/>: the process answers. It runs no health check, since the runtime restarts the
-/// app when it fails, and a restart mends no dependency.</description></item>
-/// <item><description><see cref="Health"/>: the health checks it ran before the three paths, for whatever else calls
+/// <item><description><see cref="Ready"/>: the app has started, in a deployed app every file the libraries host is
+/// there and usable, and every check the app tags <c>ready</c> passes. The runtime sends the app traffic only while it
+/// passes.</description></item>
+/// <item><description><see cref="Live"/>: every check the app tags <c>live</c> passes, and the process answers. The
+/// runtime restarts the app when it fails, and a restart mends no dependency, so the libraries add no check to
 /// it.</description></item>
+/// <item><description><see cref="Health"/>: every check the app adds, tagged or not, and none of the libraries', for
+/// whatever else calls it.</description></item>
 /// </list>
 /// </summary>
 internal static class HealthPaths
@@ -29,7 +32,7 @@ internal static class HealthPaths
     /// <summary>The path that passes while the process answers.</summary>
     internal const string Live = "/health/live";
 
-    /// <summary>The path that runs the default check and the app's own checks.</summary>
+    /// <summary>The path that runs the app's own checks.</summary>
     internal const string Health = "/health";
 
     /// <summary>The tag of the checks only <see cref="Startup"/> and <see cref="Ready"/> run.</summary>
@@ -38,15 +41,19 @@ internal static class HealthPaths
     /// <summary>The tag of the checks only <see cref="Ready"/> runs.</summary>
     internal const string ReadinessTag = "altinn-readiness";
 
+    /// <summary>The tag of the app's own checks that <see cref="Ready"/> runs.</summary>
+    internal const string AppReadyTag = "ready";
+
+    /// <summary>The tag of the app's own checks that <see cref="Live"/> runs.</summary>
+    internal const string AppLiveTag = "live";
+
     /// <summary>
-    /// Adds the libraries' health checks: the default check, which every path but <see cref="Live"/> runs, and the
-    /// checks of <see cref="Startup"/> and <see cref="Ready"/>.
+    /// Adds the libraries' health checks, which only <see cref="Startup"/> and <see cref="Ready"/> run.
     /// </summary>
     /// <param name="services">The app's services.</param>
     internal static void AddHealthChecks(IServiceCollection services) =>
         services
             .AddHealthChecks()
-            .AddCheck<HealthCheck>("default_health_check")
             .AddCheck<StartedHealthCheck>("started", tags: [StartupTag])
             .AddCheck<ProvisionedSecretsHealthCheck>("provisioned_secrets", tags: [ReadinessTag]);
 
@@ -58,8 +65,13 @@ internal static class HealthPaths
     internal static void Map(IEndpointRouteBuilder endpoints)
     {
         endpoints.MapHealthChecks(Startup, Runs(check => check.Tags.Contains(StartupTag)));
-        endpoints.MapHealthChecks(Ready, Runs(_ => true));
-        endpoints.MapHealthChecks(Live, Runs(_ => false));
+        endpoints.MapHealthChecks(
+            Ready,
+            Runs(check =>
+                check.Tags.Contains(StartupTag) || check.Tags.Contains(ReadinessTag) || check.Tags.Contains(AppReadyTag)
+            )
+        );
+        endpoints.MapHealthChecks(Live, Runs(check => check.Tags.Contains(AppLiveTag)));
     }
 
     /// <summary>
