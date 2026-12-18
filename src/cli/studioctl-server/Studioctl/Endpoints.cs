@@ -190,7 +190,7 @@ internal static class Endpoints
     internal static UpgradeStepResponse ToStepResponse(UpgradeStep step)
     {
         if (step.Findings.Count > 0)
-            return new(step.Name, [.. step.Findings.Select(ToMessageResponse)]);
+            return new(step.Name, [.. step.Findings.Select(UpgradeMessageResponse.From)]);
 
         var message =
             step.ChangedFiles.Count > 0
@@ -198,20 +198,6 @@ internal static class Endpoints
                 : new UpgradeMessageResponse(step.CleanMessage, "SKIP");
         return new(step.Name, [message]);
     }
-
-    internal static UpgradeMessageResponse ToMessageResponse(Finding finding) =>
-        new(finding.Message, ToWire(finding.Kind));
-
-    private static string ToWire(FindingKind kind) =>
-        kind switch
-        {
-            FindingKind.Failed => "FAIL",
-            FindingKind.Manual => "TODO",
-            FindingKind.Warning => "WARN",
-            FindingKind.Changed or FindingKind.Checked => "OK",
-            FindingKind.Unchanged => "SKIP",
-            _ => "INFO",
-        };
 
     private sealed record StatusResponse(
         string Status,
@@ -291,7 +277,4 @@ internal static class Endpoints
     );
 
     internal sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
-
-    /// <summary>Status carries the wire spelling produced by <see cref="ToWire"/>.</summary>
-    internal sealed record UpgradeMessageResponse(string Text, string Status);
 }
