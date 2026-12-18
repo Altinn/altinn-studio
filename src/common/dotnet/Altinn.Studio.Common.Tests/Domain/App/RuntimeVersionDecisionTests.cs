@@ -18,6 +18,9 @@ public sealed class RuntimeVersionDecisionTests
     private static readonly RuntimeVersion _nine = Version(9);
 
     [Theory]
+    [InlineData("9.0.0-preview.19")]
+    [InlineData("9.0.0-preview.20")]
+    [InlineData("9.0.0-rc.0")]
     [InlineData("9.0.0-rc.1")]
     [InlineData("9.0.0-rc.2")]
     [InlineData("9.0.0")]
@@ -40,8 +43,8 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.0.0-preview.17")]
     [InlineData("9.0.0-pr.1973.branch.bffb1113")]
     [InlineData("8.12.0-*")]
-    [InlineData("9.0.0-rc.-1")]
-    [InlineData("9.0.0-rc.0")]
+    [InlineData("9.0.0-preview.18")]
+    [InlineData("9.0.0-preview.9")]
     [InlineData("[8.0.0,9.0.0-0)")]
     public void Accept_GivesNoRuntimeVersionToLibrariesFromBeforeTheFirstRuntimeVersion(string library)
     {
@@ -112,8 +115,7 @@ public sealed class RuntimeVersionDecisionTests
     [InlineData("9.0.0-preview.*")]
     [InlineData("9.0.0-pre*")]
     [InlineData("9.0.0-*")]
-    [InlineData("9.0.0-r*")]
-    [InlineData("9.0.0-rc.*")]
+    [InlineData("9.0.0-preview.1*")]
     [InlineData("[8.0.0,9.0.0)")]
     [InlineData("[8.0.0,10.0.0)")]
     [InlineData("[8.0.0,)")]
@@ -210,6 +212,7 @@ public sealed class RuntimeVersionDecisionTests
     [Theory]
     [InlineData("8.11.0")]
     [InlineData("9.0.0-preview.17")]
+    [InlineData("9.0.0-preview.18")]
     public void Accept_RefusesASpecFileBeforeRuntimeVersionsAndNamesTheFirstVersionThatHasOne(string library)
     {
         var refusal = Refused<RuntimeVersionRefusal.SpecFileBeforeRuntimeVersions>(
@@ -217,7 +220,7 @@ public sealed class RuntimeVersionDecisionTests
         );
 
         Assert.Equal(library, refusal.Library.Version);
-        Assert.Equal("9.0.0-rc.1", refusal.FirstLibraryVersion.Value);
+        Assert.Equal("9.0.0-preview.19", refusal.FirstLibraryVersion.Value);
     }
 
     [Fact]
