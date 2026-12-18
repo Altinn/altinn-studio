@@ -4,7 +4,7 @@
     Title: Incomplete registration discarded,
     Severity: Error,
     WarningLevel: 0,
-    Location: {ProjectDirectory}testapp/App/additional/DiscardedEFormidlingBuilder.cs(23,9),
+    Location: {CurrentDirectory}testapp/App/additional/DiscardedEFormidlingBuilder.cs(23,9),
     Code: services.AddEFormidling(),
     HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0701,
     MessageFormat: The result of '{0}' is discarded, but '{1}' is not a usable registration on its own. {2}.,

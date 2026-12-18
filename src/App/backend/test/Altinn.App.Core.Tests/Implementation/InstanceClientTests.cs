@@ -362,7 +362,7 @@ public sealed class InstanceClientTests : IDisposable
                     It.IsAny<LogLevel>(),
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>(
-                        (state, _) => state.ToString()!.Contains(nationalIdentityNumber, StringComparison.Ordinal)
+                        (state, _) => state!.ToString()!.Contains(nationalIdentityNumber, StringComparison.Ordinal)
                     ),
                     It.IsAny<Exception>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()

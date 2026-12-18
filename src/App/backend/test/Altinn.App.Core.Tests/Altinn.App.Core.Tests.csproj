@@ -34,7 +34,7 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="WireMock.Net"/>
+    <PackageReference Include="WireMock.Net.Minimal"/>
     <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="PublicApiGenerator" />
   </ItemGroup>

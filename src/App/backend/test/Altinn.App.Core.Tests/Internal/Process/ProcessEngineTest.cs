@@ -1423,7 +1423,7 @@ public sealed partial class ProcessEngineTest
             fixture.Mock<IProcessNavigator>().Invocations,
             invocation => invocation.Method.Name == nameof(IProcessNavigator.GetNextTask)
         );
-        Assert.Equal(expected, ((IInstanceDataAccessor)navigation.Arguments[0]).Language);
+        Assert.Equal(expected, ((IInstanceDataAccessor)navigation.Arguments[0]!).Language);
     }
 
     [Theory]
@@ -1458,7 +1458,7 @@ public sealed partial class ProcessEngineTest
             fixture.Mock<IProcessNavigator>().Invocations,
             invocation => invocation.Method.Name == nameof(IProcessNavigator.GetNextTask)
         );
-        Assert.Equal(expected, ((IInstanceDataAccessor)navigation.Arguments[0]).Language);
+        Assert.Equal(expected, ((IInstanceDataAccessor)navigation.Arguments[0]!).Language);
     }
 
     private static void SetupWorkflowResult(
