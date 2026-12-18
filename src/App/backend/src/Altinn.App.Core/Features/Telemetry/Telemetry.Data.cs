@@ -1,7 +1,5 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using Altinn.Platform.Storage.Interface.Models;
-using NetEscapades.EnumGenerators;
 using static Altinn.App.Core.Features.Telemetry.Data;
 
 namespace Altinn.App.Core.Features;
@@ -27,13 +25,9 @@ partial class Telemetry
     {
         internal static readonly string MetricNameDataPatched = Metrics.CreateLibName("data.patched");
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum PatchResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
         }
     }
