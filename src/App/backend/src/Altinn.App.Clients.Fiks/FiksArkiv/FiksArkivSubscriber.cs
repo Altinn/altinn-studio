@@ -25,6 +25,11 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private readonly IHostEnvironment _env;
     private readonly TimeProvider _timeProvider;
     private readonly IServiceScopeFactory _serviceScopeFactory;
+    private CancellationToken _stoppingToken;
+
+    internal static readonly TimeSpan RedeliveryHoldLimit = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan _firstRetryDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan _maxRetryDelay = TimeSpan.FromSeconds(30);
 
     public FiksArkivSubscriber(
         IFiksIOClient fiksIOClient,
@@ -45,6 +50,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        _stoppingToken = stoppingToken;
         try
         {
             _logger.LogInformation("Fiks Arkiv Service starting");
@@ -138,42 +144,15 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
             // Turned into a verdict inside this try so the responder call stays covered: a throw from Ack in a
             // sibling catch would escape the listener.
-            bool forwarded = false;
-            bool requestRedelivery = false;
-            try
-            {
-                await ForwardReply(message, replyAddressId);
-                forwarded = true;
-            }
-            catch (ServiceTaskReplyForwardException e)
-            {
-                mainActivity?.Errored(e);
-                requestRedelivery = ShouldRequestRedelivery(e);
-
-                if (requestRedelivery)
-                {
-                    _logger.LogWarning(
-                        e,
-                        "Could not forward Fiks Arkiv message {MessageId} ({Outcome}). Requesting redelivery.",
-                        message.Message.MessageId,
-                        e.Outcome
-                    );
-                }
-                else
-                {
-                    _logger.LogError(
-                        e,
-                        "Fiks Arkiv message {MessageId} could not be delivered to a waiting service task ({Outcome}) and will not be retried: {Error}",
-                        message.Message.MessageId,
-                        e.Outcome,
-                        e.Message
-                    );
-                }
-            }
+            (bool forwarded, bool requestRedelivery) = await ForwardWithinHoldLimit(
+                message,
+                replyAddressId,
+                mainActivity
+            );
 
             if (requestRedelivery)
             {
-                await message.Responder.NackWithRequeue();
+                await message.Responder.RejectWithRequeue();
                 return;
             }
 
@@ -191,13 +170,95 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             );
             mainActivity?.Errored(e);
 
-            // Don't ack messages we failed to process in PROD. Let Fiks IO redeliver and/or trigger alarms.
+            // Outside production a message that cannot be read is acknowledged, so a test queue does not fill up.
+            // In production only a failing responder ends up here, and Fiks IO redelivers what it never answered.
             if (!_env.IsProduction())
                 await message.Responder.Ack();
         }
         finally
         {
             mainActivity?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Fiks IO counts every redelivery and dead-letters the message after a few, telling the archive delivery
+    /// failed, so a failure that may pass is waited out here first: it is retried with backoff until
+    /// <see cref="RedeliveryHoldLimit"/>, and only then is the message handed back. Besides the forwarder's
+    /// redeliverable outcomes, that covers reading the message in production: a Dokumentlager download can fail
+    /// for a moment, and a private key that does not match is fixed by a redeploy.
+    /// </summary>
+    private async Task<(bool Forwarded, bool RequestRedelivery)> ForwardWithinHoldLimit(
+        FiksIOReceivedMessage message,
+        Guid replyAddressId,
+        Activity? activity
+    )
+    {
+        TimeSpan held = TimeSpan.Zero;
+        TimeSpan backoff = _firstRetryDelay;
+
+        while (true)
+        {
+            try
+            {
+                await ForwardReply(message, replyAddressId);
+                return (true, false);
+            }
+            catch (Exception e)
+            {
+                activity?.Errored(e);
+                var forwardFailure = e as ServiceTaskReplyForwardException;
+
+                if (forwardFailure is not null && !ShouldRequestRedelivery(forwardFailure))
+                {
+                    _logger.LogError(
+                        e,
+                        "Fiks Arkiv message {MessageId} could not be delivered to a waiting service task ({Outcome}) and will not be retried: {Error}",
+                        message.Message.MessageId,
+                        forwardFailure.Outcome,
+                        e.Message
+                    );
+                    return (false, false);
+                }
+
+                if (forwardFailure is null && !_env.IsProduction())
+                    throw;
+
+                string reason = forwardFailure?.Outcome.ToString() ?? e.GetType().Name;
+                TimeSpan remaining = RedeliveryHoldLimit - held;
+                TimeSpan delay = backoff < remaining ? backoff : remaining;
+                if (delay <= TimeSpan.Zero || _stoppingToken.IsCancellationRequested)
+                {
+                    _logger.LogWarning(
+                        e,
+                        "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {HeldFor}. Requesting redelivery.",
+                        message.Message.MessageId,
+                        reason,
+                        held
+                    );
+                    return (false, true);
+                }
+
+                _logger.LogWarning(
+                    e,
+                    "Could not forward Fiks Arkiv message {MessageId} ({Reason}). Retrying in {RetryDelay}.",
+                    message.Message.MessageId,
+                    reason,
+                    delay
+                );
+
+                try
+                {
+                    await Task.Delay(delay, _timeProvider, _stoppingToken);
+                }
+                catch (OperationCanceledException) when (_stoppingToken.IsCancellationRequested)
+                {
+                    return (false, true);
+                }
+
+                held += delay;
+                backoff = backoff * 2 < _maxRetryDelay ? backoff * 2 : _maxRetryDelay;
+            }
         }
     }
 

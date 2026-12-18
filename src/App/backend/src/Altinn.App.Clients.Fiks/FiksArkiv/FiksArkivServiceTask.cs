@@ -141,6 +141,16 @@ internal sealed class FiksArkivServiceTask : IServiceTask
 
             return ServiceTaskResult.EndTask(action: ErrorAction());
         }
+        catch (Exception e) when (FiksIOSendFailure.IsMessageRefused(e))
+        {
+            // Deterministic and app-level, like refused credentials: the same payloads are refused on every
+            // attempt, and the reply address stays open for the send a resume re-runs after the fix.
+            _logger.LogError(e, "The archive record can not be sent: {ErrorMessage}", e.Message);
+            return ServiceTaskResult.FailedPermanent(
+                "The archive record can not be sent: the Fiks IO client refused the message. Retrying cannot "
+                    + $"succeed; fix the payloads and resume the workflow. {e.Message}"
+            );
+        }
         catch (Exception e)
         {
             // Transient or unknown: retried, and a retry budget that runs out fails the task — never the

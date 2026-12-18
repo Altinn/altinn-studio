@@ -57,4 +57,27 @@ internal static class StringExtensions
         input is null || input.Length > 0
             ? input
             : throw new FiksArkivException($"Property cannot be empty: {paramName}");
+
+    /// <summary>
+    /// The filename as a file in the root of an ASiC-E package, or <c>null</c> when nothing usable is left. The
+    /// Fiks IO client keeps only the part after the last '/' and refuses '\', a drive prefix and the names the
+    /// package format reserves.
+    /// </summary>
+    public static string? ToPackageFilename(this string? filename)
+    {
+        if (string.IsNullOrWhiteSpace(filename))
+            return null;
+
+        string name = filename[(filename.LastIndexOf('/') + 1)..].Replace('\\', '_');
+        if (name.Length >= 2 && char.IsAsciiLetter(name[0]) && name[1] == ':')
+            name = $"{name[0]}_{name[2..]}";
+
+        return
+            string.IsNullOrWhiteSpace(name)
+            || name is "." or ".."
+            || name.Equals("mimetype", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("META-INF", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : name;
+    }
 }
