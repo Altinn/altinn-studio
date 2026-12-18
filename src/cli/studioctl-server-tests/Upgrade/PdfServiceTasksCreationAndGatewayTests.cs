@@ -115,6 +115,37 @@ public sealed class PdfServiceTasksCreationAndGatewayTests
 
     // --- Data element creation tests ---
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task FormSuppliedAtInstantiation_AddsPdfWhenRequired(int minCount, bool expectPdf)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Metadata,
+                $$"""
+                {
+                  "id": "ttd/myapp",
+                  "disallowUserInstantiation": true,
+                  "dataTypes": [{
+                    "id": "report", "taskId": "Task_1", "minCount": {{minCount}}, "maxCount": 1,
+                    "enablePdfCreation": true, "appLogic": { "classRef": "Report", "autoCreate": false }
+                  }]
+                }
+                """
+            )
+            .WithFile(
+                AppPaths.Process,
+                Process(Task("Task_1", "data"), EndEvent("EndEvent_1"), Flow("Flow_1", "Task_1", "EndEvent_1"))
+            );
+
+        var run = await Migrate(app);
+
+        Assert.Equal(expectPdf ? ["PdfTask_Task_1"] : Array.Empty<string>(), PdfTasks(run));
+        Assert.Contains("\"autoCreate\": false", run.Text(AppPaths.Metadata), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task NothingCreatesTheDataType_NoPdfTask_AndInfo()
     {
