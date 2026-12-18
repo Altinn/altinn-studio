@@ -374,6 +374,24 @@ public class ReleaseAcceptorTests
         Assert.Equal(9, problem.Values["runtimeVersion"]);
     }
 
+    // Designer reads only the app's repository, so it meets the libraries' source only when the repository holds it.
+    [Fact]
+    public async Task Accept_RefusesAnAppThatBuildsTheLibrariesFromTheirSource()
+    {
+        _files["App/App.csproj"] =
+            "<Project><ItemGroup><ProjectReference Include=\"..\\lib\\Altinn.App.Api\\Altinn.App.Api.csproj\" /></ItemGroup></Project>";
+        _files["lib/Altinn.App.Api/Altinn.App.Api.csproj"] =
+            "<Project><PropertyGroup><AltinnRuntimeVersion>9</AltinnRuntimeVersion></PropertyGroup></Project>";
+        _files["Dockerfile"] = "FROM scratch";
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.LibrarySource, ex.Code);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("LibrarySource", problem.Kind);
+        Assert.Equal("lib/Altinn.App.Api/Altinn.App.Api.csproj", problem.Values["projects"]);
+    }
+
     [Fact]
     public async Task Accept_RefusesADeploymentFileTooLargeToRead()
     {

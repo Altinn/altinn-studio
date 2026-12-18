@@ -906,9 +906,10 @@ public sealed class AppDescriptionReaderTests
             .. typeof(AppSpecFile.Present).GetNestedTypes(),
             typeof(V9Description),
             typeof(FormsAppLibrary),
+            typeof(OutsidePath),
         ];
 
-        Assert.Equal(16, types.Length);
+        Assert.Equal(18, types.Length);
         Assert.All(types, type => Assert.Empty(type.GetConstructors()));
     }
 
