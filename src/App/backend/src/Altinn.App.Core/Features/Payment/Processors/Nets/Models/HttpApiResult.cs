@@ -45,8 +45,7 @@ internal class HttpApiResult<T>
                 return new HttpApiResult<T>
                 {
                     Status = response.StatusCode,
-                    Result =
-                        await response.Content.ReadFromJsonAsync<T>(_jsonSerializerOptions, cancellationToken)
+                    Result = await response.Content.ReadFromJsonAsync<T>(_jsonSerializerOptions, cancellationToken)
                         ?? throw new JsonException("Could not deserialize response"),
                 };
             }

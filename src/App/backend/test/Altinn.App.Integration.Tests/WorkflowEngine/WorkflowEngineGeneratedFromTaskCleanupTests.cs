@@ -81,9 +81,8 @@ public class WorkflowEngineGeneratedFromTaskCleanupTests(ITestOutputHelper outpu
         Assert.Equal(HttpStatusCode.OK, atConfirm.Response.StatusCode);
         DataElement firstPdf = atConfirm.Data.Model!.Data.Single(d => d.DataType == "ref-data-as-pdf");
         Assert.NotNull(firstPdf.References);
-        Assert.Contains(
-            firstPdf.References,
-            r => r.Relation == RelationType.GeneratedFrom && r.ValueType == ReferenceType.Task && r.Value == "Task_Pdf"
+        Assert.Contains(firstPdf.References, r =>
+            r.Relation == RelationType.GeneratedFrom && r.ValueType == ReferenceType.Task && r.Value == "Task_Pdf"
         );
         Assert.Equal(modelElementId, atConfirm.Data.Model.Data.Single(d => d.DataType == "model").Id);
 
@@ -123,9 +122,8 @@ public class WorkflowEngineGeneratedFromTaskCleanupTests(ITestOutputHelper outpu
         DataElement secondPdf = afterRegeneration.Data.Model!.Data.Single(d => d.DataType == "ref-data-as-pdf");
         Assert.NotEqual(firstPdf.Id, secondPdf.Id);
         Assert.NotNull(secondPdf.References);
-        Assert.Contains(
-            secondPdf.References,
-            r => r.Relation == RelationType.GeneratedFrom && r.ValueType == ReferenceType.Task && r.Value == "Task_Pdf"
+        Assert.Contains(secondPdf.References, r =>
+            r.Relation == RelationType.GeneratedFrom && r.ValueType == ReferenceType.Task && r.Value == "Task_Pdf"
         );
         Assert.Equal(modelElementId, afterRegeneration.Data.Model.Data.Single(d => d.DataType == "model").Id);
 

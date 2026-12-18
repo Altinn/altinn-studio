@@ -232,9 +232,8 @@ public class PdfServiceTests
         );
 
         using JsonDocument request = JsonDocument.Parse(requestBody!);
-        JsonElement cookie = Assert.Single(
-            request.RootElement.GetProperty("cookies").EnumerateArray(),
-            cookie => cookie.GetProperty("name").GetString() == PdfGeneratorClient.RenderCookieName
+        JsonElement cookie = Assert.Single(request.RootElement.GetProperty("cookies").EnumerateArray(), cookie =>
+            cookie.GetProperty("name").GetString() == PdfGeneratorClient.RenderCookieName
         );
         Assert.Equal("true", cookie.GetProperty("value").GetString());
         Assert.Equal("org.apps.example", cookie.GetProperty("domain").GetString());

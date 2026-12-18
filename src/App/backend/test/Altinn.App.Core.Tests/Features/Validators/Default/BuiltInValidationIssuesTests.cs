@@ -55,19 +55,16 @@ public class BuiltInValidationIssuesTests
     [Fact]
     public void FactoryParametersEndWithTheCustomTextParameters()
     {
-        Assert.All(
-            _factories,
-            factory =>
-            {
-                var definition = (ValidationIssueDefinition)
-                    typeof(BuiltInValidationIssues).GetField(factory.Name + "Definition")!.GetValue(null)!;
-                var expected = definition.TextResource.CustomTextParameters.Select(p => p.Name).ToList();
-                var actual = factory.GetParameters().Select(p => p.Name!).TakeLast(expected.Count).ToList();
+        Assert.All(_factories, factory =>
+        {
+            var definition = (ValidationIssueDefinition)
+                typeof(BuiltInValidationIssues).GetField(factory.Name + "Definition")!.GetValue(null)!;
+            var expected = definition.TextResource.CustomTextParameters.Select(p => p.Name).ToList();
+            var actual = factory.GetParameters().Select(p => p.Name!).TakeLast(expected.Count).ToList();
 
-                Assert.True(factory.GetParameters().Length >= expected.Count, factory.Name);
-                Assert.Equal(expected, actual);
-            }
-        );
+            Assert.True(factory.GetParameters().Length >= expected.Count, factory.Name);
+            Assert.Equal(expected, actual);
+        });
     }
 
     [Fact]

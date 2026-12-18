@@ -493,19 +493,19 @@ public class ProcessDataTypeUtilsTests
     [Theory]
     [InlineData(
         """
-            <bpmn:extensionElements>
-              <altinn:taskExtension><altinn:taskType>myTask</altinn:taskType></altinn:taskExtension>
-              <altinn:taskExtension><altinn:signatureConfig><altinn:signatureDataType>X</altinn:signatureDataType></altinn:signatureConfig></altinn:taskExtension>
-            </bpmn:extensionElements>
-            """
+        <bpmn:extensionElements>
+          <altinn:taskExtension><altinn:taskType>myTask</altinn:taskType></altinn:taskExtension>
+          <altinn:taskExtension><altinn:signatureConfig><altinn:signatureDataType>X</altinn:signatureDataType></altinn:signatureConfig></altinn:taskExtension>
+        </bpmn:extensionElements>
+        """
     )]
     [InlineData(
         """
-            <bpmn:extensionElements />
-            <bpmn:extensionElements>
-              <altinn:taskExtension><altinn:signatureConfig><altinn:signatureDataType>X</altinn:signatureDataType></altinn:signatureConfig></altinn:taskExtension>
-            </bpmn:extensionElements>
-            """
+        <bpmn:extensionElements />
+        <bpmn:extensionElements>
+          <altinn:taskExtension><altinn:signatureConfig><altinn:signatureDataType>X</altinn:signatureDataType></altinn:signatureConfig></altinn:taskExtension>
+        </bpmn:extensionElements>
+        """
     )]
     public void Only_The_First_Task_Extension_Is_Read(string extensionElements)
     {
@@ -843,19 +843,16 @@ public class ProcessDataTypeUtilsTests
         );
         Assert.All(diagnostics, d => Assert.Equal(NotAppOwned, d.Id));
         Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
-        Assert.All(
-            diagnostics,
-            d => Assert.Contains("Remove any non-empty legacy allowedContributers field", d.GetMessage())
+        Assert.All(diagnostics, d =>
+            Assert.Contains("Remove any non-empty legacy allowedContributers field", d.GetMessage())
         );
         // Who else may write depends on the list, so the message does not claim that users can.
-        Assert.All(
-            diagnostics,
-            d =>
-                Assert.Contains(
-                    "The app does not start in the Development environment, and parties other than the app may be "
-                        + "able to change that data",
-                    d.GetMessage()
-                )
+        Assert.All(diagnostics, d =>
+            Assert.Contains(
+                "The app does not start in the Development environment, and parties other than the app may be "
+                    + "able to change that data",
+                d.GetMessage()
+            )
         );
     }
 
@@ -888,15 +885,15 @@ public class ProcessDataTypeUtilsTests
         "signing",
         "bpmn:task",
         """
-            <altinn:signatureConfig>
-              <altinn:dataTypesToSign><altinn:dataType>X</altinn:dataType></altinn:dataTypesToSign>
-              <altinn:signatureDataType>X</altinn:signatureDataType>
-              <altinn:uniqueFromSignaturesInDataTypes><altinn:dataType>X</altinn:dataType></altinn:uniqueFromSignaturesInDataTypes>
-              <altinn:signeeProviderId>p</altinn:signeeProviderId>
-              <altinn:signeeStatesDataTypeId>X</altinn:signeeStatesDataTypeId>
-              <altinn:signingPdfDataType>X</altinn:signingPdfDataType>
-            </altinn:signatureConfig>
-            """,
+        <altinn:signatureConfig>
+          <altinn:dataTypesToSign><altinn:dataType>X</altinn:dataType></altinn:dataTypesToSign>
+          <altinn:signatureDataType>X</altinn:signatureDataType>
+          <altinn:uniqueFromSignaturesInDataTypes><altinn:dataType>X</altinn:dataType></altinn:uniqueFromSignaturesInDataTypes>
+          <altinn:signeeProviderId>p</altinn:signeeProviderId>
+          <altinn:signeeStatesDataTypeId>X</altinn:signeeStatesDataTypeId>
+          <altinn:signingPdfDataType>X</altinn:signingPdfDataType>
+        </altinn:signatureConfig>
+        """,
         null,
         new[] { UnknownDataType, UnknownDataType, UnknownDataType, UnknownDataType, Skipped }
     )]
@@ -904,19 +901,19 @@ public class ProcessDataTypeUtilsTests
         "signing",
         "bpmn:task",
         """
-            <altinn:signatureConfig>
-              <altinn:dataTypesToSign><altinn:dataType>model</altinn:dataType></altinn:dataTypesToSign>
-              <altinn:signatureDataType>signatures</altinn:signatureDataType>
-              <altinn:signeeProviderId>p</altinn:signeeProviderId>
-              <altinn:signeeStatesDataTypeId>states</altinn:signeeStatesDataTypeId>
-              <altinn:signingPdfDataType>pdfType</altinn:signingPdfDataType>
-            </altinn:signatureConfig>
-            """,
+        <altinn:signatureConfig>
+          <altinn:dataTypesToSign><altinn:dataType>model</altinn:dataType></altinn:dataTypesToSign>
+          <altinn:signatureDataType>signatures</altinn:signatureDataType>
+          <altinn:signeeProviderId>p</altinn:signeeProviderId>
+          <altinn:signeeStatesDataTypeId>states</altinn:signeeStatesDataTypeId>
+          <altinn:signingPdfDataType>pdfType</altinn:signingPdfDataType>
+        </altinn:signatureConfig>
+        """,
         """
-            { "id": "signatures", "allowedContributors": ["app:owned"], "taskIds": ["Task_1"] },
-            { "id": "states", "allowedContentTypes": ["application/pdf"], "allowedContributors": ["app:owned"] },
-            { "id": "pdfType", "appLogic": { "classRef": "App.Models.Model" } }
-            """,
+        { "id": "signatures", "allowedContributors": ["app:owned"], "taskIds": ["Task_1"] },
+        { "id": "states", "allowedContentTypes": ["application/pdf"], "allowedContributors": ["app:owned"] },
+        { "id": "pdfType", "appLogic": { "classRef": "App.Models.Model" } }
+        """,
         new[] { CannotHold, CannotHold, CannotHold }
     )]
     [InlineData(
@@ -1471,16 +1468,15 @@ public class ProcessDataTypeUtilsTests
         return message.Substring(start, end - start + 1);
     }
 
-    private static string Metadata(params string[] dataTypes) =>
-        $$"""
-            {
-              "id": "ttd/app",
-              "org": "ttd",
-              "dataTypes": [
-                {{string.Join(",\n    ", dataTypes)}}
-              ]
-            }
-            """;
+    private static string Metadata(params string[] dataTypes) => $$"""
+        {
+          "id": "ttd/app",
+          "org": "ttd",
+          "dataTypes": [
+            {{string.Join(",\n    ", dataTypes)}}
+          ]
+        }
+        """;
 
     /// <summary>A signing task with the actions Studio gives one.</summary>
     private static string SigningTask(string id, string config) =>
@@ -1513,17 +1509,16 @@ public class ProcessDataTypeUtilsTests
             """;
     }
 
-    private static string Gateway(string id, string connectedDataTypeId) =>
-        $"""
-                <bpmn:exclusiveGateway id="{id}">
-                  <bpmn:extensionElements>
-                    <altinn:gatewayExtension>
-                      <altinn:connectedDataTypeId>{connectedDataTypeId}</altinn:connectedDataTypeId>
-                    </altinn:gatewayExtension>
-                  </bpmn:extensionElements>
-                </bpmn:exclusiveGateway>
+    private static string Gateway(string id, string connectedDataTypeId) => $"""
+            <bpmn:exclusiveGateway id="{id}">
+              <bpmn:extensionElements>
+                <altinn:gatewayExtension>
+                  <altinn:connectedDataTypeId>{connectedDataTypeId}</altinn:connectedDataTypeId>
+                </altinn:gatewayExtension>
+              </bpmn:extensionElements>
+            </bpmn:exclusiveGateway>
 
-            """;
+        """;
 
     /// <summary>
     /// A process whose start event leads to Task_1 and to each task, service task and exclusive gateway in

@@ -54,8 +54,7 @@ internal sealed class PaymentTaskValidator(IProcessReader processReader, IDataCl
         string? language
     )
     {
-        var configuration =
-            processReader.GetAltinnTaskExtension(taskId)?.PaymentConfiguration
+        var configuration = processReader.GetAltinnTaskExtension(taskId)?.PaymentConfiguration
             ?? throw new ApplicationConfigException(
                 "PaymentConfig is missing in the payment process task configuration."
             );

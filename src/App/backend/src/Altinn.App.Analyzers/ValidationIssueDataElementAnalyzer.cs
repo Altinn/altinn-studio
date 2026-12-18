@@ -58,19 +58,10 @@ public sealed class ValidationIssueDataElementAnalyzer : DiagnosticAnalyzer
 
             startContext.RegisterOperationAction(
                 context =>
-                    Analyze(
-                        context,
-                        validationIssue,
-                        tree =>
-                            filesWithDataElementValidators.GetOrAdd(
-                                tree,
-                                _ =>
-                                    DeclaresDataElementValidator(
-                                        context.Operation.SemanticModel,
-                                        tree,
-                                        dataElementValidators
-                                    )
-                            )
+                    Analyze(context, validationIssue, tree =>
+                        filesWithDataElementValidators.GetOrAdd(tree, _ =>
+                            DeclaresDataElementValidator(context.Operation.SemanticModel, tree, dataElementValidators)
+                        )
                     ),
                 OperationKind.ObjectCreation
             );

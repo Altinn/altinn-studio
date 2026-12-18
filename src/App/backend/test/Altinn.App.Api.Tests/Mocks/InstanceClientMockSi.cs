@@ -74,8 +74,7 @@ internal sealed class InstanceClientMockSi : IInstanceClient, IInstanceClientWit
         instanceTemplate.Data = new List<DataElement>();
 
         string instancePath = GetInstancePath(app, org, int.Parse(partyId), instanceGuid);
-        string directory =
-            Path.GetDirectoryName(instancePath)
+        string directory = Path.GetDirectoryName(instancePath)
             ?? throw new IOException($"Could not get directory name of specified path {instancePath}");
         _ = Directory.CreateDirectory(directory);
         await WriteJsonFile(instancePath, instanceTemplate);

@@ -73,9 +73,8 @@ public class AuthorizationControllerTests(ITestOutputHelper outputHelper) : ApiT
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(500000, await ReadPartyId(response, returnPartyObject));
         response.Headers.TryGetValues("Set-Cookie", out var setCookies);
-        Assert.DoesNotContain(
-            setCookies ?? [],
-            c => c.StartsWith("AltinnPartyId=", StringComparison.OrdinalIgnoreCase)
+        Assert.DoesNotContain(setCookies ?? [], c =>
+            c.StartsWith("AltinnPartyId=", StringComparison.OrdinalIgnoreCase)
         );
     }
 

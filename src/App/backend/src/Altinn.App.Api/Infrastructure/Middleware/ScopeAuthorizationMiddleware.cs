@@ -96,9 +96,10 @@ internal sealed class ScopeAuthorizationMiddleware(RequestDelegate _next)
                 {
                     var lang = await authenticated.GetLanguage();
                     var translationService = context.RequestServices.GetRequiredService<ITranslationService>();
-                    var errorMessage =
-                        await translationService.TranslateTextKeyLenient(errorMessageTextResourceKey, lang)
-                        ?? "Insufficient scope";
+                    var errorMessage = await translationService.TranslateTextKeyLenient(
+                        errorMessageTextResourceKey,
+                        lang
+                    ) ?? "Insufficient scope";
 
                     logger.LogWarning("User does not have required scope for endpoint '{Endpoint}'", apiEndpoint);
 
@@ -401,22 +402,25 @@ internal sealed class ScopeAuthorizationService(
         ApiScopesConfiguration? apiScopes
     )
     {
-        var fallbackTextResourceKey =
-            appMetadata.ApiScopes?.ErrorMessageTextResourceKey ?? "authorization.scopes.insufficient";
+        var fallbackTextResourceKey = appMetadata.ApiScopes?.ErrorMessageTextResourceKey
+            ?? "authorization.scopes.insufficient";
         var usersScopeSet = CreateUsersScopesSet(scopeType, apiScopes?.Users);
         if (usersScopeSet is not null)
         {
             metadata.RequiredScopesUsers = usersScopeSet;
-            metadata.ErrorMessageTextResourceKeyUser =
-                appMetadata.ApiScopes?.Users?.ErrorMessageTextResourceKey ?? fallbackTextResourceKey;
+            metadata.ErrorMessageTextResourceKeyUser = appMetadata.ApiScopes?.Users?.ErrorMessageTextResourceKey
+                ?? fallbackTextResourceKey;
         }
 
         var serviceOwnersScopeSet = CreateServiceOwnersScopesSet(scopeType, apiScopes?.ServiceOwners);
         if (serviceOwnersScopeSet is not null)
         {
             metadata.RequiredScopesServiceOwners = serviceOwnersScopeSet;
-            metadata.ErrorMessageTextResourceKeyServiceOwner =
-                appMetadata.ApiScopes?.ServiceOwners?.ErrorMessageTextResourceKey ?? fallbackTextResourceKey;
+            metadata.ErrorMessageTextResourceKeyServiceOwner = appMetadata
+                .ApiScopes
+                ?.ServiceOwners
+                ?.ErrorMessageTextResourceKey
+                ?? fallbackTextResourceKey;
         }
     }
 

@@ -78,8 +78,8 @@ public class FakeHttpMessageHandler : HttpMessageHandler
             }
             if (_urlPattern.StartsWith('/'))
             {
-                var url =
-                    request.RequestUri?.AbsolutePath ?? throw new InvalidOperationException("Request URI is null");
+                var url = request.RequestUri?.AbsolutePath
+                    ?? throw new InvalidOperationException("Request URI is null");
                 return MatchUrlPattern(_urlPattern, url);
             }
             var fullUrl = request.RequestUri?.ToString() ?? throw new InvalidOperationException("Request URI is null");

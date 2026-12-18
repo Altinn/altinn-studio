@@ -172,14 +172,13 @@ public sealed class WebHostBuilderExtensionsTests
         Assert.True(fileProvider.UseActivePolling);
     }
 
-    private static string CreateRuntimeSettingsJson(string value) =>
-        $$"""
-            {
-              "RuntimeSettings": {
-                "Value": "{{value}}"
-              }
-            }
-            """;
+    private static string CreateRuntimeSettingsJson(string value) => $$"""
+        {
+          "RuntimeSettings": {
+            "Value": "{{value}}"
+          }
+        }
+        """;
 
     private readonly struct TempDirectory : IDisposable
     {

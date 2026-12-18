@@ -62,8 +62,7 @@ public class SigningUserActionTests
             IReadOnlyList<CorrespondenceDetailsResponse>? overrideCorrespondences = null
         )
         {
-            IProcessReader _processReader =
-                processReader
+            IProcessReader _processReader = processReader
                 ?? ProcessTestUtils.SetupProcessReader(testBpmnFilename, Path.Join("Features", "Action", "TestData"));
             Instance _instance = instance ?? _defaultInstance;
 

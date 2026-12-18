@@ -36,8 +36,7 @@ public class HttpContextAccessorUseAnalyzerBenchmarks
             "App",
             "App.csproj"
         );
-        var analyzer =
-            manager.GetProject(IOPath.Parse(Path.GetFullPath(projectFile)))
+        var analyzer = manager.GetProject(IOPath.Parse(Path.GetFullPath(projectFile)))
             ?? throw new System.InvalidOperationException($"Buildalyzer found no project at {projectFile}");
         _workspace = analyzer.GetWorkspace();
         var solution = _workspace.CurrentSolution;

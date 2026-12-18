@@ -490,14 +490,11 @@ public class ExecuteServiceTaskTests
         var dataElementIdentifier = new DataElementIdentifier(Guid.NewGuid());
         Mock.Get(context.InstanceDataMutator).Setup(x => x.RemoveDataElement(dataElementIdentifier));
 
-        var serviceTask = new DelegateServiceTask(
-            "myServiceTask",
-            context =>
-            {
-                context.InstanceDataMutator.RemoveDataElement(dataElementIdentifier);
-                return Task.FromResult(ServiceTaskResult.EndTask("next"));
-            }
-        );
+        var serviceTask = new DelegateServiceTask("myServiceTask", context =>
+        {
+            context.InstanceDataMutator.RemoveDataElement(dataElementIdentifier);
+            return Task.FromResult(ServiceTaskResult.EndTask("next"));
+        });
         var command = CreateCommand(serviceTask);
 
         // Act

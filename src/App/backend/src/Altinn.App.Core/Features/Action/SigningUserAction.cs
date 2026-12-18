@@ -93,20 +93,22 @@ internal class SigningUserAction : IUserAction
         );
 
         ApplicationMetadata appMetadata = _appMetadata.ApplicationMetadata;
-        AltinnSignatureConfiguration signatureConfiguration =
-            currentTask.ExtensionElements?.TaskExtension?.SignatureConfiguration
+        AltinnSignatureConfiguration signatureConfiguration = currentTask
+            .ExtensionElements
+            ?.TaskExtension
+            ?.SignatureConfiguration
             ?? throw new ApplicationConfigException(
                 "Missing configuration for signing. Check that the task has a signature configuration and that the data types to sign are defined."
             );
         List<string> dataTypeIds = signatureConfiguration.DataTypesToSign ?? [];
-        List<DataType>? dataTypesToSign =
-            appMetadata.DataTypes?.Where(d => dataTypeIds.Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList()
+        List<DataType>? dataTypesToSign = appMetadata
+            .DataTypes?.Where(d => dataTypeIds.Contains(d.Id, StringComparer.OrdinalIgnoreCase))
+            .ToList()
             ?? throw new ApplicationConfigException(
                 "Faulty configuration for signing task. Unable to get data types to sign."
             );
 
-        string signatureDataType =
-            GetDataTypeForSignature(currentTask, context.Instance.Data, dataTypesToSign)
+        string signatureDataType = GetDataTypeForSignature(currentTask, context.Instance.Data, dataTypesToSign)
             ?? throw new ApplicationConfigException(
                 "Faulty configuration for signing task. Unable to get data type for signature."
             );

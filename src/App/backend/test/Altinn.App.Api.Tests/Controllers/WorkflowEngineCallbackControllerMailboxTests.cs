@@ -257,60 +257,56 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
         recorder ??= new CallRecorder();
         var stepId = Guid.NewGuid();
 
-        using HttpClient client = GetRootedClient(
-            Org,
-            App,
-            configureServices: services =>
-            {
-                services.AddSingleton<IServiceTask>(
-                    new RelayProbeTask(
-                        onReply ?? ((_, _) => throw new InvalidOperationException("Unexpected reply handler")),
-                        onTimeout,
-                        onSend,
-                        trailingStage
-                    )
-                );
+        using HttpClient client = GetRootedClient(Org, App, configureServices: services =>
+        {
+            services.AddSingleton<IServiceTask>(
+                new RelayProbeTask(
+                    onReply ?? ((_, _) => throw new InvalidOperationException("Unexpected reply handler")),
+                    onTimeout,
+                    onSend,
+                    trailingStage
+                )
+            );
 
-                services.AddSingleton<IWorkflowEngineClient>(new RecordingClient(recorder, engineThrowsOnEnqueue));
+            services.AddSingleton<IWorkflowEngineClient>(new RecordingClient(recorder, engineThrowsOnEnqueue));
 
-                var processEngine = new Mock<IProcessEngine>();
-                processEngine
-                    .Setup(x =>
-                        x.EnqueueProcessNext(
-                            It.IsAny<IInstanceDataAccessor>(),
-                            It.IsAny<Actor>(),
-                            It.IsAny<Guid>(),
-                            It.IsAny<string>(),
-                            It.IsAny<string>(),
-                            It.IsAny<DateTimeOffset>(),
-                            It.IsAny<string?>(),
-                            It.IsAny<string>(),
-                            It.IsAny<CancellationToken>()
-                        )
+            var processEngine = new Mock<IProcessEngine>();
+            processEngine
+                .Setup(x =>
+                    x.EnqueueProcessNext(
+                        It.IsAny<IInstanceDataAccessor>(),
+                        It.IsAny<Actor>(),
+                        It.IsAny<Guid>(),
+                        It.IsAny<string>(),
+                        It.IsAny<string>(),
+                        It.IsAny<DateTimeOffset>(),
+                        It.IsAny<string?>(),
+                        It.IsAny<string>(),
+                        It.IsAny<CancellationToken>()
                     )
-                    .Callback<
-                        IInstanceDataAccessor,
-                        Actor,
-                        Guid,
-                        string,
-                        string,
-                        DateTimeOffset,
-                        string?,
-                        string,
-                        CancellationToken
-                    >(
-                        (_, _, _, _, state, _, action, idempotencyKey, _) =>
-                        {
-                            recorder.Calls.Add("after-workflow");
-                            recorder.EnqueueKeys.Add(idempotencyKey);
-                            recorder.AfterWorkflowState.Add(state);
-                            recorder.AfterWorkflowActions.Add(action);
-                        }
-                    )
-                    .Returns(Task.CompletedTask);
-                services.AddSingleton(processEngine.Object);
-            }
-        );
+                )
+                .Callback<
+                    IInstanceDataAccessor,
+                    Actor,
+                    Guid,
+                    string,
+                    string,
+                    DateTimeOffset,
+                    string?,
+                    string,
+                    CancellationToken
+                >(
+                    (_, _, _, _, state, _, action, idempotencyKey, _) =>
+                    {
+                        recorder.Calls.Add("after-workflow");
+                        recorder.EnqueueKeys.Add(idempotencyKey);
+                        recorder.AfterWorkflowState.Add(state);
+                        recorder.AfterWorkflowActions.Add(action);
+                    }
+                )
+                .Returns(Task.CompletedTask);
+            services.AddSingleton(processEngine.Object);
+        });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
             Services.GenerateCallbackToken(instanceGuid, commandKeys: [ExecuteServiceTask.Key])
@@ -580,14 +576,11 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     public async Task TheReplyHandlerIsHandedTheReply()
     {
         ServiceTaskReply? seen = null;
-        await RunReceiveCallback(
-            Delivered,
-            onReply: (_, reply) =>
-            {
-                seen = reply;
-                return ServiceTaskReplyResult.Completed();
-            }
-        );
+        await RunReceiveCallback(Delivered, onReply: (_, reply) =>
+        {
+            seen = reply;
+            return ServiceTaskReplyResult.Completed();
+        });
 
         Assert.NotNull(seen);
         Assert.Equal("<receipt/>", seen.Payload);
@@ -597,9 +590,8 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     [Fact]
     public async Task ReplyCompletesTheLastItem_ClosesTheMailboxThenStartsTheAfterWorkflow()
     {
-        CallbackOutcome outcome = await RunReceiveCallback(
-            Delivered,
-            onReply: (_, _) => ServiceTaskReplyResult.Completed()
+        CallbackOutcome outcome = await RunReceiveCallback(Delivered, onReply: (_, _) =>
+            ServiceTaskReplyResult.Completed()
         );
 
         Assert.Equal(HttpStatusCode.OK, outcome.Status);
@@ -613,9 +605,8 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     [Fact]
     public async Task ReplyCompletesTheLastItem_StartsTheAfterWorkflowOnTheBlobItJustPublished()
     {
-        CallbackOutcome outcome = await RunReceiveCallback(
-            Delivered,
-            onReply: (_, _) => ServiceTaskReplyResult.Completed()
+        CallbackOutcome outcome = await RunReceiveCallback(Delivered, onReply: (_, _) =>
+            ServiceTaskReplyResult.Completed()
         );
 
         Assert.NotNull(outcome.Returned);
@@ -685,9 +676,8 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     [Fact]
     public async Task AwaitNextReply_EnqueuesTheSuccessorAndKeepsTheMailboxOpenAndCarried()
     {
-        CallbackOutcome outcome = await RunReceiveCallback(
-            Delivered,
-            onReply: (_, _) => ServiceTaskReplyResult.AwaitNextReply()
+        CallbackOutcome outcome = await RunReceiveCallback(Delivered, onReply: (_, _) =>
+            ServiceTaskReplyResult.AwaitNextReply()
         );
 
         Assert.Equal(HttpStatusCode.OK, outcome.Status);
@@ -710,9 +700,8 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     [Fact]
     public async Task ReplyHandlerFailsPermanently_ClosesNothingAndStillFailsTheCallback()
     {
-        CallbackOutcome outcome = await RunReceiveCallback(
-            Delivered,
-            onReply: (_, _) => ServiceTaskReplyResult.FailedPermanent("the receipt could not be read")
+        CallbackOutcome outcome = await RunReceiveCallback(Delivered, onReply: (_, _) =>
+            ServiceTaskReplyResult.FailedPermanent("the receipt could not be read")
         );
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, outcome.Status);
@@ -722,9 +711,8 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     [Fact]
     public async Task RetryableFailure_StartsNoSaga()
     {
-        CallbackOutcome outcome = await RunReceiveCallback(
-            Delivered,
-            onReply: (_, _) => ServiceTaskReplyResult.FailedRetryable("the archive is down")
+        CallbackOutcome outcome = await RunReceiveCallback(Delivered, onReply: (_, _) =>
+            ServiceTaskReplyResult.FailedRetryable("the archive is down")
         );
 
         Assert.Equal(HttpStatusCode.InternalServerError, outcome.Status);
@@ -735,14 +723,11 @@ public class WorkflowEngineCallbackControllerMailboxTests : ApiTestBase
     public async Task TheClosedSignal_RunsTheTimeoutHandler_WhoseCompletionCarriesOn()
     {
         bool timeoutHandled = false;
-        CallbackOutcome outcome = await RunReceiveCallback(
-            Closed,
-            onTimeout: _ =>
-            {
-                timeoutHandled = true;
-                return ServiceTaskResult.Completed();
-            }
-        );
+        CallbackOutcome outcome = await RunReceiveCallback(Closed, onTimeout: _ =>
+        {
+            timeoutHandled = true;
+            return ServiceTaskResult.Completed();
+        });
 
         Assert.True(timeoutHandled);
         Assert.Equal(HttpStatusCode.OK, outcome.Status);

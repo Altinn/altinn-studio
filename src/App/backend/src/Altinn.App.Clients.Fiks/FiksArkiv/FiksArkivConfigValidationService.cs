@@ -62,8 +62,8 @@ internal sealed class FiksArkivConfigValidationService : IHostedService
     /// </summary>
     private void ValidateProcessShape(IReadOnlyList<ProcessTask> processTasks)
     {
-        string errorAction =
-            _fiksArkivSettings.ErrorHandling?.GetActionOrDefault() ?? FiksArkivErrorHandlingSettings.DefaultAction;
+        string errorAction = _fiksArkivSettings.ErrorHandling?.GetActionOrDefault()
+            ?? FiksArkivErrorHandlingSettings.DefaultAction;
 
         foreach (ProcessTask task in processTasks)
         {

@@ -217,15 +217,12 @@ public class ProcessingStatusAcquirerTests
         var destination = Assert.IsType<ProcessState>(transition.NewProcessState);
         Assert.Equal(prepared.ProcessStateChange.OldProcessState?.Started, destination.Started);
         var events = Assert.IsType<List<InstanceEvent>>(transition.Events);
-        Assert.All(
-            events,
-            instanceEvent =>
-            {
-                Assert.Equal(_executionReferenceTime.UtcDateTime, instanceEvent.Created);
-                Assert.Equal(PartyId, instanceEvent.User.UserId);
-                Assert.Equal(destination.Started, instanceEvent.ProcessInfo.Started);
-            }
-        );
+        Assert.All(events, instanceEvent =>
+        {
+            Assert.Equal(_executionReferenceTime.UtcDateTime, instanceEvent.Created);
+            Assert.Equal(PartyId, instanceEvent.User.UserId);
+            Assert.Equal(destination.Started, instanceEvent.ProcessInfo.Started);
+        });
         Assert.Equal(historicalState, JsonSerializer.Serialize(events[0].ProcessInfo));
         Assert.All(events.Skip(1), instanceEvent => Assert.Equivalent(destination, instanceEvent.ProcessInfo));
         if (destination.CurrentTask is { } task)
@@ -266,17 +263,13 @@ public class ProcessingStatusAcquirerTests
         );
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            setup.Acquire(
-                setup.CreatePayload(),
-                Guid.NewGuid(),
-                snapshot =>
+            setup.Acquire(setup.CreatePayload(), Guid.NewGuid(), snapshot =>
+            {
+                if (mismatch is "missing-original")
                 {
-                    if (mismatch is "missing-original")
-                    {
-                        snapshot.Data.Clear();
-                    }
+                    snapshot.Data.Clear();
                 }
-            )
+            })
         );
 
         setup.WorkflowEngineService.VerifyNoOtherCalls();
@@ -361,10 +354,8 @@ public class ProcessingStatusAcquirerTests
     {
         var setup = new Setup();
 
-        ProcessingStatusAcquisition result = await setup.Acquire(
-            setup.CreatePayload(),
-            Guid.NewGuid(),
-            instance => instance.Process = null
+        ProcessingStatusAcquisition result = await setup.Acquire(setup.CreatePayload(), Guid.NewGuid(), instance =>
+            instance.Process = null
         );
 
         Assert.IsType<ProcessingStatusAcquisition.Rejected>(result);

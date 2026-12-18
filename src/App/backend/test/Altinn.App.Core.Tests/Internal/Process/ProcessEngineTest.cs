@@ -473,9 +473,9 @@ public sealed partial class ProcessEngineTest
         using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(payload);
         document.RootElement.GetProperty("instanceVersion").GetInt32().Should().Be(7);
         document.RootElement.GetProperty("processStateVersion").GetInt32().Should().Be(2);
-        WorkflowCallbackState callbackState =
-            System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(payload)
-            ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
+        WorkflowCallbackState callbackState = System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(
+            payload
+        ) ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
         callbackState.Instance.DataValues["snapshot"].Should().Be("post-action-authoritative");
     }
 
@@ -586,9 +586,9 @@ public sealed partial class ProcessEngineTest
         string payload = fixture
             .ServiceProvider.GetRequiredService<WorkflowStateSigner>()
             .Verify(enqueuedState!, SigningDomain.CallbackState);
-        WorkflowCallbackState callbackState =
-            System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(payload)
-            ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
+        WorkflowCallbackState callbackState = System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(
+            payload
+        ) ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
         callbackState.Instance.DataValues["signature"].Should().Be("persisted");
         callbackState.InstanceVersion.Should().Be(21);
         callbackState.ProcessStateVersion.Should().Be(13);
@@ -1414,14 +1414,12 @@ public sealed partial class ProcessEngineTest
             }
         );
         Assert.True(result.Success);
-        IInvocation enqueue = Assert.Single(
-            fixture.Mock<IWorkflowEngineService>().Invocations,
-            invocation => invocation.Method.Name == nameof(IWorkflowEngineService.EnqueueAndWaitForProcessNext)
+        IInvocation enqueue = Assert.Single(fixture.Mock<IWorkflowEngineService>().Invocations, invocation =>
+            invocation.Method.Name == nameof(IWorkflowEngineService.EnqueueAndWaitForProcessNext)
         );
         Assert.Equal(language, enqueue.Arguments[4]);
-        IInvocation navigation = Assert.Single(
-            fixture.Mock<IProcessNavigator>().Invocations,
-            invocation => invocation.Method.Name == nameof(IProcessNavigator.GetNextTask)
+        IInvocation navigation = Assert.Single(fixture.Mock<IProcessNavigator>().Invocations, invocation =>
+            invocation.Method.Name == nameof(IProcessNavigator.GetNextTask)
         );
         Assert.Equal(expected, ((IInstanceDataAccessor)navigation.Arguments[0]!).Language);
     }
@@ -1454,9 +1452,8 @@ public sealed partial class ProcessEngineTest
 
         Assert.True(result.Success);
         // The navigator evaluates the gateways after the start event with this accessor.
-        IInvocation navigation = Assert.Single(
-            fixture.Mock<IProcessNavigator>().Invocations,
-            invocation => invocation.Method.Name == nameof(IProcessNavigator.GetNextTask)
+        IInvocation navigation = Assert.Single(fixture.Mock<IProcessNavigator>().Invocations, invocation =>
+            invocation.Method.Name == nameof(IProcessNavigator.GetNextTask)
         );
         Assert.Equal(expected, ((IInstanceDataAccessor)navigation.Arguments[0]!).Language);
     }

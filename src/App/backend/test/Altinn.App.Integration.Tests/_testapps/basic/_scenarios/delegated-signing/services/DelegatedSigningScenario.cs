@@ -69,40 +69,29 @@ internal sealed class SigningProbe : IEndpointConfigurator
 
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/delegated-signing/reset",
-            (SigningSetup setup) =>
+        app.MapPost("/test/delegated-signing/reset", (SigningSetup setup) =>
+        {
+            lock (_gate)
             {
-                lock (_gate)
-                {
-                    _setup = setup;
-                    _providerCalls = 0;
-                    _delegations.Clear();
-                    _revocations.Clear();
-                    _correspondences.Clear();
-                    _delegationRecipients.Clear();
-                    _notificationRecipients.Clear();
-                }
-                return Results.Ok();
+                _setup = setup;
+                _providerCalls = 0;
+                _delegations.Clear();
+                _revocations.Clear();
+                _correspondences.Clear();
+                _delegationRecipients.Clear();
+                _notificationRecipients.Clear();
             }
-        );
-        app.MapGet(
-            "/test/delegated-signing/state",
-            () =>
+            return Results.Ok();
+        });
+        app.MapGet("/test/delegated-signing/state", () =>
+        {
+            lock (_gate)
             {
-                lock (_gate)
-                {
-                    return Results.Ok(
-                        new SigningProbeState(
-                            _providerCalls,
-                            [.. _delegations],
-                            [.. _revocations],
-                            [.. _correspondences]
-                        )
-                    );
-                }
+                return Results.Ok(
+                    new SigningProbeState(_providerCalls, [.. _delegations], [.. _revocations], [.. _correspondences])
+                );
             }
-        );
+        });
     }
 
     public string? OrganizationSignee

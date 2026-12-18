@@ -173,16 +173,14 @@ public sealed class HealthPathsTests : IDisposable
     {
         RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
         RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
-        await using WebApplication app = await Start(
-            _platformHostName,
-            services =>
-                services
-                    .AddHealthChecks()
-                    .AddCheck(
-                        "app_dependency",
-                        () => HealthCheckResult.Unhealthy("The dependency is down."),
-                        tags: tag is null ? [] : [tag]
-                    )
+        await using WebApplication app = await Start(_platformHostName, services =>
+            services
+                .AddHealthChecks()
+                .AddCheck(
+                    "app_dependency",
+                    () => HealthCheckResult.Unhealthy("The dependency is down."),
+                    tags: tag is null ? [] : [tag]
+                )
         );
         using HttpClient client = ClientFor(app);
 
@@ -213,14 +211,11 @@ public sealed class HealthPathsTests : IDisposable
     [Fact]
     public async Task EveryPath_IsAnswered_WithTheAppsOwnPipeline()
     {
-        await using WebApplication app = await Start(
-            _platformHostName,
-            configurePipeline: app =>
-            {
-                app.UseHealthChecks("/health");
-                app.MapControllers();
-            }
-        );
+        await using WebApplication app = await Start(_platformHostName, configurePipeline: app =>
+        {
+            app.UseHealthChecks("/health");
+            app.MapControllers();
+        });
         using HttpClient client = ClientFor(app);
 
         Assert.Equal(

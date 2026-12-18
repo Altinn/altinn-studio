@@ -428,8 +428,7 @@ public sealed record FiksArkivDataModelBinding
                 $"{propertyName}.{nameof(Field)} configuration is required, but missing."
             );
 
-        Type type =
-            appModelResolver.GetModelType(dataType.AppLogic.ClassRef)
+        Type type = appModelResolver.GetModelType(dataType.AppLogic.ClassRef)
             ?? throw new FiksArkivConfigurationException(
                 $"{propertyName}.{nameof(DataType)}->{DataType} does not resolve to a valid model: {dataType.AppLogic.ClassRef}"
             );

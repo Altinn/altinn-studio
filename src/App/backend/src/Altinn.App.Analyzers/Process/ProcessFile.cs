@@ -56,9 +56,8 @@ internal static class ProcessFile
 
     /// <summary>The app's process file; see <see cref="AdditionalFiles.Single"/>.</summary>
     internal static AdditionalText? FindSingle(ImmutableArray<AdditionalText> additionalFiles) =>
-        AdditionalFiles.Single(
-            additionalFiles,
-            file => NormalizedPath(file).EndsWith(RelativePath, StringComparison.OrdinalIgnoreCase)
+        AdditionalFiles.Single(additionalFiles, file =>
+            NormalizedPath(file).EndsWith(RelativePath, StringComparison.OrdinalIgnoreCase)
         );
 
     /// <summary>

@@ -634,10 +634,9 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         using var response = await client.GetAsync(wellKnownUrl, cancellationToken);
         response.EnsureSuccessStatusCode();
 
-        var metadata =
-            await response.Content.ReadFromJsonAsync<OAuthAuthorizationServerMetadata>(
-                cancellationToken: cancellationToken
-            ) ?? throw new JsonException("Well-known metadata response was null");
+        var metadata = await response.Content.ReadFromJsonAsync<OAuthAuthorizationServerMetadata>(
+            cancellationToken: cancellationToken
+        ) ?? throw new JsonException("Well-known metadata response was null");
 
         // STJ `required` enforces presence, not non-nullness — `{"issuer":null}` deserializes fine.
         if (string.IsNullOrWhiteSpace(metadata.Issuer))

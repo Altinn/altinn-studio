@@ -37,8 +37,7 @@ internal static class JsonWebKeyConverter
         try
         {
             string decoded = Encoding.UTF8.GetString(System.Convert.FromBase64String(jwkBase64));
-            var deserialized =
-                JsonSerializer.Deserialize<JwkWrapper>(decoded)
+            var deserialized = JsonSerializer.Deserialize<JwkWrapper>(decoded)
                 ?? throw new MaskinportenConfigurationException(
                     $"Literal null value for property MaskinportenSettings.{nameof(MaskinportenSettings.JwkBase64)}."
                 );

@@ -78,27 +78,24 @@ internal class PreviousDataAccessor : IInstanceDataAccessor
     public async Task<IFormDataWrapper> GetFormDataWrapper(DataElementIdentifier dataElementIdentifier)
     {
         var data = await _previousDataCache
-            .GetOrAdd(
-                dataElementIdentifier,
-                async id =>
+            .GetOrAdd(dataElementIdentifier, async id =>
+            {
+                var dataType = this.GetDataType(id);
+                if (dataType.AppLogic?.ClassRef is null)
                 {
-                    var dataType = this.GetDataType(id);
-                    if (dataType.AppLogic?.ClassRef is null)
-                    {
-                        throw new InvalidOperationException(
-                            $"Data element {id.Id} is of data type {dataType.Id} which doesn't have app logic in application metadata and cant be used as form data"
-                        );
-                    }
-                    var dataElement = GetDataElement(id);
-                    var binaryData = await GetBinaryData(id).ConfigureAwait(false);
-
-                    return FormDataWrapperFactory.Create(
-                        _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement),
-                        dataType,
-                        dataElement
+                    throw new InvalidOperationException(
+                        $"Data element {id.Id} is of data type {dataType.Id} which doesn't have app logic in application metadata and cant be used as form data"
                     );
                 }
-            )
+                var dataElement = GetDataElement(id);
+                var binaryData = await GetBinaryData(id).ConfigureAwait(false);
+
+                return FormDataWrapperFactory.Create(
+                    _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement),
+                    dataType,
+                    dataElement
+                );
+            })
             .ConfigureAwait(false);
 
         return data.Copy();

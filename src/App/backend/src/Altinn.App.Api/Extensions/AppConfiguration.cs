@@ -82,11 +82,9 @@ internal static class AppConfiguration
         string[] below = [UserSecretsFile, $"appsettings.{environment.EnvironmentName}.json", "appsettings.json"];
         foreach (string file in below)
         {
-            int index = IndexOf(
-                sources,
-                source =>
-                    source is JsonConfigurationSource json
-                    && string.Equals(Path.GetFileName(json.Path), file, StringComparison.OrdinalIgnoreCase)
+            int index = IndexOf(sources, source =>
+                source is JsonConfigurationSource json
+                && string.Equals(Path.GetFileName(json.Path), file, StringComparison.OrdinalIgnoreCase)
             );
             if (index >= 0)
             {

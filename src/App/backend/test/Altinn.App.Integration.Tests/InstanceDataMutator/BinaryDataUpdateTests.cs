@@ -79,9 +79,8 @@ public sealed class BinaryDataUpdateTests(ITestOutputHelper output, AppFixtureCl
 
         using var updatedInstanceResponse = await fixture.Instances.Get(token, readInstantiationResponse);
         using var readUpdatedInstanceResponse = await updatedInstanceResponse.Read<Instance>();
-        DataElement updatedAttachment = Assert.Single(
-            readUpdatedInstanceResponse.Data.Model!.Data,
-            dataElement => dataElement.DataType == "attachment"
+        DataElement updatedAttachment = Assert.Single(readUpdatedInstanceResponse.Data.Model!.Data, dataElement =>
+            dataElement.DataType == "attachment"
         );
         Assert.Equal(readUploadResponse.Data.Model!.NewDataElementId.ToString(), updatedAttachment.Id);
 

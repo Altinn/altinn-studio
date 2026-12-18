@@ -21,23 +21,17 @@ internal sealed class EndedTasksProbe : IEndpointConfigurator, IOnTaskEndingHand
 
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/task-validation/reset",
-            () =>
-            {
-                lock (_gate)
-                    _endedTasks.Clear();
-                return Results.Ok();
-            }
-        );
-        app.MapGet(
-            "/test/task-validation/ended-tasks",
-            () =>
-            {
-                lock (_gate)
-                    return Results.Ok(_endedTasks.ToArray());
-            }
-        );
+        app.MapPost("/test/task-validation/reset", () =>
+        {
+            lock (_gate)
+                _endedTasks.Clear();
+            return Results.Ok();
+        });
+        app.MapGet("/test/task-validation/ended-tasks", () =>
+        {
+            lock (_gate)
+                return Results.Ok(_endedTasks.ToArray());
+        });
     }
 
     public bool ShouldRunForTask(string taskId) => true;

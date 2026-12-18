@@ -63,23 +63,17 @@ public sealed class LifecycleStageRecoveryEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/lifecycle-stage-recovery/reset",
-            () =>
-            {
-                LifecycleStageRecoveryState.Reset();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/lifecycle-stage-recovery/reset", () =>
+        {
+            LifecycleStageRecoveryState.Reset();
+            return Results.Ok();
+        });
 
-        app.MapPost(
-            "/test/lifecycle-stage-recovery/allow-stage-b",
-            () =>
-            {
-                LifecycleStageRecoveryState.SetBlockStageB(false);
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/lifecycle-stage-recovery/allow-stage-b", () =>
+        {
+            LifecycleStageRecoveryState.SetBlockStageB(false);
+            return Results.Ok();
+        });
     }
 }
 

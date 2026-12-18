@@ -371,9 +371,8 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         for (var index = 0; index < keys.Length - 1; index++)
         {
             var (currentKey, currentGroupIndex) = ParseKeyPart(keys[index]);
-            var currentProp = Array.Find(
-                currentModel.GetType().GetProperties(),
-                p => IsPropertyWithJsonName(p, currentKey)
+            var currentProp = Array.Find(currentModel.GetType().GetProperties(), p =>
+                IsPropertyWithJsonName(p, currentKey)
             );
             if (currentProp is null)
             {

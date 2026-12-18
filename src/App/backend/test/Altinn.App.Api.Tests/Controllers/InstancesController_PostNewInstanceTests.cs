@@ -566,17 +566,13 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         string org = "tdd";
         string app = "permissive-app";
         int instanceOwnerPartyId = 501337;
-        using HttpClient client = GetRootedClient(
-            org,
-            app,
-            configureServices: services =>
-            {
-                services.RemoveAll<IWorkflowEngineClient>();
-                services.AddSingleton<IWorkflowEngineClient>(
-                    new RejectingWorkflowEngineClient(HttpStatusCode.TooManyRequests)
-                );
-            }
-        );
+        using HttpClient client = GetRootedClient(org, app, configureServices: services =>
+        {
+            services.RemoveAll<IWorkflowEngineClient>();
+            services.AddSingleton<IWorkflowEngineClient>(
+                new RejectingWorkflowEngineClient(HttpStatusCode.TooManyRequests)
+            );
+        });
         string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
 
@@ -626,17 +622,11 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         string org = "tdd";
         string app = "permissive-app";
         int instanceOwnerPartyId = 501337;
-        using HttpClient client = GetRootedClient(
-            org,
-            app,
-            configureServices: services =>
-            {
-                services.RemoveAll<IWorkflowEngineClient>();
-                services.AddSingleton<IWorkflowEngineClient>(
-                    new RejectingWorkflowEngineClient(HttpStatusCode.Conflict)
-                );
-            }
-        );
+        using HttpClient client = GetRootedClient(org, app, configureServices: services =>
+        {
+            services.RemoveAll<IWorkflowEngineClient>();
+            services.AddSingleton<IWorkflowEngineClient>(new RejectingWorkflowEngineClient(HttpStatusCode.Conflict));
+        });
         string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
 
@@ -752,12 +742,10 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     {
         var progress = new AuthorizerProgress();
 
-        await AssertTheInstanceIsKept(
-            new FailingWorkflow("StartTask"),
-            services =>
-                services
-                    .AddSingleton(progress)
-                    .AddTransientUserActionAuthorizerForActionInAllTasks<UnavailableAuthorizer>("delete")
+        await AssertTheInstanceIsKept(new FailingWorkflow("StartTask"), services =>
+            services
+                .AddSingleton(progress)
+                .AddTransientUserActionAuthorizerForActionInAllTasks<UnavailableAuthorizer>("delete")
         );
 
         Assert.True(progress.Completed);
@@ -768,12 +756,10 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
     {
         var progress = new AuthorizerProgress();
 
-        await AssertTheInstanceIsKept(
-            new FailingWorkflow("StartTask"),
-            services =>
-                services
-                    .AddSingleton(progress)
-                    .AddTransientUserActionAuthorizerForActionInAllTasks<ReleaseAndClaimAgain>("delete")
+        await AssertTheInstanceIsKept(new FailingWorkflow("StartTask"), services =>
+            services
+                .AddSingleton(progress)
+                .AddTransientUserActionAuthorizerForActionInAllTasks<ReleaseAndClaimAgain>("delete")
         );
 
         Assert.True(progress.Completed);
@@ -972,29 +958,25 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         Action<IServiceCollection>? configureServices = null
     )
     {
-        HttpClient client = GetRootedClient(
-            org,
-            app,
-            configureServices: services =>
-            {
-                services.RemoveAll<IWorkflowEngineClient>();
-                services.AddSingleton<IWorkflowEngineClient>(sp => new AcceptedFailingWorkflowEngineClient(
-                    workflow.FailedStep,
-                    workflow.FailsInALaterWorkflow,
-                    workflow.ClaimsTheInstance
-                        ? instanceGuid =>
-                            ClaimInstance(
-                                (IInstanceClientWithStorageMetadata)sp.GetRequiredService<IInstanceClient>(),
-                                org,
-                                app,
-                                instanceOwnerPartyId,
-                                instanceGuid
-                            )
-                        : null
-                ));
-                configureServices?.Invoke(services);
-            }
-        );
+        HttpClient client = GetRootedClient(org, app, configureServices: services =>
+        {
+            services.RemoveAll<IWorkflowEngineClient>();
+            services.AddSingleton<IWorkflowEngineClient>(sp => new AcceptedFailingWorkflowEngineClient(
+                workflow.FailedStep,
+                workflow.FailsInALaterWorkflow,
+                workflow.ClaimsTheInstance
+                    ? instanceGuid =>
+                        ClaimInstance(
+                            (IInstanceClientWithStorageMetadata)sp.GetRequiredService<IInstanceClient>(),
+                            org,
+                            app,
+                            instanceOwnerPartyId,
+                            instanceGuid
+                        )
+                    : null
+            ));
+            configureServices?.Invoke(services);
+        });
         string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
         return client;
@@ -1397,9 +1379,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             .Returns(
                 async (IInstanceDataAccessor sourceData) =>
                 {
-                    DataElement dataElement = Assert.Single(
-                        sourceData.Instance.Data,
-                        element => element.DataType == "default"
+                    DataElement dataElement = Assert.Single(sourceData.Instance.Data, element =>
+                        element.DataType == "default"
                     );
                     _ = await sourceData.GetFormData(new DataElementIdentifier(Guid.Parse(dataElement.Id)));
                     return null;

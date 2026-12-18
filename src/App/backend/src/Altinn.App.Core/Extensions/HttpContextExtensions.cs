@@ -45,8 +45,8 @@ public static class HttpContextExtensions
     {
         maxLength ??= int.MaxValue; // about 2 GB (if we need more we should save directly to storage)
         // If the request has a too large content length, return null and error
-        var contentLength =
-            request.ContentLength ?? throw new InvalidOperationException("Content-Length header is missing");
+        var contentLength = request.ContentLength
+            ?? throw new InvalidOperationException("Content-Length header is missing");
         if (contentLength > maxLength)
         {
             return (null, contentLength);

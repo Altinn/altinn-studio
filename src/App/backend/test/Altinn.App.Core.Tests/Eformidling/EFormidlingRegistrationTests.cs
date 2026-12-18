@@ -47,17 +47,12 @@ public class EFormidlingRegistrationTests
 
         // The built-in implementations are asserted on the descriptors rather than resolved: they pull
         // in the rest of an app's graph, which this container deliberately does not have.
-        Assert.Contains(
-            services,
-            d =>
-                d.ServiceType == typeof(IEFormidlingService)
-                && d.ImplementationType == typeof(DefaultEFormidlingService)
+        Assert.Contains(services, d =>
+            d.ServiceType == typeof(IEFormidlingService) && d.ImplementationType == typeof(DefaultEFormidlingService)
         );
-        Assert.Contains(
-            services,
-            d =>
-                d.ServiceType == typeof(IEFormidlingReceivers)
-                && d.ImplementationType == typeof(DefaultEFormidlingReceivers)
+        Assert.Contains(services, d =>
+            d.ServiceType == typeof(IEFormidlingReceivers)
+            && d.ImplementationType == typeof(DefaultEFormidlingReceivers)
         );
 
         using ServiceProvider provider = services.BuildServiceProvider();

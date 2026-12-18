@@ -79,31 +79,31 @@ public class ProcessFlowUtilsTests
     )]
     [InlineData(
         """
-            <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_2" targetRef="Parallel_1" />
-            <bpmn:parallelGateway id="Parallel_1" />
-            """,
+        <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_2" targetRef="Parallel_1" />
+        <bpmn:parallelGateway id="Parallel_1" />
+        """,
         "Sequence flow 'Flow_5' has targetRef 'Parallel_1', a <bpmn:parallelGateway> element, which the app does not run."
     )]
     [InlineData(
         """
-            <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_2" targetRef="User_1" />
-            <model:userTask xmlns:model="http://www.omg.org/spec/BPMN/20100524/MODEL" id="User_1" />
-            """,
+        <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_2" targetRef="User_1" />
+        <model:userTask xmlns:model="http://www.omg.org/spec/BPMN/20100524/MODEL" id="User_1" />
+        """,
         "Sequence flow 'Flow_5' has targetRef 'User_1', a <model:userTask> element, which the app does not run."
     )]
     [InlineData(
         """
-            <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_2" targetRef="Plain_1" />
-            <task id="Plain_1" />
-            """,
+        <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_2" targetRef="Plain_1" />
+        <task id="Plain_1" />
+        """,
         "Sequence flow 'Flow_5' has targetRef 'Plain_1', a <task> element without the BPMN namespace, which the app "
             + "does not run."
     )]
     [InlineData(
         """
-            <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_2" targetRef="Foreign_1" />
-            <foo:task xmlns:foo="urn:foo" id="Foreign_1" />
-            """,
+        <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_2" targetRef="Foreign_1" />
+        <foo:task xmlns:foo="urn:foo" id="Foreign_1" />
+        """,
         "Sequence flow 'Flow_5' has targetRef 'Foreign_1', a <foo:task> element without the BPMN namespace, which "
             + "the app does not run."
     )]
@@ -174,9 +174,9 @@ public class ProcessFlowUtilsTests
     [InlineData("""<bpmn:sequenceFlow id="Flow_X" sourceRef="EndEvent_1" targetRef="Nowhere" />""")]
     [InlineData(
         """
-            <bpmn:parallelGateway id="Parallel_1" />
-            <bpmn:sequenceFlow id="Flow_X" sourceRef="Parallel_1" targetRef="Nowhere" />
-            """
+        <bpmn:parallelGateway id="Parallel_1" />
+        <bpmn:sequenceFlow id="Flow_X" sourceRef="Parallel_1" targetRef="Nowhere" />
+        """
     )]
     public void A_Flow_The_App_Never_Follows_Is_Not_Reported(string extra)
     {
@@ -438,18 +438,18 @@ public class ProcessFlowUtilsTests
     [InlineData("""<bpmn:exclusiveGateway id="Gateway_Unconnected" default="Flow_9" />""")]
     [InlineData(
         """
-            <bpmn:exclusiveGateway id="Gateway_Unconnected">
-              <bpmn:outgoing>Flow_3</bpmn:outgoing>
-            </bpmn:exclusiveGateway>
-            """
+        <bpmn:exclusiveGateway id="Gateway_Unconnected">
+          <bpmn:outgoing>Flow_3</bpmn:outgoing>
+        </bpmn:exclusiveGateway>
+        """
     )]
     [InlineData(
         """
-            <bpmn:task id="Island_1" />
-            <bpmn:task id="Island_2" />
-            <bpmn:sequenceFlow id="Flow_Island" sourceRef="Island_1" targetRef="Island_2" />
-            <bpmn:sequenceFlow id="Flow_Island_2" sourceRef="Island_1" targetRef="Nowhere" />
-            """
+        <bpmn:task id="Island_1" />
+        <bpmn:task id="Island_2" />
+        <bpmn:sequenceFlow id="Flow_Island" sourceRef="Island_1" targetRef="Island_2" />
+        <bpmn:sequenceFlow id="Flow_Island_2" sourceRef="Island_1" targetRef="Nowhere" />
+        """
     )]
     public void A_Node_No_Start_Event_Reaches_Is_Not_Checked(string unreached)
     {
@@ -1197,13 +1197,12 @@ public class ProcessFlowUtilsTests
         return diagnostics;
     }
 
-    private static string Process(string elements) =>
-        $"""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
-              <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
-            {elements}
-              </bpmn:process>
-            </bpmn:definitions>
-            """;
+    private static string Process(string elements) => $"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
+          <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
+        {elements}
+          </bpmn:process>
+        </bpmn:definitions>
+        """;
 }

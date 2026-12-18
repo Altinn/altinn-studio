@@ -258,9 +258,8 @@ public sealed class MaskinportenSettingsProvisioningTests
         await host.StartAsync();
         await host.StopAsync();
 
-        FakeLogRecord startupLine = Assert.Single(
-            host.Services.GetFakeLogCollector().GetSnapshot(),
-            log => log.Level == LogLevel.Information && log.Message.Contains(_fileName, StringComparison.Ordinal)
+        FakeLogRecord startupLine = Assert.Single(host.Services.GetFakeLogCollector().GetSnapshot(), log =>
+            log.Level == LogLevel.Information && log.Message.Contains(_fileName, StringComparison.Ordinal)
         );
         Assert.Contains(tempDirectory.Path, startupLine.Message, StringComparison.Ordinal);
         Assert.Contains("is not ready until it has", startupLine.Message, StringComparison.Ordinal);
@@ -314,11 +313,9 @@ public sealed class MaskinportenSettingsProvisioningTests
         await host.StartAsync();
         await host.StopAsync();
 
-        FakeLogRecord startupLine = Assert.Single(
-            host.Services.GetFakeLogCollector().GetSnapshot(),
-            log =>
-                log.Level == LogLevel.Information
-                && log.Message.Contains("No Maskinporten client is stored", StringComparison.Ordinal)
+        FakeLogRecord startupLine = Assert.Single(host.Services.GetFakeLogCollector().GetSnapshot(), log =>
+            log.Level == LogLevel.Information
+            && log.Message.Contains("No Maskinporten client is stored", StringComparison.Ordinal)
         );
         Assert.Contains("The app starts without one", startupLine.Message, StringComparison.Ordinal);
         Assert.Contains("studioctl app maskinporten set", startupLine.Message, StringComparison.Ordinal);
@@ -343,9 +340,8 @@ public sealed class MaskinportenSettingsProvisioningTests
 
         var settings = host.Services.GetRequiredService<IOptions<MaskinportenSettings>>().Value;
         Assert.Equal("provisioned-client", settings.ClientId);
-        Assert.DoesNotContain(
-            host.Services.GetFakeLogCollector().GetSnapshot(),
-            log => log.Message.Contains("No Maskinporten client is stored", StringComparison.Ordinal)
+        Assert.DoesNotContain(host.Services.GetFakeLogCollector().GetSnapshot(), log =>
+            log.Message.Contains("No Maskinporten client is stored", StringComparison.Ordinal)
         );
     }
 

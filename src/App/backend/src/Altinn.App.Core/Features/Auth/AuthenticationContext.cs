@@ -90,8 +90,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                 // callback auth handler has already validated against the token.
                 if (WorkflowCallbackAuthentication.IsCallback(httpContext.User))
                 {
-                    var appId =
-                        ResolveAppFromRoute(httpContext)
+                    var appId = ResolveAppFromRoute(httpContext)
                         ?? throw new AuthenticationContextException(
                             "Workflow-engine callback request is missing the org/app route values required to identify the app."
                         );

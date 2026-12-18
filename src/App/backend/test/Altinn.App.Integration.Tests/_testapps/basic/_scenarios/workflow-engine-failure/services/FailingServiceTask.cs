@@ -37,14 +37,11 @@ public sealed class WorkflowEngineFailureEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/workflow-engine-failure/reset",
-            () =>
-            {
-                WorkflowEngineFailureState.Reset();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/workflow-engine-failure/reset", () =>
+        {
+            WorkflowEngineFailureState.Reset();
+            return Results.Ok();
+        });
 
         // Moves the instance into Task_Service the way v8 committed a transition into a service task whose run then
         // failed: one process write with its events, and no process status, which v8 did not know.
@@ -86,14 +83,11 @@ public sealed class WorkflowEngineFailureEndpoints : IEndpointConfigurator
             }
         );
 
-        app.MapPost(
-            "/test/workflow-engine-failure/allow-service-task",
-            () =>
-            {
-                WorkflowEngineFailureState.SetFailServiceTask(false);
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/workflow-engine-failure/allow-service-task", () =>
+        {
+            WorkflowEngineFailureState.SetFailServiceTask(false);
+            return Results.Ok();
+        });
     }
 
     private static InstanceEvent CreateEvent(Instance instance, InstanceEventType eventType, ProcessState process) =>

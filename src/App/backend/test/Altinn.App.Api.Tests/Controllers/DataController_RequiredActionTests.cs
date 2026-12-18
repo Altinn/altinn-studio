@@ -234,20 +234,13 @@ public class DataController_RequiredActionTests : ApiTestBase
     }
 
     private HttpClient GetRootedOrgClient() =>
-        GetRootedOrgClient(
-            OrgId,
-            AppId,
-            serviceOwnerOrg: OrgId,
-            configureServices: services => SetupAuthorizationMock(services, true)
+        GetRootedOrgClient(OrgId, AppId, serviceOwnerOrg: OrgId, configureServices: services =>
+            SetupAuthorizationMock(services, true)
         );
 
     private HttpClient GetRootedUserClient() =>
-        GetRootedUserClient(
-            OrgId,
-            AppId,
-            UserId,
-            InstanceOwnerPartyId,
-            configureServices: services => SetupAuthorizationMock(services, false)
+        GetRootedUserClient(OrgId, AppId, UserId, InstanceOwnerPartyId, configureServices: services =>
+            SetupAuthorizationMock(services, false)
         );
 
     private static void SetupAuthorizationMock(IServiceCollection services, bool hasOrgAuthorization)

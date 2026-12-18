@@ -204,8 +204,7 @@ public class ArkivmeldingTests
         void Add(string filename, string targetNamespace)
         {
             string resource = $"Altinn.App.Core.Tests.Eformidling.Models.Schema.{filename}";
-            using Stream stream =
-                Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)
+            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)
                 ?? throw new InvalidOperationException($"Embedded schema '{resource}' was not found.");
             using XmlReader reader = XmlReader.Create(stream);
             schemas.Add(targetNamespace, reader);

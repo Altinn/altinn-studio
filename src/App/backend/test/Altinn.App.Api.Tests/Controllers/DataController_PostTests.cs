@@ -110,13 +110,11 @@ public class DataController_PostTests : ApiTestBase
         var parsedResponse = await VerifyStatusAndDeserialize<DataPostResponse>(response, HttpStatusCode.OK);
         Assert.Equal(2, parsedResponse.NewDataModels.Count);
 
-        var existingResponse = Assert.Single(
-            parsedResponse.NewDataModels,
-            r => r.DataElementId.ToString() == _formElementId
+        var existingResponse = Assert.Single(parsedResponse.NewDataModels, r =>
+            r.DataElementId.ToString() == _formElementId
         );
-        var newResponse = Assert.Single(
-            parsedResponse.NewDataModels,
-            r => r.DataElementId.ToString() != _formElementId
+        var newResponse = Assert.Single(parsedResponse.NewDataModels, r =>
+            r.DataElementId.ToString() != _formElementId
         );
 
         var existingData = existingResponse.Data.Should().BeOfType<JsonElement>().Which.Deserialize<Skjema>()!;

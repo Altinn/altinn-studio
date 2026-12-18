@@ -232,14 +232,11 @@ public sealed class WorkflowEngineMailboxEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/workflow-engine-mailbox/reset",
-            () =>
-            {
-                MailboxExchangeRecorder.Reset();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/workflow-engine-mailbox/reset", () =>
+        {
+            MailboxExchangeRecorder.Reset();
+            return Results.Ok();
+        });
 
         app.MapGet("/test/workflow-engine-mailbox/state", () => Results.Json(MailboxExchangeRecorder.Snapshot()));
 

@@ -25,12 +25,10 @@ internal sealed class IntegrationPaymentProcessor : IPaymentProcessor, IEndpoint
 
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/payment/complete/{paymentId}",
-            (string paymentId) =>
-                _payments.TryUpdate(paymentId, PaymentStatus.Paid, PaymentStatus.Created)
-                    ? Results.Ok()
-                    : Results.Conflict()
+        app.MapPost("/test/payment/complete/{paymentId}", (string paymentId) =>
+            _payments.TryUpdate(paymentId, PaymentStatus.Paid, PaymentStatus.Created)
+                ? Results.Ok()
+                : Results.Conflict()
         );
     }
 

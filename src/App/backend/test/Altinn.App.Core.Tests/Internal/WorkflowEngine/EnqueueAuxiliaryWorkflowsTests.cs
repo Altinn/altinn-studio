@@ -116,22 +116,19 @@ public class EnqueueAuxiliaryWorkflowsTests
         Assert.Equal(_instanceId.InstanceGuid, context.InstanceGuid);
         tokens.AssertMintedFor(capturedRequest, commandContext.Actor);
         Assert.Equal(2, capturedRequest.Workflows.Count);
-        Assert.All(
-            capturedRequest.Workflows,
-            enqueued =>
-            {
-                // The commit-time state blob this step executed with becomes each sibling's own state.
-                Assert.Equal(SignedTestState, enqueued.State);
-                // Linked (not dependency-bound) to the primary workflow for ops traversal.
-                WorkflowRef link = Assert.Single(enqueued.Links!);
-                Assert.True(link.IsId);
-                Assert.Equal(_primaryWorkflowId, link.Id);
-                // The factory-assembled directives travel through unchanged.
-                Assert.False(enqueued.IsHead);
-                Assert.False(enqueued.DependsOnHeads);
-                Assert.Null(enqueued.DependsOn);
-            }
-        );
+        Assert.All(capturedRequest.Workflows, enqueued =>
+        {
+            // The commit-time state blob this step executed with becomes each sibling's own state.
+            Assert.Equal(SignedTestState, enqueued.State);
+            // Linked (not dependency-bound) to the primary workflow for ops traversal.
+            WorkflowRef link = Assert.Single(enqueued.Links!);
+            Assert.True(link.IsId);
+            Assert.Equal(_primaryWorkflowId, link.Id);
+            // The factory-assembled directives travel through unchanged.
+            Assert.False(enqueued.IsHead);
+            Assert.False(enqueued.DependsOnHeads);
+            Assert.Null(enqueued.DependsOn);
+        });
     }
 
     [Fact]

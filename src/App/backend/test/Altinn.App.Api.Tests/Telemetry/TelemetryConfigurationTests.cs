@@ -56,14 +56,12 @@ public class TelemetryConfigurationTests
     {
         await using var app = AppBuilder.Build(configData: Exporting());
 
-        Assert.Contains(
-            ExportProcessors(app.Services.GetRequiredService<TracerProvider>()),
-            exporter => exporter.GetType().Name == "OtlpTraceExporter"
+        Assert.Contains(ExportProcessors(app.Services.GetRequiredService<TracerProvider>()), exporter =>
+            exporter.GetType().Name == "OtlpTraceExporter"
         );
         Assert.Single(PeriodicReaders(app.Services.GetRequiredService<MeterProvider>()));
-        Assert.Contains(
-            LogExportProcessors(app.Services.GetRequiredService<LoggerProvider>()),
-            exporter => exporter.GetType().Name == "OtlpLogExporter"
+        Assert.Contains(LogExportProcessors(app.Services.GetRequiredService<LoggerProvider>()), exporter =>
+            exporter.GetType().Name == "OtlpLogExporter"
         );
     }
 
@@ -88,11 +86,9 @@ public class TelemetryConfigurationTests
         await using var app = AppBuilder.Build(configData: Exporting());
 
         var config = app.Services.GetRequiredService<IConfiguration>();
-        Assert.DoesNotContain(
-            config.AsEnumerable(),
-            kvp =>
-                kvp.Key.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase)
-                && kvp.Key != AppServices.OtlpEndpointVariable
+        Assert.DoesNotContain(config.AsEnumerable(), kvp =>
+            kvp.Key.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase)
+            && kvp.Key != AppServices.OtlpEndpointVariable
         );
 
         // The SDK's default interval when the deployment sets none.
@@ -268,8 +264,7 @@ public class TelemetryConfigurationTests
 
     private static Sampler GetSampler(TracerProvider provider)
     {
-        var property =
-            provider.GetType().GetProperty("Sampler", BindingFlags.Instance | BindingFlags.NonPublic)
+        var property = provider.GetType().GetProperty("Sampler", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Sampler internal property not found on TraceProvider");
 
         return (property.GetValue(provider) as Sampler) ?? throw new InvalidOperationException("Sampler not found");

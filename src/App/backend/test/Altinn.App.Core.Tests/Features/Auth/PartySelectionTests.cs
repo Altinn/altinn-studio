@@ -94,14 +94,11 @@ public class PartySelectionTests
     {
         var f = new Fixture();
         var lookups = 0;
-        var auth = f.Parse(
-            [Cookie(OrgPartyId), Cookie(UnresolvablePartyId)],
-            lookupParty: partyId =>
-            {
-                lookups++;
-                return Task.FromResult(f.Lookup(partyId));
-            }
-        );
+        var auth = f.Parse([Cookie(OrgPartyId), Cookie(UnresolvablePartyId)], lookupParty: partyId =>
+        {
+            lookups++;
+            return Task.FromResult(f.Lookup(partyId));
+        });
 
         Assert.Equal(UserPartyId, auth.SelectedPartyId);
 
@@ -131,14 +128,11 @@ public class PartySelectionTests
     {
         var f = new Fixture();
         var lookups = 0;
-        var auth = f.Parse(
-            [Cookie(UnresolvablePartyId)],
-            lookupParty: partyId =>
-            {
-                lookups++;
-                return Task.FromResult(f.Lookup(partyId));
-            }
-        );
+        var auth = f.Parse([Cookie(UnresolvablePartyId)], lookupParty: partyId =>
+        {
+            lookups++;
+            return Task.FromResult(f.Lookup(partyId));
+        });
 
         var details = await auth.LoadDetails(validateSelectedParty: true);
 
@@ -153,12 +147,10 @@ public class PartySelectionTests
     public async Task Transient_Lookup_Failure_Still_Throws()
     {
         var f = new Fixture();
-        var auth = f.Parse(
-            [Cookie(UnresolvablePartyId)],
-            lookupParty: partyId =>
-                partyId == UserPartyId
-                    ? Task.FromResult<Party?>(f.User)
-                    : throw new HttpRequestException("register is down")
+        var auth = f.Parse([Cookie(UnresolvablePartyId)], lookupParty: partyId =>
+            partyId == UserPartyId
+                ? Task.FromResult<Party?>(f.User)
+                : throw new HttpRequestException("register is down")
         );
 
         await Assert.ThrowsAsync<HttpRequestException>(() => auth.LoadDetails(validateSelectedParty: true));
@@ -179,14 +171,11 @@ public class PartySelectionTests
     {
         var f = new Fixture();
         var lookups = 0;
-        var auth = f.Parse(
-            [Cookie(OrgPartyId)],
-            lookupParty: partyId =>
-            {
-                lookups++;
-                return Task.FromResult(f.Lookup(partyId));
-            }
-        );
+        var auth = f.Parse([Cookie(OrgPartyId)], lookupParty: partyId =>
+        {
+            lookups++;
+            return Task.FromResult(f.Lookup(partyId));
+        });
 
         await auth.LoadDetails();
         var party = await auth.LookupSelectedParty();

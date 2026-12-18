@@ -65,10 +65,8 @@ public class WorkflowEngineCallbackControllerCarryTests : ApiTestBase
     private async Task<(string Incoming, string Returned)> RunCallback(Guid? incomingMailboxId)
     {
         var instanceGuid = Guid.NewGuid();
-        using HttpClient client = GetRootedClient(
-            Org,
-            App,
-            configureServices: services => services.AddSingleton<IWorkflowEngineCommand, CarryProbeCommand>()
+        using HttpClient client = GetRootedClient(Org, App, configureServices: services =>
+            services.AddSingleton<IWorkflowEngineCommand, CarryProbeCommand>()
         );
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",

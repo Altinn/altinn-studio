@@ -127,14 +127,11 @@ public class OnTaskEndingHookTests
         // Assert
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Equal([handlers[0], handlers[2]], executed.Select(e => e.Handler));
-        Assert.All(
-            executed,
-            e =>
-            {
-                Assert.Same(context.InstanceDataMutator, e.Context.InstanceDataMutator);
-                Assert.Equal(context.Payload.StepId, e.Context.StepId);
-            }
-        );
+        Assert.All(executed, e =>
+        {
+            Assert.Same(context.InstanceDataMutator, e.Context.InstanceDataMutator);
+            Assert.Equal(context.Payload.StepId, e.Context.StepId);
+        });
     }
 
     [Fact]

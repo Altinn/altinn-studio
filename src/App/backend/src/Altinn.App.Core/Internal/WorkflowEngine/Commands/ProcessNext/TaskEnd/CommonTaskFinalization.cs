@@ -157,8 +157,7 @@ internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
 
                 Type saveToModelType = _appModel.GetModelType(saveToDataType.AppLogic.ClassRef);
 
-                object updatedData =
-                    JsonSerializer.Deserialize(serializedData, saveToModelType)
+                object updatedData = JsonSerializer.Deserialize(serializedData, saveToModelType)
                     ?? throw new JsonException(
                         "Could not deserialize back datamodel after removing shadow fields. Data was \"null\""
                     );
@@ -168,8 +167,7 @@ internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
             else
             {
                 // Remove the shadow fields from the data using JsonSerializer
-                var newData =
-                    JsonSerializer.Deserialize(serializedData, data.GetType())
+                var newData = JsonSerializer.Deserialize(serializedData, data.GetType())
                     ?? throw new JsonException(
                         "Could not deserialize back datamodel after removing shadow fields. Data was \"null\""
                     );

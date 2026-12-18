@@ -145,8 +145,7 @@ public class AppWireContractTests
             .GetManifestResourceNames()
             .Single(name => name.EndsWith("wire-contract.verified.json", StringComparison.Ordinal));
 
-        using var stream =
-            assembly.GetManifestResourceStream(resourceName)
+        using var stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Embedded engine contract '{resourceName}' could not be opened.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();

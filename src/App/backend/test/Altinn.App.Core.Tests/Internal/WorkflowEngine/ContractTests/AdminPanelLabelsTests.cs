@@ -33,8 +33,7 @@ public class AdminPanelLabelsTests
         var resourceName = assembly
             .GetManifestResourceNames()
             .Single(name => name.EndsWith("appWorkflowLabels.json", StringComparison.Ordinal));
-        using var stream =
-            assembly.GetManifestResourceStream(resourceName)
+        using var stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException(
                 $"Embedded admin panel labels '{resourceName}' could not be opened."
             );

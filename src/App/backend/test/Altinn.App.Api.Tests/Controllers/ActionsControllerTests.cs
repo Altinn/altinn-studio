@@ -245,18 +245,14 @@ public class ActionsControllerTests : ApiTestBase
               "error": null
             }
             """;
-        CompareResult<UserActionResponse>(
-            expectedString,
-            content,
-            mutator: actionResponse =>
+        CompareResult<UserActionResponse>(expectedString, content, mutator: actionResponse =>
+        {
+            // Don't compare the instance object
+            if (actionResponse != null)
             {
-                // Don't compare the instance object
-                if (actionResponse != null)
-                {
-                    actionResponse.Instance = new();
-                }
+                actionResponse.Instance = new();
             }
-        );
+        });
     }
 
     [Fact]
@@ -420,8 +416,7 @@ public class ActionsControllerTests : ApiTestBase
             .WhoseValue.Should()
             .BeOfType<JsonElement>()
             .Which;
-        var scheme =
-            schemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
+        var scheme = schemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
             ?? throw new Exception("Failed to deserialize Scheme");
         scheme.TestCustomButtonInput.Should().Be("Hello a");
 
@@ -446,8 +441,7 @@ public class ActionsControllerTests : ApiTestBase
             .WhoseValue.Should()
             .BeOfType<JsonElement>()
             .Which;
-        var updatedScheme =
-            updatedSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
+        var updatedScheme = updatedSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
             ?? throw new Exception("Failed to deserialize Scheme");
         updatedScheme.TestCustomButtonInput.Should().Be("Hello a");
         updatedScheme.TestCustomButtonReadOnlyInput.Should().Be("Her kommer det data fra backend");
@@ -478,8 +472,7 @@ public class ActionsControllerTests : ApiTestBase
             .WhoseValue.Should()
             .BeOfType<JsonElement>()
             .Which;
-        var updatedObsoleteScheme =
-            updatedObsoleteSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
+        var updatedObsoleteScheme = updatedObsoleteSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
             ?? throw new Exception("Failed to deserialize Scheme");
         updatedObsoleteScheme.description.Should().Be("Obsolete data");
 
@@ -629,9 +622,8 @@ public class ActionsControllerTests : ApiTestBase
         string instanceSelfLink = $"https://localhost/{org}/{app}/instances/{instance.Id}";
         Assert.Equal(instanceSelfLink, instance.SelfLinks?.Apps);
         Assert.NotEmpty(instance.Data);
-        Assert.All(
-            instance.Data,
-            dataElement => Assert.Equal($"{instanceSelfLink}/data/{dataElement.Id}", dataElement.SelfLinks?.Apps)
+        Assert.All(instance.Data, dataElement =>
+            Assert.Equal($"{instanceSelfLink}/data/{dataElement.Id}", dataElement.SelfLinks?.Apps)
         );
     }
 
@@ -777,8 +769,8 @@ public class FillAction : IUserAction
                 );
                 break;
             case "update":
-                var dataType =
-                    context.DataMutator.GetDataType("Scheme") ?? throw new Exception("DataType \"Scheme\" not found");
+                var dataType = context.DataMutator.GetDataType("Scheme")
+                    ?? throw new Exception("DataType \"Scheme\" not found");
                 var originalDataElement = context.DataMutator.GetDataElementsForType(dataType).First();
                 var data = await context.DataMutator.GetFormData<Scheme>(originalDataElement);
 

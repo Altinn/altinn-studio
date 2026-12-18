@@ -84,8 +84,7 @@ internal sealed class AltinnCdnClient : IAltinnCdnClient
             return null;
         }
 
-        var orgDetails =
-            orgElement.Deserialize<AltinnCdnOrgDetails>(_jsonOptions)
+        var orgDetails = orgElement.Deserialize<AltinnCdnOrgDetails>(_jsonOptions)
             ?? throw new JsonException($"Org '{appMetadata.Org}' deserialized to null");
 
         // Inject Digdir's organization number for TTD, because TTD does not have an organization number

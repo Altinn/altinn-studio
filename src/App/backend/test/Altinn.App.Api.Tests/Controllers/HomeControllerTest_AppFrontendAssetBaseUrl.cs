@@ -61,10 +61,8 @@ public class HomeControllerTest_AppFrontendAssetBaseUrl : ApiTestBase
     {
         OverrideAppSetting("AppSettings:AppFrontendAssetBaseUrl", "/configured/frontend/");
 
-        using var client = GetRootedClient(
-            Org,
-            App,
-            configureServices: services => ConfigureStatelessAnonymousApp(services, environment)
+        using var client = GetRootedClient(Org, App, configureServices: services =>
+            ConfigureStatelessAnonymousApp(services, environment)
         );
         using var response = await client.GetAsync($"{Org}/{App}/?frontendVersion=9.0.0-preview.6");
         var html = await response.Content.ReadAsStringAsync();
@@ -83,10 +81,8 @@ public class HomeControllerTest_AppFrontendAssetBaseUrl : ApiTestBase
     [Fact]
     public async Task Index_IgnoresFrontendVersionQueryParameterInProduction()
     {
-        using var client = GetRootedClient(
-            Org,
-            App,
-            configureServices: services => ConfigureStatelessAnonymousApp(services, Environments.Production)
+        using var client = GetRootedClient(Org, App, configureServices: services =>
+            ConfigureStatelessAnonymousApp(services, Environments.Production)
         );
         using var response = await client.GetAsync($"{Org}/{App}/?frontendVersion=9.0.0-preview.6");
         var html = await response.Content.ReadAsStringAsync();

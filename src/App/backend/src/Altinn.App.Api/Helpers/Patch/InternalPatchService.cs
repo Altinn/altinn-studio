@@ -48,8 +48,8 @@ internal class InternalPatchService
         _hostingEnvironment = hostingEnvironment;
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
-        _logger =
-            serviceProvider.GetService<ILogger<InternalPatchService>>() ?? NullLogger<InternalPatchService>.Instance;
+        _logger = serviceProvider.GetService<ILogger<InternalPatchService>>()
+            ?? NullLogger<InternalPatchService>.Instance;
         _telemetry = telemetry;
     }
 

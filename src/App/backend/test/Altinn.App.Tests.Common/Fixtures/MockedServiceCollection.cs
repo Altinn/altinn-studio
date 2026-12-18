@@ -197,8 +197,7 @@ public sealed class MockedServiceCollection
     )
         where T : class, new()
     {
-        var classRef =
-            typeof(T).FullName
+        var classRef = typeof(T).FullName
             ?? throw new InvalidOperationException("DataType for formData does not have a ClassRef defined.");
         var dataType = new DataType()
         {

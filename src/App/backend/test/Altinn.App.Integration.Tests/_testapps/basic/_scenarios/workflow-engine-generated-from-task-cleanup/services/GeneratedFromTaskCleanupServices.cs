@@ -21,15 +21,14 @@ public sealed class PdfTaskStartingProbe : IOnTaskStartingHandler
     public Task<HandlerResult> Execute(OnTaskStartingContext context)
     {
         Instance instance = context.InstanceDataMutator.Instance;
-        int taggedElementCount =
-            instance.Data?.Count(dataElement =>
-                dataElement.References?.Exists(reference =>
-                    reference.Relation == RelationType.GeneratedFrom
-                    && reference.ValueType == ReferenceType.Task
-                    && reference.Value == context.TaskId
-                )
-                    is true
+        int taggedElementCount = instance.Data?.Count(dataElement =>
+            dataElement.References?.Exists(reference =>
+                reference.Relation == RelationType.GeneratedFrom
+                && reference.ValueType == ReferenceType.Task
+                && reference.Value == context.TaskId
             )
+                is true
+        )
             ?? 0;
         SnapshotLogger.LogInfo(
             $"GeneratedFromTaskCleanup.OnTaskStarting.Task_Pdf.TaggedElementCount={taggedElementCount}"

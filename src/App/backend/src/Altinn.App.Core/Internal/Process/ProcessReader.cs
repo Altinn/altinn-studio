@@ -31,8 +31,7 @@ internal sealed class ProcessReader : IProcessReader
         Definitions? definitions = (Definitions?)serializer.Deserialize(stream);
 #pragma warning restore CA5369 // Use XmlReader for 'XmlSerializer.Deserialize()'
 
-        _definitions =
-            definitions
+        _definitions = definitions
             ?? throw new InvalidOperationException("Failed to deserialize BPMN definitions. Definitions was null");
         _telemetry = telemetry;
     }

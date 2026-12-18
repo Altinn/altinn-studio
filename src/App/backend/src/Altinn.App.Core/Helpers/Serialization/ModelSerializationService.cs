@@ -316,21 +316,18 @@ public sealed class ModelSerializationService
         /// </summary>
         public XmlSerializer GetSerializerIgnoreNamespace(Type modelType)
         {
-            return _xmlSerializersWithOverride.GetOrAdd(
-                modelType,
-                t =>
-                {
-                    // In this backup try block we assume that the modelType has declared a namespace,
-                    // but that the XML is without any namespace declaration.
-                    string elementName = GetRootElementName(modelType);
+            return _xmlSerializersWithOverride.GetOrAdd(modelType, t =>
+            {
+                // In this backup try block we assume that the modelType has declared a namespace,
+                // but that the XML is without any namespace declaration.
+                string elementName = GetRootElementName(modelType);
 
-                    XmlAttributeOverrides attributeOverrides = new XmlAttributeOverrides();
-                    XmlAttributes attributes = new XmlAttributes();
-                    attributes.XmlRoot = new XmlRootAttribute(elementName);
-                    attributeOverrides.Add(modelType, attributes);
-                    return new XmlSerializer(t, attributeOverrides);
-                }
-            );
+                XmlAttributeOverrides attributeOverrides = new XmlAttributeOverrides();
+                XmlAttributes attributes = new XmlAttributes();
+                attributes.XmlRoot = new XmlRootAttribute(elementName);
+                attributeOverrides.Add(modelType, attributes);
+                return new XmlSerializer(t, attributeOverrides);
+            });
         }
 
         private static string GetRootElementName(Type modelType)

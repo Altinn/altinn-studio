@@ -879,9 +879,8 @@ public class ProcessNextRequestFactoryTests
         Assert.Equal(expected, ExtractCommandElements(bundle.Request.Workflows[0]));
 
         // Auxiliary workflows name no element either.
-        Assert.All(
-            ExtractAuxiliaryWorkflows(bundle),
-            wf => Assert.All(ExtractCommandElements(wf), pair => Assert.Null(pair.Element))
+        Assert.All(ExtractAuxiliaryWorkflows(bundle), wf =>
+            Assert.All(ExtractCommandElements(wf), pair => Assert.Null(pair.Element))
         );
     }
 
@@ -1164,17 +1163,11 @@ public class ProcessNextRequestFactoryTests
             isInstantiation: true
         );
 
-        Assert.All(
-            Assert.Single(bundle.Request.Workflows).Steps,
-            step =>
-            {
-                Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration);
-                Assert.Equal(
-                    ProcessNextRequestFactory.InstantiationStepMaxExecutionTime,
-                    step.Command.MaxExecutionTime
-                );
-            }
-        );
+        Assert.All(Assert.Single(bundle.Request.Workflows).Steps, step =>
+        {
+            Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration);
+            Assert.Equal(ProcessNextRequestFactory.InstantiationStepMaxExecutionTime, step.Command.MaxExecutionTime);
+        });
     }
 
     [Fact]
@@ -1202,9 +1195,8 @@ public class ProcessNextRequestFactoryTests
             isInstantiation: true
         );
 
-        StepRequest hook = Assert.Single(
-            Assert.Single(bundle.Request.Workflows).Steps,
-            step => step.OperationId == OnTaskStartingHook.Key
+        StepRequest hook = Assert.Single(Assert.Single(bundle.Request.Workflows).Steps, step =>
+            step.OperationId == OnTaskStartingHook.Key
         );
         Assert.Equal(attempt, hook.Command.MaxExecutionTime);
         Assert.Equal(retries, hook.RetryStrategy?.MaxDuration);
@@ -1237,17 +1229,11 @@ public class ProcessNextRequestFactoryTests
             isInstantiation: true
         );
 
-        Assert.All(
-            Assert.Single(bundle.Request.Workflows).Steps,
-            step =>
-            {
-                Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration);
-                Assert.Equal(
-                    ProcessNextRequestFactory.InstantiationStepMaxExecutionTime,
-                    step.Command.MaxExecutionTime
-                );
-            }
-        );
+        Assert.All(Assert.Single(bundle.Request.Workflows).Steps, step =>
+        {
+            Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration);
+            Assert.Equal(ProcessNextRequestFactory.InstantiationStepMaxExecutionTime, step.Command.MaxExecutionTime);
+        });
     }
 
     [Fact]
@@ -1273,10 +1259,8 @@ public class ProcessNextRequestFactoryTests
             ProcessNextRequestFactory.InstantiationStepMaxExecutionTime,
             serviceTask.Command.MaxExecutionTime
         );
-        Assert.All(
-            steps.Where(step => step != serviceTask),
-            step =>
-                Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration)
+        Assert.All(steps.Where(step => step != serviceTask), step =>
+            Assert.Equal(ProcessNextRequestFactory.InstantiationStepRetryDuration, step.RetryStrategy?.MaxDuration)
         );
     }
 
@@ -2032,9 +2016,8 @@ public class ProcessNextRequestFactoryTests
             )
         );
 
-        AppCommandData enqueueAuxiliary = Assert.Single(
-            appCommands,
-            c => c.CommandKey == EnqueueAuxiliaryWorkflows.Key
+        AppCommandData enqueueAuxiliary = Assert.Single(appCommands, c =>
+            c.CommandKey == EnqueueAuxiliaryWorkflows.Key
         );
         var auxiliaryPayload = CommandPayloadSerializer.Deserialize<EnqueueAuxiliaryWorkflowsPayload>(
             encryptor.Unprotect(
@@ -2050,14 +2033,12 @@ public class ProcessNextRequestFactoryTests
             .Where(c => c.Payload is not null)
             .ToList();
         Assert.NotEmpty(auxiliaryCommands);
-        Assert.All(
-            auxiliaryCommands,
-            c =>
-                encryptor.Unprotect(
-                    c.Payload!,
-                    WorkflowDataKind.CommandPayload,
-                    WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, c.CommandKey)
-                )
+        Assert.All(auxiliaryCommands, c =>
+            encryptor.Unprotect(
+                c.Payload!,
+                WorkflowDataKind.CommandPayload,
+                WorkflowDataEncryptor.CommandPayloadBinding(instanceGuid, c.CommandKey)
+            )
         );
         Assert.All(auxiliaryCommands, c => Assert.True(WorkflowDataEncryptor.IsEncrypted(c.Payload!), c.CommandKey));
     }
@@ -2436,17 +2417,13 @@ public class ProcessNextRequestFactoryTests
             ),
         ];
 
-        Assert.All(
-            bundles,
-            bundle =>
-            {
-                Assert.Contains(
-                    bundle.Request.Workflows.SelectMany(workflow => workflow.Steps),
-                    step => step.Command.Type == "app"
-                );
-                Assert.False(bundle.Request.Context!.Value.TryGetProperty("lockToken", out _));
-            }
-        );
+        Assert.All(bundles, bundle =>
+        {
+            Assert.Contains(bundle.Request.Workflows.SelectMany(workflow => workflow.Steps), step =>
+                step.Command.Type == "app"
+            );
+            Assert.False(bundle.Request.Context!.Value.TryGetProperty("lockToken", out _));
+        });
     }
 
     [Fact]
@@ -2541,16 +2518,13 @@ public class ProcessNextRequestFactoryTests
             [MovedToAltinnEvent.Key, InstanceCreatedAltinnEvent.Key, NotifyInstanceOwnerOnInstantiation.Key],
             siblings.SelectMany(ExtractCommandKeys).ToList()
         );
-        Assert.All(
-            siblings,
-            sibling =>
-            {
-                Assert.Single(sibling.Steps);
-                Assert.False(sibling.IsHead);
-                Assert.False(sibling.DependsOnHeads);
-                Assert.Null(sibling.DependsOn);
-            }
-        );
+        Assert.All(siblings, sibling =>
+        {
+            Assert.Single(sibling.Steps);
+            Assert.False(sibling.IsHead);
+            Assert.False(sibling.DependsOnHeads);
+            Assert.Null(sibling.DependsOn);
+        });
     }
 
     [Fact]
@@ -2571,22 +2545,19 @@ public class ProcessNextRequestFactoryTests
             SignedTestState
         );
 
-        Assert.All(
-            ExtractAuxiliaryWorkflows(bundle),
-            sibling =>
-            {
-                Assert.StartsWith(
-                    ProcessNextRequestFactory.AuxiliaryOperationIdPrefix,
-                    sibling.OperationId,
-                    StringComparison.Ordinal
-                );
-                Assert.EndsWith(
-                    $"· {Assert.Single(ExtractCommandKeys(sibling))}",
-                    sibling.OperationId,
-                    StringComparison.Ordinal
-                );
-            }
-        );
+        Assert.All(ExtractAuxiliaryWorkflows(bundle), sibling =>
+        {
+            Assert.StartsWith(
+                ProcessNextRequestFactory.AuxiliaryOperationIdPrefix,
+                sibling.OperationId,
+                StringComparison.Ordinal
+            );
+            Assert.EndsWith(
+                $"· {Assert.Single(ExtractCommandKeys(sibling))}",
+                sibling.OperationId,
+                StringComparison.Ordinal
+            );
+        });
     }
 
     // ---- Step options resolution (execution timeout / retry strategy): tier 1/2/3 ----
@@ -2920,9 +2891,8 @@ public class ProcessNextRequestFactoryTests
         Assert.Null(startSteps[0].RetryStrategy);
         Assert.Equal(TimeSpan.FromMinutes(5), startSteps[1].Command.MaxExecutionTime);
         Assert.Equal(7, startSteps[1].RetryStrategy?.MaxRetries);
-        Assert.All(
-            startSteps,
-            step => Assert.Equal("Task_2", step.Labels?[ProcessNextRequestFactory.ProcessNextElementLabel])
+        Assert.All(startSteps, step =>
+            Assert.Equal("Task_2", step.Labels?[ProcessNextRequestFactory.ProcessNextElementLabel])
         );
 
         // The task being left composes nothing of its own: one stage, at index 0.

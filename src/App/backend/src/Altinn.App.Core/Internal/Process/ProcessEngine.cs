@@ -924,10 +924,9 @@ internal class ProcessEngine : IProcessEngine
     {
         Instance instance = dataAccessor.Instance;
         ProcessState process = instance.Process ?? throw new ProcessException("Process is null");
-        string currentTaskId =
-            process.CurrentTask?.ElementId ?? throw new ProcessException("Current task element ID is null");
-        ProcessElement nextElement =
-            await _processNavigator.GetNextTask(dataAccessor, currentTaskId, action)
+        string currentTaskId = process.CurrentTask?.ElementId
+            ?? throw new ProcessException("Current task element ID is null");
+        ProcessElement nextElement = await _processNavigator.GetNextTask(dataAccessor, currentTaskId, action)
             ?? throw new ProcessException("Next process element was unexpectedly null");
         using var activity = _telemetry?.StartProcessGenerateChangeEventActivity(instance, GetLeaveEventType(action));
 
@@ -1015,8 +1014,8 @@ internal class ProcessEngine : IProcessEngine
 
     private static void ApplyExecutionContext(ProcessStateChange transition, PlatformUser user, DateTime now)
     {
-        ProcessState newProcessState =
-            transition.NewProcessState ?? throw new ProcessException("New process state is null");
+        ProcessState newProcessState = transition.NewProcessState
+            ?? throw new ProcessException("New process state is null");
         if (newProcessState.CurrentTask is { } newTask)
         {
             newTask.Started = now;

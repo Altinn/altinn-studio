@@ -268,8 +268,7 @@ public class ActionsController : ControllerBase
         List<string>? ignoredValidators
     )
     {
-        var taskId =
-            dataAccessor.Instance.Process?.CurrentTask?.ElementId
+        var taskId = dataAccessor.Instance.Process?.CurrentTask?.ElementId
             ?? throw new Exception("Unable to validate instance without a started process.");
         var validationIssues = await _validationService.ValidateIncrementalFormData(
             dataAccessor,

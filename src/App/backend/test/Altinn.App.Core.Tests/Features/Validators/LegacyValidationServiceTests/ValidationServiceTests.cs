@@ -293,14 +293,11 @@ public sealed class ValidationServiceTests : IDisposable
 
     private void SourcePropertyIsSet(List<ValidationIssueWithSource> result)
     {
-        Assert.All(
-            result,
-            issue =>
-            {
-                Assert.NotNull(issue.Source);
-                Assert.NotEqual("[]", issue.Source);
-            }
-        );
+        Assert.All(result, issue =>
+        {
+            Assert.NotNull(issue.Source);
+            Assert.NotEqual("[]", issue.Source);
+        });
     }
 
     private void SetupDataClient(MyModel data)
@@ -339,28 +336,22 @@ public sealed class ValidationServiceTests : IDisposable
     [Fact]
     public async Task ValidateFormData_WithSpecificValidator()
     {
-        SetupFormDataValidatorReturn(
-            _formDataValidatorMock,
-            hasRelevantChanges: true,
-            model =>
+        SetupFormDataValidatorReturn(_formDataValidatorMock, hasRelevantChanges: true, model =>
+        {
+            if (model.Name != "Ola")
             {
-                if (model.Name != "Ola")
+                return new List<ValidationIssue>
                 {
-                    return new List<ValidationIssue>
                     {
-                        {
-                            new() { Severity = ValidationIssueSeverity.Error, CustomTextKey = "NameNotOla" }
-                        },
-                    };
-                }
-
-                return new List<ValidationIssue>();
+                        new() { Severity = ValidationIssueSeverity.Error, CustomTextKey = "NameNotOla" }
+                    },
+                };
             }
-        );
-        SetupFormDataValidatorReturn(
-            _formDataValidatorAlwaysMock,
-            hasRelevantChanges: false,
-            model => throw new Exception("Should not be called")
+
+            return new List<ValidationIssue>();
+        });
+        SetupFormDataValidatorReturn(_formDataValidatorAlwaysMock, hasRelevantChanges: false, model =>
+            throw new Exception("Should not be called")
         );
 
         await using var serviceProvider = _serviceCollection.BuildStrictServiceProvider();

@@ -17,8 +17,8 @@ internal class OrganizationOrPersonIdentifierJsonConverter : JsonConverter<Organ
             throw new JsonException("Expected string token for OrganizationOrPersonIdentifier property.");
         }
 
-        var tokenValue =
-            reader.GetString() ?? throw new JsonException("OrganizationOrPersonIdentifier string value is null.");
+        var tokenValue = reader.GetString()
+            ?? throw new JsonException("OrganizationOrPersonIdentifier string value is null.");
 
         return OrganizationOrPersonIdentifier.Parse(tokenValue);
     }

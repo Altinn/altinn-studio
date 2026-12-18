@@ -57,12 +57,11 @@ internal sealed class ExplicitProblemDetailsResponseOperationFilter : IOperation
             return;
         }
 
-        Type responseType =
-            responseMetadata.Metadata.Type
+        Type responseType = responseMetadata.Metadata.Type
             ?? throw new InvalidOperationException("Explicit ProblemDetails response metadata has no response type.");
         var schema = context.SchemaGenerator.GenerateSchema(responseType, context.SchemaRepository);
-        var content =
-            response.Content ?? throw new InvalidOperationException("Explicit ProblemDetails response has no content.");
+        var content = response.Content
+            ?? throw new InvalidOperationException("Explicit ProblemDetails response has no content.");
         content.Clear();
         foreach (string contentType in responseMetadata.ContentTypes)
         {
@@ -102,8 +101,7 @@ internal sealed class ActionsPerformConflictResponseOperationFilter : IOperation
         );
         var jsonResponseSchema = new OpenApiSchema { OneOf = [userActionResponseSchema, problemDetailsSchema] };
 
-        var content =
-            conflictResponse.Content
+        var content = conflictResponse.Content
             ?? throw new InvalidOperationException("Actions.Perform 409 response has no content.");
         content.Clear();
         content["text/plain"] = new OpenApiMediaType { Schema = new OpenApiSchema { Type = JsonSchemaType.String } };

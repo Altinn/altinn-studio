@@ -81,8 +81,7 @@ public class InstanceEventClientTests
         Assert.False(platformRequest.Headers.Contains("Ocp-Apim-Subscription-Key"));
         Assert.Equal("application/json", platformRequest.Content!.Headers.ContentType!.MediaType);
         Assert.NotNull(requestBody);
-        InstanceEvent serializedEvent =
-            JsonConvert.DeserializeObject<InstanceEvent>(requestBody)
+        InstanceEvent serializedEvent = JsonConvert.DeserializeObject<InstanceEvent>(requestBody)
             ?? throw new InvalidOperationException("Request body did not contain an instance event.");
         Assert.Equal(instanceId, serializedEvent.InstanceId);
         Assert.Equal("1337", serializedEvent.InstanceOwnerPartyId);

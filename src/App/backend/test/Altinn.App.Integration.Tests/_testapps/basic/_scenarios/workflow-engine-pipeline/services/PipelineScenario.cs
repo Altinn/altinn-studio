@@ -100,14 +100,11 @@ public sealed class WorkflowEnginePipelineEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/workflow-engine-pipeline/reset",
-            () =>
-            {
-                PipelineRunCounter.Reset();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/workflow-engine-pipeline/reset", () =>
+        {
+            PipelineRunCounter.Reset();
+            return Results.Ok();
+        });
     }
 }
 

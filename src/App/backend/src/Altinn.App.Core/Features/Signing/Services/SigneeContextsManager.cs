@@ -144,9 +144,8 @@ internal sealed class SigneeContextsManager(
         CancellationToken cancellationToken
     )
     {
-        Signee signee = await From(
-            providedSignee,
-            (PartyLookup lookup) => altinnPartyClient.LookupParty(lookup, cancellationToken: cancellationToken)
+        Signee signee = await From(providedSignee, (PartyLookup lookup) =>
+            altinnPartyClient.LookupParty(lookup, cancellationToken: cancellationToken)
         );
 
         return new SigneeContext
@@ -164,8 +163,7 @@ internal sealed class SigneeContextsManager(
         AltinnSignatureConfiguration signatureConfiguration
     )
     {
-        string signeeStatesDataTypeId =
-            signatureConfiguration.SigneeStatesDataTypeId
+        string signeeStatesDataTypeId = signatureConfiguration.SigneeStatesDataTypeId
             ?? throw new ApplicationConfigException(
                 "SigneeStatesDataTypeId is not set in the signature configuration."
             );
@@ -190,8 +188,10 @@ internal sealed class SigneeContextsManager(
         ReadOnlyMemory<byte> data = await instanceDataAccessor.GetBinaryData(signeeStateDataElement);
         string signeeStateSerialized = Encoding.UTF8.GetString(data.ToArray());
 
-        List<SigneeContext> signeeContexts =
-            JsonSerializer.Deserialize<List<SigneeContext>>(signeeStateSerialized, _jsonSerializerOptions) ?? [];
+        List<SigneeContext> signeeContexts = JsonSerializer.Deserialize<List<SigneeContext>>(
+            signeeStateSerialized,
+            _jsonSerializerOptions
+        ) ?? [];
 
         return signeeContexts;
     }

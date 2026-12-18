@@ -21,8 +21,7 @@ public class StandardBusinessDocumentTests
     private static string CapturedDocument()
     {
         const string resource = "Altinn.App.Core.Tests.Eformidling.Models.TestData.sbd.json";
-        using Stream stream =
-            Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)
+        using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)
             ?? throw new InvalidOperationException($"Embedded payload '{resource}' was not found.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();

@@ -19,15 +19,14 @@ public class TaskIdDeprecationUtilsTests
         return diagnostics;
     }
 
-    private static string Metadata(params string[] dataTypes) =>
-        $$"""
-            {
-              "id": "ttd/app",
-              "dataTypes": [
-                {{string.Join(",\n    ", dataTypes)}}
-              ]
-            }
-            """;
+    private static string Metadata(params string[] dataTypes) => $$"""
+        {
+          "id": "ttd/app",
+          "dataTypes": [
+            {{string.Join(",\n    ", dataTypes)}}
+          ]
+        }
+        """;
 
     [Fact]
     public void A_Task_Id_Without_Task_Ids_Is_An_Error_On_The_Task_Id()

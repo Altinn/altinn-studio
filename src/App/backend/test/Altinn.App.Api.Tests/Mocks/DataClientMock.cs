@@ -262,8 +262,7 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         var (org, app) = TestData.GetInstanceOrgApp(instanceIdentifier);
 
         var application = _appMetadata.ApplicationMetadata;
-        var dataType =
-            application.DataTypes.Find(d => d.Id == dataElement?.DataType)
+        var dataType = application.DataTypes.Find(d => d.Id == dataElement?.DataType)
             ?? throw new InvalidOperationException(
                 $"Data type {dataElement?.DataType} not found in applicationmetadata.json"
             );
@@ -308,8 +307,7 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
     )
     {
         var application = _appMetadata.ApplicationMetadata;
-        var dataType =
-            application.DataTypes.Find(d => d.Id == dataTypeId)
+        var dataType = application.DataTypes.Find(d => d.Id == dataTypeId)
             ?? throw new InvalidOperationException($"Data type {dataTypeId} not found in applicationmetadata.json");
         var instanceIdentifier = new InstanceIdentifier(instance);
         Guid dataGuid = Guid.NewGuid();
@@ -383,8 +381,7 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         );
 
         var application = _appMetadata.ApplicationMetadata;
-        var dataType =
-            application.DataTypes.Find(d => d.Id == dataElement.DataType)
+        var dataType = application.DataTypes.Find(d => d.Id == dataElement.DataType)
             ?? throw new InvalidOperationException(
                 $"Data type {dataElement.DataType} not found in applicationmetadata.json"
             );
@@ -867,10 +864,8 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         }
 
         ApplyStringDictionaryUpdates(instance.DataValues, mutation.DataValues, values => instance.DataValues = values);
-        ApplyStringDictionaryUpdates(
-            instance.PresentationTexts,
-            mutation.PresentationTexts,
-            values => instance.PresentationTexts = values
+        ApplyStringDictionaryUpdates(instance.PresentationTexts, mutation.PresentationTexts, values =>
+            instance.PresentationTexts = values
         );
 
         bool processStateChanged = mutation.ProcessState?.State is not null;
@@ -1020,14 +1015,11 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
 
             if (paths.Length == 1)
             {
-                DirectoryInfo partyDirectory =
-                    Directory.GetParent(paths[0])
+                DirectoryInfo partyDirectory = Directory.GetParent(paths[0])
                     ?? throw new DirectoryNotFoundException($"No party directory found for {identifier}");
-                DirectoryInfo appDirectory =
-                    partyDirectory.Parent
+                DirectoryInfo appDirectory = partyDirectory.Parent
                     ?? throw new DirectoryNotFoundException($"No app directory found for {identifier}");
-                DirectoryInfo orgDirectory =
-                    appDirectory.Parent
+                DirectoryInfo orgDirectory = appDirectory.Parent
                     ?? throw new DirectoryNotFoundException($"No org directory found for {identifier}");
 
                 return (orgDirectory.Name, appDirectory.Name);

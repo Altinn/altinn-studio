@@ -56,13 +56,10 @@ public class FiksIOSendFailureTest
             new OperationCanceledException("attempt deadline"),
         ];
 
-        Assert.All(
-            transientOrUnknown,
-            exception =>
-            {
-                Assert.False(FiksIOSendFailure.IsCredentialsRefused(exception));
-                Assert.False(FiksIOSendFailure.IsRecipientNotFound(exception));
-            }
-        );
+        Assert.All(transientOrUnknown, exception =>
+        {
+            Assert.False(FiksIOSendFailure.IsCredentialsRefused(exception));
+            Assert.False(FiksIOSendFailure.IsRecipientNotFound(exception));
+        });
     }
 }

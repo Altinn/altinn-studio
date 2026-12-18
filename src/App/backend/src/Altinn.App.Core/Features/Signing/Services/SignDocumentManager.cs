@@ -44,8 +44,7 @@ internal sealed class SignDocumentManager(
     )
     {
         using Activity? activity = telemetry?.StartGetSignDocumentsActivity();
-        string signatureDataTypeId =
-            signatureConfiguration.SignatureDataType
+        string signatureDataTypeId = signatureConfiguration.SignatureDataType
             ?? throw new ApplicationConfigException("SignatureDataType is not set in the signature configuration.");
 
         ApplicationMetadata applicationMetadata = appMetadata.ApplicationMetadata;
@@ -236,9 +235,8 @@ internal sealed class SignDocumentManager(
 
         if (!string.IsNullOrEmpty(signeeInfo.PersonNumber))
         {
-            updatedSignee = await orgSignee.ToPersonOnBehalfOfOrgSignee(
-                signeeInfo.PersonNumber,
-                lookup => LookupParty(lookup, cancellationToken)
+            updatedSignee = await orgSignee.ToPersonOnBehalfOfOrgSignee(signeeInfo.PersonNumber, lookup =>
+                LookupParty(lookup, cancellationToken)
             );
         }
         else if (signeeInfo.SystemUserId.HasValue)

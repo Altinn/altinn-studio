@@ -66,8 +66,7 @@ internal sealed class WorkflowStateSigner
         SignedWorkflowState envelope;
         try
         {
-            envelope =
-                JsonSerializer.Deserialize<SignedWorkflowState>(envelopeJson)
+            envelope = JsonSerializer.Deserialize<SignedWorkflowState>(envelopeJson)
                 ?? throw new WorkflowCallbackStateException("Workflow callback state envelope deserialized to null.");
         }
         catch (JsonException ex)
@@ -88,8 +87,7 @@ internal sealed class WorkflowStateSigner
             );
         }
 
-        AppCode code =
-            validationCodes.FirstOrDefault(t => t.Id == envelope.SecretId)
+        AppCode code = validationCodes.FirstOrDefault(t => t.Id == envelope.SecretId)
             ?? throw new WorkflowCallbackStateException(
                 "Workflow callback state envelope references an unknown signing secret."
             );

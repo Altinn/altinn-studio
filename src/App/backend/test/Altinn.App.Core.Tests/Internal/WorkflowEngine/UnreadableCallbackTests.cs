@@ -47,13 +47,11 @@ public class UnreadableCallbackTests
             typeof(MailboxReference),
         ];
 
-        Assert.All(
-            payloadTypes.Concat(stateTypes).Concat(enqueueRequestTypes),
-            type =>
-                Assert.Equal(
-                    JsonUnmappedMemberHandling.Disallow,
-                    type.GetCustomAttribute<JsonUnmappedMemberHandlingAttribute>()?.UnmappedMemberHandling
-                )
+        Assert.All(payloadTypes.Concat(stateTypes).Concat(enqueueRequestTypes), type =>
+            Assert.Equal(
+                JsonUnmappedMemberHandling.Disallow,
+                type.GetCustomAttribute<JsonUnmappedMemberHandlingAttribute>()?.UnmappedMemberHandling
+            )
         );
     }
 

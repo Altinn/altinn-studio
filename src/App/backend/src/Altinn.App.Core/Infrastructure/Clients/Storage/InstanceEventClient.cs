@@ -86,8 +86,7 @@ internal sealed class InstanceEventClient : IInstanceEventClient
         if (response.IsSuccessStatusCode)
         {
             string eventData = await response.Content.ReadAsStringAsync(cancellationToken);
-            InstanceEventList instanceEvents =
-                JsonConvert.DeserializeObject<InstanceEventList>(eventData)
+            InstanceEventList instanceEvents = JsonConvert.DeserializeObject<InstanceEventList>(eventData)
                 ?? throw new JsonException("Could not deserialize InstanceEventList");
 
             return instanceEvents.InstanceEvents;
@@ -123,8 +122,7 @@ internal sealed class InstanceEventClient : IInstanceEventClient
         if (response.IsSuccessStatusCode)
         {
             string eventData = await response.Content.ReadAsStringAsync(cancellationToken);
-            InstanceEvent result =
-                JsonConvert.DeserializeObject<InstanceEvent>(eventData)
+            InstanceEvent result = JsonConvert.DeserializeObject<InstanceEvent>(eventData)
                 ?? throw new Exception("Failed to deserialize instance event");
             var id = result.Id.ToString();
             Debug.Assert(id is not null, "Nullable<Guid>.ToString() never returns null");

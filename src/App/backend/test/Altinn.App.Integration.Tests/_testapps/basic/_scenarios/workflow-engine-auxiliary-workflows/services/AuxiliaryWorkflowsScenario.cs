@@ -89,18 +89,14 @@ public sealed class AuxiliaryWorkflowsEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapGet(
-            "/test/auxiliary-workflows/events",
-            () => Results.Json(AuxiliaryWorkflowsState.GetRegisteredEvents())
+        app.MapGet("/test/auxiliary-workflows/events", () =>
+            Results.Json(AuxiliaryWorkflowsState.GetRegisteredEvents())
         );
-        app.MapPost(
-            "/test/auxiliary-workflows/release",
-            () =>
-            {
-                AuxiliaryWorkflowsState.Release();
-                return Results.NoContent();
-            }
-        );
+        app.MapPost("/test/auxiliary-workflows/release", () =>
+        {
+            AuxiliaryWorkflowsState.Release();
+            return Results.NoContent();
+        });
     }
 }
 

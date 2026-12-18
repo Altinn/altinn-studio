@@ -44,8 +44,7 @@ public abstract class InitiatingClient
         /// </summary>
         /// <exception cref="InvalidOperationException">If the profile couldn't be found</exception>
         public async Task<UserProfile> LookupProfile() =>
-            _profile ??=
-                await _getUserProfile(UserId)
+            _profile ??= await _getUserProfile(UserId)
                 ?? throw new InvalidOperationException($"Could not get user profile for user: {UserId}");
     }
 
@@ -94,8 +93,7 @@ public abstract class InitiatingClient
     /// </summary>
     internal static InitiatingClient From(Actor actor, Func<int, Task<UserProfile?>> getUserProfile)
     {
-        int authenticationLevel =
-            actor.AuthenticationLevel
+        int authenticationLevel = actor.AuthenticationLevel
             ?? throw new ArgumentException("The actor has no authentication level", nameof(actor));
 
         return actor switch

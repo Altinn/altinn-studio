@@ -100,9 +100,8 @@ public sealed class AppCodesStartupCheckTests : IDisposable
         );
 
         await File.WriteAllTextAsync(AppCodesPath(), """{ "AppCodes": { "WorkflowEngineCallback": [] } }""");
-        string? whyNotReady = await Until(
-            wait,
-            why => why?.Contains("cannot use app-codes.json", StringComparison.Ordinal) == true
+        string? whyNotReady = await Until(wait, why =>
+            why?.Contains("cannot use app-codes.json", StringComparison.Ordinal) == true
         );
         Assert.Contains("WorkflowEngineCallback is not configured", whyNotReady, StringComparison.Ordinal);
         Assert.DoesNotContain("waits for", whyNotReady, StringComparison.Ordinal);
@@ -178,16 +177,15 @@ public sealed class AppCodesStartupCheckTests : IDisposable
         return whyNotReady;
     }
 
-    private static string AppCodesExpiringAt(DateTimeOffset expiresAt) =>
-        $$"""
-            {
-              "AppCodes": {
-                "WorkflowEngineCallback": [
-                  { "Id": "soon", "Code": "a-code-that-is-long-enough-to-sign-with", "ExpiresAt": "{{expiresAt:O}}" }
-                ]
-              }
-            }
-            """;
+    private static string AppCodesExpiringAt(DateTimeOffset expiresAt) => $$"""
+        {
+          "AppCodes": {
+            "WorkflowEngineCallback": [
+              { "Id": "soon", "Code": "a-code-that-is-long-enough-to-sign-with", "ExpiresAt": "{{expiresAt:O}}" }
+            ]
+          }
+        }
+        """;
 
     private string AppCodesPath() =>
         Path.Join(

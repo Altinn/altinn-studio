@@ -451,15 +451,14 @@ public class ServiceOwnerPolicyUtilsTests
 
     /// <param name="setting">One more property of the metadata object, such as <see cref="Confirm"/>.</param>
     /// <param name="id">The app's <c>org/app</c>.</param>
-    private static string Metadata(string? setting = null, string id = "ttd/app") =>
-        $$"""
-            {
-              "id": "{{id}}",
-              "org": "{{id.Split('/')[0]}}",
-              {{(setting is null ? "" : setting + ",")}}
-              "dataTypes": []
-            }
-            """;
+    private static string Metadata(string? setting = null, string id = "ttd/app") => $$"""
+        {
+          "id": "{{id}}",
+          "org": "{{id.Split('/')[0]}}",
+          {{(setting is null ? "" : setting + ",")}}
+          "dataTypes": []
+        }
+        """;
 
     private static List<Diagnostic> Collect(string policy, string? process = null, string? metadata = null)
     {

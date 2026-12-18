@@ -119,35 +119,24 @@ public class ProcessTaskConfigurationValidationServiceTests
                 services.AddSingleton<IProcessTask>(
                     new TestTask("data", _ => throw new InvalidOperationException("replaced"))
                 );
-                services.AddSingleton<IProcessTask>(
-                    new TestTask(
-                        "data",
-                        context =>
-                        {
-                            contexts.Add(context);
-                            return [];
-                        }
-                    )
-                );
+                services.AddSingleton<IProcessTask>(new TestTask("data", context =>
+                    {
+                        contexts.Add(context);
+                        return [];
+                    }));
                 services.AddSingleton<IProcessTask>(
                     new TestTask("archive", _ => throw new InvalidOperationException("service task takes precedence"))
                 );
                 services.AddSingleton<IServiceTask>(
-                    new ValidatedServiceTask(
-                        "archive",
-                        _ => throw new InvalidOperationException("replaced service task")
+                    new ValidatedServiceTask("archive", _ =>
+                        throw new InvalidOperationException("replaced service task")
                     )
                 );
-                services.AddSingleton<IServiceTask>(
-                    new ValidatedServiceTask(
-                        "archive",
-                        context =>
-                        {
-                            contexts.Add(context);
-                            return [];
-                        }
-                    )
-                );
+                services.AddSingleton<IServiceTask>(new ValidatedServiceTask("archive", context =>
+                    {
+                        contexts.Add(context);
+                        return [];
+                    }));
                 services.AddSingleton<IProcessTask>(
                     new TestTask("DATA", _ => throw new InvalidOperationException("different case"))
                 );
@@ -157,14 +146,11 @@ public class ProcessTaskConfigurationValidationServiceTests
 
         Assert.Null(exception);
         Assert.Contains(contexts, context => context.TaskId == "Task_Custom");
-        Assert.All(
-            contexts,
-            context =>
-            {
-                Assert.Equal(HostingEnvironment.Staging, context.Environment);
-                Assert.Equal("ttd/app", context.ApplicationMetadata.Id);
-            }
-        );
+        Assert.All(contexts, context =>
+        {
+            Assert.Equal(HostingEnvironment.Staging, context.Environment);
+            Assert.Equal("ttd/app", context.ApplicationMetadata.Id);
+        });
     }
 
     [Fact]
@@ -279,9 +265,8 @@ public class ProcessTaskConfigurationValidationServiceTests
         Assert.Contains($"<altinn:taskType>{taskType}</altinn:taskType>", exception.Message, StringComparison.Ordinal);
         Assert.Contains("'simple'", exception.Message, StringComparison.Ordinal);
         Assert.Contains("'data'", exception.Message, StringComparison.Ordinal);
-        Assert.Single(
-            exception.Message.Split(Environment.NewLine),
-            line => line.Contains("Registered task types:", StringComparison.Ordinal)
+        Assert.Single(exception.Message.Split(Environment.NewLine), line =>
+            line.Contains("Registered task types:", StringComparison.Ordinal)
         );
     }
 
@@ -342,9 +327,8 @@ public class ProcessTaskConfigurationValidationServiceTests
             : $"  - Task '{taskId}' declares <altinn:taskType>{taskType}</altinn:taskType>, which is not a service task, "
                 + "but is a <bpmn:serviceTask> element. Change it to a <bpmn:task> element.";
         Assert.NotNull(exception);
-        string finding = Assert.Single(
-            exception.Message.Split(Environment.NewLine),
-            line => line.StartsWith("  - ", StringComparison.Ordinal)
+        string finding = Assert.Single(exception.Message.Split(Environment.NewLine), line =>
+            line.StartsWith("  - ", StringComparison.Ordinal)
         );
         Assert.Equal(expected, finding);
     }
@@ -521,9 +505,8 @@ public class ProcessTaskConfigurationValidationServiceTests
         );
 
         Assert.Null(exception);
-        FakeLogRecord warning = Assert.Single(
-            logger.Collector.GetSnapshot(),
-            record => record.Level == LogLevel.Warning
+        FakeLogRecord warning = Assert.Single(logger.Collector.GetSnapshot(), record =>
+            record.Level == LogLevel.Warning
         );
         Assert.StartsWith("Service task type 'pdf' is registered", warning.Message);
     }
@@ -544,9 +527,8 @@ public class ProcessTaskConfigurationValidationServiceTests
         );
 
         Assert.Null(exception);
-        FakeLogRecord warning = Assert.Single(
-            logger.Collector.GetSnapshot(),
-            record => record.Level == LogLevel.Warning
+        FakeLogRecord warning = Assert.Single(logger.Collector.GetSnapshot(), record =>
+            record.Level == LogLevel.Warning
         );
         Assert.Contains($"({typeof(OtherSimpleTask).FullName})", warning.Message, StringComparison.Ordinal);
     }
@@ -578,11 +560,9 @@ public class ProcessTaskConfigurationValidationServiceTests
         {
             Assert.Null(exception);
         }
-        Assert.Contains(
-            logger.Collector.GetSnapshot(),
-            record =>
-                record.Level == LogLevel.Warning
-                && record.Message.Contains("deferred until navigation", StringComparison.Ordinal)
+        Assert.Contains(logger.Collector.GetSnapshot(), record =>
+            record.Level == LogLevel.Warning
+            && record.Message.Contains("deferred until navigation", StringComparison.Ordinal)
         );
     }
 
@@ -887,16 +867,11 @@ public class ProcessTaskConfigurationValidationServiceTests
             s =>
             {
                 s.AddSingleton<IProcessTask>(new DataProcessTask());
-                s.AddSingleton<IProcessTask>(
-                    new TestTask(
-                        AltinnTaskTypes.Data,
-                        context =>
-                        {
-                            contexts.Add(context);
-                            return [];
-                        }
-                    )
-                );
+                s.AddSingleton<IProcessTask>(new TestTask(AltinnTaskTypes.Data, context =>
+                    {
+                        contexts.Add(context);
+                        return [];
+                    }));
             },
             ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
         );

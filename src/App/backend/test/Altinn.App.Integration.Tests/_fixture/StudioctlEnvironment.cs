@@ -168,14 +168,13 @@ internal sealed class StudioctlEnvironmentLease : IAsyncDisposable
     {
         var stdout = await RunForOutput(_logger, cancellationToken, "doctor", "--json");
         using var doctor = System.Text.Json.JsonDocument.Parse(stdout);
-        string dataDirectory =
-            doctor
-                .RootElement.GetProperty("disk")
-                .GetProperty("checks")
-                .EnumerateArray()
-                .Single(check => check.GetProperty("id").GetString() == "data_dir")
-                .GetProperty("path")
-                .GetString()
+        string dataDirectory = doctor
+            .RootElement.GetProperty("disk")
+            .GetProperty("checks")
+            .EnumerateArray()
+            .Single(check => check.GetProperty("id").GetString() == "data_dir")
+            .GetProperty("path")
+            .GetString()
             ?? throw new InvalidOperationException("studioctl doctor reported no data directory");
         return Path.Join(dataDirectory, "AltinnPlatformLocal");
     }
@@ -480,8 +479,7 @@ internal sealed class StudioctlAppProcess : IAsyncDisposable
         if (!json.StartsWith('{'))
             throw new InvalidOperationException($"Could not parse studioctl run JSON.\nstdout:\n{stdout}");
 
-        var result =
-            System.Text.Json.JsonSerializer.Deserialize<RunJsonResult>(json)
+        var result = System.Text.Json.JsonSerializer.Deserialize<RunJsonResult>(json)
             ?? throw new InvalidOperationException("studioctl run returned empty JSON");
         if (result.ProcessId <= 0)
             throw new InvalidOperationException("studioctl run JSON did not include a processId");

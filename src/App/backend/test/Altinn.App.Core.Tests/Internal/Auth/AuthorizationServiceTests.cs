@@ -174,11 +174,8 @@ public class AuthorizationServiceTests
     public async Task AuthorizeAction_returns_true_when_AutorizationClient_true_and_no_IUserActinAuthorizerProvider_is_provided()
     {
         var partyId = 1337;
-        using var fixture = Fixture.Create(
-            partyId: partyId,
-            withTelemetry: true,
-            registerUserActionAuthorizer: _ => { }
-        );
+        using var fixture = Fixture.Create(partyId: partyId, withTelemetry: true, registerUserActionAuthorizer: _ =>
+        { });
         // Input
         AppIdentifier appIdentifier = new AppIdentifier("ttd/xunit-app");
         InstanceIdentifier instanceIdentifier = new InstanceIdentifier(

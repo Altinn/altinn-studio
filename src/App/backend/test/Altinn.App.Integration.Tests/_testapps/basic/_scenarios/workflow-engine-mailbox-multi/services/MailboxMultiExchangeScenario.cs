@@ -302,14 +302,11 @@ public sealed class WorkflowEngineMailboxMultiEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/workflow-engine-mailbox-multi/reset",
-            () =>
-            {
-                MultiExchangeRecorder.Reset();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/workflow-engine-mailbox-multi/reset", () =>
+        {
+            MultiExchangeRecorder.Reset();
+            return Results.Ok();
+        });
 
         app.MapGet("/test/workflow-engine-mailbox-multi/state", () => Results.Json(MultiExchangeRecorder.Snapshot()));
 

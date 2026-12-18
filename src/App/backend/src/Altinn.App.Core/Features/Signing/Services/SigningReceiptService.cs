@@ -143,8 +143,7 @@ internal sealed class SigningReceiptService(
 
         string appOwner = senderDetails.Name?.Nb ?? senderDetails.Name?.Nn ?? senderDetails.Name?.En ?? appMetadata.Org;
         string defaultLanguage = LanguageConst.Nb;
-        string defaultAppName =
-            appMetadata.Title?.GetValueOrDefault(defaultLanguage)
+        string defaultAppName = appMetadata.Title?.GetValueOrDefault(defaultLanguage)
             ?? appMetadata.Title?.FirstOrDefault().Value
             ?? appMetadata.Id;
 

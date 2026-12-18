@@ -67,11 +67,10 @@ public class CustomOpenApiController : Controller
     /// <summary>
     /// Shared text that should be shown in the description of the OpenAPI documentation.
     /// </summary>
-    public static string InfoDescriptionWarningText =>
-        """
-            App API description for both end users and service owners, as well as open metadata information<br><br>All operations* described within this document require authentication and authorization. Read more at <a href="https://docs.altinn.studio/authentication/guides">https://docs.altinn.studio/authentication/guides</a><br><br><strong>All GET operations* and POST operations may return or contain, respectively, personally identifiable information (PII; national identity numbers and names).</strong><br><br>For more information about this product, see <a href="https://docs.altinn.studio/api/apps">https://docs.altinn.studio/api/apps</a><br><br><em>* Except the metadata APIs</em>
+    public static string InfoDescriptionWarningText => """
+        App API description for both end users and service owners, as well as open metadata information<br><br>All operations* described within this document require authentication and authorization. Read more at <a href="https://docs.altinn.studio/authentication/guides">https://docs.altinn.studio/authentication/guides</a><br><br><strong>All GET operations* and POST operations may return or contain, respectively, personally identifiable information (PII; national identity numbers and names).</strong><br><br>For more information about this product, see <a href="https://docs.altinn.studio/api/apps">https://docs.altinn.studio/api/apps</a><br><br><em>* Except the metadata APIs</em>
 
-            """;
+        """;
 
     /// <summary>
     /// Generate the custom OpenAPI documentation for the app
@@ -1331,13 +1330,12 @@ public class CustomOpenApiController : Controller
                         RequestBody = new OpenApiRequestBody()
                         {
                             Required = true,
-                            Content =
-                                dataType
-                                    .AllowedContentTypes?.Distinct()
-                                    .ToDictionary(
-                                        contentType => contentType,
-                                        contentType => (IOpenApiMediaType)new OpenApiMediaType()
-                                    )
+                            Content = dataType
+                                .AllowedContentTypes?.Distinct()
+                                .ToDictionary(
+                                    contentType => contentType,
+                                    contentType => (IOpenApiMediaType)new OpenApiMediaType()
+                                )
                                 ?? new Dictionary<string, IOpenApiMediaType>()
                                 {
                                     ["application/octet-stream"] = new OpenApiMediaType(),
@@ -1408,8 +1406,7 @@ public class CustomOpenApiController : Controller
         if (target is not null)
         {
             target.Title = dataType.Id;
-            target.Description =
-                dataType.Description?.GetValueOrDefault("en")
+            target.Description = dataType.Description?.GetValueOrDefault("en")
                 ?? dataType.Description?.GetValueOrDefault("nb")
                 ?? dataType.Description?.FirstOrDefault().Value;
         }

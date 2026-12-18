@@ -107,32 +107,23 @@ public sealed class WorkflowEngineHookEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/workflow-engine-hooks/reset",
-            () =>
-            {
-                WorkflowEngineHooksState.Reset();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/workflow-engine-hooks/reset", () =>
+        {
+            WorkflowEngineHooksState.Reset();
+            return Results.Ok();
+        });
 
-        app.MapPost(
-            "/test/workflow-engine-hooks/fail-task-ending",
-            () =>
-            {
-                WorkflowEngineHooksState.SetFailTask1Ending(true);
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/workflow-engine-hooks/fail-task-ending", () =>
+        {
+            WorkflowEngineHooksState.SetFailTask1Ending(true);
+            return Results.Ok();
+        });
 
-        app.MapPost(
-            "/test/workflow-engine-hooks/allow-task-ending",
-            () =>
-            {
-                WorkflowEngineHooksState.SetFailTask1Ending(false);
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/workflow-engine-hooks/allow-task-ending", () =>
+        {
+            WorkflowEngineHooksState.SetFailTask1Ending(false);
+            return Results.Ok();
+        });
     }
 }
 

@@ -24,12 +24,11 @@ public class XsdValidator
         _xmlSchemaSet = new XmlSchemaSet();
         _xmlReaderSettings = new XmlReaderSettings();
 
-        var arkivModelsAssembly =
-            Assembly
-                .GetExecutingAssembly()
-                .GetReferencedAssemblies()
-                .Select(a => Assembly.Load(a.FullName))
-                .SingleOrDefault(assembly => assembly.GetName().Name == "KS.Fiks.Arkiv.Models.V1")
+        var arkivModelsAssembly = Assembly
+            .GetExecutingAssembly()
+            .GetReferencedAssemblies()
+            .Select(a => Assembly.Load(a.FullName))
+            .SingleOrDefault(assembly => assembly.GetName().Name == "KS.Fiks.Arkiv.Models.V1")
             ?? throw new InvalidOperationException("Error loading KS.Fiks.Arkiv.Models.V1 assembly");
 
         var schemas = new List<(string, string)>
@@ -110,8 +109,7 @@ public class XsdValidator
 
         foreach (var schema in schemas)
         {
-            using var schemaStream =
-                arkivModelsAssembly.GetManifestResourceStream(schema.Item1)
+            using var schemaStream = arkivModelsAssembly.GetManifestResourceStream(schema.Item1)
                 ?? throw new InvalidOperationException("Error retrieving arkivmelding.opprett.xsd definition");
 
             using var schemaReader = XmlReader.Create(schemaStream);

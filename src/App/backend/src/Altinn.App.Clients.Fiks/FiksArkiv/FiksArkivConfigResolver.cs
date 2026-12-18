@@ -141,8 +141,7 @@ internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
         CancellationToken cancellationToken = default
     )
     {
-        var recipientSettings =
-            _fiksArkivSettings.Recipient
+        var recipientSettings = _fiksArkivSettings.Recipient
             ?? throw new FiksArkivConfigurationException("FiksArkivSettings.Recipient must be configured.");
         var layoutState = await _layoutStateInitializer.Init(
             dataAccessor,
@@ -151,36 +150,33 @@ internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
         );
         Instance instance = dataAccessor.Instance;
 
-        var accountId =
-            await GetBindableConfigValue(
-                layoutState,
-                instance,
-                recipientSettings.FiksAccount,
-                ParseGuid,
-                cancellationToken
-            )
+        var accountId = await GetBindableConfigValue(
+            layoutState,
+            instance,
+            recipientSettings.FiksAccount,
+            ParseGuid,
+            cancellationToken
+        )
             ?? throw new FiksArkivException(
                 "FiksArkivSettings.Recipient.FiksAccount is required, but did not resolve to a value."
             );
-        var identifier =
-            await GetBindableConfigValue(
-                layoutState,
-                instance,
-                recipientSettings.Identifier,
-                x => ParseRecipientString(x, nameof(FiksArkivRecipient.Identifier)),
-                cancellationToken
-            )
+        var identifier = await GetBindableConfigValue(
+            layoutState,
+            instance,
+            recipientSettings.Identifier,
+            x => ParseRecipientString(x, nameof(FiksArkivRecipient.Identifier)),
+            cancellationToken
+        )
             ?? throw new FiksArkivException(
                 "FiksArkivSettings.Recipient.Identifier is required, but did not resolve to a value."
             );
-        var name =
-            await GetBindableConfigValue(
-                layoutState,
-                instance,
-                recipientSettings.Name,
-                x => ParseRecipientString(x, nameof(FiksArkivRecipient.Name)),
-                cancellationToken
-            )
+        var name = await GetBindableConfigValue(
+            layoutState,
+            instance,
+            recipientSettings.Name,
+            x => ParseRecipientString(x, nameof(FiksArkivRecipient.Name)),
+            cancellationToken
+        )
             ?? throw new FiksArkivException(
                 "FiksArkivSettings.Recipient.Name is required, but did not resolve to a value."
             );
@@ -369,8 +365,7 @@ internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
         if (configValue.Value is not null)
             return configValue.Value;
 
-        var binding =
-            configValue.DataModelBinding
+        var binding = configValue.DataModelBinding
             ?? throw new FiksArkivException($"Neither value nor data binding was supplied for config: {configValue}");
         var dataElement = instance.GetRequiredDataElement(binding.DataType);
         var data = await layoutState.GetModelData(binding, dataElement, null); // Note: Doesn't accept cancellation token.. yet

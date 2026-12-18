@@ -37,9 +37,8 @@ public class PartiesControllerTests(ITestOutputHelper outputHelper) : ApiTestBas
         Assert.Equal(3, cookies.Count);
         Assert.Contains(cookies, c => c.StartsWith("altinnpartyid=501337;") && c.Contains("domain=tt02.altinn.no"));
         Assert.Contains(cookies, c => c.StartsWith("altinnpartyid=;") && !c.Contains("domain="));
-        Assert.Contains(
-            cookies,
-            c => c.StartsWith("altinnpartyid=;") && c.Contains("domain=altinn.no") && c.Contains("expires=")
+        Assert.Contains(cookies, c =>
+            c.StartsWith("altinnpartyid=;") && c.Contains("domain=altinn.no") && c.Contains("expires=")
         );
     }
 }

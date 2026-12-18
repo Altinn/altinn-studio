@@ -108,61 +108,42 @@ public sealed class ControlledProcessTaskEndEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/process-next-concurrency/arm-acquire",
-            () =>
-            {
-                ControlledProcessAcquire.Arm();
-                return Results.Ok();
-            }
-        );
-        app.MapPost(
-            "/test/process-next-concurrency/wait-until-acquire",
-            async (CancellationToken cancellationToken) =>
-            {
-                await ControlledProcessAcquire.WaitUntilEntered(cancellationToken);
-                return Results.Ok();
-            }
-        );
-        app.MapPost(
-            "/test/process-next-concurrency/release-acquire",
-            () =>
-            {
-                ControlledProcessAcquire.Release();
-                return Results.Ok();
-            }
-        );
-        app.MapPost(
-            "/test/process-next-concurrency/release-task-end",
-            () =>
-            {
-                ControlledProcessTaskEnd.Release();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/process-next-concurrency/arm-acquire", () =>
+        {
+            ControlledProcessAcquire.Arm();
+            return Results.Ok();
+        });
+        app.MapPost("/test/process-next-concurrency/wait-until-acquire", async (CancellationToken cancellationToken) =>
+        {
+            await ControlledProcessAcquire.WaitUntilEntered(cancellationToken);
+            return Results.Ok();
+        });
+        app.MapPost("/test/process-next-concurrency/release-acquire", () =>
+        {
+            ControlledProcessAcquire.Release();
+            return Results.Ok();
+        });
+        app.MapPost("/test/process-next-concurrency/release-task-end", () =>
+        {
+            ControlledProcessTaskEnd.Release();
+            return Results.Ok();
+        });
 
-        app.MapPost(
-            "/test/process-next-concurrency/reset",
-            () =>
-            {
-                ControlledProcessTaskEnd.Reset();
-                ControlledProcessAcquire.Reset();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/process-next-concurrency/reset", () =>
+        {
+            ControlledProcessTaskEnd.Reset();
+            ControlledProcessAcquire.Reset();
+            return Results.Ok();
+        });
 
-        app.MapPost(
-            "/test/process-next-concurrency/wait-until-task-end",
-            async (CancellationToken cancellationToken) =>
-            {
-                await ControlledProcessTaskEnd.WaitUntilEntered(cancellationToken);
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/process-next-concurrency/wait-until-task-end", async (CancellationToken cancellationToken) =>
+        {
+            await ControlledProcessTaskEnd.WaitUntilEntered(cancellationToken);
+            return Results.Ok();
+        });
 
-        app.MapGet(
-            "/test/process-next-concurrency/state",
-            () => Results.Ok(new { taskEndInvocations = ControlledProcessTaskEnd.TaskEndInvocations })
+        app.MapGet("/test/process-next-concurrency/state", () =>
+            Results.Ok(new { taskEndInvocations = ControlledProcessTaskEnd.TaskEndInvocations })
         );
     }
 }

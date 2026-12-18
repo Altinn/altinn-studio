@@ -133,17 +133,15 @@ public class TaskConfigurationSchemaTests
 
         // XmlSerializer also reads a property without an attribute, as an element named after it. Every property it
         // reads must say how, so none is left out of the outline below.
-        Assert.All(
-            properties.Where(p => p.SetMethod?.IsPublic == true || IsList(p.PropertyType)),
-            p =>
-                Assert.True(
-                    p.IsDefined(typeof(XmlElementAttribute))
-                        || p.IsDefined(typeof(XmlArrayAttribute))
-                        || p.IsDefined(typeof(XmlAttributeAttribute))
-                        || p.IsDefined(typeof(XmlTextAttribute))
-                        || p.IsDefined(typeof(XmlIgnoreAttribute)),
-                    $"{type.Name}.{p.Name} is read by XmlSerializer but has no XML serialization attribute"
-                )
+        Assert.All(properties.Where(p => p.SetMethod?.IsPublic == true || IsList(p.PropertyType)), p =>
+            Assert.True(
+                p.IsDefined(typeof(XmlElementAttribute))
+                    || p.IsDefined(typeof(XmlArrayAttribute))
+                    || p.IsDefined(typeof(XmlAttributeAttribute))
+                    || p.IsDefined(typeof(XmlTextAttribute))
+                    || p.IsDefined(typeof(XmlIgnoreAttribute)),
+                $"{type.Name}.{p.Name} is read by XmlSerializer but has no XML serialization attribute"
+            )
         );
 
         var hasEnvironment = properties.Any(p =>

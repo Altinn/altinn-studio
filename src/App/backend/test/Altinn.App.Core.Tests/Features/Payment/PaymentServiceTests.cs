@@ -66,8 +66,8 @@ public sealed class PaymentServiceTests
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
         PaymentInformation paymentInformation = CreatePaymentInformation();
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails ?? throw new NullReferenceException("PaymentDetails should not be null");
+        PaymentDetails paymentDetails = paymentInformation.PaymentDetails
+            ?? throw new NullReferenceException("PaymentDetails should not be null");
 
         SetupPaymentProcessor(orderDetails);
         _fixture
@@ -197,8 +197,8 @@ public sealed class PaymentServiceTests
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
         PaymentInformation paymentInformation = CreatePaymentInformation();
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails ?? throw new NullReferenceException("PaymentDetails should not be null");
+        PaymentDetails paymentDetails = paymentInformation.PaymentDetails
+            ?? throw new NullReferenceException("PaymentDetails should not be null");
 
         _fixture
             .Mock<IOrderDetailsCalculator>()
@@ -266,9 +266,8 @@ public sealed class PaymentServiceTests
         _instance.Process.CurrentTask.ElementId.Should().Be(result!.TaskId);
         orderDetails.Should().BeEquivalentTo(result.OrderDetails);
         result.PaymentDetails.Should().BeNull();
-        Assert.Contains(
-            sp.Logs,
-            log => log.Body != null && log.Body.Contains("No payment information stored yet for instance")
+        Assert.Contains(sp.Logs, log =>
+            log.Body != null && log.Body.Contains("No payment information stored yet for instance")
         );
         _fixture.VerifyMocks();
     }
@@ -358,8 +357,8 @@ public sealed class PaymentServiceTests
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
         OrderDetails orderDetails = CreateOrderDetails();
         PaymentInformation paymentInformation = CreatePaymentInformation();
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails ?? throw new NullReferenceException("PaymentDetails should not be null");
+        PaymentDetails paymentDetails = paymentInformation.PaymentDetails
+            ?? throw new NullReferenceException("PaymentDetails should not be null");
 
         paymentInformation.Status = PaymentStatus.Cancelled;
 
@@ -435,8 +434,8 @@ public sealed class PaymentServiceTests
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
         PaymentInformation paymentInformation = CreatePaymentInformation();
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails ?? throw new NullReferenceException("PaymentDetails should not be null");
+        PaymentDetails paymentDetails = paymentInformation.PaymentDetails
+            ?? throw new NullReferenceException("PaymentDetails should not be null");
 
         SetupPaymentProcessor(orderDetails);
 
@@ -808,8 +807,7 @@ public sealed class PaymentServiceTests
         // terminate or verify it. The data service honours the token it is given, as the real client does.
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        PaymentDetails paymentDetails =
-            CreatePaymentInformation().PaymentDetails
+        PaymentDetails paymentDetails = CreatePaymentInformation().PaymentDetails
             ?? throw new NullReferenceException("PaymentDetails should not be null");
         using var cts = new CancellationTokenSource();
 

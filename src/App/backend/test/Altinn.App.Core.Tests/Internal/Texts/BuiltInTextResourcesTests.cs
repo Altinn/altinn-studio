@@ -32,38 +32,32 @@ public class BuiltInTextResourcesTests
     [Fact]
     public void VariableNamesAreUnique()
     {
-        Assert.All(
-            BuiltInTextResources.All,
-            text =>
-            {
-                var names = text.Variables.Select(variable => variable.Name).ToList();
-                Assert.Equal(names.Count, names.Distinct().Count());
-            }
-        );
+        Assert.All(BuiltInTextResources.All, text =>
+        {
+            var names = text.Variables.Select(variable => variable.Name).ToList();
+            Assert.Equal(names.Count, names.Distinct().Count());
+        });
     }
 
     [Fact]
     public void EveryTextHasATemplateInNbNnAndEn()
     {
         // ToTemplate throws for a placeholder that is not a declared variable.
-        Assert.All(
-            BuiltInTextResources.All,
-            text => Assert.All(_languages, language => Assert.NotNull(BuiltInTextResources.Find(text.Key, language)))
+        Assert.All(BuiltInTextResources.All, text =>
+            Assert.All(_languages, language => Assert.NotNull(BuiltInTextResources.Find(text.Key, language)))
         );
     }
 
     [Fact]
     public void EveryLanguageUsesTheSameVariables()
     {
-        Assert.All(
-            BuiltInTextResources.All,
-            text =>
-                Assert.Single(
-                    _languages
-                        .Select(language => text.ToTemplate(language)!.Variables.Select(v => v.ToString()).Order())
-                        .Select(variables => string.Join(",", variables))
-                        .Distinct()
-                )
+        Assert.All(BuiltInTextResources.All, text =>
+            Assert.Single(
+                _languages
+                    .Select(language => text.ToTemplate(language)!.Variables.Select(v => v.ToString()).Order())
+                    .Select(variables => string.Join(",", variables))
+                    .Distinct()
+            )
         );
     }
 
@@ -72,17 +66,13 @@ public class BuiltInTextResourcesTests
     {
         // Every caller of these texts translates with only a language, where data model, instance context and
         // application settings variables cannot be resolved.
-        Assert.All(
-            BuiltInTextResources.All,
-            text =>
-                Assert.DoesNotContain(
-                    text.Variables,
-                    variable =>
-                        variable.Source
-                            is TextVariableSource.DataModel
-                                or TextVariableSource.InstanceContext
-                                or TextVariableSource.ApplicationSetting
-                )
+        Assert.All(BuiltInTextResources.All, text =>
+            Assert.DoesNotContain(text.Variables, variable =>
+                variable.Source
+                    is TextVariableSource.DataModel
+                        or TextVariableSource.InstanceContext
+                        or TextVariableSource.ApplicationSetting
+            )
         );
     }
 
