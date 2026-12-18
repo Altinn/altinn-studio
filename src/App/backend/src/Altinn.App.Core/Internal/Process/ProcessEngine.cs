@@ -98,7 +98,7 @@ internal class ProcessEngine : IProcessEngine
                 ErrorMessage = "Process is already started. Use next.",
                 ErrorType = ProcessErrorType.Conflict,
             };
-            activity?.SetProcessChangeResult(result);
+            _telemetry?.SetProcessChangeResult(activity, result);
             return result;
         }
 
@@ -118,7 +118,7 @@ internal class ProcessEngine : IProcessEngine
                 ErrorMessage = e.Message,
                 ErrorType = ProcessErrorType.Conflict,
             };
-            activity?.SetProcessChangeResult(result);
+            _telemetry?.SetProcessChangeResult(activity, result);
             return result;
         }
 
@@ -155,7 +155,7 @@ internal class ProcessEngine : IProcessEngine
         };
 
         var changeResult = new ProcessChangeResult() { Success = true, ProcessStateChange = processStateChange };
-        activity?.SetProcessChangeResult(changeResult);
+        _telemetry?.SetProcessChangeResult(activity, changeResult);
         return changeResult;
     }
 
@@ -241,7 +241,7 @@ internal class ProcessEngine : IProcessEngine
             );
         }
 
-        activity?.SetProcessChangeResult(result);
+        _telemetry?.SetProcessChangeResult(activity, result);
         return result;
     }
 
@@ -263,7 +263,7 @@ internal class ProcessEngine : IProcessEngine
             )
         )
         {
-            activity?.SetProcessChangeResult(invalidProcessStateError);
+            _telemetry?.SetProcessChangeResult(activity, invalidProcessStateError);
             return invalidProcessStateError;
         }
 
@@ -284,7 +284,7 @@ internal class ProcessEngine : IProcessEngine
                 ErrorMessage =
                     $"User is not authorized to resume the current task. Task ID: {LogSanitizer.Sanitize(currentTaskId)}. Task type: {LogSanitizer.Sanitize(altinnTaskType)}.",
             };
-            activity?.SetProcessChangeResult(result);
+            _telemetry?.SetProcessChangeResult(activity, result);
             return result;
         }
 
@@ -298,7 +298,7 @@ internal class ProcessEngine : IProcessEngine
         if (workflowStatus.Status == WorkflowActivityStatus.Processing)
         {
             ProcessChangeResult retryingResult = CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.Retrying);
-            activity?.SetProcessChangeResult(retryingResult);
+            _telemetry?.SetProcessChangeResult(activity, retryingResult);
             return retryingResult;
         }
 
@@ -306,7 +306,7 @@ internal class ProcessEngine : IProcessEngine
         if (workflowStatus.ServiceTaskWithoutWorkflow)
         {
             ProcessChangeResult nextResult = await ProcessNext(request with { Action = null }, cancellationToken);
-            activity?.SetProcessChangeResult(nextResult);
+            _telemetry?.SetProcessChangeResult(activity, nextResult);
             return nextResult;
         }
 
@@ -323,7 +323,7 @@ internal class ProcessEngine : IProcessEngine
                 ErrorTitle = "Task does not need to be resumed.",
                 ErrorMessage = "The current task does not have a failed workflow that can be resumed.",
             };
-            activity?.SetProcessChangeResult(result);
+            _telemetry?.SetProcessChangeResult(activity, result);
             return result;
         }
 
@@ -344,7 +344,7 @@ internal class ProcessEngine : IProcessEngine
                 WorkflowFailure = failure.WorkflowFailure,
                 ProcessStateOnFailure = failure.ProcessStateCommitted ? workflowResult.Instance.Process : null,
             };
-            activity?.SetProcessChangeResult(failureResult);
+            _telemetry?.SetProcessChangeResult(activity, failureResult);
             return failureResult;
         }
 
@@ -355,12 +355,11 @@ internal class ProcessEngine : IProcessEngine
             {
                 OldProcessState = instance.Process,
                 NewProcessState = workflowResult.Instance.Process,
-                Events = [],
             },
             WorkflowParked = workflowResult.Parked,
         };
 
-        activity?.SetProcessChangeResult(changeResult);
+        _telemetry?.SetProcessChangeResult(activity, changeResult);
         return changeResult;
     }
 

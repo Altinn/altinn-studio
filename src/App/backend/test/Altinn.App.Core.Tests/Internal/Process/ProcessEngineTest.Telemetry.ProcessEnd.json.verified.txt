@@ -40,19 +40,9 @@
       Tags: [
         {
           altinn.instance.guid: Guid_1
-        }
-      ],
-      Events: [
+        },
         {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {},
-            {},
-            {},
-            {},
-            {}
-          ]
+          altinn.process.from.task.id: Task_2
         }
       ],
       HasParent: false

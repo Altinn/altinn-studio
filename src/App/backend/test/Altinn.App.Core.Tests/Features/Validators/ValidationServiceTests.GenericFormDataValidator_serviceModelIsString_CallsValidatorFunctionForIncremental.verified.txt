@@ -28,27 +28,13 @@
         IdFormat: W3C,
         Tags: [
           {
+            altinn.instance.changed_data_elements.count: 2
+          },
+          {
             altinn.process.task.id: Task_1
           },
           {
             altinn.validation.total_issue_count: 1
-          }
-        ],
-        Events: [
-          {
-            Name: ChangedDataElements,
-            Timestamp: DateTimeOffset_1,
-            Tags: [
-              {
-                ChangedDataElements.count: 2
-              },
-              {
-                ChangedDataElements.0.Id: DataElementId_0
-              },
-              {
-                ChangedDataElements.1.Id: DataElementId_1
-              }
-            ]
           }
         ],
         HasParent: false

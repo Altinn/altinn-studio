@@ -227,24 +227,9 @@
       Name: process.start,
       IdFormat: W3C,
       Status: Ok,
-      Events: [
+      Tags: [
         {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {
-              events: [
-                Type=process_StartEvent DataId=,
-                Type=process_StartTask DataId=
-              ]
-            },
-            {
-              to.started: DateTime_1
-            },
-            {
-              to.task.name: Utfylling
-            }
-          ]
+          altinn.process.to.task.id: Task_1
         }
       ],
       HasParent: true

@@ -65,7 +65,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             var initRequest = BuildInitializeCorrespondencesRequest(correspondenceRequest, initializedAttachments);
             var response = await InitializeCorrespondences(initRequest, payload, cancellationToken);
-            activity?.SetCorrespondence(response);
+            _telemetry?.SetCorrespondence(activity, response);
             _telemetry?.RecordCorrespondenceOrder(CorrespondenceResult.Success);
 
             return response;
