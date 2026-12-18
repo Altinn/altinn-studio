@@ -70,11 +70,6 @@ class TestTheImage:
 
         assert build_check.sdk_image(tmp_path) == "sdk:12.0"
 
-    def test_an_app_without_a_dockerfile_builds_in_the_image_of_studios_default_one(self, tmp_path):
-        _project(tmp_path, "net11.0", "9.0.0-preview.18")
-
-        assert build_check.sdk_image(tmp_path) == "ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0"
-
     @pytest.mark.parametrize("template", template_ids())
     def test_each_template_has_a_build_image(self, template):
         """Each bench app starts as a copy of a template: v8 with its Dockerfile, v9 with Studio's default."""
