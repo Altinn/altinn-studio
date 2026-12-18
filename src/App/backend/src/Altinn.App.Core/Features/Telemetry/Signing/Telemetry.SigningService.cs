@@ -1,6 +1,4 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
-using NetEscapades.EnumGenerators;
 using static Altinn.App.Core.Features.Telemetry.NotifySigneesConst;
 using static Altinn.App.Core.Features.Telemetry.ServiceOwnerPartyConst;
 
@@ -68,13 +66,9 @@ partial class Telemetry
             "signing.service_owner_party_lookups"
         );
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum ServiceOwnerPartyResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
         }
     }
@@ -83,13 +77,9 @@ partial class Telemetry
     {
         internal static readonly string MetricNameNotifySignees = Metrics.CreateLibName("signing.signee_notifications");
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum NotifySigneesResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
         }
     }
