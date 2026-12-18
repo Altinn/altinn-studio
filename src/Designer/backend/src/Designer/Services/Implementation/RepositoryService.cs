@@ -131,13 +131,16 @@ public class RepositoryService : IRepository
         Directory.CreateDirectory(orgPath);
         Directory.CreateDirectory(appPath);
 
-        // Creates all the files
-        CopyFolderToApp(
-            serviceMetadata.Org,
-            serviceMetadata.RepositoryName,
-            appTemplate.DeploymentPath,
-            _settings.GetDeploymentFolderName()
-        );
+        // Creates all the files. A template without a deployment folder, such as the v9 one, gives apps without one.
+        if (Directory.Exists(appTemplate.DeploymentPath))
+        {
+            CopyFolderToApp(
+                serviceMetadata.Org,
+                serviceMetadata.RepositoryName,
+                appTemplate.DeploymentPath,
+                _settings.GetDeploymentFolderName()
+            );
+        }
         CopyFolderToApp(
             serviceMetadata.Org,
             serviceMetadata.RepositoryName,
