@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- Headings in automatically generated PDFs now show values from the form instead of `...`.
+- Headings in automatically generated PDFs now show values from the form instead of `...`. ([#22667](https://github.com/Altinn/altinn-studio/pull/22667))
 
 ### Removed
 
