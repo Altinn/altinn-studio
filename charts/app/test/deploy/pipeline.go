@@ -67,13 +67,15 @@ func LoadPipeline(path string) (*Pipeline, error) {
 }
 
 // App is an app to deploy: Dir holds its deployment/ folder, Environment is the deploy's APP_ENVIRONMENT, such as
-// tt02, and ImageLabels are the release image's labels.
+// tt02, and ImageLabels are the release image's labels. ServiceOwnerHostNames are the other names of each service
+// owner that the renderer gets, as JSON.
 type App struct {
-	ImageLabels map[string]string
-	Dir         string
-	Org         string
-	Name        string
-	Environment string
+	ImageLabels           map[string]string
+	Dir                   string
+	Org                   string
+	Name                  string
+	Environment           string
+	ServiceOwnerHostNames string
 }
 
 // BuildHelmRelease runs the pipeline's steps for the app and returns the HelmRelease they write.

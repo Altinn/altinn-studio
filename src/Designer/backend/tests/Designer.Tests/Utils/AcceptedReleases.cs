@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using Altinn.Studio.Common;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Services.Implementation;
 
@@ -34,7 +35,8 @@ internal static class AcceptedReleases
             reader.Read(AppPath.Parse("Dockerfile"), Encoding.UTF8.GetBytes("FROM scratch"));
         }
 
-        return reader.Build().AcceptRelease(Contract) is ReleaseDecision.Accepted accepted
+        return
+            reader.Build().AcceptRelease(Contract, ServiceOwnerCode.Parse("ttd")) is ReleaseDecision.Accepted accepted
             ? accepted.Release
             : throw new InvalidOperationException($"A release on {libraryVersion} is refused.");
     }

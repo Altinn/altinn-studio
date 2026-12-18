@@ -442,7 +442,9 @@ public class StatelessDataController : ControllerBase
         if (response?.Response == null)
         {
             _logger.LogInformation(
-                $"// Instances Controller // Authorization of action {action} failed with request: {JsonSerializer.Serialize(request)}."
+                "Authorization of action {Action} for party {PartyId} got no decision",
+                action,
+                partyId
             );
             return enforcementResult;
         }

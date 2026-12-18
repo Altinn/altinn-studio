@@ -8,5 +8,4 @@ spec:
         replicas: 2
      vertical:
       fixed:
-        requests:
-          cpu: 250m
+        cpu: 250m

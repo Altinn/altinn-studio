@@ -1,3 +1,4 @@
+using System.Linq;
 using Altinn.Studio.Common.AppTesting;
 using Altinn.Studio.Common.Domain.App;
 
@@ -18,12 +19,8 @@ internal static class TestAppSource
         return Describe(app);
     }
 
-    public static AppDescription Describe(TestApp app)
-    {
-        var reader = new AppDescriptionReader();
-        Read(app, reader);
-        return reader.Build();
-    }
+    public static AppDescription Describe(TestApp app) =>
+        AppDescriptionReader.Describe(app.Paths.Select(AppPath.Parse), path => app.ReadBytes(path.Value));
 
     public static void Read(TestApp app, IAppSourceReader reader)
     {

@@ -9,7 +9,7 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// <c>AppSettings:EnableEFormidling</c> gate in <c>appsettings*.json</c> with an <c>eFormidling</c> service task in
 /// <c>process.bpmn</c> after <c>sendAfterTaskId</c> (or after the <c>PdfTask_&lt;taskId&gt;</c> inserted for it),
 /// expressing environment gating with <c>&lt;altinn:disabled&gt;</c> elements and pinning downstream conditional
-/// gateways' <c>connectedDataTypeId</c>.
+/// gateways' <c>connectedDataTypeId</c>. The task is off in Development, since a local run has no eFormidling.
 /// </summary>
 internal sealed class EFormidlingServiceTasks : IMigration
 {
@@ -182,24 +182,8 @@ internal sealed class EFormidlingServiceTasks : IMigration
                 return;
             }
 
-            if (outcome is InsertOutcome.Installed { Created: true } installed && !gate.EnabledEverywhere)
-            {
-                var (codeId, message) = gate.EnabledAnywhere
-                    ? (
-                        "eformidling.disabledEnvironments",
-                        "AppSettings:EnableEFormidling differed per environment. The migrated service task mirrors "
-                            + $"that with <altinn:disabled env=\"...\"> element(s) for "
-                            + $"[{string.Join(", ", gate.DisabledEnvironments())}] - review them in process.bpmn."
-                    )
-                    : (
-                        "eformidling.disabled",
-                        "AppSettings:EnableEFormidling was not enabled in any appsettings file, so the legacy "
-                            + "configuration never sent a shipment. The migrated service task carries the "
-                            + "configuration but is <altinn:disabled> - remove the disabled element in process.bpmn "
-                            + "to activate it."
-                    );
-                run.Report(Finding.Warning(codeId, message, [new Evidence(processFile.Path, 0, installed.TaskId)]));
-            }
+            if (outcome is InsertOutcome.Installed { Created: true } installed)
+                ReportGate(gate, new Evidence(processFile.Path, 0, installed.TaskId), run);
 
             writeV8Metadata.RemoveEFormidling();
             foreach (var settingsFile in settingsFiles)
@@ -221,7 +205,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
                 );
             }
 
-            if (gate.EnabledAnywhere && !AppRegistersEFormidlingServices(run.Read(code)))
+            if (gate.ForServiceTask.EnabledAnywhere && !AppRegistersEFormidlingServices(run.Read(code)))
             {
                 run.Report(
                     Finding.Manual(
@@ -236,11 +220,58 @@ internal sealed class EFormidlingServiceTasks : IMigration
         });
     }
 
+    private static void ReportGate(EFormidlingGate gate, Evidence task, MigrationRun run)
+    {
+        if (!gate.EnabledAnywhere)
+        {
+            run.Report(
+                Finding.Warning(
+                    "eformidling.disabled",
+                    "AppSettings:EnableEFormidling was not enabled in any appsettings file, so the legacy "
+                        + "configuration never sent a shipment. The migrated service task carries the "
+                        + "configuration but is <altinn:disabled> - remove the disabled element in process.bpmn "
+                        + "to activate it.",
+                    [task]
+                )
+            );
+            return;
+        }
+
+        if (!gate.EnabledEverywhere)
+        {
+            run.Report(
+                Finding.Warning(
+                    "eformidling.disabledEnvironments",
+                    "AppSettings:EnableEFormidling differed per environment. The migrated service task mirrors "
+                        + "that with <altinn:disabled env=\"...\"> element(s) for "
+                        + $"[{string.Join(", ", gate.DisabledEnvironments())}] - review them in process.bpmn.",
+                    [task]
+                )
+            );
+        }
+
+        if (gate.Development)
+        {
+            run.Report(
+                Finding.Changed(
+                    "eformidling.disabledForDevelopment",
+                    "AppSettings:EnableEFormidling was on in Development, but a local run has no eFormidling, and "
+                        + "v9 does not start locally with the service task on. The migrated service task is "
+                        + "<altinn:disabled env=\"development\">, so the app starts locally.",
+                    [task]
+                )
+            );
+        }
+    }
+
     private sealed record EFormidlingGate(bool Development, bool Staging, bool Production)
     {
         public bool EnabledAnywhere => Development || Staging || Production;
 
         public bool EnabledEverywhere => Development && Staging && Production;
+
+        /// <summary>Where the service task is on: where the gate was on, apart from Development.</summary>
+        public EFormidlingGate ForServiceTask => this with { Development = false };
 
         public ValueList<string> DisabledEnvironments()
         {
@@ -467,9 +498,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
         var serviceTaskConfig = new V9ServiceTaskConfig.EFormidling(
             new V9EFormidlingConfig(
                 DisabledEverywhere: !gate.EnabledAnywhere,
-                DisabledEnvironments: gate.EnabledAnywhere && !gate.EnabledEverywhere
-                    ? gate.DisabledEnvironments()
-                    : [],
+                DisabledEnvironments: gate.EnabledAnywhere ? gate.ForServiceTask.DisabledEnvironments() : [],
                 Receiver: config.Receiver,
                 Process: config.Process,
                 Standard: config.Standard,
