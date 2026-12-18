@@ -300,6 +300,11 @@ func (c *Config) AgentSkillsDir() string {
 	return filepath.Join(c.Home, "agent", "skills")
 }
 
+// InstalledAgentSkillsFile returns the file that records where studioctl installed Agent Skills.
+func (c *Config) InstalledAgentSkillsFile() string {
+	return filepath.Join(c.Home, "agent", "installed-skills.json")
+}
+
 // BoundTopologyConfigDir returns the directory containing generated bound topology files.
 func (c *Config) BoundTopologyConfigDir() string {
 	return filepath.Join(c.DataDir, envtopology.BoundTopologyConfigDirName)

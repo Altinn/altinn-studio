@@ -11,6 +11,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `studioctl agent skills install` without a name installs every skill that studioctl offers for your coding agent. ([#21782](https://github.com/Altinn/altinn-studio/issues/21782))
+- `studioctl self update` now updates the Agent Skills you installed with `studioctl agent skills install`, and removes the ones studioctl no longer offers. It leaves your own skills as they are. ([#21782](https://github.com/Altinn/altinn-studio/issues/21782))
 - `studioctl agent skills` now also offers 16 skills on how Altinn Studio apps work, such as `studio-layouts`, `studio-process` and `studio-policy`. ([#21782](https://github.com/Altinn/altinn-studio/issues/21782))
 - `studioctl app upgrade v9` removes the subscription key from the app's settings and code, and lists the platform access token, `JWTCookieAuthentication` and claim type code to change, with what to write instead. ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
 - `studioctl app upgrade v9` deletes unused usings of packages v9's app libraries no longer bring, such as the Azure SDK, MSAL and `Microsoft.Azure.KeyVault`, and lists the code that still uses them, such as `ConfigurationErrorsException`, with the package to reference, unless the app references it itself. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))

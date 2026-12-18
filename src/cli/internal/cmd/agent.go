@@ -93,7 +93,7 @@ func (c *AgentCommand) skillsUsage() string {
 		"Subcommands:",
 		"  list       List available Agent Skills",
 		"  path       Print the canonical path to an Agent Skill",
-		"  install    Install an Agent Skill for a coding-agent harness",
+		"  install    Install Agent Skills for a coding-agent harness",
 		"",
 		fmt.Sprintf("Run '%s agent skills <subcommand> --help' for more information.", osutil.CurrentBin()),
 	)
@@ -172,10 +172,10 @@ func (c *AgentCommand) runSkillsInstall(args []string) error {
 		}
 		return fmt.Errorf("parsing flags: %w", err)
 	}
-	if fs.NArg() != 1 {
+	if fs.NArg() > 1 {
 		return fmt.Errorf(
-			"%w: usage: %s agent skills install [options] <name>",
-			ErrMissingArgument,
+			"%w: usage: %s agent skills install [options] [<name>]",
+			ErrInvalidFlagValue,
 			osutil.CurrentBin(),
 		)
 	}
@@ -218,10 +218,13 @@ func (c *AgentCommand) runSkillsInstall(args []string) error {
 
 func (c *AgentCommand) skillsInstallUsage() string {
 	return joinLines(
-		fmt.Sprintf("Usage: %s agent skills install [options] <name>", osutil.CurrentBin()),
+		fmt.Sprintf("Usage: %s agent skills install [options] [<name>]", osutil.CurrentBin()),
 		"",
 		"Install a studioctl Agent Skill into a coding-agent harness discovery directory.",
+		"Without a name, install every Agent Skill distributed with studioctl.",
 		"Existing content at the skill path is replaced when it differs from the packaged skill.",
+		osutil.CurrentBin()+" self update updates the skills it installed, and removes the ones it no longer distributes.",
+		"It leaves other skills in the directory as they are.",
 		"",
 		"Options:",
 		"  --scope user|repo              Install for the current user (default) or Git repository",
@@ -230,6 +233,7 @@ func (c *AgentCommand) skillsInstallUsage() string {
 		"  -h, --help                      Show this help",
 		"",
 		"Examples:",
+		fmt.Sprintf("  %s agent skills install", osutil.CurrentBin()),
 		fmt.Sprintf("  %s agent skills install studioctl", osutil.CurrentBin()),
 		fmt.Sprintf(
 			"  %s agent skills install --scope repo --harness codex studioctl",

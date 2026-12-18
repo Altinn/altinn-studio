@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 
+	agentskills "altinn.studio/studioctl/internal/cmd/agent/skills"
 	envtypes "altinn.studio/studioctl/internal/cmd/env"
 	envregistry "altinn.studio/studioctl/internal/cmd/env/registry"
 	selfcmd "altinn.studio/studioctl/internal/cmd/self"
@@ -592,11 +593,13 @@ func (c *SelfCommand) runCompleteInstall(ctx context.Context, args []string) err
 	if hadObsoleteTestdata {
 		c.warnRemovedTestdataDir(obsoleteTestdataDir)
 	}
-	if baselineMigrations {
-		return nil
+	if !baselineMigrations {
+		if err := c.transition.RunMigrations(ctx); err != nil {
+			return fmt.Errorf("run migrations: %w", err)
+		}
 	}
-	if err := c.transition.RunMigrations(ctx); err != nil {
-		return fmt.Errorf("run migrations: %w", err)
+	if err := agentskills.NewService(c.cfg).Sync(); err != nil {
+		return fmt.Errorf("update installed Agent Skills: %w", err)
 	}
 	return nil
 }
