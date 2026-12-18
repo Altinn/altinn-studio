@@ -47,4 +47,7 @@ static class SectionSetting
 {
     /// <summary>A setting that is on or off.</summary>
     public static SectionSetting<bool> Flag(string key) => new(key, AppSetting.Flag);
+
+    /// <summary>A setting that is a text.</summary>
+    public static SectionSetting<string> Text(string key) => new(key, AppSetting.Text);
 }

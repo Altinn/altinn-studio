@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -25,6 +27,7 @@ sealed class V9ProcessWriter
     private const int ShapeVerticalGap = 60;
 
     private readonly AppFileEdit _edit;
+    private readonly HashSet<XmlSourceElement> _renamedListings = [];
 
     /// <summary>A writer into the changes of one document.</summary>
     public V9ProcessWriter(AppFileEdit edit)
@@ -243,6 +246,163 @@ sealed class V9ProcessWriter
             }
         }
     }
+
+    /// <summary>
+    /// Leads <paramref name="flow"/> to where the last of <paramref name="past"/> leads, which are the flows an instance
+    /// took from the old target of <paramref name="flow"/> to there. Joins their edges in the diagram. What is between
+    /// them stays in the process until it is given to <see cref="Remove"/>.
+    /// </summary>
+    public void LeadPast(SequenceFlowEntry flow, ValueList<SequenceFlowEntry> past)
+    {
+        SerializationCompat.ThrowIfNull(flow, nameof(flow));
+        if (past.Count == 0)
+        {
+            throw new ArgumentException("There is nothing to lead past.", nameof(past));
+        }
+
+        Own(flow.Document);
+        foreach (SequenceFlowEntry entry in past)
+        {
+            Own(entry.Document);
+        }
+
+        SequenceFlowEntry last = past[past.Count - 1];
+        string flowId = Required(flow.Node, "id").Value;
+        string lastId = Required(last.Node, "id").Value;
+        string target = Required(last.Node, "targetRef").Value;
+        _edit.Xml.SetValue(Required(flow.Node, "targetRef"), target);
+        foreach (XmlSourceElement listing in Listings(flow.Document, target, "incoming", lastId))
+        {
+            _edit.Xml.SetText(listing, flowId);
+            _renamedListings.Add(listing);
+        }
+
+        JoinEdges(flow.Document, flowId, [.. past.Select(entry => Required(entry.Node, "id").Value)]);
+    }
+
+    /// <summary>
+    /// Removes elements of the process, with their shapes and edges in the diagram. A flow among them is also taken out
+    /// of what the elements it joined list as <c>incoming</c> and <c>outgoing</c>.
+    /// </summary>
+    public void Remove(ValueList<ProcessElementEntry> elements)
+    {
+        var ids = new HashSet<string>(elements.Select(element => element.Id).OfType<string>(), StringComparer.Ordinal);
+        foreach (ProcessElementEntry element in elements)
+        {
+            Own(element.Document);
+            _edit.Xml.Remove(element.Node);
+            if (element.Id is not { } id)
+            {
+                continue;
+            }
+
+            foreach ((string end, string direction) in new[] { ("sourceRef", "outgoing"), ("targetRef", "incoming") })
+            {
+                if (
+                    element.Node.Attribute(string.Empty, end)?.Value is not { } joined
+                    || element.LocalName != SequenceFlowEntry.Element
+                    || ids.Contains(joined)
+                )
+                {
+                    continue;
+                }
+
+                foreach (XmlSourceElement listing in Listings(element.Document, joined, direction, id))
+                {
+                    if (!_renamedListings.Contains(listing))
+                    {
+                        _edit.Xml.Remove(listing);
+                    }
+                }
+            }
+
+            foreach (XmlSourceElement drawn in element.Document.DiagramPlane?.Children ?? [])
+            {
+                if (drawn.Attribute(string.Empty, "bpmnElement")?.Value == id)
+                {
+                    _edit.Xml.Remove(drawn);
+                }
+            }
+        }
+    }
+
+    // The waypoints of the flow up to the first element between, and then those of the flows past it, which each start
+    // where the one before ends. A diagram that does not draw all of them is left for the person who opens it.
+    private void JoinEdges(FormsProcessDocument document, string flowId, ValueList<string> past)
+    {
+        if (document.DiagramPlane is not { } plane || Waypoints(plane, flowId) is not { Count: >= 2 } own)
+        {
+            return;
+        }
+
+        var joined = new List<XmlSourceElement>();
+        foreach (string id in past)
+        {
+            List<XmlSourceElement> next = Waypoints(plane, id);
+            if (next.Count < 2)
+            {
+                return;
+            }
+
+            if (joined.Count > 0)
+            {
+                joined.RemoveAt(joined.Count - 1);
+            }
+
+            joined.AddRange(next.Skip(1));
+        }
+
+        XmlSourceElement end = own[own.Count - 1];
+        _edit.Xml.SetValue(Required(end, "x"), Required(joined[0], "x").Value);
+        _edit.Xml.SetValue(Required(end, "y"), Required(joined[0], "y").Value);
+        foreach (XmlSourceElement waypoint in joined.Skip(1))
+        {
+            _edit.Xml.InsertAfter(
+                end,
+                new XmlNewElement(FormsProcess.DiagramNamespace, "waypoint", DiPrefix)
+                    .With("x", Required(waypoint, "x").Value)
+                    .With("y", Required(waypoint, "y").Value)
+            );
+        }
+    }
+
+    // None when one of them has no place.
+    private static List<XmlSourceElement> Waypoints(XmlSourceElement plane, string flowId)
+    {
+        var waypoints = new List<XmlSourceElement>();
+        foreach (XmlSourceElement child in FindDiagramElement(plane, "BPMNEdge", flowId)?.Children ?? [])
+        {
+            if (child.LocalName != "waypoint")
+            {
+                continue;
+            }
+
+            if (child.Attribute(string.Empty, "x") is null || child.Attribute(string.Empty, "y") is null)
+            {
+                return [];
+            }
+
+            waypoints.Add(child);
+        }
+
+        return waypoints;
+    }
+
+    private static List<XmlSourceElement> Listings(
+        FormsProcessDocument document,
+        string elementId,
+        string direction,
+        string flowId
+    ) =>
+        (document.ProcessElement?.Children ?? [])
+            .Where(element => element.Attribute(string.Empty, "id")?.Value == elementId)
+            .SelectMany(element => element.Children)
+            .Where(child => child.LocalName == direction && child.Text.Trim() == flowId)
+            .ToList();
+
+    private static XmlSourceAttribute Required(XmlSourceElement element, string name) =>
+        element.Attribute(string.Empty, name)
+        ?? throw new InvalidOperationException($"The {element.LocalName} has no {name}.");
 
     internal static XmlNewElement BuildTaskExtension(V9ServiceTaskConfig config)
     {
@@ -600,6 +760,14 @@ sealed class V9ProcessWriter
         if (!ReferenceEquals(task.Document, _edit.Document))
         {
             throw new ArgumentException("The task is not from the document being changed.", nameof(task));
+        }
+    }
+
+    private void Own(FormsProcessDocument document)
+    {
+        if (!ReferenceEquals(document, _edit.Document))
+        {
+            throw new ArgumentException("The element is not from the document being changed.", nameof(document));
         }
     }
 }

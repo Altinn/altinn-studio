@@ -10,12 +10,14 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// the receipt itself, and nothing moves an instance on from the feedback task. Behind another service task, a
 /// feedback task may only be how v8 waited, since v9 stays on a service task until its work is done. Only the app
 /// team knows whether the task is a step of its own, and removing a task touches flows, policy, UI and live
-/// instances, so nothing is changed. Every feedback task also gets the advice to deploy when no instance waits in it,
+/// instances, so nothing is changed here. <see cref="FiksArkivFeedbackTasks"/> has removed the ones in the shape
+/// Altinn Studio's template made. Every feedback task also gets the advice to deploy when no instance waits in it,
 /// since v9 does not move an instance on when its receipt arrives.
 /// </summary>
 internal sealed class FeedbackTasksBehindServiceTasks : IMigration
 {
     private const string Feedback = "feedback";
+    private const string FiksArkiv = "Fiks Arkiv";
 
     public string Id => "app.feedbackTasksBehindServiceTasks";
     public string Name => "Feedback tasks";
@@ -95,7 +97,7 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
         if (service.IsTaskType("eFormidling"))
             sender = "eFormidling";
         else if (service.IsTaskType("fiksArkiv"))
-            sender = "Fiks Arkiv";
+            sender = FiksArkiv;
         return sender is null
             ? Finding.Manual(
                 "process.reviewFeedback",
@@ -104,14 +106,20 @@ internal sealed class FeedbackTasksBehindServiceTasks : IMigration
             )
             : Finding.Manual(
                 "process.removeReceiptWait",
-                $"Remove the feedback task '{feedback}' after the {sender} service task '{service.Id}'. In v8 it held the instance until the receipt arrived. In v9 the service task waits for the receipt itself, and nothing moves an instance on from the feedback task, so instances would wait there for good. That includes instances already waiting in it when the first v9 version is deployed, so deploy that version at a quiet time, when none is waiting. {WaitingInstances(feedback)} Keep the task only if it is a step of its own, such as a review by the service owner, that your system ends with process/next.",
+                $"Remove the feedback task '{feedback}' after the {sender} service task '{service.Id}'. In v8 it held the instance until the receipt arrived. In v9 the service task waits for the receipt itself, and nothing moves an instance on from the feedback task, so instances would wait there for good. That includes instances already waiting in it when the first v9 version is deployed, so deploy that version at a quiet time, when none is waiting. {WaitingInstances(feedback)} To remove it, point the flow that leads to it at the element after it, and delete the task, its outgoing flow and its diagram shape. {GatewayAfter(sender)} Take the task out of what else refers to it: its id out of the taskIds of its data types, its UI folder, and its policy rules. Delete a data type or a policy rule only if no other task uses it. Keep the task only if it is a step of its own, such as a review by the service owner, that your system ends with process/next.",
                 where
             );
     }
 
+    // What to do with a gateway after the feedback task, which follows the service task once the feedback task is gone.
+    private static string GatewayAfter(string sender) =>
+        sender == FiksArkiv
+            ? "A gateway after it goes too if it has only two flows out, one that sends 'reject' to an error step that a gateway right after the Fiks Arkiv task sends 'reject' to already, and one for the rest: the Fiks Arkiv task now ends with its error action when the archiving fails. Keep a gateway that routes on more than that, or that other flows lead to as well, and lead the flow that went to the feedback task to it."
+            : "Remove the [\"gatewayAction\"] tests of a gateway after it: after an eFormidling task the action is always null. Keep its other conditions, such as one on a form field, and remove the gateway itself only if one flow out of it is left with no condition and no other flow leads to it.";
+
     private static string DeployWindow(string feedback) =>
         $"Deploy the first v9 version at a quiet time, when no instance is waiting in the feedback task '{feedback}' for an eFormidling or Fiks Arkiv receipt: v9 does not move such an instance on when its receipt arrives. {WaitingInstances(feedback)}";
 
-    private static string WaitingInstances(string feedback) =>
+    internal static string WaitingInstances(string feedback) =>
         $"To see which are waiting, search the app's instances in Storage with process.currentTask={feedback}.";
 }

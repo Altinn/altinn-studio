@@ -45,6 +45,9 @@ public sealed class V9ProcessGraphTests
         var gw = Assert.Single(graph.ReachableExclusiveGateways("Gw_1"));
         Assert.Equal("Gw_1", gw.Value.Id);
         Assert.Empty(graph.ReachableExclusiveGateways("Task_1"));
+        Assert.True(graph.TryGetExclusiveGateway("Gw_1", out var found));
+        Assert.Same(gw, found);
+        Assert.False(graph.TryGetExclusiveGateway("Task_1", out _));
 
         Assert.Equal(["F3", "F4"], graph.OutgoingFlows("Gw_1").Select(f => f.Value.Id));
         Assert.Equal(["F2"], graph.IncomingFlows("Gw_1").Select(f => f.Value.Id));

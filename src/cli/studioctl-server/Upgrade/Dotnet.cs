@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -35,6 +36,12 @@ internal abstract record DotnetSdk
     /// <summary><c>dotnet --version</c> exited with zero without a readable SDK version.</summary>
     public sealed record InvalidVersion(string StandardOutput, string StandardError) : DotnetSdk;
 }
+
+/// <summary>What <c>dotnet build</c> gave: whether it built, and its errors when it did not.</summary>
+internal sealed record BuildResult(int ExitCode, ValueList<BuildError> Errors);
+
+/// <summary>An error of a build as MSBuild prints it, with the file of the app it is in when it is in one.</summary>
+internal sealed record BuildError(string Text, AppPath? Path, int Line);
 
 /// <summary>
 /// The <c>dotnet</c> command: restores and builds in the private folder of an upgrade, and asks which SDK a folder
@@ -111,6 +118,70 @@ internal static partial class Dotnet
         var error =
             result.Error ?? output.Split('\n').Select(line => line.Trim()).LastOrDefault(line => Error().IsMatch(line));
         return result with { Error = $"dotnet restore exited with {exitCode}{(error is null ? "" : $": {error}")}" };
+    }
+
+    /// <summary>
+    /// Builds a project that <see cref="Restore"/> has restored in the folder. The output has each error on one line,
+    /// and once for each time MSBuild reports it.
+    /// </summary>
+    public static async Task<BuildResult> Build(AppFolder folder, AppPath project, CancellationToken token)
+    {
+        // With -tl:off the console logger prints each error on one line, and NoSummary leaves out the second list.
+        var (output, exitCode) = await Run(
+            folder.Path,
+            [
+                "build",
+                folder.File(project),
+                "--no-restore",
+                "-tl:off",
+                "-nologo",
+                "-v:q",
+                "-clp:NoSummary",
+                "-p:HUSKY=0",
+            ],
+            token
+        );
+        return new BuildResult(exitCode, exitCode == 0 ? [] : BuildErrors(output, folder));
+    }
+
+    internal static ValueList<BuildError> BuildErrors(string output, AppFolder folder)
+    {
+        // MSBuild prints paths with links resolved, and the temporary folder on macOS is behind one.
+        string[] roots =
+        [
+            folder.Path + Path.DirectorySeparatorChar,
+            RealPath(folder.Path) + Path.DirectorySeparatorChar,
+        ];
+        return
+        [
+            .. output
+                .Split('\n')
+                .Select(line => line.Trim())
+                .Where(line => Error().IsMatch(line))
+                .Select(line => ProjectSuffix().Replace(line, ""))
+                .Select(line =>
+                    Array.Find(roots, root => line.StartsWith(root, StringComparison.OrdinalIgnoreCase)) is { } root
+                        ? line[root.Length..]
+                        : line
+                )
+                .Distinct(StringComparer.Ordinal)
+                .Select(line =>
+                    ErrorPlace().Match(line) is { Success: true } at
+                    && folder.AppFile(folder.Path + Path.DirectorySeparatorChar + at.Groups["file"].Value) is { } path
+                        ? new BuildError(line, path, int.Parse(at.Groups["line"].Value, CultureInfo.InvariantCulture))
+                        : new BuildError(line, null, 0)
+                ),
+        ];
+    }
+
+    private static string RealPath(string path)
+    {
+        if (Path.GetDirectoryName(path) is not { } parent)
+            return path;
+        var full = Path.Combine(RealPath(parent), Path.GetFileName(path));
+        return Directory.Exists(full) && Directory.ResolveLinkTarget(full, returnFinalTarget: true) is { } target
+            ? RealPath(target.FullName)
+            : full;
     }
 
     private static IEnumerable<AppPath> LockFiles(AppFolder folder) =>
@@ -354,4 +425,15 @@ internal static partial class Dotnet
         matchTimeoutMilliseconds: 1000
     )]
     private static partial Regex Error();
+
+    // The project MSBuild appends to each error, as in "... [/path/App.csproj]".
+    [GeneratedRegex(@"\s+\[[^\[\]]+\]$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ProjectSuffix();
+
+    [GeneratedRegex(
+        @"^(?<file>[^:(]+)\((?<line>[0-9]{1,9})[^)]*\)\s*:",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex ErrorPlace();
 }

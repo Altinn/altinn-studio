@@ -362,7 +362,9 @@ internal static class PdfProcessPlanner
             if (
                 graph
                     .OutgoingFlows(gateway.Value.Id)
-                    .Any(flow => flow.Value.ConditionExpression is { } condition && ReferencesGatewayAction(condition))
+                    .Any(flow =>
+                        flow.Value.ConditionExpression is { } condition && GatewayConditions.ReadsAction(condition)
+                    )
             )
             {
                 return gateway.Value;
@@ -385,13 +387,4 @@ internal static class PdfProcessPlanner
                 ],
             }
         && value == action;
-
-    private static bool ReferencesGatewayAction(string condition) =>
-        FormsExpression.TryParse(condition, out var expr)
-            ? ReadsGatewayAction(expr)
-            : condition.Contains("gatewayAction", StringComparison.Ordinal);
-
-    private static bool ReadsGatewayAction(FormsExpression expression) =>
-        expression is FormsExpression.FunctionCall call
-        && (call.Function == "gatewayAction" || call.Arguments.Any(ReadsGatewayAction));
 }

@@ -91,6 +91,7 @@ internal sealed class TestUpgrade(params IMigration[] migrations) : IUpgrade
     public Finding? Refusal { get; init; }
     public Func<AppDescription, Finding?> NotTaken { get; init; } = _ => null;
     public Finding? Problem { get; init; }
+    public Action<VerificationRun>? Verifying { get; init; }
 
     public Task<Finding?> Preflight(string appFolder, CancellationToken token) => Task.FromResult(Refusal);
 
@@ -98,6 +99,9 @@ internal sealed class TestUpgrade(params IMigration[] migrations) : IUpgrade
 
     public IReadOnlyList<IMigration> Migrations() => migrations;
 
-    public Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run) =>
-        Task.FromResult(new Verification(Problem));
+    public Task<Verification> Verify(AppDescription before, AppSnapshot after, VerificationRun run)
+    {
+        Verifying?.Invoke(run);
+        return Task.FromResult(new Verification(Problem));
+    }
 }

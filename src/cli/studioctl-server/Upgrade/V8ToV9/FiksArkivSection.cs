@@ -24,10 +24,20 @@ internal sealed class FiksArkivSection
         "ConfigureFiksArkiv",
     };
 
-    private FiksArkivSection(string? name, Evidence? namedAt)
+    private static readonly HashSet<string> _optionMethods = new(StringComparer.Ordinal)
+    {
+        "Configure",
+        "ConfigureAll",
+        "PostConfigure",
+        "PostConfigureAll",
+        "AddOptions",
+    };
+
+    private FiksArkivSection(string? name, Evidence? namedAt, Evidence? configuredAt)
     {
         Name = name;
         NamedAt = namedAt;
+        ConfiguredAt = configuredAt;
     }
 
     /// <summary>
@@ -38,6 +48,12 @@ internal sealed class FiksArkivSection
 
     /// <summary>Where the code names the section, or <c>null</c> when it names none.</summary>
     public Evidence? NamedAt { get; }
+
+    /// <summary>
+    /// Where the code sets the settings itself, with a delegate or as options, or <c>null</c> when it does not. The
+    /// section does not tell all of them then.
+    /// </summary>
+    public Evidence? ConfiguredAt { get; }
 
     /// <summary>The section, as the code of the app before the upgrade names it.</summary>
     public static FiksArkivSection Of(ValueList<CSharpSource> code)
@@ -52,6 +68,13 @@ internal sealed class FiksArkivSection
 
         string? named = null;
         Evidence? namedAt = null;
+        Evidence? configuredAt = code.SelectMany(file =>
+                file.Root.DescendantNodes()
+                    .OfType<InvocationExpressionSyntax>()
+                    .Where(call => ConfiguresInCode(call, file.Semantics))
+                    .Select(call => CSharpFile.At(file.Path, call, V8Settings.FiksArkivSection))
+            )
+            .FirstOrDefault();
         foreach (var file in code)
         {
             foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -65,13 +88,13 @@ internal sealed class FiksArkivSection
                     section is null
                     || named is not null && !string.Equals(named, section, StringComparison.OrdinalIgnoreCase)
                 )
-                    return new FiksArkivSection(null, where);
+                    return new FiksArkivSection(null, where, configuredAt);
                 named = section;
                 namedAt ??= where;
             }
         }
 
-        return new FiksArkivSection(named ?? V8Settings.FiksArkivSection, namedAt);
+        return new FiksArkivSection(named ?? V8Settings.FiksArkivSection, namedAt, configuredAt);
     }
 
     // A call that names the section: the method, and the section when it can be read. Null for a call that names
@@ -132,6 +155,25 @@ internal sealed class FiksArkivSection
             ),
             _ => (name, null),
         };
+    }
+
+    private static bool ConfiguresInCode(InvocationExpressionSyntax call, SemanticModel? semantics)
+    {
+        var method = call.Expression switch
+        {
+            MemberAccessExpressionSyntax access => access.Name,
+            MemberBindingExpressionSyntax binding => binding.Name,
+            SimpleNameSyntax simple => simple,
+            _ => null,
+        };
+        if (method is GenericNameSyntax { TypeArgumentList.Arguments: [var options] } generic)
+            return _optionMethods.Contains(generic.Identifier.Text)
+                && options.DescendantTokens().Last().ValueText == V8Settings.FiksArkivSection;
+        if (method is null || !_methods.Contains(method.Identifier.Text) || call.ArgumentList.Arguments.Count == 0)
+            return false;
+        return semantics?.GetSymbolInfo(call).Symbol is IMethodSymbol symbol
+            ? IsLibrary(symbol) && symbol.Parameters.All(parameter => parameter.Name != SectionParameter)
+            : call.ArgumentList.Arguments.Any(argument => argument.Expression is AnonymousFunctionExpressionSyntax);
     }
 
     private static bool IsLibrary(ISymbol symbol) =>

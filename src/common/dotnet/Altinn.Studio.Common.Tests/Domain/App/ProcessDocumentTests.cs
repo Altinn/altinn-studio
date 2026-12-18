@@ -857,6 +857,108 @@ public sealed class ProcessDocumentTests
         Assert.Contains("<bpmn:incoming>Flow_EFormidlingTask_Task_1_to_End_1</bpmn:incoming>", updated.Content.Value);
     }
 
+    private static string WithGatewayBeforeEnd(bool diagramHasLastEdge = true)
+    {
+        var lastEdge = diagramHasLastEdge
+            ? "\n      <bpmndi:BPMNEdge id=\"F3_di\" bpmnElement=\"F3\"><di:waypoint x=\"350\" y=\"140\" /><di:waypoint x=\"380\" y=\"140\" /><di:waypoint x=\"380\" y=\"200\" /></bpmndi:BPMNEdge>"
+            : "";
+        return $"""
+            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+              <bpmn:process id="p">
+                <bpmn:task id="Task_1">
+                  <bpmn:incoming>F2</bpmn:incoming>
+                  <bpmn:outgoing>F1</bpmn:outgoing>
+                </bpmn:task>
+                <bpmn:exclusiveGateway id="Gw_1">
+                  <bpmn:incoming>F1</bpmn:incoming>
+                  <bpmn:outgoing>F2</bpmn:outgoing>
+                  <bpmn:outgoing>F3</bpmn:outgoing>
+                </bpmn:exclusiveGateway>
+                <bpmn:endEvent id="End_1">
+                  <bpmn:incoming>F3</bpmn:incoming>
+                </bpmn:endEvent>
+                <bpmn:sequenceFlow id="F1" sourceRef="Task_1" targetRef="Gw_1" />
+                <bpmn:sequenceFlow id="F2" sourceRef="Gw_1" targetRef="Task_1" />
+                <bpmn:sequenceFlow id="F3" sourceRef="Gw_1" targetRef="End_1" />
+              </bpmn:process>
+              <bpmndi:BPMNDiagram id="Diagram_1">
+                <bpmndi:BPMNPlane id="Plane_1" bpmnElement="p">
+                  <bpmndi:BPMNShape id="Gw_1_di" bpmnElement="Gw_1"><dc:Bounds x="300" y="115" width="50" height="50" /></bpmndi:BPMNShape>
+                  <bpmndi:BPMNEdge id="F1_di" bpmnElement="F1"><di:waypoint x="200" y="140" /><di:waypoint x="300" y="140" /></bpmndi:BPMNEdge>{lastEdge}
+                </bpmndi:BPMNPlane>
+              </bpmndi:BPMNDiagram>
+            </bpmn:definitions>
+            """;
+    }
+
+    [Theory]
+    [InlineData(
+        true,
+        """<di:waypoint x="200" y="140" /><di:waypoint x="380" y="140" /><di:waypoint x="380" y="200" />"""
+    )]
+    // Without all the edges there is no line to join, and the flow keeps the one it had.
+    [InlineData(false, """<di:waypoint x="200" y="140" /><di:waypoint x="300" y="140" />""")]
+    public void V9WriterLeadsAFlowPastAnElementAndRemovesIt(bool diagramHasLastEdge, string waypoints)
+    {
+        var document = Document(WithGatewayBeforeEnd(diagramHasLastEdge));
+        var edit = document.Edit();
+        var writer = new V9ProcessWriter(edit);
+
+        writer.LeadPast(document.SequenceFlows[0], [document.SequenceFlows[2]]);
+        writer.Remove([.. document.Elements.Where(element => element.Id is "Gw_1" or "F2" or "F3")]);
+
+        Assert.Equal(
+            $"""
+            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+              <bpmn:process id="p">
+                <bpmn:task id="Task_1">
+                  <bpmn:outgoing>F1</bpmn:outgoing>
+                </bpmn:task>
+                <bpmn:endEvent id="End_1">
+                  <bpmn:incoming>F1</bpmn:incoming>
+                </bpmn:endEvent>
+                <bpmn:sequenceFlow id="F1" sourceRef="Task_1" targetRef="End_1" />
+              </bpmn:process>
+              <bpmndi:BPMNDiagram id="Diagram_1">
+                <bpmndi:BPMNPlane id="Plane_1" bpmnElement="p">
+                  <bpmndi:BPMNEdge id="F1_di" bpmnElement="F1">{waypoints}</bpmndi:BPMNEdge>
+                </bpmndi:BPMNPlane>
+              </bpmndi:BPMNDiagram>
+            </bpmn:definitions>
+            """,
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void AWriterRefusesFlowsAndElementsOfAnotherDocument()
+    {
+        var document = Document(WithGatewayBeforeEnd());
+        var other = Document(WithGatewayBeforeEnd());
+        var writer = new V9ProcessWriter(document.Edit());
+
+        Assert.Throws<ArgumentException>(() => writer.LeadPast(document.SequenceFlows[0], [other.SequenceFlows[2]]));
+        Assert.Throws<ArgumentException>(() => writer.LeadPast(document.SequenceFlows[0], []));
+        Assert.Throws<ArgumentException>(() => writer.Remove([other.Elements[1]]));
+    }
+
+    [Theory]
+    [InlineData("""<bpmn:association id="a" sourceRef="Task_1" targetRef="Note" />""", true)]
+    [InlineData("""<bpmn:boundaryEvent id="b" attachedToRef="Task_1" />""", true)]
+    [InlineData(
+        """<bpmn:task id="t"><bpmn:extensionElements><altinn:taskId> Task_1 </altinn:taskId></bpmn:extensionElements></bpmn:task>""",
+        true
+    )]
+    [InlineData("""<bpmn:sequenceFlow id="f" sourceRef="Task_1" targetRef="End_1" />""", false)]
+    [InlineData("""<bpmn:endEvent id="e"><bpmn:incoming>Task_1</bpmn:incoming></bpmn:endEvent>""", false)]
+    [InlineData(
+        """<bpmn:task id="Task_1" name="x"><bpmn:documentation>Task_1</bpmn:documentation></bpmn:task>""",
+        false
+    )]
+    [InlineData("""<bpmn:task id="Task_11"><bpmn:documentation>About Task_1</bpmn:documentation></bpmn:task>""", false)]
+    public void ADocumentSaysWhetherSomethingBesideTheFlowsNamesAnElement(string element, bool expected) =>
+        Assert.Equal(expected, Process(element).NamesBesideFlows(["Task_1"]));
+
     [Fact]
     public void V7FollowsAnIncomingFlowAndV8WritesTheGatewayDefaultAndCondition()
     {

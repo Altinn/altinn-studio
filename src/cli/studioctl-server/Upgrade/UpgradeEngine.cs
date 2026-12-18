@@ -98,7 +98,9 @@ internal sealed class UpgradeEngine
                 report.Ended(VerifyingId, VerifyingName, UpgradeProgressState.Completed);
             else
             {
-                var status = problem is null ? StepStatus.Completed : StepStatus.Manual;
+                var status = run.Findings.Any(finding => finding.Kind == FindingKind.Manual)
+                    ? StepStatus.Manual
+                    : StepStatus.Completed;
                 report.Ended(
                     Report.Stage.Verification,
                     new UpgradeStep(VerifyingId, VerifyingName, status, [.. run.Findings.Select(toolFolder.InApp)])
