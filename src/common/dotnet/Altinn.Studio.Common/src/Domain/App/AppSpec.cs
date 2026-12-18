@@ -649,10 +649,14 @@ sealed record AppRoutes(ValueList<string> Paths)
     internal static string? RuntimePathOf(string path) =>
         RuntimePaths.FirstOrDefault(reserved => path.StartsWith(reserved, StringComparison.Ordinal));
 
+    // Whether the path is under the path of the service owner's apps.
+    internal static bool IsUnderAppsPath(string path, ServiceOwnerCode org) =>
+        path.StartsWith(AppsPath(org), StringComparison.Ordinal);
+
     // Whether an app of the service owner can take the path: a path under neither the runtime's paths nor the path of
     // the service owner's apps.
     internal static bool CanTake(string path, ServiceOwnerCode org) =>
-        IsPath(path) && RuntimePathOf(path) is null && !path.StartsWith(AppsPath(org), StringComparison.Ordinal);
+        IsPath(path) && RuntimePathOf(path) is null && !IsUnderAppsPath(path, org);
 
     // A path from the root that ends with a slash, of names of letters, digits and the URL's unreserved . _ ~ -. Neither
     // . nor .. is a name.

@@ -8,9 +8,8 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 // Reads deployment/app.yaml as an AppSpec, or gives the problems that keep it from being one. A field it does not
-// know is a problem, so a field that a later version of the file adds is never silently ignored. Given the app's
-// service owner, it also refuses a route under the path of the service owner's apps, which only the reader that knows
-// the service owner can tell.
+// know is a problem, so a field that a later version of the file adds is never silently ignored. It reads the file the
+// same for every app: what depends on the service owner a release is for, the release decides.
 internal sealed class AppSpecParser
 {
     private const string Fixed = "fixed";
@@ -47,26 +46,24 @@ internal sealed class AppSpecParser
 
     private readonly List<AppSpecProblem> _problems = [];
     private readonly string _text;
-    private readonly ServiceOwnerCode? _org;
     private TextLines _lines;
 
-    private AppSpecParser(string text, ServiceOwnerCode? org)
+    private AppSpecParser(string text)
     {
         _text = text;
-        _org = org;
     }
 
-    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content, ServiceOwnerCode? org = null) =>
+    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content) =>
         TextContent.TryDecode(content.Span, out TextContent? text)
-            ? Read(text.Value, org)
+            ? Read(text.Value)
             : AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/", null));
 
-    public static AppSpecFile.Present Read(string text, ServiceOwnerCode? org = null)
+    public static AppSpecFile.Present Read(string text)
     {
         // The spec is built from the reader's values before the reader goes. A field that is there twice is a problem
         // the parser gives, so the reader does not stop at it and the file's other problems are found too.
         using var reader = new NanoYamlReader(maxDepth: MaxDepth, allowDuplicateKeys: true);
-        var parser = new AppSpecParser(text, org);
+        var parser = new AppSpecParser(text);
         AppSpec? spec;
         try
         {
@@ -367,7 +364,7 @@ internal sealed class AppSpecParser
     }
 
     // Why a value is not a path the app can take, or null when it is one.
-    private Func<string, TextRange?, AppSpecProblem>? RoutePathProblem(string value)
+    private static Func<string, TextRange?, AppSpecProblem>? RoutePathProblem(string value)
     {
         if (!AppRoutes.IsPath(value))
         {
@@ -377,11 +374,6 @@ internal sealed class AppSpecParser
         if (AppRoutes.RuntimePathOf(value) is { } runtimePath)
         {
             return (p, r) => new AppSpecProblem.RoutePathOfRuntime(p, r, value, runtimePath);
-        }
-
-        if (_org is { } org && value.StartsWith(AppRoutes.AppsPath(org), StringComparison.Ordinal))
-        {
-            return (p, r) => new AppSpecProblem.RoutePathOfApps(p, r, value, AppRoutes.AppsPath(org));
         }
 
         return null;

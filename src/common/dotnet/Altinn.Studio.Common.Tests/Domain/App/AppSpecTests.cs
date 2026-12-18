@@ -21,12 +21,10 @@ using Assert = Xunit.Assert;
 // The range is the line and column it starts at and the ones it ends before, such as 7:9-8:15, or - when the problem
 // has none. Then comes each value of the case in the order the case declares them, by its name in camel case. A list's
 // items are joined with commas, and a value that is empty or has a space or a quote in it is written as a JSON string,
-// such as value="2 cores". The YAML parser's own message is left out. A file with an "# org: <code>" line is read as
-// the file of an app of that service owner.
+// such as value="2 cores". The YAML parser's own message is left out.
 public sealed class AppSpecTests
 {
     private const string ExpectPrefix = "# expect: ";
-    private const string OrgPrefix = "# org: ";
     private const string EnvironmentsSuffix = ".environments.json";
 
     private static readonly string _fixtures = Path.Combine(AppContext.BaseDirectory, "AppContract", "app-yaml");
@@ -61,7 +59,7 @@ public sealed class AppSpecTests
                 .Select(line => line.Substring(ExpectPrefix.Length).Trim()),
         ];
 
-        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content, OrgOf(content)));
+        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content));
         Assert.NotEmpty(expected);
         Assert.Equal(expected, invalid.Problems.Select(Line));
     }
@@ -200,8 +198,9 @@ public sealed class AppSpecTests
     [MemberData(nameof(InvalidFiles))]
     public void Message_SaysWhatIsWrongWithTheProblemsValues(string name)
     {
-        string content = Text(Path.Combine(_fixtures, "invalid", name));
-        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content, OrgOf(content)));
+        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(
+            TestAppSource.SpecFile(Text(Path.Combine(_fixtures, "invalid", name)))
+        );
 
         Assert.All(
             invalid.Problems,
@@ -216,18 +215,15 @@ public sealed class AppSpecTests
         );
     }
 
-    // A path is under another only from a whole name on, and the path of the service owner's apps is refused only when
-    // the reader knows the service owner.
+    // A path is under the runtime's only from a whole name on. A path under /<org>/ is the release's to refuse, since the
+    // file reads the same for every app.
     [Fact]
-    public void Read_TakesAPathOutsideThePathsOfTheAppsAndTheRuntime()
+    public void Read_TakesAPathOutsideThePathsOfTheRuntime()
     {
         string content =
-            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/ttdx/, /runtimes/, /api/ttd/]\n";
-        string ofApps = "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/ttd/api/]\n";
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/runtimes/, /api/runtime/, /ttd/api/]\n";
 
-        Assert.IsType<AppSpecFile.Present.Valid>(TestAppSource.SpecFile(content, ServiceOwnerCode.Parse("ttd")));
-        Assert.IsType<AppSpecFile.Present.Valid>(TestAppSource.SpecFile(ofApps));
-        Assert.IsType<AppSpecFile.Present.Valid>(TestAppSource.SpecFile(ofApps, ServiceOwnerCode.Parse("other")));
+        Assert.IsType<AppSpecFile.Present.Valid>(TestAppSource.SpecFile(content));
     }
 
     [Fact]
@@ -241,11 +237,6 @@ public sealed class AppSpecTests
         var problem = Assert.IsType<AppSpecProblem.OutOfRange>(Assert.Single(invalid.Problems));
         Assert.Equal("99 is not allowed here. Write a number from 0 to 50.", problem.Message);
     }
-
-    private static ServiceOwnerCode? OrgOf(string content) =>
-        content.Split('\n').FirstOrDefault(line => line.StartsWith(OrgPrefix, StringComparison.Ordinal)) is { } line
-            ? ServiceOwnerCode.Parse(line.Substring(OrgPrefix.Length).Trim())
-            : null;
 
     // What a problem holds that is not one of its values: the parser's own words, the kind of YAML problem, which the
     // message words, and the message.
