@@ -1,4 +1,4 @@
-"""The build check: a build of the app in the SDK image of its Dockerfile, scored from MSBuild's output."""
+"""The build check: a build of the app in the SDK image that Studio builds it with, scored from MSBuild's output."""
 
 from __future__ import annotations
 
@@ -23,6 +23,15 @@ Build FAILED.
 
 /build/logic/Broken.cs(2,39): error CS0103: The name 'Y' does not exist in the current context [/build/App.csproj]
 """
+
+
+def _project(app_dir, framework: str, library_version: str, assembly: str = "Altinn.Application") -> None:
+    (app_dir / "App").mkdir(parents=True, exist_ok=True)
+    (app_dir / "App" / "App.csproj").write_text(
+        f"<Project><PropertyGroup><TargetFramework>{framework}</TargetFramework>"
+        f"<AssemblyName>{assembly}</AssemblyName></PropertyGroup><ItemGroup>"
+        f'<PackageReference Include="Altinn.App.Api" Version="{library_version}" /></ItemGroup></Project>'
+    )
 
 
 class TestTheErrorLines:
@@ -62,18 +71,28 @@ class TestTheImage:
         assert build_check.sdk_image(tmp_path) == "sdk:12.0"
 
     @pytest.mark.parametrize("template", template_ids())
-    def test_each_template_has_a_build_stage(self, template):
-        """Each bench app starts as a copy of a template, Dockerfile included."""
-        assert (build_check.sdk_image(template_source(template)) or "").startswith("mcr.microsoft.com/dotnet/sdk:")
+    def test_each_template_has_a_build_image(self, template):
+        """Each bench app starts as a copy of a template: v8 with its Dockerfile, v9 with Studio's default."""
+        image = build_check.sdk_image(template_source(template)) or ""
 
-    def test_an_app_without_a_build_stage_scores_zero(self, tmp_path):
-        (tmp_path / "Dockerfile").write_text("FROM sdk:12.0\n")
+        assert image.startswith(
+            ("mcr.microsoft.com/dotnet/sdk:", "ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:")
+        )
 
-        assert build_check.run(tmp_path) == [
-            Score(
-                "bench_app_builds", 0.0, "BOOLEAN", "the app has no Dockerfile with a build stage (FROM ... AS build)"
-            )
-        ]
+    @pytest.mark.parametrize(
+        ("dockerfile", "library_version", "assembly"),
+        [
+            pytest.param("FROM sdk:12.0\n", "9.0.0", "Altinn.Application", id="a Dockerfile without a build stage"),
+            pytest.param(None, "8.12.19", "Altinn.Application", id="a v8 app without a Dockerfile"),
+            pytest.param(None, "9.0.0", "App", id="a v9 app of another assembly without a Dockerfile"),
+        ],
+    )
+    def test_an_app_without_a_build_image_scores_zero(self, tmp_path, dockerfile, library_version, assembly):
+        _project(tmp_path, "net11.0", library_version, assembly)
+        if dockerfile:
+            (tmp_path / "Dockerfile").write_text(dockerfile)
+
+        assert build_check.run(tmp_path) == [Score("bench_app_builds", 0.0, "BOOLEAN", build_check.NO_BUILD_IMAGE)]
 
 
 class TestTheBuild:
@@ -133,7 +152,7 @@ class TestTheBuild:
         score = build_score(*build_check.build(tmp_path, "mcr.microsoft.com/dotnet/sdk:12.0"))
 
         assert score.value == 0.0
-        assert score.comment == f"the image in the Dockerfile does not exist: {stderr}"
+        assert score.comment == f"the build image does not exist: {stderr}"
 
     def test_a_build_that_takes_too_long_scores_zero_and_its_container_is_removed(self, monkeypatch, tmp_path):
         calls = self._docker(monkeypatch, error=subprocess.TimeoutExpired("docker", build_check.BUILD_TIMEOUT_SECONDS))

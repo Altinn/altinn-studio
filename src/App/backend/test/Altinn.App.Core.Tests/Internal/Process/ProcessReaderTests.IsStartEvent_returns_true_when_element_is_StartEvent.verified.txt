@@ -1,17 +1,17 @@
 ﻿{
   Activities: [
     {
-      Name: ProcessReader.GetStartEventIds,
+      Name: process.get_start_event_ids,
       IdFormat: W3C,
       HasParent: true
     },
     {
-      Name: ProcessReader.GetStartEvents,
+      Name: process.get_start_events,
       IdFormat: W3C,
       HasParent: true
     },
     {
-      Name: ProcessReader.IsStartEvent,
+      Name: process.is_start_event,
       IdFormat: W3C,
       HasParent: false
     }

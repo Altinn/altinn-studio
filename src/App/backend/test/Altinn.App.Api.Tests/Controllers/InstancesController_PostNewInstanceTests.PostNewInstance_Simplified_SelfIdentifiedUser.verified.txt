@@ -124,7 +124,7 @@
       HasParent: false
     },
     {
-      Name: PrefillService.PrefillDataModelWithId,
+      Name: prefill.prefill_model,
       IdFormat: W3C,
       Tags: [
         {
@@ -134,7 +134,7 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
@@ -148,7 +148,7 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
@@ -162,7 +162,7 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
@@ -176,7 +176,7 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
@@ -190,7 +190,7 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
@@ -204,7 +204,7 @@
       HasParent: true
     },
     {
-      Name: Process.GenerateChangeEvent,
+      Name: process.generate_change_event,
       IdFormat: W3C,
       Tags: [
         {
@@ -214,7 +214,107 @@
       HasParent: true
     },
     {
-      Name: Process.LoadAuthDetails,
+      Name: process.get_all_flow_elements,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_end_event_ids,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_end_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_end_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_exclusive_gateways,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_next_elements,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_next_task,
+      IdFormat: W3C,
+      Tags: [
+        {
+          altinn.process.current.element: StartEvent_1
+        }
+      ],
+      HasParent: true
+    },
+    {
+      Name: process.get_sequence_flows,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_start_event_ids,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_start_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_start_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_task_ids,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_task_ids,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_tasks,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_tasks,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_tasks,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.is_end_event,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.is_task,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.is_task,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.load_auth_details,
       IdFormat: W3C,
       Tags: [
         {
@@ -224,7 +324,7 @@
       HasParent: true
     },
     {
-      Name: Process.LoadAuthDetails,
+      Name: process.load_auth_details,
       IdFormat: W3C,
       Tags: [
         {
@@ -234,7 +334,7 @@
       HasParent: true
     },
     {
-      Name: Process.Start,
+      Name: process.start,
       IdFormat: W3C,
       Status: Ok,
       Events: [
@@ -260,107 +360,7 @@
       HasParent: true
     },
     {
-      Name: ProcessNavigator.GetNextTask,
-      IdFormat: W3C,
-      Tags: [
-        {
-          altinn.process.current.element: StartEvent_1
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAllFlowElements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEventIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetExclusiveGateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetNextElements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTaskIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTaskIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetSequenceFlows,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEventIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsEndEvent,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsProcessTask,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsProcessTask,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeXml,
+      Name: serialization.deserialize_xml,
       IdFormat: W3C,
       Tags: [
         {
@@ -370,7 +370,7 @@
       HasParent: true
     },
     {
-      Name: SerializationService.SerializeXml,
+      Name: serialization.serialize_xml,
       IdFormat: W3C,
       Tags: [
         {
@@ -380,7 +380,7 @@
       HasParent: true
     },
     {
-      Name: SerializationService.SerializeXml,
+      Name: serialization.serialize_xml,
       IdFormat: W3C,
       Tags: [
         {

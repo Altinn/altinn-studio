@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Validation.ValidateIncremental,
+      Name: validation.validate_incremental,
       IdFormat: W3C,
       Tags: [
         {

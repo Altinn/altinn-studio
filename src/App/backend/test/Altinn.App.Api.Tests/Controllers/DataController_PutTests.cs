@@ -303,7 +303,7 @@ public class DataController_PutTests : ApiTestBase
 
         telemetrySnapshot
             .Activities.Should()
-            .ContainSingle(a => a.Name == "SerializationService.DeserializeJson")
+            .ContainSingle(a => a.Name == "serialization.deserialize_json")
             .Which.Events.Should()
             .ContainSingle(e => e.Name == "exception")
             .Which.Tags.Should()

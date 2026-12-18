@@ -5,8 +5,8 @@ namespace Altinn.App.Core.Features;
 partial class Telemetry
 {
     internal Activity? StartGenerateSigneeContextsActivity() =>
-        LibraryActivitySource.StartActivity("SigningContextsManager.GenerateSigneeContexts");
+        LibraryActivitySource.StartActivity("signing.generate_signee_contexts");
 
     internal Activity? StartReadSigneesContextsActivity() =>
-        LibraryActivitySource.StartActivity("SigningService.GetSigneeContexts");
+        LibraryActivitySource.StartActivity("signing.get_signee_contexts");
 }
