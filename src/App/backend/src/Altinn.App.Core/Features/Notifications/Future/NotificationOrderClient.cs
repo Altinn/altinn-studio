@@ -19,14 +19,14 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
     public NotificationOrderClient(
         ILogger<NotificationOrderClient> logger,
         HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         Telemetry? telemetry = null,
         TimeProvider? timeProvider = null
     )
     {
         _logger = logger;
         _httpClient = httpClient;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings.CurrentValue;
         _telemetry = telemetry;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }

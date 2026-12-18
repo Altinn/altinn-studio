@@ -330,6 +330,23 @@ public class ReleaseAcceptorTests
         Assert.Equal("replicaCount", problem.Values["name"]);
     }
 
+    // Each app of the repository's owner answers under its own path under /<org>/, so a route there takes another's.
+    [Fact]
+    public async Task Accept_StopsForARouteUnderThePathOfTheOwnersApps()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  routes:\n    paths: [/api/, /ttd/other-app/]\n";
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
+        ReleaseProblem problem = Assert.Single(ex.Problems);
+        Assert.Equal("RoutePathOfApps", problem.Kind);
+        Assert.Equal("/spec/routes/paths/1", problem.Path);
+        Assert.Equal("/ttd/other-app/", problem.Values["value"]);
+        Assert.Equal("/ttd/", problem.Values["appsPath"]);
+    }
+
     // The frontend picks the text for a file that is not YAML by the name of the reason.
     [Fact]
     public async Task Accept_SaysWhyADeploymentFileIsNotYaml()

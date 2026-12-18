@@ -238,8 +238,8 @@ public class NotificationCancelClientTests
         appDataMock.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata($"ttd/{appId}"));
         services.AddSingleton<IAppMetadata>(appDataMock.Object);
 
-        services.AddSingleton<IOptions<PlatformSettings>>(
-            Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.PlatformSettings())
+        services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings())
         );
 
         if (withTelemetry)

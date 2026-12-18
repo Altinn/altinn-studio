@@ -22,7 +22,7 @@ namespace Altinn.App.Core.Infrastructure.Clients.AccessManagement;
 internal sealed class AccessManagementClient(
     ILogger<AccessManagementClient> logger,
     HttpClient httpClient,
-    IOptions<PlatformSettings> platformSettings,
+    IOptionsMonitor<PlatformSettings> platformSettings,
     Telemetry? telemetry = null
 ) : IAccessManagementClient
 {
@@ -40,7 +40,7 @@ internal sealed class AccessManagementClient(
         string? httpContent = null;
         try
         {
-            UrlHelper urlHelper = new(platformSettings.Value);
+            UrlHelper urlHelper = new(platformSettings.CurrentValue);
 
             var uri = urlHelper.CreateInstanceDelegationUrl(delegation.ResourceId, delegation.InstanceId);
             var body = JsonSerializer.Serialize(DelegationRequest.ConvertToDto(delegation));
@@ -79,7 +79,7 @@ internal sealed class AccessManagementClient(
 
         try
         {
-            UrlHelper urlHelper = new(platformSettings.Value);
+            UrlHelper urlHelper = new(platformSettings.CurrentValue);
 
             var uri = urlHelper.CreateInstanceRevokeUrl(delegation.ResourceId, delegation.InstanceId);
             var body = JsonSerializer.Serialize(DelegationRequest.ConvertToDto(delegation));

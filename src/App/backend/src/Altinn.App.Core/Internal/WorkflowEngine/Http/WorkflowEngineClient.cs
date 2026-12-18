@@ -24,12 +24,12 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
     public WorkflowEngineClient(
         HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         ILogger<WorkflowEngineClient> logger
     )
     {
         _httpClient = httpClient;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings.CurrentValue;
         _logger = logger;
     }
 

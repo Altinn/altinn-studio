@@ -151,7 +151,7 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
                 if (
                     _host.Match(host) is not { Success: true } hostMatch
                     || EnvironmentOf(hostMatch) is not { } environment
-                    || (path != ownPath && !AppRoutes.IsPath(path))
+                    || (path != ownPath && !AppRoutes.CanTake(path, app.Org))
                 )
                 {
                     return null;

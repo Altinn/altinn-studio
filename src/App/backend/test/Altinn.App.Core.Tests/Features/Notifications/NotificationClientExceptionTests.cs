@@ -136,7 +136,7 @@ public class NotificationClientExceptionTests
     private static async Task Invoke(string client, HttpMessageHandler handler)
     {
         using var httpClient = new HttpClient(handler);
-        var settings = Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.PlatformSettings());
+        var settings = new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings());
 
         switch (client)
         {

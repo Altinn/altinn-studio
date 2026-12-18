@@ -412,6 +412,38 @@ public sealed class V8DeploymentTests
         Assert.Empty(deployment.ServiceOwnerHosts);
     }
 
+    // Each app of the service owner answers under /<org>/<app>/, and the runtime under its own paths, so a route there
+    // would take another's requests.
+    [Theory]
+    [InlineData("/ttd/other-app/")]
+    [InlineData("/ttd/example-app-api/")]
+    [InlineData("/ttd/")]
+    [InlineData("/runtime/gateway/")]
+    [InlineData("/kuberneteswrapper/")]
+    public void Read_DoesNotApplyAPathOfTheServiceOwnersAppsOrOfTheRuntime(string path)
+    {
+        string trimmed = path.TrimEnd('/');
+        V8Deployment deployment = Read(
+            (
+                "deployment/values.yaml",
+                $$"""
+                customIngressRoutes:
+                  - name: example-route
+                    routes:
+                      - kind: Rule
+                        match: Host(`ttd.apps.altinn.no`)&&PathPrefix(`{{path}}`)||Host(`ttd.apps.altinn.no`)&&Path(`{{trimmed}}`)
+                        services:
+                          - name: ttd-example-app-deployment
+                            port: 80
+                """
+            )
+        );
+
+        Assert.Equal(["customIngressRoutes NotApplied Route"], Outcomes(deployment));
+        Assert.Equal(AppSpec.Default, deployment.Spec);
+        Assert.False(deployment.IsCarriedOver(AppPath.Parse("deployment/values.yaml")));
+    }
+
     [Theory]
     [InlineData("Host(`ttd.apps.altinn.no`)&&PathPrefix(`/api/`)")]
     [InlineData("Host(`ttd.apps.altinn.no`)&&PathPrefix(`/api/`)||Host(`ttd.apps.altinn.no`)&&Path(`/other`)")]

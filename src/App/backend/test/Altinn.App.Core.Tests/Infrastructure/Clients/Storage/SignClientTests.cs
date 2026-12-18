@@ -18,7 +18,7 @@ namespace Altinn.App.Core.Tests.Infrastructure.Clients.Storage;
 
 public class SignClientTests
 {
-    private readonly IOptions<PlatformSettings> platformSettingsOptions;
+    private readonly IOptionsMonitor<PlatformSettings> platformSettingsOptions;
     private readonly Mock<IAuthenticationTokenResolver> authenticationTokenResolver;
     private readonly string apiStorageEndpoint = "https://local.platform.altinn.no/api/storage/";
 
@@ -28,7 +28,7 @@ public class SignClientTests
 
     public SignClientTests()
     {
-        platformSettingsOptions = Options.Create(
+        platformSettingsOptions = new TestOptionsMonitor<PlatformSettings>(
             TestRuntimeConfiguration.Fill(new PlatformSettings() { ApiStorageEndpoint = apiStorageEndpoint })
         );
 

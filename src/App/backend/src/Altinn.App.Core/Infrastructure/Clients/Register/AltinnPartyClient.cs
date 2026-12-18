@@ -45,7 +45,7 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         _logger = serviceProvider.GetRequiredService<ILogger<AltinnPartyClient>>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _client = httpClient;
         _client.BaseAddress = new Uri(platformSettings.ApiRegisterEndpoint);
         _client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));

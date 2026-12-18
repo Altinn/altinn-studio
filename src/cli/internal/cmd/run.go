@@ -410,15 +410,15 @@ func (c *RunCommand) runTarget(
 	}
 }
 
-// localSetup is the setup the app gets, which a refused app does not get.
-func (c *RunCommand) localSetup(ctx context.Context, appRoot string, flags runFlags) (appsvc.LocalSetup, error) {
+// localRun is what a local run of the app gets, which a refused app does not get.
+func (c *RunCommand) localRun(ctx context.Context, appRoot string, flags runFlags) (appsvc.LocalRun, error) {
 	if c.cfg == nil {
-		return appsvc.LocalSetup{}, errStudioctlConfigRequired
+		return appsvc.LocalRun{}, errStudioctlConfigRequired
 	}
 	if err := newStudioctlServerAccess(c.cfg).ensure(ctx); err != nil {
-		return appsvc.LocalSetup{}, startStudioctlServerError(err)
+		return appsvc.LocalRun{}, startStudioctlServerError(err)
 	}
-	setup, err := appsvc.ResolveLocalSetup(
+	run, err := appsvc.ResolveLocalRun(
 		ctx,
 		c.out,
 		studioctlserver.NewClient(c.cfg),
@@ -426,10 +426,10 @@ func (c *RunCommand) localSetup(ctx context.Context, appRoot string, flags runFl
 		int(flags.runtimeVersion),
 	)
 	if err != nil {
-		return appsvc.LocalSetup{}, err //nolint:wrapcheck // ResolveLocalSetup says what is wrong, for the developer.
+		return appsvc.LocalRun{}, err //nolint:wrapcheck // ResolveLocalRun says what is wrong, for the developer.
 	}
-	c.out.Verbosef("Running the app with %s", setup)
-	return setup, nil
+	c.out.Verbosef("Running the app with %s", run.Setup)
+	return run, nil
 }
 
 func runAppFrontendAssetBaseUrl(topology envtopology.Local, flags runFlags) string {
@@ -457,10 +457,11 @@ func (c *RunCommand) runDotnet(
 	flags runFlags,
 ) error {
 	appPath := target.Detection.AppRoot
-	setup, setupErr := c.localSetup(ctx, appPath, flags)
+	run, setupErr := c.localRun(ctx, appPath, flags)
 	if setupErr != nil {
 		return setupErr
 	}
+	setup := run.Setup
 	spec, specErr := c.service.BuildDotnetRunSpec(
 		ctx,
 		appPath,
@@ -1417,17 +1418,16 @@ func (c *RunCommand) runDocker(
 	topology envtopology.Local,
 	flags runFlags,
 ) error {
-	result := target.Detection
-	setup, setupErr := c.localSetup(ctx, result.AppRoot, flags)
+	run, setupErr := c.localRun(ctx, target.Detection.AppRoot, flags)
 	if setupErr != nil {
 		return setupErr
 	}
-	spec, specErr := c.service.BuildDockerRunSpec(result, args, topology, appsvc.DockerRunOptions{
+	spec, specErr := c.service.BuildDockerRunSpec(target.Detection, args, topology, appsvc.DockerRunOptions{
 		OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 		ImageTag:                flags.imageTag,
 		RandomHostPort:          flags.randomHostPort,
 		AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
-		Setup:                   setup,
+		Setup:                   run.Setup,
 	})
 	if specErr != nil {
 		return fmt.Errorf("build docker run spec: %w", specErr)
@@ -1450,7 +1450,8 @@ func (c *RunCommand) runDocker(
 	if prepareErr := c.prepareDockerRunImage(
 		ctx,
 		client,
-		result,
+		target.Detection,
+		run.DefaultDockerfile,
 		spec.Config.Image,
 		flags,
 		progress,
@@ -1676,6 +1677,7 @@ func (c *RunCommand) prepareDockerRunImage(
 	ctx context.Context,
 	client containerruntime.ContainerClient,
 	result repocontext.Detection,
+	studioDefault *appimage.DefaultDockerfile,
 	imageTag string,
 	flags runFlags,
 	progress *containerRunProgress,
@@ -1695,7 +1697,13 @@ func (c *RunCommand) prepareDockerRunImage(
 		return nil
 	}
 
-	spec, err := appimage.BuildSpecForApp(result, imageTag)
+	if !appimage.HasDockerfile(result.AppRoot) {
+		if studioDefault == nil {
+			return appsvc.ErrNoDockerfile
+		}
+		c.out.Verbosef("The app has no Dockerfile. Building it with Studio's default for %s", studioDefault.Line)
+	}
+	spec, err := appimage.BuildSpecForApp(result, imageTag, studioDefault)
 	if err != nil {
 		return fmt.Errorf("build docker image spec: %w", err)
 	}

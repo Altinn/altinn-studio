@@ -17,13 +17,13 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
     public NotificationCancelClient(
         ILogger<NotificationCancelClient> logger,
         HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         Telemetry? telemetry = null
     )
     {
         _logger = logger;
         _httpClient = httpClient;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings.CurrentValue;
         _telemetry = telemetry;
     }
 

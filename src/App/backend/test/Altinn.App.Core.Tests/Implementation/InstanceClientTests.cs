@@ -21,7 +21,7 @@ namespace Altinn.App.PlatformServices.Tests.Implementation;
 
 public sealed class InstanceClientTests : IDisposable
 {
-    private readonly Mock<IOptions<PlatformSettings>> _platformSettingsOptions;
+    private readonly Mock<IOptionsMonitor<PlatformSettings>> _platformSettingsOptions;
     private readonly Mock<HttpMessageHandler> _handlerMock = new(MockBehavior.Strict);
     private readonly Mock<IAuthenticationTokenResolver> _authenticationTokenResolver = new(MockBehavior.Strict);
     private readonly Mock<ILogger<InstanceClient>> _logger;
@@ -29,7 +29,7 @@ public sealed class InstanceClientTests : IDisposable
 
     public InstanceClientTests()
     {
-        _platformSettingsOptions = new Mock<IOptions<PlatformSettings>>();
+        _platformSettingsOptions = new Mock<IOptionsMonitor<PlatformSettings>>();
         _logger = new Mock<ILogger<InstanceClient>>();
         _telemetry = new TelemetrySink();
     }
@@ -860,7 +860,7 @@ public sealed class InstanceClientTests : IDisposable
         PlatformSettings platformSettings = TestRuntimeConfiguration.Fill(
             new PlatformSettings { ApiStorageEndpoint = "http://localhost/" }
         );
-        _platformSettingsOptions.Setup(s => s.Value).Returns(platformSettings);
+        _platformSettingsOptions.Setup(s => s.CurrentValue).Returns(platformSettings);
 
         _authenticationTokenResolver
             .Setup(s => s.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))

@@ -61,14 +61,14 @@ internal sealed class RegisterClient : IRegisterClient
 
     public RegisterClient(
         ILogger<RegisterClient> logger,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         HttpClient client,
         IAuthenticationTokenResolver authenticationTokenResolver,
         Telemetry? telemetry = null
     )
     {
         _logger = logger;
-        client.BaseAddress = new Uri(platformSettings.Value.ApiRegisterEndpoint);
+        client.BaseAddress = new Uri(platformSettings.CurrentValue.ApiRegisterEndpoint);
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = client;
         _authenticationTokenResolver = authenticationTokenResolver;

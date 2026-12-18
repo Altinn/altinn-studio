@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"strings"
 
 	"altinn.studio/common/domain/environment"
 )
@@ -22,7 +23,12 @@ var (
 	errTrailingData  = errors.New("the spec has data after its object")
 	errOtherKind     = errors.New("the app spec is not " + APIVersion + " " + Kind)
 	errNoRecord      = errors.New("the app spec was not read from a record")
+	errRoutePath     = errors.New("a route path is taken")
 )
+
+// RuntimePaths are the paths the runtime answers under on a service owner's host: its gateway's
+// /runtime/gateway/api/v1 and the Kubernetes wrapper's /kuberneteswrapper. No app takes a path under them.
+var RuntimePaths = []string{"/runtime/", "/kuberneteswrapper/"}
 
 // Spec is an app spec Designer accepted: what an app needs from the runtime, from its deployment/app.yaml. Only
 // ReadRecord and UnmarshalJSON make one, from the record Designer wrote on the release's image. The
@@ -72,6 +78,24 @@ type AzureIdentity struct {
 type Routes struct {
 	// Paths are other paths, such as /api/, each with everything under it.
 	Paths []string `json:"paths"`
+}
+
+// CheckFor refuses a path the app can't take on the host of its service owner: a path under one of RuntimePaths, or
+// under /<org>/, where each app of the service owner answers under its own path. Designer refuses both when it accepts
+// the spec.
+func (r Routes) CheckFor(org string) error {
+	apps := "/" + org + "/"
+	for _, path := range r.Paths {
+		for _, runtime := range RuntimePaths {
+			if strings.HasPrefix(path, runtime) {
+				return fmt.Errorf("%w: %s is under %s, which the runtime answers under", errRoutePath, path, runtime)
+			}
+		}
+		if strings.HasPrefix(path, apps) {
+			return fmt.Errorf("%w: %s is under %s, where the service owner's apps answer", errRoutePath, path, apps)
+		}
+	}
+	return nil
 }
 
 // HealthCheckTimings are the timings of the health checks. A nil check gets the runtime's default.

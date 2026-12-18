@@ -19,7 +19,7 @@ namespace Altinn.App.Core.Tests.Implementation;
 
 public class PersonClientTests
 {
-    private readonly IOptions<PlatformSettings> _platformSettingsOptions;
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettingsOptions;
     private readonly Mock<IAuthenticationTokenResolver> _authenticationTokenResolver;
 
     // Valid JWT format required by JwtToken.Parse
@@ -29,7 +29,7 @@ public class PersonClientTests
     public PersonClientTests()
     {
         PlatformSettings platformSettings = new() { ApiRegisterEndpoint = "http://real.domain.com" };
-        _platformSettingsOptions = Options.Create(platformSettings);
+        _platformSettingsOptions = new TestOptionsMonitor<PlatformSettings>(platformSettings);
 
         _authenticationTokenResolver = new Mock<IAuthenticationTokenResolver>();
         _authenticationTokenResolver

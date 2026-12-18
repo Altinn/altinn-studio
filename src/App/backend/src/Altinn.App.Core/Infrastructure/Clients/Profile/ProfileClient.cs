@@ -60,7 +60,7 @@ internal sealed class ProfileClient : IProfileClient
         _logger = serviceProvider.GetRequiredService<ILogger<ProfileClient>>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         httpClient.BaseAddress = new Uri(platformSettings.ApiProfileEndpoint);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;

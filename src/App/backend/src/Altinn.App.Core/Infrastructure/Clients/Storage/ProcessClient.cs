@@ -37,7 +37,7 @@ internal sealed class ProcessClient : IProcessClient
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         httpClient.BaseAddress = new Uri(platformSettings.ApiStorageEndpoint);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));

@@ -31,11 +31,7 @@ public static class WebApplicationBuilderExtensions
         app.UseScopeAuthorization();
         app.UseRateLimiter();
 
-        app.UseEndpoints(endpoints =>
-        {
-            endpoints.MapControllers();
-            HealthPaths.Map(endpoints);
-        });
+        app.UseEndpoints(endpoints => endpoints.MapControllers());
         HealthPaths.Use(app);
         return app;
     }

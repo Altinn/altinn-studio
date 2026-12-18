@@ -91,6 +91,8 @@ public sealed record ReleaseProblem(
             AppSpecProblem.DuplicateSecretName p => At(p, ("name", p.Name)),
             AppSpecProblem.NotAClientId p => At(p, ("value", p.Value)),
             AppSpecProblem.NotARoutePath p => At(p, ("value", p.Value), ("maxLength", AppRoutes.MaxPathLength)),
+            AppSpecProblem.RoutePathOfApps p => At(p, ("value", p.Value), ("appsPath", p.AppsPath)),
+            AppSpecProblem.RoutePathOfRuntime p => At(p, ("value", p.Value), ("runtimePath", p.RuntimePath)),
             AppSpecProblem.DuplicateValue p => At(p, ("value", p.Value)),
             _ => throw new ArgumentOutOfRangeException(nameof(problem), problem.GetType().Name, null),
         };

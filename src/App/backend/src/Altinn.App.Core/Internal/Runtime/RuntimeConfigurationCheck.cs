@@ -118,18 +118,27 @@ internal sealed class RuntimeConfigurationCheck(
     ILogger<RuntimeConfigurationCheck> logger
 ) : IHostedService
 {
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         RuntimeFilesConfigurationProvider? runtimeConfiguration = (configuration as IConfigurationRoot)
             ?.Providers.OfType<RuntimeFilesConfigurationProvider>()
             .SingleOrDefault(provider => provider.Source.Layer == RuntimeLayer.RuntimeConfiguration);
         if (runtimeConfiguration is null)
         {
-            return Task.CompletedTask;
+            return;
+        }
+
+        var features = new HashSet<RuntimeFeature>();
+        foreach (RuntimeFeature feature in Enum.GetValues<RuntimeFeature>())
+        {
+            if (await IsOn(feature))
+            {
+                features.Add(feature);
+            }
         }
 
         var requirements = new RuntimeRequirements(
-            Enum.GetValues<RuntimeFeature>().Where(IsOn).ToHashSet(),
+            features,
             configuration[RuntimeRequirements.EnvironmentVariable] ?? RuntimeRequirements.LocalEnvironment
         );
         IReadOnlyList<RuntimeConfigurationProblem> problems = requirements.Check(key =>
@@ -156,7 +165,6 @@ internal sealed class RuntimeConfigurationCheck(
             );
             return false;
         };
-        return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -165,10 +173,10 @@ internal sealed class RuntimeConfigurationCheck(
         provider.TryGet(key, out string? value) && !string.IsNullOrWhiteSpace(value);
 
     /// <summary>Whether the app turns <paramref name="feature"/> on, from the app's own files and settings.</summary>
-    private bool IsOn(RuntimeFeature feature) =>
+    private async ValueTask<bool> IsOn(RuntimeFeature feature) =>
         feature switch
         {
-            RuntimeFeature.EFormidling => UsesEFormidling(),
+            RuntimeFeature.EFormidling => await UsesEFormidling(),
             RuntimeFeature.Events => appSettings.Value.RegisterEventsWithEventsComponent,
             RuntimeFeature.BrokerFileTransfer => UsesBrokerFileTransfer(),
             _ => throw new InvalidOperationException($"The libraries can't tell whether the app uses {feature}."),
@@ -179,16 +187,15 @@ internal sealed class RuntimeConfigurationCheck(
     /// eFormidling service. An app that replaces the service, such as with a fake for testing, talks to no
     /// integrasjonspunkt and needs none of its configuration.
     /// </summary>
-    private bool UsesEFormidling()
+    /// <remarks>
+    /// The service is created only for an app with such a task, and in a scope of its own, since an app can register
+    /// its own service as scoped.
+    /// </remarks>
+    private async ValueTask<bool> UsesEFormidling()
     {
-        if (services.GetService<IEFormidlingService>() is not DefaultEFormidlingService)
-        {
-            return false;
-        }
-
         HostingEnvironment environment = AltinnEnvironments.GetHostingEnvironment(hostEnvironment);
         // The process reader reads the process when it is created, so it is created only when the check runs.
-        return services
+        bool hasTask = services
             .GetRequiredService<IProcessReader>()
             .GetProcessTasks()
             .Select(task => task.ExtensionElements?.TaskExtension)
@@ -197,6 +204,13 @@ internal sealed class RuntimeConfigurationCheck(
                 && extension.EFormidlingConfiguration is { } eFormidling
                 && !eFormidling.Validate(environment).Disabled
             );
+        if (!hasTask)
+        {
+            return false;
+        }
+
+        await using AsyncServiceScope scope = services.CreateAsyncScope();
+        return scope.ServiceProvider.GetService<IEFormidlingService>() is DefaultEFormidlingService;
     }
 
     /// <summary>A layout with a <c>BrokerFileTransfer</c> component.</summary>

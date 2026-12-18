@@ -222,10 +222,23 @@ const (
 type LocalRunAcceptance struct {
 	// Release is what would refuse a release of the app, nil when nothing would. For a refused setup, it is why.
 	Release *ReleaseRefusal `json:"release"`
+	// DefaultDockerfile is Studio's default Dockerfile, which a release of the app is built with, nil when a release
+	// is built with the app's own Dockerfile or is refused.
+	DefaultDockerfile *DefaultDockerfile `json:"defaultDockerfile"`
 	// Setup is LocalRunOnRuntimeVersion, LocalRunWithoutRuntimeVersion or LocalRunRefused.
 	Setup string `json:"setup"`
 	// RuntimeVersion is the runtime version, for LocalRunOnRuntimeVersion.
 	RuntimeVersion int `json:"runtimeVersion"`
+}
+
+// DefaultDockerfile is Studio's default Dockerfile for a line of forms app base images.
+type DefaultDockerfile struct {
+	// Line is the line of base images, such as 9-11.0.
+	Line string `json:"line"`
+	// Dockerfile is the Dockerfile, empty when studioctl-server is built without the line's.
+	Dockerfile string `json:"dockerfile"`
+	// Dockerignore is the Dockerfile's own ignore file.
+	Dockerignore string `json:"dockerignore"`
 }
 
 // ReleaseRefusal is why Designer would refuse to release an app, in studioctl's words.

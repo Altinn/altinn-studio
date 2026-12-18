@@ -183,7 +183,7 @@ public sealed class AppCodesStartupCheckTests : IDisposable
             {
               "AppCodes": {
                 "WorkflowEngineCallback": [
-                  { "Id": "soon", "Code": "a-code-that-is-long-enough", "ExpiresAt": "{{expiresAt:O}}" }
+                  { "Id": "soon", "Code": "a-code-that-is-long-enough-to-sign-with", "ExpiresAt": "{{expiresAt:O}}" }
                 ]
               }
             }

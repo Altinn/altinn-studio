@@ -25,14 +25,14 @@ internal sealed class AuthenticationClient : IAuthenticationClient
     /// <param name="httpClient">A HttpClient provided by the HttpClientFactory.</param>
     /// <param name="authenticationContext">The authentication context.</param>
     public AuthenticationClient(
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         ILogger<AuthenticationClient> logger,
         HttpClient httpClient,
         IAuthenticationContext authenticationContext
     )
     {
         _logger = logger;
-        httpClient.BaseAddress = new Uri(platformSettings.Value.ApiAuthenticationEndpoint);
+        httpClient.BaseAddress = new Uri(platformSettings.CurrentValue.ApiAuthenticationEndpoint);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;
         _authenticationContext = authenticationContext;

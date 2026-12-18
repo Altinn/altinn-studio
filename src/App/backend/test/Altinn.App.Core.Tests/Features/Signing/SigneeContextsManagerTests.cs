@@ -14,6 +14,7 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using EmailModel = Altinn.App.Core.Features.Signing.Email;
 using InternalOrganizationSignee = Altinn.App.Core.Features.Signing.Models.Signee.OrganizationSignee;
@@ -220,6 +221,52 @@ public sealed class SigneeContextsManagerTests : IDisposable
         Assert.Equal("person2@example.com", secondContext.CommunicationConfig.Notification.Email.EmailAddress);
         Assert.NotNull(secondContext.CommunicationConfig.Notification.Sms);
         Assert.Equal("22222222", secondContext.CommunicationConfig.Notification.Sms.MobileNumber);
+    }
+
+    [Fact]
+    public async Task GenerateSigneeContexts_LogsTheTaskAndCountButNoSignee()
+    {
+        var logger = new FakeLogger<SigneeContextsManager>();
+        var manager = new SigneeContextsManager(
+            _altinnPartyClient.Object,
+            _appImplementationFactory,
+            _appMetadata.Object,
+            logger
+        );
+        var instance = new Instance
+        {
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
+        };
+        var instanceMutator = new Mock<IInstanceDataMutator>();
+        instanceMutator.Setup(x => x.Instance).Returns(instance);
+        _signeeProvider.Setup(x => x.Id).Returns("testProvider");
+        _signeeProvider
+            .Setup(x => x.GetSignees(It.IsAny<GetSigneesParameters>()))
+            .ReturnsAsync(
+                new SigneeProviderResult
+                {
+                    Signees = [new ProvidedPerson { SocialSecurityNumber = "12345678901", FullName = "Person One" }],
+                }
+            );
+
+        await manager.GenerateSigneeContexts(
+            instanceMutator.Object,
+            new AltinnSignatureConfiguration
+            {
+                SigneeProviderId = "testProvider",
+                SigneeStatesDataTypeId = SigneeStatesDataTypeId,
+            },
+            CancellationToken.None
+        );
+
+        IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
+        Assert.Contains(records, r => r.Message == "Assigning 1 signees to task Task_1.");
+        foreach (FakeLogRecord record in records)
+        {
+            Assert.DoesNotContain("12345678901", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Person One", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Person", record.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

@@ -36,7 +36,7 @@ internal sealed class EventsClient : IEventsClient
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _generalSettings = serviceProvider.GetRequiredService<IOptions<GeneralSettings>>().Value;
 
         httpClient.BaseAddress = new Uri(platformSettings.ApiEventsEndpoint);

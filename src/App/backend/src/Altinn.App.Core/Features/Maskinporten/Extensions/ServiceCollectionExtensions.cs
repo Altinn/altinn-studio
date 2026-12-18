@@ -47,6 +47,9 @@ internal static class ServiceCollectionExtensions
                 ValidateMaskinportenSettingsProvisioned
             >()
         );
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<MaskinportenSettings>, ValidateMaskinportenSettingsKey>()
+        );
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, MaskinportenSettingsStartupCheck>());
 
         return services;

@@ -168,6 +168,12 @@ internal static class FormsAppFiles
         new("*.Config"),
     ];
 
+    /// <summary>The Docker Compose files at the repository root, which may build a service with its Dockerfile.</summary>
+    public static readonly ValueList<RawFiles> ComposeFiles =
+    [
+        .. ComposeFile.RootPatterns.Select(pattern => new RawFiles(pattern)),
+    ];
+
     /// <summary>The central package versions for the app's project from its own folder.</summary>
     public static readonly AppFile<ProjectFileDocument> AppPackagesProps = new(
         AppPaths.App + "/" + AppPaths.PackagesPropsName,

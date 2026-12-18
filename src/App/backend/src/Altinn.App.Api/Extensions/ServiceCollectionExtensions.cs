@@ -102,7 +102,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<RuntimeConfigurationCheck>();
 
         services.AddMemoryCache();
-        HealthPaths.AddHealthChecks(services);
+        HealthPaths.Add(services);
 
         services.AddPlatformServices(config, env);
         services.AddAppServices(config, env);

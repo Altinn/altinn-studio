@@ -711,8 +711,8 @@ public class AccessManagementClientTests
         appDataMock.Setup(a => a.ApplicationMetadata).Returns(applicationMetadata);
         services.AddSingleton(appDataMock.Object);
 
-        services.AddSingleton(
-            Options.Create(
+        services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(
                 TestRuntimeConfiguration.Fill(
                     new PlatformSettings { ApiAccessManagementEndpoint = "http://localhost:5101/" }
                 )

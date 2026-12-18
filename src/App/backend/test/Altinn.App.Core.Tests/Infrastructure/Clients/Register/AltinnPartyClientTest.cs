@@ -232,8 +232,8 @@ public class AltinnPartyClientTest
             services.AddSingleton(loggerMock.Object);
             services.AddSingleton(appMetadataMock.Object);
             services.AddSingleton(authenticationTokenResolverMock.Object);
-            services.AddSingleton(
-                Options.Create(
+            services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+                new TestOptionsMonitor<PlatformSettings>(
                     TestRuntimeConfiguration.Fill(new PlatformSettings { ApiRegisterEndpoint = apiRegisterEndpoint })
                 )
             );

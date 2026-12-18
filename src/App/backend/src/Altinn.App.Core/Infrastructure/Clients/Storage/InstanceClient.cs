@@ -40,7 +40,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
     /// <param name="httpClient">A HttpClient that can be used to perform HTTP requests against the platform.</param>
     /// <param name="telemetry">Telemetry for traces and metrics.</param>
     public InstanceClient(
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         ILogger<InstanceClient> logger,
         IAuthenticationTokenResolver tokenResolver,
         HttpClient httpClient,
@@ -49,7 +49,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
     {
         _logger = logger;
         _tokenResolver = tokenResolver;
-        httpClient.BaseAddress = new Uri(platformSettings.Value.ApiStorageEndpoint);
+        httpClient.BaseAddress = new Uri(platformSettings.CurrentValue.ApiStorageEndpoint);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         _client = httpClient;

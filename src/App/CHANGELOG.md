@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
+- `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host outside `/<org>/` and the runtime's paths (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 - `activity.SetAlwaysSample()` marks a span so that the runtime's collectors keep its whole trace, for rare work where each case matters. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - The app reads the settings of each service the platform provisions for it as configuration. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
@@ -25,7 +25,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The library's metrics come from the meter `Altinn.App` and have `altinn.app_lib.` names, such as `altinn.app_lib.instances.created`. A failure is in `error.type` instead of `result`. v8 apps keep the old names, so queries should read both. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: The app's version reaches telemetry only as `service.version`, which the runtime sets, and no longer from `AppSettings:AppVersion`. `Telemetry.ActivitySource` and `Telemetry.Meter` have no version, and the `Telemetry` constructor takes only the `AppIdentifier`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: A v9 app gets the platform's addresses and its secrets from the runtime, which override `appsettings.json` and environment variables. Configuration the app adds after them stops it at startup. `appsettings.Local.json` is read only in Development. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- A v9 app answers health checks on `/health/startup`, `/health/ready` and `/health/live`. A deployed app is not ready until the platform has provisioned a Maskinporten client and callback codes that it can use. The app's own health checks affect readiness only when tagged `ready`, and liveness only when tagged `live`. `/health` runs them all. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
+- A v9 app answers health checks on `/health/startup`, `/health/ready` and `/health/live`, whatever its `Program.cs` sets up. A deployed app is not ready until it has a Maskinporten client with a usable private key and callback codes of at least 32 bytes. The app's own checks affect readiness only when tagged `ready`, liveness only when tagged `live`. `/health` runs them all. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 - `http.server.request.duration` no longer counts health probes, and no longer has the token's client ID. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - ASP.NET Core's own log records reach the collector only from Warning. The console still gets them all. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - In Application Insights, v9 apps' telemetry differs from v8's: ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
@@ -40,6 +40,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - An app whose own `IAppResources` returns layouts with comments or trailing commas no longer refuses to start because of a PDF service task's `pdfLayoutName`, and its forms load. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+- An app with `AddEFormidling()` whose eFormidling task is turned off for the environment starts without `EFormidlingClientSettings:BaseUrl`, such as in a local run. An app's own scoped `IEFormidlingService` no longer stops startup. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 
 ### Removed
 
@@ -55,6 +56,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - `IAuthenticationContext.Current` and the token the libraries forward to the platform are the caller the request was authenticated as. When the bearer token and the runtime cookie belong to different users, all three follow the bearer token. A runtime cookie in chunks works, and a `.ALTINNTOKEN` cookie no longer authenticates. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
 - The libraries' own logs no longer contain national identity numbers, the values of party URNs, platform request and response bodies, or the file names of Fiks Arkiv payloads. A failed platform call logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- The libraries' own logs no longer contain national identity numbers, usernames, email addresses, the values of party URNs, signees, sign documents, platform request and response bodies, or Fiks Arkiv archive records. A failed platform call or party lookup logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.18] - 2026-12-16
 

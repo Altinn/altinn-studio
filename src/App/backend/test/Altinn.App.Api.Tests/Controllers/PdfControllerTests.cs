@@ -43,9 +43,8 @@ public class PdfControllerTests
     private const string SubformDataElementId = "3c9e2d1f-8a7b-4c6d-9e5f-0a1b2c3d4e5f";
 
     private readonly Mock<IAppResources> _appResources = new();
-    private readonly IOptions<PlatformSettings> _platformSettingsOptions = Options.Create(
-        TestRuntimeConfiguration.PlatformSettings()
-    );
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettingsOptions =
+        new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings());
     private readonly Mock<IInstanceClient> _instanceClient = new();
     private readonly Mock<IAppModel> _appModel = new();
     private readonly Mock<IProcessReader> _processReader = new();

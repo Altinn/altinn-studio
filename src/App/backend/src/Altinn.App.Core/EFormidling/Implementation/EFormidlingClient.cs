@@ -31,6 +31,7 @@ internal sealed class EFormidlingClient : IEFormidlingClient
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient _client;
+    private readonly string? _baseUrl;
     private readonly IAuthenticationTokenResolver _tokenResolver;
     private readonly Telemetry? _telemetry;
 
@@ -41,14 +42,18 @@ internal sealed class EFormidlingClient : IEFormidlingClient
         _tokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        EFormidlingClientSettings settings = serviceProvider
-            .GetRequiredService<IOptions<EFormidlingClientSettings>>()
-            .Value;
+        _baseUrl = serviceProvider.GetRequiredService<IOptions<EFormidlingClientSettings>>().Value.BaseUrl;
 
-        httpClient.BaseAddress = ResolveBaseAddress(settings.BaseUrl);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;
     }
+
+    /// <summary>
+    /// The address of <paramref name="requestUri"/> under the integrasjonspunkt's base address. The base address is
+    /// read when a request is made, not when the client is created, so an app whose eFormidling task is turned off
+    /// for the environment starts without one.
+    /// </summary>
+    private Uri ResolveRequestUri(string requestUri) => new(ResolveBaseAddress(_baseUrl), requestUri);
 
     /// <summary>
     /// A base address without a trailing slash silently drops its last path segment from every relative
@@ -157,7 +162,7 @@ internal sealed class EFormidlingClient : IEFormidlingClient
 
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"statuses?messageId={Uri.EscapeDataString(messageId)}"
+            ResolveRequestUri($"statuses?messageId={Uri.EscapeDataString(messageId)}")
         );
         using HttpResponseMessage response = await _client.SendAsync(request, cancellationToken);
         await EnsureSuccess(response, "read eFormidling message status", cancellationToken);
@@ -187,7 +192,7 @@ internal sealed class EFormidlingClient : IEFormidlingClient
         CancellationToken cancellationToken
     )
     {
-        var request = new HttpRequestMessage(method, requestUri) { Content = content };
+        var request = new HttpRequestMessage(method, ResolveRequestUri(requestUri)) { Content = content };
 
         JwtToken serviceOwnerToken = await _tokenResolver.GetAccessToken(
             AuthenticationMethod.ServiceOwner(),

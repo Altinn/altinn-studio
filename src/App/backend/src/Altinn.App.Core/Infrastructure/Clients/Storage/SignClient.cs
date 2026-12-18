@@ -28,7 +28,7 @@ internal sealed class SignClient : ISignClient
     /// <param name="serviceProvider">The service provider.</param>
     public SignClient(HttpClient httpClient, IServiceProvider serviceProvider)
     {
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
 
         httpClient.BaseAddress = new Uri(platformSettings.ApiStorageEndpoint);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
