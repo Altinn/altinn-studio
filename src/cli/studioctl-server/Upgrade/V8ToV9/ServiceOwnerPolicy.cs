@@ -18,8 +18,8 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 internal sealed class ServiceOwnerPolicy : IMigration
 {
     // Studio writes these in a new policy, and replaces them with the org and the name of the app when it deploys.
-    private const string OrgPlaceholder = "[ORG]";
-    private const string AppPlaceholder = "[APP]";
+    internal const string OrgPlaceholder = "[ORG]";
+    internal const string AppPlaceholder = "[APP]";
 
     private const string Complete = "complete";
 
@@ -55,12 +55,7 @@ internal sealed class ServiceOwnerPolicy : IMigration
             )
                 application = parsed;
 
-            var org = Uses(rules, PolicyAttributes.Org, OrgPlaceholder)
-                ? OrgPlaceholder
-                : application?.Id.Org ?? First(rules, PolicyAttributes.Org) ?? OrgPlaceholder;
-            var app = Uses(rules, PolicyAttributes.App, AppPlaceholder)
-                ? AppPlaceholder
-                : application?.Id.App ?? First(rules, PolicyAttributes.App) ?? AppPlaceholder;
+            var (org, app) = OrgAndApp(rules, application);
             ValueList<string> required =
                 application?.AutoDeleteOnProcessEnd == true
                     ? ["read", "write", Complete, "delete"]
@@ -148,6 +143,21 @@ internal sealed class ServiceOwnerPolicy : IMigration
             );
         });
     }
+
+    // What the policy calls the service owner and the app: the placeholder when the policy uses it, and else what the
+    // app says it is.
+    internal static (string Org, string App) OrgAndApp(
+        List<(PolicyRuleEntry Entry, PolicyRule Rule)> rules,
+        V9Application? application
+    ) =>
+        (
+            Uses(rules, PolicyAttributes.Org, OrgPlaceholder)
+                ? OrgPlaceholder
+                : application?.Id.Org ?? First(rules, PolicyAttributes.Org) ?? OrgPlaceholder,
+            Uses(rules, PolicyAttributes.App, AppPlaceholder)
+                ? AppPlaceholder
+                : application?.Id.App ?? First(rules, PolicyAttributes.App) ?? AppPlaceholder
+        );
 
     private static bool Uses(List<(PolicyRuleEntry Entry, PolicyRule Rule)> rules, string attributeId, string value) =>
         Resources(rules).Any(match => match.AttributeId == attributeId && match.Value == value);

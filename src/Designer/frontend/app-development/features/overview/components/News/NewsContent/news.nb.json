@@ -2,6 +2,11 @@
   "$schema": "news.schema.json",
   "news": [
     {
+      "date": "2026-12-17",
+      "title": "Nå velger du status for appen når du bygger en versjon",
+      "content": "Når du bygger en ny versjon under <strong>Publiser</strong>, velger du om appen er <strong>Under utvikling</strong> eller <strong>Fullført</strong>. Statusen blir lagret i appen og gjelder i alle miljøene du publiserer versjonen til. Når du publiserer appen, blir statusen også lagret i Altinn (ressursregisteret)."
+    },
+    {
       "date": "2026-10-23",
       "title": "Ny funksjonalitet: Publiser fra grener",
       "content": "Nå kan du publisere appen din direkte fra forskjellige grener i Studio. Dette gjør at du kan teste ut endringer i testmiljø uten å påvirke hovedgrenen."
