@@ -326,7 +326,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     )
     {
         var order = Body(
-            await _controller.Post(Order(Guid.NewGuid().ToString(), DateTimeOffset.UtcNow.AddMinutes(-1), channel, subject))
+            await _controller.Post(Order(Guid.NewGuid().ToString(), _clock.Now, channel, subject))
         );
 
         await _processor.ProcessDueShipments();
@@ -373,7 +373,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [Fact]
     public async Task GetShipment_ReminderWithDelayDays_IsNotDeliveredWithTheNotification()
     {
-        var request = Order("order-4", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
+        var request = Order("order-4", _clock.Now, "4");
         request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         var order = Body(await _controller.Post(request));
 
@@ -388,19 +388,20 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     }
 
     [Theory]
-    // Seven days after these send times, measured from the send time rather than from when the order was placed.
-    [InlineData(-8, "Order_Completed", 2)]
-    [InlineData(-6, "Order_Registered", 0)]
+    // The order goes out in two days, so its reminder nine days after it was placed, not seven.
+    [InlineData(10, "Order_Completed", 2)]
+    [InlineData(8, "Order_Registered", 0)]
     public async Task GetShipment_ReminderWithDelayDays_CountsFromTheOrdersSendTime(
-        int orderSendTimeInDays,
+        int daysAfterPlacing,
         string expectedStatus,
         int expectedRecipients
     )
     {
-        var request = Order("order-5", DateTimeOffset.UtcNow.AddDays(orderSendTimeInDays), "4");
+        var request = Order("order-5", _clock.Now.AddDays(2), "4");
         request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         var order = Body(await _controller.Post(request));
 
+        _clock.Now = _clock.Now.AddDays(daysAfterPlacing);
         await _processor.ProcessDueShipments();
 
         var reminder = await Shipment(ReminderShipmentId(order));
@@ -423,21 +424,22 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     }
 
     [Theory]
-    // An explicit send time stands on its own, on either side of the order's.
-    [InlineData(60, -1, "Order_Completed")]
-    [InlineData(-1, 60, "Order_Registered")]
+    // An explicit send time stands on its own, on either side of the order's. These are read 45 minutes later.
+    [InlineData(60, 30, "Order_Completed")]
+    [InlineData(30, 60, "Order_Registered")]
     public async Task GetShipment_ReminderWithRequestedSendTime_KeepsThatTime(
         int orderSendTimeInMinutes,
         int reminderSendTimeInMinutes,
         string expectedStatus
     )
     {
-        var request = Order("order-7", DateTimeOffset.UtcNow.AddMinutes(orderSendTimeInMinutes), "4");
-        var reminderSendTime = DateTimeOffset.UtcNow.AddMinutes(reminderSendTimeInMinutes);
+        var request = Order("order-7", _clock.Now.AddMinutes(orderSendTimeInMinutes), "4");
+        var reminderSendTime = _clock.Now.AddMinutes(reminderSendTimeInMinutes);
         request["reminders"] = new JsonArray(Reminder($"\"requestedSendTime\": \"{reminderSendTime:O}\","));
 
         var order = Body(await _controller.Post(request));
 
+        _clock.Now = _clock.Now.AddMinutes(45);
         await _processor.ProcessDueShipments();
 
         var shipment = await Shipment(ReminderShipmentId(order));
@@ -451,6 +453,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [InlineData("\"delayDays\": 7, \"requestedSendTime\": \"2100-01-01T00:00:00Z\",")]
     [InlineData("\"delayDays\": \"seven\",")]
     [InlineData("\"requestedSendTime\": \"next week\",")]
+    [InlineData("\"requestedSendTime\": \"2100-01-01T00:00:00\",")]
+    [InlineData("\"requestedSendTime\": \"2020-01-01T00:00:00Z\",")]
     [InlineData("\"delayDays\": 2147483647,")]
     public async Task Post_ReminderWithoutOneValidSchedule_IsRefusedAndStoresNothing(string schedule)
     {
@@ -505,7 +509,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     )
     {
         var order = Body(
-            await _controller.Post(ExternalIdentityOrder(DateTimeOffset.UtcNow.AddMinutes(-1), channelSchema))
+            await _controller.Post(ExternalIdentityOrder(_clock.Now, channelSchema))
         );
 
         await _processor.ProcessDueShipments();
@@ -538,13 +542,44 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         );
     }
 
-    [Fact]
-    public async Task Post_UnreadableRequestedSendTime_IsRefused()
+    [Theory]
+    [InlineData("next week")]
+    [InlineData("2100-01-01T00:00:00")]
+    [InlineData("2020-01-01T00:00:00Z")]
+    public async Task Post_RequestedSendTimeNotificationsRefuses_IsRefused(string sendTime)
     {
-        var request = Order("order-9", DateTimeOffset.UtcNow, "4");
-        request["requestedSendTime"] = JsonNode.Parse("\"next week\"");
+        var request = Order("order-9", _clock.Now, "4");
+        request["requestedSendTime"] = JsonNode.Parse($"\"{sendTime}\"");
 
         Assert.IsType<BadRequestObjectResult>(await _controller.Post(request));
+    }
+
+    [Theory]
+    // Notifications compares the send time with its clock when the order arrives.
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public async Task Post_RequestedSendTime_IsTakenFromNowOn(int millisecondsFromNow, bool taken)
+    {
+        var request = Order("order-35", _clock.Now.AddMilliseconds(millisecondsFromNow), "4");
+
+        IActionResult result = await _controller.Post(request);
+
+        Assert.Equal(taken, result is CreatedResult);
+    }
+
+    [Theory]
+    [InlineData("""{ "recipientEmail": { "emailAddress": "ola@example.no", "emailSettings": { "subject": "S", "body": "B" } } }""", "Email", "ola@example.no")]
+    [InlineData("""{ "recipientSms": { "phoneNumber": "+4791234567", "smsSettings": { "body": "B" } } }""", "SMS", "+4791234567")]
+    public async Task GetShipment_RecipientGivenByAddress_ReportsThatAddress(string recipient, string channel, string address)
+    {
+        var request = Order("order-34", _clock.Now, "4", conditionEndpoint: "null");
+        request["recipient"] = JsonNode.Parse(recipient);
+        var order = Body(await _controller.Post(request));
+
+        var sent = Assert.Single((await Shipment(ShipmentId(order))).GetProperty("recipients").EnumerateArray());
+
+        Assert.Equal(channel, sent.GetProperty("type").GetString());
+        Assert.Equal(address, sent.GetProperty("destination").GetString());
     }
 
     [Fact]
@@ -576,7 +611,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [Fact]
     public async Task ProcessDueShipments_AsksTheAppOnceThroughLocaltestsRouteToIt()
     {
-        var order = Body(await _controller.Post(Order("order-12", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+        var order = Body(await _controller.Post(Order("order-12", _clock.Now, "4")));
 
         await _processor.ProcessDueShipments();
         await _processor.ProcessDueShipments();
@@ -593,7 +628,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         await _controller.Post(
             Order(
                 "order-26",
-                DateTimeOffset.UtcNow.AddMinutes(-1),
+                _clock.Now,
                 "4",
                 conditionEndpoint: $"\"{ConditionEndpoint.Replace(":8000", ":22", StringComparison.Ordinal)}\""
             )
@@ -609,7 +644,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [Fact]
     public async Task ProcessDueShipments_AppRouteDisabled_IsNotAsked()
     {
-        var order = Body(await _controller.Post(Order("order-27", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+        var order = Body(await _controller.Post(Order("order-27", _clock.Now, "4")));
 
         await Processor(Topology("ttd/app", enabled: false)).ProcessDueShipments();
 
@@ -620,7 +655,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [Fact]
     public async Task OrderNotStoredInFull_IsNeitherShownNorAskedAbout()
     {
-        var order = Body(await _controller.Post(Order("order-28", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+        var order = Body(await _controller.Post(Order("order-28", _clock.Now, "4")));
         // As if Localtest stopped before it stored the order itself, after its shipments.
         foreach (string orderFile in Directory.GetFiles(Path.Join(_storagePath, "notifications", "future-orders")))
         {
@@ -641,7 +676,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         _app.Held = 8;
         for (int i = 0; i < 9; i++)
         {
-            await _controller.Post(Order($"order-33-{i}", DateTimeOffset.UtcNow.AddMinutes(-1), "4"));
+            await _controller.Post(Order($"order-33-{i}", _clock.Now, "4"));
         }
 
         Task processing = _processor.ProcessDueShipments();
@@ -666,12 +701,12 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     {
         _app.Hold = new TaskCompletionSource();
         _app.Answers.Enqueue(() => SendNotification(false));
-        await _controller.Post(Order("order-29", DateTimeOffset.UtcNow.AddMinutes(-1), "4"));
+        await _controller.Post(Order("order-29", _clock.Now, "4"));
         Task processing = _processor.ProcessDueShipments();
         await Until(() => Task.FromResult(!_app.Asked.IsEmpty));
 
         await ClearMessagesPage();
-        var again = Order("order-29", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
+        var again = Order("order-29", _clock.Now, "4");
         again["sendersReference"] = "placed again";
         var order = Body(await _controller.Post(again));
         _app.Hold.SetResult();
@@ -688,8 +723,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         _app.Hold = new TaskCompletionSource();
         Guid[] shipments =
         [
-            ShipmentId(Body(await _controller.Post(Order("order-30", DateTimeOffset.UtcNow.AddMinutes(-1), "4")))),
-            ShipmentId(Body(await _controller.Post(Order("order-31", DateTimeOffset.UtcNow.AddMinutes(-1), "4")))),
+            ShipmentId(Body(await _controller.Post(Order("order-30", _clock.Now, "4")))),
+            ShipmentId(Body(await _controller.Post(Order("order-31", _clock.Now, "4")))),
         ];
 
         await _processor.StartAsync(CancellationToken.None);
@@ -713,7 +748,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [Fact]
     public async Task GetShipment_DueButNotYetProcessed_IsRegisteredAndAsksNothing()
     {
-        var order = Body(await _controller.Post(Order("order-23", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+        var order = Body(await _controller.Post(Order("order-23", _clock.Now, "4")));
 
         var shipment = await Shipment(ShipmentId(order));
 
@@ -736,7 +771,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [Fact]
     public async Task ExecuteAsync_AsksTheAppWithoutAnyoneReadingTheShipment()
     {
-        var order = Body(await _controller.Post(Order("order-25", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+        var order = Body(await _controller.Post(Order("order-25", _clock.Now, "4")));
 
         await _processor.StartAsync(CancellationToken.None);
         try
@@ -755,7 +790,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     public async Task GetShipment_SendConditionNotMet_IsNotSent()
     {
         _app.Answers.Enqueue(() => SendNotification(false));
-        var order = Body(await _controller.Post(Order("order-13", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+        var order = Body(await _controller.Post(Order("order-13", _clock.Now, "4")));
 
         await _processor.ProcessDueShipments();
         var shipment = await Shipment(ShipmentId(order));
@@ -770,7 +805,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     {
         var order = Body(
             await _controller.Post(
-                Order("order-14", DateTimeOffset.UtcNow.AddMinutes(-1), "4", conditionEndpoint: "null")
+                Order("order-14", _clock.Now, "4", conditionEndpoint: "null")
             )
         );
 
@@ -787,7 +822,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         // The app is asked at each shipment's send time, so its answer can change in between.
         _app.Answers.Enqueue(() => SendNotification(true));
         _app.Answers.Enqueue(() => SendNotification(false));
-        var request = Order("order-15", _clock.Now.AddMinutes(-1), "4");
+        var request = Order("order-15", _clock.Now, "4");
         request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         var order = Body(await _controller.Post(request));
 
@@ -822,7 +857,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     {
         _app.Answers.Enqueue(UnansweredBy(unanswered));
         _app.Answers.Enqueue(UnansweredBy(unanswered));
-        var order = Body(await _controller.Post(Order("order-16", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+        var order = Body(await _controller.Post(Order("order-16", _clock.Now, "4")));
 
         await _processor.ProcessDueShipments();
         var first = await Shipment(ShipmentId(order));
@@ -842,7 +877,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     {
         _app.Answers.Enqueue(UnansweredBy("unreachable"));
         _app.Answers.Enqueue(() => SendNotification(false));
-        var order = Body(await _controller.Post(Order("order-17", DateTimeOffset.UtcNow.AddMinutes(-1), "4")));
+        var order = Body(await _controller.Post(Order("order-17", _clock.Now, "4")));
 
         await _processor.ProcessDueShipments();
         await _processor.ProcessDueShipments();
@@ -879,7 +914,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     {
         var order = Body(
             await _controller.Post(
-                Order("order-19", DateTimeOffset.UtcNow.AddMinutes(-1), "4", conditionEndpoint: $"\"{conditionEndpoint}\"")
+                Order("order-19", _clock.Now, "4", conditionEndpoint: $"\"{conditionEndpoint}\"")
             )
         );
 
@@ -896,7 +931,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
     [Fact]
     public async Task Clear_RemovesTheOrderChains_SoTheAppCanOrderAgain()
     {
-        var request = Order("order-20", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
+        var request = Order("order-20", _clock.Now, "4");
         request["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         var order = Body(await _controller.Post(request));
 
@@ -905,7 +940,7 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         Assert.IsType<NotFoundResult>(await _controller.GetShipment(ShipmentId(order)));
         await _processor.ProcessDueShipments();
         Assert.Empty(_app.Asked);
-        var again = Order("order-20", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
+        var again = Order("order-20", _clock.Now, "4");
         again["reminders"] = new JsonArray(Reminder(SevenDaysLater));
         Assert.IsType<CreatedResult>(await _controller.Post(again));
         Assert.Equal(2, (await MessagesPageOrdersBySendTime()).Count);
@@ -920,8 +955,8 @@ public sealed class LocalFutureOrdersControllerTests : IDisposable
         string recordsFolder = Path.Join(_storagePath, "notifications", "future-orders");
         Directory.CreateDirectory(Path.GetDirectoryName(recordsFolder)!);
         await File.WriteAllTextAsync(recordsFolder, "");
-        var request = Order("order-21", DateTimeOffset.UtcNow.AddMinutes(-1), "4");
-        request["reminders"] = new JsonArray(Reminder("\"requestedSendTime\": \"2020-01-01T00:00:00Z\","));
+        var request = Order("order-21", _clock.Now, "4");
+        request["reminders"] = new JsonArray(Reminder($"\"requestedSendTime\": \"{_clock.Now:O}\","));
         await Assert.ThrowsAnyAsync<IOException>(() => _controller.Post(request));
 
         Assert.Empty(await MessagesPageOrdersBySendTime());

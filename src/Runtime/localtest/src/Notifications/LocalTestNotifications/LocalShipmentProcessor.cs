@@ -87,14 +87,9 @@ public sealed class LocalShipmentProcessor(
     /// </summary>
     private async Task<StoredShipment?> IsDue(FileInfo file)
     {
-        if (!File.Exists(file.FullName))
-        {
-            return null;
-        }
-
-        var shipment = await Read<StoredShipment>(file);
         return
-            shipment.ConditionEndpoint is not null
+            await ReadIfExists<StoredShipment>(file) is { } shipment
+            && shipment.ConditionEndpoint is not null
             && shipment.SendCondition is null or ConditionInconclusive
             && time.GetUtcNow() >= shipment.RequestedSendTime
             && await IsRegistered(settings.Value, shipment)

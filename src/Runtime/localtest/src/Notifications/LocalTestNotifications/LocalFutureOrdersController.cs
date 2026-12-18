@@ -89,7 +89,8 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
                             outcome,
                             idempotencyId,
                             registration,
-                            shipment.ConditionEndpoint
+                            shipment.ConditionEndpoint,
+                            Address: Address(shipment.Recipient)
                         )
                 ),
             ];
@@ -151,7 +152,7 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         }
         idempotencyId = id;
 
-        if (ReadShipment(request, "Notification", now, out PlannedShipment? notification) is { } refused)
+        if (ReadShipment(request, "Notification", now, now, out PlannedShipment? notification) is { } refused)
         {
             return refused;
         }
@@ -165,7 +166,7 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
 
         foreach (JsonNode? reminder in reminders?.AsArray() ?? [])
         {
-            if (ReadShipment(reminder, "Reminder", notification!.SendTime, out PlannedShipment? planned) is { } refusedReminder)
+            if (ReadShipment(reminder, "Reminder", now, notification!.SendTime, out PlannedShipment? planned) is { } refusedReminder)
             {
                 return refusedReminder;
             }
@@ -179,9 +180,15 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     /// Reads the notification or a reminder of an order chain. Returns why Notifications would refuse it, or
     /// <c>null</c> when it takes it.
     /// </summary>
+    /// <param name="now">When the order arrived. Notifications refuses a send time before it.</param>
+    /// <param name="orderSendTime">
+    /// When the notification goes out: what a reminder's delay counts from, and the notification's own send time when
+    /// it leaves it out.
+    /// </param>
     private static string? ReadShipment(
         JsonNode? node,
         string type,
+        DateTimeOffset now,
         DateTimeOffset orderSendTime,
         out PlannedShipment? shipment
     )
@@ -198,12 +205,19 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
             sendTime = ReminderSendTime(request, orderSendTime);
             if (sendTime is null)
             {
-                return "A reminder needs either delayDays, a number of days from 1, or requestedSendTime, a date and time, but not both.";
+                return "A reminder needs either delayDays, a number of days from 1, or requestedSendTime, a date and time with a time zone, but not both.";
             }
         }
-        else if (!TryRead(request["requestedSendTime"], out sendTime))
+        else if (!TryReadSendTime(request["requestedSendTime"], out sendTime))
         {
-            return "requestedSendTime must be a date and time, such as 2026-11-10T12:00:00Z.";
+            return "requestedSendTime must be a date and time with a time zone, such as 2026-11-10T12:00:00Z.";
+        }
+
+        if (sendTime < now)
+        {
+            return type == "Reminder"
+                ? "The reminder's requestedSendTime has passed."
+                : "requestedSendTime has passed. Leave it out to send the notification now.";
         }
 
         if (request["recipient"] is not JsonObject recipient)
@@ -315,14 +329,10 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     [Produces("application/json")]
     public async Task<IActionResult> GetShipment(Guid id)
     {
-        FileInfo file = ShipmentFile(id);
-        if (!file.Exists)
-        {
-            return NotFound();
-        }
-
-        var shipment = await Read<StoredShipment>(file);
-        if (!await IsRegistered(settings.Value, shipment))
+        if (
+            await ReadIfExists<StoredShipment>(ShipmentFile(id)) is not { } shipment
+            || !await IsRegistered(settings.Value, shipment)
+        )
         {
             return NotFound();
         }
@@ -350,7 +360,7 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
                 .. shipment.Channels.Select(channel => new
                 {
                     type = channel,
-                    destination = channel == "Email" ? "localtest@altinn.no" : "+4799999999",
+                    destination = shipment.Address ?? (channel == "Email" ? "localtest@altinn.no" : "+4799999999"),
                     status = ChannelStatus(channel, shipment.Outcome),
                     lastUpdate = now,
                 }),
@@ -374,11 +384,9 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     /// Whether the shipment belongs to an order that was stored in full, rather than to a registration that failed
     /// halfway or was replaced since.
     /// </summary>
-    internal static async Task<bool> IsRegistered(LocalPlatformSettings settings, StoredShipment shipment)
-    {
-        FileInfo orderFile = OrderFile(settings, shipment.IdempotencyId);
-        return orderFile.Exists && (await Read<StoredOrder>(orderFile)).Registration == shipment.Registration;
-    }
+    internal static async Task<bool> IsRegistered(LocalPlatformSettings settings, StoredShipment shipment) =>
+        await ReadIfExists<StoredOrder>(OrderFile(settings, shipment.IdempotencyId)) is { } order
+        && order.Registration == shipment.Registration;
 
     /// <summary>
     /// Whether the Messages page lists the order in this file: always for an order of the older API, and for a
@@ -387,7 +395,8 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     internal static async Task<bool> IsListed(LocalPlatformSettings settings, FileInfo messagesPageFile)
     {
         var shipmentFile = new FileInfo(Path.Combine(ShipmentsFolder(settings).FullName, messagesPageFile.Name));
-        return !shipmentFile.Exists || await IsRegistered(settings, await Read<StoredShipment>(shipmentFile));
+        return await ReadIfExists<StoredShipment>(shipmentFile) is not { } shipment
+            || await IsRegistered(settings, shipment);
     }
 
     /// <summary>
@@ -508,6 +517,13 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         recipient["recipientPerson"] ?? recipient["recipientOrganization"] ?? recipient["recipientExternalIdentity"];
 
     /// <summary>
+    /// The email address or phone number of a recipient given by address, or <c>null</c> for one Notifications looks
+    /// the address up for.
+    /// </summary>
+    private static string? Address(JsonObject recipient) =>
+        recipient["recipientEmail"]?["emailAddress"]?.ToString() ?? recipient["recipientSms"]?["phoneNumber"]?.ToString();
+
+    /// <summary>
     /// The channels an order's recipient asked for: the channel schema of a person, organization or external
     /// identity, or the address given directly. A preferred channel counts as the one used.
     /// </summary>
@@ -538,8 +554,7 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     private static object MessagesPageOrder(StoredShipment shipment, JsonObject recipient, DateTimeOffset created)
     {
         JsonNode? owner = Owner(recipient);
-        string? address =
-            recipient["recipientEmail"]?["emailAddress"]?.ToString() ?? recipient["recipientSms"]?["phoneNumber"]?.ToString();
+        string? address = Address(recipient);
         JsonNode? email = owner?["emailSettings"] ?? recipient["recipientEmail"]?["emailSettings"];
         JsonNode? sms = owner?["smsSettings"] ?? recipient["recipientSms"]?["smsSettings"];
 
@@ -602,11 +617,12 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     /// <summary>
     /// When a reminder goes out, as Notifications works it out: <c>delayDays</c> counts from the order's send time,
     /// and <c>requestedSendTime</c> stands on its own. Notifications refuses a reminder with both, with neither, with
-    /// less than a day's delay, or with a value of the wrong type, which is <c>null</c> here.
+    /// less than a day's delay, or with a value of the wrong type or a time without a time zone, which is <c>null</c>
+    /// here.
     /// </summary>
     private static DateTimeOffset? ReminderSendTime(JsonNode? reminder, DateTimeOffset orderSendTime) =>
         TryRead(reminder?["delayDays"], out int? delayDays)
-        && TryRead(reminder?["requestedSendTime"], out DateTimeOffset? requestedSendTime)
+        && TryReadSendTime(reminder?["requestedSendTime"], out DateTimeOffset? requestedSendTime)
             ? (delayDays, requestedSendTime) switch
             {
                 (int days and >= 1, null) when days <= (DateTimeOffset.MaxValue - orderSendTime).TotalDays =>
@@ -615,6 +631,19 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
                 _ => null,
             }
             : null;
+
+    /// <summary>
+    /// Reads a send time that may be left out. <c>false</c> when it is there but is not a date and time with a time
+    /// zone: Notifications reads one without as <see cref="DateTimeKind.Unspecified"/>, and refuses it.
+    /// </summary>
+    private static bool TryReadSendTime(JsonNode? node, out DateTimeOffset? sendTime)
+    {
+        sendTime =
+            node is JsonValue json && json.TryGetValue(out DateTime read) && read.Kind != DateTimeKind.Unspecified
+                ? new DateTimeOffset(read.ToUniversalTime())
+                : null;
+        return node is null || sendTime is not null;
+    }
 
     /// <summary>
     /// Reads a property that may be left out. <c>false</c> when it is there but is not a <typeparamref name="T"/>.
@@ -626,13 +655,30 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         return node is null || value is not null;
     }
 
+    internal static async Task<T> Read<T>(FileInfo file) =>
+        JsonSerializer.Deserialize<T>(await System.IO.File.ReadAllTextAsync(file.FullName), _serializerOptions)!;
+
+    /// <summary>
+    /// Reads the file, or returns <c>null</c> when it is not there. The Messages page's Clear button may delete it at
+    /// any moment, so a check that it exists would not hold until the read.
+    /// </summary>
+    internal static async Task<T?> ReadIfExists<T>(FileInfo file)
+        where T : class
+    {
+        try
+        {
+            return await Read<T>(file);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Writes the whole file under a temporary name first. A write cut short then cannot leave a truncated order that
     /// fails every retry, and the Messages page never reads a partly written one.
     /// </summary>
-    internal static async Task<T> Read<T>(FileInfo file) =>
-        JsonSerializer.Deserialize<T>(await System.IO.File.ReadAllTextAsync(file.FullName), _serializerOptions)!;
-
     internal static async Task Write<T>(FileInfo file, T value)
     {
         file.Directory?.Create();
@@ -694,6 +740,10 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
     /// Whether the app said the shipment should go out, or <c>inconclusive</c> when it gave no answer. <c>null</c>
     /// until the app is asked.
     /// </param>
+    /// <param name="Address">
+    /// The email address or phone number the order gave, for a recipient given by address. Localtest looks up no
+    /// others, and reports a placeholder for them.
+    /// </param>
     internal sealed record StoredShipment(
         Guid ShipmentId,
         string Type,
@@ -704,7 +754,8 @@ public class LocalFutureOrdersController(IOptions<LocalPlatformSettings> setting
         string IdempotencyId,
         Guid Registration,
         string? ConditionEndpoint = null,
-        string? SendCondition = null
+        string? SendCondition = null,
+        string? Address = null
     );
 
     private sealed record OrderResponse(
