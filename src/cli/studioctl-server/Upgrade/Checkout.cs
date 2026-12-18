@@ -31,7 +31,7 @@ internal sealed class Checkout
                 throw new IOException($"The app has a file at a path that cannot be upgraded: {relative}");
             files.Add(new(path, new AppFileContent(() => File.ReadAllBytes(file))));
         }
-        return AppSnapshot.Create(files, IgnoresCase(_root));
+        return AppSnapshot.Create(files, IgnoresCase(_root), EnclosingCheckout.Find(_root));
     }
 
     /// <summary>
