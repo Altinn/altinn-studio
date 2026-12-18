@@ -68,7 +68,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -143,7 +145,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -218,7 +222,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -322,7 +328,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -368,7 +376,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -433,7 +443,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -491,7 +503,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -534,7 +548,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -577,7 +593,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -631,7 +649,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -693,7 +713,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -731,7 +753,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -769,7 +793,9 @@ public class WorkflowEngineClientTests
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = new WorkflowEngineClient(
             httpClient,
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
 
@@ -797,7 +823,9 @@ public class WorkflowEngineClientTests
 
         return new WorkflowEngineClient(
             new HttpClient(handlerMock.Object),
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
     }

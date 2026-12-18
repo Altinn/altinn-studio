@@ -72,11 +72,10 @@ builder.Services.Configure<GeneralSettings>(settings => settings.DisableLocaltes
 builder.Services.Configure<GeneralSettings>(settings => settings.IsTest = true);
 builder.Configuration.GetSection("GeneralSettings:IsTest").Value = "true";
 
-// The platform tells an app where it provisioned its secrets and what it called each file, and it provisions
-// both files the libraries host: the app's one Maskinporten client, and the callback verification codes whose
-// WorkflowEngineCallback entry every test host needs to pass the always-on startup validation. The libraries
-// require all of it and refuse to start without it, so stand in for the platform with a throwaway directory.
-foreach ((string key, string? value) in ProvisionedSecretsTestEnvironment.Variables)
+// The libraries refuse to start without a runtime directory, and every test host needs the callback verification
+// codes in its provisioned secrets to pass the always-on startup validation. Stand in for the runtime with a
+// throwaway directory.
+foreach ((string key, string? value) in RuntimeDirectoryTestEnvironment.Variables)
 {
     builder.Configuration[key] = value;
 }
@@ -107,6 +106,9 @@ void ConfigureMockServices(IServiceCollection services, ConfigurationManager con
         ApiAuthorizationEndpoint = "http://localhost:5101/authorization/api/v1/",
     };
     services.AddSingleton<IOptions<PlatformSettings>>(Options.Create(platformSettings));
+    services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+        new TestOptionsMonitor<PlatformSettings>(platformSettings)
+    );
     services.AddTransient<IAuthorizationClient, AuthorizationMock>();
     services.AddSingleton<ApiTestStorageMetadata>();
     services.AddTransient<InstanceClientMockSi>();

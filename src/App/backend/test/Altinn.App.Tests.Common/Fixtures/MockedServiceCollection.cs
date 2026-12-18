@@ -81,6 +81,9 @@ public sealed class MockedServiceCollection
 
         // Adding options
         Services.TryAddSingleton(Options.Create(PlatformSettings));
+        Services.TryAddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(PlatformSettings)
+        );
         Services.TryAddSingleton(Options.Create(AppSettings));
         Services.TryAddSingleton(Options.Create(GeneralSettings));
 

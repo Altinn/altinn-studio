@@ -116,6 +116,7 @@ func (c *RunCommand) UsageFor(commandPath string) string {
 		"  --image-tag IMAGE     Use a specific app container image tag (container mode)",
 		"  --pull                Pull app container image before start (container mode)",
 		"  --skip-build          Skip building the app before start",
+		runtimeVersionUsage,
 		"  --startup-timeout DURATION",
 		fmt.Sprintf("                       Wait duration for app startup (default %s)", defaultAppStartupTimeout),
 		"  --json                Output as JSON (requires --detach)",
@@ -134,6 +135,8 @@ type runFlags struct {
 	devFrontend    bool
 	skipBuild      bool
 	jsonOutput     bool
+	// runtimeVersion is the runtime version of the app's libraries that the developer names, or zero.
+	runtimeVersion runtimeVersionFlag
 }
 
 type runDetachedOutput struct {
@@ -220,6 +223,7 @@ func (c *RunCommand) parseRunFlags(args []string, commandPath string) (runFlags,
 	fs.BoolVar(&flags.skipBuild, "skip-build", false, "Skip building the app before start")
 	fs.DurationVar(&flags.startupTimeout, "startup-timeout", defaultAppStartupTimeout, "Wait duration for app startup")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
+	fs.Var(&flags.runtimeVersion, "runtime-version", "Runtime version of the app's libraries")
 
 	var cmdArgs, dotnetArgs []string
 	for i, arg := range args {
@@ -243,6 +247,32 @@ func (c *RunCommand) parseRunFlags(args []string, commandPath string) (runFlags,
 		return flags, nil, false, err
 	}
 	return flags, dotnetArgs, false, nil
+}
+
+// runtimeVersionUsage is the help line of --runtime-version, which app run and app env share.
+const runtimeVersionUsage = "  --runtime-version N   Run on runtime version N, for an app whose files don't show its library version"
+
+// runtimeVersionFlag is --runtime-version: the runtime version of the app's libraries that the developer names, for
+// an app whose files don't show it, or zero when they name none. studioctl-server decides the setup with it.
+type runtimeVersionFlag int
+
+// errRuntimeVersionNotANumber is a --runtime-version that names no runtime version. The flag package words the rest.
+var errRuntimeVersionNotANumber = errors.New("must be a positive whole number, such as 9")
+
+func (v *runtimeVersionFlag) String() string {
+	if v == nil || *v == 0 {
+		return ""
+	}
+	return strconv.Itoa(int(*v))
+}
+
+func (v *runtimeVersionFlag) Set(value string) error {
+	number, err := strconv.Atoi(value)
+	if err != nil || number < 1 {
+		return errRuntimeVersionNotANumber
+	}
+	*v = runtimeVersionFlag(number)
+	return nil
 }
 
 func validateRunFlags(flags runFlags) error {
@@ -380,6 +410,28 @@ func (c *RunCommand) runTarget(
 	}
 }
 
+// localSetup is the setup the app gets, which a refused app does not get.
+func (c *RunCommand) localSetup(ctx context.Context, appRoot string, flags runFlags) (appsvc.LocalSetup, error) {
+	if c.cfg == nil {
+		return appsvc.LocalSetup{}, errStudioctlConfigRequired
+	}
+	if err := newStudioctlServerAccess(c.cfg).ensure(ctx); err != nil {
+		return appsvc.LocalSetup{}, startStudioctlServerError(err)
+	}
+	setup, err := appsvc.ResolveLocalSetup(
+		ctx,
+		c.out,
+		studioctlserver.NewClient(c.cfg),
+		appRoot,
+		int(flags.runtimeVersion),
+	)
+	if err != nil {
+		return appsvc.LocalSetup{}, err //nolint:wrapcheck // ResolveLocalSetup says what is wrong, for the developer.
+	}
+	c.out.Verbosef("Running the app with %s", setup)
+	return setup, nil
+}
+
 func runAppFrontendAssetBaseUrl(topology envtopology.Local, flags runFlags) string {
 	if !flags.devFrontend {
 		return ""
@@ -405,6 +457,10 @@ func (c *RunCommand) runDotnet(
 	flags runFlags,
 ) error {
 	appPath := target.Detection.AppRoot
+	setup, setupErr := c.localSetup(ctx, appPath, flags)
+	if setupErr != nil {
+		return setupErr
+	}
 	spec, specErr := c.service.BuildDotnetRunSpec(
 		ctx,
 		appPath,
@@ -415,6 +471,7 @@ func (c *RunCommand) runDotnet(
 			OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 			RandomHostPort:          flags.randomHostPort,
 			AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
+			Setup:                   setup,
 		},
 	)
 	if specErr != nil {
@@ -1361,11 +1418,16 @@ func (c *RunCommand) runDocker(
 	flags runFlags,
 ) error {
 	result := target.Detection
+	setup, setupErr := c.localSetup(ctx, result.AppRoot, flags)
+	if setupErr != nil {
+		return setupErr
+	}
 	spec, specErr := c.service.BuildDockerRunSpec(result, args, topology, appsvc.DockerRunOptions{
 		OTLPEndpoint:            c.collectorEndpoint(ctx, topology),
 		ImageTag:                flags.imageTag,
 		RandomHostPort:          flags.randomHostPort,
 		AppFrontendAssetBaseUrl: runAppFrontendAssetBaseUrl(topology, flags),
+		Setup:                   setup,
 	})
 	if specErr != nil {
 		return fmt.Errorf("build docker run spec: %w", specErr)

@@ -12,19 +12,6 @@ public static class ConfigurationBuilderExtensions
     internal const string AppSettingsSecretsRoot = "/altinn-appsettings-secret";
     internal const string AppSettingsSecretsFile = "altinn-appsettings-secret.json";
 
-    /// <summary>
-    /// Load all known configuration sources known to be needed by an app.
-    /// </summary>
-    /// <param name="builder">The <see cref="IConfigurationBuilder"/></param>
-    /// <param name="args">The original command line arguments</param>
-    public static void LoadAppConfig(this IConfigurationBuilder builder, string[]? args = null)
-    {
-        builder.AddAppSettingsSecretFile();
-        builder.AddEnvironmentVariables();
-        builder.AddCommandLine(args ?? []);
-        builder.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
-    }
-
     internal static void AddAppSettingsSecretFile(
         this IConfigurationBuilder builder,
         string? root = null,

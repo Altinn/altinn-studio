@@ -13,11 +13,11 @@ internal sealed class Altinn3LibraryCodeListApiClient : IAltinn3LibraryCodeListA
 
     public Altinn3LibraryCodeListApiClient(
         HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         ILogger<Altinn3LibraryCodeListApiClient> logger
     )
     {
-        httpClient.BaseAddress = new Uri(platformSettings.Value.Altinn3LibraryApiEndpoint);
+        httpClient.BaseAddress = new Uri(platformSettings.CurrentValue.Altinn3LibraryApiEndpoint);
         httpClient.Timeout = TimeSpan.FromSeconds(30);
         _httpClient = httpClient;
         _logger = logger;

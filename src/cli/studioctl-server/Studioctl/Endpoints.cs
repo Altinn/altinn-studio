@@ -16,6 +16,7 @@ internal static class Endpoints
         studioctl.MapDelete("/apps", UnregisterApp);
         studioctl.MapPost("/shutdown", Shutdown);
         studioctl.MapPost("/apps/upgrades", RunUpgrade);
+        studioctl.MapPost("/apps/acceptance", AcceptLocalRun);
         return studioctl;
     }
 
@@ -121,6 +122,39 @@ internal static class Endpoints
         );
     }
 
+    internal static IResult AcceptLocalRun(LocalRunAcceptance acceptance, AcceptLocalRunRequest? request)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.AppRoot))
+            return Results.BadRequest(new CommandResponse("appRoot is required"));
+        if (!Directory.Exists(request.AppRoot))
+            return Results.BadRequest(new CommandResponse($"{request.AppRoot} is not a directory"));
+
+        return Results.Ok(
+            acceptance.Decide(request.AppRoot, request.RuntimeVersion) switch
+            {
+                LocalRunDecision.OnRuntimeVersion on => new AcceptLocalRunResponse(
+                    "onRuntimeVersion",
+                    on.RuntimeVersion,
+                    ToResponse(on.Release)
+                ),
+                LocalRunDecision.WithoutRuntimeVersion without => new AcceptLocalRunResponse(
+                    "withoutRuntimeVersion",
+                    null,
+                    ToResponse(without.Release)
+                ),
+                LocalRunDecision.Refused refused => new AcceptLocalRunResponse(
+                    "refused",
+                    null,
+                    ToResponse(refused.Release)
+                ),
+                _ => throw new InvalidOperationException("A local run gets a setup or is refused."),
+            }
+        );
+    }
+
+    private static ReleaseRefusalResponse? ToResponse(ReleaseRefusal? refusal) =>
+        refusal is null ? null : new ReleaseRefusalResponse(refusal.Reason, refusal.Details);
+
     internal static IEnumerable<UpgradeStepResponse> ProjectSteps(AppUpgradeResult result)
     {
         if (result.Steps.Count == 0)
@@ -205,6 +239,23 @@ internal static class Endpoints
     );
 
     private sealed record CommandResponse(string Message);
+
+    /// <param name="AppRoot">The folder with <c>App/</c> in it.</param>
+    /// <param name="RuntimeVersion">
+    /// The runtime version of the app's library that the developer names with <c>--runtime-version</c>, or <c>null</c>.
+    /// </param>
+    internal sealed record AcceptLocalRunRequest(string AppRoot, int? RuntimeVersion = null);
+
+    /// <param name="Setup">
+    /// <c>onRuntimeVersion</c>, <c>withoutRuntimeVersion</c>, or <c>refused</c> when the app gets no setup.
+    /// </param>
+    /// <param name="RuntimeVersion">The runtime version, when the setup is <c>onRuntimeVersion</c>.</param>
+    /// <param name="Release">
+    /// What would refuse a release of the app, or <c>null</c> when nothing would. For a refused setup, it is why.
+    /// </param>
+    private sealed record AcceptLocalRunResponse(string Setup, int? RuntimeVersion, ReleaseRefusalResponse? Release);
+
+    private sealed record ReleaseRefusalResponse(string Reason, IReadOnlyList<string> Details);
 
     private sealed record UpgradeResponse(
         string Message,

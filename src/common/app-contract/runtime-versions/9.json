@@ -261,7 +261,7 @@
         "localRun": true
       },
       "PlatformFrontendSettings:LoginUrl": {
-        "required": "optional",
+        "required": "always",
         "appliesWhileRunning": true,
         "deployed": "environment",
         "localRun": true

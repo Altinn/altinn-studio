@@ -131,6 +131,7 @@ public sealed record ReleaseProblem(
             ),
             RuntimeVersionRefusal.UnknownInSpecFile r => Refusal(r, ("runtimeVersion", r.Declared.Number)),
             RuntimeVersionRefusal.MissingInSpecFile r => Refusal(r),
+            RuntimeVersionRefusal.SpecFileNotValid r => Refusal(r),
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 

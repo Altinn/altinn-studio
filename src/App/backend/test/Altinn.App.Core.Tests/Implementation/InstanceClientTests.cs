@@ -21,7 +21,7 @@ namespace Altinn.App.PlatformServices.Tests.Implementation;
 
 public sealed class InstanceClientTests : IDisposable
 {
-    private readonly Mock<IOptions<PlatformSettings>> _platformSettingsOptions;
+    private readonly Mock<IOptionsMonitor<PlatformSettings>> _platformSettingsOptions;
     private readonly Mock<HttpMessageHandler> _handlerMock = new(MockBehavior.Strict);
     private readonly Mock<IAuthenticationTokenResolver> _authenticationTokenResolver = new(MockBehavior.Strict);
     private readonly Mock<ILogger<InstanceClient>> _logger;
@@ -29,7 +29,7 @@ public sealed class InstanceClientTests : IDisposable
 
     public InstanceClientTests()
     {
-        _platformSettingsOptions = new Mock<IOptions<PlatformSettings>>();
+        _platformSettingsOptions = new Mock<IOptionsMonitor<PlatformSettings>>();
         _logger = new Mock<ILogger<InstanceClient>>();
         _telemetry = new TelemetrySink();
     }
@@ -783,8 +783,10 @@ public sealed class InstanceClientTests : IDisposable
 
         string urlPart1 =
             "instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false";
+        // Storage's address for the next page keeps its path and query, and goes to the Storage endpoint the app was
+        // given rather than to Storage's own host.
         string urlPart2 =
-            "https://platform.altinn.no/storage/api/instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false&continuationtoken=abcd";
+            "http://localhost/storage/api/instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false&continuationtoken=abcd";
 
         HttpResponseMessage httpResponseMessage1 = new HttpResponseMessage
         {
@@ -818,6 +820,14 @@ public sealed class InstanceClientTests : IDisposable
         // Assert
         Assert.Equal(2, instances.Count);
         _handlerMock.VerifyAll();
+        _handlerMock
+            .Protected()
+            .Verify(
+                "SendAsync",
+                Times.Never(),
+                ItExpr.Is<HttpRequestMessage>(request => request.RequestUri!.Host == "platform.altinn.no"),
+                ItExpr.IsAny<CancellationToken>()
+            );
     }
 
     private static string CreateDummyJwt()
@@ -852,7 +862,7 @@ public sealed class InstanceClientTests : IDisposable
             ApiStorageEndpoint = "http://localhost/",
             SubscriptionKey = "key",
         };
-        _platformSettingsOptions.Setup(s => s.Value).Returns(platformSettings);
+        _platformSettingsOptions.Setup(s => s.CurrentValue).Returns(platformSettings);
 
         _authenticationTokenResolver
             .Setup(s => s.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))

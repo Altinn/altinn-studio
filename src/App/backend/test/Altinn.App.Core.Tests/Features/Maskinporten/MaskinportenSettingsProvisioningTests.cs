@@ -144,29 +144,6 @@ public sealed class MaskinportenSettingsProvisioningTests
     }
 
     /// <summary>
-    /// The credentials come from wherever the platform put them, under whatever it called the file. On
-    /// localtest that is studioctl's doing, and the app is none the wiser.
-    /// </summary>
-    [Fact]
-    public async Task Options_ReadTheFileWherePlatformSaysItIs()
-    {
-        using var tempDirectory = new TempDirectory();
-        await File.WriteAllTextAsync(
-            Path.Join(tempDirectory.Path, "a-name-studioctl-chose.json"),
-            SettingsJson("developers-own-client")
-        );
-
-        await using var serviceProvider = BuildAppProvider(
-            _localtestHostName,
-            tempDirectory.Path,
-            fileName: "a-name-studioctl-chose.json"
-        );
-
-        var settings = serviceProvider.GetRequiredService<IOptions<MaskinportenSettings>>().Value;
-        Assert.Equal("developers-own-client", settings.ClientId);
-    }
-
-    /// <summary>
     /// A MaskinportenSettings section in the app's own configuration is not a Maskinporten surface anywhere,
     /// localtest included: the provisioned file is the only input, so there is never a section name to get right.
     /// </summary>
@@ -280,26 +257,19 @@ public sealed class MaskinportenSettingsProvisioningTests
 
     /// <summary>
     /// The Maskinporten options exactly as an app binds them, through the real registration: the platform
-    /// names the secrets directory and the file, and the app's own configuration adds
+    /// names the runtime directory, and the app's own configuration adds
     /// <paramref name="appConfiguration"/> on top - which is the thing that must never reach the credentials.
     /// </summary>
     private static ServiceProvider BuildAppProvider(
         string hostName,
         string secretsDirectory,
         params (string Key, string? Value)[] appConfiguration
-    ) => BuildAppProvider(hostName, secretsDirectory, _fileName, appConfiguration);
-
-    private static ServiceProvider BuildAppProvider(
-        string hostName,
-        string secretsDirectory,
-        string fileName,
-        params (string Key, string? Value)[] appConfiguration
     )
     {
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(
             new ConfigurationBuilder()
-                .AddInMemoryCollection(ConfigurationWith(secretsDirectory, fileName, appConfiguration))
+                .AddInMemoryCollection(ConfigurationWith(secretsDirectory, appConfiguration))
                 .Build()
         );
         AddMaskinportenTenant(services, hostName);
@@ -314,7 +284,7 @@ public sealed class MaskinportenSettingsProvisioningTests
     private static IHost BuildAppHost(string hostName, string secretsDirectory)
     {
         HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        builder.Configuration.AddInMemoryCollection(ConfigurationWith(secretsDirectory, _fileName, []));
+        builder.Configuration.AddInMemoryCollection(ConfigurationWith(secretsDirectory, []));
         builder.Services.AddFakeLogging();
         AddMaskinportenTenant(builder.Services, hostName);
 
@@ -332,19 +302,15 @@ public sealed class MaskinportenSettingsProvisioningTests
     }
 
     /// <summary>
-    /// The app's configuration: the variables the platform sets, plus whatever the app itself supplies.
+    /// The app's configuration: the runtime directory whose provisioned secrets are <paramref name="secretsDirectory"/>,
+    /// plus whatever the app itself supplies.
     /// </summary>
     private static IEnumerable<KeyValuePair<string, string?>> ConfigurationWith(
         string secretsDirectory,
-        string fileName,
         (string Key, string? Value)[] appConfiguration
     ) =>
         [
-            new(ProvisionedSecrets.DirectoryKey, secretsDirectory),
-            new(_file.FileNameKey, fileName),
-            // Every hosted file's name is required, this tenant's and the others': the app codes file is not
-            // what these tests are about, but a host is not told half the contract.
-            new(ProvisionedSecretFiles.AppCodes.FileNameKey, "app-codes.json"),
+            .. RuntimeDirectoryTestEnvironment.VariablesFor(Path.GetDirectoryName(secretsDirectory)!),
             .. appConfiguration.Select(value => new KeyValuePair<string, string?>(value.Key, value.Value)),
         ];
 
@@ -386,18 +352,17 @@ public sealed class MaskinportenSettingsProvisioningTests
             }
             """;
 
+    /// <summary>
+    /// A runtime directory. <see cref="Path"/> is its provisioned secrets, where the tests write.
+    /// </summary>
     private sealed class TempDirectory : IDisposable
     {
-        public TempDirectory() => Path = Directory.CreateTempSubdirectory().FullName;
+        private readonly string _root = RuntimeDirectoryTestEnvironment.Create(
+            Directory.CreateTempSubdirectory().FullName
+        );
 
-        public string Path { get; }
+        public string Path => RuntimeDirectoryTestEnvironment.ProvisionedSecretsOf(_root);
 
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
+        public void Dispose() => Directory.Delete(_root, recursive: true);
     }
 }

@@ -31,6 +31,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - lists calls that kept hidden rows, such as `SetToNull` or `GetCleanAccessor()` without an argument, for you to check, since row indexes change
 - `studioctl app upgrade v9` lists where an app uses the components `SimpleTable` and `AddToList`, which v9 no longer has, and says what to replace them with. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 - `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Changed
 
@@ -49,6 +50,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` reports TODO only for steps you must finish by hand: ([#22616](https://github.com/Altinn/altinn-studio/pull/22616))
     - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
     - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
+- `studioctl app run` runs a v9 app with the setup Studio deploys it with, so the settings the runtime supplies, such as the platform's addresses, don't belong in `appsettings.json`. `studioctl app env` prints the same for an IDE. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- studioctl stops, and says why, when it can't tell which runtime version an app runs on, such as a forms app whose `deployment/app.yaml` sets `runtimeVersion`. For an app whose files don't show its library version, such as one on the libraries' source, name it with `--runtime-version N`. It warns when Studio would refuse to release the app. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Fixed
 
