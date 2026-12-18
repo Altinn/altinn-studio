@@ -25,6 +25,7 @@ internal sealed record UnknownDataElementCreation(AppPath Path, int Line, string
 /// What creates the elements of a data type in a v8 app, which v8 made a task's PDF only for when the instance had
 /// one:
 /// <list type="bullet">
+/// <item>the caller can supply a required form when creating the instance</item>
 /// <item>the backend, for a data type with <c>appLogic.autoCreate</c>, one another data type saves its shadow
 /// fields to (<c>appLogic.shadowFields.saveToDataType</c>), and a payment task's <c>paymentDataType</c></item>
 /// <item>a Subform component, which creates entries of the data type of the layout set it names</item>
@@ -87,21 +88,27 @@ internal sealed class PdfDataElementCreators
     )
     {
         var created = new HashSet<string>(StringComparer.Ordinal);
-        CollectBackendCreated(metadata, created);
+        CollectRequiredAndBackendCreated(metadata, created);
         CollectPaymentDataTypes(process, created);
         CollectSubformDataTypes(layouts, findDataTypeForLayoutSet, created);
         var unknown = CollectCodeCreated(code, created);
         return new PdfDataElementCreators(created, unknown);
     }
 
-    private static void CollectBackendCreated(FormsApplicationMetadataDocument metadata, HashSet<string> created)
+    private static void CollectRequiredAndBackendCreated(
+        FormsApplicationMetadataDocument metadata,
+        HashSet<string> created
+    )
     {
         var parser = new V8ApplicationMetadataParser(metadata);
+        var v9 = new V9ApplicationMetadataParser(metadata);
         foreach (var entry in metadata.DataTypes)
         {
             if (parser.TryParse(entry, out var dataType, out _))
             {
-                if (dataType.AutoCreate)
+                // A service owner can supply the form at instantiation. A positive minCount requires
+                // it by the time the task ends, even when nothing in the app creates it.
+                if (dataType.AutoCreate || (v9.TryParseAccess(entry, out var access, out _) && access.MinCount > 0))
                     created.Add(dataType.Id);
                 if (dataType.SaveShadowFieldsTo is { Length: > 0 } target)
                     created.Add(target);

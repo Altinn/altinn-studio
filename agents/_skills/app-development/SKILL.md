@@ -89,6 +89,9 @@ To reject a request before the workflow starts, put access checks in an authoriz
 The mutator saves after the hook returns. A failed step discards pending corrections. Persist them in a
 successful write before submission. Consider removing a `try/catch` that only handled Storage save failures.
 
+A positive `minCount` tells the upgrade that the task requires the form, even when the service owner supplies it
+at instantiation. For optional forms supplied that way, check whether the process needs a PDF task.
+
 A PDF renders stored data. Verify that any masking is in effect when the PDF is rendered and that archiving
 uses the resulting document. A change staged and reversed in one step never reaches the renderer.
 
