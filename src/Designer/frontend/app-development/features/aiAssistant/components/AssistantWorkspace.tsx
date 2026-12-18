@@ -8,6 +8,7 @@ import {
 } from '../hooks';
 import { Preview } from './Preview';
 import { FileBrowser } from './FileBrowser';
+import { UnsharedChangesDialog } from './UnsharedChangesDialog';
 import classes from '../AiAssistant.module.css';
 import { useUserQuery } from 'app-shared/hooks/queries';
 import { useChatFeedbackMutation } from 'app-shared/hooks/mutations/useChatFeedbackMutation';
@@ -22,18 +23,27 @@ export function AssistantWorkspace(): ReactElement {
   const texts = useAssistantTexts();
   const assistantDocsUrl = useAssistantDocsUrl(org, app);
   const threads = useAssistantThreads();
+
   const {
     connectionStatus,
     workflowStatusByThread,
     onSubmitMessage,
     cancelCurrentWorkflow,
     respondToPermission,
+    isActionHeld,
+    sendHeldAction,
+    cancelHeldAction,
     cancelledMessageContent,
     clearCancelledMessageContent,
   } = useAssistantWorkflow(threads);
 
   return (
     <div className={classes.container}>
+      <UnsharedChangesDialog
+        open={isActionHeld}
+        onContinue={sendHeldAction}
+        onClose={cancelHeldAction}
+      />
       <Assistant
         texts={texts}
         assistantDocsUrl={assistantDocsUrl}

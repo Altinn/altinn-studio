@@ -467,36 +467,6 @@ describe('useWorkflowEvents', () => {
     expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
   });
 
-  it("does not reset this app's repository for a run belonging to another app", async () => {
-    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
-    const threads = createThreadState({
-      selectedThreadId: 'thread-a',
-      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
-    });
-
-    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
-    mockUseAssistantWebSocket.mockReturnValue({
-      connectionStatus: 'connected',
-      onAgentMessage: vi.fn((callback) => {
-        capturedOnAgentMessage = callback;
-      }),
-    });
-
-    renderUseAssistantWorkflow(threads, { resetRepoChanges });
-
-    await act(async () => {
-      capturedOnAgentMessage!({
-        type: 'assistant_message',
-        session_id: 'thread-from-other-app',
-        data: { pushedBranch: 'assistant_thread-from-other-app' },
-      });
-    });
-
-    expect(resetRepoChanges).not.toHaveBeenCalled();
-    expect(threads.createMessage).not.toHaveBeenCalled();
-    expect(threads.refreshMessages).not.toHaveBeenCalled();
-  });
-
   it('ignores an error event for a run belonging to another app', async () => {
     const threads = createThreadState({
       selectedThreadId: 'thread-a',

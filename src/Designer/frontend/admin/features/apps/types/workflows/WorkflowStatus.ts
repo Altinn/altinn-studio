@@ -14,25 +14,15 @@ export type PersistentItemStatus =
   | 'Failed'
   | 'Canceled'
   | 'DependencyFailed'
-  | 'Abandoned'
   | 'Waiting'
   /** Parked on a mailbox until its message arrives or the mailbox closes. Non-terminal. */
   | 'Held';
 
-/**
- * Unsuccessfully terminal statuses. `Abandoned` is excluded: it is the engine's adjudication marker
- * for a failure that has already been written off, so it is settled rather than failing.
- */
+/** Unsuccessfully terminal statuses: the ones an operator can retry. */
 export const FAILED_WORKFLOW_STATUSES: readonly PersistentItemStatus[] = [
   'Failed',
   'Canceled',
   'DependencyFailed',
-];
-
-/** A terminal status the ops verbs can act on: the failed set, plus an already written-off failure. */
-export const RESUMABLE_WORKFLOW_STATUSES: readonly PersistentItemStatus[] = [
-  ...FAILED_WORKFLOW_STATUSES,
-  'Abandoned',
 ];
 
 /**

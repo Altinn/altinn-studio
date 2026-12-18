@@ -2,7 +2,6 @@ import { useCallback, useRef } from 'react';
 import type { AssistantMessageEvent } from '@designer/assistant';
 import type { SetWorkflowStatus } from './workflowStatus';
 import type { RunTracker } from './RunTracker';
-import { useSwitchToPushedBranch } from './useSwitchToPushedBranch';
 
 const MAX_HANDLED_ASSISTANT_EVENTS = 200;
 
@@ -12,13 +11,12 @@ export type UseHandleAssistantMessageProps = {
   setWorkflowStatus: SetWorkflowStatus;
 };
 
-/** Gets the saved answer, stops the run and changes Designer to the branch with the changes of the assistant. */
+/** Gets the saved answer and stops the run. */
 export const useHandleAssistantMessage = ({
   refreshMessages,
   runTracker,
   setWorkflowStatus,
 }: UseHandleAssistantMessageProps): ((event: AssistantMessageEvent) => void) => {
-  const switchToPushedBranch = useSwitchToPushedBranch();
   const handledAssistantEventsRef = useRef<Set<string>>(new Set());
 
   return useCallback(
@@ -46,11 +44,7 @@ export const useHandleAssistantMessage = ({
 
       runTracker.markTerminated(threadId);
       setWorkflowStatus(threadId, { isActive: false });
-
-      if (assistantMessage.pushedBranch) {
-        switchToPushedBranch(assistantMessage.pushedBranch);
-      }
     },
-    [switchToPushedBranch, refreshMessages, runTracker, setWorkflowStatus],
+    [refreshMessages, runTracker, setWorkflowStatus],
   );
 };

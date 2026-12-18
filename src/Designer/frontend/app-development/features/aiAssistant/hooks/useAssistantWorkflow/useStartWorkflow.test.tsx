@@ -4,8 +4,10 @@ import { act } from '@testing-library/react';
 import type { UserMessage, WorkflowEvent } from '@designer/assistant';
 import { MessageAuthor } from '@designer/assistant';
 import { app, org } from '@designer/testing/testids';
+import { textMock } from '@designer/testing/mocks/i18nMock';
+import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
-import { createThreadState, renderUseAssistantWorkflow } from './testUtils';
+import { createThreadState, renderUseAssistantWorkflow, renderWithAgentEvents } from './testUtils';
 
 vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
 
@@ -75,7 +77,7 @@ describe('useStartWorkflow', () => {
     expect(startWorkflow).toHaveBeenCalledWith(org, app, 'new-thread-id', expect.any(FormData));
     const payload: FormData = startWorkflow.mock.calls[0][3];
     expect(payload.get('goal')).toBe('Hello');
-    expect(payload.get('branch')).toBe('feature-branch');
+    expect(payload.has('branch')).toBe(false);
     expect(payload.get('allowAppChanges')).toBe('false');
   });
 
@@ -214,6 +216,32 @@ describe('useStartWorkflow', () => {
     });
 
     expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('says that the app is too large when Designer refuses to send it to the assistant', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+    const { result } = renderWithAgentEvents(threads, {
+      startAssistantWorkflow: vi.fn().mockRejectedValue(createApiErrorMock(413)),
+    });
+
+    await act(async () => {
+      await result.current.onSubmitMessage({
+        role: MessageAuthor.User,
+        content: 'Oversett tekstene',
+        createdAt: new Date().toISOString(),
+        allowAppChanges: true,
+      });
+    });
+
+    expect(threads.createMessage).toHaveBeenLastCalledWith(
+      'thread-a',
+      expect.objectContaining({
+        role: MessageAuthor.Assistant,
+        content: textMock('ai_assistant.app_too_large'),
+      }),
+    );
     consoleErrorSpy.mockRestore();
   });
 });

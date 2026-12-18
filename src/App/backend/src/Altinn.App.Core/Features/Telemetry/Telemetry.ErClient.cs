@@ -6,7 +6,7 @@ partial class Telemetry
 {
     internal Activity? StartGetOrganizationActivity(string? orgNr)
     {
-        var activity = LibraryActivitySource.StartActivity("RegisterERClient.GetOrganization");
+        var activity = LibraryActivitySource.StartActivity("register.get_organization");
         activity?.SetOrganizationNumber(orgNr);
         return activity;
     }

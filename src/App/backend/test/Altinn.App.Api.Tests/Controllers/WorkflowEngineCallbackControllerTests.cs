@@ -2343,7 +2343,7 @@ public class WorkflowEngineCallbackControllerTests
     private static Activity CallbackActivity(ControllerSetup setup) =>
         Assert.Single(
             setup.ServiceProvider.GetRequiredService<TelemetrySink>().CapturedActivities,
-            activity => activity.OperationName.EndsWith(".Callback", StringComparison.Ordinal)
+            activity => activity.OperationName == "process.callback"
         );
 
     private static Activity AssertDenialReported(ControllerSetup setup)

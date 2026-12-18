@@ -309,9 +309,7 @@ describe('deriveInstanceHealth', () => {
     expect(deriveInstanceHealth([workflow('Completed'), workflow('Processing')])).toBe(
       WorkflowHealth.Active,
     );
-    expect(deriveInstanceHealth([workflow('Completed'), workflow('Abandoned')])).toBe(
-      WorkflowHealth.Healthy,
-    );
+    expect(deriveInstanceHealth([workflow('Completed')])).toBe(WorkflowHealth.Healthy);
   });
 });
 

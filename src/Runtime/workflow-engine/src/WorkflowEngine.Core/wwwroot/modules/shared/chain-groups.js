@@ -373,14 +373,6 @@ window.mailboxRevealReceiver = (e, wfId) => {
     revealChainRow(wfId);
 };
 
-const TERMINAL_STATUSES = new Set([
-    'Completed',
-    'Failed',
-    'Canceled',
-    'Abandoned',
-    'DependencyFailed',
-]);
-
 /**
  * Aggregate status for a group header: an in-flight member wins (the story is still
  * running), then the worst terminal outcome, then Completed.
@@ -390,8 +382,7 @@ const aggregateStatus = (members) => {
     const statuses = new Set(members.map((m) => m.status));
     for (const s of ['Processing', 'Requeued', 'Waiting', 'Held', 'Enqueued'])
         if (statuses.has(s)) return s;
-    for (const s of ['Failed', 'DependencyFailed', 'Canceled', 'Abandoned'])
-        if (statuses.has(s)) return s;
+    for (const s of ['Failed', 'DependencyFailed', 'Canceled']) if (statuses.has(s)) return s;
     return 'Completed';
 };
 

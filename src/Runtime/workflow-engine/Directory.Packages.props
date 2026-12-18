@@ -39,6 +39,6 @@
     <PackageVersion Include="Moq" Version="4.20.72" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.15.0" />
     <PackageVersion Include="Verify.XunitV3" Version="31.28.0" />
-    <PackageVersion Include="WireMock.Net" Version="1.25.0" />
+    <PackageVersion Include="WireMock.Net" Version="2.37.0" />
   </ItemGroup>
 </Project>

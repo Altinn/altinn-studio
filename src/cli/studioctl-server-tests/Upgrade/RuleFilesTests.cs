@@ -1,6 +1,7 @@
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
 using Altinn.Studio.Common.AppTesting;
+using Altinn.Studio.Common.Domain.App;
 
 namespace Studioctl.Tests.Upgrade;
 
@@ -130,5 +131,38 @@ public sealed class RuleFilesTests
             ],
             Found(run).Order(StringComparer.Ordinal)
         );
+    }
+
+    [Theory]
+    [InlineData(@"**\RuleHandler.js")]
+    [InlineData("**/ruleHandler.JS")]
+    public async Task TheItemThatCopiesTheHandlersIsRemoved(string item)
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Project, $"""<Project><ItemGroup><None Update="{item}" /></ItemGroup></Project>""");
+
+        var run = await UpgradeRun.Of(app, new RuleFiles());
+
+        Assert.Equal("<Project></Project>", run.Text(AppPaths.Project));
+        Assert.Equal([$"layouts.ruleHandlerItemRemoved {AppPaths.Project}"], Found(run));
+    }
+
+    [Fact]
+    public async Task AnItemThatIncludesADeletedHandlerIsRemoved()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Rules, "{}")
+            .WithFile(Handler, Functions)
+            .WithFile(
+                AppPaths.Project,
+                """<Project><ItemGroup><Content Include="ui\form\RuleHandler.js" /></ItemGroup></Project>"""
+            );
+
+        var run = await UpgradeRun.Of(app, new RuleFiles());
+
+        Assert.False(run.Has(Handler));
+        Assert.Equal("<Project></Project>", run.Text(AppPaths.Project));
     }
 }

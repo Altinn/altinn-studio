@@ -7,6 +7,7 @@ from opentelemetry import trace as otel_trace
 
 from agents.services.decisions import judge_request
 from agents.services.events import AgentEvent, EventSink, sink
+from agents.services.git import git_ops
 from shared.utils.langfuse_utils import (
     flush_langfuse,
     get_current_trace_id,
@@ -176,7 +177,6 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
                 "span_type": "AGENT",
                 "full_goal_length": len(str(state.user_goal)),
                 "session_id": str(state.session_id),
-                "developer": state.developer,
                 "app_name": state.app_name,
                 "repo_owner": state.repo_owner,
             },
@@ -204,7 +204,6 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
                                 "verify_notes": [],
                                 "summary": decline_text,
                                 "sources": [],
-                                "commit": None,
                                 "next_action": "declined_out_of_scope",
                             }
                         )
@@ -230,7 +229,6 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
                                 :4000
                             ],
                             "sources": assistant_response.get("sources") or [],
-                            "commit": assistant_response.get("commit"),
                             "next_action": final_state.next_action,
                         }
                     )
@@ -309,6 +307,8 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
                 )
             )
         finally:
+            # The start route made the working copy for this run.
+            await asyncio.to_thread(git_ops.remove, state.repo_path)
             # Force Langfuse to export buffered spans now instead of waiting for
             # the BatchSpanProcessor's periodic flush. Without this the trace can
             # sit invisible in the UI until the next batch tick (or process exit).

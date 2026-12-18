@@ -21,6 +21,8 @@ public sealed class V7ToV8UpgradeTests
     [InlineData("Altinn.App.Api", "7.2.0", "altinn.app.core", "9.0.0", true)]
     [InlineData("Altinn.App.Api", null, "Altinn.App.Core", "7.2.0", true)]
     [InlineData("Altinn.App.Api", "$(AppVersion)", "Altinn.App.Core", null, true)]
+    [InlineData("Altinn.App.Api", "7.2.0", "Altinn.App.Core.Experimental", "9.0.0", true)]
+    [InlineData("Altinn.App.Api", "7.2.0", "Altinn.App.Api.Experimental", "7.2.0", true)]
     [InlineData("altinn.app.api", "7.2.0", "altinn.app.core", "7.2.0", false)]
     [InlineData("Altinn.App.Api", "[8.7.0]", "Altinn.App.Core", "8.7.0", false)]
     public async Task UnsupportedVersionsAndMissingDockerfileLeaveNoChanges(
@@ -60,7 +62,7 @@ public sealed class V7ToV8UpgradeTests
     [InlineData("""<PackageReference Include="Altinn.App.Api"><Version>7.2.0</Version></PackageReference>""")]
     [InlineData("""<PackageReference Include="Altinn.App.Api"/>""")]
     [InlineData("""<PackageReference Update="Altinn.App.Api" Version="7.2.0"/>""")]
-    [InlineData("""<PackageReference Include="Altinn.App.Api.Experimental" Version="7.2.0"/>""")]
+    [InlineData("""<PackageReference Include="Altinn.App.Api.Experimental" Version="7.*"/>""")]
     [InlineData("""<PackageReference Include="Altinn.App.Api" Version="7.*"/>""")]
     [InlineData("""<PackageReference Include="Altinn.App.Api" Version="[7.0,8.0)"/>""")]
     public void RequiresADirectVersionAttribute(string items)
@@ -82,12 +84,25 @@ public sealed class V7ToV8UpgradeTests
     [InlineData("8.0.0")]
     [InlineData("8.7.0-preview.1")]
     [InlineData("8.7.0")]
-    public void AcceptsPinnedApiWithoutCoreAndIgnoresExperimentalPackages(string version)
+    public void AcceptsPinnedApiWithoutCore(string version)
+    {
+        var source = Project(Reference(" Altinn.App.Api ", version));
+        Assert.Null(new V7ToV8Upgrade().Unsupported(UpgradeRun.Snapshot(source).Description));
+    }
+
+    [Fact]
+    public async Task MovesExperimentalPackagesToRegularV8Packages()
     {
         var source = Project(
-            Reference(" Altinn.App.Api ", version) + Reference("Altinn.App.Core.Experimental", "9.0.0")
+            Reference("altinn.app.api.experimental", "7.2.0-pr.1")
+                + Reference("Altinn.App.Core.Experimental", "7.2.0-pr.1")
         );
-        Assert.Null(new V7ToV8Upgrade().Unsupported(UpgradeRun.Snapshot(source).Description));
+        var before = UpgradeRun.Snapshot(source).Description;
+        Assert.Null(new V7ToV8Upgrade().Unsupported(before));
+        var run = await UpgradeRun.Of(source, new V8ProjectFramework());
+        Assert.Contains(Reference("Altinn.App.Api", "8.7.0"), run.Text(AppPaths.Project));
+        Assert.Contains(Reference("Altinn.App.Core", "8.7.0"), run.Text(AppPaths.Project));
+        Assert.Null(V7ToV8Upgrade.VerifyProject(before, run.Result.Description));
     }
 
     [Theory]

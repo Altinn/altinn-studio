@@ -293,7 +293,7 @@ internal class InternalPatchService
                     // Don't run IDataProcessor on created or deleted data elements for backwards compatibility
                     continue;
                 }
-                using var processWriteActivity = _telemetry?.StartDataProcessWriteActivity(dataProcessor);
+                using var processWriteActivity = _telemetry?.StartDataProcessWriteActivity();
                 try
                 {
                     await dataProcessor.ProcessDataWrite(
@@ -315,7 +315,7 @@ internal class InternalPatchService
         var dataWriteProcessors = _appImplementationFactory.GetAll<IDataWriteProcessor>();
         foreach (var dataWriteProcessor in dataWriteProcessors)
         {
-            using var processWriteActivity = _telemetry?.StartDataProcessWriteActivity(dataWriteProcessor);
+            using var processWriteActivity = _telemetry?.StartDataProcessWriteActivity();
             try
             {
                 await dataWriteProcessor.ProcessDataWrite(dataMutator, taskId, changes, language);

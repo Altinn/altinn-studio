@@ -11,6 +11,30 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `studioctl app upgrade v9` removes the items in `App/App.csproj` that copy `RuleHandler.js`, as the v9 template has none. v9 does not read `RuleHandler.js`. ([#22679](https://github.com/Altinn/altinn-studio/pull/22679))
+
+### Changed
+
+- `studioctl app upgrade` ([upgrade guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/), [#22648](https://github.com/Altinn/altinn-studio/pull/22648), [#22649](https://github.com/Altinn/altinn-studio/pull/22649))
+    - Selects one upgrade from the app directory when you omit the kind.
+    - Replaces `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental` with regular packages on major upgrades.
+    - Shows live progress, groups changes by file and highlights blockers.
+    - `--dry-run` previews changes without editing or staging files.
+    - `--verbose` includes migration messages. `--json --summary` returns only the report and `exitCode`.
+
+### Fixed
+
+- `studioctl app upgrade v9` moves `Altinn.App.Clients.Fiks` to the same v9 version as `Altinn.App.Api`. Before, Fiks Arkiv apps were left on the v8 package. Run the upgrade again on apps you have already upgraded. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+- `studioctl app upgrade v9` also moves `Altinn.App.Clients.Fiks.Experimental`, and a pull request build of a later version than the upgrade's, to the released package. It warns that a release has a pull request's changes only once that pull request is merged. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+- `studioctl app upgrade v9` ports v8 service tasks: it adds a `DefineExecute` that runs `Execute` as one stage, has `Execute` take a `StageContext`, and changes `FailedAbortProcessNext()` to `FailedPermanent(...)`. Before, the app did not build after the upgrade. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+- `studioctl app upgrade v9` builds the app when it is done and lists the build errors as to-dos. Before, it could say the upgrade needed some manual follow-up without saying that the app did not build. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
+- `studioctl app upgrade v9` removes a gateway that routes on `gatewayAction` right after a pdf, subformPdf or eFormidling task the app already had, when it has only a `reject` branch and one other, and names any other such gateway. In v9 those tasks end with no action, and the app did not build with the gateway. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
+- `studioctl app upgrade v9` removes the feedback task after a Fiks Arkiv task, and a gateway after it that sends `reject` where the gateway before it does, and connects what came before it to what came after. Where it cannot, the to-do says how to do it. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
+
+## [0.1.0-preview.37] - 2026-12-18
+
+### Added
+
 - `studioctl app upgrade v9` removes the subscription key from the app's settings and code, and lists the platform access token, `JWTCookieAuthentication` and claim type code to change, with what to write instead. ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
 - `studioctl app upgrade v9` deletes unused usings of packages v9's app libraries no longer bring, such as the Azure SDK, MSAL and `Microsoft.Azure.KeyVault`, and lists the code that still uses them, such as `ConfigurationErrorsException`, with the package to reference, unless the app references it itself. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
 - `studioctl app upgrade v9` replaces service classes that v9 makes internal, such as `DataClient` and `PdfService`, with their interface, and removes registrations like `AddTransient<IDataClient, DataClient>()` that repeat the libraries' own. It still lists uses it cannot replace, such as `new DataClient(...)`. ([#22610](https://github.com/Altinn/altinn-studio/pull/22610))
@@ -65,6 +89,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- `studioctl app upgrade` now lists files, line numbers and symbols under `Found at:` for removed APIs. The `--json` output includes known locations for each message. ([#22677](https://github.com/Altinn/altinn-studio/pull/22677))
 - `studioctl app upgrade v9` preserves the UTF-8 byte order mark in C# files it rewrites. ([#21488](https://github.com/Altinn/altinn-studio/pull/21488))
 - On Windows, `studioctl app upgrade` stops before changing any files if another program has locked a file it needs to replace or delete. Close the named file and try again. ([#22595](https://github.com/Altinn/altinn-studio/pull/22595))
 - `studioctl app upgrade v9` no longer misses text resource files whose `resources`, `id`, or `value` JSON property names use different casing (such as `Resources` or `Id`). ([#22594](https://github.com/Altinn/altinn-studio/pull/22594))
@@ -81,12 +106,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade backend-v8` no longer downgrades apps already on a newer `Altinn.App` version. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - On affected Windows 11 installations, `studioctl app run` no longer times out with "no matching app metadata endpoint was discovered" when the app is already listening. ([#21931](https://github.com/Altinn/altinn-studio/pull/21931))
 - Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
-- `studioctl app upgrade v9` moves `Altinn.App.Clients.Fiks` to the same v9 version as `Altinn.App.Api`. Before, Fiks Arkiv apps were left on the v8 package. Run the upgrade again on apps you have already upgraded. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
-- `studioctl app upgrade v9` upgrades apps on pull request builds of the app libraries, such as `Altinn.App.Api.Experimental`, and moves them to the released packages, saying that a release has a pull request's changes only once it is merged. Before, it stopped with "Version(s) in project file ... are not supported". ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
-- `studioctl app upgrade v9` ports v8 service tasks: it adds a `DefineExecute` that runs `Execute` as one stage, has `Execute` take a `StageContext`, and changes `FailedAbortProcessNext()` to `FailedPermanent(...)`. Before, the app did not build after the upgrade. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
-- `studioctl app upgrade v9` builds the app when it is done and lists the build errors as to-dos. Before, it could say the upgrade needed some manual follow-up without saying that the app did not build. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
-- `studioctl app upgrade v9` removes a gateway that routes on `gatewayAction` right after a pdf, subformPdf or eFormidling task the app already had, when it has only a `reject` branch and one other, and names any other such gateway. In v9 those tasks end with no action, and the app did not build with the gateway. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
-- `studioctl app upgrade v9` removes the feedback task after a Fiks Arkiv task, and a gateway after it that sends `reject` where the gateway before it does, and connects what came before it to what came after. Where it cannot, the to-do says how to do it. ([#22239](https://github.com/Altinn/altinn-studio/pull/22239))
 - Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 - `studioctl app upgrade backend-v8` no longer leaves an app that fails to restore with `NU1605` for `Swashbuckle.AspNetCore`, or to compile because a `using` directive is missing. ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
 

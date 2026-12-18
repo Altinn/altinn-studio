@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: EventClient.GetAsyncWithId,
+      Name: events.add,
       IdFormat: W3C,
       HasParent: false
     }

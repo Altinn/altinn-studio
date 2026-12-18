@@ -69,4 +69,60 @@ public class WorkflowEnginePdfTests(ITestOutputHelper output, AppFixtureClassFix
         Assert.Equal(HttpStatusCode.OK, refreshedInstance.Response.StatusCode);
         Assert.Contains(refreshedInstance.Data.Model!.Data, data => data.DataType == "ref-data-as-pdf");
     }
+
+    [Fact]
+    public async Task PdfPreview_IsRenderedAsTheServiceOwnerForPdfServiceTask_AndAsTheUserForForm()
+    {
+        await using var fixtureScope = await classFixture.Get(
+            output,
+            TestApps.Basic,
+            scenario: "workflow-engine-pdf-service-task"
+        );
+        var fixture = fixtureScope.Fixture;
+        string token = await fixture.Auth.GetUserToken(userId: 1337);
+        using var instantiationResponse = await fixture.Instances.PostSimplified(
+            token,
+            new InstantiationInstance { InstanceOwner = new InstanceOwner { PartyId = "501337" } }
+        );
+        using var instance = await instantiationResponse.Read<Instance>();
+        Assert.Equal(HttpStatusCode.Created, instance.Response.StatusCode);
+
+        string[] formReaders = await GetReadersDuring(
+            fixture,
+            async () =>
+            {
+                using var response = await fixture.Instances.GetPdfPreview(token, instance);
+                Assert.Equal(HttpStatusCode.OK, response.Response.StatusCode);
+            }
+        );
+        string[] pdfTaskReaders = await GetReadersDuring(
+            fixture,
+            async () =>
+            {
+                using var response = await fixture.Instances.GetPdfPreview(token, instance, "Task_Pdf");
+                Assert.Equal(HttpStatusCode.OK, response.Response.StatusCode);
+            }
+        );
+
+        Assert.Equal(["User 1337"], formReaders);
+        Assert.Equal(["ServiceOwner ttd"], pdfTaskReaders);
+    }
+
+    /// <summary>Whom the app read the form data for while the action ran, as the scenario's data processor saw it.</summary>
+    private static async Task<string[]> GetReadersDuring(AppFixture fixture, Func<Task> action)
+    {
+        int before = (await ReadersSoFar()).Length;
+        await action();
+        return (await ReadersSoFar()).Skip(before).Distinct().ToArray();
+
+        async Task<string[]> ReadersSoFar()
+        {
+            const string marker = "PdfReader: ";
+            string logs = await fixture.GetSnapshotAppLogs();
+            return logs.Split('\n')
+                .Where(line => line.Contains(marker, StringComparison.Ordinal))
+                .Select(line => line[(line.IndexOf(marker, StringComparison.Ordinal) + marker.Length)..].Trim())
+                .ToArray();
+        }
+    }
 }

@@ -21,8 +21,11 @@ internal sealed class V7ToV8Upgrade : IUpgrade
             return null;
 
         var packages = References(project.Declarations).ToArray();
+        var names = packages.Select(p => p.Name).Distinct().ToArray();
+        var targets = names.Select(FormsAppLibrary.FindBaseName).ToHashSet();
         if (
-            packages.Any(p => p.Name == FormsAppLibrary.ApiPackageName)
+            targets.Contains(FormsAppLibrary.ApiPackageName)
+            && targets.Count == names.Length
             && packages.All(p => Version(p) is { Major: >= 7 } version && version <= _target)
         )
             return null;
@@ -76,8 +79,9 @@ internal sealed class V7ToV8Upgrade : IUpgrade
             packages
                 .Select(p => p.Name)
                 .Order()
-                .SequenceEqual(References(original.Declarations).Select(p => p.Name).Order())
-            && packages.All(p => Version(p) is { Major: 8 } version && version >= _target)
+                .SequenceEqual(
+                    References(original.Declarations).Select(p => FormsAppLibrary.FindBaseName(p.Name)).Order()
+                ) && packages.All(p => Version(p) is { Major: 8 } version && version >= _target)
         )
             return null;
         return Finding.Failed(
@@ -94,10 +98,7 @@ internal sealed class V7ToV8Upgrade : IUpgrade
         foreach (var item in declarations.Packages)
         {
             var name = FormsAppLibrary.FindName(item.Name);
-            if (
-                item.Operation == ProjectReferenceItems.Operation.Include
-                && name is FormsAppLibrary.ApiPackageName or FormsAppLibrary.CorePackageName
-            )
+            if (item.Operation == ProjectReferenceItems.Operation.Include && name is not null)
                 yield return new PackageReference(name, item.VersionAttribute ? item.Version : null);
         }
     }

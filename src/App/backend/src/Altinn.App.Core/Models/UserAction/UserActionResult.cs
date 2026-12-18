@@ -39,11 +39,6 @@ public sealed class UserActionResult
     public ResultType ResultType { get; set; }
 
     /// <summary>
-    /// Gets or sets a dictionary of updated data models. Key should be elementId and value should be the updated data model
-    /// </summary>
-    internal Dictionary<string, object>? UpdatedDataModels { get; set; }
-
-    /// <summary>
     /// Actions for the client to perform after the user action has been handled
     /// </summary>
     public List<ClientAction>? ClientActions { get; set; }
@@ -110,22 +105,5 @@ public sealed class UserActionResult
             ResultType = ResultType.Redirect,
             RedirectUrl = redirectUrl,
         };
-    }
-
-    /// <summary>
-    /// Adds an updated data model to the result
-    /// </summary>
-    /// <param name="dataModelId"></param>
-    /// <param name="dataModel"></param>
-    [Obsolete(
-        "Updates done to data from UserActionContext.DataMutator is tracked and don't need to be returned in the response"
-    )]
-    public void AddUpdatedDataModel(string dataModelId, object dataModel)
-    {
-        if (UpdatedDataModels == null)
-        {
-            UpdatedDataModels = new Dictionary<string, object>();
-        }
-        UpdatedDataModels.Add(dataModelId, dataModel);
     }
 }

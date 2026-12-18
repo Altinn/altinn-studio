@@ -13,9 +13,16 @@ import (
 // label - even in a run that only reported OK.
 const upgradeStatusWidth = 4
 
-// PrintUpgradeResult prints what an upgrade reported, in turn: its steps, any error, and
-// the closing verdict.
-func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult) {
+// PrintUpgradeResult shows the outcome first. Older servers only send the execution log.
+func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult, verbose bool) {
+	if result.Report != nil {
+		renderUpgradeReport(out, result.Report, verbose)
+		if verbose && len(result.Steps) > 0 {
+			upgradeHeading(out, "Migration details")
+			renderUpgradeSteps(out, result.Steps)
+		}
+		return
+	}
 	renderUpgradeSteps(out, result.Steps)
 	if result.Error != "" {
 		out.Error(result.Error)
@@ -23,7 +30,7 @@ func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult)
 	printUpgradeVerdict(out, result)
 }
 
-// renderUpgradeSteps prints the steps studioctl-server reported: one line per message, with its status
+// renderUpgradeSteps prints the steps studioctl-server reported: each message with its status
 // label and the migration step it belongs to. For example:
 //
 //	OK    Project file  Altinn.App packages set to 9.0.1
@@ -55,6 +62,7 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 				}
 				table.Row(labelCell, stepNameCell, ui.Cell{Text: line, Style: textStyle})
 			}
+			renderUpgradeLocations(table, message)
 		}
 	}
 
@@ -68,6 +76,34 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 		summary.Row(ui.Dim(fmt.Sprintf("%d %s had nothing to change", skipped, noun)))
 		out.RenderTable(summary)
 	}
+}
+
+// Show where to act without listing every successful edit and staged file again.
+func renderUpgradeLocations(table *ui.Table, message studioctlserver.AppUpgradeMessage) {
+	if message.Status != studioctlserver.AppUpgradeStatusTodo &&
+		message.Status != studioctlserver.AppUpgradeStatusWarn &&
+		message.Status != studioctlserver.AppUpgradeStatusFail {
+		return
+	}
+	for _, at := range message.Evidence {
+		if location := upgradeLocation(message.Text, at); location != "" {
+			table.Row(ui.Empty(), ui.Empty(), ui.Text("  "+location))
+		}
+	}
+}
+
+func upgradeLocation(message string, at studioctlserver.AppUpgradeLocation) string {
+	if at.Line == 0 && at.Symbol == "" && strings.Contains(message, at.Path) {
+		return ""
+	}
+	location := at.Path
+	if at.Line > 0 {
+		location += fmt.Sprintf(":%d", at.Line)
+	}
+	if at.Symbol != "" {
+		location += "  " + at.Symbol
+	}
+	return location
 }
 
 func splitByNewLines(text string) []string {

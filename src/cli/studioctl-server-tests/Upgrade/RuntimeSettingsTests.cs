@@ -78,6 +78,7 @@ public sealed class RuntimeSettingsTests
             review =>
             {
                 Assert.Equal(("runtimeSettings.review", FindingKind.Changed), (review.Code, review.Kind));
+                Assert.True(review.NeedsReview);
                 Assert.Equal(
                     "Removed EFormidlingClientSettings:BaseUrl from App/appsettings.json, which gave them values of "
                         + "its own. The runtime's values replace them, so check that the app does not depend on them. "

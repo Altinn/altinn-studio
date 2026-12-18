@@ -162,7 +162,7 @@ public class ValidateControllerValidateInstanceTests : ApiTestBase
         var responseString = await LogResponse(response);
 
         response.Should().HaveStatusCode(HttpStatusCode.OK);
-        var parsedResponse = ParseResponse<List<ValidationIssue>>(responseString);
+        var parsedResponse = ParseResponse<List<ValidationIssueWithSource>>(responseString);
         parsedResponse.Should().HaveCount(1);
 
         var issue = parsedResponse[0];

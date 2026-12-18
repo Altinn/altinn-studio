@@ -45,7 +45,7 @@ public class RepeatingGroupsHidden
         using var jsonDoc = JsonDocument.Parse(jsonData);
         var data = DynamicClassBuilder.DataObjectFromJsonDocument(jsonDoc.RootElement);
         var state = await LayoutTestUtils.GetLayoutModelTools(data, "RepeatingGroupsHidden");
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
 
         await Verify(hidden.OrderBy(d => d.DataElementIdentifier.Guid).ThenBy(d => d.Field))
             .UseParameters(hidePage1, hidePage2);

@@ -19,16 +19,73 @@ public sealed class AppUpgradeServiceTests
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}.git{Path.DirectorySeparatorChar}"))
             .ToDictionary(file => file, File.ReadAllBytes);
 
+    [Theory]
+    [InlineData("7.2.0", 3, UpgradeKinds.BackendV8)]
+    [InlineData("8.11.3", 3, UpgradeKinds.FrontendV4)]
+    [InlineData("8.*", 4, UpgradeKinds.V9)]
+    [InlineData("8.11.3", null, UpgradeKinds.V9)]
+    [InlineData("9.0.0", null, UpgradeKinds.V9)]
+    [InlineData("9.0.0-preview.18", 4, UpgradeKinds.V9)]
+    [InlineData(null, 3, UpgradeKinds.FrontendV4)]
+    [InlineData(null, 4, null)]
+    [InlineData("[8.0,10.0)", 4, null)]
+    [InlineData("10.0.0", null, null)]
+    public void InfersOneUpgradeFromTheAppLibraryAndFrontend(string? library, int? frontend, string? expected)
+    {
+        var app = V7App.Project(V7App.Reference("Altinn.App.Api", library));
+        if (frontend is not null)
+            app = app.WithFile(
+                AppPaths.Index,
+                $"""<script src="https://altinncdn.no/toolkits/altinn-app-frontend/{frontend}/altinn-app-frontend.js"></script>"""
+            );
+
+        Assert.Equal(expected, UpgradeKinds.Infer(UpgradeRun.Snapshot(app).Description));
+    }
+
+    [Fact]
+    public async Task UnknownVersionWithoutAKindLeavesTheAppUntouched()
+    {
+        using var app = new TestAppFolder(V7App.Project(V7App.Reference("Altinn.App.Api", "$(Missing)")));
+        var before = SnapshotFiles(app.Root);
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(null, app.Root, null, false, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("frontend-v4, backend-v8 or v9", result.Error, StringComparison.Ordinal);
+        Assert.Empty(result.Steps);
+        AssertFilesUnchanged(app.Root, before);
+    }
+
     [Fact]
     public async Task FrontendV4StagesTheMoveAndRepeatsWithoutChangesOrWarnings()
     {
-        using var app = new TestAppFolder(Frontend3App.Source());
+        using var app = new TestAppFolder(
+            Frontend3App
+                .Source()
+                .WithFile(
+                    AppPaths.Index,
+                    """<script src="https://altinncdn.no/toolkits/altinn-app-frontend/3/altinn-app-frontend.js"></script>"""
+                )
+        );
         CommitEverything(app);
         using var service = new AppUpgradeService();
-        var request = new AppUpgradeRequest(UpgradeKinds.FrontendV4, app.Root, null, false, false);
+        var request = new AppUpgradeRequest(UpgradeKinds.FrontendV4, app.Root, null, false, false, IncludeReport: true);
         var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
+        var report = Assert.IsType<AppUpgradeReport>(result.Report);
+        Assert.True(report.Staged);
+        Assert.All(report.Changes, change => Assert.True(change.Applied));
+        Assert.Equal("3", report.SourceVersion);
+        Assert.Equal("4", report.TargetVersion);
+        Assert.Contains(report.Changes, change => change.Path == Frontend3App.Page && change.Operation == "Delete");
+        Assert.Contains(
+            report.Changes,
+            change => change.Path == "App/ui/form/layouts/Page.json" && change.Operation == "Create"
+        );
         Assert.Equal(4, AppFrontendVersionReader.Read(app.Text(AppPaths.Index))?.Major);
         Assert.False(File.Exists(app.PathOf("App/ui/layouts/Page.json")));
         Assert.True(File.Exists(app.PathOf("App/ui/form/layouts/Page.json")));
@@ -52,6 +109,7 @@ public sealed class AppUpgradeServiceTests
 
         var repeat = await service.RunAsync(request, TestContext.Current.CancellationToken);
         Assert.Equal(0, repeat.ExitCode);
+        Assert.False(Assert.IsType<AppUpgradeReport>(repeat.Report).Staged);
         Assert.All(repeat.Steps, step => Assert.Empty(step.ChangedFiles));
         Assert.DoesNotContain(repeat.Steps.SelectMany(step => step.Findings), f => f.Kind == FindingKind.Warning);
         Assert.False(repo.RetrieveStatus().IsDirty);
@@ -176,7 +234,7 @@ public sealed class AppUpgradeServiceTests
         using var app = new TestAppFolder(OfflineSourceApp());
         CommitEverything(app);
         var projectFile = app.PathOf(AppPaths.Project);
-        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, false);
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, false, IncludeReport: true);
         var events = new List<UpgradeProgress>();
         void Observe(UpgradeProgress activity)
         {
@@ -193,6 +251,11 @@ public sealed class AppUpgradeServiceTests
             Assert.Equal(1, result.ExitCode);
             Assert.Equal("upgrade failed", result.Message);
             Assert.Equal("checkout.publicationFailed", result.Problem?.Code);
+            var report = Assert.IsType<AppUpgradeReport>(result.Report);
+            Assert.False(report.Staged);
+            Assert.NotEmpty(report.Changes);
+            Assert.All(report.Changes, change => Assert.False(change.Applied));
+            Assert.Contains(report.Findings, issue => issue.Code == "checkout.publicationFailed");
             Assert.Equal("workspace.apply", events[^1].Id);
             Assert.Equal(UpgradeProgressState.Failed, events[^1].State);
             Assert.Contains(result.Steps, step => step.ChangedFiles.Count > 0);
@@ -207,6 +270,27 @@ public sealed class AppUpgradeServiceTests
             if (File.Exists(projectFile))
                 File.SetAttributes(projectFile, FileAttributes.Normal);
         }
+    }
+
+    [Fact]
+    public async Task ReportDistinguishesAnIgnoredLocalFileFromStagedEdits()
+    {
+        using var app = new TestAppFolder(Names.App("a.json", "b.json").WithFile(".gitignore", "b.json\n"));
+        CommitEverything(app);
+        using var service = new AppUpgradeService(_ => new TestUpgrade(
+            Names.Adds("one", Names.A),
+            Names.Adds("two", Names.B)
+        ));
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, false, IncludeReport: true);
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
+
+        var report = Assert.IsType<AppUpgradeReport>(result.Report);
+        Assert.False(report.Staged);
+        Assert.All(report.Changes, change => Assert.True(change.Applied));
+        Assert.True(Assert.Single(report.Changes, change => change.Path == "a.json").Staged);
+        Assert.False(Assert.Single(report.Changes, change => change.Path == "b.json").Staged);
+        using var repo = new Repository(app.Root);
+        Assert.Equal(["a.json"], StagedPaths(repo));
     }
 
     [Fact]
@@ -520,8 +604,10 @@ public sealed class AppUpgradeServiceTests
         Assert.All(results, r => Assert.Equal(0, r.ExitCode));
     }
 
-    [Fact]
-    public async Task StudioProjectModePlumbsConvertPackageReferencesAndStudioRoot()
+    [Theory]
+    [InlineData(UpgradeKinds.V9)]
+    [InlineData(null)]
+    public async Task StudioProjectModePlumbsConvertPackageReferencesAndStudioRoot(string? kind)
     {
         using var app = new TestAppFolder(
             TestApp
@@ -550,22 +636,50 @@ public sealed class AppUpgradeServiceTests
         );
 
         using var service = new AppUpgradeService(CompatibleSdk);
-        var result = await service.RunAsync(
-            new AppUpgradeRequest(
-                UpgradeKinds.V9,
-                app.Root,
-                StudioRoot: app.Root,
-                ConvertPackageReferences: true,
-                AllowDirty: true
-            ),
-            TestContext.Current.CancellationToken
+        var request = new AppUpgradeRequest(
+            kind,
+            app.Root,
+            StudioRoot: app.Root,
+            ConvertPackageReferences: true,
+            AllowDirty: true
         );
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
         var project = XDocument.Load(app.PathOf(AppPaths.Project));
         Assert.Equal("net11.0", project.Descendants("TargetFramework").Single().Value);
         Assert.Empty(project.Descendants("PackageReference"));
         Assert.Equal(2, project.Descendants("ProjectReference").Count());
+
+        var repeat = await service.RunAsync(request with { Kind = null }, TestContext.Current.CancellationToken);
+        Assert.Equal(0, repeat.ExitCode);
+        Assert.All(repeat.Steps, step => Assert.Empty(step.ChangedFiles));
+    }
+
+    [Fact]
+    public async Task AnUnrelatedProjectWithTheSameNameDoesNotImplyV9()
+    {
+        using var app = new TestAppFolder(
+            TestApp
+                .Empty()
+                .WithFile(
+                    AppPaths.Project,
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk.Web">
+                      <ItemGroup><ProjectReference Include="../other/Altinn.App.Api.csproj" /></ItemGroup>
+                    </Project>
+                    """
+                )
+                .WithFile("src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj", "<Project />")
+        );
+        using var service = new AppUpgradeService(CompatibleSdk);
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(null, app.Root, app.Root, ConvertPackageReferences: true, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Empty(result.Steps);
     }
 
     [Fact]

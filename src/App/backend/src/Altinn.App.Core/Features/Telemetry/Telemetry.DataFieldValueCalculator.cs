@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using Altinn.Platform.Storage.Interface.Models;
-using static Altinn.App.Core.Features.Telemetry.DataModelFieldCalculator;
 
 namespace Altinn.App.Core.Features;
 
@@ -17,16 +16,11 @@ partial class Telemetry
         DataElement dataElement
     )
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.Calculate");
+        var activity = LibraryActivitySource.StartActivity("data.calculate_fields");
         activity?.SetInstanceId(instanceId);
         activity?.SetTaskId(taskId);
         activity?.SetTag(Labels.DataType, dataType.Id);
         activity?.SetDataElementId(dataElement);
         return activity;
-    }
-
-    internal static class DataModelFieldCalculator
-    {
-        internal const string Prefix = "DataModelFieldCalculator";
     }
 }

@@ -24,10 +24,6 @@ def _base_ctx(**overrides) -> SessionContext:
 
 
 class TestRequiredSections:
-    def test_identity_present(self):
-        prompt = build_system_prompt(_base_ctx())
-        assert "Altinity" in prompt
-
     def test_goal_present(self):
         prompt = build_system_prompt(_base_ctx())
         assert "Add a date field" in prompt
@@ -61,6 +57,15 @@ class TestMode:
 
 
 class TestOptionalSections:
+    def test_app_named_when_known(self):
+        """Without the name, a model that could not find a page asked the user for the name of the app."""
+        prompt = build_system_prompt(_base_ctx(org="ttd", app="my-app"))
+        assert "- App: ttd/my-app" in prompt
+
+    def test_app_omitted_when_unknown(self):
+        prompt = build_system_prompt(_base_ctx())
+        assert "- App:" not in prompt
+
     def test_form_spec_omitted_when_absent(self):
         prompt = build_system_prompt(_base_ctx())
         assert "Form spec" not in prompt
@@ -77,7 +82,7 @@ class TestStableOrdering:
         # identity → principles → anatomy → rules → tool-use → session →
         # form spec → final answer
         order = [
-            "Altinity",
+            "AI assistant for Altinn Studio",
             "Operating principles",
             "Altinn app anatomy",
             "Critical rules",
@@ -171,9 +176,11 @@ class TestAppVersion:
 
 
 class TestFinalAnswerContract:
-    def test_mentions_conventional_commit_style(self):
+    def test_leaves_whether_the_app_has_the_changes_to_the_sentence_that_studio_adds(self):
+        """Designer gets the changes after the final message, so the model cannot know whether the app has them."""
         prompt = build_system_prompt(_base_ctx())
-        assert "Conventional Commit" in prompt or "feat" in prompt
+        assert "Don't write whether the changes are in the user's app" in prompt
+        assert "commit hash" not in prompt
         # And cites format guidance for Q&A mode too.
         assert "SOURCES" in prompt
 

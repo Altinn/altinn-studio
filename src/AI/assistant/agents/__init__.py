@@ -1,6 +1,1 @@
-"""Altinity Agents: the agentic flow system.
-
-Turns natural-language goals into changes to an Altinn app: the runner
-drives spec → agentic loop, and the loop invokes tools
-(scan/read/edit/write/verify/commit) to do the work.
-"""
+"""Altinity Agents: the runner and the agentic loop, which change an Altinn app for a goal in natural language."""
