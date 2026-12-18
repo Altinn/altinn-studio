@@ -3,6 +3,7 @@ using Altinn.App.Core.Exceptions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Features.Signing.Exceptions;
+using Altinn.App.Core.Features.Signing.Helpers;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
@@ -101,7 +102,7 @@ internal class SigningUserAction : IUserAction
         List<DataType>? dataTypesToSign =
             appMetadata.DataTypes?.Where(d => dataTypeIds.Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList()
             ?? throw new ApplicationConfigException(
-                "Faulty configuration for signing task. Unable to data types to sign."
+                "Faulty configuration for signing task. Unable to get data types to sign."
             );
 
         string signatureDataType =
@@ -109,6 +110,21 @@ internal class SigningUserAction : IUserAction
             ?? throw new ApplicationConfigException(
                 "Faulty configuration for signing task. Unable to get data type for signature."
             );
+
+        if (
+            !context.RunsInProcessNext
+            && SignatureConfigurationHelper.SignsOwnFormData(signatureConfiguration, appMetadata, currentTask.Id)
+        )
+        {
+            return UserActionResult.FailureResult(
+                error: new ActionError()
+                {
+                    Code = "SignBySubmitting",
+                    Message = "This task signs its own form data, so it must be signed by submitting it.",
+                },
+                errorType: ProcessErrorType.Conflict
+            );
+        }
 
         List<DataElementSignature>? dataElementSignatures = GetDataElementSignatures(
             context.Instance.Data,
@@ -181,9 +197,9 @@ internal class SigningUserAction : IUserAction
         if (res.Success)
         {
             _logger.LogInformation(
-                "Correspondence successfully sent to {Recipients} with id {Id}",
-                string.Join(", ", res.Ok.Correspondences.Select(x => x.Recipient)),
-                res.Ok.Correspondences[0].CorrespondenceId
+                "Correspondence {CorrespondenceId} sent to {RecipientCount} recipients",
+                res.Ok.Correspondences[0].CorrespondenceId,
+                res.Ok.Correspondences.Count
             );
         }
         else if (res.Error is ConfigurationException configurationException)

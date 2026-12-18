@@ -208,6 +208,29 @@ public class CancellationTests
         Assert.Equal(PersistentItemStatus.Requeued, step.Status);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_ShutdownOrCancellationDuringStep_MarksOnlyThatStepInterruptedWithoutRecordingAFailure(
+        bool cancellationRequested
+    )
+    {
+        using var cts = new CancellationTokenSource();
+        var step = CreateStep("step-0", processingOrder: 0);
+        var later = CreateStep("step-1", processingOrder: 1);
+        var workflow = CreateWorkflow(step, later);
+        var executor = MockExecutorWithCancellation(cts, cancellationRequested ? workflow : null, cancelAtStepIndex: 0);
+        var handler = CreateHandler(executor.Object);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => handler.Handle(workflow, cts.Token));
+
+        Assert.NotNull(step.InterruptedAt);
+        Assert.Empty(step.ErrorHistory);
+        Assert.Equal(0, step.RequeueCount);
+        Assert.Null(step.FirstFailedAt);
+        Assert.Null(later.InterruptedAt);
+    }
+
     [Fact]
     public async Task Handle_CancellationDuringSecondStep_FirstCompleted_SecondCanceled()
     {
@@ -230,7 +253,7 @@ public class CancellationTests
     [Fact]
     public void TryCancel_SetsWorkflowCancellationRequestedAt()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var workflow = CreateWorkflow(CreateStep());
         var id = Guid.NewGuid();
         using var cts = new CancellationTokenSource();
@@ -249,7 +272,7 @@ public class CancellationTests
     [Fact]
     public void TryCancel_DoesNotOverwriteExistingTimestamp()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var workflow = CreateWorkflow(CreateStep());
         var originalTimestamp = DateTimeOffset.UtcNow.AddMinutes(-5);
         workflow.CancellationRequestedAt = originalTimestamp;
@@ -265,7 +288,7 @@ public class CancellationTests
     [Fact]
     public void TryCancel_WorkflowNotInTracker_ReturnsFalse()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var result = tracker.TryCancel(Guid.NewGuid());
         Assert.False(result);
     }
@@ -273,7 +296,7 @@ public class CancellationTests
     [Fact]
     public void TryCancel_AfterRemoval_ReturnsFalse()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var workflow = CreateWorkflow(CreateStep());
         var id = Guid.NewGuid();
         using var cts = new CancellationTokenSource();
@@ -288,7 +311,7 @@ public class CancellationTests
     [Fact]
     public void CancelMany_CancelsAllPresentWorkflows()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var workflow1 = CreateWorkflow(CreateStep());
         var workflow2 = CreateWorkflow(CreateStep());
         var workflow3 = CreateWorkflow(CreateStep());
@@ -318,7 +341,7 @@ public class CancellationTests
     [Fact]
     public void TryCancel_DisposedCts_DoesNotThrow()
     {
-        var tracker = new InFlightTracker(TimeProvider.System);
+        var tracker = new InFlightTracker(TimeProvider.System, NullLogger<InFlightTracker>.Instance);
         var workflow = CreateWorkflow(CreateStep());
         var id = Guid.NewGuid();
         var cts = new CancellationTokenSource();

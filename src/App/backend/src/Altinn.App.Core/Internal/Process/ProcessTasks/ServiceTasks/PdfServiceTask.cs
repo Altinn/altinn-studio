@@ -156,7 +156,7 @@ internal sealed class PdfServiceTask : IPdfServiceTask
             return true;
         }
 
-        using JsonDocument layouts = JsonDocument.Parse(layoutsJson);
+        using JsonDocument layouts = JsonDocument.Parse(layoutsJson, AppFileJson.DocumentOptions);
         return layouts.RootElement.ValueKind != JsonValueKind.Object || layouts.RootElement.TryGetProperty(page, out _);
     }
 }

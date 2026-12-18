@@ -70,9 +70,9 @@ interval. It has the same three views as Recent (**Chains | Compact | Full**, Co
 
 **Controls:**
 
-- Status checkboxes: Enqueued, Processing, Requeued, Waiting, Held, Completed, Failed, Canceled, Dep. failed,
-  Abandoned. The checked set is sent explicitly as the `status` param (all checked sends the full set); zero checked
-  omits the param, which the backend defaults to Completed/Failed/Requeued.
+- Status checkboxes: Enqueued, Processing, Requeued, Waiting, Held, Completed, Failed, Canceled, Dep. failed. The
+  checked set is sent explicitly as the `status` param (all checked sends the full set); zero checked omits the param,
+  which the backend defaults to Completed/Failed/Requeued.
 - Time range: All time (default), 5m, 15m, 30m, 1h, 6h, 24h, 7d, or a custom range with datetime pickers
 - "Has retries" checkbox
 - Role checkboxes: "Primary" / "Auxiliary" (both checked by default = no filter; exactly one checked sends
@@ -168,7 +168,7 @@ Paginated workflow search.
 
 Response: `{ totalCount: int, workflows: Workflow[] }`
 
-The `status` parser recognizes every persistent status, including `DependencyFailed` and `Abandoned`.
+The `status` parser recognizes every persistent status, including `DependencyFailed`.
 
 **Default statuses**, when `status` is omitted: `Completed`, `Failed` and `Requeued`. The endpoint accepts `Waiting`
 but leaves it out by default, since parked pollers would crowd out the terminal outcomes the Query view exists to show.
@@ -408,9 +408,7 @@ Left to right:
    card also gets a dashed violet border and a violet inset left edge (`.workflow-card.auxiliary`).
    `setCardFilterData` toggles the class, and scheduled cards set it inline, so it survives re-renders in every
    section.
-6. **Status pill**: the workflow status, with a color-coded CSS class. Do not confuse the status `Abandoned`, a
-   failure a caller wrote off, with the step operation IDs `AbandonTask` and `OnTaskAbandonHook` from the app's
-   task-abandon (reject) commands.
+6. **Status pill**: the workflow status, with a color-coded CSS class.
 7. **Timestamps**: Created → Updated, with the elapsed duration. Timers tick for active workflows.
 8. **Copy idempotency key button**
 9. **Relation chips**: one per non-empty relation group (`↑` dependsOn, `↓` dependents, a chain icon for links),
@@ -777,9 +775,9 @@ that update as cards come and go.
 
 - **Scheduled**: All, 10s, 1m, 5m, Later (time-to-start buckets)
 - **Inbox**: All, Processing, Retrying
-- **Recent**: All, Completed, Failed, Abandoned
+- **Recent**: All, Completed, Failed
 - **Query**: checkboxes instead of chips: Enqueued, Processing, Requeued, Waiting, Held, Completed, Failed, Canceled,
-  Dep. failed, Abandoned, plus the Primary / Auxiliary role pair
+  Dep. failed, plus the Primary / Auxiliary role pair
 
 ### Text Filter
 

@@ -3,9 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Notifications.Future;
-using Altinn.App.Core.Internal.App;
-using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
+using Microsoft.Extensions.Options;
 using Moq;
 using Moq.Protected;
 
@@ -27,17 +25,12 @@ public class NotificationShipmentClientTests
             )
             .ReturnsAsync(response);
 
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata.Setup(x => x.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/test-app"));
-        var tokenGenerator = new Mock<IAccessTokenGenerator>();
-        tokenGenerator.Setup(x => x.GenerateAccessToken("ttd", "test-app")).Returns("platform-token");
+        var platformSettings = new Mock<IOptionsMonitor<PlatformSettings>>();
+        platformSettings
+            .Setup(x => x.CurrentValue)
+            .Returns(new PlatformSettings { ApiNotificationEndpoint = "http://localhost:5101/notifications/api/v1/" });
 
-        return new NotificationShipmentClient(
-            new HttpClient(handler.Object),
-            Microsoft.Extensions.Options.Options.Create(new PlatformSettings()),
-            appMetadata.Object,
-            tokenGenerator.Object
-        );
+        return new NotificationShipmentClient(new HttpClient(handler.Object), platformSettings.Object);
     }
 
     [Fact]

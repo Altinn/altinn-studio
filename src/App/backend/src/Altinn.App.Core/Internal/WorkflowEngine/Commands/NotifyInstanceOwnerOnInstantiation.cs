@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Notifications;
 using Altinn.App.Core.Helpers;
@@ -13,6 +14,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Request payload for NotifyInstanceOwnerOnInstantiation command.
 /// Contains the notification configuration provided at instantiation time.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record NotifyInstanceOwnerOnInstantiationPayload(InstantiationNotification Notification)
     : CommandRequestPayload;
 
@@ -25,18 +27,18 @@ internal sealed record NotifyInstanceOwnerOnInstantiationPayload(InstantiationNo
 internal sealed class NotifyInstanceOwnerOnInstantiation(
     INotificationService notificationService,
     IAltinnPartyClient altinnPartyClient
-) : WorkflowEngineCommandBase<NotifyInstanceOwnerOnInstantiationPayload>
+) : ISnapshotCommand<NotifyInstanceOwnerOnInstantiationPayload>
 {
     public static string Key => "NotifyInstanceOwnerOnInstantiation";
 
-    public override string GetKey() => Key;
+    public string GetKey() => Key;
 
-    public override async Task<WorkflowEngineCommandResult> Execute(
-        WorkflowEngineCommandContext context,
+    public async Task<WorkflowEngineCommandResult> Execute(
+        SnapshotCommandContext context,
         NotifyInstanceOwnerOnInstantiationPayload payload
     )
     {
-        Instance instance = context.InstanceDataMutator.Instance;
+        Instance instance = context.Instance;
 
         if (!int.TryParse(instance.InstanceOwner.PartyId, CultureInfo.InvariantCulture, out int partyId))
         {

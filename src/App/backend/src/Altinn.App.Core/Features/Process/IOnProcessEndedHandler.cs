@@ -14,7 +14,9 @@ namespace Altinn.App.Core.Features.Process;
 /// process from ending belongs in the <see cref="IOnTaskEndingHandler"/> of the task that leads to the end event;
 /// when a rejection ends the process, that task's <see cref="IOnTaskAbandoningHandler"/> runs instead.
 /// </para>
-/// <para>An app registers at most one implementation; with more, it does not start.</para>
+/// <para>
+/// Every registered implementation runs, in registration order, in one workflow step, until one fails.
+/// </para>
 /// </remarks>
 [ImplementableByApps]
 public interface IOnProcessEndedHandler : IProcessStepConfigurable
@@ -58,9 +60,10 @@ public sealed class OnProcessEndedContext
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The key covers the whole hook, which runs as one step. A hook that makes several outbound calls derives one
-    /// key per call, for example from the step id and a name for the call, so that the receivers tell the calls
-    /// apart. A retry runs the whole hook again, including the calls that succeeded before the one that failed.
+    /// The key covers the whole hook, which runs as one step, and every implementation that runs in the step gets
+    /// the same one. A hook that makes several outbound calls, from one implementation or several, derives one key
+    /// per call, for example from the step id and a name for the call, so that the receivers tell the calls apart.
+    /// A retry runs the whole hook again, including the calls that succeeded before the one that failed.
     /// Work that needs each call to run once, such as sending and then polling, belongs in pipeline stages, which
     /// never run again once they complete; see
     /// <a href="https://github.com/Altinn/altinn-studio/blob/main/src/App/backend/docs/service-task-pipelines.md#stages-durability-and-idempotency">service task pipelines</a>.

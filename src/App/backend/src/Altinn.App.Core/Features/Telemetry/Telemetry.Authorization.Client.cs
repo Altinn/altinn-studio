@@ -1,17 +1,17 @@
 using System.Diagnostics;
 using Altinn.App.Core.Internal.Process.Authorization;
 using Altinn.App.Core.Models;
-using static Altinn.App.Core.Features.Telemetry.AuthorizationClient;
 
 namespace Altinn.App.Core.Features;
 
 partial class Telemetry
 {
-    internal Activity? StartClientGetPartyListActivity() => ActivitySource.StartActivity($"{Prefix}.GetPartyList");
+    internal Activity? StartClientGetPartyListActivity() =>
+        LibraryActivitySource.StartActivity("authorization.fetch_party_list");
 
     internal Activity? StartClientValidateSelectedPartyActivity(int partyId)
     {
-        var activity = ActivitySource.StartActivity($"{Prefix}.ValidateSelectedParty");
+        var activity = LibraryActivitySource.StartActivity("authorization.check_party_access");
         activity?.SetInstanceOwnerPartyId(partyId);
         return activity;
     }
@@ -22,7 +22,7 @@ partial class Telemetry
         string? taskId = null
     )
     {
-        var activity = ActivitySource.StartActivity($"{Prefix}.AuthorizeAction");
+        var activity = LibraryActivitySource.StartActivity("authorization.request_action_decision");
 
         activity?.SetInstanceId(instanceIdentifier.InstanceGuid);
         activity?.SetInstanceOwnerPartyId(instanceIdentifier.InstanceOwnerPartyId);
@@ -34,7 +34,7 @@ partial class Telemetry
 
     internal Activity? StartClientAuthorizeActionsActivity(Platform.Storage.Interface.Models.Instance instance)
     {
-        var activity = ActivitySource.StartActivity($"{Prefix}.AuthorizeActions");
+        var activity = LibraryActivitySource.StartActivity("authorization.request_action_decisions");
 
         activity?.SetInstanceId(instance);
 
@@ -43,7 +43,7 @@ partial class Telemetry
 
     internal Activity? StartClientGetRolesActivity(int userId)
     {
-        var activity = ActivitySource.StartActivity($"{Prefix}.GetRoles");
+        var activity = LibraryActivitySource.StartActivity("authorization.get_roles");
 
         activity?.SetUserId(userId);
 
@@ -56,7 +56,7 @@ partial class Telemetry
         string action
     )
     {
-        var activity = ActivitySource.StartActivity($"{Prefix}.IsAuthorizerForTaskAndAction");
+        var activity = LibraryActivitySource.StartActivity("authorization.match_authorizer_for_request");
         if (activity is not null)
         {
             activity.SetTaskId(taskId);
@@ -67,10 +67,5 @@ partial class Telemetry
             activity.SetTag(InternalLabels.AuthorizationAction, action);
         }
         return activity;
-    }
-
-    internal static class AuthorizationClient
-    {
-        internal const string Prefix = "Authorization.Client";
     }
 }

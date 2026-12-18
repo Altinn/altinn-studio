@@ -63,7 +63,7 @@ public class AwaitNotificationDeliveryTests
     private void ReadingTheShipmentThrows(Exception exception) =>
         _shipmentClient.Setup(x => x.GetShipment(_shipmentId, It.IsAny<CancellationToken>())).ThrowsAsync(exception);
 
-    private static WorkflowEngineCommandContext CreateContext(
+    private static SnapshotCommandContext CreateContext(
         DateTimeOffset? requestedSendTime,
         int deferCount = 0,
         bool isFinalWaitCheck = false,
@@ -71,21 +71,18 @@ public class AwaitNotificationDeliveryTests
         DateTimeOffset? executionDeadline = null
     )
     {
-        var mutator = new Mock<IInstanceDataMutator>();
-        mutator.Setup(x => x.Instance).Returns(new Instance { Id = "1337/" + Guid.NewGuid() });
-
         var carry = new WorkflowCallbackStateCarry();
         if (requestedSendTime is { } sendTime)
         {
             carry.RecordNotificationShipment(_shipmentId, sendTime);
         }
 
-        return new WorkflowEngineCommandContext
+        return new SnapshotCommandContext
         {
+            Instance = new Instance { Id = "1337/" + Guid.NewGuid() },
             StateCarry = carry,
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
-            InstanceDataMutator = mutator.Object,
             CancellationToken = cancellationToken,
             Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload

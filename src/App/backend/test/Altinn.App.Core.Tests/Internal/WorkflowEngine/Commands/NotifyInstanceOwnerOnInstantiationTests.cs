@@ -62,32 +62,30 @@ public class NotifyInstanceOwnerOnInstantiationTests
             Mock.Of<IAltinnCdnClient>(),
             Mock.Of<IAppMetadata>(),
             _partyClient.Object,
-            Options.Create(new GeneralSettings()),
+            Options.Create(
+                new GeneralSettings
+                {
+                    HostName = "local.altinn.cloud",
+                    ExternalAppBaseUrl = "http://{hostName}/{org}/{app}/",
+                }
+            ),
             NullLogger<NotificationService>.Instance
         );
     }
 
-    private static WorkflowEngineCommandContext CreateContext(WorkflowCallbackStateCarry carry)
-    {
-        var mutator = new Mock<IInstanceDataMutator>();
-        mutator
-            .Setup(x => x.Instance)
-            .Returns(
-                new Instance
-                {
-                    Id = $"1337/{_instanceGuid}",
-                    AppId = "ttd/test-app",
-                    Org = "ttd",
-                    InstanceOwner = new InstanceOwner { PartyId = "1337", OrganisationNumber = "310000000" },
-                }
-            );
-
-        return new WorkflowEngineCommandContext
+    private static SnapshotCommandContext CreateContext(WorkflowCallbackStateCarry carry) =>
+        new()
         {
+            Instance = new Instance
+            {
+                Id = $"1337/{_instanceGuid}",
+                AppId = "ttd/test-app",
+                Org = "ttd",
+                InstanceOwner = new InstanceOwner { PartyId = "1337", OrganisationNumber = "310000000" },
+            },
             StateCarry = carry,
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
-            InstanceDataMutator = mutator.Object,
             CancellationToken = CancellationToken.None,
             Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
@@ -99,7 +97,6 @@ public class NotifyInstanceOwnerOnInstantiationTests
                 ExecutionReferenceTime = DateTimeOffset.UtcNow,
             },
         };
-    }
 
     private static NotifyInstanceOwnerOnInstantiationPayload Payload() =>
         new(

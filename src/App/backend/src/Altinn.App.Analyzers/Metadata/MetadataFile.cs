@@ -73,6 +73,14 @@ internal static class MetadataFile
             allowedContributors = ReadStringList(dataType.GetPropertyIgnoreCase("allowedContributors"));
         }
 
+        // CommonTaskFinalization removes shadow fields only when they have a prefix.
+        var hasShadowFields =
+            dataType
+                .GetPropertyIgnoreCase("appLogic")
+                .GetPropertyIgnoreCase("shadowFields")
+                .GetPropertyIgnoreCase("prefix")
+                .Type == NanoJsonType.String;
+
         var taskId = dataType.GetPropertyIgnoreCase("taskId") is { Type: NanoJsonType.String } value
             ? new MetadataTaskId(value.GetString(), value.Start, value.End)
             : null;
@@ -83,12 +91,30 @@ internal static class MetadataFile
             allowedContributors,
             taskId,
             ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds")),
-            dataType.GetPropertyIgnoreCase("actionRequiredToRead") is { Type: NanoJsonType.String } action
-            && !string.IsNullOrWhiteSpace(action.GetString())
-                ? action.GetString()
-                : null,
-            dataType.GetPropertyIgnoreCase("appLogic").Type == NanoJsonType.Object
+            ReadMinCount(dataType.GetPropertyIgnoreCase("minCount")),
+            ReadAction(dataType.GetPropertyIgnoreCase("actionRequiredToRead")),
+            ReadAction(dataType.GetPropertyIgnoreCase("actionRequiredToWrite")),
+            dataType.GetPropertyIgnoreCase("appLogic").Type == NanoJsonType.Object,
+            hasShadowFields
         );
+    }
+
+    /// <summary>The action Storage requires, or null: it skips the check for a value that is null or blank.</summary>
+    private static string? ReadAction(NanoJsonValue value) =>
+        value.TryGetString(out var action) && !string.IsNullOrWhiteSpace(action) ? action : null;
+
+    /// <summary>
+    /// <c>minCount</c> as the runtime's <c>int</c> holds it: 0 when it is absent, and null for a value the app cannot
+    /// read as one, such as <c>1.0</c>, <c>1e0</c> or a string.
+    /// </summary>
+    private static int? ReadMinCount(NanoJsonValue value)
+    {
+        if (value.Type == NanoJsonType.Undefined)
+        {
+            return 0;
+        }
+
+        return value.TryGetInt32(out var count) ? count : null;
     }
 
     /// <summary>
@@ -176,10 +202,17 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// The string and null entries of <c>taskIds</c>, or null when it is absent or not an array. Null or empty binds the
 /// data type to no task.
 /// </param>
+/// <param name="MinCount">
+/// <c>minCount</c>: 0 when it is absent, and null when it is not written as a whole number.
+/// </param>
 /// <param name="ActionRequiredToRead">
 /// <c>actionRequiredToRead</c>, or null when it is absent, blank or not a string.
 /// </param>
+/// <param name="ActionRequiredToWrite">
+/// <c>actionRequiredToWrite</c>, or null when it is absent, blank or not a string.
+/// </param>
 /// <param name="HasAppLogic">Whether <c>appLogic</c> is an object, with or without a <c>classRef</c>.</param>
+/// <param name="HasShadowFields">Whether <c>appLogic.shadowFields.prefix</c> is set.</param>
 internal sealed record MetadataDataType(
     string Id,
     bool HasClassRef,
@@ -187,8 +220,11 @@ internal sealed record MetadataDataType(
     List<string?>? AllowedContributors,
     MetadataTaskId? TaskId,
     List<MetadataTaskId>? TaskIds,
+    int? MinCount,
     string? ActionRequiredToRead,
-    bool HasAppLogic
+    string? ActionRequiredToWrite,
+    bool HasAppLogic,
+    bool HasShadowFields
 );
 
 /// <summary>

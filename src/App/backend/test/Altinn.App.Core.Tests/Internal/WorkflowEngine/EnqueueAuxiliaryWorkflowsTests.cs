@@ -40,18 +40,19 @@ public class EnqueueAuxiliaryWorkflowsTests
             ],
         };
 
-    private static WorkflowEngineCommandContext CreateContext() =>
+    private static SnapshotCommandContext CreateContext(CommandRequestPayload? payload = null) =>
         new()
         {
-            StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = _instanceId,
-            InstanceDataMutator = null!,
+            Instance = new() { Id = _instanceId.ToString() },
             CancellationToken = CancellationToken.None,
+            StateCarry = new(),
             Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = EnqueueAuxiliaryWorkflows.Key,
+                Payload = CommandPayloadSerializer.Serialize(payload),
                 WorkflowId = _primaryWorkflowId,
                 StepId = Guid.NewGuid(),
                 State = SignedTestState,
@@ -99,22 +100,21 @@ public class EnqueueAuxiliaryWorkflowsTests
                 }
             );
         var tokens = new RecordingCallbackTokenGenerator();
-        var command = new EnqueueAuxiliaryWorkflows(client.Object, tokens);
+        ISnapshotCommand command = new EnqueueAuxiliaryWorkflows(client.Object, tokens);
         var payload = new EnqueueAuxiliaryWorkflowsPayload(CreateEmbeddedRequest());
 
-        WorkflowEngineCommandResult result = await command.Execute(CreateContext(), payload);
+        var commandContext = CreateContext(payload);
+        WorkflowEngineCommandResult result = await command.Execute(commandContext);
 
         Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         Assert.Equal("ttd/test-app", capturedNs);
-        // Deterministic per primary workflow, covering the whole sibling batch: retries of the step
-        // dedup on the idempotency key.
-        Assert.Equal($"{_primaryWorkflowId}:auxiliary", capturedIdempotencyKey);
+        Assert.Equal(commandContext.Payload.StepId.ToString(), capturedIdempotencyKey);
         Assert.Equal(_instanceId.InstanceGuid.ToString(), capturedCollectionKey);
 
         Assert.NotNull(capturedRequest);
         var context = JsonSerializer.Deserialize<AppWorkflowContext>(capturedRequest.Context!.Value)!;
         Assert.Equal(_instanceId.InstanceGuid, context.InstanceGuid);
-        tokens.AssertMintedFor(capturedRequest, CreateContext().Actor);
+        tokens.AssertMintedFor(capturedRequest, commandContext.Actor);
         Assert.Equal(2, capturedRequest.Workflows.Count);
         Assert.All(
             capturedRequest.Workflows,

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"altinn.studio/studioctl/internal/studioctlserver"
@@ -11,25 +13,21 @@ import (
 // label - even in a run that only reported OK.
 const upgradeStatusWidth = 4
 
-// PrintUpgradeResult prints what an upgrade reported, in turn: its steps, any free text, any error, and
+// PrintUpgradeResult prints what an upgrade reported, in turn: its steps, any error, and
 // the closing verdict.
 func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult) {
 	renderUpgradeSteps(out, result.Steps)
-	if result.Output != "" {
-		out.Print(result.Output)
-	}
 	if result.Error != "" {
 		out.Error(result.Error)
 	}
-	printUpgradeVerdict(out, result.ExitCode)
+	printUpgradeVerdict(out, result)
 }
 
-// renderUpgradeSteps prints the steps studioctl-server reported: one line per message, with its status
+// renderUpgradeSteps prints the steps studioctl-server reported: each message with its status
 // label and the migration step it belongs to. For example:
 //
 //	OK    Project file  Altinn.App packages set to 9.0.1
 //	WARN  Project file  Verify that the project restores
-//	SKIP  Dockerfile    Already targets net10.0
 func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) {
 	table := ui.NewTable(
 		ui.NewColumn("").WithWidth(upgradeStatusWidth),
@@ -37,7 +35,15 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 		ui.NewColumn(""),
 	).Indent(1)
 
+	skipped := 0
 	for _, step := range steps {
+		if len(step.Messages) > 0 &&
+			!slices.ContainsFunc(step.Messages, func(message studioctlserver.AppUpgradeMessage) bool {
+				return message.Status != studioctlserver.AppUpgradeStatusSkip
+			}) {
+			skipped++
+			continue
+		}
 		for _, message := range step.Messages {
 			label, labelStyle, textStyle := upgradeStatusStyle(message.Status)
 			for i, line := range splitByNewLines(message.Text) {
@@ -49,10 +55,41 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 				}
 				table.Row(labelCell, stepNameCell, ui.Cell{Text: line, Style: textStyle})
 			}
+			renderUpgradeLocations(table, message)
 		}
 	}
 
 	out.RenderTable(table)
+	if skipped > 0 {
+		noun := "steps"
+		if skipped == 1 {
+			noun = "step"
+		}
+		summary := ui.NewTable(ui.NewColumn(""))
+		summary.Row(ui.Dim(fmt.Sprintf("%d %s had nothing to change", skipped, noun)))
+		out.RenderTable(summary)
+	}
+}
+
+// Show where to act without listing every successful edit and staged file again.
+func renderUpgradeLocations(table *ui.Table, message studioctlserver.AppUpgradeMessage) {
+	if message.Status != studioctlserver.AppUpgradeStatusTodo &&
+		message.Status != studioctlserver.AppUpgradeStatusWarn &&
+		message.Status != studioctlserver.AppUpgradeStatusFail {
+		return
+	}
+	for _, at := range message.Evidence {
+		location := at.Path
+		if at.Line > 0 {
+			location += fmt.Sprintf(":%d", at.Line)
+		}
+		if at.Symbol != "" {
+			location += "  " + at.Symbol
+		}
+		if at.Line > 0 || at.Symbol != "" || !strings.Contains(message.Text, location) {
+			table.Row(ui.Empty(), ui.Empty(), ui.Text("  "+location))
+		}
+	}
 }
 
 func splitByNewLines(text string) []string {
@@ -83,12 +120,16 @@ func upgradeStatusStyle(status studioctlserver.AppUpgradeStatus) (string, ui.Cel
 }
 
 // printUpgradeVerdict closes every upgrade with what its exit code means.
-func printUpgradeVerdict(out *ui.Output, exitCode int) {
-	switch exitCode {
+func printUpgradeVerdict(out *ui.Output, result studioctlserver.AppUpgradeResult) {
+	switch result.ExitCode {
 	case studioctlserver.AppUpgradeExitSuccess:
 		out.Success("Please verify that the application is still working as expected.")
 	case studioctlserver.AppUpgradeExitManualRequired:
-		out.Warning("Upgrade completed, but some steps need manual follow-up. Please review the warnings above.")
+		message := result.Message
+		if message == "" || message == "upgrade completed" {
+			message = "Upgrade completed, but some steps need manual follow-up. Please review the warnings above."
+		}
+		out.Warning(message)
 	default:
 		out.Warning("Upgrade completed with errors. Please check for errors in the log above.")
 	}

@@ -26,21 +26,6 @@ public static class General
     public const string DesignerCookieName = "AltinnStudioDesigner";
 
     /// <summary>
-    /// Header name for API management subscription key
-    /// </summary>
-    public const string SubscriptionKeyHeaderName = "Ocp-Apim-Subscription-Key";
-
-    /// <summary>
-    /// The name of the eFormidling Integration Point token header
-    /// </summary>
-    public const string EFormidlingAccessTokenHeaderName = "AltinnIntegrationPointToken";
-
-    /// <summary>
-    /// Header name for platform access token
-    /// </summary>
-    internal const string PlatformAccessTokenHeaderName = "PlatformAccessToken";
-
-    /// <summary>
     /// Header name for the client-supplied idempotency key.
     /// </summary>
     internal const string IdempotencyKeyHeaderName = "Idempotency-Key";

@@ -63,7 +63,7 @@ internal sealed class WorkflowStepSet
 
         if (context.RegisterEvents)
         {
-            group.AddAuxiliaryStep(MovedToAltinnEvent.Key);
+            group.AddAuxiliaryStep<MovedToAltinnEvent>();
         }
 
         if (context.ServiceTask is { } serviceTask)
@@ -77,7 +77,7 @@ internal sealed class WorkflowStepSet
 
         if (context.IsInstantiation && context.RegisterEvents)
         {
-            group.AddAuxiliaryStep(InstanceCreatedAltinnEvent.Key);
+            group.AddAuxiliaryStep<InstanceCreatedAltinnEvent>();
         }
 
         if (context.IsInstantiation && context.Notification is not null)
@@ -134,7 +134,7 @@ internal sealed class WorkflowStepSet
 
         if (context.RegisterEvents)
         {
-            group.AddAuxiliaryStep(CompletedAltinnEvent.Key);
+            group.AddAuxiliaryStep<CompletedAltinnEvent>();
         }
 
         return group;
@@ -217,9 +217,10 @@ internal sealed class WorkflowStepSet
     /// <summary>
     /// Adds a step after the commit that runs the command in its own auxiliary workflow, beside the process.
     /// </summary>
-    private WorkflowStepSet AddAuxiliaryStep(string commandKey, CommandRequestPayload? payload = null)
+    private WorkflowStepSet AddAuxiliaryStep<TCommand>(CommandRequestPayload? payload = null)
+        where TCommand : ISnapshotCommand
     {
-        _auxiliaryWorkflows.Add([CreateStep(commandKey, payload)]);
+        _auxiliaryWorkflows.Add([CreateStep(TCommand.Key, payload)]);
         return this;
     }
 

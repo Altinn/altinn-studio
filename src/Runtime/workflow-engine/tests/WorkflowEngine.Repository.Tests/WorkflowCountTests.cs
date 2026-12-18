@@ -4,6 +4,7 @@ using NpgsqlTypes;
 using WorkflowEngine.Data;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -18,6 +19,7 @@ public sealed class WorkflowCountTests(PostgresFixture fixture) : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _dataSource.DisposeAsync();
 
+    [BreaksEngineInvariants("Inserts a Held workflow without a mailbox.")]
     [Fact]
     public async Task EachIncompleteOrFailedWorkflowIsCountedOnce_WithFutureStartsSplitFromEnqueued()
     {
@@ -31,7 +33,6 @@ public sealed class WorkflowCountTests(PostgresFixture fixture) : IAsyncLifetime
         await Insert("ttd/b", PersistentItemStatus.Enqueued, startAt: _now.AddHours(1));
         await Insert("ttd/b", PersistentItemStatus.Enqueued, startAt: _now.AddHours(2));
         await Insert("ttd/b", PersistentItemStatus.DependencyFailed, startAt: null);
-        await Insert("ttd/b", PersistentItemStatus.Abandoned, startAt: null);
 
         var counts = await fixture
             .CreateRepository(new FakeTimeProvider(_now))

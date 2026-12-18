@@ -1,4 +1,4 @@
-# expect: /spec/environments/tt02/runtimeVersion UnknownField name=runtimeVersion known=scaling,secrets
+# expect: /spec/environments/tt02/runtimeVersion 7:7-7:21 UnknownField name=runtimeVersion known=scaling,secrets,identity,routes,health,shutdown
 apiVersion: altinn.studio/v1
 kind: App
 spec:

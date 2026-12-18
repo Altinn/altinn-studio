@@ -18,7 +18,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// A notification that was not delivered fails this step permanently, which the admin panel shows as a failed
 /// auxiliary workflow. Retrying it only reads the same status again: the operator follows up with the recipient.
 /// </remarks>
-internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
+internal sealed class AwaitNotificationDelivery : ISnapshotCommand
 {
     public static string Key => "AwaitNotificationDelivery";
 
@@ -70,9 +70,9 @@ internal sealed class AwaitNotificationDelivery : IWorkflowEngineCommand
 
     public ProcessStepOptions? DefaultStepOptions => new() { WaitBudget = WaitBudget };
 
-    public async Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context)
+    public async Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context)
     {
-        string instanceId = context.InstanceDataMutator.Instance.Id;
+        string instanceId = context.Instance.Id;
         if (context.StateCarry.NotificationShipment is not { } shipment)
         {
             // An app that replaced the notification service sends its own way and leaves nothing to check. The built-in

@@ -15,8 +15,13 @@ import { TableSortStorageKey } from '../../types/TableSortStorageKey';
 type DataModelsReposListProps = {
   user: User;
   organizations: Organization[];
+  includeArchived?: boolean;
 };
-export const DataModelsReposList = ({ user, organizations }: DataModelsReposListProps) => {
+export const DataModelsReposList = ({
+  user,
+  organizations,
+  includeArchived = false,
+}: DataModelsReposListProps) => {
   const selectedContext = useSelectedContext();
   const { t } = useTranslation();
 
@@ -30,6 +35,7 @@ export const DataModelsReposList = ({ user, organizations }: DataModelsReposList
   const { data: dataModelRepos, isPending: hasPendingDataModels } = useSearchReposQuery({
     uid: uid as number,
     keyword: DATA_MODEL_REPO_IDENTIFIER,
+    includeArchived,
   });
 
   const dataModelsIncludingStarredData = useAugmentReposWithStarred({

@@ -17,6 +17,10 @@ internal sealed class WorkflowCallbackStateCarry
     private int _stageIndex;
 
     private CarriedMailbox? _mailbox;
+    private readonly int _originalStageIndex;
+    private readonly CarriedMailbox? _originalMailbox;
+
+    private readonly CarriedNotificationShipment? _originalNotificationShipment;
 
     /// <summary>The shape of every workflow that has opened no mailbox.</summary>
     public WorkflowCallbackStateCarry() { }
@@ -28,6 +32,7 @@ internal sealed class WorkflowCallbackStateCarry
     public WorkflowCallbackStateCarry(WorkflowCallbackState state)
     {
         NotificationShipment = state.NotificationShipment;
+        _originalNotificationShipment = state.NotificationShipment;
 
         if (state.Mailboxes is not { } carried || carried.Count == 0)
         {
@@ -58,7 +63,14 @@ internal sealed class WorkflowCallbackStateCarry
 
         _stageIndex = stageIndex;
         _mailbox = mailbox;
+        _originalStageIndex = stageIndex;
+        _originalMailbox = mailbox;
     }
+
+    public bool HasChanges =>
+        _mailbox != _originalMailbox
+        || (_mailbox is not null && _stageIndex != _originalStageIndex)
+        || NotificationShipment != _originalNotificationShipment;
 
     /// <summary>
     /// The open mailbox in its blob shape: keyed by its stage's item index as a string, or <c>null</c> when none

@@ -22,6 +22,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using static Altinn.App.Core.Features.Signing.Models.Signee;
 using Signee = Altinn.App.Core.Internal.Sign.Signee;
@@ -50,7 +51,8 @@ public class SigningUserActionTests
         Mock<IAppMetadata> AppMetadata,
         Mock<ISignClient> SignClient,
         Mock<IInstanceDataMutator> InstanceDataMutatorMock,
-        SigningUserAction SigningUserAction
+        SigningUserAction SigningUserAction,
+        FakeLogger<SigningUserAction> Logger
     )
     {
         public static Fixture Create(
@@ -131,6 +133,7 @@ public class SigningUserActionTests
             var services = new ServiceCollection();
             services.AddSingleton<ISigningService>(signingServiceMock.Object);
             var serviceProvider = services.BuildServiceProvider();
+            var logger = new FakeLogger<SigningUserAction>();
 
             return new Fixture(
                 _processReader,
@@ -146,8 +149,9 @@ public class SigningUserActionTests
                     appMetadata.Object,
                     signingReceiptService.Object,
                     instanceClientMock.Object,
-                    new NullLogger<SigningUserAction>()
-                )
+                    logger
+                ),
+                logger
             );
         }
     }
@@ -227,6 +231,9 @@ public class SigningUserActionTests
         // Assert
         Assert.Equal(JsonSerializer.Serialize(UserActionResult.SuccessResult()), JsonSerializer.Serialize(result));
         Assert.Equal(dataElementCountBeforeSign + 1, fixture.Instance.Data.Count);
+        var messages = fixture.Logger.Collector.GetSnapshot().Select(record => record.Message).ToList();
+        Assert.Contains("Correspondence a499c3ef-e88a-436b-8650-1c43e5037ada sent to 1 recipients", messages);
+        Assert.DoesNotContain(messages, message => message.Contains("17858296439", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -436,6 +443,76 @@ public class SigningUserActionTests
             Times.Once
         );
         result.Should().BeEquivalentTo(UserActionResult.SuccessResult());
+    }
+
+    /// <summary>
+    /// A task that signs its own form data is signed by submitting it, since process/next removes row ids and hidden
+    /// data before the sign. The signing panel's /actions endpoint is refused.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAction_TaskSignsItsOwnFormData_SignsOnlyInProcessNext(bool runsInProcessNext)
+    {
+        // Arrange
+        var instance = new Instance
+        {
+            Id = "500000/b194e9f5-02d0-41bc-8461-a0cbac8a6efc",
+            InstanceOwner = new InstanceOwner { PartyId = "5000" },
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task2" } },
+            Data = [new DataElement { Id = "a499c3ef-e88a-436b-8650-1c43e5037ada", DataType = "Model" }],
+        };
+        var fixture = Fixture.Create(instance: instance, testBpmnFilename: "signing-task-missing-correspondence.bpmn");
+        fixture
+            .AppMetadata.Setup(x => x.ApplicationMetadata)
+            .Returns(
+                new ApplicationMetadata("org/id")
+                {
+                    DataTypes =
+                    [
+                        new DataType
+                        {
+                            Id = "Model",
+                            TaskIds = ["Task2"],
+                            AppLogic = new ApplicationLogic { ClassRef = "App.Models.Model" },
+                        },
+                    ],
+                }
+            );
+
+        // Act
+        var result = await fixture.SigningUserAction.HandleAction(
+            new UserActionContext(
+                fixture.InstanceDataMutatorMock.Object,
+                1337,
+                authentication: TestAuthentication.GetUserAuthentication(1337)
+            )
+            {
+                RunsInProcessNext = runsInProcessNext,
+            }
+        );
+
+        // Assert
+        UserActionResult expected = runsInProcessNext
+            ? UserActionResult.SuccessResult()
+            : UserActionResult.FailureResult(
+                error: new ActionError
+                {
+                    Code = "SignBySubmitting",
+                    Message = "This task signs its own form data, so it must be signed by submitting it.",
+                },
+                errorType: ProcessErrorType.Conflict
+            );
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(result));
+        fixture.SignClient.Verify(
+            s =>
+                s.SignDataElements(
+                    It.IsAny<SignatureContext>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            runsInProcessNext ? Times.Once() : Times.Never()
+        );
     }
 
     [Fact]

@@ -8,10 +8,16 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models;
 /// Internal DTO representing transported workflow callback state.
 /// The workflow engine never inspects this — it's serialized into an opaque string.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record WorkflowCallbackState
 {
     [JsonPropertyName("instance")]
     public required Instance Instance { get; init; }
+
+    // Snapshot commands can mutate nested instance fields. Keep the verified original for the next step.
+    public Instance CopyInstance() =>
+        JsonSerializer.Deserialize<Instance>(JsonSerializer.SerializeToUtf8Bytes(Instance))
+        ?? throw new InvalidOperationException("Failed to copy the workflow instance.");
 
     [JsonPropertyName("instanceVersion")]
     public required int InstanceVersion { get; init; }
@@ -71,6 +77,7 @@ internal sealed record CarriedNotificationShipment
 /// One mailbox as it travels between the steps of a workflow: the id later steps address it by, and the
 /// deadline the external stage's send publishes alongside it.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record CarriedMailbox
 {
     [JsonPropertyName("id")]
@@ -83,6 +90,7 @@ internal sealed record CarriedMailbox
 /// <summary>
 /// A single form data entry in the transported state.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record FormDataEntry
 {
     [JsonPropertyName("id")]

@@ -2,8 +2,6 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Internal.App;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Features.Notifications.Future;
@@ -24,33 +22,19 @@ internal sealed class NotificationShipmentClient : INotificationShipmentClient
 {
     private readonly HttpClient _httpClient;
     private readonly PlatformSettings _platformSettings;
-    private readonly IAppMetadata _appMetadata;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
 
-    public NotificationShipmentClient(
-        HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
-        IAppMetadata appMetadata,
-        IAccessTokenGenerator accessTokenGenerator
-    )
+    public NotificationShipmentClient(HttpClient httpClient, IOptionsMonitor<PlatformSettings> platformSettings)
     {
         _httpClient = httpClient;
-        _platformSettings = platformSettings.Value;
-        _appMetadata = appMetadata;
-        _accessTokenGenerator = accessTokenGenerator;
+        _platformSettings = platformSettings.CurrentValue;
     }
 
     public async Task<NotificationShipmentStatus> GetShipment(Guid shipmentId, CancellationToken cancellationToken)
     {
-        var application = _appMetadata.ApplicationMetadata;
         var uri = $"{_platformSettings.ApiNotificationEndpoint.TrimEnd('/')}/future/shipment/{shipmentId}";
 
         using var httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, uri);
         httpRequestMessage.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        httpRequestMessage.Headers.Add(
-            Constants.General.PlatformAccessTokenHeaderName,
-            _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App)
-        );
 
         using var httpResponseMessage = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
         if (!httpResponseMessage.IsSuccessStatusCode)

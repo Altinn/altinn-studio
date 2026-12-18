@@ -1,4 +1,5 @@
 using Altinn.App.Api.Helpers;
+using Altinn.App.Api.Infrastructure.Health;
 using Altinn.App.Api.Infrastructure.Middleware;
 
 namespace Altinn.App.Api.Extensions;
@@ -30,11 +31,8 @@ public static class WebApplicationBuilderExtensions
         app.UseScopeAuthorization();
         app.UseRateLimiter();
 
-        app.UseEndpoints(endpoints =>
-        {
-            endpoints.MapControllers();
-        });
-        app.UseHealthChecks("/health");
+        app.UseEndpoints(endpoints => endpoints.MapControllers());
+        HealthPaths.Use(app);
         return app;
     }
 }

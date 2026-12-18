@@ -40,7 +40,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
     /// <param name="httpClient">A HttpClient that can be used to perform HTTP requests against the platform.</param>
     /// <param name="telemetry">Telemetry for traces and metrics.</param>
     public InstanceClient(
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         ILogger<InstanceClient> logger,
         IAuthenticationTokenResolver tokenResolver,
         HttpClient httpClient,
@@ -49,8 +49,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
     {
         _logger = logger;
         _tokenResolver = tokenResolver;
-        httpClient.BaseAddress = new Uri(platformSettings.Value.ApiStorageEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.Value.SubscriptionKey);
+        httpClient.BaseAddress = new Uri(platformSettings.CurrentValue.ApiStorageEndpoint);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         _client = httpClient;
@@ -166,10 +165,26 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
 
         while (!string.IsNullOrEmpty(queryResponse.Next))
         {
-            queryResponse = await QueryInstances(queryResponse.Next, authenticationMethod, cancellationToken);
+            queryResponse = await QueryInstances(
+                NextPageUrl(_client.BaseAddress, queryResponse.Next),
+                authenticationMethod,
+                cancellationToken
+            );
             instances.AddRange(queryResponse.Instances);
         }
         return instances;
+    }
+
+    /// <summary>
+    /// Storage answers with the full address of the next page, on its own host. The path and query go to the Storage
+    /// endpoint the app was given, which can be the egress proxy.
+    /// </summary>
+    internal static string NextPageUrl(Uri? storageEndpoint, string next)
+    {
+        Uri nextUrl = new(next, UriKind.RelativeOrAbsolute);
+        return storageEndpoint is not null && nextUrl.IsAbsoluteUri
+            ? new Uri(storageEndpoint, nextUrl.PathAndQuery).ToString()
+            : next;
     }
 
     private async Task<QueryResponse<Instance>> QueryInstances(
@@ -217,7 +232,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         );
 
         string processStateString = JsonConvert.SerializeObject(processState);
-        _logger.LogInformation($"update process state: {processStateString}");
 
         StringContent httpContent = new(processStateString, Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await _client.PutAsync(
@@ -283,7 +297,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
 
         var update = new ProcessStateUpdate { State = processState, Events = events };
         string updateString = JsonConvert.SerializeObject(update);
-        _logger.LogInformation($"update process state: {updateString}");
 
         StringContent httpContent = new(updateString, Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await SendStorageRequest(
@@ -358,9 +371,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
             return CreateInstanceResult(createdInstance, response);
         }
 
-        _logger.LogError(
-            $"Unable to create instance {response.StatusCode} - {await response.Content.ReadAsStringAsync(CancellationToken.None)}"
-        );
+        _logger.LogError("Creating an instance failed with status code {StatusCode}", response.StatusCode);
         throw await PlatformHttpException.Create(response, cancellationToken);
     }
 

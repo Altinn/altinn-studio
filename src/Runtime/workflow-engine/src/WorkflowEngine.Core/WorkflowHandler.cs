@@ -108,9 +108,13 @@ internal sealed class WorkflowHandler(
             return;
         }
 
-        // Abandoned is deliberately not in the Failed set: a dependency whose failure has been
-        // explicitly written off no longer condemns its dependents.
-        if (workflow.Dependencies?.Any(x => PersistentItemStatusMap.Failed.Contains(x.Status)) is true)
+        // The claim takes a workflow only when every dependency is finished, so an unfinished one was resumed after
+        // the claim. It condemns like a failed one, and the dependency-recovery sweep re-enqueues the workflow once
+        // its dependencies have completed.
+        if (
+            workflow.Dependencies?.Any(x => PersistentItemStatusMap.Failed.Contains(x.Status) || !x.Status.IsDone())
+            is true
+        )
         {
             workflow.Status = PersistentItemStatus.DependencyFailed;
 
@@ -135,6 +139,11 @@ internal sealed class WorkflowHandler(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // The heartbeat canceled this attempt because another worker may hold the workflow. A write-back would be
+            // refused, so stop as a refused write-back stops.
+            if (workflow.LeaseLost)
+                throw new LeaseLostException(workflow.DatabaseId);
+
             workflow.EngineActivity?.Errored(
                 errorType: workflow.CancellationRequestedAt is not null ? "canceled" : "shutdown",
                 errorMessage: "Canceled during processing"
@@ -204,7 +213,15 @@ internal sealed class WorkflowHandler(
             Metrics.WorkflowsDeferred.Add(1);
         }
 
-        await statusWriteBuffer.Submit(workflow, ct);
+        try
+        {
+            await statusWriteBuffer.Submit(workflow, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested && workflow.LeaseLost)
+        {
+            // The heartbeat found the lease gone just before the status above was set, and canceled the write-back.
+            throw new LeaseLostException(workflow.DatabaseId);
+        }
     }
 
     private async Task ProcessSteps(Workflow workflow, CancellationToken ct)
@@ -286,6 +303,7 @@ internal sealed class WorkflowHandler(
                 step.Status = workflow.CancellationRequestedAt is not null
                     ? PersistentItemStatus.Canceled
                     : PersistentItemStatus.Requeued;
+                step.InterruptedAt = timeProvider.GetUtcNow();
 
                 throw;
             }
@@ -313,6 +331,8 @@ internal sealed class WorkflowHandler(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            if (workflow.LeaseLost)
+                MarkLeaseLost(step.EngineActivity);
             throw;
         }
         catch (LeaseLostException)

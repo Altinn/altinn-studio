@@ -4,6 +4,8 @@
 //	apprelease render --image-labels <file> --out <dir> --org ... (see -h)
 //	  reads the release, and whether Studio built the image with its default Dockerfile, from the image's labels, as
 //	  docker image inspect prints them, and writes helmrelease.yaml into --out. SUBSCRIPTION_KEY is the app's APIM subscription key, which the chart gives the platform proxy.
+//	  --service-owner-host-names has the other names of each service owner that has any, as JSON such as
+//	  {"example-owner":["example-other"]}. Every app of a service owner answers on its own path on each of them.
 package main
 
 import (
@@ -64,8 +66,17 @@ func render(args []string) error {
 	flags.StringVar(&deployment.Deploy.BuildID, "build-id", "", "the deploy pipeline's build id")
 	flags.StringVar(&deployment.Deploy.Traceparent, "traceparent", "", "the deploy's W3C traceparent")
 	flags.StringVar(&deployment.Deploy.Tracestate, "tracestate", "", "the deploy's W3C tracestate")
+	hostNames := flags.String("service-owner-host-names", "",
+		`the other names of each service owner, as JSON such as {"example-owner":["example-other"]}`)
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("render: %w", err)
+	}
+	if *hostNames != "" {
+		var byOwner map[string][]string
+		if err := json.Unmarshal([]byte(*hostNames), &byOwner); err != nil {
+			return fmt.Errorf("render: read --service-owner-host-names: %w", err)
+		}
+		deployment.ServiceOwnerHostNames = byOwner[deployment.Org.String()]
 	}
 
 	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())

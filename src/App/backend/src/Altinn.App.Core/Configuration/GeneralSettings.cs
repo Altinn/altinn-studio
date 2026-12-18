@@ -32,7 +32,8 @@ public class GeneralSettings
     /// Gets or sets the host name. This is used for cookes,
     /// and might not be the full url you can access the app on.
     /// </summary>
-    public string HostName { get; set; } = "local.altinn.cloud";
+    // ! Runtime configuration supplies it, and the libraries refuse to start without it.
+    public string HostName { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets a value indicating whether to disable localtest validation on startup.
@@ -51,7 +52,8 @@ public class GeneralSettings
     /// {org}: Org from applicationmetadata.json<br />
     /// {app}: App from applicationmetadata.json<br />
     /// </remarks>
-    public string ExternalAppBaseUrl { get; set; } = "http://{hostName}/{org}/{app}/";
+    // ! Runtime configuration supplies it, and the libraries refuse to start without it.
+    public string ExternalAppBaseUrl { get; set; } = null!;
 
     /// <summary>
     /// Convenience method to get <see cref="ExternalAppBaseUrl" /> with segments replaced and trailing /
@@ -68,7 +70,8 @@ public class GeneralSettings
     /// <summary>
     /// Gets or sets the AltinnParty cookie name.
     /// </summary>
-    public string AltinnPartyCookieName { get; set; } = "AltinnPartyId";
+    // ! Runtime configuration supplies it, and the libraries refuse to start without it.
+    public string AltinnPartyCookieName { get; set; } = null!;
 
     /// <summary>
     /// Gets the altinn party cookie from kubernetes environment variables or appSettings if environment variable is missing.

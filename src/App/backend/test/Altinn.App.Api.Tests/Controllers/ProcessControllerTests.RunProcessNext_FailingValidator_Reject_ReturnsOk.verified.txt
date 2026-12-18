@@ -1,20 +1,20 @@
 ﻿{
   Activities: [
     {
-      Name: Authorization.Service.AuthorizeAction,
+      Name: authorization.authorize_action,
       IdFormat: W3C,
       Tags: [
         {
-          authorization.action: reject
+          altinn.authorization.action: reject
         },
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          instance.owner.party.id: 500600
+          altinn.instance.owner.party.id: 500600
         },
         {
-          task.id: Task_1
+          altinn.process.task.id: Task_1
         }
       ],
       HasParent: true
@@ -25,6 +25,36 @@
       IdFormat: W3C,
       Tags: [
         {
+          altinn.instance.guid: Guid_1
+        },
+        {
+          altinn.instance.owner.party.id: 500600
+        },
+        {
+          altinn.user.authentication.in_altinn_portal: true
+        },
+        {
+          altinn.user.authentication.level: 2
+        },
+        {
+          altinn.user.authentication.method: BankID
+        },
+        {
+          altinn.user.authentication.token.is_exchanged: false
+        },
+        {
+          altinn.user.authentication.token.issuer: Altinn
+        },
+        {
+          altinn.user.authentication.type: User
+        },
+        {
+          altinn.user.party.id: 500600
+        },
+        {
+          enduser.id: 1337
+        },
+        {
           http.request.method: PUT
         },
         {
@@ -32,9 +62,6 @@
         },
         {
           http.route: {org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process/next
-        },
-        {
-          instance.owner.party.id: 500600
         },
         {
           network.protocol.version: 1.1
@@ -53,146 +80,238 @@
         },
         {
           url.scheme: http
-        },
-        {
-          user.authentication.inAltinnPortal: true
-        },
-        {
-          user.authentication.level: 2
-        },
-        {
-          user.authentication.method: BankID
-        },
-        {
-          user.authentication.token.isExchanged: false
-        },
-        {
-          user.authentication.token.issuer: Altinn
-        },
-        {
-          user.authentication.type: User
-        },
-        {
-          user.id: 1337
-        },
-        {
-          user.party.id: 500600
         }
       ],
       HasParent: false
     },
     {
-      Name: PartyClient.GetParty,
-      IdFormat: W3C,
-      Tags: [
-        {
-          instance.owner.party.id: 500600
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.callback.command: AcquireProcessingStatus
+          altinn.process.callback.command: AcquireProcessingStatus
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.callback.command: CommitProcessState
+          altinn.process.callback.command: CommitProcessState
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.callback.command: DeleteDataOnProcessEnd
+          altinn.process.callback.command: DeleteDataOnProcessEnd
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.callback.command: ReleaseProcessingStatus
+          altinn.process.callback.command: ReleaseProcessingStatus
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.End,
+      Name: process.end,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.GenerateChangeEvent,
+      Name: process.generate_change_event,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.event.type: process_AbandonTask
+          altinn.process.event.type: process_AbandonTask
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.MoveToNext,
+      Name: process.get_all_flow_elements,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_all_flow_elements,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_altinn_task_extension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_altinn_task_extension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_end_event_ids,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_end_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_end_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_end_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_exclusive_gateways,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_exclusive_gateways,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_flow_element,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_flow_element,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_next_elements,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_next_task,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.action: reject
+          altinn.process.action: reject
+        },
+        {
+          altinn.process.current.element: Task_1
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Next,
+      Name: process.get_sequence_flows,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_start_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_start_events,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_task_ids,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_tasks,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_tasks,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_tasks,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.is_end_event,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.is_task,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.move_to_next,
+      IdFormat: W3C,
+      Tags: [
+        {
+          altinn.instance.guid: Guid_1
+        },
+        {
+          altinn.process.action: reject
+        }
+      ],
+      HasParent: true
+    },
+    {
+      Name: process.next,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.action: reject
+          altinn.process.action: reject
         }
       ],
       Events: [
@@ -217,15 +336,15 @@
       HasParent: true
     },
     {
-      Name: Process.Next,
+      Name: process.next,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.action: reject
+          altinn.process.action: reject
         }
       ],
       Events: [
@@ -250,129 +369,13 @@
       HasParent: true
     },
     {
-      Name: ProcessNavigator.GetNextTask,
+      Name: register.get_party,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
-        },
-        {
-          process.action: reject
-        },
-        {
-          process.current.element: Task_1
+          altinn.instance.owner.party.id: 500600
         }
       ],
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAllFlowElements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAllFlowElements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAltinnTaskExtension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAltinnTaskExtension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEventIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetExclusiveGateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetExclusiveGateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetFlowElement,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetFlowElement,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetNextElements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTaskIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetSequenceFlows,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsEndEvent,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsProcessTask,
-      IdFormat: W3C,
       HasParent: true
     }
   ],
@@ -383,6 +386,15 @@
       Measurements: [
         {
           Tags: [
+            {
+              altinn.user.authentication.token.is_exchanged: false
+            },
+            {
+              altinn.user.authentication.token.issuer: Altinn
+            },
+            {
+              altinn.user.authentication.type: User
+            },
             {
               http.request.method: PUT
             },
@@ -400,15 +412,6 @@
             },
             {
               url.scheme: http
-            },
-            {
-              user.authentication.token.isExchanged: false
-            },
-            {
-              user.authentication.token.issuer: Altinn
-            },
-            {
-              user.authentication.type: User
             }
           ]
         }

@@ -10,7 +10,6 @@ using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using AltinnCore.Authentication.Constants;
 using Xunit.Abstractions;
 using static Altinn.App.Core.Features.Auth.Authenticated;
 
@@ -182,10 +181,10 @@ public static class TestAuthentication
         Claim[] claims =
         [
             new(ClaimTypes.NameIdentifier, userId.ToString(), ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.UserId, userId.ToString(), ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.PartyID, partyId.ToString(), ClaimValueTypes.Integer32, iss),
-            new(AltinnCoreClaimTypes.AuthenticateMethod, "BankID", ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.AuthenticationLevel, authLevel.ToString(), ClaimValueTypes.Integer32, iss),
+            new(AltinnClaimTypes.UserId, userId.ToString(), ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.PartyId, partyId.ToString(), ClaimValueTypes.Integer32, iss),
+            new(AltinnClaimTypes.AuthenticationMethod, "BankID", ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.AuthenticationLevel, authLevel.ToString(), ClaimValueTypes.Integer32, iss),
             new("jti", Guid.NewGuid().ToString(), ClaimValueTypes.String, iss),
             new(JwtClaimTypes.Scope, "altinn:portal/enduser", ClaimValueTypes.String, iss),
         ];
@@ -267,11 +266,11 @@ public static class TestAuthentication
         Claim[] claims =
         [
             new(ClaimTypes.NameIdentifier, userId.ToString(), ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.UserId, userId.ToString(), ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.UserName, username, ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.PartyID, partyId.ToString(), ClaimValueTypes.Integer32, iss),
-            new(AltinnCoreClaimTypes.AuthenticateMethod, "Mock", ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.AuthenticationLevel, "0", ClaimValueTypes.Integer32, iss),
+            new(AltinnClaimTypes.UserId, userId.ToString(), ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.UserName, username, ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.PartyId, partyId.ToString(), ClaimValueTypes.Integer32, iss),
+            new(AltinnClaimTypes.AuthenticationMethod, "Mock", ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.AuthenticationLevel, "0", ClaimValueTypes.Integer32, iss),
             new("jti", Guid.NewGuid().ToString(), ClaimValueTypes.String, iss),
             new(JwtClaimTypes.Scope, "altinn:portal/enduser", ClaimValueTypes.String, iss),
         ];
@@ -350,9 +349,9 @@ public static class TestAuthentication
             new("token_type", AuthorizationSchemes.Bearer, ClaimValueTypes.String, iss),
             new("client_id", Guid.NewGuid().ToString(), ClaimValueTypes.String, iss),
             new("consumer", consumer, ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.OrgNumber, orgNumber, ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.AuthenticateMethod, "maskinporten", ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.AuthenticationLevel, "3", ClaimValueTypes.Integer32, iss),
+            new(AltinnClaimTypes.OrgNumber, orgNumber, ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.AuthenticationMethod, "maskinporten", ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.AuthenticationLevel, "3", ClaimValueTypes.Integer32, iss),
             new(JwtClaimTypes.Issuer, iss, ClaimValueTypes.String, iss),
             new("jti", Guid.NewGuid().ToString(), ClaimValueTypes.String, iss),
         ];
@@ -430,10 +429,10 @@ public static class TestAuthentication
             new("token_type", AuthorizationSchemes.Bearer, ClaimValueTypes.String, iss),
             new("client_id", Guid.NewGuid().ToString(), ClaimValueTypes.String, iss),
             new("consumer", consumer, ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.Org, org, ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.OrgNumber, orgNumber, ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.AuthenticateMethod, "maskinporten", ClaimValueTypes.String, iss),
-            new(AltinnCoreClaimTypes.AuthenticationLevel, "3", ClaimValueTypes.Integer32, iss),
+            new(AltinnClaimTypes.Org, org, ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.OrgNumber, orgNumber, ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.AuthenticationMethod, "maskinporten", ClaimValueTypes.String, iss),
+            new(AltinnClaimTypes.AuthenticationLevel, "3", ClaimValueTypes.Integer32, iss),
             new(JwtClaimTypes.Issuer, iss, ClaimValueTypes.String, iss),
             new("jti", Guid.NewGuid().ToString(), ClaimValueTypes.String, iss),
         ];
@@ -510,9 +509,9 @@ public static class TestAuthentication
             { JwtClaimTypes.Scope, scope },
             { "client_id", Guid.NewGuid().ToString() },
             { "jti", Guid.NewGuid().ToString() },
-            { AltinnCoreClaimTypes.OrgNumber, supplierOrgNumber },
-            { AltinnCoreClaimTypes.AuthenticateMethod, "maskinporten" },
-            { AltinnCoreClaimTypes.AuthenticationLevel, 3 },
+            { AltinnClaimTypes.OrgNumber, supplierOrgNumber },
+            { AltinnClaimTypes.AuthenticationMethod, "maskinporten" },
+            { AltinnClaimTypes.AuthenticationLevel, 3 },
         };
 
         var authorizationDetails = new SystemUserAuthorizationDetailsClaim(

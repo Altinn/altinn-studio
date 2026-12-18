@@ -11,10 +11,10 @@ namespace Altinn.App.Core.Features.Process;
 public interface IOnTaskAbandoningHandler : IProcessStepConfigurable
 {
     /// <summary>
-    /// Determines whether the hook should run for the given task ID. At most one implementation may run for a task; if
-    /// more than one returns true for a task in the process definition, the app does not start. The app calls this when
-    /// it plans a transition that abandons the task, and again when the hook runs, so the answer must depend on the
-    /// task ID alone.
+    /// Determines whether the hook should run for the given task ID. Every implementation that returns true for a
+    /// task runs, in registration order, in one workflow step, until one fails. The app calls this when it plans a
+    /// transition that abandons the task, and again when the hook runs, so the answer must depend on the task ID
+    /// alone.
     /// </summary>
     /// <param name="taskId">The task ID to check.</param>
     /// <returns>True if the hook should run for this task; otherwise, false.</returns>
@@ -65,9 +65,10 @@ public sealed class OnTaskAbandoningContext
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The key covers the whole hook, which runs as one step. A hook that makes several outbound calls derives one
-    /// key per call, for example from the step id and a name for the call, so that the receivers tell the calls
-    /// apart. A retry runs the whole hook again, including the calls that succeeded before the one that failed.
+    /// The key covers the whole hook, which runs as one step, and every implementation that runs in the step gets
+    /// the same one. A hook that makes several outbound calls, from one implementation or several, derives one key
+    /// per call, for example from the step id and a name for the call, so that the receivers tell the calls apart.
+    /// A retry runs the whole hook again, including the calls that succeeded before the one that failed.
     /// Work that needs each call to run once, such as sending and then polling, belongs in pipeline stages, which
     /// never run again once they complete; see
     /// <a href="https://github.com/Altinn/altinn-studio/blob/main/src/App/backend/docs/service-task-pipelines.md#stages-durability-and-idempotency">service task pipelines</a>.

@@ -40,13 +40,24 @@ static class Workload
     /// meter. It's created once per process, so that every meter provider in the process sees one gauge, as with
     /// several test hosts.
     /// </summary>
-    public static ObservableGauge<double> StartTime { get; } =
-        _meter.CreateObservableGauge(
+    public static ObservableGauge<double> StartTime { get; } = CreateStartTime(_meter);
+
+    /// <summary>
+    /// The <c>altinn.workload.start_time</c> gauge on a meter of the caller's, for a process whose collectors keep only
+    /// the metrics of its own meter, such as an app's. Create it once per process.
+    /// </summary>
+    /// <param name="meter">The meter to report it on.</param>
+    /// <returns>The gauge.</returns>
+    public static ObservableGauge<double> CreateStartTime(Meter meter)
+    {
+        ArgumentNullException.ThrowIfNull(meter);
+        return meter.CreateObservableGauge(
             StartTimeMetricName,
             static () => _startTime,
             unit: "s",
             description: "Process start time in seconds since the Unix epoch."
         );
+    }
 
     private static double ResolveProcessStartTime()
     {
