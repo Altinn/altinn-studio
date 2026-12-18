@@ -38,21 +38,6 @@ type TrailStepRowProps = {
   isActive: boolean;
 };
 
-// Inline backup styles for the dot. CSS-modules can lose to cascading
-// parent rules in this codebase (the assistantMessage ancestor styles
-// list-element descendants aggressively). Width/height/display set
-// inline always win over class rules, so even if the module's `.dot`
-// class were ever to fail to apply we'd still get a 12px round element.
-const DOT_BACKUP_STYLE = {
-  display: 'block',
-  width: 12,
-  height: 12,
-  minWidth: 12,
-  minHeight: 12,
-  flex: '0 0 12px',
-  borderRadius: '50%',
-} as const;
-
 function TrailStepRow({ step, isActive }: TrailStepRowProps): ReactElement {
   const stepClass = isActive ? `${classes.step} ${classes.stepActive}` : classes.step;
   const dotClass = isActive
@@ -61,12 +46,7 @@ function TrailStepRow({ step, isActive }: TrailStepRowProps): ReactElement {
   const labelClass = isActive ? `${classes.label} ${classes.labelActive}` : classes.label;
   return (
     <div className={stepClass} role='listitem'>
-      <div
-        className={dotClass}
-        aria-hidden={true}
-        data-testid='activity-trail-dot'
-        style={DOT_BACKUP_STYLE}
-      />
+      <div className={dotClass} aria-hidden={true} data-testid='activity-trail-dot' />
       <span className={labelClass}>{step.message}</span>
       <span className={classes.timestamp}>{formatElapsed(step.offsetMs)}</span>
     </div>
