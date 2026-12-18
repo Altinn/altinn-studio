@@ -160,15 +160,25 @@ public sealed class LocalRunAcceptanceTests : IDisposable
         Assert.IsType<LocalRunDecision.WithoutRuntimeVersion>(Decide());
     }
 
-    [Fact]
-    public void A_v9_app_gets_runtime_version_9_when_the_developer_names_it()
+    // The v9 libraries name runtime version 9 themselves when an IDE or dotnet run starts the app, so naming it changes
+    // nothing for an app whose files show a version of the libraries on it.
+    [Theory]
+    [InlineData("9.0.0-rc.1", "Altinn.Application")]
+    [InlineData("9.0.0", "Altinn.Application")]
+    [InlineData("9.4.2", "Altinn.Application")]
+    [InlineData("[9.0.0]", "Altinn.Application")]
+    [InlineData("9.0.0", "App")]
+    public void A_v9_app_gets_the_same_setup_when_runtime_version_9_is_named(string version, string assemblyName)
     {
-        Library("9.0.0");
+        Library(version, assemblyName);
 
-        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide(declared: 9));
+        var named = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide(declared: 9));
+        var fromFiles = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
 
-        Assert.Equal(9, decision.RuntimeVersion);
-        Assert.Null(decision.Release);
+        Assert.Equal(9, named.RuntimeVersion);
+        Assert.Equal(fromFiles.RuntimeVersion, named.RuntimeVersion);
+        Assert.Equal(fromFiles.Release?.Reason, named.Release?.Reason);
+        Assert.Equal(fromFiles.Release?.Details, named.Release?.Details);
     }
 
     [Fact]

@@ -92,6 +92,8 @@ public sealed class AppConfigurationTests : IDisposable
 
         Assert.Contains(reason, exception.Message, StringComparison.Ordinal);
         Assert.Contains("released without a runtime version", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'studioctl app run --runtime-version 9'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'studioctl app env --runtime-version 9'", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
