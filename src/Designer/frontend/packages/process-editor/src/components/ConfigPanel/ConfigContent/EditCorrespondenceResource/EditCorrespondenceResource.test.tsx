@@ -5,13 +5,46 @@ import { textMock } from '@designer/testing/mocks/i18nMock';
 import { EditCorrespondenceResource } from './EditCorrespondenceResource';
 import { createBpmnTestModeler } from '../../../../../test/createBpmnTestModeler';
 
-const fieldLabel = textMock('process_editor.configuration_panel.correspondence_resource');
+const fieldLabel = textMock('process_editor.configuration_panel.correspondence_resource_receipt');
 const globalLabel = textMock('process_editor.configuration_panel.environment_config.scope_global');
 const stagingLabel = textMock(
   'process_editor.configuration_panel.environment_config.scope_staging',
 );
 
 describe('EditCorrespondenceResource', () => {
+  it('describes the resource as a receipt on a signing task', async () => {
+    const user = userEvent.setup();
+    renderEditCorrespondenceResource();
+
+    await user.click(screen.getByRole('button', { name: fieldLabel }));
+
+    expect(
+      screen.getByText(
+        textMock('process_editor.configuration_panel.correspondence_resource_receipt_description'),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('uses the user-controlled signing texts on a user-controlled signing task', async () => {
+    const user = userEvent.setup();
+    renderEditCorrespondenceResource({ isUserControlledSigningTask: true });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: textMock('process_editor.configuration_panel.correspondence_resource'),
+      }),
+    );
+
+    expect(
+      screen.getByText(
+        textMock('process_editor.configuration_panel.correspondence_resource_description'),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: fieldLabel })).not.toBeInTheDocument();
+  });
+
   it('shows default and environment-specific resources', async () => {
     const user = userEvent.setup();
     renderEditCorrespondenceResource();
@@ -65,7 +98,7 @@ describe('EditCorrespondenceResource', () => {
   });
 });
 
-function renderEditCorrespondenceResource() {
+function renderEditCorrespondenceResource({ isUserControlledSigningTask = false } = {}) {
   const modeler = createBpmnTestModeler('bpmn:Task');
   const correspondenceResource = [
     { value: 'resource-global' },
@@ -83,6 +116,8 @@ function renderEditCorrespondenceResource() {
   modeler.businessObject.extensionElements = modeler.moddle.create('bpmn:ExtensionElements', {
     values: [taskExtension],
   });
-  render(<EditCorrespondenceResource />, { wrapper: modeler.Wrapper });
+  render(<EditCorrespondenceResource isUserControlledSigningTask={isUserControlledSigningTask} />, {
+    wrapper: modeler.Wrapper,
+  });
   return modeler;
 }
