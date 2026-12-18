@@ -35,8 +35,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `altinn.app_lib.processes.ended` and `altinn.app_lib.processes.duration` record each process end again, and `altinn.app_lib.processes.started` no longer counts an instantiation that then fails. ([#20672](https://github.com/Altinn/altinn-studio/issues/20672))
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- An app whose own `IAppResources` returns layouts with comments or trailing commas no longer refuses to start because of a PDF service task's `pdfLayoutName`, and its forms load. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
-- An app with `AddEFormidling()` whose eFormidling task is turned off for the environment starts without `EFormidlingClientSettings:BaseUrl`, such as in a local run. An app's own scoped `IEFormidlingService` no longer stops startup. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 
 ### Removed
 

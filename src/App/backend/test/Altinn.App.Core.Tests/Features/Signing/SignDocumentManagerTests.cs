@@ -722,30 +722,60 @@ public sealed class SignDocumentManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task SynchronizeSigneeContextsWithSignDocuments_LogsCountsButNoSigneeOrDocument()
+    public async Task SynchronizeSigneeContextsWithSignDocuments_LogsIdsAndCountsButNoSigneeOrDocument()
     {
         var logger = new FakeLogger<SigningService>();
         var manager = new SignDocumentManager(_altinnPartyClient.Object, _appMetadata.Object, logger);
-        var signeeContext = CreateSigneeContext("Task_1", CreatePersonSignee("12345678901", "Test Person"));
+        PersonSignee personSignee = CreatePersonSignee("12345678901", "Test Person");
+        personSignee.Party.PartyId = 50001;
+        var signeeContext = CreateSigneeContext("Task_1", personSignee);
+        SignDocument personDocument = CreateSignDocument("12345678901", null, null);
+        personDocument.Id = "11111111-1111-1111-1111-111111111111";
+        SignDocument otherPersonDocument = CreateSignDocument("10987654321", null, null);
+        otherPersonDocument.Id = "22222222-2222-2222-2222-222222222222";
+        SignDocument orgDocument = CreateSignDocument(null, "310000001", null);
+        orgDocument.Id = "33333333-3333-3333-3333-333333333333";
 
         await manager.SynchronizeSigneeContextsWithSignDocuments(
             "Task_1",
             [signeeContext],
-            [CreateSignDocument("12345678901", null, null), CreateSignDocument("10987654321", null, null)],
+            [personDocument, otherPersonDocument, orgDocument],
             CancellationToken.None
         );
 
         IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
+        FakeLogRecord synchronizing = Assert.Single(records, r => r.Message.StartsWith("Synchronizing"));
+        Assert.Equal(
+            "Synchronizing 1 signee contexts for parties 50001 with 3 sign documents "
+                + "11111111-1111-1111-1111-111111111111, 22222222-2222-2222-2222-222222222222, "
+                + "33333333-3333-3333-3333-333333333333 for task Task_1.",
+            synchronizing.Message
+        );
         Assert.Contains(
             records,
-            r => r.Message == "Synchronizing 1 signee contexts with 2 sign documents for task Task_1."
+            r =>
+                r.Message
+                == "Creating signee context from sign document 22222222-2222-2222-2222-222222222222 "
+                    + "for organisation (null) for task Task_1."
         );
-        Assert.Contains(records, r => r.Message == "Creating signee context from a sign document for task Task_1.");
+        Assert.Contains(
+            records,
+            r =>
+                r.Message
+                == "Creating signee context from sign document 33333333-3333-3333-3333-333333333333 "
+                    + "for organisation 310000001 for task Task_1."
+        );
         foreach (FakeLogRecord record in records)
         {
             Assert.DoesNotContain("12345678901", record.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("10987654321", record.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("Test Person", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Organization", record.Message, StringComparison.Ordinal);
+            foreach (KeyValuePair<string, string?> pair in record.StructuredState ?? [])
+            {
+                Assert.DoesNotContain("12345678901", pair.Value ?? "", StringComparison.Ordinal);
+                Assert.DoesNotContain("10987654321", pair.Value ?? "", StringComparison.Ordinal);
+            }
         }
     }
 
