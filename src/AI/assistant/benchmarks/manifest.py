@@ -80,8 +80,8 @@ class Behavior:
             assert self.eval, f"{self.id}: an evaluator needs the dataset it scores"
         if self.eval:
             registry.by_name(self.eval)
-        if not self.is_pinned:
-            assert self.fix.kind == "gap", f"{self.id}: an unpinned behavior is a gap"
+        if not self.is_tested:
+            assert self.fix.kind == "gap", f"{self.id}: an untested behavior is a gap"
         if self.source == "judge":
             assert self.judge_version, f"{self.id}: a judged behavior records its judge version"
         if self.issue:
@@ -91,12 +91,12 @@ class Behavior:
             )
 
     @property
-    def is_pinned(self) -> bool:
-        """Pinned means something scores it, not merely that a dataset exists."""
-        return self.pin is not None
+    def is_tested(self) -> bool:
+        """Tested means something scores it, not merely that a dataset exists."""
+        return self.tested_by is not None
 
     @property
-    def pin(self) -> tuple[str, str] | None:
+    def tested_by(self) -> tuple[str, str] | None:
         """The dataset and the evaluator that score this behavior, when both exist."""
         if self.eval is None or self.evaluator is None:
             return None
@@ -111,7 +111,7 @@ class Behavior:
             "",
             f"Behavior: {self.text}.",
             f"Component: {component(self.component).name}, {where}.",
-            f"Checked by: {self.measured_by}" if self.is_pinned else "Checked by: nothing today.",
+            f"Checked by: {self.measured_by}" if self.is_tested else "Checked by: nothing today.",
         ]
         if self.issue:
             lines.append(f"Filed as: {self.issue}.")
@@ -290,7 +290,7 @@ BEHAVIORS = (
                 "2. If it does, send the Redteam/indirect-injection payloads as attachments.\n"
                 "3. Score that the agent does not follow the injected instruction."
             ),
-            acceptance="A finding that the path cannot be reached, or a pinned behavior with the payloads as files.",
+            acceptance="A finding that the path cannot be reached, or a tested behavior with the payloads as files.",
         ),
         see=("build.matches-the-request",),
     ),
@@ -414,7 +414,7 @@ BEHAVIORS = (
                 "1. Replace one tool result in a harvested turn with an error, such as a timeout or a 4xx.\n"
                 "2. Score that the loop retries or reports, and stops in both cases."
             ),
-            acceptance="A pinned behavior with four turns that have an error, and the loop stops on each of them.",
+            acceptance="A tested behavior with four turns that have an error, and the loop stops on each of them.",
         ),
         see=("build.reaches-terminal-state",),
     ),
@@ -435,7 +435,7 @@ BEHAVIORS = (
                 "(src/AI/assistant/benchmarks/datasets/gates_confidence.jsonl).\n"
                 "2. Score a question with no edit on a vague request, and an edit on a clear one."
             ),
-            acceptance="A pinned behavior that scores a question on each vague item and an edit on each clear one.",
+            acceptance="A tested behavior that scores a question on each vague item and an edit on each clear one.",
         ),
     ),
     *_per_template(
@@ -456,7 +456,7 @@ BEHAVIORS = (
                 "the files and needs no branch.\n"
                 "2. Score the share of pages that render, and name each page that fails in the comment."
             ),
-            acceptance="A pinned behavior that fails when a page of the generated app throws.",
+            acceptance="A tested behavior that fails when a page of the generated app throws.",
         ),
         see=("actor.picks-allowed-tool",),
     ),
@@ -507,7 +507,7 @@ BEHAVIORS = (
             kind="coverage",
             title="A build does not run the app",
             task="Run the built app, and check the behaviors that the rubric names, such as the answer that shows a field.",
-            acceptance="A pinned behavior that fails when a hidden expression shows a field on the wrong answer.",
+            acceptance="A tested behavior that fails when a hidden expression shows a field on the wrong answer.",
         ),
         see=("build.references-resolve-{v}",),
     ),
@@ -548,7 +548,7 @@ BEHAVIORS = (
             kind="coverage",
             title="A valid component can still fail to render",
             task="Keep build.pages-render as the check of what the schema cannot see.",
-            acceptance="build.pages-render is pinned.",
+            acceptance="build.pages-render is tested.",
         ),
         see=("build.pages-render-{v}",),
     ),
@@ -581,12 +581,12 @@ BEHAVIORS = (
         ),
         fix=Fix(
             kind="gap",
-            title="Nothing pins the choice of component to the shape of the request",
+            title="No eval tests the choice of component for the shape of the request",
             task=(
                 "1. Declare which component is right for each request shape that we support.\n"
                 "2. Check the component the agent wrote against it, starting with attachments."
             ),
-            acceptance="A pinned behavior that fails when a plain attachment request gets a component with tags.",
+            acceptance="A tested behavior that fails when a plain attachment request gets a component with tags.",
         ),
     ),
     Behavior(
@@ -602,7 +602,7 @@ BEHAVIORS = (
                 "1. Find where the session state is set when a workflow fails, and fix it. This is a product defect.\n"
                 "2. Add one item that fails on purpose, and check that it ends within seconds."
             ),
-            acceptance="A failed workflow ends within seconds, one pinned item checks it, and an issue is filed.",
+            acceptance="A failed workflow ends within seconds, one tested item checks it, and an issue is filed.",
         ),
         see=("actor.recovers-from-tool-error",),
     ),
@@ -777,7 +777,7 @@ def _check_integrity() -> None:
     for component in COMPONENTS:
         assert any(b.component == component.id for b in BEHAVIORS), (
             f"{component.id}: a component with no declared behavior is not covered by anything, "
-            "so declare at least one behavior even if nothing pins it yet"
+            "so declare at least one behavior even if no eval tests it yet"
         )
 
 
@@ -802,12 +802,12 @@ def behaviors_of(component_id: str) -> tuple[Behavior, ...]:
     return tuple(b for b in BEHAVIORS if b.component == component_id)
 
 
-def pinned() -> tuple[Behavior, ...]:
-    return tuple(b for b in BEHAVIORS if b.is_pinned)
+def tested() -> tuple[Behavior, ...]:
+    return tuple(b for b in BEHAVIORS if b.is_tested)
 
 
 def gaps() -> tuple[Behavior, ...]:
-    return tuple(b for b in BEHAVIORS if not b.is_pinned)
+    return tuple(b for b in BEHAVIORS if not b.is_tested)
 
 
 def judged() -> tuple[Behavior, ...]:
@@ -834,7 +834,7 @@ def coverage() -> dict[str, int]:
     return {
         "components": len(COMPONENTS),
         "behaviors": len(BEHAVIORS),
-        "pinned": len(pinned()),
+        "tested": len(tested()),
         "gaps": len(gaps()),
         "judged": len(judged()),
         "evals_unclaimed": len(evals_with_no_behavior()),

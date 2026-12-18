@@ -73,7 +73,8 @@ public sealed class RestoreResultTests
             .LostDependencies(
                 new PackageUsage(graph, used),
                 Assert.IsType<ResolvedPackages>(after.Packages),
-                AppPath.Parse(AppPaths.Project)
+                AppPath.Parse(AppPaths.Project),
+                TestContext.Current.CancellationToken
             )
             .ToList();
 
@@ -122,7 +123,8 @@ public sealed class RestoreResultTests
         var warnings = V9Packages.LostDependencies(
             new PackageUsage(Assert.IsType<ResolvedPackages>(before.Packages), used),
             Assert.IsType<ResolvedPackages>(after.Packages),
-            AppPath.Parse(AppPaths.Project)
+            AppPath.Parse(AppPaths.Project),
+            TestContext.Current.CancellationToken
         );
 
         var warning = Assert.Single(warnings);
@@ -157,7 +159,8 @@ public sealed class RestoreResultTests
         var warnings = V9Packages.LostDependencies(
             new PackageUsage(Assert.IsType<ResolvedPackages>(before.Packages), used),
             Assert.IsType<ResolvedPackages>(after.Packages),
-            AppPath.Parse(AppPaths.Project)
+            AppPath.Parse(AppPaths.Project),
+            TestContext.Current.CancellationToken
         );
 
         Assert.Empty(warnings);
@@ -217,7 +220,8 @@ public sealed class RestoreResultTests
         var warnings = V9Packages.LostDependencies(
             original,
             Assert.IsType<ResolvedPackages>(after.Packages),
-            AppPath.Parse(AppPaths.Project)
+            AppPath.Parse(AppPaths.Project),
+            token
         );
 
         if (warn)

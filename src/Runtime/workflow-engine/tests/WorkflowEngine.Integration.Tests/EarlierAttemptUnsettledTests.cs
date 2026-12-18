@@ -20,7 +20,7 @@ namespace WorkflowEngine.Integration.Tests;
 /// What <see cref="CommandExecutionContext.EarlierAttemptUnsettled"/> each attempt of a step is given, on every path
 /// that runs a step again. Each test creates its own engine host, since some stop it or run two.
 /// </summary>
-public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
+public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime, IEngineDatabaseFixture
 {
     private const string TestNamespace = "ttd:earlier-attempt-tests";
 
@@ -32,6 +32,8 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
     private static string WorkflowsPath => $"/api/v1/{Uri.EscapeDataString(TestNamespace)}/workflows";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
+
+    public string EngineConnectionString => _postgres.GetConnectionString();
 
     public async ValueTask InitializeAsync()
     {

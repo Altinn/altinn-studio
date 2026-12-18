@@ -47,13 +47,15 @@ internal static class RemovedEFormidlingApis
             )
                 .Concat(MethodDeclarations(file.Root, Shipment, parameters: 1))
                 .Concat(
-                    from method in file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                    where
-                        method.Identifier.Text == Shipment
-                        && method.ParameterList.Parameters is [{ Type: var first }, _]
-                        && Simple(first) == "Instance"
-                        && first is IdentifierNameSyntax or QualifiedNameSyntax
-                    select new ApiUse(method, Shipment)
+                    !CSharpFileIndex.Of(file.Root).HasIdentifier(Shipment)
+                        ? []
+                        : from method in file.Root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                        where
+                            method.Identifier.Text == Shipment
+                            && method.ParameterList.Parameters is [{ Type: var first }, _]
+                            && Simple(first) == "Instance"
+                            && first is IdentifierNameSyntax or QualifiedNameSyntax
+                        select new ApiUse(method, Shipment)
                 )
     )
     {
@@ -124,13 +126,23 @@ internal static class RemovedEFormidlingApis
         "Altinn.Common.EFormidlingClient.Models",
     ];
 
+    private static readonly IReadOnlySet<string> _nestedStatusTypes = Names("Content", "Sort", "Pageable");
+    private static readonly IReadOnlySet<string> _arkivmeldingLists = Names(
+        "Mappe",
+        "Basisregistrering",
+        "Dokumentbeskrivelse"
+    );
+    private static readonly IReadOnlySet<string> _dpf = Names("DPF");
+    private static readonly IReadOnlySet<string> _arkivmelding = Names("Arkivmelding");
+    private static readonly IReadOnlySet<string> _arkivmeldingMembers = Names("Sikkerhetsnivaa", "DPF");
+
     /// <summary>The types are in <c>Statuses</c> in v9, and the JSON is the same.</summary>
     public static readonly RemovedApi NestedStatusTypes = new(
         "v9.api.useNestedStatusTypes",
         "These eFormidling status models are now nested inside the Statuses class they describe: Content "
             + "is Statuses.Entry, Sort is Statuses.SortInfo, and Pageable is Statuses.PageInfo. Statuses "
             + "itself is unchanged, and so is the JSON on the wire. Qualify these usages:",
-        file => Uses(file, _models) ? TypeReferences(file.Root, Names("Content", "Sort", "Pageable")) : []
+        file => Uses(file, _models) ? TypeReferences(file.Root, _nestedStatusTypes) : []
     );
 
     /// <summary>The Noark 5 schema has always let them repeat.</summary>
@@ -144,10 +156,7 @@ internal static class RemovedEFormidlingApis
             + "to the registration. The elements of these types are now also emitted in the schema's "
             + "sequence rather than sorted by name, which needs nothing from you unless your app reads the "
             + "generated XML back. Apps that carry their own copy of these models are unaffected:",
-        file =>
-            Uses(file, _models)
-                ? TypeReferences(file.Root, Names("Mappe", "Basisregistrering", "Dokumentbeskrivelse"))
-                : []
+        file => Uses(file, _models) ? TypeReferences(file.Root, _arkivmeldingLists) : []
     );
 
     private static readonly string[] _sbd =
@@ -168,8 +177,8 @@ internal static class RemovedEFormidlingApis
             + "Arkivmelding and still serializes to \"arkivmelding\". Rename these usages:",
         file =>
             Uses(file, _sbd)
-                ? TypeReferences(file.Root, Names("DPF"))
-                    .Concat(InitializerMembers(file.Root, Names("Arkivmelding"), Names("Sikkerhetsnivaa", "DPF")))
+                ? TypeReferences(file.Root, _dpf)
+                    .Concat(InitializerMembers(file.Root, _arkivmelding, _arkivmeldingMembers))
                 : []
     );
 

@@ -12,7 +12,7 @@ import {
 } from '@designer/components';
 import { Trans, useTranslation } from 'react-i18next';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { altinnDocsUrl } from 'app-shared/ext-urls';
+import { useAppDocsUrl } from 'app-development/hooks/useAppDocsUrl';
 import { useUndeployMutation } from '../../../../hooks/mutations/useUndeployMutation';
 import classes from './UndeployDialog.module.css';
 
@@ -53,8 +53,9 @@ export const UndeployDialog = ({
 
 const Consequences = (): ReactElement => {
   const { t } = useTranslation();
-  const changeAccessUrl = altinnDocsUrl({
-    relativeUrl: 'altinn-studio/v8/reference/logic/instantiation/',
+  const changeAccessUrl = useAppDocsUrl({
+    v8: 'altinn-studio/v8/reference/logic/instantiation/',
+    v9: 'altinn-studio/v9/develop-a-service/reference/configuration/instantiation-validation/',
   });
 
   return (

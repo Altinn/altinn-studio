@@ -13,11 +13,18 @@ import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 import { ServerCodes } from 'app-shared/enums/ServerCodes';
 import userEvent from '@testing-library/user-event';
 import { OrgContext } from 'admin/contexts/OrgContext';
+import { altinnDocsUrl } from 'app-shared/ext-urls';
 
 const env = 'test';
 const envTitle = `${textMock('general.test_environment_alt').toLowerCase()} ${env.toUpperCase()}`;
 const orgFullName = 'Test Org Full Name';
 const range = 5;
+const noDataMetric = {
+  name: 'altinn_app_lib_processes_started',
+  timestamps: [],
+  counts: [],
+  bucketSize: 5,
+};
 
 const orgMock = {
   username: org,
@@ -357,6 +364,25 @@ describe('AppMetrics', () => {
         const metricElement = screen.getByText(textMock(`admin.metrics.${metric.name}`));
         expect(metricElement).toBeInTheDocument();
       });
+    });
+
+    it('links to the v9 monitoring docs for an app on v9 when there is no data', () => {
+      const queryClient = createQueryClientMock();
+      queryClient.setQueryData([QueryKey.AppMetrics, org, env, app, range], [noDataMetric]);
+      queryClient.setQueryData([QueryKey.AppMetadata, org, env, app], {
+        id: `${org}/${app}`,
+        org,
+        altinnNugetVersion: '9.0.0.175',
+      });
+
+      renderAppMetrics(queryClient);
+
+      expect(
+        screen.getByRole('link', { name: textMock('admin.metrics.app.no_data_link') }),
+      ).toHaveAttribute(
+        'href',
+        altinnDocsUrl({ relativeUrl: 'altinn-studio/v9/manage-a-service/monitor-and-instrument/' }),
+      );
     });
   });
 

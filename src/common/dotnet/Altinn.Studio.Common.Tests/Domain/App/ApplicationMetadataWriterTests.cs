@@ -399,4 +399,75 @@ public sealed class ApplicationMetadataWriterTests
         Assert.False(new V8ApplicationMetadataWriter(secondEdit).RemoveEFormidling());
         Assert.Same(second.Content, secondEdit.ToContent());
     }
+
+    [Fact]
+    public void TheCountsAndTheRequiredActionsOfADataTypeAreReadAsTheAppReadsThem()
+    {
+        var document = Items(
+            """{"id":"a"},{"id":"b","MinCount":1,"maxCount":3,"actionRequiredToRead":"read","ActionRequiredToWrite":" "},{"id":"c","minCount":"1"},{"id":"d","actionRequiredToRead":1},{"id":"e","maxCount":1,"maxCount":2}"""
+        );
+        var parser = new V9ApplicationMetadataParser(document);
+
+        Assert.True(parser.TryParseAccess(document.DataTypes[0], out var none, out _));
+        Assert.Equal(
+            (0, 0, null, null),
+            (none.MinCount, none.MaxCount, none.ActionRequiredToRead, none.ActionRequiredToWrite)
+        );
+        Assert.True(parser.TryParseAccess(document.DataTypes[1], out var written, out _));
+        Assert.Equal(
+            (1, 3, "read", null),
+            (written.MinCount, written.MaxCount, written.ActionRequiredToRead, written.ActionRequiredToWrite)
+        );
+        Assert.False(parser.TryParseAccess(document.DataTypes[2], out _, out var count));
+        Assert.Equal((AppFileProblemKind.WrongType, "/dataTypes/2/minCount"), (count.Kind, count.Path));
+        Assert.False(parser.TryParseAccess(document.DataTypes[3], out _, out var action));
+        Assert.Equal((AppFileProblemKind.WrongType, "/dataTypes/3/actionRequiredToRead"), (action.Kind, action.Path));
+        Assert.False(parser.TryParseAccess(document.DataTypes[4], out _, out var repeated));
+        Assert.Equal(AppFileProblemKind.Repeated, repeated.Kind);
+    }
+
+    [Fact]
+    public void ACountAndARequiredActionAreSetInPlaceOfWhatIsWrittenOrAdded()
+    {
+        var document = Items("""{"id":"a","minCount":0,"ActionRequiredToRead":null},{"id":"b"}""");
+        var edit = document.Edit();
+        var writer = new V9ApplicationMetadataWriter(edit);
+
+        writer.SetMinCount(document.DataTypes[0], 1);
+        writer.SetActionRequiredToRead(document.DataTypes[0], "read \"it\"");
+        writer.SetActionRequiredToWrite(document.DataTypes[0], "write");
+        writer.SetMinCount(document.DataTypes[1], 2);
+
+        Assert.Equal(
+            Items(
+                """{"id":"a","minCount":1,"ActionRequiredToRead":"read \"it\"","actionRequiredToWrite":"write"},{"id":"b","minCount":2}"""
+            ).Content.Value,
+            edit.ToContent().Value
+        );
+    }
+
+    [Fact]
+    public void AnAppOwnedDataTypeIsAddedAfterTheOnesTheFileHas()
+    {
+        var document = Items("""{"id":"a"}""");
+        var edit = document.Edit();
+
+        new V9ApplicationMetadataWriter(edit).AddAppOwnedDataType("b", ["Task_1"], "read", "write", 3);
+
+        var after = Items(
+            """{"id":"a"},{ "id": "b", "allowedContentTypes": ["application/json"], "allowedContributors": ["app:owned"], "actionRequiredToRead": "read", "actionRequiredToWrite": "write", "taskIds": ["Task_1"], "maxCount": 3, "minCount": 0 }"""
+        );
+        Assert.Equal(after.Content.Value, edit.ToContent().Value);
+        var parser = new V9ApplicationMetadataParser(after);
+        Assert.True(parser.TryParse(after.DataTypes[1], out var added, out _));
+        Assert.Equal(
+            ("b", "Task_1", "app:owned"),
+            (added.Id, added.TaskIds!.Value[0], added.AllowedContributors!.Value[0])
+        );
+        Assert.True(parser.TryParseAccess(after.DataTypes[1], out var access, out _));
+        Assert.Equal(
+            (0, 3, "read", "write"),
+            (access.MinCount, access.MaxCount, access.ActionRequiredToRead, access.ActionRequiredToWrite)
+        );
+    }
 }

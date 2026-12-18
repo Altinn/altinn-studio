@@ -197,12 +197,13 @@ public static class Metrics
     );
 
     /// <summary>
-    /// Counter of claimed workflows this host gave up processing because the stale sweep reclaimed their lease.
+    /// Counter of claimed workflows this host gave up processing because it no longer held their lease, whether it found
+    /// that out before it loaded them, at a heartbeat or at a write-back.
     /// </summary>
     public static readonly Counter<long> WorkflowsLeaseLost = Meter.CreateCounter<long>(
         "altinn.workflow_engine.workflow.execution.lease_lost",
         unit: "{workflow}",
-        description: "Number of claimed workflows this host gave up processing because the stale sweep reclaimed their lease"
+        description: "Number of claimed workflows this host gave up processing because it no longer held their lease"
     );
 
     /// <summary>
