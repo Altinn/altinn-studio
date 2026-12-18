@@ -71,7 +71,7 @@ describe('WorkflowActions', () => {
     vi.mocked(post).mockResolvedValue({});
   });
 
-  it.each<PersistentItemStatus>(['Failed', 'Canceled', 'DependencyFailed', 'Abandoned'])(
+  it.each<PersistentItemStatus>(['Failed', 'Canceled', 'DependencyFailed'])(
     'offers retry, and nothing else, on a %s workflow',
     (status) => {
       renderWorkflowActions(workflow(status));
@@ -190,8 +190,8 @@ describe('WorkflowActions', () => {
 
   it('gives the initial focus to Cancel, never to the confirm button', async () => {
     const user = userEvent.setup();
-    // An already written-off workflow offers a single verb, so there is one dialog to look in.
-    renderWorkflowActions(workflow('Abandoned'));
+    // A failed workflow offers a single verb, so there is one dialog to look in.
+    renderWorkflowActions(workflow('Failed'));
 
     await user.click(retryButton());
 

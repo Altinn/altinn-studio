@@ -603,7 +603,7 @@ public class CustomOpenApiController : Controller
                         Tags = instanceTags,
                         Summary = "Preview a PDF",
                         Description =
-                            "Generate a preview of the PDF of the current task, or of a PDF or subform PDF service task, also one the instance has not reached yet. To preview one subform without knowing the app's tasks, give only `dataElementId`. The preview is in the language given by `language`, or the user's language, and is marked as a preview in its footer. Previews are rate limited across all instances.",
+                            "Generate a preview of the PDF of the current task, or of a PDF or subform PDF service task, also one the instance has not reached yet. To preview one subform without knowing the app's tasks, give only `dataElementId`. The preview is in the language given by `language`, or the user's language, and is marked as a preview in its footer. The preview of a PDF or subform PDF service task uses the service owner's rights, as the stored PDF does, if the user may read the stored PDFs. Other previews use the user's rights. Previews are rate limited across all instances.",
                         Parameters =
                         [
                             new OpenApiParameter()

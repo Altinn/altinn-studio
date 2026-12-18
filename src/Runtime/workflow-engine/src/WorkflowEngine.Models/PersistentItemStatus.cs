@@ -7,7 +7,10 @@ namespace WorkflowEngine.Models;
 /// Lifecycle status shared by <see cref="Workflow"/> and <see cref="Step"/>.
 /// </summary>
 [JsonConverter(typeof(FlexibleEnumConverter<PersistentItemStatus>))]
+// CA1027 reads the gap at 7 as a set of flags. The values are statuses.
+#pragma warning disable CA1027
 public enum PersistentItemStatus
+#pragma warning restore CA1027
 {
     /// <summary>
     /// The item is waiting to be processed.
@@ -44,14 +47,8 @@ public enum PersistentItemStatus
     /// </summary>
     DependencyFailed = 6,
 
-    /// <summary>
-    /// The workflow ended unsuccessfully and a caller has explicitly written it off.
-    /// Unlike <see cref="Failed"/>, an abandoned workflow does not condemn dependents evaluated
-    /// after the marking — new work may depend on it and run. Consequences that already
-    /// materialized (dependents in <see cref="DependencyFailed"/>) stand as historical record.
-    /// May be resumed like any other unsuccessful terminal state.
-    /// </summary>
-    Abandoned = 7,
+    // 7 is retired: never reuse it. The database stores statuses as integers, and older pods and apps read 7 as
+    // Abandoned.
 
     /// <summary>
     /// The item executed successfully but the outcome it is waiting for is not available yet

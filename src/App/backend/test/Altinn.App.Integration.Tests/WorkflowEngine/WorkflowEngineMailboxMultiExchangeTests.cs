@@ -70,14 +70,7 @@ public class WorkflowEngineMailboxMultiExchangeTests(ITestOutputHelper output, A
     /// The statuses a workflow never leaves. Everything else — including <c>Held</c> and <c>Waiting</c> —
     /// is active, and the engine's own doctrine is that consumers must never read those as settled.
     /// </summary>
-    private static readonly string[] _terminalStatuses =
-    [
-        "Completed",
-        "Failed",
-        "Canceled",
-        "DependencyFailed",
-        "Abandoned",
-    ];
+    private static readonly string[] _terminalStatuses = ["Completed", "Failed", "Canceled", "DependencyFailed"];
 
     [Fact]
     public async Task ExternalStages_TwoInSequence_ChainThroughAContinuationToTheEndEvent()

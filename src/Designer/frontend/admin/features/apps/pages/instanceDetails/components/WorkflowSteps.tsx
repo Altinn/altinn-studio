@@ -9,8 +9,8 @@ import type {
   WorkflowStepStatus,
 } from 'admin/features/apps/types/workflows/WorkflowStatus';
 import {
+  FAILED_WORKFLOW_STATUSES,
   PARKED_WORKFLOW_STATUSES,
-  RESUMABLE_WORKFLOW_STATUSES,
 } from 'admin/features/apps/types/workflows/WorkflowStatus';
 import { WorkflowStatusMark } from 'admin/features/apps/components/WorkflowStatusTag/WorkflowStatusTag';
 import { formatTimeOfDay, formatTimestamp } from 'admin/features/apps/utils/formatTimestamp';
@@ -263,7 +263,7 @@ const GroupHeading = ({ children }: { children: ReactNode }) => (
 /** Whether the ops verbs apply to the workflow at all, so a details row is worth drawing for them. */
 function hasWorkflowVerbs(workflow: WorkflowStatus): boolean {
   return (
-    RESUMABLE_WORKFLOW_STATUSES.includes(workflow.overallStatus) ||
+    FAILED_WORKFLOW_STATUSES.includes(workflow.overallStatus) ||
     PARKED_WORKFLOW_STATUSES.includes(workflow.overallStatus)
   );
 }

@@ -211,7 +211,7 @@ The gateways also run as the service owner, through the data accessor they are g
   once, including the step that submits an entire auxiliary batch. A missing or empty step ID fails the callback
   before the command runs.
 - A retry with different signed state joins the first enqueue and keeps its original state. If the request fingerprint
-  changes, the engine returns 409. The service task relay accepts an existing non-abandoned workflow under the step ID.
+  changes, the engine returns 409. The service task relay accepts an existing workflow under the step ID.
   For a process transition, the app also checks that exactly one candidate matches the source task visit and that it
   depends on the same parent.
 
@@ -378,9 +378,8 @@ instance, so that the caller can create it again, as in v8.
 ## Recovering from failures
 
 Every failure after the acquire step stays resumable, except the creation of an instance that the request deleted, or
-released without confirming that it was deleted. The app never abandons a workflow. If an operator abandoned the
-newest one, the request reports that the action never ran. The engine deletes terminal workflows after its retention
-period, which bounds how long a resume is possible.
+released without confirming that it was deleted. The engine deletes terminal workflows after its retention period,
+which bounds how long a resume is possible.
 
 - A failed primary workflow leaves the instance stuck until someone calls `process/resume`. It resumes the failed
   workflow with cascade, so the condemned workflows run too, and waits like `process/next`. The frontend offers the
@@ -492,8 +491,8 @@ stage does.
 - A hook step runs the handlers that match when it runs, and does nothing if a redeploy removed them. A handler that
   a redeploy adds runs only where the transition already has a step for its hook. A workflow from a version that
   planned every hook step has one, but a transition planned without a handler does not.
-- To recover, resume the workflow on the code that enqueued it, or abandon it. An open mailbox stays open until its
-  deadline or until someone closes it.
+- To recover, resume the workflow on the code that enqueued it. An open mailbox stays open until its deadline or until
+  someone closes it.
 - A reply step runs the external stage now at its index, so after a reshape it can hand a reply to another external
   stage's handler.
 
