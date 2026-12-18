@@ -1,0 +1,140 @@
+using System.Net;
+using System.Text;
+using Altinn.App.Core.Features;
+using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.Registers;
+using Altinn.Authorization.ABAC.Xacml.JsonProfile;
+using Altinn.Common.PEP.Interfaces;
+using Altinn.Platform.Register.Models;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using Moq;
+using Xunit.Abstractions;
+
+namespace Altinn.App.Api.Tests.Controllers;
+
+public class InstancesController_PersonalDataLoggingTests : ApiTestBase
+{
+    private const string Org = "tdd";
+    private const string App = "contributer-restriction";
+    private const string PersonNumber = "07076512345";
+    private const string Username = "hidden.person@example.com";
+    private const string ExternalIdentifier = "urn:altinn:person:identifier-no:07076512345";
+
+    private readonly Mock<IAltinnPartyClient> _partyClient = new(MockBehavior.Strict);
+
+    public InstancesController_PersonalDataLoggingTests(ITestOutputHelper outputHelper)
+        : base(outputHelper)
+    {
+        // Register answers with an error body that repeats the number it was asked for.
+        _partyClient
+            .Setup(c =>
+                c.LookupParty(
+                    It.IsAny<PartyLookup>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new PlatformHttpException(HttpStatusCode.BadGateway, $"Register failed for {PersonNumber}"));
+        _partyClient
+            .Setup(c => c.GetPartyIdByUrn(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int?)null);
+        OverrideServicesForAllTests = services =>
+        {
+            services.RemoveAll<IAltinnPartyClient>();
+            services.AddSingleton(_partyClient.Object);
+        };
+    }
+
+    public static TheoryData<string, string, string, string, string> FailedLookups =>
+        new()
+        {
+            { "instances", "personNumber", PersonNumber, "personNumber", "BadGateway" },
+            { "instances/create", "personNumber", PersonNumber, "personNumber", "BadGateway" },
+            { "instances", "username", Username, "username", "BadRequest" },
+            { "instances/create", "username", Username, "username", "BadRequest" },
+            { "instances", "externalIdentifier", ExternalIdentifier, "externalIdentifier", "BadRequest" },
+            { "instances/create", "externalIdentifier", ExternalIdentifier, "externalIdentifier", "BadRequest" },
+        };
+
+    [Theory]
+    [MemberData(nameof(FailedLookups))]
+    public async Task FailedPartyLookup_LogsTheLookupKindAndStatusButNotTheValue(
+        string endpoint,
+        string ownerField,
+        string value,
+        string expectedKind,
+        string expectedStatus
+    )
+    {
+        using HttpClient client = GetRootedOrgClient(Org, App);
+        using var content = new StringContent(
+            $$"""{ "instanceOwner": { "{{ownerField}}": "{{value}}" } }""",
+            Encoding.UTF8,
+            "application/json"
+        );
+
+        using var response = await client.PostAsync($"{Org}/{App}/{endpoint}", content);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
+        FakeLogRecord warning = Assert.Single(records, r => r.Message.StartsWith("Failed to lookup party by"));
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Null(warning.Exception);
+        Assert.Contains(new KeyValuePair<string, string?>("LookupKind", expectedKind), warning.StructuredState!);
+        Assert.Contains(new KeyValuePair<string, string?>("LookupStatus", expectedStatus), warning.StructuredState!);
+        AssertNoRecordContains(records, PersonNumber);
+        AssertNoRecordContains(records, "hidden.person");
+    }
+
+    [Fact]
+    public async Task MissingAuthorizationDecision_LogsTheActionAndPartyButNotTheRequest()
+    {
+        var pdp = new Mock<IPDP>();
+        pdp.Setup(p => p.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new XacmlJsonResponse { Response = null });
+        OverrideServicesForThisTest = services =>
+        {
+            services.RemoveAll<IPDP>();
+            services.AddSingleton(pdp.Object);
+            // The test host records only warnings and errors unless a test asks for more.
+            services.Configure<FakeLogCollectorOptions>(options => options.FilteredLevels.Clear());
+        };
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, partyId: 501337);
+        using var content = new StringContent(
+            """{ "instanceOwner": { "partyId": "501337" } }""",
+            Encoding.UTF8,
+            "application/json"
+        );
+
+        using var response = await client.PostAsync($"{Org}/{App}/instances/create", content);
+
+        OutputHelper.WriteLine(
+            "DEBUGPDP "
+                + pdp.Invocations.Count
+                + " "
+                + string.Join(",", Services.GetServices<ILoggerProvider>().Select(p => p.GetType().Name))
+        );
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
+        FakeLogRecord record = Assert.Single(records, r => r.Message.StartsWith("Authorization of action"));
+        Assert.Equal("Authorization of action instantiate for party 501337 got no decision", record.Message);
+        AssertNoRecordContains(records, "AccessSubject");
+        AssertNoRecordContains(records, "urn:altinn:userid");
+    }
+
+    private static void AssertNoRecordContains(IReadOnlyList<FakeLogRecord> records, string value)
+    {
+        foreach (FakeLogRecord record in records)
+        {
+            Assert.DoesNotContain(value, record.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(value, record.Exception?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, string?> pair in record.StructuredState ?? [])
+            {
+                Assert.DoesNotContain(value, pair.Value ?? "", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+}
