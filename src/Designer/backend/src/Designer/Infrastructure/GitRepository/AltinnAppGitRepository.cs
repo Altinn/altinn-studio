@@ -484,21 +484,24 @@ public class AltinnAppGitRepository : AltinnGitRepository
     /// <summary>
     /// Returns the app's Altinn.App package version, or <c>null</c> when it cannot be determined. The package
     /// reference can be in a project file, or in the <c>Directory.Build.props</c> that App/App.csproj imports. MSBuild
-    /// imports the nearest one, in App or at the root of the repository.
+    /// imports the nearest one, in App or at the root of the repository. A reference there that has a condition is
+    /// ignored, since it may not apply.
     /// </summary>
     public SemanticVersion GetAppLibVersion() =>
         FindFiles(["*.csproj"])
-            .Concat(FindImportedBuildProps())
-            .Select(file =>
-                PackageVersionHelper.TryGetPackageVersionFromCsprojFile(
-                    file,
-                    s_appLibPackageNames,
-                    out SemanticVersion version
-                )
-                    ? version
-                    : null
-            )
+            .Select(file => ReadAppLibVersion(file, ignoreConditionalReferences: false))
+            .Concat(FindImportedBuildProps().Select(file => ReadAppLibVersion(file, ignoreConditionalReferences: true)))
             .FirstOrDefault(v => v is not null);
+
+    private static SemanticVersion ReadAppLibVersion(string file, bool ignoreConditionalReferences) =>
+        PackageVersionHelper.TryGetPackageVersionFromCsprojFile(
+            file,
+            s_appLibPackageNames,
+            out SemanticVersion version,
+            ignoreConditionalReferences
+        )
+            ? version
+            : null;
 
     private IEnumerable<string> FindImportedBuildProps()
     {

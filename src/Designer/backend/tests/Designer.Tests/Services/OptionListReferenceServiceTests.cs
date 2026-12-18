@@ -240,8 +240,18 @@ public class OptionListReferenceServiceTests
         }
     }
 
-    [Fact]
-    public async Task GetAllOptionListReferences_ShouldThrow_WhenTheAppVersionIsUnknown()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(
+        """<ItemGroup Condition="'$(UseV9)' == 'true'"><PackageReference Include="Altinn.App.Api" Version="9.0.0" /></ItemGroup>"""
+    )]
+    [InlineData(
+        """<ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0" Condition="false" /></ItemGroup>"""
+    )]
+    [InlineData(
+        """<Choose><When Condition="false"><ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0" /></ItemGroup></When></Choose>"""
+    )]
+    public async Task GetAllOptionListReferences_ShouldThrow_WhenTheAppVersionIsUnknown(string conditionalPropsContent)
     {
         // Arrange
         string targetRepository = TestDataHelper.GenerateTestRepoName();
@@ -254,6 +264,14 @@ public class OptionListReferenceServiceTests
         try
         {
             TestDataHelper.WriteAppLibVersion(repositoryPath, "$(AltinnAppVersion)");
+            if (conditionalPropsContent is not null)
+            {
+                // MSBuild may skip a reference that has a condition, so Designer does not take its version.
+                await File.WriteAllTextAsync(
+                    Path.Combine(repositoryPath, "Directory.Build.props"),
+                    $"<Project>{conditionalPropsContent}</Project>"
+                );
+            }
             var optionListReferenceService = GetOptionListReferenceServiceForTest();
 
             // Act and assert
