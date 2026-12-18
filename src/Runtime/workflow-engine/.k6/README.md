@@ -113,7 +113,7 @@ minutes; `storm-b` starts half a period later on purpose, so its first arc finis
 seven-minute mark. That offset is the point — it is what puts two breakers in different phases on
 the same panel.
 
-Eleven arms run concurrently, each independently tunable. Setting a rate to `0` removes its scenario:
+Ten arms run concurrently, each independently tunable. Setting a rate to `0` removes its scenario:
 
 | Arm            | What it produces                                                                                                                                        |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -121,7 +121,6 @@ Eleven arms run concurrently, each independently tunable. Setting a rate to `0` 
 | `scheduled`    | Webhooks enqueued with a future `startAt`, so a population sits in `Scheduled` until its start time comes round                                         |
 | `flaky`        | Webhooks against a downstream answering 500 to two requests in three, so steps requeue and recover on their own                                         |
 | `doomed`       | Permanent failures: half a non-retryable 422, half a 500 retried until a short budget runs out                                                          |
-| `reaper`       | Abandons a share of those failures, the way an operator writes off work                                                                                 |
 | `deferring`    | Durable yield — steps that park in `Waiting` and resume, plus a slice whose wait budget expires                                                         |
 | `nudger`       | Clears the backoff on parked workflows (`Requeued` and `Waiting` alike)                                                                                 |
 | `dependencies` | A failed workflow with a dependent, resumed until it completes, so the dependent is dependency-recovered                                                |
@@ -188,11 +187,9 @@ holds per-workflow state anywhere: the flaky downstream is a WireMock scenario c
 | `STORM_NAMESPACES`        | `storm-a,storm-b`       | One breaker per entry, phase-offset                                     |
 | `MAIN_NAMESPACE`          | `playground`            | Namespace for work that should succeed                                  |
 | `FAILURE_NAMESPACE`       | `playground-retries`    | Namespace for work that fails on purpose                                |
-| `ABANDON_FRACTION`        | `0.5`                   | Share of terminal failures the reaper writes off                        |
 | `MAILBOX_ORPHAN_FRACTION` | `0.3`                   | Share of mailboxes left open for the deadline sweep                     |
 | `WAIT_EXPIRE_EVERY`       | `8`                     | One deferring workflow in this many gets an impossible budget           |
 | `MAILBOX_TIMEOUT`         | `00:00:45`              | Mailbox deadline                                                        |
-| `REAPER_PERIOD`           | `10`                    | Seconds between abandon sweeps                                          |
 | `NUDGE_PERIOD`            | `15`                    | Seconds between nudges                                                  |
 | `DEPENDENCY_PERIOD`       | `45`                    | Seconds between dependency-recovery cycles                              |
 | `HEALTH_PERIOD`           | `15`                    | Seconds between health polls                                            |

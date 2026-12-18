@@ -10,6 +10,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Fixed
+
+- An app started with `dotnet run` or from an IDE that cannot get its local configuration from studioctl now fails with studioctl's own error, instead of only that `ALTINN_RUNTIME_DIRECTORY` is not set and the advice to have studioctl on PATH. A slow studioctl gets up to 10 seconds instead of 3. ([#21880](https://github.com/Altinn/altinn-studio/issues/21880))
+
+## [9.0.0-preview.19] - 2026-12-18
+
 ### Added
 
 - `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host outside `/<org>/` and the runtime's paths (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
@@ -33,13 +39,15 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - request counts are those of the kept traces: count with metrics
   - request names start with `/`, as in `POST /{org}/{app}/instances`
   - the role name stays the app's name
+- The preview of a `pdf` or `subformPdf` task uses the service owner's rights, as the stored PDF does, when the user may read the stored PDFs (`ref-data-as-pdf`). `authContext` still answers for the task the instance is in. Other previews, such as the preview button in a form task, still use the user's rights. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- Breaking: the `PdfController` constructor takes an `IAppMetadata` and an `IDataElementAccessChecker`. Pass both if your code creates or extends the controller. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 
 ### Fixed
 
 - `altinn.app_lib.processes.ended` and `altinn.app_lib.processes.duration` record each process end again, and `altinn.app_lib.processes.started` no longer counts an instantiation that then fails. ([#20672](https://github.com/Altinn/altinn-studio/issues/20672))
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- An app started with `dotnet run` or from an IDE that cannot get its local configuration from studioctl now fails with studioctl's own error, instead of only that `ALTINN_RUNTIME_DIRECTORY` is not set and the advice to have studioctl on PATH. A slow studioctl gets up to 10 seconds instead of 3. ([#21880](https://github.com/Altinn/altinn-studio/issues/21880))
+- Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 
 ### Removed
 
@@ -54,7 +62,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Security
 
 - `IAuthenticationContext.Current` and the token the libraries forward to the platform are the caller the request was authenticated as. When the bearer token and the runtime cookie belong to different users, all three follow the bearer token. A runtime cookie in chunks works, and a `.ALTINNTOKEN` cookie no longer authenticates. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
-- The libraries' own logs no longer contain national identity numbers, the values of party URNs, platform request and response bodies, or the file names of Fiks Arkiv payloads. A failed platform call logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - The libraries' own logs no longer contain national identity numbers, usernames, email addresses, the values of party URNs, signees, sign documents, platform request and response bodies, or Fiks Arkiv archive records. A failed platform call or party lookup logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.18] - 2026-12-16

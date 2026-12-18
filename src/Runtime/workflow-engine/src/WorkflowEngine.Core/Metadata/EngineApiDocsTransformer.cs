@@ -37,7 +37,6 @@ internal sealed class EngineApiDocsOperationTransformer : IOpenApiOperationTrans
         ["GetWorkflowDependencyGraph"] = "dependency-graphs",
         ["CancelWorkflow"] = "immediate-vs-distributed-cancellation",
         ["ResumeWorkflow"] = "resume",
-        ["AbandonWorkflow"] = "abandon",
         ["NudgeWorkflow"] = "nudge",
         ["FailWorkflow"] = "fail",
         ["ListCollections"] = "list-collections",
@@ -81,9 +80,8 @@ internal sealed class EngineApiDocsOperationTransformer : IOpenApiOperationTrans
             + "collection row are reported in unmatchedKeys.",
         ["failures"] =
             "Discover mode: only collections containing at least one failed workflow (Failed, Canceled, "
-            + "DependencyFailed; Abandoned never matches). 'Primary' restricts to failed primary workflows, "
-            + "'Auxiliary' to failed auxiliary workflows, 'Any' takes both roles. Case-insensitive; an "
-            + "unrecognized value returns 400.",
+            + "DependencyFailed). 'Primary' restricts to failed primary workflows, 'Auxiliary' to failed "
+            + "auxiliary workflows, 'Any' takes both roles. Case-insensitive; an unrecognized value returns 400.",
         ["cursor"] =
             "Pagination cursor — pass the nextCursor from the previous response to fetch the next page. "
             + "Not valid together with key.",

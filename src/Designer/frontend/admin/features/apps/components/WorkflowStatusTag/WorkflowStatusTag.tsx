@@ -48,11 +48,6 @@ const STATUS_PRESENTATION: Record<PersistentItemStatus, StatusPresentation> = {
     labelKey: 'admin.workflows.status.dependency_failed',
     icon: XMarkOctagonFillIcon,
   },
-  Abandoned: {
-    color: 'neutral',
-    labelKey: 'admin.workflows.status.abandoned',
-    icon: MinusCircleFillIcon,
-  },
 };
 
 export type WorkflowStatusTagProps = {

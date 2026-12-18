@@ -246,21 +246,6 @@ public sealed class EngineApiClient : IDisposable
     }
 
     /// <summary>
-    /// Requests abandonment of a workflow and returns the raw <see cref="HttpResponseMessage"/>.
-    /// </summary>
-    public Task<HttpResponseMessage> AbandonWorkflowRaw(Guid workflowId, string? ns = null) =>
-        _client.PostAsync($"{GetBasePath(ns)}/{workflowId}/abandon", content: null);
-
-    /// <summary>
-    /// Abandons a workflow and asserts a 2xx response. Throws on failure.
-    /// </summary>
-    public async Task<AbandonWorkflowResponse> AbandonWorkflow(Guid workflowId, string? ns = null)
-    {
-        using var response = await AbandonWorkflowRaw(workflowId, ns);
-        return await AssertSuccessAndDeserialize<AbandonWorkflowResponse>(response);
-    }
-
-    /// <summary>
     /// Requests resume of a workflow and returns the raw <see cref="HttpResponseMessage"/>.
     /// </summary>
     public Task<HttpResponseMessage> ResumeWorkflowRaw(Guid workflowId, bool cascade = false, string? ns = null) =>
