@@ -30,6 +30,11 @@
     <RepoRoot>$([System.IO.Directory]::GetParent($(MSBuildThisFileDirectory)).Parent.FullName)</RepoRoot>
     <PackageVersionTagPrefix>app/v</PackageVersionTagPrefix>
     <PackageDefaultBaseVersion>9.0.0-preview.0</PackageDefaultBaseVersion>
+    <!--
+      The runtime version the libraries implement, declared once for every project here. studioctl reads it from this
+      file, as AltinnRuntimeVersion, for an app that references Altinn.App.Api.csproj or Altinn.App.Core.csproj.
+    -->
+    <AltinnRuntimeVersion>9</AltinnRuntimeVersion>
 
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Authors>Altinn Platform Contributors</Authors>
