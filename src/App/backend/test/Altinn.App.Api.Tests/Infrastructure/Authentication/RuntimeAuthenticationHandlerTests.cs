@@ -100,11 +100,11 @@ public class RuntimeAuthenticationHandlerTests
     }
 
     [Fact]
-    public async Task AltinnTokenCookie_Authenticates()
+    public async Task AltinnTokenCookie_ReturnsNoResult()
     {
         var result = await Authenticate(request => request.Headers.Cookie = $".ALTINNTOKEN={UserToken()}");
 
-        AssertUser(result);
+        Assert.True(result.None);
     }
 
     [Fact]

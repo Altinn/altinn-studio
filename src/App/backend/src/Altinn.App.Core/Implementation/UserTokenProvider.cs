@@ -1,4 +1,5 @@
 using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Internal;
 using Altinn.App.Core.Internal.Auth;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
@@ -12,27 +13,35 @@ namespace Altinn.App.Core.Implementation;
 internal sealed class UserTokenProvider : IUserTokenProvider
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
-    private readonly string _jwtCookieName;
+    private readonly IOptionsMonitor<AppSettings> _appSettings;
+    private readonly IOptionsMonitor<GeneralSettings> _generalSettings;
+    private readonly RuntimeEnvironment _runtimeEnvironment;
 
     /// <summary>
     /// Initialize a new instance of the <see cref="UserTokenProvider"/> class.
     /// </summary>
-    /// <param name="httpContextAccessor">A service providing access to the http context.</param>
-    /// <param name="appSettings">The application general settings.</param>
-    public UserTokenProvider(IHttpContextAccessor httpContextAccessor, IOptions<AppSettings> appSettings)
+    public UserTokenProvider(
+        IHttpContextAccessor httpContextAccessor,
+        IOptionsMonitor<AppSettings> appSettings,
+        IOptionsMonitor<GeneralSettings> generalSettings,
+        RuntimeEnvironment runtimeEnvironment
+    )
     {
         _httpContextAccessor = httpContextAccessor;
-        _jwtCookieName = appSettings.Value.RuntimeCookieName;
+        _appSettings = appSettings;
+        _generalSettings = generalSettings;
+        _runtimeEnvironment = runtimeEnvironment;
     }
 
     /// <summary>
-    /// Get the current JSON Web Token found on the HttpContext.
+    /// The token of the caller of the current request, the one its authentication validated.
     /// </summary>
     /// <returns>The JSON Web Token of the current user.</returns>
     public string GetUserToken()
     {
         HttpContext context =
             _httpContextAccessor.HttpContext ?? throw new InvalidOperationException("No HTTP context available");
-        return RequestToken.Read(context, _jwtCookieName);
+        bool isLocaltest = _runtimeEnvironment.IsLocaltestPlatform() && !_generalSettings.CurrentValue.IsTest;
+        return RequestToken.Caller(context, _appSettings.CurrentValue.RuntimeCookieName, isLocaltest);
     }
 }

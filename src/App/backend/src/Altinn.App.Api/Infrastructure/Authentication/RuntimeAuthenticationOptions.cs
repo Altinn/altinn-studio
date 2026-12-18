@@ -11,7 +11,7 @@ namespace Altinn.App.Api.Infrastructure.Authentication;
 /// </summary>
 internal sealed class RuntimeAuthenticationOptions : AuthenticationSchemeOptions
 {
-    /// <summary>The cookie with the token, after the bearer token and <see cref="RuntimeAuthenticationDefaults.AltinnTokenCookie"/>.</summary>
+    /// <summary>The cookie with the token, when the request has no bearer token.</summary>
     public string CookieName { get; set; } = "";
 
     /// <summary>Reads the cookies, also one the browser got in chunks.</summary>

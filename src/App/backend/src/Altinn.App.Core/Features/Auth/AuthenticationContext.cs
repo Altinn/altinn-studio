@@ -67,7 +67,8 @@ internal sealed class AuthenticationContext : IAuthenticationContext
             {
                 var appSettings = _appSettings.CurrentValue;
                 var generalSettings = _generalSettings.CurrentValue;
-                var token = RequestToken.Read(httpContext, appSettings.RuntimeCookieName);
+                var isLocaltest = _runtimeEnvironment.IsLocaltestPlatform() && !generalSettings.IsTest;
+                var token = RequestToken.Caller(httpContext, appSettings.RuntimeCookieName, isLocaltest);
                 bool isNewLocaltestToken = false;
                 JwtSecurityToken? parsedToken = null;
                 if (!string.IsNullOrWhiteSpace(token))
@@ -113,7 +114,6 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                 }
                 else
                 {
-                    var isLocaltest = _runtimeEnvironment.IsLocaltestPlatform() && !generalSettings.IsTest;
                     if (isLocaltest && !isNewLocaltestToken)
                     {
                         authInfo = Authenticated.FromOldLocalTest(

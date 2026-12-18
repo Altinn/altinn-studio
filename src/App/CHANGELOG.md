@@ -53,6 +53,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Security
 
+- `IAuthenticationContext.Current` and the token the libraries forward to the platform are the caller the request was authenticated as. When the bearer token and the runtime cookie belong to different users, all three follow the bearer token. A runtime cookie in chunks works, and a `.ALTINNTOKEN` cookie no longer authenticates. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
 - The libraries' own logs no longer contain national identity numbers, the values of party URNs, platform request and response bodies, or the file names of Fiks Arkiv payloads. A failed platform call logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.18] - 2026-12-16

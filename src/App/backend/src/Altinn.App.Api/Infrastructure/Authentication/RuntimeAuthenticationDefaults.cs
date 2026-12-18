@@ -11,9 +11,4 @@ internal static class RuntimeAuthenticationDefaults
     /// <c>JWTCookieAuthentication</c>.
     /// </summary>
     public const string AuthenticationScheme = "JwtCookie";
-
-    /// <summary>
-    /// The cookie Altinn 2 sets with a token, which the handler reads when the request has no bearer token.
-    /// </summary>
-    public const string AltinnTokenCookie = ".ALTINNTOKEN";
 }
