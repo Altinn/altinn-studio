@@ -1,4 +1,4 @@
-"""Builds the app that the assistant made for an e2e item in the SDK image of its Dockerfile, and gives it a score."""
+"""Builds the app that the assistant made for an e2e item in the SDK image that Studio builds it with, and scores it."""
 
 from __future__ import annotations
 
@@ -18,13 +18,14 @@ BUILD_TIMEOUT_SECONDS = 15 * 60
 NUGET_VOLUME = "assistant-bench-nuget"
 # The exit code of `docker run` when Docker, and not the command in the container, failed.
 DOCKER_RUN_FAILED = 125
-# What Docker and Podman write when the image does not exist, which is a fault of the app's Dockerfile.
+# What Docker and Podman write when the image does not exist, which is a fault of the app's Dockerfile or project.
 IMAGE_MISSING = ("manifest unknown", "requested access to the resource is denied")
 # The exit code that timeout(1) gives. The build check uses it when the build takes too long.
 TIMED_OUT = 124
 # NuGet could not reach a package source, which is not a fault of the app.
 NUGET_UNREACHABLE = "NU1301"
 COMMENT_MAX_CHARS = 2000
+NO_BUILD_IMAGE = "the app has no Dockerfile with a build stage (FROM ... AS build), and Studio has no default for it"
 
 # The container copies App/ here, as the Dockerfile copies it to its WORKDIR.
 BUILD_DIR = "/build/"
@@ -32,6 +33,12 @@ BUILD_DIR = "/build/"
 PROJECT_SUFFIX = f" [{BUILD_DIR}App.csproj]"
 # The FROM line of the stage that builds the app. Docker reads its keywords and stage names in any case.
 BUILD_STAGE = re.compile(r"^FROM\s+(\S+)\s+AS\s+build\s*$", re.IGNORECASE | re.MULTILINE)
+# Studio builds an app without a Dockerfile on the forms app base image line of its library major and .NET version,
+# as BaseImageLine in Altinn.Studio.Common names it. Only v9 and later apps have a line.
+DEFAULT_BUILD_IMAGE = "ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:{major}-{dotnet}"
+TARGET_FRAMEWORK = re.compile(r"<TargetFramework>net(\d+\.\d+)</TargetFramework>")
+LIBRARY_MAJOR = re.compile(r'Include="Altinn\.App\.(?:Api|Core)"\s+Version="(\d+)\.')
+FIRST_MAJOR_WITH_A_LINE = 9
 
 
 class BuildUnavailable(Exception):
@@ -42,7 +49,7 @@ def run(app_dir: Path) -> list[Score]:
     """The build score of the app in `app_dir`, or no score when infrastructure prevented the build."""
     image = sdk_image(app_dir)
     if image is None:
-        return [_score(False, "the app has no Dockerfile with a build stage (FROM ... AS build)")]
+        return [_score(False, NO_BUILD_IMAGE)]
     try:
         exit_code, output = build(app_dir, image)
     except BuildUnavailable as reason:
@@ -52,10 +59,22 @@ def run(app_dir: Path) -> list[Score]:
 
 
 def sdk_image(app_dir: Path) -> str | None:
-    """The image of the build stage in the app's Dockerfile, which the deploy builds with."""
+    """The build stage image of the app's Dockerfile, or of Studio's default one when the app has none."""
     dockerfile = app_dir / "Dockerfile"
-    stage = BUILD_STAGE.search(dockerfile.read_text(encoding="utf-8")) if dockerfile.is_file() else None
+    if not dockerfile.is_file():
+        return default_build_image(app_dir / "App" / "App.csproj")
+    stage = BUILD_STAGE.search(dockerfile.read_text(encoding="utf-8"))
     return stage.group(1) if stage else None
+
+
+def default_build_image(project: Path) -> str | None:
+    """The build image of Studio's default Dockerfile, or None when the app needs a Dockerfile of its own."""
+    text = project.read_text(encoding="utf-8") if project.is_file() else ""
+    framework = TARGET_FRAMEWORK.search(text)
+    library = LIBRARY_MAJOR.search(text)
+    if not framework or not library or int(library.group(1)) < FIRST_MAJOR_WITH_A_LINE:
+        return None
+    return DEFAULT_BUILD_IMAGE.format(major=library.group(1), dotnet=framework.group(1))
 
 
 def build(app_dir: Path, image: str) -> tuple[int, str]:
@@ -97,7 +116,7 @@ def build_score(exit_code: int, output: str) -> Score:
     elif exit_code == TIMED_OUT:
         comment = f"the build took more than {BUILD_TIMEOUT_SECONDS} s"
     elif exit_code == DOCKER_RUN_FAILED:
-        comment = f"the image in the Dockerfile does not exist: {_last_line(output)}"
+        comment = f"the build image does not exist: {_last_line(output)}"
     elif errors := error_lines(output):
         comment = f"{len(errors)} error(s): " + " | ".join(errors)
     else:

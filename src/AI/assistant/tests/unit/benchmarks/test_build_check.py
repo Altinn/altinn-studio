@@ -1,4 +1,4 @@
-"""The build check: a build of the app in the SDK image of its Dockerfile, scored from MSBuild's output."""
+"""The build check: a build of the app in the SDK image that Studio builds it with, scored from MSBuild's output."""
 
 from __future__ import annotations
 
@@ -7,9 +7,21 @@ import subprocess
 import pytest
 
 from benchmarks import build_check
-from benchmarks.app_templates import template_ids, template_source
+from benchmarks.app_templates import TEMPLATES_DIR, template_ids, template_source
 from benchmarks.build_check import BuildUnavailable, build_score, error_lines
 from benchmarks.evaluators import Score
+
+# Studio's default Dockerfile for each forms app base image line.
+BASE_IMAGES = TEMPLATES_DIR.parent / "base-images"
+
+
+def _project(app_dir, framework: str, version: str) -> None:
+    (app_dir / "App").mkdir(parents=True, exist_ok=True)
+    (app_dir / "App" / "App.csproj").write_text(
+        f"<Project><PropertyGroup><TargetFramework>{framework}</TargetFramework></PropertyGroup>"
+        f'<ItemGroup><PackageReference Include="Altinn.App.Core" Version="{version}" /></ItemGroup></Project>'
+    )
+
 
 # MSBuild output, shortened. MSBuild repeats each error in the summary, and an analyzer message that ends with a
 # link has no project suffix.
@@ -61,19 +73,34 @@ class TestTheImage:
 
         assert build_check.sdk_image(tmp_path) == "sdk:12.0"
 
+    def test_an_app_without_a_dockerfile_builds_in_the_image_of_studios_default_one(self, tmp_path):
+        _project(tmp_path, "net11.0", "9.0.0-preview.18")
+
+        assert build_check.sdk_image(tmp_path) == "ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0"
+
     @pytest.mark.parametrize("template", template_ids())
-    def test_each_template_has_a_build_stage(self, template):
-        """Each bench app starts as a copy of a template, Dockerfile included."""
-        assert (build_check.sdk_image(template_source(template)) or "").startswith("mcr.microsoft.com/dotnet/sdk:")
+    def test_each_template_has_a_build_image(self, template):
+        """Each bench app starts as a copy of a template, with its Dockerfile or with the line of Studio's default."""
+        image = build_check.sdk_image(template_source(template))
 
-    def test_an_app_without_a_build_stage_scores_zero(self, tmp_path):
-        (tmp_path / "Dockerfile").write_text("FROM sdk:12.0\n")
+        if (template_source(template) / "Dockerfile").is_file():
+            assert (image or "").startswith("mcr.microsoft.com/dotnet/sdk:")
+        else:
+            default = BASE_IMAGES / (image or ":").rsplit(":", 1)[1] / "app.Dockerfile"
+            stage = build_check.BUILD_STAGE.search(default.read_text())
+            assert stage and stage.group(1) == image
 
-        assert build_check.run(tmp_path) == [
-            Score(
-                "bench_app_builds", 0.0, "BOOLEAN", "the app has no Dockerfile with a build stage (FROM ... AS build)"
-            )
-        ]
+    @pytest.mark.parametrize(
+        "dockerfile",
+        ["FROM sdk:12.0\n", None],
+        ids=["a Dockerfile without a build stage", "a v8 app without a Dockerfile"],
+    )
+    def test_an_app_without_a_build_image_scores_zero(self, tmp_path, dockerfile):
+        _project(tmp_path, "net8.0", "8.12.19")
+        if dockerfile:
+            (tmp_path / "Dockerfile").write_text(dockerfile)
+
+        assert build_check.run(tmp_path) == [Score("bench_app_builds", 0.0, "BOOLEAN", build_check.NO_BUILD_IMAGE)]
 
 
 class TestTheBuild:
@@ -133,7 +160,7 @@ class TestTheBuild:
         score = build_score(*build_check.build(tmp_path, "mcr.microsoft.com/dotnet/sdk:12.0"))
 
         assert score.value == 0.0
-        assert score.comment == f"the image in the Dockerfile does not exist: {stderr}"
+        assert score.comment == f"the build image does not exist: {stderr}"
 
     def test_a_build_that_takes_too_long_scores_zero_and_its_container_is_removed(self, monkeypatch, tmp_path):
         calls = self._docker(monkeypatch, error=subprocess.TimeoutExpired("docker", build_check.BUILD_TIMEOUT_SECONDS))
