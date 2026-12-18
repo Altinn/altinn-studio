@@ -32,12 +32,17 @@ async function renderPdfTask(query: string) {
     queries: {
       fetchFormBootstrapForInstance: async () =>
         getFormBootstrapMock((obj) => {
+          obj.dataModels[defaultDataTypeMock].initialData = { report: { period: '2026' } };
           obj.layouts = {
             WaitingPage: {
               data: { layout: [{ id: 'waiting', type: 'Paragraph', textResourceBindings: { title: 'Waiting' } }] },
             },
-            Page1: {
-              data: { layout: [{ id: 'page1-text', type: 'Paragraph', textResourceBindings: { title: 'Task 1' } }] },
+            page1: {
+              data: {
+                layout: [
+                  { id: 'report-title', type: 'Heading', size: 'L', textResourceBindings: { title: 'report.title' } },
+                ],
+              },
             },
             PdfLayout: {
               data: {
@@ -74,11 +79,19 @@ describe('PDF task through the task routes', () => {
     'draws the automatic PDF of autoPdfTaskIds when pages.order is %j',
     async (order) => {
       setPdfTaskFolder({ order });
+      window.altinnAppGlobalData.textResources!.resources = [
+        {
+          id: 'report.title',
+          value: 'Report for {0}',
+          variables: [{ key: 'report.period', dataSource: `dataModel.${defaultDataTypeMock}` }],
+        },
+      ];
 
       const { container } = await renderPdfTask('pdf=1&task=Task_1');
 
       await waitFor(() => expect(container.querySelector('#readyForPrint')).not.toBeNull(), { timeout: 5000 });
       expect(screen.getByText('Avsender:')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Report for 2026' })).toBeInTheDocument();
       expect(screen.queryByText('Designed')).not.toBeInTheDocument();
       expect(screen.queryByText('Ukjent feil')).not.toBeInTheDocument();
     },
