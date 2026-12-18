@@ -20,6 +20,9 @@ and changes nothing. You can always name a kind, for example `studioctl app upgr
 Both backend upgrades accept `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental` and switch them to
 the regular packages when moving to the next major version.
 
+Inside the Altinn Studio repository, `v9` can replace packages with references to local projects. The command
+recognizes the reference to Studio's `Altinn.App.Api` project and resumes `v9` on the next run.
+
 ## What the command does
 
 - **It needs a clean Git tree**, so that everything the upgrade changes can be seen and undone with Git. With

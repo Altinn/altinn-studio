@@ -592,22 +592,50 @@ public sealed class AppUpgradeServiceTests
         );
 
         using var service = new AppUpgradeService(CompatibleSdk);
-        var result = await service.RunAsync(
-            new AppUpgradeRequest(
-                kind,
-                app.Root,
-                StudioRoot: app.Root,
-                ConvertPackageReferences: true,
-                AllowDirty: true
-            ),
-            TestContext.Current.CancellationToken
+        var request = new AppUpgradeRequest(
+            kind,
+            app.Root,
+            StudioRoot: app.Root,
+            ConvertPackageReferences: true,
+            AllowDirty: true
         );
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
         var project = XDocument.Load(app.PathOf(AppPaths.Project));
         Assert.Equal("net11.0", project.Descendants("TargetFramework").Single().Value);
         Assert.Empty(project.Descendants("PackageReference"));
         Assert.Equal(2, project.Descendants("ProjectReference").Count());
+
+        var repeat = await service.RunAsync(request with { Kind = null }, TestContext.Current.CancellationToken);
+        Assert.Equal(0, repeat.ExitCode);
+        Assert.All(repeat.Steps, step => Assert.Empty(step.ChangedFiles));
+    }
+
+    [Fact]
+    public async Task AnUnrelatedProjectWithTheSameNameDoesNotImplyV9()
+    {
+        using var app = new TestAppFolder(
+            TestApp
+                .Empty()
+                .WithFile(
+                    AppPaths.Project,
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk.Web">
+                      <ItemGroup><ProjectReference Include="../other/Altinn.App.Api.csproj" /></ItemGroup>
+                    </Project>
+                    """
+                )
+                .WithFile("src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj", "<Project />")
+        );
+        using var service = new AppUpgradeService(CompatibleSdk);
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(null, app.Root, app.Root, ConvertPackageReferences: true, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Empty(result.Steps);
     }
 
     [Fact]

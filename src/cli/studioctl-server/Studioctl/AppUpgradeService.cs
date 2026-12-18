@@ -98,7 +98,14 @@ internal sealed class AppUpgradeService : IDisposable
             if (request.Kind is null)
             {
                 source = new Checkout(projectFolder).Read(cancellationToken);
-                if (UpgradeKinds.Infer(source.Description) is not { } kind)
+                var kind = UpgradeKinds.Infer(source.Description);
+                if (
+                    kind is null
+                    && request.ConvertPackageReferences
+                    && StudioProjects.ReferencesApi(source.Description, request.StudioRoot, projectFolder)
+                )
+                    kind = UpgradeKinds.V9;
+                if (kind is null)
                     return Finish(
                         UpgradeOutcome.Unsupported,
                         Finding.Failed(
