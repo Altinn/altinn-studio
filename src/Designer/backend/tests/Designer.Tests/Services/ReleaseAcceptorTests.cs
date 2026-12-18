@@ -331,20 +331,35 @@ public class ReleaseAcceptorTests
     }
 
     // Each app of the repository's owner answers under its own path under /<org>/, so a route there takes another's.
+    // The release is for the owner, and the file reads the same for every owner, so the release refuses it.
     [Fact]
     public async Task Accept_StopsForARouteUnderThePathOfTheOwnersApps()
     {
         _files["App/App.csproj"] = Project("9.0.0");
-        _files["deployment/app.yaml"] = DeploymentHeader + "spec:\n  routes:\n    paths: [/api/, /ttd/other-app/]\n";
+        _files["deployment/app.yaml"] =
+            DeploymentHeader
+            + "spec:\n  routes:\n    paths: [/api/, /ttd/other-app/]\n"
+            + "  environments:\n    tt02:\n      routes:\n        paths: [/ttd/]\n";
 
         var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
 
         Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
-        ReleaseProblem problem = Assert.Single(ex.Problems);
-        Assert.Equal("RoutePathOfApps", problem.Kind);
-        Assert.Equal("/spec/routes/paths/1", problem.Path);
-        Assert.Equal("/ttd/other-app/", problem.Values["value"]);
-        Assert.Equal("/ttd/", problem.Values["appsPath"]);
+        Assert.Collection(
+            ex.Problems,
+            problem =>
+            {
+                Assert.Equal("RoutePathOfApps", problem.Kind);
+                Assert.Equal("/spec/routes/paths/1", problem.Path);
+                Assert.Equal("/ttd/other-app/", problem.Values["value"]);
+                Assert.Equal("/ttd/", problem.Values["appsPath"]);
+            },
+            problem =>
+            {
+                Assert.Equal("RoutePathOfApps", problem.Kind);
+                Assert.Equal("/spec/environments/tt02/routes/paths/0", problem.Path);
+                Assert.Equal("/ttd/", problem.Values["value"]);
+            }
+        );
     }
 
     // The frontend picks the text for a file that is not YAML by the name of the reason.

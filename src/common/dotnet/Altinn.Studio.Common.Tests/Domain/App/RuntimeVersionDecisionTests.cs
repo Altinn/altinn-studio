@@ -325,7 +325,7 @@ public sealed class RuntimeVersionDecisionTests
 
         Assert.Equal(_nine, decision.Version);
         Assert.Equal(AppSpec.Default, decision.Spec);
-        Assert.IsType<ReleaseDecision.RefusedSpec>(app.AcceptRelease(TestContract.Value));
+        Assert.IsType<ReleaseDecision.RefusedSpec>(app.AcceptRelease(TestContract.Value, TestContract.Owner));
     }
 
     [Fact]
@@ -336,7 +336,7 @@ public sealed class RuntimeVersionDecisionTests
         var decision = Assert.IsType<RuntimeVersionDecision.Refused>(app.DecideRuntimeVersion(TestContract.Value));
 
         Assert.IsType<RuntimeVersionRefusal.SpecFileNotValid>(decision.Refusal);
-        Assert.IsType<ReleaseDecision.RefusedSpec>(app.AcceptRelease(TestContract.Value));
+        Assert.IsType<ReleaseDecision.RefusedSpec>(app.AcceptRelease(TestContract.Value, TestContract.Owner));
     }
 
     [Fact]
@@ -348,7 +348,9 @@ public sealed class RuntimeVersionDecisionTests
         );
 
         Assert.IsType<RuntimeVersionDecision.OnRuntimeVersion>(app.DecideRuntimeVersion(TestContract.Value));
-        Assert.IsType<ReleaseDecision.RefusedExportAttributes>(app.AcceptRelease(TestContract.Value));
+        Assert.IsType<ReleaseDecision.RefusedExportAttributes>(
+            app.AcceptRelease(TestContract.Value, TestContract.Owner)
+        );
     }
 
     // A developer declares the runtime version of the app's library for a local run, where the files cannot tell it.
@@ -536,7 +538,9 @@ public sealed class RuntimeVersionDecisionTests
         Assert.IsType<RuntimeVersionRefusal.LibraryVersionNotExact>(
             Assert.IsType<RuntimeVersionDecision.Refused>(app.DecideRuntimeVersion(TestContract.Value)).Refusal
         );
-        Refused<RuntimeVersionRefusal.LibraryVersionNotExact>(app.AcceptRelease(TestContract.Value));
+        Refused<RuntimeVersionRefusal.LibraryVersionNotExact>(
+            app.AcceptRelease(TestContract.Value, TestContract.Owner)
+        );
     }
 
     // The test contract, with runtime version 10 for the libraries of v10.
@@ -586,7 +590,7 @@ public sealed class RuntimeVersionDecisionTests
     private static ReleaseDecision Accept(string? spec, params (string Path, string Content)[] files) =>
         TestAppSource
             .Describe([.. files, OtherApp(), .. spec is null ? [] : new[] { (AppSpec.FilePath, spec) }])
-            .AcceptRelease(TestContract.Value);
+            .AcceptRelease(TestContract.Value, TestContract.Owner);
 
     private static RuntimeVersion Version(int number) =>
         RuntimeVersion.TryCreate(number, out RuntimeVersion version) ? version : throw new ArgumentException(null);

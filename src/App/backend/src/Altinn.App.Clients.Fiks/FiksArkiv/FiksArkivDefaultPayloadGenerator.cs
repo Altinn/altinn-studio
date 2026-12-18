@@ -158,9 +158,11 @@ internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenera
         };
 
         _logger.LogInformation(
-            "Generated archive record of type {MessageType} with {DocumentCount} documents",
+            "Generated archive record of type {MessageType} with {DocumentCount} documents for instance {InstanceId} and task {TaskId}",
             FiksArkivConstants.MessageTypes.CreateArchiveRecord,
-            archiveRecord.AntallFiler
+            archiveRecord.AntallFiler,
+            instance.Id,
+            taskId
         );
 
         return [archiveRecord.ToPayload(_indentXmlSerialization), .. archiveDocuments.ToPayloads()];

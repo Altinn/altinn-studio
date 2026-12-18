@@ -70,7 +70,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         try
         {
             AppDescription description = await Read(org, app, commit, deadline.Token);
-            return new AcceptedCommit(commit, Decide(description));
+            return new AcceptedCommit(commit, Decide(description, org));
         }
         catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
         {
@@ -85,10 +85,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
 
     private async Task<AppDescription> Read(string org, string app, string commit, CancellationToken cancellationToken)
     {
-        // An owner without the form of a service owner's code has no host on which apps answer under /<org>/.
-        var reader = ServiceOwnerCode.TryParse(org, out ServiceOwnerCode code)
-            ? new AppDescriptionReader(code)
-            : new AppDescriptionReader();
+        var reader = new AppDescriptionReader();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? archivedCommit = null;
         bool hasRepository = false;
@@ -174,8 +171,12 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         return reader.Build();
     }
 
-    private AcceptedRelease Decide(AppDescription description) =>
-        description.AcceptRelease(_contract) switch
+    // An owner without the form of a service owner's code has no host on which its apps answer under /<org>/.
+    private AcceptedRelease Decide(AppDescription description, string org) =>
+        description.AcceptRelease(
+            _contract,
+            ServiceOwnerCode.TryParse(org, out ServiceOwnerCode code) ? code : null
+        ) switch
         {
             ReleaseDecision.Accepted accepted => accepted.Release,
             ReleaseDecision.RefusedExportAttributes refused => throw Refused([
@@ -184,6 +185,10 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
             ReleaseDecision.RefusedSpec refused => throw new ReleaseRefusedException(
                 ReleaseErrorCodes.AppSpecInvalid,
                 [.. refused.Problems.Select(ReleaseProblem.Of)]
+            ),
+            ReleaseDecision.RefusedRoutePaths refused => throw new ReleaseRefusedException(
+                ReleaseErrorCodes.AppSpecInvalid,
+                [.. refused.Paths.Select(path => ReleaseProblem.RoutePathOfApps(path, refused.AppsPath))]
             ),
             ReleaseDecision.RefusedRuntimeVersion refused => throw Refused([ReleaseProblem.Of(refused.Refusal)]),
             ReleaseDecision.RefusedDockerfile refused => throw new ReleaseRefusedException(
