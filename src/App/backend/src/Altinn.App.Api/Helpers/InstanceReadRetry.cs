@@ -32,12 +32,13 @@ internal static class InstanceReadRetry
             }
             catch (InstanceStateConflictException exception)
             {
+                // Storage's response body is in the inner exception, so the record has the conflict's own message.
                 if (attempt == MaxAttempts)
                 {
                     logger.LogWarning(
-                        exception,
-                        "Instance data changed during each of {MaxAttempts} attempts to read it.",
-                        MaxAttempts
+                        "Instance data changed during each of {MaxAttempts} attempts to read it: {Conflict}",
+                        MaxAttempts,
+                        exception.Message
                     );
                     throw;
                 }
