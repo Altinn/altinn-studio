@@ -9,6 +9,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+
+- Requires `Altinn.App.Core` 9.0.0-preview.19 or later.
+
 ## [9.0.0-preview.2] - 2026-11-11
 
 ### Changed
