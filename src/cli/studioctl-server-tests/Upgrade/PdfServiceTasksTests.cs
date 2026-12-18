@@ -397,38 +397,170 @@ public sealed class PdfServiceTasksTests
         Assert.DoesNotContain("enablePdfCreation", run.Text(AppPaths.Metadata), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task GatewayWithExplicitDataType_IsLeftUntouched()
+    private static string SharedGatewayProcess(string? gateway = null) =>
+        Process(
+            Task("A", "data"),
+            Task("B", "data"),
+            gateway ?? Gateway("Gateway_1"),
+            Flow("From_A", "A", "Gateway_1"),
+            Flow("From_B", "B", "Gateway_1"),
+            ConditionalFlow("Yes", "Gateway_1", "End", """["equals",["dataModel","done"],true]"""),
+            EndEvent("End")
+        );
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData("alpha", false)]
+    [InlineData("alpha", true)]
+    public async Task SharedGateway_UsesTheOnlyKnownModelInEitherMetadataOrder(string? modelA, bool reverse)
+    {
+        var a = FormDataType("alpha", "A");
+        var b = FormDataType("beta", "B");
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Metadata, reverse ? Metadata(b, a) : Metadata(a, b))
+            .WithFile(AppPaths.Process, SharedGatewayProcess())
+            .WithFile("App/ui/A/Settings.json", LayoutSettings(pdfLayoutName: null, defaultDataType: modelA))
+            .WithFile("App/ui/B/Settings.json", """{"defaultDataType":"beta"}""");
+
+        var run = await Migrate(app);
+
+        Assert.NotNull(ElementById(ProcessOf(run), "PdfTask_A"));
+        Assert.NotNull(ElementById(ProcessOf(run), "PdfTask_B"));
+        var warning = Assert.Single(run.Findings, f => f.Code is "pdf.pinnedGatewayModel" or "pdf.unknownGatewayModel");
+        Assert.Contains("Gateway_1", warning.Message, StringComparison.Ordinal);
+        if (modelA is null)
+        {
+            Assert.Equal("beta", PinnedDataType(run));
+            Assert.Equal("pdf.pinnedGatewayModel", warning.Code);
+            Assert.Contains("no UI model for [A]", warning.Message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Null(PinnedDataType(run));
+            Assert.Equal("pdf.unknownGatewayModel", warning.Code);
+            Assert.Contains("A, B", warning.Message, StringComparison.Ordinal);
+            Assert.Contains("name the data types in the conditions", warning.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("App/ui/A/Settings.json", """{"defaultDataType":"alpha","DefaultDataType":"beta"}""")]
+    [InlineData(
+        "App/ui/layout-sets.json",
+        """
+            {"sets":[
+                {"id":"formB","dataType":"beta","tasks":["B"]},
+                {"id":"formA","dataType":12,"tasks":["A"]}
+            ]}
+            """
+    )]
+    public async Task SharedGateway_UnreadableModelOnAnotherPathBlocksTheBinding(string file, string content)
     {
         var app = TestApp
             .Empty()
-            .WithFile(AppPaths.Metadata, Metadata(FormDataType("model", "Task_1", enablePdfCreation: true)))
+            .WithFile(AppPaths.Metadata, Metadata(FormDataType("beta", "B")))
+            .WithFile(AppPaths.Process, SharedGatewayProcess())
+            .WithFile("App/ui/B/Settings.json", """{"defaultDataType":"beta"}""")
+            .WithFile(file, content);
+
+        var run = await Migrate(app);
+
+        Assert.Null(PinnedDataType(run));
+        Assert.Contains(run.Findings, f => f.Code == "pdf.unknownGatewayModel");
+        var warning = Assert.Single(run.Findings, f => f.Code == "process.unreadableModelSettings");
+        Assert.Equal(file, Assert.Single(warning.Evidence).Path.Value);
+    }
+
+    [Theory]
+    [InlineData(true, "alpha", "alpha")]
+    [InlineData(false, "alpha", "alpha")]
+    [InlineData(false, "beta", null)]
+    public async Task SharedGateway_RequiresAgreementEvenWhenOnlyOneTaskGetsAPdf(
+        bool pdfForB,
+        string modelB,
+        string? expected
+    )
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Metadata, Metadata(FormDataType("alpha", "A"), FormDataType("beta", "B", pdfForB)))
+            .WithFile(AppPaths.Process, SharedGatewayProcess())
             .WithFile(
-                AppPaths.Process,
-                Process(
-                    Task("Task_1", "data"),
-                    """
-                        <bpmn:exclusiveGateway id="Gateway_1">
-                          <bpmn:extensionElements>
-                            <altinn:gatewayExtension>
-                              <altinn:connectedDataTypeId>other-model</altinn:connectedDataTypeId>
-                            </altinn:gatewayExtension>
-                          </bpmn:extensionElements>
-                        </bpmn:exclusiveGateway>
-                    """,
-                    Flow("Flow_to_gw", "Task_1", "Gateway_1"),
-                    ConditionalFlow("Flow_yes", "Gateway_1", "EndEvent_1", "[\"equals\", true, true]"),
-                    ConditionalFlow("Flow_no", "Gateway_1", "EndEvent_2", "[\"equals\", true, false]"),
-                    EndEvent("EndEvent_1"),
-                    EndEvent("EndEvent_2")
-                )
+                AppPaths.LayoutSets,
+                $$"""
+                {"sets":[
+                    {"id":"formA","dataType":"alpha","tasks":["A"]},
+                    {"id":"formB","dataType":"{{modelB}}","tasks":["B"]}
+                ]}
+                """
             );
 
         var run = await Migrate(app);
-        var gateway = ElementById(ProcessOf(run), "Gateway_1") ?? throw new InvalidOperationException("No gateway");
-        var dataTypeIds = gateway.Descendants().Where(e => e.Name.LocalName == "connectedDataTypeId").ToList();
-        Assert.Single(dataTypeIds);
-        Assert.Equal("other-model", dataTypeIds[0].Value);
+
+        Assert.Equal(expected, PinnedDataType(run));
+        var finding = Assert.Single(run.Findings, f => f.Code is "pdf.pinnedGatewayModel" or "pdf.unknownGatewayModel");
+        Assert.Equal(expected is null ? "pdf.unknownGatewayModel" : "pdf.pinnedGatewayModel", finding.Code);
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("alpha", "beta", null)]
+    [InlineData(null, "beta", "beta")]
+    public async Task SharedGateway_EFormidlingKeepsTheDecisionMadeBeforeInsertingPdfs(
+        string? modelA,
+        string? modelB,
+        string? expected
+    )
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Metadata,
+                $$"""
+                {
+                    "id": "ttd/myapp",
+                    "eFormidling": { "sendAfterTaskId": "B", "receiver": "910075918" },
+                    "dataTypes": [{{FormDataType("alpha", "A")}}, {{FormDataType("beta", "B")}}]
+                }
+                """
+            )
+            .WithFile(AppPaths.Process, SharedGatewayProcess())
+            .WithFile("App/ui/A/Settings.json", LayoutSettings(defaultDataType: modelA))
+            .WithFile("App/ui/A/layouts/pdfReceipt.json", Layout(_pdfReceiptComponents))
+            .WithFile("App/ui/B/Settings.json", LayoutSettings(pdfLayoutName: null, defaultDataType: modelB));
+
+        var run = await UpgradeRun.Of(app, new PdfServiceTasks(), new EFormidlingServiceTasks());
+
+        Assert.NotNull(ElementById(ProcessOf(run), "EFormidlingTask_B"));
+        Assert.Equal(expected, PinnedDataType(run));
+        Assert.Single(run.Findings, f => f.Code.EndsWith("GatewayModel", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SharedGatewayWithExplicitDataType_IsLeftUntouched()
+    {
+        const string gateway = """
+                <bpmn:exclusiveGateway id="Gateway_1">
+                  <bpmn:extensionElements>
+                    <altinn:gatewayExtension>
+                      <altinn:connectedDataTypeId>other-model</altinn:connectedDataTypeId>
+                    </altinn:gatewayExtension>
+                  </bpmn:extensionElements>
+                </bpmn:exclusiveGateway>
+            """;
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Metadata, Metadata(FormDataType("alpha", "A"), FormDataType("beta", "B")))
+            .WithFile(AppPaths.Process, SharedGatewayProcess(gateway))
+            .WithFile("App/ui/A/Settings.json", """{"defaultDataType":"alpha"}""")
+            .WithFile("App/ui/B/Settings.json", """{"defaultDataType":"beta"}""");
+
+        var run = await Migrate(app);
+
+        Assert.Equal("other-model", PinnedDataType(run));
+        Assert.DoesNotContain(run.Findings, f => f.Code is "pdf.pinnedGatewayModel" or "pdf.unknownGatewayModel");
     }
 
     [Theory]
@@ -522,7 +654,9 @@ public sealed class PdfServiceTasksTests
     [InlineData(" ")]
     [InlineData("")]
     [InlineData(null)]
-    public async Task MissingDefaultDataType_UsesMetadataForThePdfFolderOnly(string? blankDataType)
+    public async Task MissingDefaultDataType_LeavesGatewayUnpinnedAndWarnsAboutTheCustomPdfFolderModel(
+        string? blankDataType
+    )
     {
         var app = AppWithConditionalGateway()
             .WithFile("App/ui/Task_1/Settings.json", LayoutSettings(defaultDataType: blankDataType))
@@ -533,6 +667,7 @@ public sealed class PdfServiceTasksTests
         Assert.Null(PinnedDataType(run));
         var warning = Assert.Single(run.Step("app.pdfServiceTasks").Findings, f => f.Code == "pdf.unknownGatewayModel");
         Assert.Contains("connectedDataTypeId", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("custom PDF", warning.Message, StringComparison.Ordinal);
         var pdfSettings = JsonNode.Parse(run.Text($"{PdfTaskFolder}/Settings.json"))?.AsObject();
         Assert.NotNull(pdfSettings);
         Assert.Equal("receipt", pdfSettings["defaultDataType"]?.GetValue<string>());

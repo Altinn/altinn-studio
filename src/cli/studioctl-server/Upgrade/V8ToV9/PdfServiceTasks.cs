@@ -4,7 +4,7 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
-internal sealed record PdfTaskPlan(string TaskId, string? GatewayDataTypeId, string PdfDataTypeId);
+internal sealed record PdfTaskPlan(string TaskId, string PdfDataTypeId);
 
 /// <summary>
 /// Replaces the deprecated v8 <c>enablePdfCreation</c> flag with explicit <c>pdf</c> service tasks in
@@ -117,8 +117,9 @@ internal sealed class PdfServiceTasks : IMigration
                 var rewrite = PdfProcessPlanner.InsertPdfServiceTasks(
                     processFile,
                     graph,
-                    [.. tasks.Where(t => !blockedTasks.Contains(t.TaskId))],
-                    pdfTaskUis.Keys.ToHashSet(StringComparer.Ordinal)
+                    [.. tasks.Where(t => !blockedTasks.Contains(t.TaskId)).Select(t => t.TaskId)],
+                    pdfTaskUis.Keys.ToHashSet(StringComparer.Ordinal),
+                    ServiceTaskGatewayPinning.ReportUnreadableSettingsOnce(run, uiIndex.FindModelForTask)
                 );
 
                 PdfUiPlanner.WritePlannedFolders(run, uiFiles, rewrite.InsertedTasks, pdfTaskUis, uiIndex);
@@ -297,9 +298,10 @@ internal sealed class PdfServiceTasks : IMigration
                 );
             }
 
-            var gatewayDataType = uiIndex.FindDataTypeForTask(task.TaskId);
-            var pdfDataType = gatewayDataType ?? creations.First(c => c.Creation != DataElementCreation.None).Id;
-            tasks.Add(new PdfTaskPlan(task.TaskId, gatewayDataType, pdfDataType));
+            var pdfDataType =
+                uiIndex.FindModelForTask(task.TaskId).DataTypeId
+                ?? creations.First(c => c.Creation != DataElementCreation.None).Id;
+            tasks.Add(new PdfTaskPlan(task.TaskId, pdfDataType));
         }
 
         return (tasks, uncertain);

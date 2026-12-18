@@ -60,11 +60,11 @@ internal sealed class PdfUiIndex
         _parsedSets.FirstOrDefault(set => set.Tasks.Contains(taskId));
 
     // While the v8 mapping exists, a folder named after the task can block the move and belong to another layout set.
-    public string? FindDataTypeForTask(string taskId) =>
-        LayoutSetsFile is null ? FolderDataType(taskId) : LayoutSetDataType(FirstLayoutSetForTask(taskId));
+    public TaskUiModel FindModelForTask(string taskId) =>
+        LayoutSetsFile is null ? FolderModel(taskId) : TaskUiModel.FromLayoutSets(LayoutSetsFile, taskId);
 
     public string? FindDataTypeForLayoutSet(string layoutSetId) =>
-        FolderDataType(layoutSetId) ?? LayoutSetDataType(_parsedSets.FirstOrDefault(s => s.Id == layoutSetId));
+        FolderModel(layoutSetId).DataTypeId ?? LayoutSetDataType(_parsedSets.FirstOrDefault(s => s.Id == layoutSetId));
 
     public bool TryGetLayout(
         string folderName,
@@ -170,17 +170,10 @@ internal sealed class PdfUiIndex
     public static bool IsPlainFolderName(string name) =>
         name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0;
 
-    private string? FolderDataType(string name)
-    {
-        if (IsPlainFolderName(name) && SettingsByFolder.TryGetValue(name, out var settingsFile))
-        {
-            var parser = new V9UiSettingsParser(settingsFile.Document);
-            if (parser.TryParse(out var settings, out _) && !string.IsNullOrWhiteSpace(settings.DefaultDataType))
-                return settings.DefaultDataType;
-        }
-
-        return null;
-    }
+    private TaskUiModel FolderModel(string name) =>
+        IsPlainFolderName(name) && SettingsByFolder.TryGetValue(name, out var settingsFile)
+            ? TaskUiModel.FromFolder(settingsFile.Path, settingsFile.Document)
+            : default;
 
     private static string? LayoutSetDataType(V8LayoutSet? set) =>
         string.IsNullOrWhiteSpace(set?.DataType) ? null : set.DataType;

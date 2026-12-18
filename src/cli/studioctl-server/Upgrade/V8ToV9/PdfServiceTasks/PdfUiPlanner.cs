@@ -53,7 +53,7 @@ internal static class PdfUiPlanner
     )
     {
         var pdfTaskUis = new Dictionary<string, PdfPlannedUi>(StringComparer.Ordinal);
-        foreach (var (taskId, _, pdfDataTypeId) in tasks)
+        foreach (var (taskId, pdfDataTypeId) in tasks)
         {
             run.Token.ThrowIfCancellationRequested();
             void Block(Finding finding)
