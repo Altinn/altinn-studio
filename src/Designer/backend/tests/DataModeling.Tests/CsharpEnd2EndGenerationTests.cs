@@ -154,6 +154,41 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         Assert.False(required.IsValid(null));
     }
 
+    // Only one alternative of a choice is in the data, so none of them is required, and none is created up front.
+    [Theory]
+    [InlineData("Root", "before", true)]
+    [InlineData("Root", "choiceString", false)]
+    [InlineData("Root", "choiceInt", false)]
+    [InlineData("Root", "choicePerson", false)]
+    [InlineData("Root", "optionalChoiceString", false)]
+    [InlineData("Root", "optionalChoicePerson", false)]
+    [InlineData("Person", "name", true)]
+    public void Convert_Choice_RequiresNoAlternative(string className, string propertyName, bool expectRequired)
+    {
+        foreach (bool useRequiredForReferenceTypes in new[] { false, true })
+        {
+            Given
+                .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredChoice.xsd")
+                .When.LoadedXsdSchemaConvertedToJsonSchema()
+                .And.ConvertedJsonSchemaConvertedToModelMetadata()
+                .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes)
+                .And.CSharpClassesCompiledToAssembly();
+
+            PropertyInfo property = CompiledAssembly
+                .GetTypes()
+                .Single(type => type.Name == className)
+                .GetProperty(propertyName);
+
+            Assert.NotNull(property);
+            bool expected = expectRequired && (useRequiredForReferenceTypes || property.PropertyType.IsValueType);
+            Assert.Equal(expected, property.GetCustomAttribute<RequiredAttribute>() is not null);
+        }
+
+        object root = CreateInstance("Root");
+        Assert.Null(GetValue(root, "choicePerson"));
+        Assert.Null(GetValue(root, "choiceCompany"));
+    }
+
     [Theory]
     [InlineData("requiredList", true, 2)]
     [InlineData("requiredStringList", true, 1)]
