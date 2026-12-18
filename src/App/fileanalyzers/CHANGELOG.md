@@ -11,7 +11,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Requires `Altinn.App.Core` 9.0.0-preview.19 or later.
+- Requires `Altinn.App.Core` 9.0.0-preview.19 or later. ([#22694](https://github.com/Altinn/altinn-studio/pull/22694))
 
 ## [9.0.0-preview.2] - 2026-12-18
 

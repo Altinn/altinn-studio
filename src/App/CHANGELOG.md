@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: The app libraries use Swashbuckle 11 and `Microsoft.OpenApi` 3. Update app code that customizes Swagger with `Microsoft.OpenApi` types, such as an `IOperationFilter`, to the version 3 API.
+- Breaking: The app libraries use Swashbuckle 11 and `Microsoft.OpenApi` 3. Update app code that customizes Swagger with `Microsoft.OpenApi` types, such as an `IOperationFilter`, to the version 3 API. ([#22694](https://github.com/Altinn/altinn-studio/pull/22694))
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.19] - 2026-12-18
