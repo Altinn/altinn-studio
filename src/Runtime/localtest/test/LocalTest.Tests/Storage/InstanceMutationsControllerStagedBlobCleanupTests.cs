@@ -187,6 +187,8 @@ public sealed class InstanceMutationsControllerStagedBlobCleanupTests
         httpContext.Request.ContentType = $"multipart/form-data; boundary={Boundary}";
         httpContext.Request.Body = new MemoryStream(CreateTwoAttachmentsBody());
 
+        Mock.Get(authorization).SetupIsCalledByApp(httpContext.User);
+
         return new InstanceMutationsController(
             storage.DataRepository,
             blobRepository,
@@ -198,13 +200,7 @@ public sealed class InstanceMutationsControllerStagedBlobCleanupTests
             settings,
             authorization,
             Mock.Of<Microsoft.AspNetCore.Authorization.IAuthorizationService>(),
-            new ProcessAuthorizer(
-                authorization,
-                Mock.Of<IClaimsPrincipalProvider>(provider =>
-                    provider.GetUser() == httpContext.User
-                ),
-                settings
-            )
+            new ProcessAuthorizer(authorization, settings)
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

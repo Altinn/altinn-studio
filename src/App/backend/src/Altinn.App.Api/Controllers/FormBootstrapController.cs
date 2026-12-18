@@ -7,6 +7,7 @@ using Altinn.App.Core.Features.Bootstrap;
 using Altinn.App.Core.Features.Bootstrap.Models;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Models;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
@@ -33,6 +34,7 @@ public class FormBootstrapController : ControllerBase
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IPDP _pdp;
     private readonly IAuthenticationContext _authenticationContext;
+    private readonly IDataElementAccessChecker _dataElementAccessChecker;
     private readonly ILogger<FormBootstrapController> _logger;
 
     /// <summary>
@@ -49,6 +51,7 @@ public class FormBootstrapController : ControllerBase
     )
     {
         _formBootstrapService = serviceProvider.GetRequiredService<FormBootstrapService>();
+        _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _instanceClientWithStorageMetadata = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
         _appResources = appResources;
@@ -111,6 +114,17 @@ public class FormBootstrapController : ControllerBase
         if (subformValidation != null)
         {
             return subformValidation;
+        }
+
+        // The form cannot load without the folder's data model, so a caller who may not read it is refused
+        if (
+            layoutSettings.DefaultDataType is { } defaultDataTypeId
+            && _appMetadata.ApplicationMetadata.DataTypes.Find(dataType => dataType.Id == defaultDataTypeId)
+                is { } defaultDataType
+            && await _dataElementAccessChecker.GetReaderProblem(instance, defaultDataType) is { } readerProblem
+        )
+        {
+            return StatusCode(readerProblem.Status ?? StatusCodes.Status403Forbidden, readerProblem);
         }
 
         try

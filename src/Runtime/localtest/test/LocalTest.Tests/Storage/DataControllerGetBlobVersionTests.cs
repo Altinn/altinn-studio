@@ -243,14 +243,9 @@ public sealed class DataControllerGetBlobVersionTests
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task GetBlobVersion_WhenDataTypeRequiresReadAction_AuthorizesRecordedOrFallbackDataType(
-        bool elementDeleted,
-        bool authorized
-    )
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetBlobVersion_WhenDataTypeRequiresReadAction_ServesTheAppWithoutTheAction(bool elementDeleted)
     {
         await using var storage = new LocalStorageFixture();
         Instance instance = await storage.CreateInstance();
@@ -265,17 +260,10 @@ public sealed class DataControllerGetBlobVersionTests
             instance,
             created,
             created.BlobVersionId,
-            access: new Access(ReadActionRequired: true, ReadActionAllowed: authorized)
+            access: new Access(ReadActionRequired: true, ReadActionAllowed: false)
         );
 
-        if (authorized)
-        {
-            await AssertContent(result, "first");
-        }
-        else
-        {
-            Assert.IsType<ForbidResult>(result);
-        }
+        await AssertContent(result, "first");
     }
 
     [Theory]
@@ -446,9 +434,9 @@ public sealed class DataControllerGetBlobVersionTests
     }
 
     // Answers the read of the instance and the read action of the data type, and fails on any other call.
-    private static IAuthorization Authorization(Access access)
+    private static IAuthorization Authorization(Access access, ClaimsPrincipal user)
     {
-        var authorization = new Mock<IAuthorization>(MockBehavior.Strict);
+        var authorization = new Mock<IAuthorization>(MockBehavior.Strict).SetupIsCalledByApp(user);
         authorization
             .Setup(service =>
                 service.AuthorizeInstanceAction(
@@ -504,7 +492,7 @@ public sealed class DataControllerGetBlobVersionTests
             Mock.Of<IInstanceEventService>(),
             Options.Create(new GeneralSettings { Hostname = "localhost" }),
             Mock.Of<IOnDemandClient>(),
-            Authorization(access)
+            Authorization(access, User(org))
         )
         {
             ControllerContext = new ControllerContext
@@ -554,7 +542,7 @@ public sealed class DataControllerGetBlobVersionTests
         }
 
         var access = new Access();
-        IAuthorization authorization = Authorization(access);
+        IAuthorization authorization = Authorization(access, httpContext.User);
         var controller = new InstanceMutationsController(
             storage.DataRepository,
             new BlobRepository(Options.Create(storage.Settings)),
@@ -568,9 +556,6 @@ public sealed class DataControllerGetBlobVersionTests
             Mock.Of<IAuthorizationService>(),
             new ProcessAuthorizer(
                 authorization,
-                Mock.Of<IClaimsPrincipalProvider>(provider =>
-                    provider.GetUser() == httpContext.User
-                ),
                 settings
             )
         )

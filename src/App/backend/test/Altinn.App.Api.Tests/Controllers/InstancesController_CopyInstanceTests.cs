@@ -830,8 +830,14 @@ public class InstancesController_CopyInstanceTests
         fixture.Mock<IInstantiationValidator>().VerifyAll();
     }
 
-    [Fact]
-    public async Task CopyInstance_WithBinaryData_CopiesBothFormAndBinaryData()
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task CopyInstance_WithBinaryData_CopiesTheFormAndBinaryDataTheCallerMayRead(
+        bool formDataReadable,
+        bool binaryDataReadable
+    )
     {
         // Arrange
         const int instanceOwnerPartyId = 343234;
@@ -876,6 +882,14 @@ public class InstancesController_CopyInstanceTests
             .Setup(hc => hc.User)
             .Returns(TestAuthentication.GetUserPrincipal(1337, instanceOwnerPartyId));
         fixture.Mock<HttpContext>().Setup(hc => hc.Request).Returns(Mock.Of<HttpRequest>());
+        fixture
+            .Mock<IDataElementAccessChecker>()
+            .Setup(c => c.CanRead(It.IsAny<Instance>(), It.Is<DataType>(dt => dt.Id == formDataTypeId)))
+            .ReturnsAsync(formDataReadable);
+        fixture
+            .Mock<IDataElementAccessChecker>()
+            .Setup(c => c.CanRead(It.IsAny<Instance>(), It.Is<DataType>(dt => dt.Id == binaryDataTypeId)))
+            .ReturnsAsync(binaryDataReadable);
         // Create app metadata with IncludeAttachments = true to enable binary data copying
         var appMetadata = CreateApplicationMetadata(Org, AppName, true);
         appMetadata.CopyInstanceSettings.IncludeAttachments = true;
@@ -994,7 +1008,7 @@ public class InstancesController_CopyInstanceTests
         // Assert
         Assert.IsType<RedirectResult>(actual);
 
-        // Verify form data was copied (this should pass - existing functionality)
+        // Data the caller may not read in the source is not copied
         fixture
             .Mock<IDataClient>()
             .Verify(
@@ -1005,7 +1019,7 @@ public class InstancesController_CopyInstanceTests
                         It.IsAny<StorageAuthenticationMethod?>(),
                         It.IsAny<CancellationToken>()
                     ),
-                Times.Once
+                Times.Exactly(formDataReadable ? 1 : 0)
             );
         fixture
             .Mock<IDataClient>()
@@ -1018,7 +1032,7 @@ public class InstancesController_CopyInstanceTests
                         It.IsAny<StorageAuthenticationMethod?>(),
                         It.IsAny<CancellationToken>()
                     ),
-                Times.Once
+                Times.Exactly(formDataReadable ? 1 : 0)
             );
 
         // Verify binary data was copied
@@ -1033,7 +1047,7 @@ public class InstancesController_CopyInstanceTests
                         It.IsAny<StorageAuthenticationMethod?>(),
                         It.IsAny<CancellationToken>()
                     ),
-                Times.Once
+                Times.Exactly(binaryDataReadable ? 1 : 0)
             );
         fixture
             .Mock<IDataClient>()
@@ -1049,7 +1063,7 @@ public class InstancesController_CopyInstanceTests
                         It.IsAny<StorageAuthenticationMethod?>(),
                         It.IsAny<CancellationToken>()
                     ),
-                Times.Once
+                Times.Exactly(binaryDataReadable ? 1 : 0)
             );
     }
 
