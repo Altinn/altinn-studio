@@ -51,6 +51,7 @@ internal sealed partial class FormsAppBaseImages : IMigration
             )
             {
                 DockerfileImages.Update(run, file, DockerfileImages.ImageTagFor(V9Framework.Base), NoImage);
+                run.Report(OnDotnetImages(file.Path));
                 return;
             }
 
@@ -100,6 +101,13 @@ internal sealed partial class FormsAppBaseImages : IMigration
                 );
         });
     }
+
+    private static Finding OnDotnetImages(AppPath path) =>
+        Finding.Info(
+            "project.dockerfileOnDotnetImages",
+            $"Kept the Dockerfile on Microsoft's .NET images: Studio's base images need {AppPaths.Project} to build for one .NET version with one version of the Altinn.App package.",
+            [new Evidence(path)]
+        );
 
     private static Finding? NoImage(AppPath? path) => path is null ? null : NoImageIn(path);
 
