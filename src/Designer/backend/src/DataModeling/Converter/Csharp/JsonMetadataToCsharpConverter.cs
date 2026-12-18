@@ -218,7 +218,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         else if (element.IsTagContent)
         {
             classBuilder.AppendLine(Indent(2) + "[XmlText()]");
-            if (required && isValueType) // Why [Required] only on value types?
+            if (required)
             {
                 classBuilder.AppendLine(Indent(2) + "[Required]");
             }
@@ -243,7 +243,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             }
             else
             {
-                if (required && isValueType)
+                if (required)
                 {
                     classBuilder.AppendLine(Indent(2) + "[Required]");
                 }
@@ -416,7 +416,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         }
         else
         {
-            if (required && isValueType)
+            if (required)
             {
                 classBuilder.AppendLine(Indent(2) + "[Required]");
             }

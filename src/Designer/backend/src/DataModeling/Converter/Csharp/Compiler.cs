@@ -59,13 +59,10 @@ public static class Compiler
                 List<string> customErrorMessages = new();
                 foreach (Diagnostic diagnostic in diagnostics)
                 {
+                    int contextStart = Math.Max(0, diagnostic.Location.SourceSpan.Start - 10);
+                    int contextEnd = Math.Min(csharpCode.Length, diagnostic.Location.SourceSpan.End + 10);
                     customErrorMessages.Add(
-                        diagnostic.Id
-                            + ""
-                            + diagnostic.GetMessage()
-                            + csharpCode[
-                                (diagnostic.Location.SourceSpan.Start - 10)..(diagnostic.Location.SourceSpan.End + 10)
-                            ]
+                        diagnostic.Id + diagnostic.GetMessage() + csharpCode[contextStart..contextEnd]
                     );
                 }
 
