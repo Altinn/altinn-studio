@@ -142,7 +142,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -156,7 +155,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -170,7 +168,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -184,7 +181,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -198,7 +194,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -232,7 +227,6 @@
     {
       Name: process.start,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.process.to.task.id: Task_1

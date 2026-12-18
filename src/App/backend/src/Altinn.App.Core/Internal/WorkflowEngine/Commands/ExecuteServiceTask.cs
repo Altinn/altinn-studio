@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -88,7 +89,9 @@ internal sealed class ExecuteServiceTask(
         }
         catch (Exception ex)
         {
-            activity?.Errored(ex);
+            // A concurrent run can have committed this step. The callback resolves that conflict.
+            if (ex is not DataElementContentConflictException)
+                activity?.Errored(ex);
             return FailedWorkflowEngineCommandResult.Retryable(ex);
         }
     }

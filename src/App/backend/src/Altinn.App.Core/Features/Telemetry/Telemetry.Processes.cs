@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Net;
+using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
@@ -39,16 +43,48 @@ partial class Telemetry
         }
     }
 
+    internal static void SetProcessException(Activity? activity, Exception exception)
+    {
+        // ProcessController treats a competing submission as a conflict. Other workflow submission errors
+        // fail the request even when the engine returned a 4xx.
+        var status = exception switch
+        {
+            InstanceStateConflictException
+            or WorkflowSubmissionFailedException { StatusCode: HttpStatusCode.Conflict } => HttpStatusCode.Conflict,
+            PlatformHttpException platform => platform.StatusCode,
+            ServiceException service => service.StatusCode,
+            _ => HttpStatusCode.InternalServerError,
+        };
+        var error = status switch
+        {
+            HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed => ProcessErrorType.Conflict,
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ProcessErrorType.Unauthorized,
+            >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError => ProcessErrorType.BadRequest,
+            _ => ProcessErrorType.Internal,
+        };
+        activity?.SetTag(InternalLabels.ProcessErrorType, error.ToString());
+        if (error == ProcessErrorType.Internal)
+            activity?.Errored(exception);
+    }
+
     internal void SetProcessChangeResult(Activity? activity, ProcessChangeResult result)
     {
-        if (result.Success)
+        if (!result.Success)
         {
-            activity?.SetStatus(ActivityStatusCode.Ok);
-        }
-        else
-        {
-            activity?.SetStatus(ActivityStatusCode.Error, result.ErrorMessage);
             activity?.SetTag(InternalLabels.ProcessErrorType, result.ErrorType.ToString());
+            // Expected refusals such as validation failures should not force the gateway to keep the trace.
+            if (result.IsServerError)
+            {
+                var errorType = result.WorkflowFailure?.Kind switch
+                {
+                    WorkflowFailureKind.StepFailed => "workflow_step_failed",
+                    WorkflowFailureKind.DependencyFailed => "workflow_dependency_failed",
+                    WorkflowFailureKind.EngineFault => "workflow_engine_fault",
+                    WorkflowFailureKind.Timeout => "workflow_timeout",
+                    _ => "process_change_failed",
+                };
+                activity?.Errored(errorType, "Process change failed");
+            }
         }
 
         if (result.ProcessStateChange is not { } change)

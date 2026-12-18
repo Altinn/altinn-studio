@@ -98,7 +98,6 @@
     {
       Name: process.next,
       IdFormat: W3C,
-      Status: Error,
       Tags: [
         {
           altinn.instance.guid: Guid_1

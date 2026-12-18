@@ -1535,7 +1535,11 @@ public class WorkflowEngineCallbackControllerTests
     public async Task ExecuteCommand_StepThatReplacedAFile_AnOverlappingRunGoesOnFromTheCommittedSave()
     {
         var serviceTask = new LazyReadServiceTask(Guid.NewGuid(), contentToSave: "rewritten"u8.ToArray());
-        await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
+        await using ControllerSetup setup = CreateLazyReadSetup(
+            serviceTask,
+            "captured"u8.ToArray(),
+            services => services.Services.AddTelemetrySink()
+        );
         Guid stepId = Guid.NewGuid();
 
         IActionResult committed = await setup.Execute(
@@ -1558,6 +1562,12 @@ public class WorkflowEngineCallbackControllerTests
             Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(overlapping).Value).State!
         );
         Assert.Equal(2, serviceTask.Runs);
+        var spans = setup
+            .ServiceProvider.GetRequiredService<TelemetrySink>()
+            .CapturedActivities.Where(a => a.OperationName == "process.execute_service_task")
+            .ToList();
+        Assert.NotEmpty(spans);
+        Assert.All(spans, a => Assert.Equal(ActivityStatusCode.Unset, a.Status));
         Assert.Equal(committedState.InstanceVersion, followedState.InstanceVersion);
         Assert.Equal(
             Assert.Single(committedState.Instance.Data).BlobVersionId,
@@ -1658,7 +1668,8 @@ public class WorkflowEngineCallbackControllerTests
                     new MailboxDeliveryEnvelope(
                         serviceProvider.GetRequiredService<WorkflowStateSigner>(),
                         serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
-                    )
+                    ),
+                    serviceProvider.GetService<Telemetry>()
                 ));
                 services.Services.AddSingleton(Mock.Of<IProcessEngine>());
             },
@@ -2151,11 +2162,15 @@ public class WorkflowEngineCallbackControllerTests
             Assert.IsType<ProblemDetails>(error.Value).Detail,
             StringComparison.Ordinal
         );
-        Assert.DoesNotContain(
-            FailingServiceTask.Failure,
-            CallbackActivity(setup).StatusDescription,
-            StringComparison.Ordinal
-        );
+        var callback = CallbackActivity(setup);
+        Assert.Equal(ActivityStatusCode.Error, callback.Status);
+        Assert.Equal("workflow_command_failed", callback.GetTagItem("error.type"));
+        Assert.Empty(callback.Events);
+        Assert.DoesNotContain(FailingServiceTask.Failure, callback.StatusDescription, StringComparison.Ordinal);
+        var failure = Assert.Single(setup.ServiceProvider.Logs, log => log.LogLevel == LogLevel.Error);
+        Assert.Equal(callback.TraceId, failure.TraceId);
+        Assert.Equal(callback.SpanId, failure.SpanId);
+        Assert.DoesNotContain(FailingServiceTask.Failure, failure.FormattedMessage, StringComparison.Ordinal);
         Assert.Empty(GetMutationRequests(setup.Services));
         var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
         Assert.Equal(ProcessStatus.Processing, storedInstance.Process?.Status);
@@ -2350,6 +2365,10 @@ public class WorkflowEngineCallbackControllerTests
     {
         Assert.True(LoggedDenialDiagnosis(setup));
         Activity callback = CallbackActivity(setup);
+        Assert.Single(
+            setup.ServiceProvider.Logs,
+            log => log.SpanId == callback.SpanId && log.LogLevel == LogLevel.Error
+        );
         Assert.Equal(true, callback.GetTagItem(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied));
         Assert.Equal("service_owner_authorization_denied", callback.GetTagItem("error.type"));
         Assert.Equal(ActivityStatusCode.Error, callback.Status);

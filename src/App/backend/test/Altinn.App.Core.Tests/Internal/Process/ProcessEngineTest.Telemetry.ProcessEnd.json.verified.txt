@@ -36,7 +36,6 @@
     {
       Name: process.next,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_1

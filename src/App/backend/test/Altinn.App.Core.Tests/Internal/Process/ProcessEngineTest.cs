@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Security.Claims;
@@ -34,6 +35,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using LegacyProcessEngine = Altinn.App.Core.Internal.Process.ProcessEngine;
 
@@ -594,23 +596,16 @@ public sealed partial class ProcessEngineTest
         callbackState.ProcessStateVersion.Should().Be(13);
     }
 
-    [Fact]
-    public async Task HandleUserAction_returns_unsuccessful_unauthorized_when_action_handler_returns_errortype_Unauthorized()
+    [Theory]
+    [InlineData(ProcessErrorType.Unauthorized, false)]
+    [InlineData(ProcessErrorType.Conflict, false)]
+    [InlineData(ProcessErrorType.Internal, true)]
+    [InlineData(ProcessErrorType.BadRequest, true)]
+    public async Task Next_ReportsActionFailureOnlyWhenTheProcessRequestFails(
+        ProcessErrorType errorType,
+        bool serverError
+    )
     {
-        var expectedInstance = new Instance()
-        {
-            Id = _instanceId,
-            AppId = "org/app",
-            InstanceOwner = new InstanceOwner() { PartyId = "1337" },
-            Data = [],
-            Process = new ProcessState()
-            {
-                CurrentTask = null,
-                StartEvent = "StartEvent_1",
-                EndEvent = "EndEvent_1",
-            },
-        };
-
         var userActionMock = new Mock<IUserAction>(MockBehavior.Strict);
         userActionMock.Setup(u => u.Id).Returns("sign");
         userActionMock
@@ -618,11 +613,14 @@ public sealed partial class ProcessEngineTest
             .ReturnsAsync(
                 UserActionResult.FailureResult(
                     error: new ActionError() { Code = "NoUserId", Message = "User id is missing in token" },
-                    errorType: ProcessErrorType.Unauthorized
+                    errorType: errorType
                 )
             );
 
-        await using var fixture = Fixture.Create(userActions: [userActionMock.Object]);
+        var logger = new FakeLogger<LegacyProcessEngine>();
+        var services = new ServiceCollection();
+        services.AddSingleton<ILogger<LegacyProcessEngine>>(logger);
+        await using var fixture = Fixture.Create(services, userActions: [userActionMock.Object], withTelemetry: true);
         fixture
             .Mock<IAppMetadata>()
             .Setup(x => x.ApplicationMetadata)
@@ -663,7 +661,14 @@ public sealed partial class ProcessEngineTest
 
         ProcessChangeResult result = await processEngine.Next(processNextRequest, CancellationToken.None);
         result.Success.Should().BeFalse();
-        result.ErrorType.Should().Be(ProcessErrorType.Unauthorized);
+        result.ErrorType.Should().Be(errorType);
+        var activity = Assert.Single(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.next");
+        Assert.Equal(serverError ? ActivityStatusCode.Error : ActivityStatusCode.Unset, activity.Status);
+        var errors = logger.Collector.GetSnapshot().Where(r => r.Level == LogLevel.Error);
+        if (serverError)
+            Assert.DoesNotContain("User id is missing", Assert.Single(errors).Message, StringComparison.Ordinal);
+        else
+            Assert.Empty(errors);
     }
 
     [Fact]
@@ -1071,6 +1076,53 @@ public sealed partial class ProcessEngineTest
         Assert.Equal(ProcessNextState.ResumeRequired, result.ProcessNextState);
         Assert.Equal("Task must be resumed before it can continue.", result.ErrorTitle);
         Assert.Null(result.WorkflowFailure);
+    }
+
+    [Theory]
+    [InlineData(false, "conflict")]
+    [InlineData(true, "conflict")]
+    [InlineData(false, "failed")]
+    [InlineData(true, "failed")]
+    [InlineData(false, "cancelled")]
+    [InlineData(true, "cancelled")]
+    public async Task Transition_ClassifiesExceptionsAndRethrowsTheOriginal(bool resume, string outcome)
+    {
+        await using var fixture = Fixture.Create(withTelemetry: true);
+        var token = new CancellationToken(canceled: outcome == "cancelled");
+        Exception exception = outcome switch
+        {
+            "conflict" => WorkflowSubmissionFailedException.NotAccepted(
+                "concurrent transition",
+                HttpStatusCode.Conflict
+            ),
+            "cancelled" => new OperationCanceledException(token),
+            _ => new InvalidOperationException("sensitive failure detail"),
+        };
+        fixture
+            .Mock<IProcessEngineAuthorizer>()
+            .Setup(a => a.AuthorizeProcessNext(It.IsAny<Instance>(), null, token))
+            .ThrowsAsync(exception);
+        var request = new ProcessNextRequest
+        {
+            Instance = CreateTask1Instance(),
+            User = CreateUserClaimsPrincipal(),
+            Action = null,
+            Language = null,
+        };
+
+        var thrown = await Record.ExceptionAsync(() =>
+            resume
+                ? fixture.ProcessEngine.ResumeCurrentTask(request, token)
+                : fixture.ProcessEngine.Next(request, token)
+        );
+
+        Assert.Same(exception, thrown);
+        var span = Assert.Single(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.next");
+        Assert.Equal(outcome == "failed" ? ActivityStatusCode.Error : ActivityStatusCode.Unset, span.Status);
+        Assert.Equal(outcome == "failed" ? exception.GetType().FullName : null, span.GetTagItem("error.type"));
+        Assert.Empty(span.Events);
+        if (outcome == "conflict")
+            Assert.Equal("Conflict", span.GetTagItem("altinn.process.error.type"));
     }
 
     [Theory]

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -1089,10 +1090,11 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
 
         var telemetrySnapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
 
-        var activity = Assert.Single(telemetrySnapshot.Activities!, a => a.Name == "serialization.deserialize_xml");
-        var activityEvent = Assert.Single(activity.Events, e => e.Name == "exception");
-        var tag = Assert.Single(activityEvent.Tags, t => t.Key == "exception.type");
-        Assert.Equal("System.InvalidOperationException", tag.Value);
+        Assert.NotNull(telemetrySnapshot.Activities);
+        var activity = Assert.Single(telemetrySnapshot.Activities, a => a.Name == "serialization.deserialize_xml");
+        Assert.Equal(ActivityStatusCode.Unset, activity.Status);
+        Assert.Empty(activity.Events);
+        Assert.DoesNotContain(activity.Tags, t => t.Key == "error.type");
     }
 
     [Fact]
