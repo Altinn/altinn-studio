@@ -243,6 +243,15 @@
         }
       },
       {
+        endpoint: GET {org}/{app}/api/layoutsets,
+        metadata: {
+          errorMessageTextResourceKeyUser: null,
+          errorMessageTextResourceKeyServiceOwner: null,
+          requiredScopesUsers: null,
+          requiredScopesServiceOwners: null
+        }
+      },
+      {
         endpoint: GET {org}/{app}/api/layoutsettings/{id},
         metadata: {
           errorMessageTextResourceKeyUser: null,
@@ -857,6 +866,15 @@
       },
       {
         endpoint: POST {org}/{app}/api/v1/lookup/person,
+        metadata: {
+          errorMessageTextResourceKeyUser: null,
+          errorMessageTextResourceKeyServiceOwner: null,
+          requiredScopesUsers: null,
+          requiredScopesServiceOwners: null
+        }
+      },
+      {
+        endpoint: POST {org}/{app}/api/v1/parties/validateInstantiation,
         metadata: {
           errorMessageTextResourceKeyUser: null,
           errorMessageTextResourceKeyServiceOwner: null,

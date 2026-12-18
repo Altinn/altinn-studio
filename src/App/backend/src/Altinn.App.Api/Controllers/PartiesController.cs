@@ -1,6 +1,7 @@
 using Altinn.App.Api.Helpers;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Register.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -68,6 +69,118 @@ public class PartiesController : ControllerBase
             }
             default:
                 throw new Exception($"Unexpected authentication context: {context.GetType().Name}");
+        }
+    }
+
+    /// <summary>
+    /// Validates party and profile settings before the end user is allowed to instantiate a new app instance
+    /// </summary>
+    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
+    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="partyId">The selected partyId</param>
+    /// <returns>A validation status</returns>
+    [ProducesResponseType(typeof(InstantiationValidationResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(string), StatusCodes.Status500InternalServerError, "text/plain")]
+    [Authorize]
+    [Obsolete("Will be removed in the future")]
+    [HttpPost("{org}/{app}/api/v1/parties/validateInstantiation")]
+    public async Task<IActionResult> ValidateInstantiation(string org, string app, [FromQuery] int partyId)
+    {
+        var currentAuth = _authenticationContext.Current;
+        switch (currentAuth)
+        {
+            case Authenticated.User auth:
+            {
+                var details = await auth.LoadDetails(validateSelectedParty: false);
+                if (!details.CanRepresentParty(partyId))
+                {
+                    // The user does not represent the chosen party id, is not allowed to initiate
+                    return Ok(
+                        new InstantiationValidationResult
+                        {
+                            Valid = false,
+                            Message = "The user does not represent the supplied party",
+                            ValidParties = PartySsnMasking.MaskParties(details.PartiesAllowedToInstantiate),
+                        }
+                    );
+                }
+                if (!details.CanInstantiateAsParty(partyId))
+                {
+                    // Can represent the party, but the party is not allowed to instantiate in this app
+                    return Ok(
+                        new InstantiationValidationResult
+                        {
+                            Valid = false,
+                            Message = "The supplied party is not allowed to instantiate the application",
+                            ValidParties = PartySsnMasking.MaskParties(details.PartiesAllowedToInstantiate),
+                        }
+                    );
+                }
+
+                return Ok(new InstantiationValidationResult { Valid = true });
+            }
+            case Authenticated.Org auth:
+            {
+                var details = await auth.LoadDetails();
+                if (details.Party.PartyId != partyId)
+                {
+                    return Ok(
+                        new InstantiationValidationResult
+                        {
+                            Valid = false,
+                            Message = "The user does not represent the supplied party",
+                            ValidParties = PartySsnMasking.MaskParties([details.Party]),
+                        }
+                    );
+                }
+                if (!details.CanInstantiate)
+                {
+                    return Ok(
+                        new InstantiationValidationResult
+                        {
+                            Valid = false,
+                            Message = "The supplied party is not allowed to instantiate the application",
+                            ValidParties = PartySsnMasking.MaskParties([details.Party]),
+                        }
+                    );
+                }
+
+                return Ok(new InstantiationValidationResult { Valid = true });
+            }
+            case Authenticated.ServiceOwner:
+            {
+                return Ok(new InstantiationValidationResult { Valid = true });
+            }
+            case Authenticated.SystemUser auth:
+            {
+                var details = await auth.LoadDetails();
+                if (details.Party.PartyId != partyId)
+                {
+                    return Ok(
+                        new InstantiationValidationResult
+                        {
+                            Valid = false,
+                            Message = "The user does not represent the supplied party",
+                            ValidParties = PartySsnMasking.MaskParties([details.Party]),
+                        }
+                    );
+                }
+                if (!details.CanInstantiate)
+                {
+                    return Ok(
+                        new InstantiationValidationResult
+                        {
+                            Valid = false,
+                            Message = "The supplied party is not allowed to instantiate the application",
+                            ValidParties = PartySsnMasking.MaskParties([details.Party]),
+                        }
+                    );
+                }
+
+                return Ok(new InstantiationValidationResult { Valid = true });
+            }
+            default:
+                return StatusCode(500, "Invalid authentication context");
         }
     }
 

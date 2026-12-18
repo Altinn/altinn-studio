@@ -16,7 +16,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: The remaining obsolete app library APIs are removed, along with the `parties/validateInstantiation` endpoint. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+- Breaking: The remaining obsolete app library APIs are removed. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
   - `IAppMetadata.GetApplicationMetadata()`: the `ApplicationMetadata` property
   - `IDataClient` overloads that take `org` and `app`: the overloads that take the `Instance`
   - `IInstanceValidator`: `ITaskValidator`, `IFormDataValidator` or `IDataElementValidator`

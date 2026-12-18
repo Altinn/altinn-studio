@@ -84,6 +84,23 @@ public class ResourceController : ControllerBase
     }
 
     /// <summary>
+    /// Get the layout-sets
+    /// </summary>
+    /// <param name="org">The application owner short name</param>
+    /// <param name="app">The application name</param>
+    /// <returns>The settings in the form of a string.</returns>
+    [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "application/json")]
+    [HttpGet]
+    [Route("{org}/{app}/api/layoutsets")]
+    [Obsolete("Layout-sets no longer exist, folders are named the same as taskIds")]
+    public ActionResult GetLayoutSets(string org, string app)
+    {
+        return BadRequest(
+            "Layout-sets no longer exist, folders are named the same as taskIds now, there are no mapping between layoutsets and taskIds. The default data type can now be read from layoutsettings."
+        );
+    }
+
+    /// <summary>
     /// Get the footer layout
     /// </summary>
     /// <param name="org">The application owner short name</param>

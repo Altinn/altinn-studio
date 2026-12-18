@@ -4986,6 +4986,76 @@
         }
       }
     },
+    "/{org}/{app}/api/v1/parties/validateInstantiation": {
+      "post": {
+        "tags": [
+          "Parties"
+        ],
+        "summary": "Validates party and profile settings before the end user is allowed to instantiate a new app instance",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "description": "Unique identifier of the organization responsible for the app.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "app",
+            "in": "path",
+            "description": "Application identifier which is unique within an organization.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "partyId",
+            "in": "query",
+            "description": "The selected partyId",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstantiationValidationResult"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstantiationValidationResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstantiationValidationResult"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
     "/{org}/{app}/api/v1/parties/{partyId}": {
       "put": {
         "tags": [
@@ -6389,6 +6459,47 @@
             }
           }
         }
+      }
+    },
+    "/{org}/{app}/api/layoutsets": {
+      "get": {
+        "tags": [
+          "Resource"
+        ],
+        "summary": "Get the layout-sets",
+        "parameters": [
+          {
+            "name": "org",
+            "in": "path",
+            "description": "The application owner short name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "app",
+            "in": "path",
+            "description": "The application name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
       }
     },
     "/{org}/{app}/api/v1/footer": {
@@ -10364,6 +10475,37 @@
           },
           "customEmail": {
             "$ref": "#/components/schemas/CustomEmail"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InstantiationValidationResult": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "customTextKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "customTextParameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "validParties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Party"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
