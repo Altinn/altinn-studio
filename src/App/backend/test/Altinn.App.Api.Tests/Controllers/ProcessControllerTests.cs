@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -1354,6 +1355,51 @@ public class ProcessControllerTests : ApiTestBase
         document.RootElement.GetProperty("processNextState").GetString().Should().Be("instanceChanged");
         document.RootElement.TryGetProperty("workflowFailure", out _).Should().BeFalse();
         workflowEngineService.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NextElement_RequiresTheInstanceVersionDuringTheActionOnlyWhenRequested(bool requireVersion)
+    {
+        var engine = new Mock<IProcessEngine>(MockBehavior.Strict);
+        engine
+            .Setup(e =>
+                e.Next(
+                    It.Is<ProcessNextRequest>(request => request.RequireInstanceVersion == requireVersion),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new InstanceDataStaleException());
+        using HttpClient client = GetClientWithProcessEngine(engine);
+        if (requireVersion)
+        {
+            client.DefaultRequestHeaders.Add(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName, "1");
+        }
+
+        using var response = await client.PutAsJsonAsync(
+            $"{Org}/{App}/instances/{_instanceId}/process/next",
+            new { action = "confirm" }
+        );
+
+        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        engine.VerifyAll();
+    }
+
+    [Fact]
+    public async Task NextElement_WhenTheInstanceChanged_StopsBeforeTheActionRuns()
+    {
+        var engine = new Mock<IProcessEngine>(MockBehavior.Strict);
+        using HttpClient client = GetClientWithProcessEngine(engine);
+        client.DefaultRequestHeaders.Add(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName, "99999");
+
+        using HttpResponseMessage response = await client.PutAsJsonAsync(
+            $"{Org}/{App}/instances/{_instanceId}/process/next",
+            new { action = "confirm" }
+        );
+
+        response.Should().HaveStatusCode(HttpStatusCode.PreconditionFailed);
+        engine.VerifyNoOtherCalls();
     }
 
     [Fact]

@@ -10,13 +10,14 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
+using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Models;
 using Altinn.App.Tests.Common.Fixtures;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using Xunit.Abstractions;
 
@@ -33,7 +34,12 @@ public sealed class PaymentServiceTests
         Id = "1337/fa0678ad-960d-4307-aba2-ba29c9804c9d",
         Process = new ProcessState
         {
-            CurrentTask = new ProcessElementInfo { AltinnTaskType = AltinnTaskTypes.Payment, ElementId = "Task_1" },
+            CurrentTask = new ProcessElementInfo
+            {
+                AltinnTaskType = AltinnTaskTypes.Payment,
+                ElementId = "Task_1",
+                Flow = 3,
+            },
         },
         Data = [],
     };
@@ -67,8 +73,7 @@ public sealed class PaymentServiceTests
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
         PaymentInformation paymentInformation = CreatePaymentInformation();
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails ?? throw new NullReferenceException("PaymentDetails should not be null");
+        var paymentDetails = Assert.IsType<PaymentDetails>(paymentInformation.PaymentDetails);
 
         SetupPaymentProcessor(orderDetails);
         _fixture
@@ -88,10 +93,7 @@ public sealed class PaymentServiceTests
         );
 
         // Assert
-        paymentInformationResult.PaymentDetails.Should().NotBeNull();
-        paymentInformationResult
-            .PaymentDetails!.RedirectUrl.Should()
-            .Be(paymentInformation.PaymentDetails!.RedirectUrl);
+        Assert.Equal(paymentDetails.RedirectUrl, paymentInformationResult.PaymentDetails?.RedirectUrl);
         paymentInformationResult.OrderDetails.Should().BeEquivalentTo(orderDetails);
         paymentInformationResult
             .OrderDetails.PaymentProcessorId.Should()
@@ -197,7 +199,7 @@ public sealed class PaymentServiceTests
     }
 
     [Fact]
-    public async Task CheckAndStorePaymentInformation_ReturnsNull_WhenNoPaymentInformationFound()
+    public async Task CheckAndStorePaymentInformation_PreviewsOrder_WhenNoPaymentInformationFound()
     {
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
@@ -208,7 +210,7 @@ public sealed class PaymentServiceTests
         await using var sp = _fixture.BuildServiceProvider();
         var paymentService = sp.GetRequiredService<IPaymentService>();
         PaymentInformation? result = await paymentService.CheckAndStorePaymentStatus(
-            _instance,
+            new InstanceWithStorageMetadata(_instance, StorageVersionMetadata.Empty),
             paymentConfiguration,
             Language
         );
@@ -218,10 +220,7 @@ public sealed class PaymentServiceTests
         _instance.Process.CurrentTask.ElementId.Should().Be(result!.TaskId);
         orderDetails.Should().BeEquivalentTo(result.OrderDetails);
         result.PaymentDetails.Should().BeNull();
-        Assert.Contains(
-            sp.Logs,
-            log => log.Body != null && log.Body.Contains("No payment information stored yet for instance")
-        );
+        result.Status.Should().Be(PaymentStatus.Uninitialized);
         _fixture.VerifyMocks();
     }
 
@@ -231,6 +230,7 @@ public sealed class PaymentServiceTests
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
         PaymentInformation paymentInformation = CreatePaymentInformation();
+        paymentInformation.TaskId = "Task_1";
 
         SetupPaymentProcessor(orderDetails);
 
@@ -252,8 +252,9 @@ public sealed class PaymentServiceTests
         var dataService = sp.GetRequiredService<IDataService>();
         await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, paymentInformation);
         var paymentService = sp.GetRequiredService<IPaymentService>();
+        var fetched = await ReadInstance(sp);
         var exception = await Assert.ThrowsAsync<PaymentException>(() =>
-            paymentService.CheckAndStorePaymentStatus(_instance, paymentConfiguration, Language)
+            paymentService.CheckAndStorePaymentStatus(fetched, paymentConfiguration, Language)
         );
         Assert.Equal("Some exception", exception.Message);
         _fixture.VerifyMocks();
@@ -265,6 +266,7 @@ public sealed class PaymentServiceTests
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
         PaymentInformation paymentInformation = CreatePaymentInformation();
+        paymentInformation.TaskId = "Task_1";
 
         SetupPaymentProcessor(orderDetails);
 
@@ -291,7 +293,7 @@ public sealed class PaymentServiceTests
 
         var paymentService = sp.GetRequiredService<IPaymentService>();
         PaymentInformation? result = await paymentService.CheckAndStorePaymentStatus(
-            _instance,
+            await ReadInstance(sp),
             paymentConfiguration,
             Language
         );
@@ -417,6 +419,7 @@ public sealed class PaymentServiceTests
         OrderDetails orderDetails = CreateOrderDetails();
         ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
         PaymentInformation paymentInformation = CreatePaymentInformation();
+        paymentInformation.TaskId = "Task_other";
 
         SetupPaymentProcessor(orderDetails);
 
@@ -473,7 +476,7 @@ public sealed class PaymentServiceTests
         var paymentService = sp.GetRequiredService<IPaymentService>();
         var exception = await Assert.ThrowsAsync<PaymentException>(async () =>
             await paymentService.CheckAndStorePaymentStatus(
-                _instance,
+                new InstanceWithStorageMetadata(_instance, StorageVersionMetadata.Empty),
                 paymentConfiguration.Validate(),
                 LanguageConst.En
             )
@@ -533,163 +536,216 @@ public sealed class PaymentServiceTests
         _fixture.VerifyMocks();
     }
 
-    [Fact]
-    public async Task HandlePaymentCompletedWebhook_Calls_ProcessNextStep_WhenNetsSaysPaymentIsCompleted()
-    {
-        // Arrange
-        ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        OrderDetails orderDetails = CreateOrderDetails();
-        PaymentInformation paymentInformation = CreatePaymentInformation();
-        paymentInformation.OrderDetails = orderDetails;
+    private Task<InstanceWithStorageMetadata> ReadInstance(WrappedServiceProvider sp) =>
+        sp.GetRequiredService<IInstanceClientWithStorageMetadata>().GetInstanceWithStorageMetadata(_instance);
 
-        SetupPaymentProcessor(orderDetails);
+    [Fact]
+    public async Task Webhook_RetriesConfirmationOfTheSavedVersionWithoutAnotherProviderLookup()
+    {
+        var payment = CreatePaymentInformation();
+        payment.TaskId = "Task_1";
+        var details = Assert.IsType<PaymentDetails>(payment.PaymentDetails);
+        payment.OrderDetails = CreateOrderDetails();
+        SetupPaymentProcessor(payment.OrderDetails);
         _fixture
             .Mock<IPaymentProcessor>()
-            .Setup(pp =>
-                pp.GetPaymentStatus(
-                    _instance,
-                    paymentInformation.PaymentDetails!.PaymentId,
-                    orderDetails.TotalPriceIncVat,
-                    null,
-                    It.IsAny<CancellationToken>()
-                )
+            .Setup(p =>
+                p.GetPaymentStatus(It.IsAny<Instance>(), details.PaymentId, payment.OrderDetails.TotalPriceIncVat, null)
             )
-            .ReturnsAsync((PaymentStatus.Paid, paymentInformation.PaymentDetails!))
-            .Verifiable(Times.Once);
+            .ReturnsAsync((PaymentStatus.Paid, details))
+            .Verifiable(Times.Once());
 
+        int attempts = 0;
         _fixture.FakeHttpMessageHandler.RegisterEndpoint(
             HttpMethod.Put,
             $"/{_instance.AppId}/instances/{_instance.Id}/process/next",
-            HttpStatusCode.OK,
-            "application/json",
-            "{}"
+            _ =>
+                Task.FromResult(
+                    new HttpResponseMessage(++attempts == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+                )
         );
-
         await using var sp = _fixture.BuildServiceProvider();
-
         var dataService = sp.GetRequiredService<IDataService>();
-        await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, paymentInformation);
+        await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, payment);
+        var service = sp.GetRequiredService<IPaymentService>();
+        var before = await ReadInstance(sp);
+        Task<string> Notify(InstanceWithStorageMetadata instance) =>
+            service.HandlePaymentCompletedWebhook(instance, CreatePaymentConfiguration(), details.PaymentId);
 
-        // Act
-        var paymentService = sp.GetRequiredService<IPaymentService>();
-        await paymentService.HandlePaymentCompletedWebhook(
-            _instance,
-            paymentConfiguration,
-            StorageAuthenticationMethod.ServiceOwner()
+        await Assert.ThrowsAsync<PaymentException>(() => Notify(before));
+        var after = await ReadInstance(sp);
+        var (_, stored) = await dataService.GetByType<PaymentInformation>(after.Instance, PaymentDataTypeId);
+        Assert.Equal(PaymentStatus.Paid, stored?.Status);
+
+        await Notify(after);
+        Assert.Equal(after.Metadata, (await ReadInstance(sp)).Metadata);
+        Assert.Equal(2, attempts);
+        Assert.All(
+            _fixture.FakeHttpMessageHandler.RequestResponses,
+            confirmation =>
+                Assert.Equal(
+                    after.Metadata.InstanceVersion.ToString(),
+                    Assert.Single(
+                        confirmation.RequestHeaders.GetValues(
+                            StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName
+                        )
+                    )
+                )
         );
-
-        // Assert
         _fixture.VerifyMocks();
     }
 
-    [Fact]
-    public async Task HandlePaymentCompletedWebhook_NotCalls_ProcessNextStep_WhenProcessIsAdvanced()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(null)]
+    public async Task Webhook_DoesNotConfirmAPaidCheckoutFromAnEarlierOrUnknownVisit(int? taskFlow)
     {
-        // Arrange
-        _instance.Process.CurrentTask = new ProcessElementInfo
-        {
-            AltinnTaskType = "someOtherTask", // Ensure that we are in the next task
-            ElementId = "Task_2",
-        };
-        ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        OrderDetails orderDetails = CreateOrderDetails();
-        PaymentInformation paymentInformation = CreatePaymentInformation();
-        paymentInformation.OrderDetails = orderDetails;
-
-        SetupPaymentProcessor(orderDetails);
-        _fixture
-            .Mock<IPaymentProcessor>()
-            .Setup(pp =>
-                pp.GetPaymentStatus(
-                    _instance,
-                    paymentInformation.PaymentDetails!.PaymentId,
-                    orderDetails.TotalPriceIncVat,
-                    null,
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync((PaymentStatus.Paid, paymentInformation.PaymentDetails!))
-            .Verifiable(Times.Once);
-
-        // Disable the process/next endpoint to ensure it is not called
-        // _fixture.FakeHttpMessageHandler.RegisterEndpoint(
-        //     HttpMethod.Put,
-        //     $"/{_instance.AppId}/instances/{_instance.Id}/process/next",
-        //     HttpStatusCode.OK,
-        //     "application/json",
-        //     "{}"
-        // );
-
+        var payment = CreatePaymentInformation(taskFlow);
+        payment.TaskId = "Task_1";
+        payment.Status = PaymentStatus.Paid;
+        var details = Assert.IsType<PaymentDetails>(payment.PaymentDetails);
         await using var sp = _fixture.BuildServiceProvider();
-
         var dataService = sp.GetRequiredService<IDataService>();
-        await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, paymentInformation);
+        await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, payment);
+        var before = await ReadInstance(sp);
 
-        // Act
-        var paymentService = sp.GetRequiredService<IPaymentService>();
-        await paymentService.HandlePaymentCompletedWebhook(
-            _instance,
-            paymentConfiguration,
-            StorageAuthenticationMethod.ServiceOwner()
-        );
+        await sp.GetRequiredService<IPaymentService>()
+            .HandlePaymentCompletedWebhook(before, CreatePaymentConfiguration(), details.PaymentId);
 
-        // Assert
-        _fixture.VerifyMocks();
+        Assert.Empty(_fixture.FakeHttpMessageHandler.RequestResponses);
+        Assert.Equal(before.Metadata, (await ReadInstance(sp)).Metadata);
     }
 
     [Fact]
-    public async Task HandlePaymentCompletedWebhook_NotCalls_ProcessNextStep_WhenProcessPaymentIsNotComplete()
+    public async Task Webhook_AcknowledgesForbiddenConfirmation()
     {
-        // Arrange
-        _instance.Process.CurrentTask = new ProcessElementInfo
-        {
-            AltinnTaskType = "someOtherTask", // Ensure that we are in the next task
-            ElementId = "Task_2",
-        };
-        ValidAltinnPaymentConfiguration paymentConfiguration = CreatePaymentConfiguration();
-        OrderDetails orderDetails = CreateOrderDetails();
-        PaymentInformation paymentInformation = CreatePaymentInformation();
-        paymentInformation.OrderDetails = orderDetails;
+        await NotifyPaidPayment(HttpStatusCode.Forbidden, "{}");
+        Assert.Single(_fixture.FakeHttpMessageHandler.RequestResponses);
+    }
 
-        SetupPaymentProcessor(orderDetails);
-        _fixture
-            .Mock<IPaymentProcessor>()
-            .Setup(pp =>
-                pp.GetPaymentStatus(
-                    _instance,
-                    paymentInformation.PaymentDetails!.PaymentId,
-                    orderDetails.TotalPriceIncVat,
-                    null,
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync((PaymentStatus.Created, paymentInformation.PaymentDetails!))
-            .Verifiable(Times.Once);
+    [Fact]
+    public async Task Webhook_ConfirmationConflictIsRetryableAndDoesNotLogResponseText()
+    {
+        var logger = new FakeLogger<PaymentService>();
+        _fixture.Services.AddSingleton<ILogger<PaymentService>>(logger);
+        const string problem =
+            """{"title":"Private title","detail":"Private detail","validationIssues":[{"description":"Private value"}]}""";
 
-        // Disable the process/next endpoint to ensure it is not called
-        // _fixture.FakeHttpMessageHandler.RegisterEndpoint(
-        //     HttpMethod.Put,
-        //     $"/{_instance.AppId}/instances/{_instance.Id}/process/next",
-        //     HttpStatusCode.OK,
-        //     "application/json",
-        //     "{}"
-        // );
-
-        await using var sp = _fixture.BuildServiceProvider();
-
-        var dataService = sp.GetRequiredService<IDataService>();
-        await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, paymentInformation);
-
-        // Act
-        var paymentService = sp.GetRequiredService<IPaymentService>();
-        await paymentService.HandlePaymentCompletedWebhook(
-            _instance,
-            paymentConfiguration,
-            StorageAuthenticationMethod.ServiceOwner()
+        var error = await Assert.ThrowsAsync<PaymentException>(() =>
+            NotifyPaidPayment(HttpStatusCode.Conflict, problem)
         );
 
-        // Assert
+        Assert.Contains("Conflict", error.Message);
+        Assert.DoesNotContain("Private", error.Message);
+        Assert.DoesNotContain(
+            logger.Collector.GetSnapshot(),
+            entry => entry.Message.Contains("Private", StringComparison.Ordinal)
+        );
+    }
+
+    private async Task NotifyPaidPayment(HttpStatusCode status, string responseBody)
+    {
+        var payment = CreatePaymentInformation();
+        payment.TaskId = "Task_1";
+        payment.Status = PaymentStatus.Paid;
+        _fixture.FakeHttpMessageHandler.RegisterEndpoint(
+            HttpMethod.Put,
+            $"/{_instance.AppId}/instances/{_instance.Id}/process/next",
+            status,
+            "application/problem+json",
+            responseBody
+        );
+        await using var sp = _fixture.BuildServiceProvider();
+        await sp.GetRequiredService<IDataService>()
+            .InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, payment);
+        var service = sp.GetRequiredService<IPaymentService>();
+        await service.HandlePaymentCompletedWebhook(
+            await ReadInstance(sp),
+            CreatePaymentConfiguration(),
+            Assert.IsType<PaymentDetails>(payment.PaymentDetails).PaymentId
+        );
+    }
+
+    [Theory]
+    [InlineData("Task_1", "previous-payment")]
+    [InlineData("Task_2", "paymentId")]
+    public async Task Webhook_IgnoresAReplacedPaymentOrAnotherTask(string storedTask, string callbackId)
+    {
+        var payment = CreatePaymentInformation();
+        payment.TaskId = storedTask;
+        await using var sp = _fixture.BuildServiceProvider();
+        await sp.GetRequiredService<IDataService>()
+            .InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, payment);
+        var before = await ReadInstance(sp);
+        var service = sp.GetRequiredService<IPaymentService>();
+
+        await service.HandlePaymentCompletedWebhook(before, CreatePaymentConfiguration(), callbackId);
+
+        Assert.Equal(before.Metadata, (await ReadInstance(sp)).Metadata);
+        Assert.Empty(_fixture.FakeHttpMessageHandler.RequestResponses);
+    }
+
+    [Fact]
+    public async Task Webhook_OpenCheckoutDoesNotWriteOrConfirm()
+    {
+        var payment = CreatePaymentInformation();
+        payment.TaskId = "Task_1";
+        var details = Assert.IsType<PaymentDetails>(payment.PaymentDetails);
+        SetupPaymentProcessor(payment.OrderDetails);
+        _fixture
+            .Mock<IPaymentProcessor>()
+            .Setup(p => p.GetPaymentStatus(It.IsAny<Instance>(), details.PaymentId, 0, null))
+            .ReturnsAsync((PaymentStatus.Created, details))
+            .Verifiable(Times.Once());
+        await using var sp = _fixture.BuildServiceProvider();
+        await sp.GetRequiredService<IDataService>()
+            .InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, payment);
+        var before = await ReadInstance(sp);
+        var service = sp.GetRequiredService<IPaymentService>();
+
+        await service.HandlePaymentCompletedWebhook(before, CreatePaymentConfiguration(), details.PaymentId);
+
+        Assert.Equal(before.Metadata, (await ReadInstance(sp)).Metadata);
+        Assert.Empty(_fixture.FakeHttpMessageHandler.RequestResponses);
         _fixture.VerifyMocks();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2026-01-02T03:04:05Z")]
+    public async Task Poll_StoresChargeDetailsButIgnoresRedirectLanguageChanges(string? chargedDate)
+    {
+        var payment = CreatePaymentInformation();
+        payment.TaskId = "Task_1";
+        var details = Assert.IsType<PaymentDetails>(payment.PaymentDetails);
+        details.RedirectUrl = "https://example.com/?language=nb-NO";
+        var refreshed = new PaymentDetails
+        {
+            PaymentId = details.PaymentId,
+            RedirectUrl = "https://example.com/?language=en-GB",
+            ChargedDate = chargedDate,
+        };
+        SetupPaymentProcessor(payment.OrderDetails);
+        _fixture
+            .Mock<IPaymentProcessor>()
+            .Setup(p => p.GetPaymentStatus(It.IsAny<Instance>(), details.PaymentId, 0, "en"))
+            .ReturnsAsync((PaymentStatus.Created, refreshed));
+        await using var sp = _fixture.BuildServiceProvider();
+        var dataService = sp.GetRequiredService<IDataService>();
+        await dataService.InsertJsonObject(new InstanceIdentifier(_instance), PaymentDataTypeId, payment);
+        var before = await ReadInstance(sp);
+
+        var result = await sp.GetRequiredService<IPaymentService>()
+            .CheckAndStorePaymentStatus(before, CreatePaymentConfiguration(), "en");
+
+        Assert.Equal(refreshed.RedirectUrl, result.PaymentDetails?.RedirectUrl);
+        var after = await ReadInstance(sp);
+        var (_, stored) = await dataService.GetByType<PaymentInformation>(after.Instance, PaymentDataTypeId);
+        Assert.Equal(chargedDate, Assert.IsType<PaymentDetails>(stored?.PaymentDetails).ChargedDate);
+        if (chargedDate is null)
+        {
+            Assert.Equal(before.Metadata, after.Metadata);
+        }
     }
 
     [Fact]
@@ -715,6 +771,7 @@ public sealed class PaymentServiceTests
         var (_, stored) = await sp.GetRequiredService<IDataService>()
             .GetByType<PaymentInformation>(_instance, PaymentDataTypeId);
         Assert.Equal(details.PaymentId, stored?.PaymentDetails?.PaymentId);
+        Assert.Equal(3, stored?.TaskFlow);
     }
 
     private async Task<InstanceDataUnitOfWork> PaymentData(WrappedServiceProvider sp)
@@ -725,11 +782,12 @@ public sealed class PaymentServiceTests
             .Init(_instance, fetched.Metadata, "Task_1", Language);
     }
 
-    private static PaymentInformation CreatePaymentInformation()
+    private static PaymentInformation CreatePaymentInformation(int? taskFlow = 3)
     {
         return new PaymentInformation
         {
             TaskId = "taskId",
+            TaskFlow = taskFlow,
             Status = PaymentStatus.Created,
             OrderDetails = new OrderDetails
             {

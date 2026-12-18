@@ -7,6 +7,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
@@ -15,6 +16,7 @@ using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
@@ -279,8 +281,14 @@ public sealed partial class ProcessEngineTest
         result.ErrorType.Should().Be(null);
     }
 
-    [Fact]
-    public async Task Next_WithUserActionDataWrite_CapturesPostActionStorageVersionsInWorkflowState()
+    [Theory]
+    [InlineData(false, 7, 2)]
+    [InlineData(true, 6, 1)]
+    public async Task Next_WithUserActionDataWrite_CapturesPostActionStorageVersionsInWorkflowState(
+        bool requireVersion,
+        int instanceVersion,
+        int processVersion
+    )
     {
         Guid dataElementGuid = Guid.NewGuid();
         DataElement dataElement = new()
@@ -389,7 +397,7 @@ public sealed partial class ProcessEngineTest
             .ReturnsAsync(
                 new InstanceWithStorageMetadata(
                     postActionInstance,
-                    new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 2)
+                    new StorageVersionMetadata(InstanceVersion: instanceVersion, ProcessStateVersion: processVersion)
                 )
             );
         var services = new ServiceCollection();
@@ -443,7 +451,7 @@ public sealed partial class ProcessEngineTest
                     It.Is<StorageWritePreconditions?>(preconditions =>
                         preconditions != null
                         && preconditions.ProcessStateVersion == 1
-                        && preconditions.InstanceVersion == null
+                        && preconditions.InstanceVersion == (requireVersion ? versions.InstanceVersion : null)
                     ),
                     It.IsAny<CancellationToken>()
                 )
@@ -462,22 +470,117 @@ public sealed partial class ProcessEngineTest
                 Action = "sign",
                 Language = null,
                 InstanceVersions = versions,
+                RequireInstanceVersion = requireVersion,
             },
             CancellationToken.None
         );
 
         result.Success.Should().BeTrue();
-        Assert.Equal(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 2), capturedVersions);
+        Assert.Equal(
+            new StorageVersionMetadata(InstanceVersion: instanceVersion, ProcessStateVersion: processVersion),
+            capturedVersions
+        );
         string state = Assert.IsType<string>(capturedState);
         using System.Text.Json.JsonDocument envelope = System.Text.Json.JsonDocument.Parse(state);
         string payload = envelope.RootElement.GetProperty("payload").GetString()!;
         using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(payload);
-        document.RootElement.GetProperty("instanceVersion").GetInt32().Should().Be(7);
-        document.RootElement.GetProperty("processStateVersion").GetInt32().Should().Be(2);
+        document.RootElement.GetProperty("instanceVersion").GetInt32().Should().Be(instanceVersion);
+        document.RootElement.GetProperty("processStateVersion").GetInt32().Should().Be(processVersion);
         WorkflowCallbackState callbackState =
             System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(payload)
             ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
         callbackState.Instance.DataValues["snapshot"].Should().Be("post-action-authoritative");
+    }
+
+    [Fact]
+    public async Task Next_DoesNotApplyAConfirmActionToANewVisitOfTheSameTask()
+    {
+        var revisited = CreateTask2Instance();
+        revisited.Process.CurrentTask.Flow++;
+        await using var fixture = CreateConfirmFixture(new InstanceWithStorageMetadata(revisited, _storageVersions));
+
+        var result = await fixture.ProcessEngine.Next(ConfirmRequest());
+
+        Assert.Equal(ProcessNextState.InstanceChanged, result.ProcessNextState);
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
+        fixture.Mock<IProcessNavigator>().VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Next_WithVersionPrecondition_RefusesConcurrentDataChangesDuringConfirm()
+    {
+        var changed = new InstanceWithStorageMetadata(
+            CreateTask2Instance(),
+            _storageVersions with
+            {
+                InstanceVersion = 2,
+            }
+        );
+        await using var fixture = CreateConfirmFixture(changed);
+
+        await Assert.ThrowsAsync<InstanceDataStaleException>(() =>
+            fixture.ProcessEngine.Next(ConfirmRequest() with { RequireInstanceVersion = true })
+        );
+        fixture.Mock<IProcessNavigator>().VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Next_WithVersionPrecondition_RefusesSigningBeforeItRuns()
+    {
+        var signingServices = new ServiceCollection();
+        signingServices.AddSingleton(new Mock<ISigningService>(MockBehavior.Strict).Object);
+        await using var signingProvider = signingServices.BuildServiceProvider();
+        var signing = new SigningUserAction(
+            signingProvider,
+            new Mock<IProcessReader>(MockBehavior.Strict).Object,
+            new Mock<ISignClient>(MockBehavior.Strict).Object,
+            new Mock<IAppMetadata>(MockBehavior.Strict).Object,
+            new Mock<ISigningReceiptService>(MockBehavior.Strict).Object,
+            new Mock<IInstanceClient>(MockBehavior.Strict).Object,
+            NullLogger<SigningUserAction>.Instance
+        );
+        await using var fixture = Fixture.Create(userActions: [signing]);
+
+        var result = await fixture.ProcessEngine.Next(
+            ConfirmRequest() with
+            {
+                Action = "sign",
+                RequireInstanceVersion = true,
+            }
+        );
+
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
+        Assert.Equal("Signing does not support a required instance version", result.ErrorTitle);
+        fixture.Mock<IProcessNavigator>().VerifyNoOtherCalls();
+    }
+
+    private static ProcessNextRequest ConfirmRequest() =>
+        new()
+        {
+            Instance = CreateTask2Instance(),
+            InstanceVersions = _storageVersions,
+            User = CreateUserClaimsPrincipal(),
+            Action = "confirm",
+            Language = "nb",
+        };
+
+    private static Fixture CreateConfirmFixture(InstanceWithStorageMetadata afterAction)
+    {
+        Mock<IUserAction> action = new(MockBehavior.Strict);
+        action.Setup(a => a.Id).Returns("confirm");
+        action.Setup(a => a.HandleAction(It.IsAny<UserActionContext>())).ReturnsAsync(UserActionResult.SuccessResult());
+        var fixture = Fixture.Create(userActions: [action.Object]);
+        fixture
+            .Mock<IInstanceClientWithStorageMetadata>()
+            .Setup(client =>
+                client.GetInstanceWithStorageMetadata(
+                    It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(afterAction);
+        return fixture;
     }
 
     [Fact]

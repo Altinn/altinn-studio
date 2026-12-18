@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Altinn.App.Core.Features.Payment.Models;
 
 /// <summary>
@@ -9,6 +11,10 @@ public class PaymentInformation
     /// The taskId of the payment task this payment information is associated with.
     /// </summary>
     public required string TaskId { get; set; }
+
+    // A task can be visited more than once. Only its original visit may advance on a checkout notification.
+    [JsonInclude]
+    internal int? TaskFlow { get; init; }
 
     /// <summary>
     /// The status of the payment.

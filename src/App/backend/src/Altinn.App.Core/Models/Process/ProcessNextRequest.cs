@@ -16,6 +16,8 @@ public sealed record ProcessNextRequest
 
     internal StorageVersionMetadata InstanceVersions { get; init; } = StorageVersionMetadata.Empty;
 
+    internal bool RequireInstanceVersion { get; init; }
+
     /// <summary>
     /// The user that is performing the action
     /// </summary>

@@ -1,5 +1,6 @@
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
+using Altinn.App.Core.Internal.Storage;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Features.Payment.Services;
@@ -24,7 +25,7 @@ internal interface IPaymentService
     /// Operates on the instance's current task.
     /// </summary>
     Task<PaymentInformation> CheckAndStorePaymentStatus(
-        Instance instance,
+        InstanceWithStorageMetadata fetchedInstance,
         ValidAltinnPaymentConfiguration paymentConfiguration,
         string? language,
         CancellationToken cancellationToken = default
@@ -46,12 +47,10 @@ internal interface IPaymentService
     /// Handle webhook callback from the payment provider indicating that the payment is completed.
     /// Calls the provider for status, not trusting the webhook alone.
     /// </summary>
-    /// <returns>A string with info about the callback success. Can be used for logging or return
-    /// </returns>
     Task<string> HandlePaymentCompletedWebhook(
-        Instance instance,
+        InstanceWithStorageMetadata fetchedInstance,
         ValidAltinnPaymentConfiguration paymentConfiguration,
-        StorageAuthenticationMethod storageAuthenticationMethod,
+        string paymentId,
         CancellationToken cancellationToken = default
     );
 

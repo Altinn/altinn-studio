@@ -1,4 +1,5 @@
 using Altinn.App.Api.Infrastructure.Filters;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Payment;
 using Altinn.App.Core.Features.Payment.Exceptions;
@@ -6,7 +7,6 @@ using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Processors.Nets;
 using Altinn.App.Core.Features.Payment.Processors.Nets.Models;
 using Altinn.App.Core.Features.Payment.Services;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
@@ -25,6 +25,7 @@ namespace Altinn.App.Api.Controllers;
 public class PaymentController : ControllerBase
 {
     private readonly IInstanceClient _instanceClient;
+    private readonly IInstanceClientWithStorageMetadata _versionedInstanceClient;
     private readonly IProcessReader _processReader;
     private readonly IPaymentService _paymentService;
     private readonly AppImplementationFactory _appImplementationFactory;
@@ -42,6 +43,7 @@ public class PaymentController : ControllerBase
     )
     {
         _instanceClient = instanceClient;
+        _versionedInstanceClient = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
         _processReader = processReader;
         _logger = logger;
         _netsWebhookSecretProvider = serviceProvider.GetService<INetsWebhookSecretProvider>();
@@ -73,7 +75,7 @@ public class PaymentController : ControllerBase
         [FromQuery] string? taskId = null
     )
     {
-        Instance instance = await _instanceClient.GetInstance(
+        var fetchedInstance = await _versionedInstanceClient.GetInstanceWithStorageMetadata(
             app,
             org,
             instanceOwnerPartyId,
@@ -82,6 +84,7 @@ public class PaymentController : ControllerBase
             cancellationToken
         );
 
+        Instance instance = fetchedInstance.Instance;
         string? finalTaskId = taskId ?? instance.Process?.CurrentTask?.ElementId;
         AltinnPaymentConfiguration? paymentConfiguration = finalTaskId is null
             ? null
@@ -93,76 +96,45 @@ public class PaymentController : ControllerBase
         }
 
         var validPaymentConfiguration = paymentConfiguration.Validate();
-
-        // Persist updates only when the requested task is still the instance's current task.
-        // After the webhook advances the process, the frontend may still poll with the (now historical) payment task id —
-        // we want to return its status without overwriting payment data that no longer belongs to the current task.
-        bool isCurrentTask = finalTaskId == instance.Process?.CurrentTask?.ElementId;
-
-        PaymentInformation paymentInformation;
-        if (isCurrentTask && ProcessStatusHelper.IsIdle(instance))
+        if (CheckPaymentCount(instance, validPaymentConfiguration) is { } conflict)
         {
-            try
-            {
-                paymentInformation = await _paymentService.CheckAndStorePaymentStatus(
-                    instance,
-                    validPaymentConfiguration,
-                    language,
-                    cancellationToken
-                );
-            }
-            catch (PlatformHttpException ex) when (ex.Response.StatusCode == System.Net.HttpStatusCode.Conflict)
-            {
-                // The legacy per-data-element Storage endpoint uses an untyped 409 for both process-status
-                // conflicts and unrelated failures. Re-read the instance once and classify only from the
-                // authoritative snapshot instead of interpreting the response body.
-                Instance refreshed = await _instanceClient.GetInstance(
-                    app,
-                    org,
-                    instanceOwnerPartyId,
-                    instanceGuid,
-                    authenticationMethod: null,
-                    cancellationToken
-                );
-                bool currentTaskMoved = !string.Equals(
-                    refreshed.Process?.CurrentTask?.ElementId,
-                    finalTaskId,
-                    StringComparison.Ordinal
-                );
-                if (ProcessStatusHelper.IsIdle(refreshed) && !currentTaskMoved)
-                {
-                    // An idle instance with the same current task does not prove the known webhook race.
-                    // Preserve unrelated blob/version/idempotency conflicts exactly.
-                    throw;
-                }
-
-                _logger.LogInformation(
-                    ex,
-                    "Storing payment status failed for task {TaskId} (the process likely advanced concurrently). Returning read-only status.",
-                    LogSanitizer.Sanitize(finalTaskId)
-                );
-                paymentInformation = await _paymentService.CheckPaymentStatus(
-                    refreshed,
-                    validPaymentConfiguration,
-                    finalTaskId,
-                    language,
-                    cancellationToken
-                );
-            }
+            return conflict;
         }
-        else
-        {
-            paymentInformation = await _paymentService.CheckPaymentStatus(
+
+        // A poll can arrive after the webhook has moved the process to another task.
+        bool canUpdate =
+            finalTaskId == instance.Process?.CurrentTask?.ElementId && ProcessStatusHelper.IsIdle(instance);
+        PaymentInformation paymentInformation = canUpdate
+            ? await _paymentService.CheckAndStorePaymentStatus(
+                fetchedInstance,
+                validPaymentConfiguration,
+                language,
+                cancellationToken
+            )
+            : await _paymentService.CheckPaymentStatus(
                 instance,
                 validPaymentConfiguration,
                 finalTaskId,
                 language,
                 cancellationToken
             );
-        }
 
         return Ok(paymentInformation);
     }
+
+    private static ConflictObjectResult? CheckPaymentCount(
+        Instance instance,
+        ValidAltinnPaymentConfiguration configuration
+    ) =>
+        instance.Data.Count(element => element.DataType == configuration.PaymentDataType) > 1
+            ? new ConflictObjectResult(
+                new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "More than one payment exists for the task.",
+                }
+            )
+            : null;
 
     private static BadRequestObjectResult NotPaymentTask()
     {
@@ -263,13 +235,12 @@ public class PaymentController : ControllerBase
             return Unauthorized("Invalid authorization header");
         }
 
-        _logger.LogInformation(
-            "Received valid Nets webhook callback for instance {InstanceGuid} for {Payment}",
-            instanceGuid,
-            webhookPayload.Data.PaymentId
-        );
+        if (string.IsNullOrWhiteSpace(webhookPayload.Data.PaymentId))
+        {
+            return BadRequest("Missing payment ID.");
+        }
 
-        var instance = await _instanceClient.GetInstance(
+        var fetchedInstance = await _versionedInstanceClient.GetInstanceWithStorageMetadata(
             app,
             org,
             instanceOwnerPartyId,
@@ -278,43 +249,27 @@ public class PaymentController : ControllerBase
             cancellationToken
         );
 
-        if (instance.Process?.CurrentTask?.ElementId == null)
+        Instance instance = fetchedInstance.Instance;
+        if (
+            !ProcessStatusHelper.IsIdle(instance)
+            || instance.Process?.CurrentTask is not { ElementId: { } taskId, AltinnTaskType: AltinnTaskTypes.Payment }
+            || _processReader.GetAltinnTaskExtension(taskId)?.PaymentConfiguration is not { } configuration
+        )
         {
-            _logger.LogWarning(
-                "Instance has no current task. Cannot process Nets webhook callback for instance {InstanceGuid}",
-                instanceGuid
-            );
-            return BadRequest("Instance has no current task");
+            // Another request can be advancing the process or have already left this task.
+            return Ok();
         }
 
-        AltinnPaymentConfiguration? paymentConfiguration = _processReader
-            .GetAltinnTaskExtension(instance.Process.CurrentTask.ElementId)
-            ?.PaymentConfiguration;
-
-        if (paymentConfiguration == null)
+        var validPaymentConfiguration = configuration.Validate();
+        if (CheckPaymentCount(instance, validPaymentConfiguration) is { } conflict)
         {
-            _logger.LogInformation(
-                "Payment configuration not found in AltinnTaskExtension for task {CurrentTask}. Cannot process Nets webhook callback for instance {InstanceId}. Likely the callback is for an old payment.",
-                instance.Process.CurrentTask?.ElementId,
-                instance.Id
-            );
-            // If the current task is not a payment task, just log and return OK with a ProblemDetails that nets ignore, but might be logged.
-            return Ok(
-                new ProblemDetails()
-                {
-                    Detail =
-                        $"Payment configuration not found in AltinnTaskExtension for task {instance.Process.CurrentTask?.ElementId}",
-                }
-            );
+            return conflict;
         }
 
-        var validPaymentConfiguration = paymentConfiguration.Validate();
-
-        // Update payment status using ServiceOwner authentication
-        var responseText = await _paymentService.HandlePaymentCompletedWebhook(
-            instance,
+        string responseText = await _paymentService.HandlePaymentCompletedWebhook(
+            fetchedInstance,
             validPaymentConfiguration,
-            StorageAuthenticationMethod.ServiceOwner(),
+            webhookPayload.Data.PaymentId,
             cancellationToken
         );
 

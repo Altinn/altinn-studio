@@ -9,6 +9,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Registers;
+using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
@@ -121,6 +122,9 @@ public class ProcessController : ControllerBase
 
     /// <summary>
     /// Change the instance's process state to next process element in accordance with process definition.
+    /// Send <c>If-Instance-Version-Match</c> to require the observed instance version through action execution and submission.
+    /// An initial mismatch returns HTTP 412. A concurrent change during the action returns HTTP 409.
+    /// Signing writes to Storage outside the action's save, so a sign action with the header returns HTTP 409.
     /// </summary>
     /// <returns>new process state, or the full enriched instance when <paramref name="returnInstance"/> is true</returns>
     /// <param name="org">unique identifier of the organization responsible for the app</param>
@@ -133,6 +137,11 @@ public class ProcessController : ControllerBase
     /// <param name="returnInstance">When true, the response body is <see cref="EnrichedInstanceResponse"/> reflecting the post-transition instance state. Defaults to false for backward compatibility.</param>
     /// <param name="processNext">The body of the request containing possible actions to perform before advancing the process</param>
     [HttpPut("next")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status412PreconditionFailed,
+        ProcessStatusProblemResult.ContentType
+    )]
     [ProducesResponseType(typeof(AppProcessState), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(EnrichedInstanceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(AppProcessState), StatusCodes.Status202Accepted)]
@@ -168,11 +177,24 @@ public class ProcessController : ControllerBase
             );
             Instance instance = fetchedInstance.Instance;
 
+            bool requireInstanceVersion = Request.Headers.TryGetValue(
+                StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName,
+                out var expected
+            );
+            if (
+                requireInstanceVersion
+                && expected != fetchedInstance.Metadata.InstanceVersion?.ToString(CultureInfo.InvariantCulture)
+            )
+            {
+                return Problem(statusCode: StatusCodes.Status412PreconditionFailed, title: "Instance version changed.");
+            }
+
             var processNextRequest = new ProcessNextRequest
             {
                 User = User,
                 Instance = instance,
                 InstanceVersions = fetchedInstance.Metadata,
+                RequireInstanceVersion = requireInstanceVersion,
                 Action = processNext?.Action,
                 ActionOnBehalfOf = processNext?.ActionOnBehalfOf,
                 Language = language ?? GetLangQueryAlias(),

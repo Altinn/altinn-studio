@@ -7,6 +7,6 @@ namespace Altinn.App.Core.Internal.Data;
 /// </summary>
 internal sealed class InstanceDataStaleException : InstanceStateConflictException
 {
-    public InstanceDataStaleException(PlatformHttpException innerException)
+    public InstanceDataStaleException(PlatformHttpException? innerException = null)
         : base("Instance data changed after it was loaded.", innerException) { }
 }
