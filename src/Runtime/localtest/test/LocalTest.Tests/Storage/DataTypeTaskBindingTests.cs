@@ -1258,11 +1258,7 @@ public sealed class DataTypeTaskBindingTests
             settings,
             authorization,
             Mock.Of<IAuthorizationService>(),
-            new ProcessAuthorizer(
-                authorization,
-                Mock.Of<IClaimsPrincipalProvider>(provider => provider.GetUser() == httpContext.User),
-                settings
-            )
+            new ProcessAuthorizer(authorization, settings)
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
