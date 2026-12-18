@@ -2607,7 +2607,6 @@ public class FilenameValidatorStub : IFileValidator
         {
             ValidationIssue error = new()
             {
-                Source = ValidationIssueSources.File,
                 Code = ValidationIssueCodes.DataElementCodes.InvalidFileNameFormat,
                 Severity = ValidationIssueSeverity.Error,
                 Description = $"Invalid filename: '{filename}' has a disallowed extension '{extension}'.",

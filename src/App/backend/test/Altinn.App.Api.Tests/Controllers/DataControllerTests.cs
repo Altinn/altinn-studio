@@ -527,7 +527,6 @@ public class MimeTypeValidatorStub : IFileValidator
         {
             ValidationIssue error = new()
             {
-                Source = ValidationIssueSources.File,
                 Code = ValidationIssueCodes.DataElementCodes.ContentTypeNotAllowed,
                 Severity = ValidationIssueSeverity.Error,
                 Description =
