@@ -49,30 +49,45 @@ public class WorkflowCallbackAppCodesValidatorTests
         Assert.True(result.Failed);
     }
 
+    /// <summary>
+    /// Expiry is not part of the options validator, which readiness runs, but a check of its own that only the startup
+    /// check adds.
+    /// </summary>
     [Fact]
-    public void Validate_OnlyExpiredCodes_Fails()
+    public void Validate_OnlyExpiredCodes_Succeeds()
     {
         var settings = new AppCodesSettings { WorkflowEngineCallback = [MakeCode(DateTimeOffset.UtcNow.AddDays(-1))] };
 
         var result = new WorkflowCallbackAppCodesValidator().Validate(null, settings);
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public void ValidateNotAllExpired_OnlyExpiredCodes_Fails()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var settings = new AppCodesSettings
+        {
+            WorkflowEngineCallback = [MakeCode(now.AddDays(-1), id: "id-1"), MakeCode(now, id: "id-2")],
+        };
+
+        var result = WorkflowCallbackAppCodesValidator.ValidateNotAllExpired(settings, now);
 
         Assert.True(result.Failed);
         Assert.Contains("expired", result.FailureMessage, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Validate_FirstCodeExpiredButAnotherValid_Succeeds()
+    public void ValidateNotAllExpired_FirstCodeExpiredButAnotherValid_Succeeds()
     {
+        var now = DateTimeOffset.UtcNow;
         var settings = new AppCodesSettings
         {
-            WorkflowEngineCallback =
-            [
-                MakeCode(DateTimeOffset.UtcNow.AddDays(-1), id: "id-old"),
-                MakeCode(DateTimeOffset.UtcNow.AddDays(10), id: "id-new"),
-            ],
+            WorkflowEngineCallback = [MakeCode(now.AddDays(-1), id: "id-old"), MakeCode(now.AddDays(10), id: "id-new")],
         };
 
-        var result = new WorkflowCallbackAppCodesValidator().Validate(null, settings);
+        var result = WorkflowCallbackAppCodesValidator.ValidateNotAllExpired(settings, now);
 
         Assert.True(result.Succeeded);
     }

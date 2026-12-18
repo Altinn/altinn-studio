@@ -57,11 +57,7 @@ internal static class ProvisionedSecretsDI
         );
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IProvisionedSecretRule, ProvisionedOptionsRule<TOptions>>(
-                sp => new ProvisionedOptionsRule<TOptions>(
-                    file,
-                    sp.GetRequiredService<IOptionsMonitor<TOptions>>(),
-                    sp.GetServices<IValidateOptions<TOptions>>()
-                )
+                sp => new ProvisionedOptionsRule<TOptions>(file, sp.GetRequiredService<IOptionsMonitor<TOptions>>())
             )
         );
 

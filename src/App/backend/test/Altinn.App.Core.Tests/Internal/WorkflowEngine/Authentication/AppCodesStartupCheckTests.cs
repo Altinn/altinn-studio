@@ -112,33 +112,42 @@ public sealed class AppCodesStartupCheckTests : IDisposable
     }
 
     /// <summary>
-    /// The rule depends on the time, and readiness holds the codes to it now, not when they were read: an app whose
-    /// last code expires turns not ready without its file changing.
+    /// Readiness leaves out expiry: codes that expire while the app runs fail the workflow engine's callbacks, but
+    /// keep the app in traffic.
     /// </summary>
     [Fact]
-    public async Task NotReady_OnceEveryCodeHasExpired()
+    public async Task StaysReady_OnceEveryCodeHasExpired()
     {
         RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
-        DateTimeOffset expiresAt = DateTimeOffset.UtcNow.AddSeconds(2);
-        await File.WriteAllTextAsync(
-            AppCodesPath(),
-            $$"""
-            {
-              "AppCodes": {
-                "WorkflowEngineCallback": [
-                  { "Id": "soon", "Code": "a-code-that-is-long-enough", "ExpiresAt": "{{expiresAt:O}}" }
-                ]
-              }
-            }
-            """
-        );
+        DateTimeOffset expiresAt = DateTimeOffset.UtcNow.AddSeconds(1);
+        await File.WriteAllTextAsync(AppCodesPath(), AppCodesExpiringAt(expiresAt));
         await using ServiceProvider services = Build(_platformHostName);
         await Check(services).StartAsync(CancellationToken.None);
         var wait = services.GetRequiredService<ProvisionedSecretsWait>();
         Assert.Null(wait.WhyNotReady());
 
-        string? whyNotReady = await Until(wait, why => why is not null);
-        Assert.Contains("only expired codes", whyNotReady, StringComparison.Ordinal);
+        await Task.Delay(expiresAt - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(500));
+        Assert.True(expiresAt < DateTimeOffset.UtcNow);
+        Assert.Null(wait.WhyNotReady());
+    }
+
+    /// <summary>
+    /// Codes that have all expired when the app starts stop the host, deployed or local, as codes the app cannot use
+    /// do.
+    /// </summary>
+    [Theory]
+    [InlineData(_platformHostName)]
+    [InlineData(_localtestHostName)]
+    public async Task DoesNotStart_WithOnlyExpiredCodes(string hostName)
+    {
+        RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
+        await File.WriteAllTextAsync(AppCodesPath(), AppCodesExpiringAt(DateTimeOffset.UtcNow.AddDays(-1)));
+        await using ServiceProvider services = Build(hostName);
+
+        var exception = await Assert.ThrowsAsync<OptionsValidationException>(() =>
+            Check(services).StartAsync(CancellationToken.None)
+        );
+        Assert.Contains("only expired codes", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -168,6 +177,17 @@ public sealed class AppCodesStartupCheckTests : IDisposable
         Assert.True(done(whyNotReady), whyNotReady);
         return whyNotReady;
     }
+
+    private static string AppCodesExpiringAt(DateTimeOffset expiresAt) =>
+        $$"""
+            {
+              "AppCodes": {
+                "WorkflowEngineCallback": [
+                  { "Id": "soon", "Code": "a-code-that-is-long-enough", "ExpiresAt": "{{expiresAt:O}}" }
+                ]
+              }
+            }
+            """;
 
     private string AppCodesPath() =>
         Path.Join(
