@@ -1727,7 +1727,7 @@ class TestAnOldBaselineSaysWhatToDo:
         lines = remedy(("system_prompt", "tools"), unrecorded=("tools",))
         assert lines[:2] == (
             "Different in the two runs: system prompt.",
-            "Not recorded by one of the runs: tools and skills.",
+            "Not recorded by one of the runs: tools.",
         )
 
     def test_a_changed_environment_is_named_as_a_deployment_difference(self):

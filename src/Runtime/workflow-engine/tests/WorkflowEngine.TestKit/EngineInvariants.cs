@@ -85,7 +85,6 @@ public static class EngineInvariants
 
     private const int Processing = (int)PersistentItemStatus.Processing;
     private const int Completed = (int)PersistentItemStatus.Completed;
-    private const int Abandoned = (int)PersistentItemStatus.Abandoned;
     private const int Held = (int)PersistentItemStatus.Held;
     private const int Enqueued = (int)PersistentItemStatus.Enqueued;
     private const int Requeued = (int)PersistentItemStatus.Requeued;
@@ -115,7 +114,7 @@ public static class EngineInvariants
         JOIN engine.workflow_dependency wd ON wd.workflow_id = w.id
         JOIN engine.workflows d ON d.id = wd.depends_on_workflow_id
         WHERE w.status = {Completed}
-          AND d.status NOT IN ({Completed}, {Abandoned})
+          AND d.status <> {Completed}
           AND d.resumed_at IS NULL
 
         UNION ALL

@@ -695,7 +695,7 @@ public class ServiceTaskRelayTests
     public async Task Conflict_WithAWorkflowUnderTheStepsKey_CountsAsEnqueued(string hop)
     {
         var recorder = new RelayRecorder { ConflictOnEnqueue = true };
-        recorder.Listed.Add(Listed(_stepId.ToString(), PersistentItemStatus.Enqueued));
+        recorder.Listed.Add(Listed(_stepId.ToString()));
         ServiceTaskRelay relay = CreateRelay(recorder);
 
         await relay.Continue(Hop(hop), CreateRequest(_stepId), CancellationToken.None);
@@ -705,11 +705,10 @@ public class ServiceTaskRelayTests
 
     [Theory]
     [MemberData(nameof(EnqueueingHops))]
-    public async Task Conflict_WithoutALiveWorkflowUnderTheStepsKey_Throws(string hop)
+    public async Task Conflict_WithoutAWorkflowUnderTheStepsKey_Throws(string hop)
     {
         var recorder = new RelayRecorder { ConflictOnEnqueue = true };
-        recorder.Listed.Add(Listed(Guid.NewGuid().ToString(), PersistentItemStatus.Enqueued));
-        recorder.Listed.Add(Listed(_stepId.ToString(), PersistentItemStatus.Abandoned));
+        recorder.Listed.Add(Listed(Guid.NewGuid().ToString()));
         ServiceTaskRelay relay = CreateRelay(recorder);
 
         var exception = await Assert.ThrowsAsync<HttpRequestException>(() =>
@@ -719,7 +718,7 @@ public class ServiceTaskRelayTests
         Assert.Equal(HttpStatusCode.Conflict, exception.StatusCode);
     }
 
-    private static WorkflowStatusResponse Listed(string idempotencyKey, PersistentItemStatus status) =>
+    private static WorkflowStatusResponse Listed(string idempotencyKey) =>
         new()
         {
             DatabaseId = Guid.NewGuid(),
@@ -728,7 +727,7 @@ public class ServiceTaskRelayTests
             IdempotencyKey = idempotencyKey,
             OperationId = "successor",
             CreatedAt = DateTimeOffset.UtcNow,
-            OverallStatus = status,
+            OverallStatus = PersistentItemStatus.Enqueued,
             Role = WorkflowRole.Primary,
             Steps = [],
         };

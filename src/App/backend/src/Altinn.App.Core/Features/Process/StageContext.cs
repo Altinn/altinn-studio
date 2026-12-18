@@ -37,9 +37,9 @@ public sealed record StageContext
     /// task runs under a new step id.
     /// </summary>
     /// <remarks>
-    /// An idempotency key alone does not decide whether a <em>superseding</em> workflow (after a reject,
-    /// or a written-off failure) may repeat the call — that is a business rule, guarded by durable
-    /// evidence the task records in instance data via <see cref="InstanceDataMutator"/>.
+    /// An idempotency key alone does not decide whether a <em>superseding</em> workflow (after a reject)
+    /// may repeat the call — that is a business rule, guarded by durable evidence the task records in
+    /// instance data via <see cref="InstanceDataMutator"/>.
     /// </remarks>
     public required Guid StepId { get; init; }
 

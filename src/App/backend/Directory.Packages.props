@@ -4,13 +4,9 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="Altinn.Common.AccessTokenClient" Version="1.1.5" />
     <PackageVersion Include="Altinn.Common.PEP" Version="5.0.1" />
     <PackageVersion Include="Altinn.Platform.Models" Version="1.6.1" />
     <PackageVersion Include="Altinn.Platform.Storage.Interface" Version="5.0.0-rc.7" />
-    <PackageVersion Include="Azure.Extensions.AspNetCore.Configuration.Secrets" Version="1.5.2" />
-    <PackageVersion Include="Azure.Identity" Version="1.21.0" />
-    <PackageVersion Include="Azure.Monitor.OpenTelemetry.Exporter" Version="1.7.0" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="BenchmarkDotNet.Diagnostics.dotTrace" Version="0.15.8" />
     <PackageVersion Include="Buildalyzer.Workspaces" Version="8.0.0" />
@@ -22,8 +18,6 @@
     <PackageVersion Include="Humanizer" Version="3.0.10" />
     <PackageVersion Include="JmesPath.Net" Version="1.1.0" />
     <PackageVersion Include="JsonPatch.Net" Version="4.0.1" />
-    <PackageVersion Include="JWTCookieAuthentication" Version="3.0.1" />
-    <PackageVersion Include="Microsoft.ApplicationInsights.AspNetCore" Version="2.23.0" />
     <PackageVersion Include="Microsoft.Build.Tasks.Core" Version="18.4.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
@@ -66,11 +60,7 @@
     <PackageVersion Include="PublicApiGenerator" Version="11.5.4" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Transitive dependecies for JWTCookieAuthentication -->
     <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.17.0" />
-    <PackageVersion Include="Microsoft.Rest.ClientRuntime" Version="2.3.24" />
-    <PackageVersion Include="Microsoft.Rest.ClientRuntime.Azure" Version="3.3.19" />
-    <!-- End JWTCookieAuthentication deps -->
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="KS.Fiks.Arkiv.Models.V1" Version="1.0.10" />

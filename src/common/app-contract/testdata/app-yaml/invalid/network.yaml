@@ -1,0 +1,6 @@
+# expect: /spec/network 5:3-5:10 UnknownField name=network known=runtimeVersion,scaling,secrets,identity,routes,health,shutdown,environments
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  network:
+    connectTimeoutSeconds: 30

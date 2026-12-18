@@ -100,6 +100,66 @@ public sealed class AppSpecTests
         Assert.Equal("/ - RecordTooLarge maxKibibytes=32", Line(Assert.Single(invalid.Problems)));
     }
 
+    // The writer writes what the upgrade decides, so every file it writes reads as the spec it was given.
+    [Theory]
+    [MemberData(nameof(ValidFiles))]
+    public void Write_GivesAFileThatReadsAsTheSameSpec(string name)
+    {
+        AppSpec spec = Spec(name);
+
+        string written = AppSpecWriter.Write(spec);
+
+        Assert.Equal(spec.Record(), TestAppSource.Spec(written).Record());
+    }
+
+    [Fact]
+    public void Write_WritesBlockStyleAndQuotesWhatIsNotPlainText()
+    {
+        AppSpec spec = TestAppSource.Spec(
+            """
+            apiVersion: altinn.studio/v1
+            kind: App
+            spec:
+              scaling:
+                vertical: { fixed: { cpu: 1, memory: 512Mi } }
+              secrets: { names: [] }
+              identity: { azure: { clientId: 0f8fad5b-d9cb-469f-a165-70867728950e } }
+              routes: { paths: [/api/] }
+              environments:
+                tt02: { secrets: { names: [Yes, Shared-ApiKey] } }
+            """
+        );
+
+        Assert.Equal(
+            """
+            apiVersion: altinn.studio/v1
+            kind: App
+            spec:
+              scaling:
+                vertical:
+                  fixed:
+                    cpu: "1"
+                    memory: 512Mi
+              secrets:
+                names: []
+              identity:
+                azure:
+                  clientId: 0f8fad5b-d9cb-469f-a165-70867728950e
+              routes:
+                paths:
+                  - /api/
+              environments:
+                tt02:
+                  secrets:
+                    names:
+                      - "Yes"
+                      - Shared-ApiKey
+
+            """.ReplaceLineEndings("\n"),
+            AppSpecWriter.Write(spec)
+        );
+    }
+
     [Fact]
     public void Default_IsTheSpecOfTheMinimalFile()
     {
@@ -133,6 +193,88 @@ public sealed class AppSpecTests
         }
     }
 
+    // A host shows the message after the path, so it says what is wrong with the values that explain it.
+    [Theory]
+    [MemberData(nameof(InvalidFiles))]
+    public void Message_SaysWhatIsWrongWithTheProblemsValues(string name)
+    {
+        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(
+            TestAppSource.SpecFile(Text(Path.Combine(_fixtures, "invalid", name)))
+        );
+
+        Assert.All(
+            invalid.Problems,
+            problem =>
+            {
+                Assert.EndsWith(".", problem.Message, StringComparison.Ordinal);
+                foreach (string value in Values(problem))
+                {
+                    Assert.Contains(value, problem.Message, StringComparison.Ordinal);
+                }
+            }
+        );
+    }
+
+    // A path is under the runtime's only from a whole name on. A path under /<org>/ is the release's to refuse, since the
+    // file reads the same for every app.
+    [Fact]
+    public void Read_TakesAPathOutsideThePathsOfTheRuntime()
+    {
+        string content =
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/runtimes/, /api/runtime/, /ttd/api/]\n";
+
+        Assert.IsType<AppSpecFile.Present.Valid>(TestAppSource.SpecFile(content));
+    }
+
+    [Fact]
+    public void Message_GivesTheBoundsOfANumberOutOfRange()
+    {
+        string content =
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  scaling:\n    horizontal:\n      fixed:\n        replicas: 99\n";
+
+        var invalid = Assert.IsType<AppSpecFile.Present.Invalid>(TestAppSource.SpecFile(content));
+
+        var problem = Assert.IsType<AppSpecProblem.OutOfRange>(Assert.Single(invalid.Problems));
+        Assert.Equal("99 is not allowed here. Write a number from 0 to 50.", problem.Message);
+    }
+
+    // What a problem holds that is not one of its values: the parser's own words, the kind of YAML problem, which the
+    // message words, and the message.
+    private static readonly HashSet<string> _notValues =
+    [
+        nameof(AppSpecProblem.NotYaml.ParserMessage),
+        nameof(AppSpecProblem.NotYaml.Reason),
+        nameof(AppSpecProblem.Message),
+    ];
+
+    private static IEnumerable<string> Values(AppSpecProblem problem)
+    {
+        foreach (
+            PropertyInfo property in problem
+                .GetType()
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(p => !_notValues.Contains(p.Name))
+        )
+        {
+            switch (property.GetValue(problem))
+            {
+                case IEnumerable<string> items:
+                    foreach (string item in items)
+                    {
+                        yield return item;
+                    }
+
+                    break;
+                case IFormattable formattable:
+                    yield return formattable.ToString(null, CultureInfo.InvariantCulture);
+                    break;
+                case { } other:
+                    yield return other.ToString()!;
+                    break;
+            }
+        }
+    }
+
     private static string Line(AppSpecProblem problem)
     {
         string range = problem.Range is { Start: var start, End: var end }
@@ -142,7 +284,11 @@ public sealed class AppSpecTests
         PropertyInfo[] values = problem
             .GetType()
             .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-        foreach (PropertyInfo value in values.Where(v => v.Name != nameof(AppSpecProblem.NotYaml.ParserMessage)))
+        foreach (
+            PropertyInfo value in values.Where(v =>
+                v.Name is not nameof(AppSpecProblem.NotYaml.ParserMessage) and not nameof(AppSpecProblem.Message)
+            )
+        )
         {
             string text = value.GetValue(problem) switch
             {

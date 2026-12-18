@@ -66,15 +66,19 @@ internal sealed class SigneeContextsManager(
         }
 
         logger.LogInformation(
-            "Assigning {SigneeContextsCount} signees to task {TaskId}.",
+            "Assigning {SigneeContextsCount} signees to task {TaskId} of instance {InstanceId}.",
             signeeContexts.Count,
-            taskId
+            taskId,
+            instanceDataMutator.Instance.Id
         );
-        logger.LogDebug(
-            "Signee context state: {SigneeContexts}",
-            JsonSerializer.Serialize(signeeContexts, _jsonSerializerOptions)
-        );
-
+        if (logger.IsEnabled(LogLevel.Debug))
+        {
+            logger.LogDebug(
+                "Signee parties for task {TaskId}: {SigneePartyIds}",
+                taskId,
+                signeeContexts.Select(context => context.Signee.GetParty()?.PartyId).ToArray()
+            );
+        }
         return signeeContexts;
     }
 

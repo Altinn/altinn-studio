@@ -21,7 +21,7 @@ namespace Altinn.App.PlatformServices.Tests.Implementation;
 
 public sealed class InstanceClientTests : IDisposable
 {
-    private readonly Mock<IOptions<PlatformSettings>> _platformSettingsOptions;
+    private readonly Mock<IOptionsMonitor<PlatformSettings>> _platformSettingsOptions;
     private readonly Mock<HttpMessageHandler> _handlerMock = new(MockBehavior.Strict);
     private readonly Mock<IAuthenticationTokenResolver> _authenticationTokenResolver = new(MockBehavior.Strict);
     private readonly Mock<ILogger<InstanceClient>> _logger;
@@ -29,7 +29,7 @@ public sealed class InstanceClientTests : IDisposable
 
     public InstanceClientTests()
     {
-        _platformSettingsOptions = new Mock<IOptions<PlatformSettings>>();
+        _platformSettingsOptions = new Mock<IOptionsMonitor<PlatformSettings>>();
         _logger = new Mock<ILogger<InstanceClient>>();
         _telemetry = new TelemetrySink();
     }
@@ -324,6 +324,51 @@ public sealed class InstanceClientTests : IDisposable
                 ItExpr.IsAny<CancellationToken>()
             );
         _handlerMock.VerifyAll();
+    }
+
+    [Fact]
+    public async Task UpdateProcessAndEvents_Logs_No_National_Identity_Number_From_The_Events()
+    {
+        // Arrange
+        const string nationalIdentityNumber = "01017512345";
+        Guid instanceGuid = Guid.NewGuid();
+        Instance instance = new Instance
+        {
+            InstanceOwner = new InstanceOwner { PartyId = "1337" },
+            Id = $"1337/{instanceGuid}",
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_2" } },
+        };
+        InstanceEvent instanceEvent = new InstanceEvent
+        {
+            EventType = "process_EndTask",
+            User = new PlatformUser { UserId = 1337, NationalIdentityNumber = nationalIdentityNumber },
+        };
+        HttpResponseMessage httpResponseMessage = new HttpResponseMessage
+        {
+            StatusCode = HttpStatusCode.OK,
+            Content = new StringContent(JsonConvert.SerializeObject(instance), Encoding.UTF8, "application/json"),
+        };
+
+        InitializeMocks([httpResponseMessage], ["process/instanceandevents"]);
+        InstanceClient target = CreateTarget(new HttpClient(_handlerMock.Object));
+
+        // Act
+        await target.UpdateProcessAndEvents(instance, [instanceEvent]);
+
+        // Assert
+        _logger.Verify(
+            logger =>
+                logger.Log(
+                    It.IsAny<LogLevel>(),
+                    It.IsAny<EventId>(),
+                    It.Is<It.IsAnyType>(
+                        (state, _) => state.ToString()!.Contains(nationalIdentityNumber, StringComparison.Ordinal)
+                    ),
+                    It.IsAny<Exception>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()
+                ),
+            Times.Never()
+        );
     }
 
     [Fact]
@@ -738,8 +783,10 @@ public sealed class InstanceClientTests : IDisposable
 
         string urlPart1 =
             "instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false";
+        // Storage's address for the next page keeps its path and query, and goes to the Storage endpoint the app was
+        // given rather than to Storage's own host.
         string urlPart2 =
-            "https://platform.altinn.no/storage/api/instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false&continuationtoken=abcd";
+            "http://localhost/storage/api/instances?appId=ttd%2Fapps-test&instanceOwner.partyId=1337&status.isArchived=false&status.isSoftDeleted=false&continuationtoken=abcd";
 
         HttpResponseMessage httpResponseMessage1 = new HttpResponseMessage
         {
@@ -773,6 +820,14 @@ public sealed class InstanceClientTests : IDisposable
         // Assert
         Assert.Equal(2, instances.Count);
         _handlerMock.VerifyAll();
+        _handlerMock
+            .Protected()
+            .Verify(
+                "SendAsync",
+                Times.Never(),
+                ItExpr.Is<HttpRequestMessage>(request => request.RequestUri!.Host == "platform.altinn.no"),
+                ItExpr.IsAny<CancellationToken>()
+            );
     }
 
     private static string CreateDummyJwt()
@@ -802,12 +857,10 @@ public sealed class InstanceClientTests : IDisposable
 
     private void InitializeMocks(HttpResponseMessage[] httpResponseMessages, string[] urlPart)
     {
-        PlatformSettings platformSettings = new PlatformSettings
-        {
-            ApiStorageEndpoint = "http://localhost/",
-            SubscriptionKey = "key",
-        };
-        _platformSettingsOptions.Setup(s => s.Value).Returns(platformSettings);
+        PlatformSettings platformSettings = TestRuntimeConfiguration.Fill(
+            new PlatformSettings { ApiStorageEndpoint = "http://localhost/" }
+        );
+        _platformSettingsOptions.Setup(s => s.CurrentValue).Returns(platformSettings);
 
         _authenticationTokenResolver
             .Setup(s => s.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))

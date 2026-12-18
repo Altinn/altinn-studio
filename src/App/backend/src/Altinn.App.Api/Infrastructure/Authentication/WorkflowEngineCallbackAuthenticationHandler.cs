@@ -18,7 +18,7 @@ namespace Altinn.App.Api.Infrastructure.Authentication;
 /// The callback token shares the <c>Authorization</c> header with platform tokens, so the engine and the
 /// default cookie/bearer scheme would otherwise conflict. A selector policy scheme
 /// (<see cref="WorkflowEngineCallbackDefaults.SelectorScheme"/>) forwards callback requests to this scheme
-/// and all other requests to the JwtCookie scheme, based on <see cref="IsCallbackRequest"/>.
+/// and all other requests to the runtime scheme (<see cref="RuntimeAuthenticationHandler"/>), based on <see cref="IsCallbackRequest"/>.
 /// </remarks>
 internal sealed class WorkflowEngineCallbackAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {

@@ -1,11 +1,11 @@
 using System.Globalization;
 using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Profile;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Profile.Models;
-using AltinnCore.Authentication.Constants;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
@@ -60,18 +60,18 @@ public class UserHelper
         UserContext userContext = new()
         {
             User = context.User,
-            UserName = tokenClaims.GetValueOrDefault(AltinnCoreClaimTypes.UserName),
-            UserId = tokenClaims.GetValueOrDefault(AltinnCoreClaimTypes.UserId) switch
+            UserName = tokenClaims.GetValueOrDefault(AltinnClaimTypes.UserName),
+            UserId = tokenClaims.GetValueOrDefault(AltinnClaimTypes.UserId) switch
             {
                 { } value => Convert.ToInt32(value, CultureInfo.InvariantCulture),
                 _ => default,
             },
-            PartyId = tokenClaims.GetValueOrDefault(AltinnCoreClaimTypes.PartyID) switch
+            PartyId = tokenClaims.GetValueOrDefault(AltinnClaimTypes.PartyId) switch
             {
                 { } value => Convert.ToInt32(value, CultureInfo.InvariantCulture),
                 _ => default,
             },
-            AuthenticationLevel = tokenClaims.GetValueOrDefault(AltinnCoreClaimTypes.AuthenticationLevel) switch
+            AuthenticationLevel = tokenClaims.GetValueOrDefault(AltinnClaimTypes.AuthenticationLevel) switch
             {
                 { } value => Convert.ToInt32(value, CultureInfo.InvariantCulture),
                 _ => default,

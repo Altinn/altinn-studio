@@ -84,15 +84,24 @@ public sealed record ReleaseProblem(
             AppSpecProblem.NotARuntimeVersion p => At(p, ("value", p.Value), ("first", p.First)),
             AppSpecProblem.UnknownEnvironment p => At(p, ("name", p.Name)),
             AppSpecProblem.MinAboveMax p => At(p, ("min", p.Min), ("max", p.Max)),
-            AppSpecProblem.CpuRequestAboveLimit p => At(p, ("request", p.Request), ("limit", p.Limit)),
-            AppSpecProblem.MemoryRequestAboveLimit p => At(p, ("request", p.Request), ("limit", p.Limit)),
             AppSpecProblem.NotACpuQuantity p => At(p, ("value", p.Value)),
             AppSpecProblem.NotAMemoryQuantity p => At(p, ("value", p.Value)),
             AppSpecProblem.AllIsFalse => At(problem),
             AppSpecProblem.NotASecretName p => At(p, ("value", p.Value)),
             AppSpecProblem.DuplicateSecretName p => At(p, ("name", p.Name)),
+            AppSpecProblem.NotAClientId p => At(p, ("value", p.Value)),
+            AppSpecProblem.NotARoutePath p => At(p, ("value", p.Value), ("maxLength", AppRoutes.MaxPathLength)),
+            AppSpecProblem.RoutePathOfRuntime p => At(p, ("value", p.Value), ("runtimePath", p.RuntimePath)),
+            AppSpecProblem.DuplicateValue p => At(p, ("value", p.Value)),
             _ => throw new ArgumentOutOfRangeException(nameof(problem), problem.GetType().Name, null),
         };
+
+    /// <summary>
+    /// A route path in <c>deployment/app.yaml</c> under the path of the apps of the release's owner, where each of its
+    /// apps answers under its own path.
+    /// </summary>
+    public static ReleaseProblem RoutePathOfApps(RoutePathOfApps path, string appsPath) =>
+        new(nameof(RoutePathOfApps), path.Path, null, ValuesOf(("value", path.Value), ("appsPath", appsPath)));
 
     /// <summary>Why the runtime version of the release is not clear.</summary>
     public static ReleaseProblem Of(RuntimeVersionRefusal refusal) =>
@@ -131,6 +140,7 @@ public sealed record ReleaseProblem(
             ),
             RuntimeVersionRefusal.UnknownInSpecFile r => Refusal(r, ("runtimeVersion", r.Declared.Number)),
             RuntimeVersionRefusal.MissingInSpecFile r => Refusal(r),
+            RuntimeVersionRefusal.SpecFileNotValid r => Refusal(r),
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 

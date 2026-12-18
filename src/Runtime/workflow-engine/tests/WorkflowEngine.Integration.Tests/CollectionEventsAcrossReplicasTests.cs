@@ -79,24 +79,19 @@ public sealed class CollectionEventsAcrossReplicasTests(CollectionEventsAcrossRe
         // Arrange
         using var writer = replicas.Writer.CreateClient();
         using var subscriber = replicas.Subscriber.CreateClient();
-        var workflowId = await EnqueueFailingWorkflow(writer);
-        await WaitForStatus(writer, workflowId, PersistentItemStatus.Failed);
+        var workflowId = await EnqueueRequeuedWorkflow(writer);
+        await WaitForStatus(writer, workflowId, PersistentItemStatus.Requeued);
         await WaitForListeners(count: 2);
 
         await using var stream = await CollectionEventStream.Open(await OpenEvents(subscriber));
-        Assert.Equal(PersistentItemStatus.Failed, Assert.Single((await stream.Next())!.Heads).Status);
+        Assert.Equal(PersistentItemStatus.Requeued, Assert.Single((await stream.Next())!.Heads).Status);
 
         // Act
-        using var abandon = await writer.PostAsync(
-            $"/api/v1/{Namespace}/workflows/{workflowId}/abandon",
-            null,
-            TestContext.Current.CancellationToken
-        );
-        abandon.EnsureSuccessStatusCode();
+        await Fail(writer, workflowId);
 
         // Assert
         var next = await stream.Next(TimeSpan.FromSeconds(10));
-        Assert.Equal(PersistentItemStatus.Abandoned, Assert.Single(next!.Heads).Status);
+        Assert.Equal(PersistentItemStatus.Failed, Assert.Single(next!.Heads).Status);
     }
 
     [Fact]
@@ -105,26 +100,21 @@ public sealed class CollectionEventsAcrossReplicasTests(CollectionEventsAcrossRe
         // Arrange
         using var writer = replicas.Writer.CreateClient();
         using var subscriber = replicas.Subscriber.CreateClient();
-        var workflowId = await EnqueueFailingWorkflow(writer);
-        await WaitForStatus(writer, workflowId, PersistentItemStatus.Failed);
+        var workflowId = await EnqueueRequeuedWorkflow(writer);
+        await WaitForStatus(writer, workflowId, PersistentItemStatus.Requeued);
         await WaitForListeners(count: 2);
         await using var stream = await CollectionEventStream.Open(await OpenEvents(subscriber));
         await stream.Next();
 
         // Act: the listeners wait a second before they reconnect, and the write lands in that gap
         await TerminateListeners();
-        using var abandon = await writer.PostAsync(
-            $"/api/v1/{Namespace}/workflows/{workflowId}/abandon",
-            null,
-            TestContext.Current.CancellationToken
-        );
-        abandon.EnsureSuccessStatusCode();
+        await Fail(writer, workflowId);
         var listenersWhenWritten = await CountListeners();
 
         // Assert
         Assert.Equal(0, listenersWhenWritten);
         var next = await stream.Next(TimeSpan.FromSeconds(10));
-        Assert.Equal(PersistentItemStatus.Abandoned, Assert.Single(next!.Heads).Status);
+        Assert.Equal(PersistentItemStatus.Failed, Assert.Single(next!.Heads).Status);
     }
 
     [Fact]
@@ -162,18 +152,13 @@ public sealed class CollectionEventsAcrossReplicasTests(CollectionEventsAcrossRe
     {
         // Arrange
         using var writer = replicas.Writer.CreateClient();
-        var workflowId = await EnqueueFailingWorkflow(writer);
-        await WaitForStatus(writer, workflowId, PersistentItemStatus.Failed);
+        var workflowId = await EnqueueRequeuedWorkflow(writer);
+        await WaitForStatus(writer, workflowId, PersistentItemStatus.Requeued);
         await WaitForListeners(count: 2);
         using var telemetry = new TelemetryCollector();
 
-        // Act: an abandon notifies both channels
-        using var abandon = await writer.PostAsync(
-            $"/api/v1/{Namespace}/workflows/{workflowId}/abandon",
-            null,
-            TestContext.Current.CancellationToken
-        );
-        abandon.EnsureSuccessStatusCode();
+        // Act: a fail notifies both channels
+        await Fail(writer, workflowId);
 
         // Assert
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -195,8 +180,29 @@ public sealed class CollectionEventsAcrossReplicasTests(CollectionEventsAcrossRe
         Assert.Equal(["collection_changed", "status_changed"], channels);
     }
 
-    private Task<Guid> EnqueueFailingWorkflow(HttpClient client) =>
-        Enqueue(client, new WorkflowRequest { OperationId = "fails", Steps = [Webhook("/fails")] });
+    /// <summary>
+    /// Parks a workflow in <c>Requeued</c>: its webhook answers 500 and the ten-minute backoff holds it there, so the
+    /// fail that follows is the only write, and neither replica runs the workflow again.
+    /// </summary>
+    private Task<Guid> EnqueueRequeuedWorkflow(HttpClient client) =>
+        Enqueue(
+            client,
+            new WorkflowRequest
+            {
+                OperationId = "fails",
+                Steps = [Webhook("/fails", RetryStrategy.Constant(TimeSpan.FromMinutes(10), maxRetries: 5))],
+            }
+        );
+
+    private static async Task Fail(HttpClient client, Guid workflowId)
+    {
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/{Namespace}/workflows/{workflowId}/fail",
+            new FailWorkflowRequest { Reason = "Failed by the test" },
+            TestContext.Current.CancellationToken
+        );
+        response.EnsureSuccessStatusCode();
+    }
 
     private async Task<Guid> Enqueue(HttpClient client, WorkflowRequest workflow)
     {
@@ -212,14 +218,14 @@ public sealed class CollectionEventsAcrossReplicasTests(CollectionEventsAcrossRe
         return Assert.Single(accepted.Workflows).DatabaseId;
     }
 
-    private StepRequest Webhook(string path) =>
+    private StepRequest Webhook(string path, RetryStrategy? retryStrategy = null) =>
         new()
         {
             OperationId = path,
             Command = WebhookCommand.Create(
                 new WebhookCommandData { Uri = $"http://localhost:{replicas.WireMock.Port}{path}" }
             ),
-            RetryStrategy = RetryStrategy.None(),
+            RetryStrategy = retryStrategy ?? RetryStrategy.None(),
         };
 
     private async Task<HttpResponseMessage> OpenEvents(HttpClient client)

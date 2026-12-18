@@ -231,11 +231,43 @@ func (c *Config) AppLogDir(appID string) string {
 // ErrInvalidAppID is returned when an app id cannot name a directory safely.
 var ErrInvalidAppID = errors.New("invalid app id")
 
-// AppSecretsDir returns the directory studioctl provisions one app's secrets into for local runs - what
-// /mnt/app-secrets is to a deployed app. It lives under the home directory alongside the credentials file
-// rather than under the data directory, whose contents are container volumes that env down may discard.
+// AppRuntimeDir returns the runtime directory studioctl writes for one app's local runs, which runtime version 9's
+// setup mounts in a deployed app: its runtime configuration, its secrets and the secrets we provision for it. It
+// lives under the home directory alongside the credentials file rather than under the data directory, whose
+// contents are container volumes that env down may discard.
+func (c *Config) AppRuntimeDir(appID string) (string, error) {
+	return c.appDir(appID, "runtime")
+}
+
+// AppSecretsDir returns the directory studioctl provisions one app's secrets into for local runs, the runtime
+// directory's provisioned secrets. A directory an older studioctl kept beside the runtime directory is moved there,
+// so that a Maskinporten client stored before is kept.
 func (c *Config) AppSecretsDir(appID string) (string, error) {
-	return c.appDir(appID, "secrets")
+	runtimeDir, err := c.AppRuntimeDir(appID)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(runtimeDir, "provisioned-secrets")
+	if err := moveLegacyAppSecretsDir(filepath.Join(filepath.Dir(runtimeDir), "secrets"), dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func moveLegacyAppSecretsDir(legacy, dir string) error {
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		return nil //nolint:nilerr // No older directory to move.
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), osutil.DirPermOwnerOnly); err != nil {
+		return fmt.Errorf("create the runtime directory %s: %w", filepath.Dir(dir), err)
+	}
+	if err := os.Rename(legacy, dir); err != nil {
+		return fmt.Errorf("move the app secrets directory %s to %s: %w", legacy, dir, err)
+	}
+	return nil
 }
 
 // AppKeysDir returns the directory a containerized local run persists its data-protection keys in - what

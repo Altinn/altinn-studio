@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using Altinn.App.Api.Controllers;
 using Altinn.App.Core.Configuration;
@@ -22,6 +23,7 @@ using Altinn.App.Core.Models.Expressions;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -39,15 +41,18 @@ public class PdfControllerTests
     private readonly Guid _instanceId = new("e11e3e0b-a45c-48fb-a968-8d4ddf868c80");
     private readonly int _partyId = 12345;
     private string _taskId = "Task_1";
+    private string _instanceAppId = "org/app";
     private const string ModelDataElementId = "7b5a1f0e-6d8c-4a3b-9e2f-1c4d5e6f7a8b";
     private const string SubformDataElementId = "3c9e2d1f-8a7b-4c6d-9e5f-0a1b2c3d4e5f";
 
     private readonly Mock<IAppResources> _appResources = new();
-    private readonly IOptions<PlatformSettings> _platformSettingsOptions = Options.Create<PlatformSettings>(new() { });
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettingsOptions =
+        new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings());
     private readonly Mock<IInstanceClient> _instanceClient = new();
     private readonly Mock<IAppModel> _appModel = new();
     private readonly Mock<IProcessReader> _processReader = new();
     private readonly Mock<IAppMetadata> _appMetadata = new();
+    private readonly Mock<IDataElementAccessChecker> _dataElementAccessChecker = new();
     private readonly Mock<IDataClientWithStorageMetadata> _dataClientWithStorageMetadata;
     private readonly Mock<IInstanceMutationClient> _mutationClient;
 
@@ -64,7 +69,7 @@ public class PdfControllerTests
         new()
         {
             Org = _org,
-            AppId = $"{_org}/{_app}",
+            AppId = _instanceAppId,
             Id = $"{_partyId}/{_instanceId}",
             Process = new ProcessState() { CurrentTask = new ProcessElementInfo() { ElementId = _taskId } },
             Data =
@@ -90,7 +95,7 @@ public class PdfControllerTests
                 )
             )
             .ReturnsAsync(() => _instance);
-        _appMetadata.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata($"{_org}/{_app}"));
+        SetupDataTypes("ref-data-as-pdf");
 
         _authenticationContext.Setup(s => s.Current).Returns(TestAuthentication.GetUserAuthentication());
     }
@@ -127,15 +132,17 @@ public class PdfControllerTests
             pdfService,
             _processReader.Object,
             _authenticationContext.Object,
-            _appResources.Object
+            _appResources.Object,
+            _appMetadata.Object,
+            _dataElementAccessChecker.Object
         );
     }
 
     [Fact]
     public async Task Request_In_Dev_Should_Generate()
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "local.altinn.cloud" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "local.altinn.cloud" })
         );
 
         var handler = new Mock<HttpMessageHandler>();
@@ -192,8 +199,8 @@ public class PdfControllerTests
     [Fact]
     public async Task Request_In_TT02_Should_Generate()
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "org.apps.tt02.altinn.no" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "org.apps.tt02.altinn.no" })
         );
 
         var handler = new Mock<HttpMessageHandler>();
@@ -606,6 +613,140 @@ public class PdfControllerTests
         );
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Task_Pdf")]
+    public async Task Preview_Of_An_Instance_Of_Another_App_Is_Not_Found(string? taskId)
+    {
+        SetupPdfTask();
+        SetupDataTypes("ref-data-as-pdf");
+        _dataElementAccessChecker.Setup(x => x.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>())).ReturnsAsync(true);
+        _instanceAppId = $"{_org}/other-app";
+
+        (ActionResult result, string? requestBody) = await GetPdfPreview(taskId);
+
+        Assert.IsType<NotFoundObjectResult>(result);
+        Assert.Null(requestBody);
+    }
+
+    /// <summary>Whether the user in a test may read the PDFs that PDF service tasks store.</summary>
+    public enum StoredPdfs
+    {
+        /// <summary>The user may read them.</summary>
+        Readable,
+
+        /// <summary>The user lacks the action that reading them requires.</summary>
+        NotReadable,
+
+        /// <summary>The app has no data type for them.</summary>
+        NoDataType,
+
+        /// <summary>The user may read a data type whose id differs from theirs only in case, but not them.</summary>
+        OnlyAnotherCaseReadable,
+    }
+
+    [Theory]
+    [InlineData("Task_Pdf", StoredPdfs.Readable, true)]
+    [InlineData("Task_Pdf", StoredPdfs.NotReadable, false)]
+    [InlineData("Task_Pdf", StoredPdfs.NoDataType, false)]
+    [InlineData("Task_Pdf", StoredPdfs.OnlyAnotherCaseReadable, false)]
+    [InlineData("Task_SubformPdf", StoredPdfs.Readable, true)]
+    [InlineData("Task_SubformPdf", StoredPdfs.NotReadable, false)]
+    [InlineData("Task_SubformPdf", StoredPdfs.NoDataType, false)]
+    // A preview of the form the user is in, which no service task stores
+    [InlineData(null, StoredPdfs.Readable, false)]
+    public async Task Preview_Is_Rendered_As_The_Service_Owner_Only_When_The_User_May_Read_The_Stored_Pdf(
+        string? taskId,
+        StoredPdfs storedPdfs,
+        bool asServiceOwner
+    )
+    {
+        SetupSubformPdfTask();
+        SetupPdfTask();
+        SetupDataTypes(
+            storedPdfs switch
+            {
+                StoredPdfs.NoDataType => ["model"],
+                StoredPdfs.OnlyAnotherCaseReadable => ["Ref-Data-As-Pdf", "ref-data-as-pdf"],
+                _ => ["ref-data-as-pdf"],
+            }
+        );
+        // The app's own access checker, so the test covers the action the data type requires
+        var authorizationService = new Mock<IAuthorizationService>();
+        authorizationService
+            .Setup(x =>
+                x.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                (
+                    AppIdentifier _,
+                    InstanceIdentifier _,
+                    ClaimsPrincipal _,
+                    string action,
+                    string? _,
+                    CancellationToken _
+                ) =>
+                    action == "read-ref-data-as-pdf"
+                        ? storedPdfs == StoredPdfs.Readable
+                        : storedPdfs == StoredPdfs.OnlyAnotherCaseReadable
+            );
+        var accessChecker = new DataElementAccessChecker(
+            authorizationService.Object,
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
+            _authenticationContext.Object,
+            _appMetadata.Object
+        );
+        _dataElementAccessChecker
+            .Setup(x => x.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()))
+            .Returns<Instance, DataType>(accessChecker.CanRead);
+        List<AuthenticationMethod> renderedAs = [];
+
+        (ActionResult result, _) = await GetPdfPreview(
+            taskId,
+            taskId == "Task_SubformPdf" ? new Guid(SubformDataElementId) : null,
+            renderedAs: renderedAs
+        );
+
+        Assert.IsType<FileContentResult>(result);
+        Assert.Equal(asServiceOwner, Assert.Single(renderedAs) is AuthenticationMethod.AltinnToken);
+    }
+
+    private void SetupPdfTask() =>
+        _processReader
+            .Setup(x => x.GetFlowElement("Task_Pdf"))
+            .Returns(
+                new ServiceTask
+                {
+                    Id = "Task_Pdf",
+                    ExtensionElements = new()
+                    {
+                        TaskExtension = new()
+                        {
+                            TaskType = "pdf",
+                            PdfConfiguration = new() { AutoPdfTaskIds = ["Task_1"] },
+                        },
+                    },
+                }
+            );
+
+    private void SetupDataTypes(params string[] ids) =>
+        _appMetadata
+            .Setup(a => a.ApplicationMetadata)
+            .Returns(
+                new ApplicationMetadata($"{_org}/{_app}")
+                {
+                    DataTypes = ids.Select(id => new DataType { Id = id, ActionRequiredToRead = $"read-{id}" })
+                        .ToList(),
+                }
+            );
+
     private async Task<(ServiceTaskResult Result, List<List<string>?> RenderedTasks)> ExecutePdfServiceTask(
         string pdfTaskId
     )
@@ -690,11 +831,12 @@ public class PdfControllerTests
     private async Task<(ActionResult Result, string? RequestBody)> GetPdfPreview(
         string? taskId,
         Guid? dataElementId = null,
-        string? language = null
+        string? language = null,
+        List<AuthenticationMethod>? renderedAs = null
     )
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "local.altinn.cloud" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "local.altinn.cloud" })
         );
 
         var handler = new Mock<HttpMessageHandler>();
@@ -703,7 +845,7 @@ public class PdfControllerTests
             new HttpClient(handler.Object),
             _pdfGeneratorSettingsOptions,
             _platformSettingsOptions,
-            BuildAuthenticationTokenResolver().Object
+            BuildAuthenticationTokenResolver(renderedAs).Object
         );
         var pdfController = NewPdfController(NewPdfService(pdfGeneratorClient, generalSettingsOptions));
 
@@ -746,11 +888,14 @@ public class PdfControllerTests
     private static string? RenderedUrl(string? requestBody) =>
         requestBody is null ? null : JsonDocument.Parse(requestBody).RootElement.GetProperty("url").GetString();
 
-    private static Mock<IAuthenticationTokenResolver> BuildAuthenticationTokenResolver()
+    private static Mock<IAuthenticationTokenResolver> BuildAuthenticationTokenResolver(
+        List<AuthenticationMethod>? requestedMethods = null
+    )
     {
         var authenticationTokenResolver = new Mock<IAuthenticationTokenResolver>();
         authenticationTokenResolver
             .Setup(a => a.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))
+            .Callback<AuthenticationMethod, CancellationToken>((method, _) => requestedMethods?.Add(method))
             .ReturnsAsync(JwtToken.Parse(TestAuthentication.GetUserToken()));
         return authenticationTokenResolver;
     }

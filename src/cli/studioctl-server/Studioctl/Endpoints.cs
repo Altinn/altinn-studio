@@ -1,4 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.V8ToV9;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
@@ -16,6 +18,7 @@ internal static class Endpoints
         studioctl.MapDelete("/apps", UnregisterApp);
         studioctl.MapPost("/shutdown", Shutdown);
         studioctl.MapPost("/apps/upgrades", RunUpgrade);
+        studioctl.MapPost("/apps/acceptance", AcceptLocalRun);
         return studioctl;
     }
 
@@ -121,6 +124,49 @@ internal static class Endpoints
         );
     }
 
+    internal static IResult AcceptLocalRun(LocalRunAcceptance acceptance, AcceptLocalRunRequest? request)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.AppRoot))
+            return Results.BadRequest(new CommandResponse("appRoot is required"));
+        if (!Directory.Exists(request.AppRoot))
+            return Results.BadRequest(new CommandResponse($"{request.AppRoot} is not a directory"));
+
+        return Results.Ok(
+            acceptance.Decide(request.AppRoot, request.RuntimeVersion) switch
+            {
+                LocalRunDecision.OnRuntimeVersion on => new AcceptLocalRunResponse(
+                    "onRuntimeVersion",
+                    on.RuntimeVersion,
+                    ToResponse(on.Release),
+                    ToResponse(on.DefaultDockerfile)
+                ),
+                LocalRunDecision.WithoutRuntimeVersion without => new AcceptLocalRunResponse(
+                    "withoutRuntimeVersion",
+                    null,
+                    ToResponse(without.Release)
+                ),
+                LocalRunDecision.Refused refused => new AcceptLocalRunResponse(
+                    "refused",
+                    null,
+                    ToResponse(refused.Release)
+                ),
+                _ => throw new InvalidOperationException("A local run gets a setup or is refused."),
+            }
+        );
+    }
+
+    private static ReleaseRefusalResponse? ToResponse(ReleaseRefusal? refusal) =>
+        refusal is null ? null : new ReleaseRefusalResponse(refusal.Reason, refusal.Details);
+
+    private static DefaultDockerfileResponse? ToResponse(BaseImageLine? line)
+    {
+        if (line is null)
+            return null;
+        return StudioDockerfiles.Default(line) is { } files
+            ? new DefaultDockerfileResponse(line.Name, files.Dockerfile.Content.Value, files.Dockerignore.Content.Value)
+            : new DefaultDockerfileResponse(line.Name, null, null);
+    }
+
     internal static IEnumerable<UpgradeStepResponse> ProjectSteps(AppUpgradeResult result)
     {
         if (result.Steps.Count == 0)
@@ -144,7 +190,7 @@ internal static class Endpoints
     internal static UpgradeStepResponse ToStepResponse(UpgradeStep step)
     {
         if (step.Findings.Count > 0)
-            return new(step.Name, [.. step.Findings.Select(ToMessageResponse)]);
+            return new(step.Name, [.. step.Findings.Select(UpgradeMessageResponse.From)]);
 
         var message =
             step.ChangedFiles.Count > 0
@@ -152,20 +198,6 @@ internal static class Endpoints
                 : new UpgradeMessageResponse(step.CleanMessage, "SKIP");
         return new(step.Name, [message]);
     }
-
-    internal static UpgradeMessageResponse ToMessageResponse(Finding finding) =>
-        new(finding.Message, ToWire(finding.Kind));
-
-    private static string ToWire(FindingKind kind) =>
-        kind switch
-        {
-            FindingKind.Failed => "FAIL",
-            FindingKind.Manual => "TODO",
-            FindingKind.Warning => "WARN",
-            FindingKind.Changed or FindingKind.Checked => "OK",
-            FindingKind.Unchanged => "SKIP",
-            _ => "INFO",
-        };
 
     private sealed record StatusResponse(
         string Status,
@@ -206,6 +238,37 @@ internal static class Endpoints
 
     private sealed record CommandResponse(string Message);
 
+    /// <param name="AppRoot">The folder with <c>App/</c> in it.</param>
+    /// <param name="RuntimeVersion">
+    /// The runtime version of the app's library that the developer names with <c>--runtime-version</c>, or <c>null</c>.
+    /// </param>
+    internal sealed record AcceptLocalRunRequest(string AppRoot, int? RuntimeVersion = null);
+
+    /// <param name="Setup">
+    /// <c>onRuntimeVersion</c>, <c>withoutRuntimeVersion</c>, or <c>refused</c> when the app gets no setup.
+    /// </param>
+    /// <param name="RuntimeVersion">The runtime version, when the setup is <c>onRuntimeVersion</c>.</param>
+    /// <param name="Release">
+    /// What would refuse a release of the app, or <c>null</c> when nothing would. For a refused setup, it is why.
+    /// </param>
+    /// <param name="DefaultDockerfile">
+    /// Studio's default Dockerfile, which a release of the app is built with, or <c>null</c> when a release is built
+    /// with the app's own Dockerfile or is refused.
+    /// </param>
+    private sealed record AcceptLocalRunResponse(
+        string Setup,
+        int? RuntimeVersion,
+        ReleaseRefusalResponse? Release,
+        DefaultDockerfileResponse? DefaultDockerfile = null
+    );
+
+    /// <param name="Line">The line of base images, such as <c>9-11.0</c>.</param>
+    /// <param name="Dockerfile">The Dockerfile, or <c>null</c> when this studioctl is built without the line's.</param>
+    /// <param name="Dockerignore">The Dockerfile's own ignore file, or <c>null</c> as for the Dockerfile.</param>
+    private sealed record DefaultDockerfileResponse(string Line, string? Dockerfile, string? Dockerignore);
+
+    private sealed record ReleaseRefusalResponse(string Reason, IReadOnlyList<string> Details);
+
     private sealed record UpgradeResponse(
         string Message,
         int ExitCode,
@@ -214,7 +277,4 @@ internal static class Endpoints
     );
 
     internal sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
-
-    /// <summary>Status carries the wire spelling produced by <see cref="ToWire"/>.</summary>
-    internal sealed record UpgradeMessageResponse(string Text, string Status);
 }

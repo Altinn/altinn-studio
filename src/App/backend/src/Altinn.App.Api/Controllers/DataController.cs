@@ -12,6 +12,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
+using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
@@ -928,6 +929,17 @@ public class DataController : ControllerBase
         string? language
     )
     {
+        Func<object, CancellationToken, Task>? persistFormData = includeRowId
+            ? (processedFormData, cancellationToken) =>
+                PersistFormDataWithRowIds(instance, dataElement, processedFormData, cancellationToken)
+            : (processedFormData, cancellationToken) =>
+                _dataClient.UpdateFormData(
+                    instance,
+                    processedFormData,
+                    dataElement,
+                    cancellationToken: cancellationToken
+                );
+
         object appModel = await _dataClient.GetFormData(instance, dataElement);
         appModel = await _formDataReader.ProcessLoadedFormData(
             instance,
@@ -935,16 +947,8 @@ public class DataController : ControllerBase
             appModel,
             includeRowId: includeRowId,
             language: language,
-            persistFormData: includeRowId
-                ? (processedFormData, cancellationToken) =>
-                    PersistFormDataWithRowIds(instance, dataElement, processedFormData, cancellationToken)
-                : (processedFormData, cancellationToken) =>
-                    _dataClient.UpdateFormData(
-                        instance,
-                        processedFormData,
-                        dataElement,
-                        cancellationToken: cancellationToken
-                    )
+            // A PDF preview can be rendered as the service owner, who may change more than the user
+            persistFormData: Request.Cookies.ContainsKey(PdfGeneratorClient.RenderCookieName) ? null : persistFormData
         );
 
         // This is likely not required as the instance is already read

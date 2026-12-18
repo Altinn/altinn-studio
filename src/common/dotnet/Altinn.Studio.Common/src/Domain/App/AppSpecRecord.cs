@@ -19,14 +19,26 @@ internal static class AppSpecRecord
             writer.WriteNumber("runtimeVersion", version.Number);
         }
 
-        Settings(writer, spec.Settings.Scaling.Horizontal, spec.Settings.Scaling.Vertical, spec.Settings.Secrets);
+        Settings(writer, spec.Settings);
         if (spec.Environments.Count > 0)
         {
             writer.WriteStartObject("environments");
             foreach (EnvironmentSettings environment in spec.Environments)
             {
                 writer.WriteStartObject(environment.Environment.RegistryName);
-                Settings(writer, environment.Horizontal, environment.Vertical, environment.Secrets);
+                Settings(
+                    writer,
+                    new DeploymentSettings(
+                        new Scaling(environment.Horizontal, environment.Vertical),
+                        environment.Secrets
+                    )
+                    {
+                        Identity = environment.Identity,
+                        Routes = environment.Routes,
+                        Health = environment.Health,
+                        Shutdown = environment.Shutdown,
+                    }
+                );
                 writer.WriteEndObject();
             }
 
@@ -45,19 +57,16 @@ internal static class AppSpecRecord
     {
         var writer = new NanoJsonWriter();
         writer.WriteStartObject();
-        Settings(writer, settings.Scaling.Horizontal, settings.Scaling.Vertical, settings.Secrets);
+        Settings(writer, settings);
         writer.WriteEndObject();
 
         return writer.ToString();
     }
 
-    private static void Settings(
-        NanoJsonWriter writer,
-        HorizontalScaling? horizontal,
-        VerticalScaling? vertical,
-        SecretAccess? secrets
-    )
+    private static void Settings(NanoJsonWriter writer, DeploymentSettings settings)
     {
+        HorizontalScaling? horizontal = settings.Scaling.Horizontal;
+        VerticalScaling? vertical = settings.Scaling.Vertical;
         if (horizontal is not null || vertical is not null)
         {
             writer.WriteStartObject("scaling");
@@ -66,7 +75,7 @@ internal static class AppSpecRecord
             writer.WriteEndObject();
         }
 
-        switch (secrets)
+        switch (settings.Secrets)
         {
             case SecretAccess.None:
                 writer.WriteStartObject("secrets");
@@ -90,6 +99,72 @@ internal static class AppSpecRecord
                 writer.WriteBoolean("all", true);
                 writer.WriteEndObject();
                 break;
+        }
+
+        if (settings.Identity is WorkloadIdentity.Azure azure)
+        {
+            writer.WriteStartObject("identity");
+            writer.WriteStartObject("azure");
+            writer.WriteString("clientId", azure.ClientId);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        if (settings.Routes is { } routes)
+        {
+            writer.WriteStartObject("routes");
+            Strings(writer, "paths", routes.Paths);
+            writer.WriteEndObject();
+        }
+
+        if (settings.Health is { } checks)
+        {
+            writer.WriteStartObject("health");
+            Timing(writer, "startup", checks.Startup);
+            Timing(writer, "readiness", checks.Readiness);
+            Timing(writer, "liveness", checks.Liveness);
+            writer.WriteEndObject();
+        }
+
+        if (settings.Shutdown is { } shutdown)
+        {
+            writer.WriteStartObject("shutdown");
+            writer.WriteNumber("timeoutSeconds", shutdown.TimeoutSeconds);
+            writer.WriteEndObject();
+        }
+    }
+
+    // A list that is written also when it is empty, which says there are none, unlike a list that is left out.
+    private static void Strings(NanoJsonWriter writer, string name, ValueList<string> values)
+    {
+        writer.WriteStartArray(name);
+        foreach (string value in values)
+        {
+            writer.WriteStringValue(value);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static void Timing(NanoJsonWriter writer, string name, HealthCheckTiming? timing)
+    {
+        if (timing is null)
+        {
+            return;
+        }
+
+        writer.WriteStartObject(name);
+        Number(writer, "intervalSeconds", timing.IntervalSeconds);
+        Number(writer, "timeoutSeconds", timing.TimeoutSeconds);
+        Number(writer, "failures", timing.Failures);
+        writer.WriteEndObject();
+    }
+
+    private static void Number(NanoJsonWriter writer, string name, int? value)
+    {
+        if (value is { } number)
+        {
+            writer.WriteNumber(name, number);
         }
     }
 
@@ -115,11 +190,7 @@ internal static class AppSpecRecord
                 writer.WriteStartObject("autoscaling");
                 writer.WriteNumber("min", autoscaling.Min);
                 writer.WriteNumber("max", autoscaling.Max);
-                if (autoscaling.CpuUtilization is { } cpuUtilization)
-                {
-                    writer.WriteNumber("cpuUtilization", cpuUtilization);
-                }
-
+                Number(writer, "cpuUtilization", autoscaling.CpuUtilization);
                 writer.WriteEndObject();
                 writer.WriteEndObject();
                 break;
@@ -135,30 +206,17 @@ internal static class AppSpecRecord
 
         writer.WriteStartObject("vertical");
         writer.WriteStartObject("fixed");
-        Resources(writer, "requests", fixedResources.Requests);
-        Resources(writer, "limits", fixedResources.Limits);
-        writer.WriteEndObject();
-        writer.WriteEndObject();
-    }
-
-    private static void Resources(NanoJsonWriter writer, string name, ComputeResources? resources)
-    {
-        if (resources is null)
-        {
-            return;
-        }
-
-        writer.WriteStartObject(name);
-        if (resources.Cpu is { } cpu)
+        if (fixedResources.Cpu is { } cpu)
         {
             writer.WriteString("cpu", cpu.Value);
         }
 
-        if (resources.Memory is { } memory)
+        if (fixedResources.Memory is { } memory)
         {
             writer.WriteString("memory", memory.Value);
         }
 
+        writer.WriteEndObject();
         writer.WriteEndObject();
     }
 }
