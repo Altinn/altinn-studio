@@ -8,6 +8,9 @@ import sys
 import uuid
 from pathlib import Path
 
+from agents.altinn.app_version import detect_app_major_version
+
+from .app_templates import TEMPLATES_DIR
 from .evaluators import Score
 
 SCORE_NAME = "bench_app_builds"
@@ -27,18 +30,17 @@ NUGET_UNREACHABLE = "NU1301"
 COMMENT_MAX_CHARS = 2000
 NO_BUILD_IMAGE = "the app has no Dockerfile with a build stage (FROM ... AS build), and Studio has no default for it"
 
-# The container copies App/ here, as the Dockerfile copies it to its WORKDIR.
+# The container copies App/ here and builds it.
 BUILD_DIR = "/build/"
 # MSBuild ends each line about the project with the project's path.
 PROJECT_SUFFIX = f" [{BUILD_DIR}App.csproj]"
 # The FROM line of the stage that builds the app. Docker reads its keywords and stage names in any case.
 BUILD_STAGE = re.compile(r"^FROM\s+(\S+)\s+AS\s+build\s*$", re.IGNORECASE | re.MULTILINE)
-# Studio builds an app without a Dockerfile on the forms app base image line of its library major and .NET version,
-# as BaseImageLine in Altinn.Studio.Common names it. Only v9 and later apps have a line.
-DEFAULT_BUILD_IMAGE = "ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:{major}-{dotnet}"
+# Studio's default Dockerfile for an app without one, in the folder of each line of forms app base images.
+BASE_IMAGES_DIR = TEMPLATES_DIR.parent / "base-images"
 TARGET_FRAMEWORK = re.compile(r"<TargetFramework>net(\d+\.\d+)</TargetFramework>")
-LIBRARY_MAJOR = re.compile(r'Include="Altinn\.App\.(?:Api|Core)"\s+Version="(\d+)\.')
-FIRST_MAJOR_WITH_A_LINE = 9
+# The assembly that Studio's default Dockerfile starts, ReleaseDockerfile.FormsAppDefault.AssemblyName.
+DEFAULT_ASSEMBLY = re.compile(r"<AssemblyName>Altinn\.Application</AssemblyName>")
 
 
 class BuildUnavailable(Exception):
@@ -62,19 +64,21 @@ def sdk_image(app_dir: Path) -> str | None:
     """The build stage image of the app's Dockerfile, or of Studio's default one when the app has none."""
     dockerfile = app_dir / "Dockerfile"
     if not dockerfile.is_file():
-        return default_build_image(app_dir / "App" / "App.csproj")
+        dockerfile = default_dockerfile(app_dir)
+    if dockerfile is None or not dockerfile.is_file():
+        return None
     stage = BUILD_STAGE.search(dockerfile.read_text(encoding="utf-8"))
     return stage.group(1) if stage else None
 
 
-def default_build_image(project: Path) -> str | None:
-    """The build image of Studio's default Dockerfile, or None when the app needs a Dockerfile of its own."""
+def default_dockerfile(app_dir: Path) -> Path | None:
+    """The path of Studio's default Dockerfile for the app's base image line, or None if the default does not fit."""
+    project = app_dir / "App" / "App.csproj"
     text = project.read_text(encoding="utf-8") if project.is_file() else ""
     framework = TARGET_FRAMEWORK.search(text)
-    library = LIBRARY_MAJOR.search(text)
-    if not framework or not library or int(library.group(1)) < FIRST_MAJOR_WITH_A_LINE:
+    if framework is None or not DEFAULT_ASSEMBLY.search(text):
         return None
-    return DEFAULT_BUILD_IMAGE.format(major=library.group(1), dotnet=framework.group(1))
+    return BASE_IMAGES_DIR / f"{detect_app_major_version(str(app_dir))}-{framework.group(1)}" / "app.Dockerfile"
 
 
 def build(app_dir: Path, image: str) -> tuple[int, str]:

@@ -7,21 +7,9 @@ import subprocess
 import pytest
 
 from benchmarks import build_check
-from benchmarks.app_templates import TEMPLATES_DIR, template_ids, template_source
+from benchmarks.app_templates import template_ids, template_source
 from benchmarks.build_check import BuildUnavailable, build_score, error_lines
 from benchmarks.evaluators import Score
-
-# Studio's default Dockerfile for each forms app base image line.
-BASE_IMAGES = TEMPLATES_DIR.parent / "base-images"
-
-
-def _project(app_dir, framework: str, version: str) -> None:
-    (app_dir / "App").mkdir(parents=True, exist_ok=True)
-    (app_dir / "App" / "App.csproj").write_text(
-        f"<Project><PropertyGroup><TargetFramework>{framework}</TargetFramework></PropertyGroup>"
-        f'<ItemGroup><PackageReference Include="Altinn.App.Core" Version="{version}" /></ItemGroup></Project>'
-    )
-
 
 # MSBuild output, shortened. MSBuild repeats each error in the summary, and an analyzer message that ends with a
 # link has no project suffix.
@@ -35,6 +23,15 @@ Build FAILED.
 
 /build/logic/Broken.cs(2,39): error CS0103: The name 'Y' does not exist in the current context [/build/App.csproj]
 """
+
+
+def _project(app_dir, framework: str, library_version: str, assembly: str = "Altinn.Application") -> None:
+    (app_dir / "App").mkdir(parents=True, exist_ok=True)
+    (app_dir / "App" / "App.csproj").write_text(
+        f"<Project><PropertyGroup><TargetFramework>{framework}</TargetFramework>"
+        f"<AssemblyName>{assembly}</AssemblyName></PropertyGroup><ItemGroup>"
+        f'<PackageReference Include="Altinn.App.Api" Version="{library_version}" /></ItemGroup></Project>'
+    )
 
 
 class TestTheErrorLines:
@@ -80,23 +77,23 @@ class TestTheImage:
 
     @pytest.mark.parametrize("template", template_ids())
     def test_each_template_has_a_build_image(self, template):
-        """Each bench app starts as a copy of a template, with its Dockerfile or with the line of Studio's default."""
-        image = build_check.sdk_image(template_source(template))
+        """Each bench app starts as a copy of a template, which has a Dockerfile or builds with Studio's default."""
+        image = build_check.sdk_image(template_source(template)) or ""
 
-        if (template_source(template) / "Dockerfile").is_file():
-            assert (image or "").startswith("mcr.microsoft.com/dotnet/sdk:")
-        else:
-            default = BASE_IMAGES / (image or ":").rsplit(":", 1)[1] / "app.Dockerfile"
-            stage = build_check.BUILD_STAGE.search(default.read_text())
-            assert stage and stage.group(1) == image
+        assert image.startswith(
+            ("mcr.microsoft.com/dotnet/sdk:", "ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:")
+        )
 
     @pytest.mark.parametrize(
-        "dockerfile",
-        ["FROM sdk:12.0\n", None],
-        ids=["a Dockerfile without a build stage", "a v8 app without a Dockerfile"],
+        ("dockerfile", "library_version", "assembly"),
+        [
+            pytest.param("FROM sdk:12.0\n", "9.0.0", "Altinn.Application", id="a Dockerfile without a build stage"),
+            pytest.param(None, "8.12.19", "Altinn.Application", id="a v8 app without a Dockerfile"),
+            pytest.param(None, "9.0.0", "App", id="a v9 app of another assembly without a Dockerfile"),
+        ],
     )
-    def test_an_app_without_a_build_image_scores_zero(self, tmp_path, dockerfile):
-        _project(tmp_path, "net8.0", "8.12.19")
+    def test_an_app_without_a_build_image_scores_zero(self, tmp_path, dockerfile, library_version, assembly):
+        _project(tmp_path, "net11.0", library_version, assembly)
         if dockerfile:
             (tmp_path / "Dockerfile").write_text(dockerfile)
 
