@@ -83,6 +83,31 @@ func TestInstallExplicitTargetIsIdempotent(t *testing.T) {
 	assertSingleResult(t, results, InstallStatusUnchanged, filepath.Join(targetRoot, testSkillName))
 }
 
+func TestInstallWithoutNameInstallsEverySkill(t *testing.T) {
+	t.Parallel()
+
+	service, source := newTestService(t)
+	writeTestSkill(t, source, "first")
+	writeFile(
+		t,
+		filepath.Join(source, "studio-layouts", "SKILL.md"),
+		"---\nname: studio-layouts\ndescription: Pages\n---\n",
+	)
+	targetRoot := filepath.Join(t.TempDir(), "skills")
+
+	results, err := service.Install(InstallOptions{TargetDir: targetRoot})
+	if err != nil {
+		t.Fatalf("Install() error = %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("Install() returned %d results, want 2", len(results))
+	}
+	assertFileContent(t, filepath.Join(targetRoot, testSkillName, "reference.txt"), "first")
+	if _, err := os.Stat(filepath.Join(targetRoot, "studio-layouts", "SKILL.md")); err != nil {
+		t.Fatalf("second skill missing: %v", err)
+	}
+}
+
 func TestInstallSynchronizesDriftedSkill(t *testing.T) {
 	t.Parallel()
 

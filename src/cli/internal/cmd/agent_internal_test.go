@@ -62,6 +62,14 @@ func TestAgentSkillsCommands(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(target, "altinn-studio-app-development", "SKILL.md")); err != nil {
 		t.Fatalf("installed skill missing: %v", err)
 	}
+
+	allTarget := filepath.Join(t.TempDir(), "skills")
+	if err := command.Run(t.Context(), []string{"skills", "install", "--target", allTarget}); err != nil {
+		t.Fatalf("skills install without a name error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(allTarget, "altinn-studio-app-development", "SKILL.md")); err != nil {
+		t.Fatalf("skill installed without a name missing: %v", err)
+	}
 }
 
 func TestAgentSkillsListAlignsDescriptions(t *testing.T) {

@@ -91,6 +91,7 @@ type InstallResult struct {
 type installPlan struct {
 	target InstallResult
 	source string
+	name   string
 }
 
 type resourceRename struct {
@@ -212,21 +213,60 @@ func (s *Service) Path(name string) (string, error) {
 	return skill.Path, nil
 }
 
-// Install copies an Agent Skill into one or more harness discovery directories.
+// Install copies the named Agent Skill, or every Agent Skill without a name, into harness discovery directories.
 func (s *Service) Install(opts InstallOptions) ([]InstallResult, error) {
-	skill, err := s.find(opts.Name)
+	skills, err := s.selectSkills(opts.Name)
 	if err != nil {
 		return nil, err
 	}
 
-	digest, err := hashDir(skill.Path)
-	if err != nil {
-		return nil, fmt.Errorf("hash Agent Skill source: %w", err)
+	var plans []installPlan
+	for _, skill := range skills {
+		skillPlans, err := s.planInstall(opts, skill)
+		if err != nil {
+			return nil, err
+		}
+		plans = append(plans, skillPlans...)
 	}
 
+	results := make([]InstallResult, 0, len(plans))
+	for _, plan := range plans {
+		if plan.target.Status != InstallStatusUnchanged {
+			if err := installSkill(plan); err != nil {
+				return nil, err
+			}
+		}
+		results = append(results, plan.target)
+	}
+	if err := s.recordInstalls(plans); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+func (s *Service) selectSkills(name string) ([]Skill, error) {
+	if name == "" {
+		return s.List()
+	}
+	skill, err := s.find(name)
+	if err != nil {
+		return nil, err
+	}
+	return []Skill{skill}, nil
+}
+
+func (s *Service) planInstall(opts InstallOptions, skill Skill) ([]installPlan, error) {
 	targets, err := s.resolveTargets(opts, skill.Name)
 	if err != nil {
 		return nil, err
+	}
+	return planTargets(skill, targets)
+}
+
+func planTargets(skill Skill, targets []InstallResult) ([]installPlan, error) {
+	digest, err := hashDir(skill.Path)
+	if err != nil {
+		return nil, fmt.Errorf("hash Agent Skill source: %w", err)
 	}
 
 	plans := make([]installPlan, 0, len(targets))
@@ -239,19 +279,9 @@ func (s *Service) Install(opts InstallOptions) ([]InstallResult, error) {
 			return nil, err
 		}
 		target.Status = status
-		plans = append(plans, installPlan{target: target, source: skill.Path})
+		plans = append(plans, installPlan{target: target, source: skill.Path, name: skill.Name})
 	}
-
-	results := make([]InstallResult, 0, len(plans))
-	for _, plan := range plans {
-		if plan.target.Status != InstallStatusUnchanged {
-			if err := installSkill(plan); err != nil {
-				return nil, err
-			}
-		}
-		results = append(results, plan.target)
-	}
-	return results, nil
+	return plans, nil
 }
 
 func (s *Service) find(name string) (Skill, error) {
