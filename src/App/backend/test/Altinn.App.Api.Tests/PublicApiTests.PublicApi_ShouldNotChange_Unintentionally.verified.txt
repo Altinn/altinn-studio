@@ -821,14 +821,6 @@ namespace Altinn.App.Api.Infrastructure.Filters
         protected virtual bool ShouldValidate(Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext context) { }
     }
 }
-namespace Altinn.App.Api.Infrastructure.Health
-{
-    public class HealthCheck : Microsoft.Extensions.Diagnostics.HealthChecks.IHealthCheck
-    {
-        public HealthCheck() { }
-        public System.Threading.Tasks.Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult> CheckHealthAsync(Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext context, System.Threading.CancellationToken cancellationToken = default) { }
-    }
-}
 namespace Altinn.App.Api.Infrastructure.Middleware
 {
     public class SecurityHeadersMiddleware
