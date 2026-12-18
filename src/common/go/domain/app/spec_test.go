@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"altinn.studio/common/domain/environment"
@@ -87,18 +86,5 @@ func TestChangingTheSettingsForAnEnvironmentDoesNotChangeTheSpec(t *testing.T) {
 
 	if replicas := spec.ForEnvironment(environment.MustParse("tt02")).Scaling.Horizontal.Fixed.Replicas; replicas != 2 {
 		t.Errorf("the spec has %d replicas after a caller changed its settings", replicas)
-	}
-}
-
-// Each app of the service owner answers under its own path under /<org>/, and the runtime under its own paths, so an
-// app takes no path under them. A path is under another from a whole name on.
-func TestRoutesCheckForRefusesThePathsOfTheAppsAndTheRuntime(t *testing.T) {
-	for _, path := range []string{"/ttd/", "/ttd/other-app/", "/runtime/", "/runtime/gateway/api/v1/", "/kuberneteswrapper/"} {
-		if err := (Routes{Paths: []string{"/api/", path}}).CheckFor("ttd"); !errors.Is(err, errRoutePath) {
-			t.Errorf("%s: %v", path, err)
-		}
-	}
-	if err := (Routes{Paths: []string{"/api/", "/ttdx/", "/runtimes/", "/api/ttd/"}}).CheckFor("ttd"); err != nil {
-		t.Error(err)
 	}
 }

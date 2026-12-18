@@ -193,15 +193,14 @@ public sealed class LocalRunAcceptanceTests : IDisposable
         );
     }
 
-    // studioctl knows the service owner from the app's metadata, as Designer knows it from the repository's owner.
+    // A route under the runtime's paths makes the file invalid for every app.
     [Fact]
-    public void A_route_under_the_path_of_the_service_owners_apps_or_of_the_runtime_is_described()
+    public void A_route_under_the_path_of_the_runtime_is_described()
     {
         Library("9.0.0");
-        _app.Write("App/config/applicationmetadata.json", "{\"id\": \"ttd/example-app\", \"org\": \"ttd\"}");
         File.WriteAllText(
             SpecFile(),
-            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/api/, /ttd/other-app/, /runtime/]\n"
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/api/, /runtime/]\n"
         );
 
         var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
@@ -209,13 +208,46 @@ public sealed class LocalRunAcceptanceTests : IDisposable
         Assert.NotNull(decision.Release);
         Assert.Equal(
             [
-                "/spec/routes/paths/1: /ttd/other-app/ is under /ttd/, where each app of the service owner answers under "
-                    + "its own path. The app answers under its own path without a route. Use a path outside /ttd/.",
-                "/spec/routes/paths/2: /runtime/ is under /runtime/, which the runtime answers under. Use a path "
+                "/spec/routes/paths/1: /runtime/ is under /runtime/, which the runtime answers under. Use a path "
                     + "outside /runtime/.",
             ],
             decision.Release.Details
         );
+    }
+
+    // A release is for the service owner the app's metadata names, as Designer's is for the repository's owner.
+    [Fact]
+    public void A_route_under_the_path_of_the_service_owners_apps_is_described()
+    {
+        Library("9.0.0");
+        _app.Write("App/config/applicationmetadata.json", "{\"id\": \"ttd/example-app\", \"org\": \"ttd\"}");
+        File.WriteAllText(
+            SpecFile(),
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/api/, /ttd/other-app/]\n"
+        );
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+
+        Assert.NotNull(decision.Release);
+        Assert.Equal(
+            "deployment/app.yaml has routes under /ttd/, where each app of the service owner answers under its own "
+                + "path. The app answers under its own path without a route. Use paths outside /ttd/.",
+            decision.Release.Reason
+        );
+        Assert.Equal(["/spec/routes/paths/1: /ttd/other-app/"], decision.Release.Details);
+    }
+
+    // Without metadata that names a service owner, the release's owner is not known, and the route is not refused.
+    [Fact]
+    public void A_route_under_a_path_like_the_service_owners_apps_is_taken_without_metadata()
+    {
+        Library("9.0.0");
+        File.WriteAllText(
+            SpecFile(),
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/api/, /ttd/other-app/]\n"
+        );
+
+        Assert.Null(Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide()).Release);
     }
 
     [Fact]

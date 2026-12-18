@@ -91,11 +91,17 @@ public sealed record ReleaseProblem(
             AppSpecProblem.DuplicateSecretName p => At(p, ("name", p.Name)),
             AppSpecProblem.NotAClientId p => At(p, ("value", p.Value)),
             AppSpecProblem.NotARoutePath p => At(p, ("value", p.Value), ("maxLength", AppRoutes.MaxPathLength)),
-            AppSpecProblem.RoutePathOfApps p => At(p, ("value", p.Value), ("appsPath", p.AppsPath)),
             AppSpecProblem.RoutePathOfRuntime p => At(p, ("value", p.Value), ("runtimePath", p.RuntimePath)),
             AppSpecProblem.DuplicateValue p => At(p, ("value", p.Value)),
             _ => throw new ArgumentOutOfRangeException(nameof(problem), problem.GetType().Name, null),
         };
+
+    /// <summary>
+    /// A route path in <c>deployment/app.yaml</c> under the path of the apps of the release's owner, where each of its
+    /// apps answers under its own path.
+    /// </summary>
+    public static ReleaseProblem RoutePathOfApps(RoutePathOfApps path, string appsPath) =>
+        new(nameof(RoutePathOfApps), path.Path, null, ValuesOf(("value", path.Value), ("appsPath", appsPath)));
 
     /// <summary>Why the runtime version of the release is not clear.</summary>
     public static ReleaseProblem Of(RuntimeVersionRefusal refusal) =>

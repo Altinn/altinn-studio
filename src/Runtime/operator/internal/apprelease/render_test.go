@@ -3,7 +3,6 @@ package apprelease
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -497,17 +496,6 @@ func TestRenderRoutes(t *testing.T) {
 	}
 	if len(routes) != 1 {
 		t.Errorf("%d routes, want the one with every rule", len(routes))
-	}
-}
-
-// A path under another app's of the service owner, or under the runtime's, would take their requests, since the
-// rule of more paths is the longer one and goes first.
-func TestRenderRefusesARouteOfAnotherAppOrOfTheRuntime(t *testing.T) {
-	for _, path := range []string{"/ttd/other-app/", "/runtime/gateway/api/v1/"} {
-		spec := `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"routes":{"paths":["/api/","` + path + `"]}}}`
-		if _, err := Render(release(t, spec), deployment("tt02"), ""); !errors.Is(err, errInvalidReleaseDeployment) {
-			t.Errorf("%s: %v", path, err)
-		}
 	}
 }
 
