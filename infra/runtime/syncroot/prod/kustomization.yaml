@@ -26,3 +26,6 @@ patches:
       - op: replace
         path: /spec/postBuild/substitute/GATEWAY_URL
         value: "https://${SERVICEOWNER_ID}.apps.altinn.no/runtime/gateway/api/v1"
+      - op: replace
+        path: /spec/postBuild/substitute/APPLICATION_INSIGHTS_ID
+        value: "/subscriptions/${AZURE_SUBSCRIPTION_ID}/resourceGroups/monitor-${SERVICEOWNER_ID}-${ENVIRONMENT}-rg/providers/Microsoft.Insights/components/${SERVICEOWNER_ID}-${ENVIRONMENT}-ai"
