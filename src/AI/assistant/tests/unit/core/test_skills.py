@@ -12,6 +12,7 @@ from agents.altinn.app_version import V8_PROFILE, V9_PROFILE, AppVersionProfile
 from agents.core.skills import (
     _DEFAULT_SKILLS_DIR,
     _FRONTMATTER_PATTERN,
+    ASSISTANT_SKILLS,
     MAX_LISTING_DESCRIPTION_CHARS,
     Skill,
     SkillFileError,
@@ -316,7 +317,7 @@ _NAME_PATTERN = re.compile(r"^studio-[a-z0-9]+(-[a-z0-9]+)*$")
 # "skill" is an ordinary word, so only a call to that tool counts.
 _ASSISTANT_TOOL_NAMES = (*(name for name in _build_registry([]).names() if name != "skill"), "skill(")
 _RELATIVE_LINK = re.compile(r"\]\((?!https?://|#|mailto:)([^)\s#]+)")
-_BUNDLED_SKILL_DIRS = sorted(path for path in _DEFAULT_SKILLS_DIR.iterdir() if path.is_dir())
+_BUNDLED_SKILL_DIRS = [_DEFAULT_SKILLS_DIR / name for name in ASSISTANT_SKILLS]
 
 
 def _frontmatter(skill_dir: Path) -> dict:
@@ -327,10 +328,8 @@ def _frontmatter(skill_dir: Path) -> dict:
 
 
 class TestBundledSkills:
-    def test_every_directory_is_a_discoverable_skill(self):
-        discovered = {skill.name for skill in discover_skills()}
-
-        assert discovered == {path.name for path in _BUNDLED_SKILL_DIRS}
+    def test_every_listed_skill_is_discoverable(self):
+        assert [skill.name for skill in discover_skills()] == sorted(ASSISTANT_SKILLS)
 
     @pytest.mark.parametrize("skill_dir", _BUNDLED_SKILL_DIRS, ids=lambda path: path.name)
     def test_frontmatter_follows_the_spec(self, skill_dir):

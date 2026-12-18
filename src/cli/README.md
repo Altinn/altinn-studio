@@ -47,8 +47,10 @@ runs that installation.
   and the rest of `internal`.
 - Output states facts in a line: what is configured or wrong, and the command that changes it. It gives no advice
   prose, and no paths to files that studioctl manages.
-- The [app-development skill](../../agents/_skills/app-development/SKILL.md) ships with studioctl, for the app
+- The [studioctl skill](../../agents/_skills/studioctl/SKILL.md) ships with studioctl, for the app
   developers who use it. Update it in the pull request that changes studioctl's flags, output or behavior.
+  studioctl also ships the `studio-*` skills that `shippedSkillDirs` in [cmd/dev/main.go](cmd/dev/main.go) lists.
+  They are the Studio Assistant's skills too, and describe the app, not studioctl.
 - The .NET libraries in [common](common/README.md) belong to `studioctl.slnx`, so `make test` tests them.
 - [Releasing](../../docs/releasing.md) says how to create the release pull request. Merging it runs
   [release-studioctl.yaml](../../.github/workflows/release-studioctl.yaml).

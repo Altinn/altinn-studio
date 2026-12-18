@@ -6,14 +6,14 @@ import { execFileSync } from 'node:child_process';
 //   1. AGENTS.md is the only agent instruction file, so a CLAUDE.md is a regression.
 //   2. Every directory with an AGENTS.md also has a README.md.
 //   3. AGENTS.md files use plain Markdown links, not harness-specific imports such as `@README.md`.
-//   4. Skills live only in agents/_skills/, apart from the Studio Assistant's own.
+//   4. Skills live only in agents/_skills/.
 //   5. Relative links in the root docs, AGENTS.md, README.md and docs/ files resolve.
 //   6. Every docs/ folder has a README.md that links each doc in it, directly or through a link to a folder that
 //      holds it. Images and generated files need no link.
 
 const DOCS_DIR = 'docs';
 const INDEX_EXEMPT = /\.(png|jpe?g|gif|webp)$|\.generated\./;
-const SKILLS_DIRS = ['agents/_skills/', 'src/AI/assistant/agents/skills/'];
+const SKILLS_DIRS = ['agents/_skills/'];
 
 const errors = [];
 

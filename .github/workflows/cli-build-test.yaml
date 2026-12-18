@@ -26,8 +26,9 @@ on:
       - "!**/CONTRIBUTING.md"
       - "!**/CHANGELOG.md"
       - "!**/docs/**"
-      # The shipped skill is a build input, including its Markdown files.
-      - "agents/_skills/app-development/**"
+      # The shipped skills are build inputs, including their Markdown files.
+      - "agents/_skills/studioctl/**"
+      - "agents/_skills/studio-*/**"
   workflow_dispatch:
 
 concurrency:

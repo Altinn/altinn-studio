@@ -20,6 +20,7 @@ def example_skill(tmp_path, monkeypatch) -> Path:
     (skill_dir / "SKILL.md").write_text("---\nname: studio-example\ndescription: An example.\n---\nBody.\n")
     (skill_dir / "references" / "v9.md").write_text("v9 text.\n")
     monkeypatch.setattr(skills, "_DEFAULT_SKILLS_DIR", tmp_path)
+    monkeypatch.setattr(skills, "ASSISTANT_SKILLS", ("studio-example",))
     return skill_dir
 
 
@@ -122,11 +123,20 @@ class TestSkills:
 
         assert provenance._hash_system_prompt() != before
 
-    def test_a_new_skill_moves_both_hashes(self, example_skill):
+    def test_a_skill_the_assistant_does_not_list_moves_no_hash(self, example_skill):
         before = provenance.hashes()
         other = example_skill.parent / "studio-other"
         other.mkdir()
         (other / "SKILL.md").write_text("---\nname: studio-other\ndescription: Another.\n---\nBody.\n")
+
+        assert provenance.hashes() == before
+
+    def test_a_new_skill_moves_both_hashes(self, example_skill, monkeypatch):
+        before = provenance.hashes()
+        other = example_skill.parent / "studio-other"
+        other.mkdir()
+        (other / "SKILL.md").write_text("---\nname: studio-other\ndescription: Another.\n---\nBody.\n")
+        monkeypatch.setattr(skills, "ASSISTANT_SKILLS", ("studio-example", "studio-other"))
         after = provenance.hashes()
 
         assert after["system_prompt"] != before["system_prompt"]

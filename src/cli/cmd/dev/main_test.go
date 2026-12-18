@@ -8,13 +8,14 @@ import (
 	"testing"
 )
 
-func TestAppDevelopmentSkillDirHasSkill(t *testing.T) {
+func TestShippedSkillDirsHaveSkill(t *testing.T) {
 	t.Parallel()
 
 	// The dev command runs from the module root, two levels above this package.
-	skillPath := filepath.Join("..", "..", appDevelopmentSkillDir, "SKILL.md")
-	if _, err := os.Stat(skillPath); err != nil {
-		t.Fatalf("shipped skill not found: %v", err)
+	for _, dir := range shippedSkillDirs() {
+		if _, err := os.Stat(filepath.Join("..", "..", dir, "SKILL.md")); err != nil {
+			t.Errorf("shipped skill not found: %v", err)
+		}
 	}
 }
 

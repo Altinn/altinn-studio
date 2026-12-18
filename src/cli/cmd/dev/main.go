@@ -23,8 +23,8 @@ const (
 
 	buildDir = "build"
 
-	localtestDir           = "../Runtime/localtest"
-	appDevelopmentSkillDir = "../../agents/_skills/app-development"
+	localtestDir   = "../Runtime/localtest"
+	agentSkillsDir = "../../agents/_skills"
 
 	helpFlag = "--help"
 
@@ -507,8 +507,36 @@ func withPublishedServer(
 	return use(installpkg.ResourcesSources{
 		ServerDir:      serverDir,
 		LocaltestDir:   localtestDir,
-		AgentSkillDirs: []string{appDevelopmentSkillDir},
+		AgentSkillDirs: shippedSkillDirs(),
 	})
+}
+
+// shippedSkillDirs returns the skills that studioctl ships for coding agents.
+func shippedSkillDirs() []string {
+	names := []string{
+		"studioctl",
+		"studio-app-development",
+		"studio-app-lib",
+		"studio-app-settings",
+		"studio-code-lists",
+		"studio-data-model",
+		"studio-docs",
+		"studio-expressions",
+		"studio-integrations",
+		"studio-layouts",
+		"studio-payment",
+		"studio-policy",
+		"studio-prefill",
+		"studio-process",
+		"studio-signing",
+		"studio-text-resources",
+		"studio-validation",
+	}
+	dirs := make([]string, 0, len(names))
+	for _, name := range names {
+		dirs = append(dirs, filepath.Join(agentSkillsDir, name))
+	}
+	return dirs
 }
 
 func validateInstallMode(userInstall, windowsHost, runningInWSL bool) error {

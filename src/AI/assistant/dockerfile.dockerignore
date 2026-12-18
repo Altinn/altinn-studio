@@ -1,10 +1,12 @@
 # Build context: repository root
-# The agents image builds from the repo root so it can bundle the layout contract schemas from src/common.
+# The agents image builds from the repo root so it can bundle the layout contract schemas from src/common
+# and the skills from agents/_skills.
 # Ignore everything, then include only what the image needs.
 *
 
 !src/AI/assistant
 !src/common/ts/layout-contract/schemas/json
+!agents/_skills/studio-*
 
 # Heavy or irrelevant paths inside the included dirs.
 **/bin

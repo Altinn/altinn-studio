@@ -40,8 +40,8 @@ spec:
     - source: ../improving.md
     - source: desktop.md
   skills:
-    - source: ../_skills/app-development
-      name: altinn-studio-app-development
+    - source: ../_skills/studioctl
+      name: studioctl
     - source: ../_skills/pr-evidence
     - source: ../_skills/fix-dependabot-alerts
     - source: ../_skills/changelog

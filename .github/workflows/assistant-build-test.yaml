@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - 'src/AI/assistant/**'
+      - 'agents/_skills/studio-*/**'
       - 'src/common/ts/layout-contract/schemas/**'
       - '.github/workflows/assistant-build-test.yaml'
       - '!**/AGENTS.md'
