@@ -64,6 +64,32 @@ func TestAgentSkillsCommands(t *testing.T) {
 	}
 }
 
+func TestAgentSkillsListAlignsDescriptions(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{Home: t.TempDir(), Version: config.NewVersion("v1.2.3")}
+	for _, name := range []string{"studioctl", "studio-text-resources-and-more"} {
+		skillDir := filepath.Join(cfg.AgentSkillsDir(), name)
+		if err := os.MkdirAll(skillDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		content := "---\nname: " + name + "\ndescription: About " + name + "\n---\n"
+		if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var stdout bytes.Buffer
+	command := NewAgentCommand(cfg, ui.NewOutput(&stdout, &bytes.Buffer{}, false))
+	if err := command.Run(t.Context(), []string{"skills", "list"}); err != nil {
+		t.Fatalf("skills list error = %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")[1:]
+	if len(lines) != 2 || strings.Index(lines[0], "About") != strings.Index(lines[1], "About") {
+		t.Fatalf("skills list descriptions are not aligned:\n%s", stdout.String())
+	}
+}
+
 func TestAgentSkillsInstallHelpDocumentsSafeTargets(t *testing.T) {
 	t.Parallel()
 

@@ -112,9 +112,13 @@ func (c *AgentCommand) runSkillsList(args []string) error {
 	if err != nil {
 		return fmt.Errorf("list Agent Skills: %w", err)
 	}
+	width := 0
+	for _, skill := range skills {
+		width = max(width, len(skill.Name))
+	}
 	c.out.Println("Available Agent Skills:")
 	for _, skill := range skills {
-		c.out.Printlnf("  %-20s  %s", skill.Name, skill.Description)
+		c.out.Printlnf("  %-*s  %s", width, skill.Name, skill.Description)
 	}
 	return nil
 }
