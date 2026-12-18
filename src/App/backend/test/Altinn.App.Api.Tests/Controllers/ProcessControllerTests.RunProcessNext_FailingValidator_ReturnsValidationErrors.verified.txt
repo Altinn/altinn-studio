@@ -96,50 +96,6 @@
       HasParent: false
     },
     {
-      Name: process.get_altinn_task_extension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_altinn_task_extension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_altinn_task_extension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_flow_element,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_flow_element,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_flow_element,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.next,
-      IdFormat: W3C,
-      Status: Error,
-      Tags: [
-        {
-          altinn.instance.guid: Guid_1
-        },
-        {
-          altinn.process.error.type: Conflict
-        }
-      ],
-      HasParent: true
-    },
-    {
       Name: process.next,
       IdFormat: W3C,
       Status: Error,

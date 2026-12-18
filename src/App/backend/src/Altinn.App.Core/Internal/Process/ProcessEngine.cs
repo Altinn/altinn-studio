@@ -369,8 +369,6 @@ internal class ProcessEngine : IProcessEngine
         CancellationToken cancellationToken = default
     )
     {
-        using Activity? activity = _telemetry?.StartProcessNextActivity(request.Instance, request.Action);
-
         Instance instance = request.Instance;
         StorageVersionMetadata versions = request.InstanceVersions;
 
@@ -382,7 +380,6 @@ internal class ProcessEngine : IProcessEngine
             )
         )
         {
-            activity?.SetProcessChangeResult(invalidProcessStateError);
             return invalidProcessStateError;
         }
 
@@ -403,7 +400,6 @@ internal class ProcessEngine : IProcessEngine
                 ErrorMessage =
                     $"User is not authorized to perform process next. Task ID: {LogSanitizer.Sanitize(currentTaskId)}. Task type: {LogSanitizer.Sanitize(altinnTaskType)}. Action: {LogSanitizer.Sanitize(request.Action ?? "none")}.",
             };
-            activity?.SetProcessChangeResult(result);
             return result;
         }
 
@@ -432,7 +428,6 @@ internal class ProcessEngine : IProcessEngine
                 blockingProcessStatus.Value,
                 cancellationToken
             );
-            activity?.SetProcessChangeResult(blockedResult);
             return blockedResult;
         }
 
@@ -444,7 +439,6 @@ internal class ProcessEngine : IProcessEngine
             && await CheckServiceTaskRestart(instance, altinnTaskType, request.Action, cancellationToken) is { } refused
         )
         {
-            activity?.SetProcessChangeResult(refused);
             return refused;
         }
 
@@ -463,7 +457,6 @@ internal class ProcessEngine : IProcessEngine
                         ErrorMessage = $"Action handler for action {LogSanitizer.Sanitize(request.Action)} failed!",
                         ErrorType = userActionResult.ErrorType,
                     };
-                    activity?.SetProcessChangeResult(result);
                     return result;
                 }
 
@@ -479,7 +472,6 @@ internal class ProcessEngine : IProcessEngine
                         )
                     )
                     {
-                        activity?.SetProcessChangeResult(refreshedProcessStateError);
                         return refreshedProcessStateError;
                     }
 
@@ -503,7 +495,6 @@ internal class ProcessEngine : IProcessEngine
         {
             if (await GetValidationError(instance, versions, currentTaskId, request.Language) is { } validationError)
             {
-                activity?.SetProcessChangeResult(validationError);
                 return validationError;
             }
         }
@@ -538,7 +529,6 @@ internal class ProcessEngine : IProcessEngine
                 ErrorTitle = "The process could not move on from the current task.",
                 ErrorMessage = "Could not prepare the next process transition.",
             };
-            activity?.SetProcessChangeResult(transitionFailedResult);
             return transitionFailedResult;
         }
 
@@ -553,7 +543,6 @@ internal class ProcessEngine : IProcessEngine
         if (workflowResult.Failure?.WorkflowFailure.Kind == WorkflowFailureKind.DependencyFailed)
         {
             ProcessChangeResult blockedResult = CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.ResumeRequired);
-            activity?.SetProcessChangeResult(blockedResult);
             return blockedResult;
         }
 
@@ -568,7 +557,6 @@ internal class ProcessEngine : IProcessEngine
                 WorkflowFailure = failure.WorkflowFailure,
                 ProcessStateOnFailure = failure.ProcessStateCommitted ? workflowResult.Instance.Process : null,
             };
-            activity?.SetProcessChangeResult(failureResult);
             return failureResult;
         }
 
@@ -588,7 +576,6 @@ internal class ProcessEngine : IProcessEngine
                     "The instance changed after this request read it, so the process did not move on. Refresh the instance and try again.",
                 ProcessNextState = ProcessNextState.InstanceChanged,
             };
-            activity?.SetProcessChangeResult(instanceChangedResult);
             return instanceChangedResult;
         }
 
@@ -603,7 +590,6 @@ internal class ProcessEngine : IProcessEngine
             WorkflowParked = workflowResult.Parked,
         };
 
-        activity?.SetProcessChangeResult(changeResult);
         return changeResult;
     }
 

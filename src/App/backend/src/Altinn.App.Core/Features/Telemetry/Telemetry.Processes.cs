@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
 using static Altinn.App.Core.Features.Telemetry.Processes;
@@ -51,27 +50,6 @@ partial class Telemetry
         var activity = LibraryActivitySource.StartActivity("process.next");
         activity?.SetInstanceId(instance);
         activity?.SetTag(InternalLabels.ProcessAction, action);
-        return activity;
-    }
-
-    internal Activity? StartApiProcessNextActivity(InstanceIdentifier instanceIdentifier)
-    {
-        var activity = LibraryActivitySource.StartActivity("process.api_next");
-        activity?.SetInstanceId(instanceIdentifier.InstanceGuid);
-        return activity;
-    }
-
-    internal Activity? StartProcessHandleEventsActivity(Instance instance)
-    {
-        var activity = LibraryActivitySource.StartActivity("process.handle_events");
-        activity?.SetInstanceId(instance);
-        return activity;
-    }
-
-    internal Activity? StartProcessStoreEventsActivity(Instance instance)
-    {
-        var activity = LibraryActivitySource.StartActivity("process.store_events");
-        activity?.SetInstanceId(instance);
         return activity;
     }
 

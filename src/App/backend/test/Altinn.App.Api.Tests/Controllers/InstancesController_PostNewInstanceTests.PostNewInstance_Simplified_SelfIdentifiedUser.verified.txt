@@ -214,36 +214,6 @@
       HasParent: true
     },
     {
-      Name: process.get_all_flow_elements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_event_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_exclusive_gateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_next_elements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
       Name: process.get_next_task,
       IdFormat: W3C,
       Tags: [
@@ -251,66 +221,6 @@
           altinn.process.current.element: StartEvent_1
         }
       ],
-      HasParent: true
-    },
-    {
-      Name: process.get_sequence_flows,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_start_event_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_start_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_start_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_task_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_task_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.is_end_event,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.is_task,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.is_task,
-      IdFormat: W3C,
       HasParent: true
     },
     {
