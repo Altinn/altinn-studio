@@ -1,6 +1,6 @@
 # Use DIS for Studio infrastructure
 
-- Status: Proposed
+- Status: Accepted
 - Deciders: Squad Kjøring
 - Date: 14.10.2025
 
