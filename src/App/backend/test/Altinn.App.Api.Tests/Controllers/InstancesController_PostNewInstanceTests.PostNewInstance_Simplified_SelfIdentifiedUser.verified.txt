@@ -6,6 +6,18 @@
       IdFormat: W3C,
       Tags: [
         {
+          altinn.app_lib.save.duration_ms: <duration>
+        },
+        {
+          altinn.instance.changed_data_elements.count: 1
+        },
+        {
+          altinn.process.outcome: success
+        },
+        {
+          altinn.process.to.task.id: Task_1
+        },
+        {
           altinn.user.authentication.in_altinn_portal: true
         },
         {
@@ -242,6 +254,9 @@
       Name: process.start,
       IdFormat: W3C,
       Tags: [
+        {
+          altinn.instance.guid: Guid_3
+        },
         {
           altinn.process.to.task.id: Task_1
         }

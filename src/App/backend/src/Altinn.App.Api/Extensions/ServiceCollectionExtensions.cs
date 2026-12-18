@@ -29,6 +29,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using OpenTelemetry;
 using OpenTelemetry.Logs;
 using Swashbuckle.AspNetCore.SwaggerUI;
 
@@ -196,6 +197,8 @@ public static class ServiceCollectionExtensions
                 },
                 Export = !isTest,
                 LogExport = LogExport.AsConfigured,
+                // Counts the app's outbound HTTP calls on the request span's summary.
+                SpanProcessors = [new HttpRequestCounter()],
             }
         );
 
@@ -204,6 +207,15 @@ public static class ServiceCollectionExtensions
         services.AddLogging(logging =>
             logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft.AspNetCore", LogLevel.Warning)
         );
+    }
+
+    private sealed class HttpRequestCounter : BaseProcessor<Activity>
+    {
+        public override void OnStart(Activity activity)
+        {
+            if (activity.Kind == ActivityKind.Client && activity.Source.Name == "System.Net.Http")
+                RequestSpanSummary.Current?.RecordHttpRequest();
+        }
     }
 
     private static void ConfigureDiagnosticLogLevels(LoggerFilterOptions options)

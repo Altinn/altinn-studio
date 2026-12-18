@@ -1,13 +1,16 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Api.Tests.Middleware;
 
+[Collection(nameof(ProbeTelemetryTests))]
 public class TelemetryEnrichingMiddlewareTests : ApiTestBase
 {
     public TelemetryEnrichingMiddlewareTests(ITestOutputHelper outputHelper)
@@ -38,6 +41,46 @@ public class TelemetryEnrichingMiddlewareTests : ApiTestBase
             client.DefaultRequestHeaders.Add("X-Altinn-IsPdf", "true");
 
         return (telemetry, async () => await client.GetStringAsync($"/{org}/{app}/api/v1/applicationmetadata"));
+    }
+
+    [Fact]
+    public async Task Request_span_counts_http_calls_even_when_authorization_rejects_the_request()
+    {
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddTelemetrySink(additionalActivitySources: source =>
+                source.Name is "Microsoft.AspNetCore" or "System.Net.Http"
+            );
+            services.AddSingleton<IAuthorizationHandler, UnavailableDecisionService>();
+        };
+        using var client = GetRootedUserClient("tdd", "contributer-restriction");
+        var telemetry = Services.GetRequiredService<TelemetrySink>();
+
+        using var response = await client.GetAsync($"/tdd/contributer-restriction/instances/500600/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var request = Assert.Single(await telemetry.WaitForServerActivity(cancellationToken: timeout.Token));
+        var decision = Assert.Single(telemetry.CapturedActivities, a => a.Kind == ActivityKind.Client);
+        Assert.Equal(request.TraceId, decision.TraceId);
+        Assert.Equal(1, request.GetTagItem("altinn.app_lib.http.client.request.count"));
+        Assert.Null(request.GetTagItem("error.type"));
+    }
+
+    private sealed class UnavailableDecisionService : IAuthorizationHandler
+    {
+        public async Task HandleAsync(AuthorizationHandlerContext context)
+        {
+            // Fail at connect so the real HttpClient instrumentation runs without opening a socket.
+            using var client = new HttpClient(
+                new SocketsHttpHandler
+                {
+                    UseProxy = false,
+                    ConnectCallback = static (_, _) => ValueTask.FromException<Stream>(new IOException("Unavailable")),
+                }
+            );
+            await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("http://decision.invalid/"));
+            context.Fail();
+        }
     }
 
     [Fact]

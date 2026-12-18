@@ -925,6 +925,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
         }
 
+        using var timer = RequestSpanSummary.Current?.TimeSave();
         InstanceMutationWithStorageMetadata result;
         try
         {
@@ -961,6 +962,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, result.CallerResult);
         }
 
+        RequestSpanSummary.Current?.RecordChanges(changes.AllChanges.Count);
         ApplyAggregateMutationResult(changes, mutationPlan, result);
         RecordCommittedProcessChange(_stagedProcessStateChange);
         ClearStagedInstanceMutations();

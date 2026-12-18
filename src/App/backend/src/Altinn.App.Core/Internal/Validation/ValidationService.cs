@@ -47,6 +47,7 @@ internal sealed class ValidationService : IValidationService
         var language = dataAccessor.Language;
 
         using var activity = _telemetry?.StartValidateInstanceAtTaskActivity(taskId);
+        using var timer = RequestSpanSummary.Current?.TimeValidation();
 
         var validators = _validatorFactory.GetValidators(taskId);
         // Filter out validators that should be ignored or not run incrementally
@@ -113,6 +114,7 @@ internal sealed class ValidationService : IValidationService
         // Flatten the list of lists to a single list of issues
         var issues = lists.SelectMany(x => x.Value).ToList();
         activity?.SetTag(Telemetry.InternalLabels.ValidationTotalIssueCount, issues.Count);
+        RequestSpanSummary.Current?.RecordValidation(issues.Count);
         return issues;
     }
 
@@ -131,6 +133,7 @@ internal sealed class ValidationService : IValidationService
         var language = dataAccessor.Language;
 
         using var activity = _telemetry?.StartValidateIncrementalActivity(taskId, changes);
+        using var timer = RequestSpanSummary.Current?.TimeValidation();
 
         var validators = _validatorFactory
             .GetValidators(taskId)
@@ -214,6 +217,7 @@ internal sealed class ValidationService : IValidationService
 
         var errorCount = lists.Sum(k => k?.Issues.Count ?? 0);
         activity?.SetTag(Telemetry.InternalLabels.ValidationTotalIssueCount, errorCount);
+        RequestSpanSummary.Current?.RecordValidation(errorCount);
         return lists.OfType<ValidationSourcePair>().ToList();
     }
 

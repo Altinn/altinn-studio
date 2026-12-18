@@ -331,6 +331,11 @@ public sealed partial class Telemetry : IDisposable
         internal const string ValidatorIssueCount = "altinn.validation.issue_count";
         internal const string ValidationTotalIssueCount = "altinn.validation.total_issue_count";
 
+        internal const string ProcessOutcome = "altinn.process.outcome";
+        internal const string HttpClientRequestCount = "altinn.app_lib.http.client.request.count";
+        internal const string FailedPhase = "altinn.app_lib.failed_phase";
+        internal const string ValidationDurationMs = "altinn.app_lib.validation.duration_ms";
+        internal const string SaveDurationMs = "altinn.app_lib.save.duration_ms";
         internal const string ProcessErrorType = "altinn.process.error.type";
         internal const string ProcessAction = "altinn.process.action";
         internal const string ProcessServiceTaskType = "altinn.process.service_task.type";

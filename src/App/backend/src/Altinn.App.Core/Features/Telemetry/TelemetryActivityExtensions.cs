@@ -360,5 +360,6 @@ public static class TelemetryActivityExtensions
     {
         activity.SetStatus(ActivityStatusCode.Error, description);
         activity.SetTag(InternalLabels.ErrorType, errorType);
+        RequestSpanSummary.Current?.RecordFailure(activity.OperationName);
     }
 }
