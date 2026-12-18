@@ -66,8 +66,8 @@ public class PdfController : ControllerBase
     /// Generate a preview of the PDF for the current task, or for a PDF or subform PDF service task in the process
     /// </summary>
     /// <remarks>
-    /// A preview of a PDF or subform PDF service task is rendered as the service owner, like the PDF the task stores,
-    /// when the user may read the stored PDFs. Other previews are rendered as the user.
+    /// A preview of a PDF or subform PDF service task is rendered with the service owner's rights, as the task's stored
+    /// PDF is, when the user may read the stored PDFs. Other previews are rendered with the user's rights.
     /// </remarks>
     /// <param name="org">unique identifier of the organization responsible for the app</param>
     /// <param name="app">application identifier which is unique within an organization</param>
@@ -227,8 +227,8 @@ public class PdfController : ControllerBase
     /// </summary>
     /// <remarks>
     /// The service task stores its PDF as the service owner, who can read data the user cannot. Only users who may read
-    /// the stored PDFs may see that data, so only their preview is rendered as the service owner and matches the stored
-    /// PDF. For anyone else, a preview as the service owner would show them what the stored PDF keeps from them.
+    /// the stored PDFs may see that data, so only their preview is rendered with the same rights as the stored PDF. For
+    /// anyone else, a preview as the service owner would show them what the stored PDF keeps from them.
     /// </remarks>
     private async Task<StorageAuthenticationMethod?> GetPreviewAuthenticationMethod(Instance instance)
     {
