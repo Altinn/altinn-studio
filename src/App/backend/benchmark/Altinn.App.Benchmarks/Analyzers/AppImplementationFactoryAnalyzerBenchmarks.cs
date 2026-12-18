@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Altinn.App.Internal.Analyzers;
 using Buildalyzer;
+using Buildalyzer.IO;
 using Buildalyzer.Workspaces;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -25,9 +26,10 @@ public class AppImplementationFactoryAnalyzerBenchmarks
         var dir = Fixture.ProjectFolder;
 
         var manager = new AnalyzerManager();
-        var analyzer = manager.GetProject(
-            Path.Join(dir.FullName, "..", "..", "src", "Altinn.App.Core", "Altinn.App.Core.csproj")
-        );
+        var projectFile = Path.Join(dir.FullName, "..", "..", "src", "Altinn.App.Core", "Altinn.App.Core.csproj");
+        var analyzer =
+            manager.GetProject(IOPath.Parse(Path.GetFullPath(projectFile)))
+            ?? throw new System.InvalidOperationException($"Buildalyzer found no project at {projectFile}");
         _workspace = analyzer.GetWorkspace();
         var solution = _workspace.CurrentSolution;
         _project = solution.Projects.Single(p => p.Name == "Altinn.App.Core");
