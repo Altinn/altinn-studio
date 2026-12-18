@@ -44,6 +44,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- The process again handles data types with `actionRequiredToRead`. At task start, calculations run on the data elements the app creates. At task end, hidden data, shadow fields and `AltinnRowId` are removed, and the `saveToDataType` copy is made. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
 
 ### Removed
 
