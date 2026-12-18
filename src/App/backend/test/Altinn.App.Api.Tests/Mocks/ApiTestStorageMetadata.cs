@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Models;
@@ -19,6 +20,7 @@ internal sealed class ApiTestStorageMetadata
     private int _aggregateMutationRequestCount;
     private int _committedMutationLookupCount;
     private readonly ConcurrentQueue<string?> _sentCallerResults = new();
+    private readonly ConcurrentQueue<SentMutation> _sentMutations = new();
     private CountdownEvent? _gatheredMutations;
     private int _contentReadCount;
 
@@ -116,10 +118,21 @@ internal sealed class ApiTestStorageMetadata
 
     public IReadOnlyList<string?> SentCallerResults => [.. _sentCallerResults];
 
-    public void RegisterAggregateMutationRequest(StorageInstanceMutationRequest mutation)
+    public IReadOnlyList<SentMutation> SentMutations => [.. _sentMutations];
+
+    public sealed record SentMutation(
+        StorageInstanceMutationRequest Request,
+        StorageAuthenticationMethod? AuthenticationMethod
+    );
+
+    public void RegisterAggregateMutationRequest(
+        StorageInstanceMutationRequest mutation,
+        StorageAuthenticationMethod? authenticationMethod
+    )
     {
         Interlocked.Increment(ref _aggregateMutationRequestCount);
         _sentCallerResults.Enqueue(mutation.CallerResult);
+        _sentMutations.Enqueue(new SentMutation(mutation, authenticationMethod));
     }
 
     // Wait outside the instance lock so both attempts reach Storage before either can commit.

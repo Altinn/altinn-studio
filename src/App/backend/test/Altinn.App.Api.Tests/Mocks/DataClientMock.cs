@@ -708,7 +708,7 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         CancellationToken cancellationToken
     )
     {
-        _storageMetadata.RegisterAggregateMutationRequest(mutation);
+        _storageMetadata.RegisterAggregateMutationRequest(mutation, authenticationMethod);
         var instanceIdentifier = new InstanceIdentifier(instanceOwnerPartyId, instanceGuid);
         ValidateCallerResult(mutation, authenticationMethod);
         await _storageMetadata.WaitForGatheredMutations(cancellationToken);

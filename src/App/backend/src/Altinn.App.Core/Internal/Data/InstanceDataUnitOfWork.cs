@@ -802,6 +802,62 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         );
     }
 
+    /// <summary>
+    /// Builds the save of <paramref name="changes"/> now, for <see cref="SavePrepared"/> to commit later as it is:
+    /// what the app does with this unit of work in between, such as validating, changes neither what is written nor
+    /// as whom. <see cref="Instance"/> shows the data values and presentation texts the save writes, as it would
+    /// after the save.
+    /// </summary>
+    internal PreparedSave PrepareSave(DataElementChanges changes)
+    {
+        ValidateCanSaveChangesOrThrow(workflowOwned: false);
+        PreparedSave save = PrepareAggregate(
+            changes,
+            _defaultAuthenticationMethod,
+            GetTaskBoundWritePreconditions(),
+            expectedProcessStatus: null,
+            callerResult: null
+        );
+        _instance.DataValues = WithUpdates(_instance.DataValues, save.MutationPlan.Request.DataValues);
+        _instance.PresentationTexts = WithUpdates(
+            _instance.PresentationTexts,
+            save.MutationPlan.Request.PresentationTexts
+        );
+        return save;
+    }
+
+    internal async Task SavePrepared(PreparedSave save)
+    {
+        using var activity = _telemetry?.StartSaveChanges(save.Changes);
+        await CommitAggregate(save, CancellationToken.None);
+    }
+
+    private static Dictionary<string, string?>? WithUpdates(
+        Dictionary<string, string?>? values,
+        Dictionary<string, string?> updates
+    )
+    {
+        if (updates.Count == 0)
+        {
+            return values;
+        }
+
+        var updated = CopyStringDictionary(values);
+        foreach (var (key, value) in updates)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                updated.Remove(key);
+            }
+            else
+            {
+                updated[key] = value;
+            }
+        }
+
+        return updated;
+    }
+
     // A verdict alone must reach Storage even when the handler changed no data.
     internal async Task<WorkflowAggregateSaveOutcome> SaveWorkflowOwnedAggregate(
         DataElementChanges changes,
@@ -887,7 +943,24 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     )
     {
         ValidateCanSaveChangesOrThrow(workflowOwned);
+        PreparedSave save = PrepareAggregate(
+            changes,
+            defaultAuthenticationMethod,
+            preconditions,
+            expectedProcessStatus,
+            callerResult
+        );
+        return await CommitAggregate(save, cancellationToken);
+    }
 
+    private PreparedSave PrepareAggregate(
+        DataElementChanges changes,
+        StorageAuthenticationMethod defaultAuthenticationMethod,
+        StorageWritePreconditions preconditions,
+        ProcessStatus? expectedProcessStatus,
+        string? callerResult
+    )
+    {
         var mutationPlan = BuildAggregateMutationPlan(changes);
         mutationPlan.Request.ExpectedProcessStatus = expectedProcessStatus;
         mutationPlan.Request.CallerResult = callerResult;
@@ -898,7 +971,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         ApplyStagedInstanceDataValues(mutationPlan.Request);
         if (!mutationPlan.HasMutations)
         {
-            return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.NothingToSave, CallerResult: null);
+            return new PreparedSave(changes, mutationPlan, AuthenticationMethod: null, preconditions);
         }
 
         if (preconditions.IdempotencyKey is not null && preconditions.InstanceVersion is null)
@@ -925,6 +998,20 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
         }
 
+        return new PreparedSave(changes, mutationPlan, authenticationMethod, preconditions);
+    }
+
+    private async Task<WorkflowAggregateSaveOutcome> CommitAggregate(
+        PreparedSave save,
+        CancellationToken cancellationToken
+    )
+    {
+        var (changes, mutationPlan, _, preconditions) = save;
+        if (save.AuthenticationMethod is not { } authenticationMethod)
+        {
+            return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.NothingToSave, CallerResult: null);
+        }
+
         InstanceMutationWithStorageMetadata result;
         try
         {
@@ -946,7 +1033,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         // AuthenticationTokenResolver uses the service owner for callbacks authenticated as the current user.
         catch (PlatformHttpException exception)
             when (exception.Response.StatusCode == HttpStatusCode.Forbidden
-                && callerResult is not null
+                && mutationPlan.Request.CallerResult is not null
                 && authenticationMethod.Request
                     is not (AuthenticationMethod.AltinnToken or AuthenticationMethod.UserToken)
             )
@@ -1646,7 +1733,14 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         return currentUserMethod ?? defaultMethod;
     }
 
-    private sealed record AggregateMutationPlan(
+    internal sealed record PreparedSave(
+        DataElementChanges Changes,
+        AggregateMutationPlan MutationPlan,
+        StorageAuthenticationMethod? AuthenticationMethod,
+        StorageWritePreconditions Preconditions
+    );
+
+    internal sealed record AggregateMutationPlan(
         StorageInstanceMutationRequest Request,
         IReadOnlyDictionary<string, StorageInstanceMutationContent> ContentParts,
         IReadOnlyList<DataElementChange> CreatedChanges,

@@ -8,6 +8,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
+using App.IntegrationTests.Mocks.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit.Abstractions;
@@ -96,23 +97,10 @@ public class InstanceReadConflictTests : ApiTestBase
     [Fact]
     public async Task BootstrapForm_ElementOnlyValidatorsRead_StaysAsStored()
     {
-        var draftGuid = Guid.NewGuid();
-        var draft = new DataElement
-        {
-            Id = draftGuid.ToString(),
-            InstanceGuid = _instanceGuid.ToString(),
-            DataType = "userInteractionUnspecified",
-            ContentType = "application/xml",
-        };
         // Saved by an earlier version of the app, with a field the model has since dropped
         const string storedXml =
             "<Skjema><melding><name>Ada</name><reference>123</reference><toggle>true</toggle></melding></Skjema>";
-        string blobPath = TestData.GetDataBlobPath(Org, App, InstanceOwnerPartyId, _instanceGuid, draftGuid);
-        await File.WriteAllTextAsync(
-            TestData.GetDataElementPath(Org, App, InstanceOwnerPartyId, _instanceGuid, draftGuid),
-            JsonSerializer.Serialize(draft, JsonSerializerOptions.Web)
-        );
-        await File.WriteAllTextAsync(blobPath, storedXml);
+        string blobPath = await AddDraft(storedXml);
         using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
 
         using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
@@ -148,6 +136,89 @@ public class InstanceReadConflictTests : ApiTestBase
     }
 
     [Fact]
+    public async Task BootstrapForm_ValidatorOverridesAuthentication_SavesReadHookChangesAsTheUser()
+    {
+        var readHook = new ReadHook((_, data) => ((Skjema)data).Melding!.Name = "Ada");
+        var validator = new InstanceValidator(dataAccessor =>
+            dataAccessor.OverrideAuthenticationMethod(
+                dataAccessor.GetDataType("default"),
+                StorageAuthenticationMethod.ServiceOwner()
+            )
+        );
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton<IDataProcessor>(readHook);
+            services.AddSingleton<IValidator>(validator);
+        };
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
+
+        OutputHelper.WriteLine(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(validator.Ran);
+        ApiTestStorageMetadata.SentMutation save = Assert.Single(_storageMetadata.SentMutations);
+        Assert.IsType<AuthenticationMethod.UserToken>(save.AuthenticationMethod?.Request);
+    }
+
+    [Fact]
+    public async Task BootstrapForm_ReadHookChangesDerivedText_ValidatorsSeeTheNewText()
+    {
+        var readHook = new ReadHook((_, data) => ((Skjema)data).Melding!.Name = "Ada");
+        string? textSeenByValidator = null;
+        var validator = new InstanceValidator(dataAccessor =>
+            textSeenByValidator = dataAccessor.Instance.PresentationTexts?.GetValueOrDefault("Navn")
+        );
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton<IDataProcessor>(readHook);
+            services.AddSingleton<IValidator>(validator);
+        };
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
+
+        OutputHelper.WriteLine(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(validator.Ran);
+        Assert.Equal("Ada", textSeenByValidator);
+        ApiTestStorageMetadata.SentMutation save = Assert.Single(_storageMetadata.SentMutations);
+        Assert.Equal("Ada", save.Request.PresentationTexts["Navn"]);
+    }
+
+    [Fact]
+    public async Task BootstrapForm_ValidatorsReadDataThatFeedsATextAsWell_SavesOnlyReadHookChanges()
+    {
+        var readHook = new ReadHook((_, data) => ((Skjema)data).Melding!.Name = "Ada");
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton<IDataProcessor>(readHook);
+            services.AddSingleton(
+                AppFilesMutationHook.ApplicationMetadata(appMetadata =>
+                    appMetadata.PresentationFields!.Add(
+                        new DataField
+                        {
+                            Id = "Utkast",
+                            DataTypeId = "userInteractionUnspecified",
+                            Path = "melding.name",
+                        }
+                    )
+                )
+            );
+        };
+        await AddDraft("<Skjema><melding><name>Grace</name></melding></Skjema>");
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
+
+        OutputHelper.WriteLine(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, _storageMetadata.ContentReadCount);
+        ApiTestStorageMetadata.SentMutation save = Assert.Single(_storageMetadata.SentMutations);
+        Assert.Equal(["Navn"], save.Request.PresentationTexts.Keys);
+    }
+
+    [Fact]
     public async Task Validate_DataSavedAfterInstanceWasRead_ReturnsIssues()
     {
         using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
@@ -159,6 +230,26 @@ public class InstanceReadConflictTests : ApiTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(await response.Content.ReadFromJsonAsync<List<JsonElement>>());
         Assert.Equal(2, _storageMetadata.ContentReadCount);
+    }
+
+    /// <summary>A data model of a type no layout uses, which only the validators of all data elements read.</summary>
+    private async Task<string> AddDraft(string xml)
+    {
+        var draftGuid = Guid.NewGuid();
+        var draft = new DataElement
+        {
+            Id = draftGuid.ToString(),
+            InstanceGuid = _instanceGuid.ToString(),
+            DataType = "userInteractionUnspecified",
+            ContentType = "application/xml",
+        };
+        string blobPath = TestData.GetDataBlobPath(Org, App, InstanceOwnerPartyId, _instanceGuid, draftGuid);
+        await File.WriteAllTextAsync(
+            TestData.GetDataElementPath(Org, App, InstanceOwnerPartyId, _instanceGuid, draftGuid),
+            JsonSerializer.Serialize(draft, JsonSerializerOptions.Web)
+        );
+        await File.WriteAllTextAsync(blobPath, xml);
+        return blobPath;
     }
 
     private void SaveBeforeNextReadOf(Guid dataElementId) =>
@@ -185,6 +276,30 @@ public class InstanceReadConflictTests : ApiTestBase
             object? previousData,
             string? language
         ) => Task.CompletedTask;
+    }
+
+    private sealed class InstanceValidator(Action<IInstanceDataAccessor> onValidate) : IValidator
+    {
+        public bool Ran { get; private set; }
+
+        public string TaskId => "Task_1";
+
+        public string ValidationSource => nameof(InstanceValidator);
+
+        public bool NoIncrementalValidation => false;
+
+        public Task<bool> HasRelevantChanges(
+            IInstanceDataAccessor dataAccessor,
+            string taskId,
+            DataElementChanges changes
+        ) => Task.FromResult(true);
+
+        public Task<List<ValidationIssue>> Validate(IInstanceDataAccessor dataAccessor, string taskId, string? language)
+        {
+            Ran = true;
+            onValidate(dataAccessor);
+            return Task.FromResult<List<ValidationIssue>>([]);
+        }
     }
 
     private sealed class AttachmentValidator(Action onFirstRun) : IValidator
