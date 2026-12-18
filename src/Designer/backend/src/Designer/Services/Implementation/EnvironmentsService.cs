@@ -109,7 +109,7 @@ public class EnvironmentsService : IEnvironmentsService
         return GetEnvironments(CancellationToken.None);
     }
 
-    private Task<List<EnvironmentModel>> GetEnvironments(CancellationToken cancellationToken)
+    public Task<List<EnvironmentModel>> GetEnvironments(CancellationToken cancellationToken)
     {
         return _cache.GetOrCreateAsync(
             "EnvironmentsService:Environments",

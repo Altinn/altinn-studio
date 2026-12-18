@@ -61,7 +61,8 @@ public class ReleaseRepository : IReleaseRepository
         string app,
         string tagName,
         List<string> buildStatus,
-        List<string> buildResult
+        List<string> buildResult,
+        CancellationToken cancellationToken = default
     )
     {
         var query = _dbContext.Releases.Where(r => r.Org == org && r.App == app && r.Tagname == tagName);
@@ -71,7 +72,7 @@ public class ReleaseRepository : IReleaseRepository
             || (buildResult != null && buildResult.Any(br => r.Buildresult.Equals(br)))
         );
 
-        var dbObjects = await query.ToListAsync();
+        var dbObjects = await query.ToListAsync(cancellationToken);
         return ReleaseMapper.MapToModels(dbObjects);
     }
 
