@@ -1,0 +1,16 @@
+# expect: /spec/routes/paths/1 11:9-11:18 RoutePathOfRuntime value=/runtime/ runtimePath=/runtime/
+# expect: /spec/routes/paths/2 12:9-12:33 RoutePathOfRuntime value=/runtime/gateway/api/v1/ runtimePath=/runtime/
+# expect: /spec/environments/tt02/routes/paths/0 16:17-16:36 RoutePathOfRuntime value=/kuberneteswrapper/ runtimePath=/kuberneteswrapper/
+# The runtime answers under these paths on the service owner's host.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes:
+    paths:
+      - /runtimes/
+      - /runtime/
+      - /runtime/gateway/api/v1/
+  environments:
+    tt02:
+      routes:
+        paths: [/kuberneteswrapper/]

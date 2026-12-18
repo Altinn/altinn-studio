@@ -29,7 +29,7 @@ If the run started localtest, clean up afterwards with the same `STUDIOCTL_HOME`
 
 - `AppFixture` coordinates localtest, generated app folders, app startup, and snapshot scrubbers.
 - Localtest and platform services are managed by `studioctl env`.
-- The app under test runs in `studioctl run --mode process --detach --random-host-port`.
+- The app under test runs in `studioctl run --mode process --detach --random-host-port --runtime-version 9`.
 - Test apps are copied to `_testapps/generated/` with unique application ids, for example `ttd/basic-f0003`.
 - Scenario config and services are copied into the generated app before startup.
 - Class fixtures reuse the same running app process. Between test methods the fixture writes a new config file and calls `/test/fixture-configuration/reload` in the app instead of restarting it.
@@ -215,7 +215,8 @@ Generated apps are written to `_testapps/generated/`, which is ignored by git.
 3. Copy the requested test app to `_testapps/generated/{app}-fNNNN`.
 4. Patch `applicationmetadata.json` to use a unique app id.
 5. Copy scenario `config` into `App/config`, scenario `services` into `App/scenario-overrides/services`, and the shared harness code. The app reads its config files once at startup, so overrides must be in place before the process starts.
-6. Start the app with `studioctl run --mode process --detach --random-host-port --json`.
+6. Start the app with `studioctl run --mode process --detach --random-host-port --runtime-version 9 --json`. The test
+   apps reference the libraries at a floating version, so studioctl can't tell their runtime version from their files.
 7. Run requests through localtest at `http://local.altinn.cloud:8000`.
 8. Stop the app process and delete the generated app folder on fixture disposal.
 

@@ -10,6 +10,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.DependencyInjection;
@@ -42,8 +43,9 @@ internal static class ServiceCollectionExtensions
         services.TryAddSingleton<IWorkflowCallbackTokenGenerator, WorkflowCallbackTokenGenerator>();
         services.TryAddSingleton<IWorkflowCallbackTokenValidator, WorkflowCallbackTokenValidator>();
 
-        // Fail fast at startup if no usable WorkflowEngineCallback code is configured.
-        services.AddOptions<AppCodesSettings>().ValidateOnStart();
+        // Fail fast at startup if no usable WorkflowEngineCallback code is configured, or wait for the code where
+        // a deployed app has none yet.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, AppCodesStartupCheck>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<AppCodesSettings>, WorkflowCallbackAppCodesValidator>()
         );

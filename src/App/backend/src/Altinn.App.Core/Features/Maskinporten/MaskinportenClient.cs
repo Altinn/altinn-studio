@@ -80,7 +80,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     );
     private readonly ILogger<MaskinportenClient> _logger;
     private readonly IOptionsMonitor<MaskinportenSettings> _options;
-    private readonly PlatformSettings _platformSettings;
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettings;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IAppMetadata _appMetadata;
     private readonly RuntimeEnvironment _runtimeEnvironment;
@@ -108,7 +108,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     /// <param name="telemetry">Optional telemetry service.</param>
     public MaskinportenClient(
         IOptionsMonitor<MaskinportenSettings> options,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         IHttpClientFactory httpClientFactory,
         HybridCache tokenCache,
         IAppMetadata appMetadata,
@@ -119,7 +119,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     )
     {
         _options = options;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings;
         _telemetry = telemetry;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
@@ -290,7 +290,8 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
                 maskinportenToken
             );
 
-            string exchangeUri = _platformSettings.ApiAuthenticationEndpoint.TrimEnd('/') + "/exchange/maskinporten";
+            PlatformSettings platformSettings = _platformSettings.CurrentValue;
+            string exchangeUri = platformSettings.ApiAuthenticationEndpoint.TrimEnd('/') + "/exchange/maskinporten";
             if (IsTestOrg(_appMetadata.ApplicationMetadata.AppIdentifier.Org))
             {
                 exchangeUri += "?test=true";
@@ -299,10 +300,6 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             using HttpClient client = _httpClientFactory.CreateClient();
 
             using var request = new HttpRequestMessage(HttpMethod.Get, exchangeUri);
-            request.Headers.TryAddWithoutValidation(
-                General.SubscriptionKeyHeaderName,
-                _platformSettings.SubscriptionKey
-            );
             request.Headers.Authorization = new AuthenticationHeaderValue(
                 AuthorizationSchemes.Bearer,
                 maskinportenToken.Value

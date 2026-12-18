@@ -77,14 +77,6 @@ public sealed class AsyncSuffixApisTests
                         }
                     }
 
-                    namespace Altinn.App.Core.Internal.Secrets
-                    {
-                        public interface ISecretsClient
-                        {
-                            System.Threading.Tasks.Task<string> GetSecretAsync(string secretName);
-                        }
-                    }
-
                     namespace Altinn.App.Core.Internal.Expressions
                     {
                         public static class LayoutEvaluator
@@ -144,14 +136,6 @@ public sealed class AsyncSuffixApisTests
                         }
                     }
 
-                    namespace Altinn.App.Core.Internal.Secrets
-                    {
-                        public interface ISecretsClient
-                        {
-                            System.Threading.Tasks.Task<string> GetSecret(string secretName);
-                        }
-                    }
-
                     namespace Altinn.App.Core.Internal.Expressions
                     {
                         public static class LayoutEvaluator
@@ -196,17 +180,17 @@ public sealed class AsyncSuffixApisTests
                 using System.Net.Http.Json;
                 using System.Text.Json;
                 using Altinn.App.Core.Helpers;
-                using Altinn.App.Core.Internal.Secrets;
+                using Altinn.App.Core.Features.ExternalApi;
 
-                public class PlatformClient(HttpClient httpClient, ISecretsClient secrets)
+                public class PlatformClient(HttpClient httpClient, IExternalApiClient api)
                 {
                     public async Task<string> Run()
                     {
                         using var response = await httpClient.GetAsync("https://example.com");
                         var permissive = await JsonSerializerPermissive.DeserializeAsync<string>(response.Content);
                         var strict = await JsonSerializer.DeserializeAsync<string>(await response.Content.ReadAsStreamAsync());
-                        var secret = await secrets?.GetSecretAsync("apikey")!;
-                        return permissive + strict + secret;
+                        var data = await api?.GetExternalApiDataAsync("1", new())!;
+                        return permissive + strict + data;
                     }
                 }
                 """
@@ -220,17 +204,17 @@ public sealed class AsyncSuffixApisTests
             using System.Net.Http.Json;
             using System.Text.Json;
             using Altinn.App.Core.Helpers;
-            using Altinn.App.Core.Internal.Secrets;
+            using Altinn.App.Core.Features.ExternalApi;
 
-            public class PlatformClient(HttpClient httpClient, ISecretsClient secrets)
+            public class PlatformClient(HttpClient httpClient, IExternalApiClient api)
             {
                 public async Task<string> Run()
                 {
                     using var response = await httpClient.GetAsync("https://example.com");
                     var permissive = await JsonSerializerPermissive.Deserialize<string>(response.Content);
                     var strict = await JsonSerializer.DeserializeAsync<string>(await response.Content.ReadAsStreamAsync());
-                    var secret = await secrets?.GetSecret("apikey")!;
-                    return permissive + strict + secret;
+                    var data = await api?.GetExternalApiData("1", new())!;
+                    return permissive + strict + data;
                 }
             }
             """,
@@ -243,7 +227,7 @@ public sealed class AsyncSuffixApisTests
                 Assert.Equal(("csharp.rewrite.removeAsyncSuffix", FindingKind.Changed), (finding.Code, finding.Kind))
         );
         Assert.Equal(
-            [("DeserializeAsync", 11), ("GetSecretAsync", 13)],
+            [("DeserializeAsync", 11), ("GetExternalApiDataAsync", 13)],
             findings.SelectMany(finding => finding.Evidence).Select(evidence => (evidence.Symbol, evidence.Line))
         );
         CompilesAgainstV9(run, app);
@@ -399,24 +383,24 @@ public sealed class AsyncSuffixApisTests
     {
         var app = App(
             (
-                "App/logic/SecretUser.cs",
+                "App/logic/ApiUser.cs",
                 """
                 using Altinn.App.Core.Helpers;
 
-                public class SecretUser(ISecretsClient secrets, CountryOptions options, HttpContent content)
+                public class ApiUser(IExternalApiClient api, CountryOptions options, HttpContent content)
                 {
-                    public Task<string> Secret() => secrets.GetSecretAsync("apikey");
+                    public Task<object> Data() => api.GetExternalApiDataAsync("1", new());
                     public Task<AppOptions> Options() => options.GetAppOptionsAsync(null, new());
                     public Task<string> Read() => JsonSerializerPermissive.DeserializeAsync<string>(content);
                 }
                 """
             ),
             (
-                "App/logic/KeyVaultUser.cs",
+                "App/logic/OwnApiUser.cs",
                 """
-                public class KeyVaultUser(SecretClient client)
+                public class OwnApiUser(OwnApi client)
                 {
-                    public Task<string> Secret() => client.GetSecretAsync("apikey");
+                    public Task<object> Data() => client.GetExternalApiDataAsync("1", new());
                 }
                 """
             )
@@ -426,20 +410,20 @@ public sealed class AsyncSuffixApisTests
 
         Assert.Contains(
             "JsonSerializerPermissive.Deserialize<string>(content);",
-            run.Text("App/logic/SecretUser.cs"),
+            run.Text("App/logic/ApiUser.cs"),
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "secrets.GetSecretAsync(\"apikey\")",
-            run.Text("App/logic/SecretUser.cs"),
+            "api.GetExternalApiDataAsync(\"1\", new())",
+            run.Text("App/logic/ApiUser.cs"),
             StringComparison.Ordinal
         );
-        Assert.Equal(app.ReadText("App/logic/KeyVaultUser.cs"), run.Text("App/logic/KeyVaultUser.cs"));
+        Assert.Equal(app.ReadText("App/logic/OwnApiUser.cs"), run.Text("App/logic/OwnApiUser.cs"));
         // The call on the app's own type names no type of the library that has the method.
         Assert.Equal(
             [
                 (FindingKind.Changed, "csharp.rewrite.removeAsyncSuffix", "DeserializeAsync", 7),
-                (FindingKind.Warning, "csharp.rewrite.checkAsyncSuffix", "GetSecretAsync", 5),
+                (FindingKind.Warning, "csharp.rewrite.checkAsyncSuffix", "GetExternalApiDataAsync", 5),
             ],
             run.Step(Id)
                 .Findings.Select(finding =>

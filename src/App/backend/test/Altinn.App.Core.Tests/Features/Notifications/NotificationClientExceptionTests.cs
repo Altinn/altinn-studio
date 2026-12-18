@@ -8,7 +8,6 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Notifications.Order;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -137,13 +136,7 @@ public class NotificationClientExceptionTests
     private static async Task Invoke(string client, HttpMessageHandler handler)
     {
         using var httpClient = new HttpClient(handler);
-        var settings = Microsoft.Extensions.Options.Options.Create(new PlatformSettings());
-
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/test-app"));
-
-        var accessTokenGenerator = new Mock<IAccessTokenGenerator>();
-        accessTokenGenerator.Setup(a => a.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>())).Returns("token");
+        var settings = new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings());
 
         switch (client)
         {
@@ -151,9 +144,7 @@ public class NotificationClientExceptionTests
                 await new NotificationOrderClient(
                     NullLogger<NotificationOrderClient>.Instance,
                     httpClient,
-                    settings,
-                    appMetadata.Object,
-                    accessTokenGenerator.Object
+                    settings
                 ).Order(
                     new NotificationOrderRequest
                     {
@@ -168,9 +159,7 @@ public class NotificationClientExceptionTests
                 await new NotificationCancelClient(
                     NullLogger<NotificationCancelClient>.Instance,
                     httpClient,
-                    settings,
-                    appMetadata.Object,
-                    accessTokenGenerator.Object
+                    settings
                 ).Cancel(_orderId, default);
                 break;
             default:

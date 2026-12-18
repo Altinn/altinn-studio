@@ -577,6 +577,21 @@ test("the ring's renderer is extracted by digest and run with only its required 
   );
 });
 
+// The renderer gets the service owners' other names only when the pipeline has them, so a renderer without the flag
+// still runs.
+test("the renderer gets the service owners' other names when the pipeline has them", (t) => {
+  const names = '{"ttd":["example-owner"]}';
+  const withNames = render(t, { SERVICE_OWNER_HOST_NAMES: names });
+  assert.equal(withNames.status, 0, withNames.stdout + withNames.stderr);
+  const args = readFileSync(join(withNames.dir, 'renderer-args'), 'utf8').trim().split('\n');
+  assert.equal(args[args.indexOf('--service-owner-host-names') + 1], names);
+
+  const without = render(t);
+  assert.equal(without.status, 0, without.stdout + without.stderr);
+  const plain = readFileSync(join(without.dir, 'renderer-args'), 'utf8').trim().split('\n');
+  assert.equal(plain.includes('--service-owner-host-names'), false);
+});
+
 test('an unpublished renderer fails before rendering', (t) => {
   const result = render(t, { FAIL_CRANE: 'digest' });
   assert.notEqual(result.status, 0);

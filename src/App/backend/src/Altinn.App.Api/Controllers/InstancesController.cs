@@ -717,9 +717,11 @@ public class InstancesController : ControllerBase
             {
                 if (sexp.StatusCode.Equals(HttpStatusCode.Unauthorized))
                 {
+                    (string lookupKind, string? lookupIdentifier) = InstanceOwnerLookup(lookup);
                     _logger.LogWarning(
-                        "Party lookup returned Unauthorized (401) for InstanceOwner={@InstanceOwner}",
-                        instantiationInstance.InstanceOwner
+                        "Party lookup by {LookupKind} {LookupIdentifier} returned Unauthorized (401)",
+                        lookupKind,
+                        lookupIdentifier
                     );
                     return StatusCode(StatusCodes.Status403Forbidden);
                 }
@@ -2026,11 +2028,11 @@ public class InstancesController : ControllerBase
 
         if (response?.Response == null)
         {
-            string serializedRequest = JsonConvert.SerializeObject(request);
             _logger.LogInformation(
-                "// Instances Controller // Authorization of action {action} failed with request: {serializedRequest}.",
+                "Authorization of action {Action} for party {PartyId} and instance {InstanceGuid} got no decision",
                 action,
-                serializedRequest
+                partyId,
+                instanceGuid
             );
             return enforcementResult;
         }
@@ -2071,6 +2073,7 @@ public class InstancesController : ControllerBase
         }
         else
         {
+            (string lookupKind, string? lookupIdentifier) = InstanceOwnerLookup(instanceOwner);
             string lookupNumber = "personNumber or organisationNumber";
             string personOrOrganizationNumber = instanceOwner.PersonNumber ?? instanceOwner.OrganisationNumber;
             try
@@ -2136,11 +2139,12 @@ public class InstancesController : ControllerBase
             }
             catch (Exception e)
             {
+                // The exception's message can carry the number, username or URN looked up, so the record has the kind and status.
                 _logger.LogWarning(
-                    e,
-                    "Failed to lookup party by {lookupNumber}: {personOrOrganizationNumber}",
-                    lookupNumber,
-                    personOrOrganizationNumber
+                    "Failed to lookup party by {LookupKind} {LookupIdentifier}: {LookupStatus}",
+                    lookupKind,
+                    lookupIdentifier,
+                    LookupFailureStatus(e)
                 );
                 throw new ServiceException(
                     HttpStatusCode.BadRequest,
@@ -2150,6 +2154,32 @@ public class InstancesController : ControllerBase
             }
         }
     }
+
+    /// <summary>
+    /// The kind of identifier <see cref="LookupParty"/> looks the instance owner up by, and its value when it identifies
+    /// no person: a party id, an organization number or an organization URN.
+    /// </summary>
+    private static (string Kind, string? Identifier) InstanceOwnerLookup(InstanceOwner? instanceOwner) =>
+        instanceOwner switch
+        {
+            { PartyId: { } partyId } => ("partyId", partyId),
+            { ExternalIdentifier: { Length: > 0 } urn } => (
+                "externalIdentifier",
+                urn.StartsWith($"{AltinnUrns.OrganizationNumber}:", StringComparison.Ordinal) ? urn : null
+            ),
+            { PersonNumber: { Length: > 0 } } => ("personNumber", null),
+            { OrganisationNumber: { Length: > 0 } organisationNumber } => ("organisationNumber", organisationNumber),
+            { Username: { Length: > 0 } } => ("username", null),
+            _ => ("none", null),
+        };
+
+    private static string LookupFailureStatus(Exception exception) =>
+        exception switch
+        {
+            PlatformHttpException platformHttpException => platformHttpException.StatusCode.ToString(),
+            ServiceException serviceException => serviceException.StatusCode.ToString(),
+            _ => exception.GetType().Name,
+        };
 
     private async Task<ProblemDetails?> StoreParts(
         Instance instance,

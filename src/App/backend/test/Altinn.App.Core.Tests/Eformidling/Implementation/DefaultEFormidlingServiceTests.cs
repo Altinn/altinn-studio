@@ -13,7 +13,6 @@ using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,11 +82,12 @@ public class DefaultEFormidlingServiceTests
         var eFormidlingMetadata = new Mock<IEFormidlingMetadata>(MockBehavior.Strict);
         var eFormidlingReceivers = new Mock<IEFormidlingReceivers>(MockBehavior.Strict);
         var appSettings = Options.Create(
-            new AppSettings { RuntimeCookieName = "AltinnStudioRuntime", EFormidlingSender = "980123456" }
+            TestRuntimeConfiguration.Fill(
+                new AppSettings { RuntimeCookieName = "AltinnStudioRuntime", EFormidlingSender = "980123456" }
+            )
         );
-        var platformSettings = Options.Create(new PlatformSettings { SubscriptionKey = "subscription-key" });
+        var platformSettings = Options.Create(TestRuntimeConfiguration.PlatformSettings());
         var eFormidlingClient = new Mock<IEFormidlingClient>();
-        var tokenGenerator = new Mock<IAccessTokenGenerator>(MockBehavior.Strict);
         var processReader = new Mock<IProcessReader>(MockBehavior.Strict);
         var hostEnvironment = new Mock<IHostEnvironment>(MockBehavior.Strict);
 
@@ -165,7 +165,6 @@ public class DefaultEFormidlingServiceTests
                     ],
                 }
             );
-        tokenGenerator.Setup(t => t.GenerateAccessToken("ttd", "test-app")).Returns("access-token");
         userTokenProvider.Setup(u => u.GetUserToken()).Returns("authz-token");
         eFormidlingReceivers
             .Setup(er => er.GetEFormidlingReceivers(dataAccessor.Object, It.IsAny<string?>()))
@@ -186,7 +185,6 @@ public class DefaultEFormidlingServiceTests
         services.TryAddTransient(_ => appSettings);
         services.TryAddTransient(_ => platformSettings);
         services.TryAddTransient(_ => eFormidlingClient.Object);
-        services.TryAddTransient(_ => tokenGenerator.Object);
         services.TryAddTransient(_ => processReader.Object);
         services.TryAddTransient(_ => hostEnvironment.Object);
         services.TryAddTransient<IEFormidlingService, DefaultEFormidlingService>();

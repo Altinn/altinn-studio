@@ -144,4 +144,100 @@ public sealed class DockerfileDocumentTests
         var writer = new DockerfileWriter(first.Edit());
         Assert.Throws<ArgumentException>(() => writer.SetTag(Assert.Single(second.BaseImages), "11.0-alpine"));
     }
+
+    [Fact]
+    public void ReadsInstructionsAsOneLineEachWithoutCommentsOrBlankLines()
+    {
+        var document = Document(
+            "# syntax\n\n  run apk add \\\n    # a comment inside\n\t--no-cache   npm\r\nUSER dotnet\n"
+        );
+
+        Assert.Equal(
+            [
+                ("RUN", "run apk add --no-cache npm", "apk add --no-cache npm", 3, 5),
+                ("USER", "USER dotnet", "dotnet", 6, 6),
+            ],
+            document.Instructions.Select(i => (i.Keyword, i.Text, i.Arguments, i.Line, i.LastLine))
+        );
+    }
+
+    [Fact]
+    public void ReadsStagesWithTheirImagesNamesAndInstructions()
+    {
+        var document = Document(
+            """
+            ARG VERSION=8.0
+            FROM --platform=linux/amd64 mcr.microsoft.com/dotnet/sdk:8.0-alpine@sha256:abc AS build
+            WORKDIR /src
+            FROM mcr.microsoft.com/dotnet/aspnet@sha256:def
+            ENTRYPOINT ["dotnet", "Altinn.Application.dll"]
+            FROM localhost:5000/tools/helper:1.2 as tools
+            """
+        );
+
+        Assert.Equal(
+            [
+                ("mcr.microsoft.com/dotnet/sdk:8.0-alpine@sha256:abc", "mcr.microsoft.com/dotnet/sdk", "build", 1),
+                ("mcr.microsoft.com/dotnet/aspnet@sha256:def", "mcr.microsoft.com/dotnet/aspnet", null, 1),
+                ("localhost:5000/tools/helper:1.2", "localhost:5000/tools/helper", "tools", 0),
+            ],
+            document.Stages.Select(stage => (stage.Image, stage.Repository, stage.Name, stage.Instructions.Count))
+        );
+        Assert.Null(document.Stages[0].BaseImage);
+        Assert.Equal(4, document.Stages[1].BaseImage?.Line);
+    }
+
+    [Fact]
+    public void ReplacesAnInstructionAndKeepsItsIndentationAndLineBreak()
+    {
+        var document = Document("FROM a AS build\r\n  RUN apk add \\\r\n    npm\r\nUSER dotnet\r\n");
+        var edit = document.Edit();
+
+        new DockerfileWriter(edit).ReplaceInstruction(document.Instructions[1], "RUN apt-get install npm");
+
+        Assert.Equal("FROM a AS build\r\n  RUN apt-get install npm\r\nUSER dotnet\r\n", Text(edit));
+    }
+
+    [Fact]
+    public void RemovesInstructionsWithTheCommentsAboveAndLeavesOneBlankLineWhereTheyWere()
+    {
+        var document = Document(
+            """
+            FROM a
+            COPY . .
+
+            # who runs it
+            # and why
+            RUN addgroup dotnet
+
+            # time zones
+            RUN apk add tzdata
+
+            USER dotnet
+
+            ENTRYPOINT ["dotnet"]
+
+
+            CMD ["x"]
+            """
+        );
+        var edit = document.Edit();
+
+        new DockerfileWriter(edit).RemoveInstructions(document.Instructions.Where(i => i.Keyword is "RUN" or "USER"));
+
+        Assert.Equal(
+            """
+            FROM a
+            COPY . .
+
+            ENTRYPOINT ["dotnet"]
+
+
+            CMD ["x"]
+            """,
+            Text(edit)
+        );
+    }
+
+    private static string Text(AppFileEdit edit) => edit.ToContent().Value;
 }
