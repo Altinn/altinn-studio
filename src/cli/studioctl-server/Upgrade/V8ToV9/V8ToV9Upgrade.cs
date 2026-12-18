@@ -389,6 +389,8 @@ internal sealed class V8ToV9Upgrade(
             new RemoveHiddenDataSetting(),
             new FiksArkivSettings(),
             new AllowedContributors(),
+            // After the data types have their v9 taskIds and allowedContributors, and the process its service tasks.
+            new SigningSetup(),
             new GeneratedFileContentTypes(),
             new DeploymentSpec(),
             // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
