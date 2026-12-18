@@ -22,6 +22,8 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
     private const string PersonNumber = "07076512345";
     private const string Username = "hidden.person@example.com";
     private const string ExternalIdentifier = "urn:altinn:person:identifier-no:07076512345";
+    private const string OrganisationNumber = "310000001";
+    private const string OrganisationUrn = "urn:altinn:organization:identifier-no:310000001";
 
     private readonly Mock<IAltinnPartyClient> _partyClient = new(MockBehavior.Strict);
 
@@ -48,24 +50,41 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
         };
     }
 
-    public static TheoryData<string, string, string, string, string> FailedLookups =>
+    public static TheoryData<string, string, string, string, string?, string> FailedLookups =>
         new()
         {
-            { "instances", "personNumber", PersonNumber, "personNumber", "BadGateway" },
-            { "instances/create", "personNumber", PersonNumber, "personNumber", "BadGateway" },
-            { "instances", "username", Username, "username", "BadRequest" },
-            { "instances/create", "username", Username, "username", "BadRequest" },
-            { "instances", "externalIdentifier", ExternalIdentifier, "externalIdentifier", "BadRequest" },
-            { "instances/create", "externalIdentifier", ExternalIdentifier, "externalIdentifier", "BadRequest" },
+            { "instances", "personNumber", PersonNumber, "personNumber", null, "BadGateway" },
+            { "instances/create", "personNumber", PersonNumber, "personNumber", null, "BadGateway" },
+            { "instances", "username", Username, "username", null, "BadRequest" },
+            { "instances/create", "username", Username, "username", null, "BadRequest" },
+            { "instances", "externalIdentifier", ExternalIdentifier, "externalIdentifier", null, "BadRequest" },
+            { "instances/create", "externalIdentifier", ExternalIdentifier, "externalIdentifier", null, "BadRequest" },
+            {
+                "instances/create",
+                "organisationNumber",
+                OrganisationNumber,
+                "organisationNumber",
+                OrganisationNumber,
+                "BadGateway"
+            },
+            {
+                "instances/create",
+                "externalIdentifier",
+                OrganisationUrn,
+                "externalIdentifier",
+                OrganisationUrn,
+                "BadRequest"
+            },
         };
 
     [Theory]
     [MemberData(nameof(FailedLookups))]
-    public async Task FailedPartyLookup_LogsTheLookupKindAndStatusButNotTheValue(
+    public async Task FailedPartyLookup_LogsTheLookupKindStatusAndOrganisationButNoPerson(
         string endpoint,
         string ownerField,
         string value,
         string expectedKind,
+        string? expectedIdentifier,
         string expectedStatus
     )
     {
@@ -84,9 +103,48 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Null(warning.Exception);
         Assert.Contains(new KeyValuePair<string, string?>("LookupKind", expectedKind), warning.StructuredState!);
+        Assert.Contains(
+            new KeyValuePair<string, string?>("LookupIdentifier", expectedIdentifier),
+            warning.StructuredState!
+        );
         Assert.Contains(new KeyValuePair<string, string?>("LookupStatus", expectedStatus), warning.StructuredState!);
         AssertNoRecordContains(records, PersonNumber);
         AssertNoRecordContains(records, "hidden.person");
+    }
+
+    [Fact]
+    public async Task UnauthorizedPartyLookup_LogsTheLookupKindAndPartyId()
+    {
+        var registerClient = new Mock<IRegisterClient>();
+        registerClient
+            .Setup(c =>
+                c.GetPartyUnchecked(
+                    It.IsAny<int>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new ServiceException(HttpStatusCode.Unauthorized, "Unauthorized"));
+        OverrideServicesForThisTest = services =>
+        {
+            services.RemoveAll<IRegisterClient>();
+            services.AddSingleton(registerClient.Object);
+        };
+        using HttpClient client = GetRootedOrgClient(Org, App);
+        using var content = new StringContent(
+            """{ "instanceOwner": { "partyId": "501337" } }""",
+            Encoding.UTF8,
+            "application/json"
+        );
+
+        using var response = await client.PostAsync($"{Org}/{App}/instances/create", content);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
+        FakeLogRecord warning = Assert.Single(records, r => r.Message.StartsWith("Party lookup by"));
+        Assert.Equal("Party lookup by partyId 501337 returned Unauthorized (401)", warning.Message);
+        Assert.Contains(new KeyValuePair<string, string?>("LookupKind", "partyId"), warning.StructuredState!);
+        Assert.Contains(new KeyValuePair<string, string?>("LookupIdentifier", "501337"), warning.StructuredState!);
     }
 
     [Fact]
@@ -111,16 +169,14 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
 
         using var response = await client.PostAsync($"{Org}/{App}/instances/create", content);
 
-        OutputHelper.WriteLine(
-            "DEBUGPDP "
-                + pdp.Invocations.Count
-                + " "
-                + string.Join(",", Services.GetServices<ILoggerProvider>().Select(p => p.GetType().Name))
-        );
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
         FakeLogRecord record = Assert.Single(records, r => r.Message.StartsWith("Authorization of action"));
-        Assert.Equal("Authorization of action instantiate for party 501337 got no decision", record.Message);
+        Assert.Equal(
+            "Authorization of action instantiate for party 501337 and instance (null) got no decision",
+            record.Message
+        );
+        Assert.Contains(new KeyValuePair<string, string?>("PartyId", "501337"), record.StructuredState!);
         AssertNoRecordContains(records, "AccessSubject");
         AssertNoRecordContains(records, "urn:altinn:userid");
     }
