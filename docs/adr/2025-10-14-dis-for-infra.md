@@ -99,7 +99,7 @@ but that would be organizationally inefficient considering the existing capabili
   - Fundamentally we will have less control, this is the tradeoff we're making (in a sense we want less control, but still want to be able to innovate, and that sometimes requires infra)
   - DIS still intends to offer flexibility through "DIS-yaml" or similar (provisioning common infra such as DBs)
   - Syncroot pattern offers a lot of flexibility and self-service already
-  - Could we still have an area/reosurce group in Azure with some degree of control? E.g. for PoC stuff
+  - Could we still have an area/resource group in Azure with some degree of control? E.g., for PoC stuff
 
 ### A2
 
