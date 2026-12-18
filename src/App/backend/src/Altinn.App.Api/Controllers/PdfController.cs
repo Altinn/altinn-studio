@@ -182,7 +182,7 @@ public class PdfController : ControllerBase
                 pdfLanguage,
                 taskExtension.PdfConfiguration?.AutoPdfTaskIds,
                 isPreview: true,
-                authenticationMethod: await GetServiceTaskAuthenticationMethod(instance),
+                authenticationMethod: await GetPreviewAuthenticationMethod(instance),
                 cancellationToken: cancellationToken
             );
             return File(pdfPreview, "application/pdf");
@@ -215,24 +215,29 @@ public class PdfController : ControllerBase
             new SubformPdfContext(subformConfig.SubformUiFolder, subform.Id),
             pdfLanguage,
             isPreview: true,
-            authenticationMethod: await GetServiceTaskAuthenticationMethod(instance),
+            authenticationMethod: await GetPreviewAuthenticationMethod(instance),
             cancellationToken: cancellationToken
         );
         return File(subformPreview, "application/pdf");
     }
 
     /// <summary>
-    /// The service owner, as when the service task stores the PDF, or null for the user's own rights when the user may
-    /// not read the stored PDFs: the service owner can read data that the user cannot.
+    /// Whose rights a preview of a PDF or subform PDF service task is rendered with: the service owner's, or null for
+    /// the user's own.
     /// </summary>
-    private async Task<StorageAuthenticationMethod?> GetServiceTaskAuthenticationMethod(Instance instance)
+    /// <remarks>
+    /// The service task stores its PDF as the service owner, who can read data the user cannot. Only users who may read
+    /// the stored PDFs may see that data, so only their preview is rendered as the service owner and matches the stored
+    /// PDF. For anyone else, a preview as the service owner would show them what the stored PDF keeps from them.
+    /// </remarks>
+    private async Task<StorageAuthenticationMethod?> GetPreviewAuthenticationMethod(Instance instance)
     {
-        DataType? pdfDataType = _appMetadata.ApplicationMetadata.DataTypes.Find(dataType =>
+        DataType? storedPdfDataType = _appMetadata.ApplicationMetadata.DataTypes.Find(dataType =>
             string.Equals(dataType.Id, PdfService.PdfElementType, StringComparison.Ordinal)
         );
-        return pdfDataType is not null && await _dataElementAccessChecker.CanRead(instance, pdfDataType)
-            ? StorageAuthenticationMethod.ServiceOwner()
-            : null;
+        bool userMayReadStoredPdfs =
+            storedPdfDataType is not null && await _dataElementAccessChecker.CanRead(instance, storedPdfDataType);
+        return userMayReadStoredPdfs ? StorageAuthenticationMethod.ServiceOwner() : null;
     }
 
     private static bool IsPdfOrSubformPdfServiceTask(ProcessElement? element) =>
