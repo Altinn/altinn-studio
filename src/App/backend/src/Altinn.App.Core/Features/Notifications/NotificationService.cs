@@ -187,14 +187,8 @@ internal sealed class NotificationService : INotificationService
         NotificationChannel requestedChannel = instantiationNotification.NotificationChannel;
 
         AppResourceId resourceId = AppResourceId.FromAppIdentifier(new(instance.AppId));
-        // A send time without an offset names a UTC instant. Saying so keeps the order and the time the delivery
-        // check waits for the same on a host that is not on UTC.
-        DateTime requestedSendTimeOrDefault = instantiationNotification.RequestedSendTime switch
-        {
-            { Kind: DateTimeKind.Unspecified } unspecified => DateTime.SpecifyKind(unspecified, DateTimeKind.Utc),
-            { } specified => specified,
-            null => DateTime.Now.AddMinutes(5),
-        };
+        DateTime requestedSendTimeOrDefault =
+            AsUtcWhenUnspecified(instantiationNotification.RequestedSendTime) ?? DateTime.Now.AddMinutes(5);
         string sendersReference = "app-" + instance.Id;
         string idempotencyId = instance.Id + "-init";
 
@@ -310,6 +304,15 @@ internal sealed class NotificationService : INotificationService
         return uriBuilder.Uri;
     }
 
+    /// <summary>
+    /// A send time without an offset names a UTC instant. Saying so keeps what Notifications is asked for, and the time
+    /// the delivery check waits for, the same on a host that is not on UTC.
+    /// </summary>
+    private static DateTime? AsUtcWhenUnspecified(DateTime? sendTime) =>
+        sendTime is { Kind: DateTimeKind.Unspecified } unspecified
+            ? DateTime.SpecifyKind(unspecified, DateTimeKind.Utc)
+            : sendTime;
+
     private static List<NotificationReminder>? BuildReminders(
         string language,
         NotificationRecipient requestedRecipient,
@@ -333,7 +336,7 @@ internal sealed class NotificationService : INotificationService
                 {
                     Recipient = recipient,
                     ConditionEndpoint = conditionEndpoint,
-                    RequestedSendTime = requestedReminder.RequestedSendTime,
+                    RequestedSendTime = AsUtcWhenUnspecified(requestedReminder.RequestedSendTime),
                     DelayDays = requestedReminder.SendAfterDays,
                 }
             );
