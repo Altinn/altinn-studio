@@ -14,12 +14,11 @@ from benchmarks import provenance
 
 @pytest.fixture
 def example_skill(tmp_path, monkeypatch) -> Path:
-    """The only bundled skill: one with a version file and a reference that loads on demand."""
+    """The only bundled skill, with one reference file."""
     skill_dir = tmp_path / "studio-example"
     (skill_dir / "references").mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text("---\nname: studio-example\ndescription: An example.\n---\nBody.\n")
     (skill_dir / "references" / "v9.md").write_text("v9 text.\n")
-    (skill_dir / "references" / "task-types.md").write_text("Task types.\n")
     monkeypatch.setattr(skills, "_DEFAULT_SKILLS_DIR", tmp_path)
     return skill_dir
 
@@ -53,18 +52,12 @@ class TestModelsAxisProvenance:
 
 
 class TestHashesCoverEveryAppVersion:
-    """A change to the v9 prompt text or to a skill file must change a hash."""
+    """A change to the v9 prompt text must change a hash."""
 
     def test_the_v9_prompt_text_moves_the_system_prompt_hash(self, monkeypatch):
         before = provenance._hash_system_prompt()
         changed = replace(app_version.V9_PROFILE, version_rules_prompt="changed")
         monkeypatch.setattr(app_version, "APP_VERSION_PROFILES", (app_version.V8_PROFILE, changed))
-
-        assert provenance._hash_system_prompt() != before
-
-    def test_a_skill_description_moves_the_system_prompt_hash(self, monkeypatch):
-        before = provenance._hash_system_prompt()
-        monkeypatch.setattr(skills, "format_skill_listing", lambda _skills: "changed")
 
         assert provenance._hash_system_prompt() != before
 
@@ -101,13 +94,6 @@ class TestHashesCoverEveryAppVersion:
 
         assert provenance._hash_system_prompt() == before
 
-    @pytest.mark.parametrize("reference", ["references/v9.md", "references/task-types.md"])
-    def test_each_reference_file_moves_the_tools_hash(self, example_skill, reference):
-        before = provenance._hash_tools()
-        (example_skill / reference).write_text("Changed.\n")
-
-        assert provenance._hash_tools() != before
-
     def test_the_tool_list_moves_the_tools_hash(self, monkeypatch):
         """The tool list is in the agentic loop step, which is not a tools file."""
         from agents.graph.nodes import agentic_loop_node
@@ -117,6 +103,34 @@ class TestHashesCoverEveryAppVersion:
         monkeypatch.setattr(agentic_loop_node, "_internal_tools", lambda skills: all_tools(skills)[1:])
 
         assert provenance._hash_tools() != before
+
+
+class TestSkills:
+    """The hashes include the name and the description of each skill, but not its body or reference files."""
+
+    def test_the_body_and_the_reference_files_of_a_skill_move_no_hash(self, example_skill):
+        before = provenance.hashes()
+        assert None not in before.values()
+        (example_skill / "SKILL.md").write_text("---\nname: studio-example\ndescription: An example.\n---\nChanged.\n")
+        (example_skill / "references" / "v9.md").write_text("Changed.\n")
+
+        assert provenance.hashes() == before
+
+    def test_a_description_moves_the_system_prompt_hash(self, example_skill):
+        before = provenance._hash_system_prompt()
+        (example_skill / "SKILL.md").write_text("---\nname: studio-example\ndescription: Changed.\n---\nBody.\n")
+
+        assert provenance._hash_system_prompt() != before
+
+    def test_a_new_skill_moves_both_hashes(self, example_skill):
+        before = provenance.hashes()
+        other = example_skill.parent / "studio-other"
+        other.mkdir()
+        (other / "SKILL.md").write_text("---\nname: studio-other\ndescription: Another.\n---\nBody.\n")
+        after = provenance.hashes()
+
+        assert after["system_prompt"] != before["system_prompt"]
+        assert after["tools"] != before["tools"]
 
 
 class TestAFailedHash:

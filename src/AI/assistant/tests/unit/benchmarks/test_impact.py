@@ -244,7 +244,7 @@ Details:
 BASELINE.json is out of date.
 
 These parts of the assistant are different from the run in BASELINE.json:
-  - the tool schemas and the skill text of the assistant
+  - the tool schemas of the assistant, with the skill names
 Your change or a change on main caused this difference.
 
 {STEPS}
