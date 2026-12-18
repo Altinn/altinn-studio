@@ -17,7 +17,8 @@
 }
 
 .stepActive {
-  background-color: var(--ds-color-accent-background-tinted);
+  background-color: var(--ds-color-info-surface-tinted);
+  border-radius: var(--ds-border-radius-md);
 }
 
 .step:not(:first-child)::before,
@@ -25,7 +26,7 @@
   content: '';
   position: absolute;
   left: calc(var(--ds-size-2) + 6px);
-  width: 2px;
+  width: calc(var(--ds-border-width-default) * 2);
   transform: translateX(-50%);
   background-color: var(--ds-color-border-subtle);
 }
@@ -42,8 +43,7 @@
 
 /* The dot fills itself with `currentColor` so a single CSS `color`
    property drives both fill and the halo ring. The active/done classes
-   only have to set `color`, with a hardcoded hex fallback in case the
-   design-system token fails to resolve. */
+   only have to set `color`. */
 .dot {
   display: block;
   flex: 0 0 12px;
@@ -59,7 +59,7 @@
 }
 
 .dotDone {
-  color: var(--ds-color-text-subtle, #6a6f74);
+  color: var(--ds-color-text-subtle);
   opacity: 0.4;
 }
 
@@ -67,7 +67,7 @@
    share one keyframe rule so they breathe together. The box-shadow
    color uses currentColor too, so the halo always matches the dot. */
 .dotActive {
-  color: var(--ds-color-accent-base, #0062ba);
+  color: var(--ds-color-info-base-default);
   animation: trail-dot-pulse 1.4s ease-in-out infinite;
 }
 
