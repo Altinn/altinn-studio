@@ -6,7 +6,8 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// A container build file (<c>Dockerfile</c>) as it is written. The <c>FROM</c> base images can be changed through <see cref="Edit"/>.
+/// A container build file (<c>Dockerfile</c>) as it is written: its instructions, the stages they make and the
+/// <c>FROM</c> base images. They can be changed through <see cref="Edit"/>.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -22,6 +23,7 @@ sealed class DockerfileDocument : IAppDocument
         Content = content;
         var text = content.Value;
         var entries = new List<DockerfileBaseImageEntry>();
+        var lines = new List<DockerfileLine>();
         int lineNumber = 0;
         int position = 0;
         while (position <= text.Length)
@@ -31,6 +33,7 @@ sealed class DockerfileDocument : IAppDocument
             int lineEnd = lineBreak < 0 ? text.Length : lineBreak;
             int contentEnd = lineEnd > lineStart && text[lineEnd - 1] == '\r' ? lineEnd - 1 : lineEnd;
             lineNumber++;
+            lines.Add(new DockerfileLine(lineStart, contentEnd, lineBreak < 0 ? text.Length : lineBreak + 1));
 
             if (TryReadFrom(text, lineStart, contentEnd, lineNumber, out DockerfileBaseImageEntry? entry))
             {
@@ -46,6 +49,9 @@ sealed class DockerfileDocument : IAppDocument
         }
 
         BaseImages = [.. entries];
+        Lines = [.. lines];
+        Instructions = [.. DockerfileInstruction.Read(text, Lines)];
+        Stages = [.. DockerfileStage.Read(Instructions, BaseImages)];
     }
 
     /// <summary>The text of the file.</summary>
@@ -53,6 +59,17 @@ sealed class DockerfileDocument : IAppDocument
 
     /// <summary>The <c>FROM</c> base images in the file, in the order they are written.</summary>
     public ValueList<DockerfileBaseImageEntry> BaseImages { get; }
+
+    /// <summary>
+    /// The instructions in the file, in the order they are written. Blank lines and comments are not instructions.
+    /// </summary>
+    public ValueList<DockerfileInstruction> Instructions { get; }
+
+    /// <summary>The stages in the file: each <c>FROM</c> and the instructions up to the next one.</summary>
+    public ValueList<DockerfileStage> Stages { get; }
+
+    // The lines of the file, where they start and end in the text.
+    internal ValueList<DockerfileLine> Lines { get; }
 
     /// <summary>A Dockerfile is plain UTF-8 text, so nothing keeps the document from its parts.</summary>
     public ValueList<AppFileProblem> Problems { get; } = [];
@@ -194,4 +211,34 @@ sealed class DockerfileBaseImageEntry
     internal int TagStart { get; }
 
     internal int TagEnd { get; }
+}
+
+// A line of the text: where it starts, where its content ends before the line break, and where the next line starts.
+internal readonly record struct DockerfileLine(int Start, int ContentEnd, int Next)
+{
+    public bool IsBlank(string text)
+    {
+        for (int i = Start; i < ContentEnd; i++)
+        {
+            if (!char.IsWhiteSpace(text[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public bool IsComment(string text)
+    {
+        for (int i = Start; i < ContentEnd; i++)
+        {
+            if (!char.IsWhiteSpace(text[i]))
+            {
+                return text[i] == '#';
+            }
+        }
+
+        return false;
+    }
 }

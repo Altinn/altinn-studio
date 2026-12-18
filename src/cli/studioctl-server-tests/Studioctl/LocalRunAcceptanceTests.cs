@@ -48,6 +48,65 @@ public sealed class LocalRunAcceptanceTests : IDisposable
     }
 
     [Fact]
+    public void A_v9_app_without_a_dockerfile_is_built_with_studios_default_of_its_line()
+    {
+        Library("9.0.0");
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+
+        Assert.Equal("9-11.0", decision.DefaultDockerfile?.Name);
+    }
+
+    [Fact]
+    public void A_v9_app_with_a_dockerfile_is_built_with_its_own()
+    {
+        Library("9.0.0");
+        Dockerfile();
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+
+        Assert.Null(decision.DefaultDockerfile);
+    }
+
+    [Fact]
+    public void A_v9_app_that_the_default_dockerfile_does_not_start_gets_no_default()
+    {
+        Library("9.0.0", assemblyName: "App");
+
+        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(Decide());
+
+        Assert.Null(decision.DefaultDockerfile);
+    }
+
+    [Fact]
+    public void The_response_carries_studios_default_dockerfile_for_an_app_without_one()
+    {
+        Library("9.0.0");
+
+        JsonElement result = Respond(new { appRoot = _app.Root });
+
+        JsonElement dockerfile = result.GetProperty("defaultDockerfile");
+        Assert.Equal("9-11.0", dockerfile.GetProperty("line").GetString());
+        Assert.Contains(
+            "FROM ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0 AS build",
+            dockerfile.GetProperty("dockerfile").GetString(),
+            StringComparison.Ordinal
+        );
+        Assert.Contains("global.json", dockerfile.GetProperty("dockerignore").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_response_carries_no_default_dockerfile_for_an_app_with_one()
+    {
+        Library("9.0.0");
+        Dockerfile();
+
+        JsonElement result = Respond(new { appRoot = _app.Root });
+
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("defaultDockerfile").ValueKind);
+    }
+
+    [Fact]
     public void A_v8_app_without_a_dockerfile_runs_with_what_would_refuse_its_release()
     {
         Library("8.11.0");
@@ -261,6 +320,19 @@ public sealed class LocalRunAcceptanceTests : IDisposable
             JsonSerializerOptions.Web
         );
         Assert.Equal("withoutRuntimeVersion", result.GetProperty("setup").GetString());
+    }
+
+    private static JsonElement Respond(object body)
+    {
+        var request = JsonSerializer.Deserialize<Endpoints.AcceptLocalRunRequest>(
+            JsonSerializer.Serialize(body),
+            JsonSerializerOptions.Web
+        );
+        IResult response = Endpoints.AcceptLocalRun(new LocalRunAcceptance(), request);
+        return JsonSerializer.SerializeToElement(
+            Assert.IsAssignableFrom<IValueHttpResult>(response).Value,
+            JsonSerializerOptions.Web
+        );
     }
 
     private string SpecFile()

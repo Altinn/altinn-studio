@@ -35,12 +35,14 @@ internal sealed class LocalRunAcceptance
         }
 
         AppDescription app = WorkingCopy.Read(appRoot);
-        ReleaseRefusal? release = Describe(app.AcceptRelease(_contract));
+        ReleaseDecision releaseDecision = app.AcceptRelease(_contract);
+        ReleaseRefusal? release = Describe(releaseDecision);
         return app.DecideRuntimeVersion(_contract, version) switch
         {
             RuntimeVersionDecision.OnRuntimeVersion on => new LocalRunDecision.OnRuntimeVersion(
                 on.Version.Number,
-                release
+                release,
+                DefaultDockerfileLine(releaseDecision)
             ),
             RuntimeVersionDecision.WithoutRuntimeVersion => new LocalRunDecision.WithoutRuntimeVersion(release),
             RuntimeVersionDecision.Refused refused => new LocalRunDecision.Refused(
@@ -49,6 +51,16 @@ internal sealed class LocalRunAcceptance
             _ => throw new InvalidOperationException("The runtime version is decided or refused."),
         };
     }
+
+    // The line of Studio's default Dockerfile, when a release of the app is built with it.
+    private static BaseImageLine? DefaultDockerfileLine(ReleaseDecision decision) =>
+        decision
+            is ReleaseDecision.Accepted
+            {
+                Release: AcceptedRelease.OnRuntimeVersion { Dockerfile: ReleaseDockerfile.FormsAppDefault dockerfile },
+            }
+            ? dockerfile.Line
+            : null;
 
     private static ReleaseRefusal? Describe(ReleaseDecision decision) =>
         decision switch
@@ -224,7 +236,15 @@ internal abstract record LocalRunDecision
     /// <summary>The app runs on a runtime version, and gets its setup.</summary>
     /// <param name="RuntimeVersion">The runtime version.</param>
     /// <param name="Release">What would refuse a release of the app, or <c>null</c> when nothing would.</param>
-    public sealed record OnRuntimeVersion(int RuntimeVersion, ReleaseRefusal? Release) : LocalRunDecision;
+    /// <param name="DefaultDockerfile">
+    /// The line of base images whose Studio default Dockerfile a release of the app is built with, or <c>null</c> when
+    /// a release is built with the app's own Dockerfile or is refused.
+    /// </param>
+    public sealed record OnRuntimeVersion(
+        int RuntimeVersion,
+        ReleaseRefusal? Release,
+        BaseImageLine? DefaultDockerfile = null
+    ) : LocalRunDecision;
 
     /// <summary>The app has no runtime version, and gets the setup v8 apps have.</summary>
     /// <param name="Release">What would refuse a release of the app, or <c>null</c> when nothing would.</param>

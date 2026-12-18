@@ -182,7 +182,7 @@ public sealed class V8ToV9FrameworkRequirementTests
         Assert.Contains("<TargetFramework>net11.0</TargetFramework>", run.Text(AppPaths.Project));
         Assert.Contains("""Include="Altinn.App.Api" Version="9.0.0" """, run.Text(AppPaths.Project).Trim());
         Assert.DoesNotContain("Swashbuckle.AspNetCore", run.Text(AppPaths.Project));
-        Assert.Contains("sdk:11.0-alpine", run.Text(AppPaths.Dockerfile));
+        Assert.Contains("forms-app-dotnet-build:9-11.0", run.Text(AppPaths.Dockerfile));
         Assert.Contains(""" "taskIds":["Task_1"]""".Trim(), run.Text(AppPaths.Metadata));
     }
 }
