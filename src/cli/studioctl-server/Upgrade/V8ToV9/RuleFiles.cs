@@ -7,6 +7,8 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// Deletes the rules of a layout set when none is left in them: <c>RuleConfiguration.json</c>, and the
 /// <c>RuleHandler.js</c> with the functions they call. v9 reads neither. The migrations before this one remove each
 /// rule they convert, so a rule that is left is one a person still has to convert, and the files are kept for it.
+/// It also removes the item in the app's project that copies the handlers, even when it keeps the files, as the v9 app
+/// template has none.
 /// </summary>
 internal sealed class RuleFiles : IMigration
 {
@@ -14,12 +16,13 @@ internal sealed class RuleFiles : IMigration
 
     public string Id => "layouts.ruleFiles";
     public string Name => "Rule files";
-    public string CleanMessage => "No layout set has rule files";
+    public string CleanMessage => "No layout set has rule files, and the project copies none";
 
     public void Define(MigrationBuilder migration)
     {
         var configurations = migration.Edits(FormsAppFiles.RuleConfigurations);
         var handlers = migration.Edits(FormsAppFiles.RuleHandlers);
+        var project = migration.Edits(FormsAppFiles.Project);
         migration.Runs(run =>
         {
             var kept = new HashSet<AppPath>();
@@ -58,6 +61,20 @@ internal sealed class RuleFiles : IMigration
                         "layouts.retiredRules",
                         $"Deleted {file.Path}, which no rule calls.",
                         [new Evidence(file.Path)]
+                    )
+                );
+            }
+
+            if (
+                run.Open(project) is { } projectFile
+                && new ProjectFileWriter(projectFile.Edit).RemoveFileItems("**/" + HandlerName)
+            )
+            {
+                run.Report(
+                    Finding.Changed(
+                        "layouts.ruleHandlerItemRemoved",
+                        $"Removed the {HandlerName} item from {projectFile.Path}. v9 does not read the file.",
+                        [new Evidence(projectFile.Path, Symbol: HandlerName)]
                     )
                 );
             }
