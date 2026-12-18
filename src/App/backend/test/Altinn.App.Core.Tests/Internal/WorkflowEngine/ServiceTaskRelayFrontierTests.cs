@@ -313,7 +313,7 @@ public class ServiceTaskRelayFrontierTests
             services.GetRequiredService<AppImplementationFactory>(),
             Mock.Of<IAuthenticationContext>(),
             new AppIdentifier(Org, App),
-            Options.Create(new AppSettings()),
+            Options.Create(TestRuntimeConfiguration.AppSettings()),
             Mock.Of<IWorkflowCallbackTokenGenerator>(),
             new ProcessStepOptionsResolver([]),
             TestWorkflowDataEncryptor.Create(),

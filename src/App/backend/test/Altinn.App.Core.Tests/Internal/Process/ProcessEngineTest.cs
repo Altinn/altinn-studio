@@ -28,7 +28,6 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using AltinnCore.Authentication.Constants;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -262,7 +261,7 @@ public sealed partial class ProcessEngineTest
         };
 
         ClaimsPrincipal user = new(
-            new ClaimsIdentity(new List<Claim>() { new(AltinnCoreClaimTypes.AuthenticationLevel, "2") })
+            new ClaimsIdentity(new List<Claim>() { new(AltinnClaimTypes.AuthenticationLevel, "2") })
         );
 
         ProcessNextRequest processNextRequest = new ProcessNextRequest()
@@ -651,7 +650,7 @@ public sealed partial class ProcessEngineTest
         };
 
         ClaimsPrincipal user = new(
-            new ClaimsIdentity(new List<Claim>() { new(AltinnCoreClaimTypes.AuthenticationLevel, "2") })
+            new ClaimsIdentity(new List<Claim>() { new(AltinnClaimTypes.AuthenticationLevel, "2") })
         );
 
         var processNextRequest = new ProcessNextRequest()
@@ -723,9 +722,9 @@ public sealed partial class ProcessEngineTest
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -928,9 +927,9 @@ public sealed partial class ProcessEngineTest
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -1007,8 +1006,8 @@ public sealed partial class ProcessEngineTest
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
                 }
             )
         );
@@ -1631,8 +1630,8 @@ public sealed partial class ProcessEngineTest
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
                 }
             )
         );

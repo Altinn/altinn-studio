@@ -31,6 +31,9 @@ sealed class AppDescriptionReader : IAppSourceReader
 {
     private const int LastV8Major = 8;
 
+    // Where the build looks for the app's Dockerfile, in its order. The build's file system tells case apart.
+    private static readonly string[] DockerfilePaths = [AppPaths.Dockerfile, AppPaths.App + "/" + AppPaths.Dockerfile];
+
     // What describing one app may cost: an element applied to a project costs one, and so does each character of a
     // property's value and of the names an item lists. The project files of an app need a few thousand. Projects
     // past the limit are not read, so that a repository made to cost more does not.
@@ -46,8 +49,26 @@ sealed class AppDescriptionReader : IAppSourceReader
     private readonly SortedDictionary<string, (AppPath Path, List<ExportAttributeKind> Found)> _exportAttributes = new(
         StringComparer.Ordinal
     );
+    private readonly Dictionary<string, AppPath> _dockerfiles = new(StringComparer.Ordinal);
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
+
+    /// <summary>
+    /// Where the files it may need are, as patterns in which <c>*</c> stands for any part of one name and <c>**</c> for
+    /// any number of folders, such as <c>**/*.csproj</c>. <see cref="Needs"/> asks for no file that none of them
+    /// matches when case is ignored.
+    /// </summary>
+    public static IReadOnlyList<string> FilePatterns { get; } =
+    [
+        .. DockerfilePaths,
+        AppPaths.Spec,
+        "**/" + ExportAttributeUse.FileName,
+        "**/*.csproj",
+        "**/" + AppPaths.BuildPropsName,
+        "**/" + AppPaths.PackagesPropsName,
+        AppPaths.Index,
+        AppPaths.Ui + "/*/" + AppPaths.TaskSettingsFileName,
+    ];
 
     private enum FileKind
     {
@@ -59,7 +80,8 @@ sealed class AppDescriptionReader : IAppSourceReader
 
     /// <inheritdoc />
     public bool Needs(AppPath path) =>
-        IsSpecFile(path)
+        IsDockerfile(path)
+        || IsSpecFile(path)
         || IsAttributesFile(path)
         || Kind(path) != FileKind.Other
         || path.Equals(AppPaths.Index, StringComparison.OrdinalIgnoreCase)
@@ -68,7 +90,11 @@ sealed class AppDescriptionReader : IAppSourceReader
     /// <inheritdoc />
     public void Read(AppPath path, ReadOnlyMemory<byte> content)
     {
-        if (IsAttributesFile(path))
+        if (IsDockerfile(path))
+        {
+            _dockerfiles[path.Value] = path;
+        }
+        else if (IsAttributesFile(path))
         {
             _exportAttributes[path.Value] = (
                 path,
@@ -93,10 +119,30 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
     }
 
+    /// <summary>Describes the app whose files are at the paths, from the content of those it <see cref="Needs"/>.</summary>
+    /// <param name="paths">The path of every file of the app.</param>
+    /// <param name="content">The content of the file at a path, as UTF-8 bytes.</param>
+    public static AppDescription Describe(IEnumerable<AppPath> paths, Func<AppPath, ReadOnlyMemory<byte>> content)
+    {
+        var reader = new AppDescriptionReader();
+        foreach (AppPath path in paths)
+        {
+            if (reader.Needs(path))
+            {
+                reader.Read(path, content(path));
+            }
+        }
+
+        return reader.Build();
+    }
+
     /// <summary>Describes the app from the files read so far.</summary>
     public AppDescription Build() =>
         Describe() with
         {
+            Dockerfile = DockerfilePaths
+                .Select(name => _dockerfiles.TryGetValue(name, out AppPath? path) ? path : null)
+                .FirstOrDefault(path => path is not null),
             ExportAttributes =
             [
                 .. _exportAttributes.Values.SelectMany(file =>
@@ -207,6 +253,8 @@ sealed class AppDescriptionReader : IAppSourceReader
         string.Equals(path.FileName, ExportAttributeUse.FileName, StringComparison.Ordinal);
 
     private static bool IsSpecFile(AppPath path) => string.Equals(path.Value, AppPaths.Spec, StringComparison.Ordinal);
+
+    private static bool IsDockerfile(AppPath path) => Array.IndexOf(DockerfilePaths, path.Value) >= 0;
 
     private static FileKind Kind(AppPath path)
     {
@@ -327,7 +375,11 @@ sealed class AppDescriptionReader : IAppSourceReader
             ? new ProjectDescription.NotRead(path)
             : new ProjectDescription.WellFormed(
                 path,
-                [.. TargetFrameworks(properties)],
+                ProjectTargetFramework.Read(
+                    properties.TryGetValue("TargetFramework", out string? single) ? single : null,
+                    properties.TryGetValue("TargetFrameworks", out string? several) ? several : null
+                ),
+                AssemblyNameOf(path, properties),
                 [.. references],
                 [.. projectReferences],
                 project.References,
@@ -407,28 +459,17 @@ sealed class AppDescriptionReader : IAppSourceReader
         return string.Join("/", segments);
     }
 
-    private static List<string> TargetFrameworks(Dictionary<string, string?> properties)
+    // MSBuild names the assembly after the project when AssemblyName is empty.
+    private static string AssemblyNameOf(AppPath path, Dictionary<string, string?> properties)
     {
-        var frameworks = new List<string>();
-        if (!properties.TryGetValue("TargetFrameworks", out string? value) || value?.Trim().Length == 0)
+        if (properties.TryGetValue("AssemblyName", out string? value) && value?.Trim() is { Length: > 0 } name)
         {
-            properties.TryGetValue("TargetFramework", out value);
+            return name;
         }
 
-        if (value is null)
-        {
-            return frameworks;
-        }
-
-        foreach (string framework in value.Split(';'))
-        {
-            if (framework.Trim().Length > 0)
-            {
-                frameworks.Add(framework.Trim());
-            }
-        }
-
-        return frameworks;
+        string file = path.FileName;
+        int dot = file.LastIndexOf('.');
+        return dot > 0 ? file.Substring(0, dot) : file;
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;

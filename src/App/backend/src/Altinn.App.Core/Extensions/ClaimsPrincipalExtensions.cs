@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
-using AltinnCore.Authentication.Constants;
+using Altinn.App.Core.Constants;
 
 namespace Altinn.App.Core.Extensions;
 
@@ -32,31 +32,28 @@ public static class ClaimsPrincipalExtensions
     /// <summary>
     /// Get the org identifier string or null if it is not an org.
     /// </summary>
-    public static string? GetOrg(this ClaimsPrincipal user) => user.GetFirstOfType(AltinnCoreClaimTypes.Org);
+    public static string? GetOrg(this ClaimsPrincipal user) => user.GetFirstOfType(AltinnClaimTypes.Org);
 
     /// <summary>
     /// Returns the organization number of an org user or null if claim does not exist.
     /// </summary>
-    public static int? GetOrgNumber(this ClaimsPrincipal? user) =>
-        user.GetFirstOfTypeAsInt(AltinnCoreClaimTypes.OrgNumber);
+    public static int? GetOrgNumber(this ClaimsPrincipal? user) => user.GetFirstOfTypeAsInt(AltinnClaimTypes.OrgNumber);
 
     /// <summary>
     /// Return the userId as an int or null if UserId claim is not set
     /// </summary>
-    public static int? GetUserIdAsInt(this ClaimsPrincipal? user) =>
-        user.GetFirstOfTypeAsInt(AltinnCoreClaimTypes.UserId);
+    public static int? GetUserIdAsInt(this ClaimsPrincipal? user) => user.GetFirstOfTypeAsInt(AltinnClaimTypes.UserId);
 
     /// <summary>
     /// Returns the authentication level of the user.
     /// </summary>
     public static int GetAuthenticationLevel(this ClaimsPrincipal user) =>
-        user.GetFirstOfTypeAsInt(AltinnCoreClaimTypes.AuthenticationLevel) ?? 0;
+        user.GetFirstOfTypeAsInt(AltinnClaimTypes.AuthenticationLevel) ?? 0;
 
     /// <summary>
     /// Return the partyId as an int or null if PartyId claim is not set
     /// </summary>
-    public static int? GetPartyIdAsInt(this ClaimsPrincipal user) =>
-        user.GetFirstOfTypeAsInt(AltinnCoreClaimTypes.PartyID);
+    public static int? GetPartyIdAsInt(this ClaimsPrincipal user) => user.GetFirstOfTypeAsInt(AltinnClaimTypes.PartyId);
 
     private static string? GetFirstOfType(this ClaimsPrincipal? user, string type) =>
         user?.FindFirst(c => c.Type == type)?.Value;

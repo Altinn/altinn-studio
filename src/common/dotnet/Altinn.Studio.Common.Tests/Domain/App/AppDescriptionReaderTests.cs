@@ -41,7 +41,10 @@ public sealed class AppDescriptionReaderTests
         ProjectDescription.WellFormed project = WellFormed(Assert.Single(description.Projects));
         Assert.Same(project, description.AppProject);
         Assert.Equal("App/App.csproj", project.Path.Value);
-        Assert.Equal(["net8.0"], project.TargetFrameworks);
+        Assert.Equal(
+            "net8.0",
+            Assert.IsType<ProjectTargetFramework.Dotnet>(project.TargetFramework).Framework.ToString()
+        );
         Assert.Equal("net8.0", description.TargetFramework);
         Assert.Equal(
             [
@@ -200,6 +203,44 @@ public sealed class AppDescriptionReaderTests
         Assert.Equal(9, description.Library.Major);
         Assert.Equal(frontend, description.FrontendVersion?.Value);
         Assert.Equal(new PackageReference("Altinn.App.Api", "9.0.0"), description.LibraryReference);
+    }
+
+    // The project and the one version of the package it references give the line, whatever the generation, and the
+    // index page has no part in it. An app without a package has none.
+    [Theory]
+    [InlineData("9.0.0", null, nameof(AppDescription.FormsApp.LibraryV9OrLater), "9-11.0")]
+    [InlineData("9.0.0", "4", nameof(AppDescription.FormsApp.Inconsistent), "9-11.0")]
+    [InlineData("8.1.0", "4", nameof(AppDescription.FormsApp.LibraryV8OrEarlier), "8-11.0")]
+    [InlineData("[9.0.0,10.0.0)", null, nameof(AppDescription.FormsApp.LibraryV9OrLater), null)]
+    [InlineData(null, "4", nameof(AppDescription.FormsApp.LibraryV8OrEarlier), null)]
+    [InlineData("$(AltinnAppVersion)", "4", nameof(AppDescription.FormsApp.UnknownGeneration), null)]
+    public void Build_GivesTheLineOfTheProjectAndItsPackage(
+        string? version,
+        string? frontend,
+        string kind,
+        string? line
+    )
+    {
+        string reference = version is null
+            ? ""
+            : $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{version}\" /></ItemGroup>";
+        string project = $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              {reference}
+            </Project>
+            """;
+        var reader = new AppDescriptionReader();
+        Read(reader, "App/App.csproj", project);
+        if (frontend is not null)
+        {
+            Read(reader, "App/views/Home/Index.cshtml", Index(frontend));
+        }
+
+        var description = Assert.IsAssignableFrom<AppDescription.FormsApp>(reader.Build());
+
+        Assert.Equal(kind, description.GetType().Name);
+        Assert.Equal(line, description.BaseImageLine?.Name);
     }
 
     // A page that names no version, or one later than those that go with v8, contradicts nothing.
@@ -604,7 +645,10 @@ public sealed class AppDescriptionReaderTests
         );
         Assert.Equal("App/App.csproj", description.AppProject?.Path.Value);
         Assert.Equal(("Altinn.App.Core", "8.0.0", 8), Package(description));
-        Assert.Equal(["net8.0", "net9.0"], WellFormed(description.Projects[0]).TargetFrameworks);
+        Assert.Equal(
+            ["net8.0", "net9.0"],
+            Assert.IsType<ProjectTargetFramework.Several>(WellFormed(description.Projects[0]).TargetFramework).Monikers
+        );
         Assert.Null(description.TargetFramework);
     }
 
@@ -807,7 +851,6 @@ public sealed class AppDescriptionReaderTests
     public void Build_DescribesAnAppWithOnlyASpecFileAsACustomApp()
     {
         var reader = new AppDescriptionReader();
-        Assert.False(reader.Needs(AppPath.Parse("Dockerfile")));
         Read(reader, AppSpec.FilePath, SpecFile);
 
         var custom = Assert.IsType<AppDescription.CustomApp>(reader.Build());
@@ -1161,6 +1204,33 @@ public sealed class AppDescriptionReaderTests
         Assert.Empty(description.Projects);
         Assert.Null(description.AppProject);
         Assert.Null(description.TargetFramework);
+    }
+
+    [Fact]
+    public void Describe_ReadsTheFilesItNeedsAndNoOther()
+    {
+        var files = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["App/App.csproj"] = AppProject,
+            ["App/views/Home/Index.cshtml"] = Index("4"),
+            ["App/config/applicationmetadata.json"] = "{}",
+        };
+        var asked = new System.Collections.Generic.List<string>();
+
+        var description = AppDescriptionReader.Describe(
+            files.Keys.Select(AppPath.Parse),
+            path =>
+            {
+                asked.Add(path.Value);
+                return Encoding.UTF8.GetBytes(files[path.Value]);
+            }
+        );
+
+        var reader = new AppDescriptionReader();
+        Read(reader, "App/App.csproj", AppProject);
+        Read(reader, "App/views/Home/Index.cshtml", Index("4"));
+        Assert.Equal(reader.Build(), description);
+        Assert.Equal(["App/App.csproj", "App/views/Home/Index.cshtml"], asked);
     }
 
     [Theory]

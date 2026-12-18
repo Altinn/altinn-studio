@@ -253,11 +253,16 @@ sealed record ResourceAttributeTemplate(string Name, string Template);
 /// <summary>
 /// The runtime directory's subdirectories, which the runtime writes for every app. The forms app library loads
 /// <see cref="RuntimeConfiguration"/> and <see cref="AppSecrets"/> into its configuration, every JSON file in the order
-/// of their names, and each file of <see cref="ProvisionedSecrets"/> by its name.
+/// of their names. It reads the files of <see cref="ProvisionedSecrets"/> that it hosts by their names, and never as
+/// configuration, and loads every other JSON file there into its configuration as the settings of a service the
+/// platform provisioned for the app (<see cref="ConfigurationSource.ProvisionedServices"/>).
 /// </summary>
 /// <param name="RuntimeConfiguration">Runtime configuration, the highest source of configuration.</param>
 /// <param name="AppSecrets">The secrets from the service owner's vault that the app may read.</param>
-/// <param name="ProvisionedSecrets">Secrets we provision for the app.</param>
+/// <param name="ProvisionedSecrets">
+/// Secrets we provision for the app. Its files are the ones the forms app library hosts. The runtime writes the
+/// settings of each service it provisions for the app beside them, under a name of the service's own.
+/// </param>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
 #else
@@ -386,6 +391,13 @@ enum ConfigurationSource
 
     /// <summary>The app secrets in the runtime directory.</summary>
     AppSecrets,
+
+    /// <summary>
+    /// The services the platform provisioned for the app, such as a database: every JSON file in the runtime
+    /// directory's provisioned secrets that the forms app library does not host, one for each service, in the order of
+    /// their names.
+    /// </summary>
+    ProvisionedServices,
 
     /// <summary>The runtime configuration in the runtime directory.</summary>
     RuntimeConfiguration,

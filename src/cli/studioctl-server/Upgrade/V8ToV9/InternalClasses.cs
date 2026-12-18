@@ -241,8 +241,6 @@ internal static class InternalClasses
             "Altinn.App.Core.Features.Validation.Default",
             "Altinn.App.Core.Features.IValidator"
         ),
-        ["SecretsClient"] = new(Clients + ".KeyVault", "Altinn.App.Core.Internal.Secrets.ISecretsClient"),
-        ["SecretsLocalClient"] = new(Clients + ".KeyVault", "Altinn.App.Core.Internal.Secrets.ISecretsClient"),
         ["SendOnProcessNotEnded"] = new(
             "Altinn.App.Core.Features.Notifications.Cancellation",
             "Altinn.App.Core.Features.Notifications.Cancellation.ICancelInstantiationNotification"

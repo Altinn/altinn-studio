@@ -444,29 +444,34 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 "GetUserToken",
                 "calls IUserTokenProvider.GetUserToken"
             ),
-            (
-                "AltinnCore.Authentication.Utils.JwtTokenUtil",
-                "GetTokenFromContext",
-                "calls JwtTokenUtil.GetTokenFromContext"
-            ),
         ];
 
         private const string AuthorizationHeader = "Authorization";
         private const string ReadsAuthorizationHeader = "reads the Authorization header";
 
+        // The cookie with the user's token: General.RuntimeCookieName, and the default of AppSettings.RuntimeCookieName.
+        private const string RuntimeCookie = "AltinnStudioRuntime";
+        private const string ReadsRuntimeCookie = "reads the runtime cookie";
+
         private readonly IPropertySymbol? _httpContextUser;
         private readonly INamedTypeSymbol? _headerDictionary;
         private readonly IPropertySymbol? _authorization;
         private readonly IFieldSymbol? _authorizationName;
+        private readonly INamedTypeSymbol? _cookieCollection;
+        private readonly IPropertySymbol? _runtimeCookieName;
         private readonly Dictionary<IMethodSymbol, UserRead> _reads;
 
         private UserReads(
             IPropertySymbol? httpContextUser,
             INamedTypeSymbol? headerDictionary,
             IFieldSymbol? authorizationName,
+            INamedTypeSymbol? cookieCollection,
+            IPropertySymbol? runtimeCookieName,
             Dictionary<IMethodSymbol, UserRead> reads
         )
         {
+            _cookieCollection = cookieCollection;
+            _runtimeCookieName = runtimeCookieName;
             _httpContextUser = httpContextUser;
             _headerDictionary = headerDictionary;
             _authorization = headerDictionary
@@ -501,6 +506,12 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                     .GetTypeByMetadataName("Microsoft.Net.Http.Headers.HeaderNames")
                     ?.GetMembers(AuthorizationHeader)
                     .OfType<IFieldSymbol>()
+                    .FirstOrDefault(),
+                compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Http.IRequestCookieCollection"),
+                compilation
+                    .GetTypeByMetadataName("Altinn.App.Core.Configuration.AppSettings")
+                    ?.GetMembers("RuntimeCookieName")
+                    .OfType<IPropertySymbol>()
                     .FirstOrDefault(),
                 reads
             );
@@ -540,6 +551,15 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                     )
                         return new UserRead(ReadsAuthorizationHeader, false);
 
+                    if (
+                        method.Name == "TryGetValue"
+                        && IsCookieCollection(invocation.Instance?.Type)
+                        && invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == 0)
+                            is { } cookie
+                        && IsRuntimeCookieName(cookie.Value)
+                    )
+                        return new UserRead(ReadsRuntimeCookie, false);
+
                     return null;
                 }
                 case IPropertyReferenceOperation reference when !IsWritten(reference):
@@ -548,6 +568,14 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                         return new UserRead("reads HttpContext.User", false);
 
                     var instanceType = reference.Instance?.Type;
+                    if (
+                        reference.Property.IsIndexer
+                        && IsCookieCollection(instanceType)
+                        && reference.Arguments.Length > 0
+                        && IsRuntimeCookieName(reference.Arguments[0].Value)
+                    )
+                        return new UserRead(ReadsRuntimeCookie, false);
+
                     if (!IsHeaderDictionary(instanceType))
                         return null;
 
@@ -579,6 +607,27 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             _headerDictionary is not null
             && type is not null
             && (_comparer.Equals(type, _headerDictionary) || type.AllInterfaces.Contains(_headerDictionary, _comparer));
+
+        private bool IsCookieCollection(ITypeSymbol? type) =>
+            _cookieCollection is not null
+            && type is not null
+            && (_comparer.Equals(type, _cookieCollection) || type.AllInterfaces.Contains(_cookieCollection, _comparer));
+
+        // The name of the runtime cookie as a constant, such as General.RuntimeCookieName, or AppSettings.RuntimeCookieName.
+        private bool IsRuntimeCookieName(IOperation value)
+        {
+            while (value is IConversionOperation { IsImplicit: true } conversion)
+            {
+                value = conversion.Operand;
+            }
+
+            if (value.ConstantValue is { HasValue: true, Value: string name })
+                return string.Equals(name, RuntimeCookie, StringComparison.OrdinalIgnoreCase);
+
+            return value is IPropertyReferenceOperation property
+                && _runtimeCookieName is not null
+                && _comparer.Equals(property.Property.OriginalDefinition, _runtimeCookieName);
+        }
 
         private bool IsAuthorizationProperty(IPropertySymbol property, ITypeSymbol? instanceType) =>
             _authorization is not null

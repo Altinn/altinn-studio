@@ -4,13 +4,13 @@ using System.IO.Hashing;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
-using AltinnCore.Authentication.Constants;
 using static Altinn.App.Core.Features.Auth.Authenticated;
 
 namespace Altinn.App.Core.Tests.Features.Auth;
@@ -391,7 +391,7 @@ public class AuthenticatedTests
                 {
                     party = new Party()
                     {
-                        PartyId = ReadClaimInt(AltinnCoreClaimTypes.PartyID),
+                        PartyId = ReadClaimInt(AltinnClaimTypes.PartyId),
                         PartyTypeName = PartyType.Person,
                         OrgNumber = null,
                         SSN = "12345678901",
@@ -406,22 +406,22 @@ public class AuthenticatedTests
                         isAuthenticated: true,
                         appMetadata: TestAuthentication.NewApplicationMetadata(appMetadataOrg),
                         getSelectedPartyCookieValues: () =>
-                            [ReadClaimInt(AltinnCoreClaimTypes.PartyID).ToString(CultureInfo.InvariantCulture)],
+                            [ReadClaimInt(AltinnClaimTypes.PartyId).ToString(CultureInfo.InvariantCulture)],
                         getUserProfile: userId =>
                         {
-                            Assert.Equal(userId, ReadClaimInt(AltinnCoreClaimTypes.UserId));
+                            Assert.Equal(userId, ReadClaimInt(AltinnClaimTypes.UserId));
                             return Task.FromResult<UserProfile?>(
                                 new UserProfile
                                 {
-                                    UserId = ReadClaimInt(AltinnCoreClaimTypes.UserId),
-                                    PartyId = ReadClaimInt(AltinnCoreClaimTypes.PartyID),
+                                    UserId = ReadClaimInt(AltinnClaimTypes.UserId),
+                                    PartyId = ReadClaimInt(AltinnClaimTypes.PartyId),
                                     Party = party,
                                 }
                             );
                         },
                         lookupUserParty: partyId =>
                         {
-                            Assert.Equal(partyId, ReadClaimInt(AltinnCoreClaimTypes.PartyID));
+                            Assert.Equal(partyId, ReadClaimInt(AltinnClaimTypes.PartyId));
                             return Task.FromResult<Party?>(party);
                         },
                         lookupOrgParty: null!,
@@ -433,7 +433,7 @@ public class AuthenticatedTests
                 {
                     party = new Party()
                     {
-                        PartyId = ReadClaimInt(AltinnCoreClaimTypes.PartyID),
+                        PartyId = ReadClaimInt(AltinnClaimTypes.PartyId),
                         PartyTypeName = PartyType.Person,
                         OrgNumber = null,
                         SSN = "12345678901",
@@ -448,22 +448,22 @@ public class AuthenticatedTests
                         isAuthenticated: true,
                         appMetadata: TestAuthentication.NewApplicationMetadata(appMetadataOrg),
                         getSelectedPartyCookieValues: () =>
-                            [ReadClaimInt(AltinnCoreClaimTypes.PartyID).ToString(CultureInfo.InvariantCulture)],
+                            [ReadClaimInt(AltinnClaimTypes.PartyId).ToString(CultureInfo.InvariantCulture)],
                         getUserProfile: userId =>
                         {
-                            Assert.Equal(userId, ReadClaimInt(AltinnCoreClaimTypes.UserId));
+                            Assert.Equal(userId, ReadClaimInt(AltinnClaimTypes.UserId));
                             return Task.FromResult<UserProfile?>(
                                 new UserProfile
                                 {
-                                    UserId = ReadClaimInt(AltinnCoreClaimTypes.UserId),
-                                    PartyId = ReadClaimInt(AltinnCoreClaimTypes.PartyID),
+                                    UserId = ReadClaimInt(AltinnClaimTypes.UserId),
+                                    PartyId = ReadClaimInt(AltinnClaimTypes.PartyId),
                                     Party = party,
                                 }
                             );
                         },
                         lookupUserParty: partyId =>
                         {
-                            Assert.Equal(partyId, ReadClaimInt(AltinnCoreClaimTypes.PartyID));
+                            Assert.Equal(partyId, ReadClaimInt(AltinnClaimTypes.PartyId));
                             return Task.FromResult<Party?>(party);
                         },
                         lookupOrgParty: null!,
@@ -483,7 +483,7 @@ public class AuthenticatedTests
                         lookupUserParty: null!,
                         lookupOrgParty: orgNo =>
                         {
-                            Assert.Equal(orgNo, ReadClaim(AltinnCoreClaimTypes.OrgNumber));
+                            Assert.Equal(orgNo, ReadClaim(AltinnClaimTypes.OrgNumber));
                             return Task.FromResult<Party>(
                                 new Party
                                 {
@@ -514,7 +514,7 @@ public class AuthenticatedTests
                         lookupUserParty: null!,
                         lookupOrgParty: orgNo =>
                         {
-                            Assert.Equal(orgNo, ReadClaim(AltinnCoreClaimTypes.OrgNumber));
+                            Assert.Equal(orgNo, ReadClaim(AltinnClaimTypes.OrgNumber));
                             return Task.FromResult<Party>(
                                 new Party
                                 {

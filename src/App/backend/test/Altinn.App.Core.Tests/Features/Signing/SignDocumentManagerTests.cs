@@ -11,6 +11,7 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using static Altinn.App.Core.Features.Signing.Models.Signee;
 using Person = Altinn.Platform.Register.Models.Person;
@@ -718,6 +719,64 @@ public sealed class SignDocumentManagerTests : IDisposable
         );
 
         Assert.Equal(JsonSerializer.Serialize(expectedReversed), JsonSerializer.Serialize(reversedResult));
+    }
+
+    [Fact]
+    public async Task SynchronizeSigneeContextsWithSignDocuments_LogsIdsAndCountsButNoSigneeOrDocument()
+    {
+        var logger = new FakeLogger<SigningService>();
+        var manager = new SignDocumentManager(_altinnPartyClient.Object, _appMetadata.Object, logger);
+        PersonSignee personSignee = CreatePersonSignee("12345678901", "Test Person");
+        personSignee.Party.PartyId = 50001;
+        var signeeContext = CreateSigneeContext("Task_1", personSignee);
+        SignDocument personDocument = CreateSignDocument("12345678901", null, null);
+        personDocument.Id = "11111111-1111-1111-1111-111111111111";
+        SignDocument otherPersonDocument = CreateSignDocument("10987654321", null, null);
+        otherPersonDocument.Id = "22222222-2222-2222-2222-222222222222";
+        SignDocument orgDocument = CreateSignDocument(null, "310000001", null);
+        orgDocument.Id = "33333333-3333-3333-3333-333333333333";
+
+        await manager.SynchronizeSigneeContextsWithSignDocuments(
+            "Task_1",
+            [signeeContext],
+            [personDocument, otherPersonDocument, orgDocument],
+            CancellationToken.None
+        );
+
+        IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
+        FakeLogRecord synchronizing = Assert.Single(records, r => r.Message.StartsWith("Synchronizing"));
+        Assert.Equal(
+            "Synchronizing 1 signee contexts for parties 50001 with 3 sign documents "
+                + "11111111-1111-1111-1111-111111111111, 22222222-2222-2222-2222-222222222222, "
+                + "33333333-3333-3333-3333-333333333333 for task Task_1.",
+            synchronizing.Message
+        );
+        Assert.Contains(
+            records,
+            r =>
+                r.Message
+                == "Creating signee context from sign document 22222222-2222-2222-2222-222222222222 "
+                    + "for organization (null) for task Task_1."
+        );
+        Assert.Contains(
+            records,
+            r =>
+                r.Message
+                == "Creating signee context from sign document 33333333-3333-3333-3333-333333333333 "
+                    + "for organization 310000001 for task Task_1."
+        );
+        foreach (FakeLogRecord record in records)
+        {
+            Assert.DoesNotContain("12345678901", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("10987654321", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Person", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Organization", record.Message, StringComparison.Ordinal);
+            foreach (KeyValuePair<string, string?> pair in record.StructuredState ?? [])
+            {
+                Assert.DoesNotContain("12345678901", pair.Value ?? "", StringComparison.Ordinal);
+                Assert.DoesNotContain("10987654321", pair.Value ?? "", StringComparison.Ordinal);
+            }
+        }
     }
 
     private static byte[] ToBytes<T>(T obj)

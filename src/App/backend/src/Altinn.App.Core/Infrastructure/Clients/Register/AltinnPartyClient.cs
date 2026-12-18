@@ -2,15 +2,12 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -26,8 +23,6 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
     private readonly ILogger _logger;
     private readonly HttpClient _client;
     private readonly IServiceProvider _serviceProvider;
-    private readonly IAppMetadata _appMetadata;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly Telemetry? _telemetry;
 
     private readonly AuthenticationMethod _defaultAuthenticationMethod = StorageAuthenticationMethod.CurrentUser();
@@ -48,14 +43,11 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
     {
         _serviceProvider = serviceProvider;
         _logger = serviceProvider.GetRequiredService<ILogger<AltinnPartyClient>>();
-        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
-        _accessTokenGenerator = serviceProvider.GetRequiredService<IAccessTokenGenerator>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _client = httpClient;
         _client.BaseAddress = new Uri(platformSettings.ApiRegisterEndpoint);
-        _client.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);
         _client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
@@ -68,17 +60,11 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
     {
         using var activity = _telemetry?.StartGetPartyActivity(partyId);
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
         string endpointUrl = $"parties/{partyId}";
         JwtToken token = await GetAuthTokenResolver()
             .GetAccessToken(authenticationMethod ?? _defaultAuthenticationMethod, cancellationToken);
 
-        using HttpResponseMessage response = await _client.GetAsync(
-            token,
-            endpointUrl,
-            _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App),
-            cancellationToken
-        );
+        using HttpResponseMessage response = await _client.GetAsync(token, endpointUrl, cancellationToken);
 
         Party? party = response.StatusCode switch
         {
@@ -110,20 +96,13 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
     {
         using var activity = _telemetry?.StartLookupPartyActivity();
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
         string endpointUrl = "parties/lookup";
         JwtToken token = await GetAuthTokenResolver()
             .GetAccessToken(authenticationMethod ?? _defaultAuthenticationMethod, cancellationToken);
 
         using StringContent content = new(JsonSerializerPermissive.Serialize(partyLookup));
         content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-        using HttpResponseMessage response = await _client.PostAsync(
-            token,
-            endpointUrl,
-            content,
-            _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App),
-            cancellationToken
-        );
+        using HttpResponseMessage response = await _client.PostAsync(token, endpointUrl, content, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.OK)
         {
@@ -131,11 +110,9 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         }
 
         _logger.LogError(
-            "// Getting party with orgNo: {OrgNo} or ssn: {Ssn} failed with statuscode {StatusCode} - {Reason}",
-            partyLookup.OrgNo,
-            partyLookup.Ssn,
-            response.StatusCode,
-            await response.Content.ReadAsStringAsync(cancellationToken)
+            "Looking up a party by {LookupKey} failed with status code {StatusCode}",
+            partyLookup.Ssn is null ? "organization number" : "national identity number",
+            response.StatusCode
         );
 
         throw await PlatformHttpException.Create(response, cancellationToken);
@@ -149,24 +126,16 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         var query = new { data = new string[] { urn } };
         using var content = new StringContent(JsonSerializer.Serialize(query));
         content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
 
         JwtToken token = await GetAuthTokenResolver().GetAccessToken(_defaultAuthenticationMethod, cancellationToken);
 
-        using HttpResponseMessage response = await _client.PostAsync(
-            token,
-            endpointUrl,
-            content,
-            _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App),
-            cancellationToken
-        );
+        using HttpResponseMessage response = await _client.PostAsync(token, endpointUrl, content, cancellationToken);
         if (response.StatusCode != HttpStatusCode.OK)
         {
             _logger.LogError(
-                "// Getting partyId by URN {Urn} failed with statuscode {StatusCode} - {Reason}",
-                urn,
-                response.StatusCode,
-                await response.Content.ReadAsStringAsync(cancellationToken)
+                "Getting the party ID by a URN of type {UrnType} failed with status code {StatusCode}",
+                UrnType(urn),
+                response.StatusCode
             );
             throw await PlatformHttpException.Create(response, cancellationToken);
         }
@@ -179,7 +148,7 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         }
         if (listResponse.GetArrayLength() > 1)
         {
-            throw new InvalidOperationException($"Multiple parties found for URN {urn}");
+            throw new InvalidOperationException($"Multiple parties found for a URN of type {UrnType(urn)}");
         }
 
         var partyId = listResponse[0].GetProperty("partyId").GetInt32();
@@ -194,24 +163,16 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         var query = new { data = new string[] { urn } };
         using var content = new StringContent(JsonSerializer.Serialize(query));
         content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
 
         JwtToken token = await GetAuthTokenResolver().GetAccessToken(_defaultAuthenticationMethod, cancellationToken);
 
-        using HttpResponseMessage response = await _client.PostAsync(
-            token,
-            endpointUrl,
-            content,
-            _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App),
-            cancellationToken
-        );
+        using HttpResponseMessage response = await _client.PostAsync(token, endpointUrl, content, cancellationToken);
         if (response.StatusCode != HttpStatusCode.OK)
         {
             _logger.LogError(
-                "// Getting partyUuid by URN {Urn} failed with statuscode {StatusCode} - {Reason}",
-                urn,
-                response.StatusCode,
-                await response.Content.ReadAsStringAsync(cancellationToken)
+                "Getting the party UUID by a URN of type {UrnType} failed with status code {StatusCode}",
+                UrnType(urn),
+                response.StatusCode
             );
             throw await PlatformHttpException.Create(response, cancellationToken);
         }
@@ -224,10 +185,20 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         }
         if (listResponse.GetArrayLength() > 1)
         {
-            throw new InvalidOperationException($"Multiple parties found for URN {urn}");
+            throw new InvalidOperationException($"Multiple parties found for a URN of type {UrnType(urn)}");
         }
 
         var partyUuid = listResponse[0].GetProperty("partyUuid").GetGuid();
         return partyUuid;
+    }
+
+    /// <summary>
+    /// The URN without its value, such as <c>urn:altinn:person:identifier-no</c>. The value can be a national identity
+    /// number or an email address, which never go in telemetry.
+    /// </summary>
+    internal static string UrnType(string urn)
+    {
+        int lastSeparator = urn.LastIndexOf(':');
+        return lastSeparator > 0 ? urn[..lastSeparator] : "unknown";
     }
 }

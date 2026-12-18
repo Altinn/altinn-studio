@@ -253,6 +253,38 @@ public class PdfServiceTaskTests
     }
 
     [Theory]
+    [InlineData("PdfLayout", true)]
+    [InlineData("OtherLayout", false)]
+    public void ValidateConfiguration_Reads_Layouts_With_Comments_And_Trailing_Commas(string page, bool accepted)
+    {
+        // An app's own IAppResources may return the layout files as they are written
+        SetupAutoPdfTaskIds("pdfTask", []);
+        SetupUiFolder("pdfTask", UiFolder.WithPdfLayoutName);
+        _appResourcesMock
+            .Setup(x => x.GetLayoutsInFolder("pdfTask"))
+            .Returns(
+                $$"""
+                {
+                  // The page shown while the PDF is made
+                  "WaitingPage": {},
+                  /* The page the PDF draws */
+                  "{{page}}": { "data": { "layout": [], }, },
+                }
+                """
+            );
+
+        List<string> findings = Validate("pdfTask");
+        if (accepted)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Contains("no layout 'ui/pdfTask/layouts/PdfLayout.json'", Assert.Single(findings));
+        }
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData(" ")]
     public void ValidateConfiguration_Treats_A_Blank_PdfLayoutName_As_None(string pdfLayoutName)

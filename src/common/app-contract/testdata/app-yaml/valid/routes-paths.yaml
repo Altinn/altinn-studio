@@ -1,0 +1,6 @@
+# A name in a path can have a dot.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes:
+    paths: [/api/v1.0/]
