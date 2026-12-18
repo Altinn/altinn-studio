@@ -1,12 +1,9 @@
+# Each replica is guaranteed a quarter of a core and 384 MiB.
 apiVersion: altinn.studio/v1
 kind: App
 spec:
   scaling:
     vertical:
       fixed:
-        requests:
-          cpu: 250m
-          memory: 384Mi
-        limits:
-          cpu: "1"
-          memory: 1Gi
+        cpu: 250m
+        memory: 384Mi

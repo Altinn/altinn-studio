@@ -48,6 +48,41 @@ internal static class RemovedCorrespondenceApis
 
     // No type of v9 has a member by this name.
     private static readonly IReadOnlySet<string> _allowSystemDeleteAfter = Names("AllowSystemDeleteAfter");
+    private static readonly IReadOnlySet<string> _fieldTypes = Names(
+        "CorrespondenceRequest",
+        "CorrespondenceNotification",
+        "CorrespondenceAttachment"
+    );
+    private static readonly IReadOnlySet<string> _fieldMembers = Names(
+        "Sender",
+        "AllowSystemDeleteAfter",
+        "RequestedSendTime",
+        "DataLocationType"
+    );
+    private static readonly IReadOnlySet<string> _removedFieldEnums = Names(
+        "CorrespondenceDataLocationType",
+        "ICorrespondenceRequestBuilderSender"
+    );
+    private static readonly IReadOnlySet<string> _recipientWrapper = Names(
+        "CorrespondenceNotificationRecipientWrapper"
+    );
+    private static readonly IReadOnlySet<string> _recipientCalls = Names(
+        "WithRecipientToOverride",
+        "WithCorrespondenceNotificationRecipients"
+    );
+    private static readonly IReadOnlySet<string> _recipientMembers = Names(
+        "CustomNotificationRecipients",
+        "CustomRecipient"
+    );
+    private static readonly IReadOnlySet<string> _recipientInitTypes = Names(
+        "CorrespondenceNotification",
+        "CorrespondenceNotificationRecipient"
+    );
+    private static readonly IReadOnlySet<string> _recipientInitMembers = Names(
+        "CustomNotificationRecipients",
+        "CustomRecipient",
+        "IsReserved"
+    );
 
     /// <summary>
     /// What v8 took and did not send. A response that had <c>AllowSystemDeleteAfter</c> has it no longer either.
@@ -68,16 +103,8 @@ internal static class RemovedCorrespondenceApis
         file =>
             IgnoredCalls(file)
                 .Concat(MemberReferences(file.Root, _allowSystemDeleteAfter))
-                .Concat(
-                    InitializerMembers(
-                        file.Root,
-                        Names("CorrespondenceRequest", "CorrespondenceNotification", "CorrespondenceAttachment"),
-                        Names("Sender", "AllowSystemDeleteAfter", "RequestedSendTime", "DataLocationType")
-                    )
-                )
-                .Concat(
-                    Types(file.Root, Names("CorrespondenceDataLocationType", "ICorrespondenceRequestBuilderSender"))
-                )
+                .Concat(InitializerMembers(file.Root, _fieldTypes, _fieldMembers))
+                .Concat(Types(file.Root, _removedFieldEnums))
     );
 
     /// <summary>
@@ -103,29 +130,25 @@ internal static class RemovedCorrespondenceApis
             + "object: use IgnoreReservation on the correspondence request, not on the notification recipient. "
             + "Usages found:",
         file =>
-            Types(file.Root, Names("CorrespondenceNotificationRecipientWrapper"))
-                .Concat(Calls(file.Root, Names("WithRecipientToOverride", "WithCorrespondenceNotificationRecipients")))
-                .Concat(MemberReferences(file.Root, Names("CustomNotificationRecipients", "CustomRecipient")))
-                .Concat(
-                    InitializerMembers(
-                        file.Root,
-                        Names("CorrespondenceNotification", "CorrespondenceNotificationRecipient"),
-                        Names("CustomNotificationRecipients", "CustomRecipient", "IsReserved")
-                    )
-                )
+            Types(file.Root, _recipientWrapper)
+                .Concat(Calls(file.Root, _recipientCalls))
+                .Concat(MemberReferences(file.Root, _recipientMembers))
+                .Concat(InitializerMembers(file.Root, _recipientInitTypes, _recipientInitMembers))
     );
 
     // The calls of the methods v8 ignored that are not of the library's builder. CorrespondenceApis removed a call of
     // the builder, or told a person to remove it.
     private static IEnumerable<ApiUse> IgnoredCalls(ApiFile file) =>
-        from call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>()
-        let method = Method(call)
-        where
-            method is not null
-            && CorrespondenceBuilders.IgnoredMethods.Contains(method.Identifier.Text)
-            && !(
-                AppLibrary.Call(call) is var (receiver, _)
-                && CorrespondenceBuilders.Classify(call, receiver, file.Semantics, file.Names).IsBuilder
-            )
-        select new ApiUse(method, method.Identifier.Text);
+        !CSharpFileIndex.Of(file.Root).HasAnyIdentifier(CorrespondenceBuilders.IgnoredMethods)
+            ? []
+            : from call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            let method = Method(call)
+            where
+                method is not null
+                && CorrespondenceBuilders.IgnoredMethods.Contains(method.Identifier.Text)
+                && !(
+                    AppLibrary.Call(call) is var (receiver, _)
+                    && CorrespondenceBuilders.Classify(call, receiver, file.Semantics, file.Names).IsBuilder
+                )
+            select new ApiUse(method, method.Identifier.Text);
 }

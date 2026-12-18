@@ -63,6 +63,9 @@ func BuildRuntimeHelmRelease(app App) (map[string]any, error) {
 		"--commit", "app-commit",
 		"--deployment-id", "deployment-id", "--build-id", "1",
 	)
+	if app.ServiceOwnerHostNames != "" {
+		cmd.Args = append(cmd.Args, "--service-owner-host-names", app.ServiceOwnerHostNames)
+	}
 	cmd.Env = append(os.Environ(), "SUBSCRIPTION_KEY="+SubscriptionKey)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

@@ -29,6 +29,17 @@ internal static class TestProject
         CSharpProject? project
     ) => app.Given(analysis, new ProjectAnalysis(project, null));
 
+    public static CSharpProject WithLinkedSource(this CSharpProject project, string source)
+    {
+        var linked = CSharpSyntaxTree.ParseText(
+            source,
+            project.ParseOptions,
+            "Shared/Shared.cs",
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+        return new(project.ParseOptions, project.WithoutCode.AddSyntaxTrees(linked));
+    }
+
     public static CSharpProject Referencing(params (string Assembly, string Code)[] libraries) =>
         Referencing(CSharpDocument.WithoutProject, libraries);
 

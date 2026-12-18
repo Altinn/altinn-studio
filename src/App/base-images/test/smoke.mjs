@@ -1,7 +1,9 @@
 // Checks every tag's images as build.mjs built them, with the security settings the app chart gives an app on runtime
 // version 9 (charts/app/templates/deployment.yaml): the image's user, the globalization and time zone data, and that
-// the v9 app template builds and answers on the tag it names.
+// the v9 app template, built with the tag's app.Dockerfile, answers when it gets what the runtime gives a deployed app
+// (deployed.mjs).
 import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
@@ -14,6 +16,13 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { here, run } from '../images.mjs';
+import {
+  provisionedFile,
+  runtimeConfiguration,
+  setup,
+  startupValues,
+  writeRuntimeDirectory,
+} from './deployed.mjs';
 
 const user = '1654';
 const locked = [
@@ -56,7 +65,8 @@ try {
     run(['run', '--rm', ...locked, check]);
   }
 
-  const dockerfile = templateWithBuiltImages(join(work, 'app'));
+  copyTemplate(join(work, 'app'));
+  const dockerfile = defaultWithBuiltImages(join(work, 'default'));
   run(['build', '--tag', app, '--file', dockerfile, join(work, 'app')]);
 
   // The app's image has the labels of the base image it was built on, which the deploy reads.
@@ -78,29 +88,62 @@ try {
       );
   }
 
-  // What the template's version of the app libraries reads at startup, which the runtime gives a deployed app.
-  const secrets = join(work, 'secrets');
-  mkdirSync(secrets);
-  writeFileSync(join(secrets, 'maskinporten.json'), '{}');
-  writeFileSync(
-    join(secrets, 'app-codes.json'),
-    JSON.stringify({
-      AppCodes: {
-        WorkflowEngineCallback: [
-          {
-            Id: 'smoke',
-            Code: 'smoke-test-code-that-is-long-enough-to-sign',
-            IssuedAt: '2026-01-01T00:00:00Z',
-            ExpiresAt: '2100-01-01T00:00:00Z',
-          },
-        ],
+  // What the app libraries read at startup, which the runtime gives a deployed app: runtime version 9's setup, from
+  // the contract.
+  const deploy = {
+    environment: 'production',
+    org: 'ttd',
+    app: 'smoke-app',
+    appVersion: 'smoke',
+    instanceId: 'smoke',
+    runtimeVersion: '9',
+  };
+  const runtimeDirectory = join(work, 'runtime');
+  writeRuntimeDirectory(runtimeDirectory, deploy.environment, {
+    // A deployed app does not start without its Maskinporten client.
+    MaskinportenSettings: {
+      Authority: 'https://smoke.invalid/',
+      ClientId: 'smoke',
+      Jwk: {
+        ...generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' }),
+        kid: 'smoke',
+        alg: 'RS256',
+        use: 'sig',
       },
-    }),
-  );
-  // The container's user reads them as others, whatever the umask that created them.
-  for (const path of [work, secrets]) chmodSync(path, 0o755);
-  for (const file of ['maskinporten.json', 'app-codes.json']) chmodSync(join(secrets, file), 0o644);
+    },
+    AppCodes: {
+      WorkflowEngineCallback: [
+        {
+          Id: 'smoke',
+          Code: 'smoke-test-code-that-is-long-enough-to-sign',
+          IssuedAt: '2026-01-01T00:00:00Z',
+          ExpiresAt: '2100-01-01T00:00:00Z',
+        },
+      ],
+    },
+  });
+  chmodSync(work, 0o755);
+  const environment = startupValues(deploy);
+  const mounted = environment.ALTINN_RUNTIME_DIRECTORY;
 
+  // The setup of the libraries before 9.0.0-preview.19, which have no runtime version: the provisioned secrets in the
+  // directory RUNTIME_APP_SECRETS_DIR names, and the runtime configuration as environment variables. Remove it once
+  // the template is on 9.0.0-preview.19 or later.
+  Object.assign(environment, {
+    RUNTIME_APP_SECRETS_DIR: `${mounted}/${setup.runtimeDirectory.provisionedSecrets.name}`,
+    RUNTIME_APP_SECRETS_MASKINPORTEN_FILENAME: provisionedFile('MaskinportenSettings'),
+    RUNTIME_APP_SECRETS_APPCODES_FILENAME: provisionedFile('AppCodes'),
+  });
+  for (const { name, value } of runtimeConfiguration(deploy.environment))
+    environment[name.replaceAll(':', '__')] = value;
+  // The libraries before 9.0.0-rc.1 answer the health checks only on /health. Remove it with the setup above.
+  const startupPath = /"Altinn\.App\.Api" Version="9\.0\.0-preview\./.test(
+    readFileSync(join(work, 'app', 'App', 'App.csproj'), 'utf8'),
+  )
+    ? '/health'
+    : setup.health.startup.path;
+
+  const port = setup.ports.find((candidate) => candidate.name === 'http').port;
   run(
     [
       'run',
@@ -109,39 +152,30 @@ try {
       app,
       ...locked,
       '--tmpfs',
-      '/mnt/keys:mode=0777',
+      `${environment.ALTINN_KEYS_DIRECTORY}:mode=0777`,
       // z relabels the folder where SELinux enforces, so that the container can read it.
       '--volume',
-      `${secrets}:/mnt/app-secrets:ro,z`,
-      '--env',
-      'ALTINN_KEYS_DIRECTORY=/mnt/keys',
-      // Where the app listens: the runtime clears the port Microsoft's image sets, and gives Kestrel's endpoint.
-      '--env',
-      'ASPNETCORE_HTTP_PORTS=',
-      '--env',
-      'Kestrel__EndPoints__Http__Url=http://*:5005',
-      '--env',
-      'RUNTIME_APP_SECRETS_DIR=/mnt/app-secrets',
-      '--env',
-      'RUNTIME_APP_SECRETS_MASKINPORTEN_FILENAME=maskinporten.json',
-      '--env',
-      'RUNTIME_APP_SECRETS_APPCODES_FILENAME=app-codes.json',
+      `${runtimeDirectory}:${mounted}:ro,z`,
+      ...Object.entries(environment).flatMap(([name, value]) => ['--env', `${name}=${value}`]),
       '--publish',
-      '127.0.0.1::5005',
+      `127.0.0.1::${port}`,
       app,
     ],
     { capture: true },
   );
-  const port = run(['port', app, '5005/tcp'], { capture: true }).split('\n')[0].split(':').at(-1);
-  if (!(await answers(`http://127.0.0.1:${port}/health`))) {
+  const published = run(['port', app, `${port}/tcp`], { capture: true })
+    .split('\n')[0]
+    .split(':')
+    .at(-1);
+  if (!(await answers(`http://127.0.0.1:${published}${startupPath}`))) {
     run(['logs', app], { check: false });
-    throw new Error('The template app did not answer /health.');
+    throw new Error(`The template app did not answer ${startupPath}.`);
   }
   const log = run(['logs', app], { capture: true });
   if (log.includes('Overriding'))
     throw new Error(`Kestrel warned about the address the template app listens on:\n${log}`);
   console.log(
-    'The template app answers /health on the base images, without a warning from Kestrel.',
+    `The template app answers ${startupPath} on the base images, without a warning from Kestrel.`,
   );
 } finally {
   run(['rm', '--force', app], { capture: true, check: false });
@@ -165,11 +199,8 @@ function immutable(tag, name) {
   return image.immutable;
 }
 
-/**
- * Copies the v9 template as Designer copies it into a new app: its files in git, less those .releaseignore lists. Its
- * Dockerfile names the tags apps name, so the copy names the images just built instead.
- */
-function templateWithBuiltImages(target) {
+/** Copies the v9 template as Designer copies it into a new app: its files in git, less those .releaseignore lists. */
+function copyTemplate(target) {
   const template = join(here, '..', 'template', 'v9', 'src');
   const ignored = readFileSync(join(template, '.releaseignore'), 'utf8')
     .split(/\r?\n/)
@@ -183,9 +214,30 @@ function templateWithBuiltImages(target) {
     mkdirSync(dirname(join(target, file)), { recursive: true });
     copyFileSync(join(template, file), join(target, file));
   }
-  const dockerfile = join(target, 'Dockerfile');
-  const named = readFileSync(join(here, 'test', 'app.Dockerfile'), 'utf8');
-  writeFileSync(dockerfile, withBuiltImages(named));
+}
+
+/**
+ * The Dockerfile the build gives an app without one: the app.Dockerfile of the tag for the template's .NET
+ * version, with its .dockerignore beside it. It names the tags apps name, so the copy names the images just built
+ * instead.
+ */
+function defaultWithBuiltImages(target) {
+  const project = readFileSync(
+    join(here, '..', 'template', 'v9', 'src', 'App', 'App.csproj'),
+    'utf8',
+  );
+  const dotnet = project.match(/<TargetFramework>net(\d+\.\d+)<\/TargetFramework>/)?.[1];
+  const tag = [...new Set(built.map((image) => image.tag))].find((candidate) =>
+    candidate.endsWith(`-${dotnet}`),
+  );
+  if (!tag) throw new Error(`build.mjs built no tag for the template's .NET ${dotnet}`);
+  mkdirSync(target);
+  const dockerfile = join(target, 'app.Dockerfile');
+  writeFileSync(
+    dockerfile,
+    withBuiltImages(readFileSync(join(here, tag, 'app.Dockerfile'), 'utf8')),
+  );
+  copyFileSync(join(here, tag, 'app.Dockerfile.dockerignore'), `${dockerfile}.dockerignore`);
   return dockerfile;
 }
 

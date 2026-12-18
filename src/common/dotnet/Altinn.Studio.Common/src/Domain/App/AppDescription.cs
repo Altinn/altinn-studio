@@ -49,18 +49,39 @@ abstract record AppDescription
     /// </summary>
     public ValueList<ExportAttributeUse> ExportAttributes { get; internal init; } = [];
 
+    /// <summary>
+    /// The Dockerfile the build builds the app with: <c>Dockerfile</c>, or else <c>App/Dockerfile</c>, as the names are
+    /// written. It is <c>null</c> for an app with neither, which a release on a runtime version may be.
+    /// </summary>
+    public AppPath? Dockerfile { get; internal init; }
+
     /// <summary>The first target framework of <see cref="AppProject"/>, such as <c>net8.0</c>.</summary>
-    public string? TargetFramework =>
-        AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: > 0 } project
-            ? project.TargetFrameworks[0]
-            : null;
+    public string? TargetFramework => (AppProject as ProjectDescription.WellFormed)?.TargetFramework.First;
 
     /// <summary>
     /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
-    /// <c>deployment/app.yaml</c> and a runtime version that is not clear refuse a release, in that order.
+    /// <c>deployment/app.yaml</c>, a route path there under the path of the owner's apps, a runtime version that is not
+    /// clear and no Dockerfile where Studio's default does not fit refuse a release, in that order.
     /// </summary>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
-    public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);
+    /// <param name="owner">
+    /// The service owner the release is for, or <c>null</c> for an owner that is not a service owner, which has no host
+    /// where its apps answer under <c>/&lt;org&gt;/</c>.
+    /// </param>
+    public ReleaseDecision AcceptRelease(AppContract contract, ServiceOwnerCode? owner) =>
+        ReleaseDecision.Accept(this, contract, owner);
+
+    /// <summary>
+    /// Decides the runtime version of the app, and with it the setup the runtime gives it, whether or not a release of
+    /// it would be accepted. <see cref="AcceptRelease"/> refuses a release whose runtime version this refuses.
+    /// </summary>
+    /// <param name="contract">The contract, with the runtime versions this build knows.</param>
+    /// <param name="declared">
+    /// The runtime version of the forms app library that a developer declares for a local run, for an app whose files
+    /// do not show it, or <c>null</c> to decide from the files alone, as a release is decided.
+    /// </param>
+    public RuntimeVersionDecision DecideRuntimeVersion(AppContract contract, RuntimeVersion? declared = null) =>
+        RuntimeVersionDecision.Decide(this, contract, declared);
 
     // What the app has at deployment/app.yaml, or null for an app that cannot have the file.
     internal AppSpecFile? SpecFileOfApp =>
@@ -98,10 +119,22 @@ abstract record AppDescription
         /// </summary>
         public const int LastV8FrontendMajor = 4;
 
-        private FormsApp(ProjectDescription? appProject, ValueList<ProjectDescription> projects, AppSpecFile specFile)
+        private FormsApp(
+            ProjectDescription? appProject,
+            ValueList<ProjectDescription> projects,
+            AppSpecFile specFile,
+            FormsAppLibrary? library
+        )
             : base(appProject, projects)
         {
             SpecFile = specFile;
+            BaseImageLine =
+                appProject
+                    is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
+                && project.Path.Equals(AppPaths.Project, StringComparison.Ordinal)
+                && library?.SemanticVersion is { } version
+                    ? new BaseImageLine(version.Major, dotnet.Framework)
+                    : null;
         }
 
         /// <summary>
@@ -121,6 +154,14 @@ abstract record AppDescription
         public AppSpecFile SpecFile { get; }
 
         /// <summary>
+        /// The line of forms app base images the build gives: the major of the Altinn.App package and the .NET version
+        /// <see cref="AppPaths.Project"/> builds for. It is <c>null</c> when the app's project is another, does not
+        /// build for one <see cref="DotnetTargetFramework"/>, or references no package of one version. The index page
+        /// has no part in it. Studio has images, and a default Dockerfile, only for some lines, and none of v8.
+        /// </summary>
+        public BaseImageLine? BaseImageLine { get; }
+
+        /// <summary>
         /// A forms app written for v8 or earlier of the library. The package proves it. When no project in the
         /// repository references an Altinn.App package, the index page does, by loading an app frontend of version
         /// <see cref="LastV8FrontendMajor"/> or lower.
@@ -135,7 +176,7 @@ abstract record AppDescription
                 AppSpecFile specFile,
                 FormsAppLibrary? library
             )
-                : base(appProject, projects, specFile)
+                : base(appProject, projects, specFile, library)
             {
                 LibraryReference = libraryReference;
                 FrontendVersion = frontendVersion;
@@ -169,7 +210,7 @@ abstract record AppDescription
                 FormsAppLibrary library,
                 V9Description v9
             )
-                : base(appProject, projects, specFile)
+                : base(appProject, projects, specFile, library)
             {
                 LibraryReference = libraryReference;
                 FrontendVersion = frontendVersion;
@@ -205,7 +246,7 @@ abstract record AppDescription
                 AppSpecFile specFile,
                 FormsAppLibrary library
             )
-                : base(appProject, projects, specFile)
+                : base(appProject, projects, specFile, library)
             {
                 LibraryReference = libraryReference;
                 FrontendVersion = frontendVersion;
@@ -235,7 +276,7 @@ abstract record AppDescription
                 AppSpecFile specFile,
                 UnknownGenerationReason reason
             )
-                : base(appProject, projects, specFile)
+                : base(appProject, projects, specFile, library: null)
             {
                 LibraryReference = libraryReference;
                 FrontendVersion = frontendVersion;
@@ -341,7 +382,8 @@ abstract record ProjectDescription
     {
         internal WellFormed(
             AppPath path,
-            ValueList<string> targetFrameworks,
+            ProjectTargetFramework targetFramework,
+            string assemblyName,
             ValueList<PackageReference> packageReferences,
             ValueList<AppPath> projectReferences,
             ProjectReferenceItems declarations,
@@ -349,7 +391,8 @@ abstract record ProjectDescription
         )
             : base(path)
         {
-            TargetFrameworks = targetFrameworks;
+            TargetFramework = targetFramework;
+            AssemblyName = assemblyName;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
             Declarations = declarations;
@@ -362,8 +405,14 @@ abstract record ProjectDescription
         /// <summary>Reference declarations in the nearest <c>Directory.Build.props</c>, if it exists and parses.</summary>
         public ProjectReferenceItems? BuildPropsReferences { get; }
 
-        /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
-        public ValueList<string> TargetFrameworks { get; }
+        /// <summary>What the project builds for.</summary>
+        public ProjectTargetFramework TargetFramework { get; }
+
+        /// <summary>
+        /// The name of the assembly the project builds, as MSBuild gives it: <c>AssemblyName</c>, or else the project
+        /// file's name without <c>.csproj</c>.
+        /// </summary>
+        public string AssemblyName { get; }
 
         /// <summary>The packages the project references, in the order they are first included.</summary>
         public ValueList<PackageReference> PackageReferences { get; }

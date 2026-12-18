@@ -10,6 +10,8 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using KS.Fiks.Arkiv.Models.V1.Arkivering.Arkivmelding;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 
 namespace Altinn.App.Clients.Fiks.Tests.FiksArkiv;
@@ -292,6 +294,44 @@ public class FiksArkivDefaultPayloadGeneratorTest
         var validationResult = _xsdValidator.Validate(archiveMessageXml);
         Assert.Empty(validationResult.Errors);
         Assert.Empty(validationResult.Warnings);
+    }
+
+    [Fact]
+    internal async Task GeneratePayload_LogsTheMessageTypeDocumentCountInstanceAndTaskButNotTheRecord()
+    {
+        // Arrange: a person sends uploaded files in Development, where nothing is held back by the environment.
+        var testCase = TestCases.Select(x => (TestCase)x[0]).Single(x => x.TestIdentifier == "7") with
+        {
+            Owner = TestInstanceOwner.Person,
+        };
+        await using var fixture = CreateFixture(testCase);
+        var logger = new FakeLogger();
+        fixture.LoggerFactoryMock.Setup(x => x.CreateLogger(It.IsAny<string>())).Returns(logger);
+        var dataAccessor = Factories.DataAccessor(NewDefaultInstance(testCase.Owner));
+
+        // Act
+        await fixture.FiksArkivPayloadGenerator.GeneratePayload(
+            "Task_2",
+            testCase.Recipient,
+            FiksArkivConstants.MessageTypes.CreateArchiveRecord,
+            _now,
+            dataAccessor.Object
+        );
+
+        // Assert
+        IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
+        FakeLogRecord record = Assert.Single(records, r => r.Message.StartsWith("Generated archive record"));
+        Assert.Equal(
+            $"Generated archive record of type {FiksArkivConstants.MessageTypes.CreateArchiveRecord} with 5 documents "
+                + "for instance 12345/88d9baf8-2f9f-4e66-9a2f-7d345e60ed90 and task Task_2",
+            record.Message
+        );
+        foreach (FakeLogRecord r in records)
+        {
+            Assert.DoesNotContain(Factories.PersonNumber, r.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("receipt2.pdf", r.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("<", r.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

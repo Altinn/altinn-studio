@@ -49,11 +49,10 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
         _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
         _modelSerializationService = serviceProvider.GetRequiredService<ModelSerializationService>();
-        _platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        _platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _logger = serviceProvider.GetRequiredService<ILogger<DataClient>>();
         _telemetry = serviceProvider.GetService<Telemetry>();
         httpClient.BaseAddress = new Uri(_platformSettings.ApiStorageEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, _platformSettings.SubscriptionKey);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         httpClient.Timeout = Timeout.InfiniteTimeSpan;
@@ -821,10 +820,9 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         }
 
         _logger.LogError(
-            "Storing attachment for instance {InstanceId} failed with status code {StatusCode} - content {Content}",
+            "Storing attachment for instance {InstanceId} failed with status code {StatusCode}",
             instanceId,
-            response.StatusCode,
-            await response.Content.ReadAsStringAsync(cts.Token)
+            response.StatusCode
         );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
@@ -987,13 +985,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             instanceIdentifier,
             apiUrl
         );
-        using HttpResponseMessage response = await _client.PutAsync(
-            token,
-            apiUrl,
-            content: null,
-            platformAccessToken: null,
-            cts.Token
-        );
+        using HttpResponseMessage response = await _client.PutAsync(token, apiUrl, content: null, cts.Token);
         if (response.IsSuccessStatusCode)
         {
             // ! TODO: this null-forgiving operator should be fixed/removed for the next major release

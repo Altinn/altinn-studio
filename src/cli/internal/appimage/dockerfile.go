@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	pathpkg "path"
 	"path/filepath"
@@ -15,17 +16,58 @@ import (
 const dockerfileCopyMinFields = 4
 
 var (
+	errNoDefaultDockerfile = errors.New(
+		"this studioctl has no default Dockerfile for the app's line of base images; update studioctl",
+	)
 	errUnsupportedAppDockerfile = errors.New("unsupported app Dockerfile")
 	errExpectedMultiStage       = errors.New("expected a multi-stage Dockerfile")
 	errDockerfileStageNotFound  = errors.New("dockerfile stage not found")
 )
 
-func generateDockerfile(runRepo repoContext) (string, error) {
+// appDockerfile is the Dockerfile studioctl builds an app with: the app's own, or else Studio's default.
+type appDockerfile struct {
+	// Path is the app's own Dockerfile, empty for Studio's default.
+	Path string
+	// Name names the Dockerfile in errors.
+	Name string
+	// Dockerignore is Studio's default's own ignore file.
+	Dockerignore string
+	Content      []byte
+}
+
+// IsDefault reports whether the Dockerfile is Studio's default.
+func (d appDockerfile) IsDefault() bool { return d.Path == "" }
+
+func readAppDockerfile(appRoot string, studioDefault *DefaultDockerfile) (appDockerfile, error) {
+	path := filepath.Join(appRoot, "Dockerfile")
+	//nolint:gosec // G304: appRoot comes from repository detection and is constrained before use.
+	data, err := os.ReadFile(path)
+	if err == nil {
+		return appDockerfile{Path: path, Name: path, Dockerignore: "", Content: data}, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return appDockerfile{}, fmt.Errorf("read app Dockerfile: %w", err)
+	}
+	if studioDefault == nil {
+		return appDockerfile{}, fmt.Errorf("%w: %s", ErrDockerfileNotFound, path)
+	}
+	if studioDefault.Dockerfile == "" {
+		return appDockerfile{}, fmt.Errorf("%w: %s", errNoDefaultDockerfile, studioDefault.Line)
+	}
+	return appDockerfile{
+		Path:         "",
+		Name:         "Studio's default Dockerfile for " + studioDefault.Line,
+		Dockerignore: studioDefault.Dockerignore,
+		Content:      []byte(studioDefault.Dockerfile),
+	}, nil
+}
+
+func generateDockerfile(runRepo repoContext, dockerfile appDockerfile) (string, error) {
 	appProjectRel, err := relPathWithin(runRepo.BuildRoot, runRepo.AppProject)
 	if err != nil {
 		return "", err
 	}
-	buildImage, finalStage, err := appDockerfileGeneratedStages(runRepo.AppRoot)
+	buildImage, finalStage, err := appDockerfileGeneratedStages(dockerfile)
 	if err != nil {
 		return "", err
 	}
@@ -116,14 +158,8 @@ func generateDockerignore(runRepo repoContext) (string, error) {
 	return b.String(), nil
 }
 
-func appDockerfileGeneratedStages(appRoot string) (string, string, error) {
-	dockerfile := filepath.Join(appRoot, "Dockerfile")
-	//nolint:gosec // G304: appRoot comes from repository detection and is constrained before use.
-	data, err := os.ReadFile(dockerfile)
-	if err != nil {
-		return "", "", fmt.Errorf("read app Dockerfile: %w", err)
-	}
-
+func appDockerfileGeneratedStages(appDockerfile appDockerfile) (string, string, error) {
+	dockerfile, data := appDockerfile.Name, appDockerfile.Content
 	buildImage, err := namedStageImage(data, "build")
 	if err != nil {
 		return "", "", fmt.Errorf("%w: %s: %w", errUnsupportedAppDockerfile, dockerfile, err)
@@ -147,7 +183,7 @@ func appDockerfileGeneratedStages(appRoot string) (string, string, error) {
 	return buildImage, stage, nil
 }
 
-func appDockerfileWithConfigCopy(runRepo repoContext) (string, bool, error) {
+func appDockerfileWithConfigCopy(runRepo repoContext, appDockerfile appDockerfile) (string, bool, error) {
 	instruction, ok, err := appConfigCopyInstruction(runRepo)
 	if err != nil {
 		return "", false, err
@@ -156,12 +192,7 @@ func appDockerfileWithConfigCopy(runRepo repoContext) (string, bool, error) {
 		return "", false, nil
 	}
 
-	dockerfile := filepath.Join(runRepo.AppRoot, "Dockerfile")
-	//nolint:gosec // G304: appRoot comes from repository detection and is constrained before use.
-	data, err := os.ReadFile(dockerfile)
-	if err != nil {
-		return "", false, fmt.Errorf("read app Dockerfile: %w", err)
-	}
+	dockerfile, data := appDockerfile.Name, appDockerfile.Content
 	if dockerfileCopiesAppConfigToOutput(string(data)) {
 		return "", false, nil
 	}

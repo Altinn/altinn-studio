@@ -389,6 +389,23 @@
       "ignoreUnstable": false
     },
     {
+      "description": "The Agent images install the newest SDK of each .NET major that something they build pins in global.json, so the SDKs move in one pull request, each within its major",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["agents/Dockerfile"],
+      "matchPackageNames": ["dotnet-sdk"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Agent image .NET SDKs",
+      "groupSlug": "agents-dotnet-sdks"
+    },
+    {
+      "description": "A new .NET major in the Agent images is an SDK of its own, added by hand when global.json first pins it",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["agents/Dockerfile"],
+      "matchPackageNames": ["dotnet-sdk"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "matchFileNames": ["src/Runtime/localtest/**"],
       "additionalBranchPrefix": "localtest/",
       "commitMessageSuffix": " (localtest)"

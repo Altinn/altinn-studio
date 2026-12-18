@@ -1,0 +1,7 @@
+# expect: /spec/identity/workload 7:5-7:13 UnknownField name=workload known=azure
+# expect: /spec/identity 7:5-7:17 NotOneOf choices=azure
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  identity:
+    workload: {}

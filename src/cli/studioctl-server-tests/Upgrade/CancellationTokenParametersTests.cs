@@ -118,6 +118,29 @@ public sealed class CancellationTokenParametersTests
 
     private static TestApp App(string code, string path = Path) => TestApp.Empty().WithFile(path, Usings + code);
 
+    [Fact]
+    public async Task AddsTheTokenWhenALinkedPartialDeclarationListsTheInterface()
+    {
+        var project = _v8.Value.WithLinkedSource(
+            Usings + "public partial class MyCalculator : IOrderDetailsCalculator { }"
+        );
+        var app = App(
+            Calculator.Replace(
+                "class MyCalculator : IOrderDetailsCalculator",
+                "partial class MyCalculator",
+                StringComparison.Ordinal
+            )
+        );
+
+        var run = await UpgradeRun.Of(V8App.Snapshot(app, true, () => project), new CancellationTokenParameters());
+
+        Assert.Contains(
+            "String? language, CancellationToken cancellationToken = default)",
+            run.Text(Path),
+            StringComparison.Ordinal
+        );
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

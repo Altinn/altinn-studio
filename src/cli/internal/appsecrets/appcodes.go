@@ -15,7 +15,7 @@ const (
 	devCodeID = "local-dev"
 
 	// devWorkflowEngineCallbackCode and devNotificationCallbackCode are the development codes themselves.
-	// Callback tokens are signed with HMAC-SHA256, so the app libraries refuse anything shorter than 16 bytes.
+	// Callback tokens are signed with HMAC-SHA256, so the app libraries refuse anything shorter than 32 bytes.
 	devWorkflowEngineCallbackCode = "LOCAL-DEV-ONLY-workflow-engine-callback-secret"
 	devNotificationCallbackCode   = "LOCAL-DEV-ONLY-notification-callback-secret"
 

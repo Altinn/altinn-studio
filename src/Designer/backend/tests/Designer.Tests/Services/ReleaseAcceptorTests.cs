@@ -50,6 +50,7 @@ public class ReleaseAcceptorTests
     public async Task Accept_GivesAnAppFromBeforeTheContractAReleaseWithoutRuntimeVersion(string libraryVersion)
     {
         _files["App/App.csproj"] = Project(libraryVersion);
+        _files["Dockerfile"] = "FROM scratch";
 
         var version = Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(await Accept());
 
@@ -329,6 +330,38 @@ public class ReleaseAcceptorTests
         Assert.Equal("replicaCount", problem.Values["name"]);
     }
 
+    // Each app of the repository's owner answers under its own path under /<org>/, so a route there takes another's.
+    // The release is for the owner, and the file reads the same for every owner, so the release refuses it.
+    [Fact]
+    public async Task Accept_StopsForARouteUnderThePathOfTheOwnersApps()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _files["deployment/app.yaml"] =
+            DeploymentHeader
+            + "spec:\n  routes:\n    paths: [/api/, /ttd/other-app/]\n"
+            + "  environments:\n    tt02:\n      routes:\n        paths: [/ttd/]\n";
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.AppSpecInvalid, ex.Code);
+        Assert.Collection(
+            ex.Problems,
+            problem =>
+            {
+                Assert.Equal("RoutePathOfApps", problem.Kind);
+                Assert.Equal("/spec/routes/paths/1", problem.Path);
+                Assert.Equal("/ttd/other-app/", problem.Values["value"]);
+                Assert.Equal("/ttd/", problem.Values["appsPath"]);
+            },
+            problem =>
+            {
+                Assert.Equal("RoutePathOfApps", problem.Kind);
+                Assert.Equal("/spec/environments/tt02/routes/paths/0", problem.Path);
+                Assert.Equal("/ttd/", problem.Values["value"]);
+            }
+        );
+    }
+
     // The frontend picks the text for a file that is not YAML by the name of the reason.
     [Fact]
     public async Task Accept_SaysWhyADeploymentFileIsNotYaml()
@@ -403,10 +436,43 @@ public class ReleaseAcceptorTests
     public async Task Accept_ReadsAPathWithCharactersAUrlWouldEndAt()
     {
         _files["App/App#1.csproj"] = Project("9.0.0");
+        _files["Dockerfile"] = "FROM scratch";
 
         var version = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
 
         Assert.Equal(9, version.RuntimeVersion.Number);
+    }
+
+    [Fact]
+    public async Task Accept_GivesAV9AppWithoutADockerfileStudiosDefault()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+
+        var release = Assert.IsType<AcceptedRelease.OnRuntimeVersion>(await Accept());
+
+        Assert.Equal("9-11.0", Assert.IsType<ReleaseDockerfile.FormsAppDefault>(release.Dockerfile).Line.Name);
+    }
+
+    [Theory]
+    [InlineData("9.0.0", "", "NoBaseImageLine")]
+    [InlineData(
+        "9.0.0",
+        "<TargetFramework>net11.0</TargetFramework><AssemblyName>Altinn.App</AssemblyName>",
+        "OtherAssemblyName"
+    )]
+    [InlineData("8.11.0", "<TargetFramework>net8.0</TargetFramework>", "NotOnRuntimeVersion")]
+    public async Task Accept_RefusesAnAppWithoutADockerfileThatTheDefaultDoesNotFit(
+        string libraryVersion,
+        string properties,
+        string kind
+    )
+    {
+        _files["App/App.csproj"] = Project(libraryVersion, properties);
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(Accept);
+
+        Assert.Equal(ReleaseErrorCodes.DockerfileMissing, ex.Code);
+        Assert.Equal(kind, Assert.Single(ex.Problems).Kind);
     }
 
     [Theory]
@@ -515,6 +581,7 @@ public class ReleaseAcceptorTests
     public async Task Accept_DoesNotReadAPathThatLeavesTheApp()
     {
         _entries.Add(File("app/../App/App.csproj", Project("9.0.0")));
+        _files["Dockerfile"] = "FROM scratch";
 
         Assert.IsType<AcceptedRelease.WithoutRuntimeVersion>(await Accept());
     }
@@ -639,8 +706,13 @@ public class ReleaseAcceptorTests
         return header;
     }
 
-    private static string Project(string libraryVersion) =>
-        $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>";
+    private static string Project(
+        string libraryVersion,
+        string properties = "<TargetFramework>net11.0</TargetFramework>"
+    ) =>
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><AssemblyName>Altinn.Application</AssemblyName>"
+        + $"{properties}</PropertyGroup>"
+        + $"<ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"{libraryVersion}\" /></ItemGroup></Project>";
 
     // A body that never sends more, as a stalled connection would.
     private sealed class StalledStream : Stream

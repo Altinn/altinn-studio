@@ -291,10 +291,11 @@ func TestRuntimeVersion9ListensWhereTheContractSays(t *testing.T) {
 	}
 }
 
-// Version 9's runtime directory and keys are where the contract's startup values say, and the runtime directory has
-// the contract's files.
+// Version 9's runtime directory and keys are where the contract's startup values say. Runtime configuration and the
+// app's secrets have the contract's files, and the provisioned secrets are every file of the app's Secret, so that a
+// service the platform provisions for the app reaches it with no change to the chart.
 func TestRuntimeVersion9MountsTheContractsRuntimeDirectory(t *testing.T) {
-	_, setup, manifests := renderRuntime(t)
+	fixture, setup, manifests := renderRuntime(t)
 	pod := object[appsv1.Deployment](t, manifests, "Deployment").Spec.Template.Spec
 	directories := map[string]string{}
 	for _, value := range setup.StartupValues {
@@ -306,48 +307,67 @@ func TestRuntimeVersion9MountsTheContractsRuntimeDirectory(t *testing.T) {
 	for _, mount := range pod.Containers[0].VolumeMounts {
 		mounts[mount.Name] = mount.MountPath
 	}
-	if got, want := mounts["runtime-directory"], directories["ALTINN_RUNTIME_DIRECTORY"]; got != want {
-		t.Errorf("the runtime directory is at %s, the contract says %s", got, want)
-	}
 	if got, want := mounts["datakeys"], directories["ALTINN_KEYS_DIRECTORY"]; got != want {
 		t.Errorf("the keys are at %s, the contract says %s", got, want)
 	}
-
-	var paths []string
+	volumes := map[string]corev1.Volume{}
 	for _, volume := range pod.Volumes {
-		if volume.Name != "runtime-directory" {
-			continue
-		}
-		for _, source := range volume.Projected.Sources {
-			var items []corev1.KeyToPath
-			if source.ConfigMap != nil {
-				items = source.ConfigMap.Items
-			}
-			if source.Secret != nil {
-				items = source.Secret.Items
-			}
-			for _, item := range items {
-				paths = append(paths, item.Path)
-			}
-		}
+		volumes[volume.Name] = volume
 	}
-	var files []string
+
+	runtimeDirectory := directories["ALTINN_RUNTIME_DIRECTORY"]
 	for _, directory := range []app.Subdirectory{
 		setup.RuntimeDirectory.RuntimeConfiguration,
 		setup.RuntimeDirectory.AppSecrets,
 		setup.RuntimeDirectory.ProvisionedSecrets,
 	} {
+		if got, want := mounts[directory.Name], runtimeDirectory+"/"+directory.Name; got != want {
+			t.Errorf("%s is at %s, the contract says %s", directory.Name, got, want)
+		}
+	}
+
+	// A file the contract has as optional is in a source that is optional, so a pod starts without it.
+	mounted := func(name string) []string {
+		volume := volumes[name]
+		var items []corev1.KeyToPath
+		optional := false
+		switch {
+		case volume.ConfigMap != nil:
+			items = volume.ConfigMap.Items
+			optional = volume.ConfigMap.Optional != nil && *volume.ConfigMap.Optional
+		case volume.Secret != nil:
+			items = volume.Secret.Items
+			optional = volume.Secret.Optional != nil && *volume.Secret.Optional
+		}
+		var paths []string
+		for _, item := range items {
+			paths = append(paths, fmt.Sprintf("%s optional=%v", item.Path, optional))
+		}
+		slices.Sort(paths)
+		return paths
+	}
+	for _, directory := range []app.Subdirectory{
+		setup.RuntimeDirectory.RuntimeConfiguration,
+		setup.RuntimeDirectory.AppSecrets,
+	} {
+		var files []string
 		for _, file := range directory.Files {
 			// Nothing in the runtime cluster provides the service owner's file yet, so the chart mounts none.
 			if file.Name != "30-service-owner.json" {
-				files = append(files, directory.Name+"/"+file.Name)
+				files = append(files, fmt.Sprintf("%s optional=%v", file.Name, file.Optional))
 			}
 		}
+		slices.Sort(files)
+		if got := mounted(directory.Name); !slices.Equal(got, files) {
+			t.Errorf("%s:\n  mounted:  %v\n  contract: %v", directory.Name, got, files)
+		}
 	}
-	slices.Sort(paths)
-	slices.Sort(files)
-	if !slices.Equal(paths, files) {
-		t.Errorf("runtime directory:\n  mounted:  %v\n  contract: %v", paths, files)
+
+	provisioned := volumes[setup.RuntimeDirectory.ProvisionedSecrets.Name].Secret
+	release := fixture.Org + "-" + fixture.App + "-deployment"
+	if provisioned == nil || provisioned.SecretName != release+"-secrets" || len(provisioned.Items) != 0 ||
+		(provisioned.Optional != nil && *provisioned.Optional) {
+		t.Errorf("the provisioned secrets are %+v, not the whole of the Secret %s-secrets", provisioned, release)
 	}
 }
 
@@ -376,16 +396,16 @@ func TestRuntimeVersion9GivesThePlatformProxyTheKey(t *testing.T) {
 	}
 }
 
-// A limit without a request reaches the Deployment without the chart's default request, which could be above the
-// limit. Kubernetes then takes the limit as the request.
-func TestRuntimeVersion9LimitWithoutRequest(t *testing.T) {
+// An amount the app spec guarantees replaces the chart's default request for its resource, keeps the default of the
+// other, and sets no limit.
+func TestRuntimeVersion9FixedAmount(t *testing.T) {
 	chart, _, fixtures := setup(t)
 	app := runtimeFixture(t, fixtures).In("tt02")
 	app.ImageLabels = map[string]string{
 		"studio.altinn.app-runtime.version":       "9",
 		"studio.altinn.forms-app.library.version": "9.0.0",
 		"studio.altinn.app.spec": `{"apiVersion":"altinn.studio/v1","kind":"App",` +
-			`"spec":{"scaling":{"vertical":{"fixed":{"limits":{"memory":"128Mi"}}}}}}`,
+			`"spec":{"scaling":{"vertical":{"fixed":{"memory":"128Mi"}}}}}`,
 	}
 	helmRelease, err := deploy.BuildRuntimeHelmRelease(app)
 	if err != nil {
@@ -396,9 +416,9 @@ func TestRuntimeVersion9LimitWithoutRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	resources := container(t, manifests).Resources
-	if _, ok := resources.Requests[corev1.ResourceMemory]; ok || resources.Requests.Cpu().String() != "50m" ||
-		resources.Limits.Memory().String() != "128Mi" {
-		t.Errorf("resources %+v, want the default CPU request, no memory request and the memory limit", resources)
+	if resources.Requests.Memory().String() != "128Mi" || resources.Requests.Cpu().String() != "50m" ||
+		len(resources.Limits) != 0 {
+		t.Errorf("resources %+v, want the memory, the default CPU request and no limit", resources)
 	}
 }
 

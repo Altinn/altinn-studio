@@ -28,6 +28,10 @@ internal interface IMigration
 /// <list type="bullet">
 /// <item><c>Reads</c>: the files as the migrations before this one left them.</item>
 /// <item>
+/// <c>ReadsApp</c>: the app as the migrations before this one left it, as the domain model describes it. It reads the
+/// files the description is read from.
+/// </item>
+/// <item>
 /// <c>ReadsSource</c>: the files as they were before the upgrade. It is for what the version being left said, which a
 /// later migration may remove, and it never makes this migration wait for another.
 /// </item>
@@ -58,6 +62,18 @@ internal sealed class MigrationBuilder
     public CSharpInput Reads(CSharpFiles files) => new(Declare(_reads, Compiled(_reads, files)), fromSource: false);
 
     public RawInput Reads(RawFiles files) => new(Declare(_reads, files), fromSource: false);
+
+    /// <summary>
+    /// Declares that the migration reads the app's <see cref="AppDescription"/> as the migrations before this one left
+    /// the app. It reads every file the description is read from, so it runs after each migration before it that edits
+    /// one.
+    /// </summary>
+    public AppInput ReadsApp()
+    {
+        foreach (var files in AppInput.Files)
+            Declare(_reads, files);
+        return new AppInput(this);
+    }
 
     public FileInput<T> ReadsSource<T>(AppFile<T> file)
         where T : class, IAppDocument => new(Declare(_sourceReads, file), fromSource: true);
@@ -175,6 +191,20 @@ internal sealed class FileSetInput<T>
 
     internal Declared<AppFileSet<T>> Declared { get; }
     internal bool FromSource { get; }
+}
+
+/// <summary>Reaches the description of the app a migration declared to read.</summary>
+internal sealed class AppInput
+{
+    /// <summary>The files <see cref="AppDescriptionReader"/> reads an app's description from.</summary>
+    internal static readonly ValueList<RawFiles> Files =
+    [
+        .. AppDescriptionReader.FilePatterns.Select(pattern => new RawFiles(pattern)),
+    ];
+
+    internal AppInput(MigrationBuilder by) => By = by;
+
+    internal MigrationBuilder By { get; }
 }
 
 /// <summary>Reaches a file a migration declared to edit.</summary>

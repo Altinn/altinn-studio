@@ -52,6 +52,81 @@ sealed class DockerfileWriter
     }
 
     /// <summary>
+    /// Writes <paramref name="text"/> in place of an instruction, on its first line, and leaves the indentation before it
+    /// and the line break after it as written.
+    /// </summary>
+    public void ReplaceInstruction(DockerfileInstruction instruction, string text)
+    {
+        SerializationCompat.ThrowIfNull(instruction, nameof(instruction));
+        SerializationCompat.ThrowIfNull(text, nameof(text));
+        _edit.Text.Replace(instruction.ContentStart, instruction.ContentEnd, text);
+    }
+
+    /// <summary>
+    /// Removes instructions with their lines and the comment lines directly above each, which are about it. Where that
+    /// leaves blank lines next to each other, one stays. Give all the instructions to remove in one call.
+    /// </summary>
+    public void RemoveInstructions(IEnumerable<DockerfileInstruction> instructions)
+    {
+        SerializationCompat.ThrowIfNull(instructions, nameof(instructions));
+        string text = _document.Content.Value;
+        ValueList<DockerfileLine> lines = _document.Lines;
+        var removed = new bool[lines.Count];
+        foreach (DockerfileInstruction instruction in instructions)
+        {
+            for (int line = instruction.FirstLineIndex; line <= instruction.LastLineIndex; line++)
+            {
+                removed[line] = true;
+            }
+
+            for (int line = instruction.FirstLineIndex - 1; line >= 0 && lines[line].IsComment(text); line--)
+            {
+                removed[line] = true;
+            }
+        }
+
+        bool keptBlank = true;
+        bool removedSince = false;
+        for (int line = 0; line < lines.Count; line++)
+        {
+            if (removed[line])
+            {
+                removedSince = true;
+                continue;
+            }
+
+            bool blank = lines[line].IsBlank(text);
+            if (blank && keptBlank && removedSince)
+            {
+                removed[line] = true;
+                continue;
+            }
+
+            keptBlank = blank;
+            removedSince = false;
+        }
+
+        int start = 0;
+        while (start < lines.Count)
+        {
+            if (!removed[start])
+            {
+                start++;
+                continue;
+            }
+
+            int end = start;
+            while (end + 1 < lines.Count && removed[end + 1])
+            {
+                end++;
+            }
+
+            _edit.Text.Replace(lines[start].Start, lines[end].Next, string.Empty);
+            start = end + 1;
+        }
+    }
+
+    /// <summary>
     /// Replaces references to a file name (such as <c>Altinn.App.dll</c>) when bounded by quotes, path separators,
     /// whitespace or the end of the text, leaving longer names untouched. Returns whether any reference was replaced.
     /// </summary>

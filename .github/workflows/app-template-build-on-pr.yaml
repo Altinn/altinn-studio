@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
     paths:
       - 'src/App/template/**'
+      - 'src/App/base-images/*/app.Dockerfile*'
       - '.github/workflows/app-template-build-on-pr.yaml'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -42,7 +43,16 @@ jobs:
           rsync . -rv --exclude-from=.releaseignore --exclude-from=.gitignore app-template-release
         working-directory: src/App/template/${{ matrix.template }}/src
 
+      # A template without a Dockerfile gives apps that are built with the default one for its app libraries' major
+      # and .NET version, as the deploy build does.
       - name: Docker build release
         run: |
-          docker build .
+          if [ -f Dockerfile ]; then
+            docker build .
+          else
+            dotnet=$(sed -n 's|.*<TargetFramework>net\([0-9.]*\)</TargetFramework>.*|\1|p' App/App.csproj | head -n 1)
+            docker build --file "$GITHUB_WORKSPACE/src/App/base-images/${TEMPLATE#v}-$dotnet/app.Dockerfile" .
+          fi
+        env:
+          TEMPLATE: ${{ matrix.template }}
         working-directory: src/App/template/${{ matrix.template }}/src/app-template-release

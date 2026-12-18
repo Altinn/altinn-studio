@@ -190,8 +190,10 @@ type HealthCheck struct {
 
 // StartupValue is an environment variable the runtime sets, in the order the runtime sets them.
 type StartupValue struct {
-	Name     string      `json:"name"`
-	Deployed ValueSource `json:"deployed"`
+	// LocalRun is where the value comes from in a local run, or nil when a local run does not set it.
+	LocalRun *ValueSource `json:"localRun,omitempty"`
+	Name     string       `json:"name"`
+	Deployed ValueSource  `json:"deployed"`
 }
 
 // ValueSource is where a startup value comes from in a deploy. One field is set. A template has the placeholders
@@ -201,7 +203,15 @@ type ValueSource struct {
 	Value         *string        `json:"value,omitempty"`
 	ByEnvironment *ByEnvironment `json:"byEnvironment,omitempty"`
 	Format        *string        `json:"format,omitempty"`
-	Attributes    []Attribute    `json:"attributes,omitempty"`
+	// Studioctl is, in a local run, a value studioctl chooses, such as a directory it creates.
+	Studioctl  *StudioctlSource `json:"studioctl,omitempty"`
+	Attributes []Attribute      `json:"attributes,omitempty"`
+}
+
+// StudioctlSource is a value studioctl chooses in a local run.
+type StudioctlSource struct {
+	// Optional is whether studioctl may leave the value unset.
+	Optional bool `json:"optional"`
 }
 
 // ByEnvironment is a value for each of some environments, by the names Designer uses, and Otherwise for the rest.
@@ -369,15 +379,8 @@ func (v RuntimeVersionSetup) check() error {
 			return fmt.Errorf("%w: the path %q does not start with /", errInvalidContract, path)
 		}
 	}
-	names := map[string]bool{}
-	for _, value := range v.StartupValues {
-		if value.Name == "" || names[value.Name] {
-			return fmt.Errorf("%w: a startup value has no name, or one that is there twice", errInvalidContract)
-		}
-		names[value.Name] = true
-		if err := value.Deployed.check(); err != nil {
-			return fmt.Errorf("startup value %s: %w", value.Name, err)
-		}
+	if err := v.checkStartupValues(); err != nil {
+		return err
 	}
 	for _, directory := range []Subdirectory{
 		v.RuntimeDirectory.RuntimeConfiguration, v.RuntimeDirectory.AppSecrets, v.RuntimeDirectory.ProvisionedSecrets,
@@ -453,23 +456,39 @@ func (v RuntimeVersionSetup) checkPortNames() error {
 	return nil
 }
 
-// One field is set.
-func (s ValueSource) check() error {
-	set := 0
-	if s.Value != nil {
-		set++
+func (v RuntimeVersionSetup) checkStartupValues() error {
+	names := map[string]bool{}
+	for _, value := range v.StartupValues {
+		if value.Name == "" || names[value.Name] {
+			return fmt.Errorf("%w: a startup value has no name, or one that is there twice", errInvalidContract)
+		}
+		names[value.Name] = true
+		if err := value.Deployed.check(false); err != nil {
+			return fmt.Errorf("startup value %s: %w", value.Name, err)
+		}
+		if value.LocalRun != nil {
+			if err := value.LocalRun.check(true); err != nil {
+				return fmt.Errorf("startup value %s in a local run: %w", value.Name, err)
+			}
+		}
 	}
-	if s.ByEnvironment != nil {
-		set++
+	return nil
+}
+
+// One field is set. Only a local run has values studioctl chooses, and only a deploy has values by environment, or
+// the environment and the instance in a template.
+func (s ValueSource) check(localRun bool) error {
+	if s.sources() != 1 {
+		return fmt.Errorf(
+			"%w: a source sets one of value, byEnvironment, format, attributes and studioctl",
+			errInvalidContract,
+		)
 	}
-	if s.Format != nil {
-		set++
+	if localRun && s.ByEnvironment != nil {
+		return fmt.Errorf("%w: a local run has no environments to choose by", errInvalidContract)
 	}
-	if s.Attributes != nil {
-		set++
-	}
-	if set != 1 {
-		return fmt.Errorf("%w: a source sets one of value, byEnvironment, format and attributes", errInvalidContract)
+	if !localRun && s.Studioctl != nil {
+		return fmt.Errorf("%w: only a local run has values studioctl chooses", errInvalidContract)
 	}
 	templates := make([]string, 0, 1+len(s.Attributes))
 	if s.Format != nil {
@@ -482,8 +501,25 @@ func (s ValueSource) check() error {
 		if err := checkTemplate(template); err != nil {
 			return err
 		}
+		if localRun && (strings.Contains(template, "{environment}") || strings.Contains(template, "{instanceId}")) {
+			return fmt.Errorf("%w: %q names a deploy's environment or instance in a local run", errInvalidContract,
+				template)
+		}
 	}
 	return nil
+}
+
+// sources is how many of the fields are set.
+func (s ValueSource) sources() int {
+	set := 0
+	for _, isSet := range []bool{
+		s.Value != nil, s.ByEnvironment != nil, s.Format != nil, s.Attributes != nil, s.Studioctl != nil,
+	} {
+		if isSet {
+			set++
+		}
+	}
+	return set
 }
 
 // Each { starts one of the placeholders.

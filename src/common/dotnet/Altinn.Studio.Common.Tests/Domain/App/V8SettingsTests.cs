@@ -45,4 +45,38 @@ public sealed class V8SettingsTests
                 .Count()
         );
     }
+
+    [Fact]
+    public void TheRuntimeSettingsAreTheKeysThatV9GetsFromTheRuntime()
+    {
+        RuntimeVersionSetup nine = TestContract.Value.RuntimeVersions.Single(version => version.Version.Number == 9);
+        // An environment variable names a configuration key with __ where the key has :.
+        var startupKeys = nine
+            .StartupValues.Where(value => value.Name.Contains("__", StringComparison.Ordinal))
+            .Select(value => value.Name.Replace("__", ":", StringComparison.Ordinal));
+
+        Assert.Contains("Kestrel:EndPoints:Http:Url", startupKeys);
+        Assert.Equal(
+            nine.RuntimeConfiguration.Concat(nine.FormsApp.RuntimeConfiguration)
+                .Select(key => key.Name)
+                .Concat(startupKeys)
+                .OrderBy(key => key, StringComparer.Ordinal),
+            V8Settings
+                .RuntimeSettings.Select(setting => setting.Setting.Key)
+                .OrderBy(key => key, StringComparer.Ordinal)
+        );
+    }
+
+    [Theory]
+    [InlineData("GeneralSettings:HostName", "local.altinn.cloud", true)]
+    [InlineData("GeneralSettings:HostName", "altinn3local.no", false)]
+    [InlineData("GeneralSettings:HostName", "LOCAL.altinn.cloud", false)]
+    [InlineData("EFormidlingClientSettings:BaseUrl", "http://localhost:9093/api/", false)]
+    public void OnlyWhatV8GaveTheAppIsTheV8Value(string key, string value, bool isV8Value)
+    {
+        Assert.Equal(
+            isV8Value,
+            V8Settings.RuntimeSettings.Single(setting => setting.Setting.Key == key).IsV8Value(value)
+        );
+    }
 }

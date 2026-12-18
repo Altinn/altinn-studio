@@ -341,6 +341,168 @@ sealed class V9ProcessParser
     }
 
     /// <summary>
+    /// Parses the <c>signatureConfig</c> of a task, whatever its type: the sign action stores a signature in a task
+    /// of any type that has one. Gives <c>null</c> when the task has none.
+    /// </summary>
+    public bool TryParseSignatureConfig(
+        ProcessTaskEntry task,
+        out V9SignatureConfig? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        SerializationCompat.ThrowIfNull(task, nameof(task));
+        if (!ReferenceEquals(task.Document, _document))
+        {
+            throw new ArgumentException("The task is not from the document this parser reads.", nameof(task));
+        }
+
+        value = null;
+        if (
+            !ProcessTaskParsing.TryFindExtensionChild(
+                task,
+                ProcessTaskParsing.SignatureConfig,
+                out XmlSourceElement? config,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
+        if (config is null)
+        {
+            return true;
+        }
+
+        string path = ProcessTaskParsing.Path(task) + "/" + ProcessTaskParsing.SignatureConfig + "/";
+        if (
+            !TryFindSetting(task, config, path, ProcessTaskParsing.SignatureDataType, out var signatures, out problem)
+            || !TryFindSetting(
+                task,
+                config,
+                path,
+                ProcessTaskParsing.SigneeStatesDataType,
+                out var signeeStates,
+                out problem
+            )
+            || !TryFindSetting(task, config, path, ProcessTaskParsing.SigneeProvider, out var provider, out problem)
+            || !TryFindSetting(
+                task,
+                config,
+                path,
+                ProcessTaskParsing.RunDefaultValidator,
+                out var validator,
+                out problem
+            )
+        )
+        {
+            return false;
+        }
+
+        bool runs = false;
+        if (validator is not null)
+        {
+            // The app reads the value as XML writes a boolean.
+            switch (validator.Text.Trim())
+            {
+                case "true":
+                case "1":
+                    runs = true;
+                    break;
+                case "false":
+                case "0":
+                    break;
+                default:
+                    problem = new AppFileProblem(
+                        AppFileProblemKind.WrongType,
+                        path + ProcessTaskParsing.RunDefaultValidator,
+                        task.Document.Range(validator)
+                    );
+                    return false;
+            }
+        }
+
+        value = new V9SignatureConfig(
+            Named(signatures),
+            Named(signeeStates),
+            Named(provider) is not null,
+            runs,
+            validator is not null
+        );
+        return true;
+
+        static string? Named(XmlSourceElement? element) =>
+            element is null || element.Text.Length == 0 ? null : element.Text;
+    }
+
+    private static bool TryFindSetting(
+        ProcessTaskEntry task,
+        XmlSourceElement config,
+        string path,
+        string name,
+        out XmlSourceElement? found,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        if (ProcessTaskParsing.TryFindChild(config, name, out found, out var repeated))
+        {
+            problem = null;
+            return true;
+        }
+
+        problem = new AppFileProblem(AppFileProblemKind.Repeated, path + name, task.Document.Range(repeated));
+        return false;
+    }
+
+    /// <summary>
+    /// The actions a task lists, as written and in their order. The app frontend offers an action in a task that
+    /// lists it.
+    /// </summary>
+    public ValueList<string> Actions(ProcessTaskEntry task)
+    {
+        SerializationCompat.ThrowIfNull(task, nameof(task));
+        if (!ReferenceEquals(task.Document, _document))
+        {
+            throw new ArgumentException("The task is not from the document this parser reads.", nameof(task));
+        }
+
+        var actions = new System.Collections.Generic.List<string>();
+        foreach (XmlSourceElement extensions in task.Node.Children)
+        {
+            if (!extensions.Is(FormsProcess.BpmnNamespace, ProcessTaskParsing.ExtensionElements))
+            {
+                continue;
+            }
+
+            foreach (XmlSourceElement extension in extensions.Children)
+            {
+                if (!extension.Is(FormsProcess.AltinnNamespace, ProcessTaskParsing.TaskExtension))
+                {
+                    continue;
+                }
+
+                foreach (XmlSourceElement list in extension.Children)
+                {
+                    if (!list.Is(FormsProcess.AltinnNamespace, "actions"))
+                    {
+                        continue;
+                    }
+
+                    foreach (XmlSourceElement action in list.Children)
+                    {
+                        if (action.Is(FormsProcess.AltinnNamespace, "action"))
+                        {
+                            actions.Add(action.Text);
+                        }
+                    }
+                }
+            }
+        }
+
+        return [.. actions];
+    }
+
+    /// <summary>
     /// Whether <paramref name="task"/> has a single <c>altinn:taskExtension</c> whose elements match what
     /// <see cref="V9ProcessWriter.InsertServiceTask"/> writes for <paramref name="config"/>.
     /// </summary>
@@ -525,6 +687,53 @@ sealed record V9ProcessTask
 
     /// <summary>Whether a <c>pdf</c> service task declares <c>autoPdfTaskIds</c>.</summary>
     public bool HasAutoPdfTaskIds { get; }
+}
+
+/// <summary>
+/// The <c>signatureConfig</c> of a task as v9 of the app library reads it. Only the parser creates one.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9SignatureConfig
+{
+    internal V9SignatureConfig(
+        string? signatureDataType,
+        string? signeeStatesDataType,
+        bool hasSigneeProvider,
+        bool runDefaultValidator,
+        bool writesRunDefaultValidator
+    )
+    {
+        SignatureDataType = signatureDataType;
+        SigneeStatesDataType = signeeStatesDataType;
+        HasSigneeProvider = hasSigneeProvider;
+        RunDefaultValidator = runDefaultValidator;
+        WritesRunDefaultValidator = writesRunDefaultValidator;
+    }
+
+    /// <summary>The data type the task keeps its signatures in, or <c>null</c> when it names none.</summary>
+    public string? SignatureDataType { get; }
+
+    /// <summary>
+    /// The data type the task names for the state of its signees, or <c>null</c> when it names none. The task keeps
+    /// that state only when it has a signee provider too.
+    /// </summary>
+    public string? SigneeStatesDataType { get; }
+
+    /// <summary>Whether the task names a signee provider, which says who is to sign.</summary>
+    public bool HasSigneeProvider { get; }
+
+    /// <summary>
+    /// Whether the signing validator runs in the task: it requires the <c>minCount</c> of the signature data type,
+    /// and a signature from every signee of the signee provider. It does not run where the setting is not written.
+    /// </summary>
+    public bool RunDefaultValidator { get; }
+
+    /// <summary>Whether <c>runDefaultValidator</c> is written out.</summary>
+    public bool WritesRunDefaultValidator { get; }
 }
 
 /// <summary>A sequence flow of the process as v9 of the app library reads it. Only the parser creates one.</summary>

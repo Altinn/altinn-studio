@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
@@ -19,9 +20,12 @@ public sealed class PackageSourcesTests
         """;
 
     // A source answers from what it is given for each address, and that nothing is there for any other.
-    private sealed class FakeSource(Dictionary<string, string> documents) : HttpMessageHandler
+    private sealed class FakeSource(
+        Dictionary<string, string> documents,
+        Func<string, Task<HttpResponseMessage>>? respond = null
+    ) : HttpMessageHandler
     {
-        public List<string> Asked { get; } = [];
+        public ConcurrentQueue<string> Asked { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -29,12 +33,12 @@ public sealed class PackageSourcesTests
         )
         {
             var address = request.RequestUri?.AbsoluteUri ?? "";
-            Asked.Add(address);
-            return Task.FromResult(
-                documents.TryGetValue(address, out var document)
-                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(document) }
-                    : new HttpResponseMessage(HttpStatusCode.NotFound)
-            );
+            Asked.Enqueue(address);
+            if (documents.TryGetValue(address, out var document))
+                return Task.FromResult(
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(document) }
+                );
+            return respond?.Invoke(address) ?? Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
     }
 
@@ -295,6 +299,197 @@ public sealed class PackageSourcesTests
             token
         );
         Assert.Equal([rootUrl], fallbackSources);
+    }
+
+    [Fact]
+    public async Task AllPagesAreReadRegardlessOfMissingMalformedOrOldBounds()
+    {
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/altinn.app.api/index.json"] = """
+                {"items":[
+                  {"@id":"https://packages.test/old","lower":"1.0.0","upper":"8.9.9"},
+                  {"@id":"https://packages.test/missing"},
+                  {"@id":"https://packages.test/bad","lower":"bad","upper":"not-a-version"},
+                  {"@id":"https://packages.test/types","lower":2,"upper":{}}
+                ]}
+                """,
+                ["https://packages.test/old"] = $$"""{"items":[{{Leaf("8.0.0")}}]}""",
+                ["https://packages.test/missing"] = $$"""{"items":[{{Leaf("9.0.0")}}]}""",
+                ["https://packages.test/bad"] = $$"""{"items":[{{Leaf("9.1.0")}}]}""",
+                ["https://packages.test/types"] = $$"""{"items":[{{Leaf("9.2.0")}}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).Read(
+            "Altinn.App.Api",
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Empty(unread);
+        Assert.NotNull(package);
+        Assert.Equal(
+            ["8.0.0", "9.0.0", "9.1.0", "9.2.0"],
+            package.Versions.Select(version => version.Version.ToString())
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"items":[{"items":[]}]}""")]
+    [InlineData("""{"items":[{"items":[{"catalogEntry":{"version":"bad"}}]}]}""")]
+    public async Task ARegistrationWithoutValidVersionsDoesNotIdentifyAPackage(string index)
+    {
+        var source = new FakeSource(
+            new() { [Source] = ServiceIndex, ["https://packages.test/registration/example/index.json"] = index }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([Source], http).Read(
+            "Example",
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Null(package);
+        Assert.Empty(unread);
+    }
+
+    [Fact]
+    public async Task AFailedOldPageDiscardsTheEntireSourceAndKeepsOtherSources()
+    {
+        const string broken = "https://broken.test/v3/index.json";
+        var source = new FakeSource(
+            new()
+            {
+                [broken] =
+                    """{"resources":[{"@id":"https://broken.test/reg/","@type":"RegistrationsBaseUrl/3.6.0"}]}""",
+                ["https://broken.test/reg/altinn.app.api/index.json"] = $$"""
+                {"items":[
+                  {"@id":"https://broken.test/old","lower":"1.0.0","upper":"8.9.9"},
+                  {"items":[{{Leaf("9.1.0")}}]},
+                  {"@id":"https://broken.test/new","lower":"9.2.0","upper":"9.3.0"}
+                ]}
+                """,
+                ["https://broken.test/new"] = $$"""{"items":[{{Leaf("9.2.0")}}]}""",
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/altinn.app.api/index.json"] =
+                    $$"""{"items":[{"items":[{{Leaf("9.0.0")}}]}]}""",
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+
+        var (package, unread) = await new PackageSources([broken, Source], http).Read(
+            "Altinn.App.Api",
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.NotNull(package);
+        Assert.Equal(["9.0.0"], package.Versions.Select(version => version.Version.ToString()));
+        Assert.Equal($"{broken}: https://broken.test/old is not there.", Assert.Single(unread));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ParallelPageFailuresReportTheFirstInIndexOrderUnlessCanceled(bool cancel)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var first = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/example/index.json"] = """
+                {"items":[{"@id":"https://packages.test/first"},{"@id":"https://packages.test/second"}]}
+                """,
+            },
+            address =>
+            {
+                if (address == "https://packages.test/first")
+                    return first.Task;
+                if (address == "https://packages.test/second")
+                    second.SetResult();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+        var reading = new PackageSources([Source], http).Read("Example", cancellation.Token);
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+        if (cancel)
+            await cancellation.CancelAsync();
+        first.SetException(new HttpRequestException("first failed"));
+
+        if (cancel)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+        else
+        {
+            var (package, unread) = await reading;
+            Assert.Null(package);
+            Assert.Equal($"{Source}: first failed", Assert.Single(unread));
+        }
+    }
+
+    [Fact]
+    public async Task PagesAndPackageIndexesWaitForAConnectionBeforeStartingTheirHttpTimeout()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pages = Enumerable.Range(1, 17).Select(i => $$"""{"@id":"https://packages.test/page/{{i}}"}""");
+        var source = new FakeSource(
+            new()
+            {
+                [Source] = ServiceIndex,
+                ["https://packages.test/registration/example/index.json"] =
+                    $$"""{"items":[{{string.Join(",", pages)}}]}""",
+            },
+            async _ =>
+            {
+                await release.Task.WaitAsync(token);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"items":[]}""") };
+            }
+        );
+        using var http = new HttpMessageInvoker(source);
+        var sources = new PackageSources([Source], http);
+        var reading = sources.Read("Example", token);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var queued = sources.Read("Another", cancellation.Token);
+        await cancellation.CancelAsync();
+        var started = source.Asked.ToArray();
+        release.SetResult();
+
+        Assert.Equal(16, started.Count(address => address.Contains("/page/", StringComparison.Ordinal)));
+        Assert.DoesNotContain("https://packages.test/registration/another/index.json", started);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
+        Assert.Empty((await reading).Unread);
+        Assert.Contains("https://packages.test/page/17", source.Asked);
+    }
+
+    [Fact]
+    public async Task ANewDiscoveryReadsTheServiceIndexAgain()
+    {
+        var documents = new Dictionary<string, string>
+        {
+            [Source] = ServiceIndex,
+            ["https://packages.test/registration/example/index.json"] =
+                $$"""{"items":[{"items":[{{Leaf("1.0.0")}}]}]}""",
+            ["https://packages.test/new/example/index.json"] = $$"""{"items":[{"items":[{{Leaf("2.0.0")}}]}]}""",
+        };
+        using var http = new HttpMessageInvoker(new FakeSource(documents));
+        var token = TestContext.Current.CancellationToken;
+        var (before, _) = await new PackageSources([Source], http).Read("Example", token);
+        documents[Source] =
+            """{"resources":[{"@id":"https://packages.test/new/","@type":"RegistrationsBaseUrl/3.6.0"}]}""";
+
+        var (after, _) = await new PackageSources([Source], http).Read("Example", token);
+
+        Assert.NotNull(before);
+        Assert.NotNull(after);
+        Assert.Equal("1.0.0", Assert.Single(before.Versions).Version.ToString());
+        Assert.Equal("2.0.0", Assert.Single(after.Versions).Version.ToString());
     }
 
     private static PublishedPackage Package(string id, string[] versions) =>
