@@ -48,6 +48,7 @@ from agents.core import (
 from agents.graph.state import AgentState
 from agents.services.events import AgentEvent, permission_broker, sink
 from agents.services.git import git_ops, repo_manager
+from shared import telemetry
 from shared.telemetry import ERROR_TYPE, error_type
 from shared.utils.langfuse_utils import get_current_trace_id
 from shared.utils.logging_utils import get_logger
@@ -617,6 +618,7 @@ def _apply_result_to_state(
     result: LoopResult,
     ctx: LoopContext,
 ) -> None:
+    telemetry.record_loop_result(result.reason.value, result.turns)
     state.next_action = "stop"
 
     state.allow_app_changes = ctx.allow_app_changes

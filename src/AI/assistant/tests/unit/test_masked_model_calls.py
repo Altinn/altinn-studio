@@ -6,7 +6,7 @@ import json
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -158,7 +158,10 @@ async def test_every_model_call_of_a_run_uses_the_masker_of_the_session():
 
     session_id = uuid.uuid4().hex
     with patch.object(runner, "run_once", run_once):
-        await runner.run_in_background(cast(AgentState, SimpleNamespace(session_id=session_id)), MagicMock())
+        state = AgentState(
+            session_id=session_id, user_goal="", repo_path="", app_name="", developer="", repo_owner="", cost_org=""
+        )
+        await runner.run_in_background(state, MagicMock())
 
     with session_masker(session_id) as masker:
         assert used == [masker]
