@@ -153,7 +153,10 @@ public sealed class DockerfileDocumentTests
         );
 
         Assert.Equal(
-            [("RUN", "run apk add --no-cache npm", "apk add --no-cache npm", 3, 5), ("USER", "USER dotnet", "dotnet", 6, 6)],
+            [
+                ("RUN", "run apk add --no-cache npm", "apk add --no-cache npm", 3, 5),
+                ("USER", "USER dotnet", "dotnet", 6, 6),
+            ],
             document.Instructions.Select(i => (i.Keyword, i.Text, i.Arguments, i.Line, i.LastLine))
         );
     }
@@ -220,9 +223,7 @@ public sealed class DockerfileDocumentTests
         );
         var edit = document.Edit();
 
-        new DockerfileWriter(edit).RemoveInstructions(
-            document.Instructions.Where(i => i.Keyword is "RUN" or "USER")
-        );
+        new DockerfileWriter(edit).RemoveInstructions(document.Instructions.Where(i => i.Keyword is "RUN" or "USER"));
 
         Assert.Equal(
             """
