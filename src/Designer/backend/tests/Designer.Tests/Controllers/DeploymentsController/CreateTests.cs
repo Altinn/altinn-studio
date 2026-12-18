@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Designer.Models;
@@ -12,6 +13,7 @@ using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.GitOps;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
+using Altinn.Studio.Designer.TypedHttpClients.RuntimeGateway;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Controllers.DeploymentsController.Utils;
@@ -35,6 +37,7 @@ public class CreateTests
 {
     private readonly MockServerFixture _mockServerFixture;
     private readonly Mock<IGitOpsConfigurationManager> _gitOpsConfigurationManagerMock;
+    private readonly Mock<IRuntimeGatewayClient> _runtimeGatewayClientMock;
 
     private static string VersionPrefix(string org, string repository) =>
         $"/designer/api/{org}/{repository}/deployments";
@@ -48,6 +51,17 @@ public class CreateTests
     {
         _mockServerFixture = mockServerFixture;
         _gitOpsConfigurationManagerMock = new Mock<IGitOpsConfigurationManager>();
+        _runtimeGatewayClientMock = new Mock<IRuntimeGatewayClient>(MockBehavior.Strict);
+        _runtimeGatewayClientMock
+            .Setup(client =>
+                client.AppHelmReleaseExists(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AltinnEnvironment>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
         _gitOpsConfigurationManagerMock
             .Setup(manager =>
                 manager.EnsureGitOpsConfigurationExistsAsync(
@@ -97,6 +111,8 @@ public class CreateTests
         services.AddTransient<ISourceControl, ISourceControlMock>();
         services.RemoveAll<IGitOpsConfigurationManager>();
         services.AddSingleton(_gitOpsConfigurationManagerMock.Object);
+        services.RemoveAll<IRuntimeGatewayClient>();
+        services.AddSingleton(_runtimeGatewayClientMock.Object);
     }
 
     [Theory]
