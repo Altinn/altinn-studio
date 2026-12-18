@@ -267,8 +267,10 @@ internal sealed class DeploymentSpec : IMigration
             V8SettingReason.Route => (
                 true,
                 $"{AppPaths.Spec} takes routes to the app's own service under other paths on its service owner's host, "
-                    + "in routes.paths. On another name of its service owner, v9 serves only the app's own path, for "
-                    + "every app of the service owner."
+                    + $"in routes.paths, outside {(app is { } owner ? AppRoutes.AppsPath(owner.Org) : "/<org>/")}, "
+                    + $"where each app of the service owner answers under its own path, and outside "
+                    + $"{string.Join(" and ", AppRoutes.RuntimePaths)}, which the runtime answers under. On another "
+                    + "name of its service owner, v9 serves only the app's own path, for every app of the service owner."
             ),
             V8SettingReason.Quantity => (
                 false,

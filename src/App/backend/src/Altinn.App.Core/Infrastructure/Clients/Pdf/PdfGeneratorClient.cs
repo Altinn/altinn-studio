@@ -49,7 +49,7 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
         ILogger<PdfGeneratorClient> logger,
         HttpClient httpClient,
         IOptions<PdfGeneratorSettings> pdfGeneratorSettings,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         IAuthenticationTokenResolver authenticationTokenResolver,
         Telemetry? telemetry = null
     )
@@ -67,7 +67,7 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
         ILogger<PdfGeneratorClient> logger,
         HttpClient httpClient,
         IOptions<PdfGeneratorSettings> pdfGeneratorSettings,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         Func<AuthenticationMethod, CancellationToken, Task<string>> getAccessToken,
         Telemetry? telemetry
     )
@@ -75,7 +75,7 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
         _logger = logger;
         _httpClient = httpClient;
         _pdfGeneratorSettings = pdfGeneratorSettings.Value;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings.CurrentValue;
         _getAccessToken = getAccessToken;
         _telemetry = telemetry;
     }

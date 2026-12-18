@@ -489,6 +489,37 @@ public sealed class DeploymentSpecTests
         );
     }
 
+    // Each app of the service owner answers under its own path under /ttd/, so a route there stays where v8 has it and
+    // the developer decides.
+    [Fact]
+    public async Task KeepsARouteUnderThePathOfTheServiceOwnersApps()
+    {
+        var app = App(
+            $"""
+            {TemplateValues}
+            customIngressRoutes:
+              - name: example-route
+                routes:
+                  - kind: Rule
+                    match: Host(`ttd.apps.altinn.no`)&&PathPrefix(`/ttd/example-app-api/`)||Host(`ttd.apps.altinn.no`)&&Path(`/ttd/example-app-api`)
+                    services:
+                      - name: ttd-example-app-deployment
+                        port: 80
+            """
+        );
+
+        var run = await Run(app);
+
+        Assert.False(run.Has(AppYaml));
+        Assert.True(run.Has(Values));
+        var step = run.Step(Id);
+        Assert.Equal(StepStatus.Manual, step.Status);
+        var route = Assert.Single(step.Findings, f => f.Code == "v9.deployment.notApplied");
+        Assert.Equal(FindingKind.Manual, route.Kind);
+        Assert.Contains("outside /ttd/, where each app", route.Message, StringComparison.Ordinal);
+        Assert.Contains("/runtime/ and /kuberneteswrapper/", route.Message, StringComparison.Ordinal);
+    }
+
     // The code read as v8 compiled it: a name the compiler knows as a constant is listed. Without the compiler, only a
     // string is.
     [Theory]

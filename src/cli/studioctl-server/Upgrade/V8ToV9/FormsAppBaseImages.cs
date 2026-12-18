@@ -7,9 +7,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
 /// <summary>
 /// Moves the app's Dockerfile to the forms app base images of the line the upgraded app gives, one stage at a time,
-/// and removes it when Studio's default for an app without one builds the app the same way. A stage stays on
-/// Microsoft's Alpine image when it runs what the base image cannot: the build image has no apk, and the last stage's
-/// image has no shell. Without a line, the Dockerfile stays on Microsoft's images at the .NET version of v9.
+/// and removes it when Studio's default for an app without one builds the app the same way and no Compose file at the
+/// root builds with it. A stage stays on Microsoft's Alpine image when it runs what the base image cannot: the build
+/// image has no apk, and the last stage's image has no shell. Without a line, the Dockerfile stays on Microsoft's
+/// images at the .NET version of v9. An app whose only Dockerfile is <c>App/Dockerfile</c> is told to move it by hand.
 /// </summary>
 internal sealed partial class FormsAppBaseImages : IMigration
 {
@@ -40,10 +41,16 @@ internal sealed partial class FormsAppBaseImages : IMigration
         var dockerignore = migration.Edits(FormsAppFiles.Dockerignore);
         var app = migration.ReadsApp();
         var rootBuildFiles = FormsAppFiles.RootBuildFiles.Select(migration.Reads).ToArray();
+        var appDockerfile = migration.Reads(FormsAppFiles.AppDockerfile);
+        var composeFiles = FormsAppFiles.ComposeFiles.Select(migration.Reads).ToArray();
         migration.Runs(run =>
         {
             if (run.Open(dockerfile) is not { } file)
+            {
+                if (run.Read(appDockerfile) is { } nested && !OnBaseImages(nested.Document))
+                    run.Report(InAppFolder(nested.Path, (run.Read(app) as AppDescription.FormsApp)?.BaseImageLine));
                 return;
+            }
 
             if (
                 run.Read(app) is not AppDescription.FormsApp { BaseImageLine: { } line }
@@ -71,7 +78,9 @@ internal sealed partial class FormsAppBaseImages : IMigration
                     ignore?.Document,
                     copiesRootBuildFiles: rootBuildFiles.SelectMany(input => run.Read(input)).Any(IsRootBuildFile)
                 );
-            if (!plan.StaysOnAlpine && kept is null)
+            var compose =
+                plan.StaysOnAlpine || kept is not null ? null : ComposeBuildingWith(run, composeFiles, file.Path);
+            if (!plan.StaysOnAlpine && kept is null && compose is null)
             {
                 run.Delete(file);
                 if (ignore is not null)
@@ -99,8 +108,37 @@ internal sealed partial class FormsAppBaseImages : IMigration
                         [new Evidence(file.Path)]
                     )
                 );
+            if (compose is not null)
+                run.Report(
+                    Finding.Info(
+                        "project.dockerfileKeptForCompose",
+                        $"Kept the Dockerfile, since {compose} builds with it. Studio builds the app on {line.Name} with its default all the same.",
+                        [new Evidence(compose), new Evidence(file.Path)]
+                    )
+                );
         });
     }
+
+    // The first Compose file at the root that builds a service with the Dockerfile, or may: one that doesn't show it.
+    private static AppPath? ComposeBuildingWith(MigrationRun run, RawInput[] composeFiles, AppPath dockerfile) =>
+        composeFiles
+            .SelectMany(input => run.Read(input))
+            .OrderBy(compose => compose.Path.Value, StringComparer.Ordinal)
+            .FirstOrDefault(compose => ComposeFile.BuildsWith(compose.Bytes.Span, dockerfile.Value) is not false)
+            ?.Path;
+
+    private static bool OnBaseImages(DockerfileDocument dockerfile) =>
+        dockerfile.Stages.Count > 0
+        && dockerfile.Stages.All(stage => stage.Repository.StartsWith(BaseImages, StringComparison.Ordinal));
+
+    private static Finding InAppFolder(AppPath path, BaseImageLine? line) =>
+        Finding.Manual(
+            "project.dockerfileInAppFolder",
+            line is null
+                ? $"Studio builds the app with {path}, whose images the upgrade doesn't move. Tag its .NET images {DockerfileImages.ImageTagFor(V9Framework.Base)}, since an older SDK can't build the app for {V9Framework.Base}."
+                : $"Studio builds the app with {path}, whose images the upgrade doesn't move, and an older SDK can't build the app for .NET {line.Framework.Version}. Build on {line.BuildImage} and run on {line.RuntimeImage}, or remove it so that Studio builds the app with its default.",
+            [new Evidence(path)]
+        );
 
     private static Finding OnDotnetImages(AppPath path) =>
         Finding.Info(

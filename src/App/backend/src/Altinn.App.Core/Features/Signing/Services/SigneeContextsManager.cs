@@ -70,11 +70,6 @@ internal sealed class SigneeContextsManager(
             signeeContexts.Count,
             taskId
         );
-        logger.LogDebug(
-            "Signee context state: {SigneeContexts}",
-            JsonSerializer.Serialize(signeeContexts, _jsonSerializerOptions)
-        );
-
         return signeeContexts;
     }
 

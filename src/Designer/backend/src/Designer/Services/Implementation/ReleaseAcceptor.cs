@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Filters.Deployments;
@@ -84,7 +85,10 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
 
     private async Task<AppDescription> Read(string org, string app, string commit, CancellationToken cancellationToken)
     {
-        var reader = new AppDescriptionReader();
+        // An owner without the form of a service owner's code has no host on which apps answer under /<org>/.
+        var reader = ServiceOwnerCode.TryParse(org, out ServiceOwnerCode code)
+            ? new AppDescriptionReader(code)
+            : new AppDescriptionReader();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? archivedCommit = null;
         bool hasRepository = false;

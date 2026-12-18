@@ -65,7 +65,7 @@ internal sealed class RegisterClient : IRegisterClient
 
     public RegisterClient(
         ILogger<RegisterClient> logger,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         HttpClient client,
         IAppMetadata appMetadata,
         IAuthenticationTokenResolver authenticationTokenResolver,
@@ -74,8 +74,11 @@ internal sealed class RegisterClient : IRegisterClient
     )
     {
         _logger = logger;
-        client.BaseAddress = new Uri(platformSettings.Value.ApiRegisterEndpoint);
-        client.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.Value.SubscriptionKey);
+        client.BaseAddress = new Uri(platformSettings.CurrentValue.ApiRegisterEndpoint);
+        client.DefaultRequestHeaders.Add(
+            General.SubscriptionKeyHeaderName,
+            platformSettings.CurrentValue.SubscriptionKey
+        );
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = client;
         _appMetadata = appMetadata;

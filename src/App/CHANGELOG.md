@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
+- `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host outside `/<org>/` and the runtime's paths (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 - `activity.SetAlwaysSample()` marks a span so that the runtime's collectors keep its whole trace, for rare work where each case matters. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - The app reads the settings of each service the platform provisions for it as configuration. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
@@ -40,6 +40,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - An app whose own `IAppResources` returns layouts with comments or trailing commas no longer refuses to start because of a PDF service task's `pdfLayoutName`, and its forms load. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+- An app with `AddEFormidling()` whose eFormidling task is turned off for the environment starts without `EFormidlingClientSettings:BaseUrl`, such as in a local run. An app's own scoped `IEFormidlingService` no longer stops startup. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 
 ### Removed
 
@@ -51,7 +52,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Security
 
-- The libraries' own logs no longer contain national identity numbers, the values of party URNs, platform request and response bodies, or the file names of Fiks Arkiv payloads. A failed platform call logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- The libraries' own logs no longer contain national identity numbers, usernames, email addresses, the values of party URNs, signees, sign documents, platform request and response bodies, or Fiks Arkiv archive records. A failed platform call or party lookup logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.18] - 2026-12-16
 

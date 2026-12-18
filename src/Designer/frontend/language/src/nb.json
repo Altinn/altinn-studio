@@ -278,6 +278,8 @@
   "api_errors.problems.NotAMapping": "Her må det stå felt med verdier, ikke én verdi eller en liste.",
   "api_errors.problems.NotAMemoryQuantity": "{{value}} er ikke en mengde minne. Skriv Mi eller Gi, for eksempel 512Mi eller 1Gi.",
   "api_errors.problems.NotARoutePath": "{{value}} er ikke en gyldig sti. Stien må starte og slutte med /, for eksempel /api/, og kan ha bokstaver, tall, punktum, understrek, tilde og bindestrek. Den kan være opptil {{maxLength}} tegn lang.",
+  "api_errors.problems.RoutePathOfApps": "{{value}} ligger under {{appsPath}}, der hver app hos tjenesteeieren svarer på sin egen sti. Appen svarer på sin egen sti uten en rute. Bruk en sti utenfor {{appsPath}}.",
+  "api_errors.problems.RoutePathOfRuntime": "{{value}} ligger under {{runtimePath}}, som kjøremiljøet svarer på. Bruk en sti utenfor {{runtimePath}}.",
   "api_errors.problems.NotARuntimeVersion": "{{value}} er ikke en versjon av kjøremiljøet. Den første versjonen er {{first}}.",
   "api_errors.problems.NotASecretName": "{{value}} er ikke et gyldig navn på en hemmelighet. Bruk 1 til 127 bokstaver, tall og bindestreker.",
   "api_errors.problems.NotASingleValue": "Her må det stå én verdi, ikke felt eller en liste.",

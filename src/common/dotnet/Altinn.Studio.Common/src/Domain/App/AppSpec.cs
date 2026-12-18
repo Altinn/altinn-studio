@@ -632,6 +632,28 @@ sealed record AppRoutes(ValueList<string> Paths)
     /// <summary>The longest path.</summary>
     public const int MaxPathLength = 200;
 
+    /// <summary>
+    /// The paths the runtime answers under on a service owner's host: its gateway's <c>/runtime/gateway/api/v1</c>
+    /// and the Kubernetes wrapper's <c>/kuberneteswrapper</c>. No app takes a path under them.
+    /// </summary>
+    public static ValueList<string> RuntimePaths { get; } = ["/runtime/", "/kuberneteswrapper/"];
+
+    /// <summary>
+    /// The path of the service owner's apps, <c>/&lt;org&gt;/</c>, under which each app of the service owner answers
+    /// under its own path. No app takes another path under it.
+    /// </summary>
+    /// <param name="org">The service owner.</param>
+    public static string AppsPath(ServiceOwnerCode org) => $"/{org.Value}/";
+
+    // The path of the runtime's that a path is under, or null.
+    internal static string? RuntimePathOf(string path) =>
+        RuntimePaths.FirstOrDefault(reserved => path.StartsWith(reserved, StringComparison.Ordinal));
+
+    // Whether an app of the service owner can take the path: a path under neither the runtime's paths nor the path of
+    // the service owner's apps.
+    internal static bool CanTake(string path, ServiceOwnerCode org) =>
+        IsPath(path) && RuntimePathOf(path) is null && !path.StartsWith(AppsPath(org), StringComparison.Ordinal);
+
     // A path from the root that ends with a slash, of names of letters, digits and the URL's unreserved . _ ~ -. Neither
     // . nor .. is a name.
     internal static bool IsPath(string value)
