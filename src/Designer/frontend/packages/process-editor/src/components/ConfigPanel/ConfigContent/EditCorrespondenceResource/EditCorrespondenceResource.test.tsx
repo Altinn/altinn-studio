@@ -96,6 +96,7 @@ describe('EditCorrespondenceResource', () => {
     );
     expect(screen.getByLabelText(stagingLabel)).toHaveValue('');
   });
+
   it('creates a missing signature config on an imported signing task', async () => {
     const user = userEvent.setup();
     const modeler = createBpmnTestModeler('bpmn:Task');
