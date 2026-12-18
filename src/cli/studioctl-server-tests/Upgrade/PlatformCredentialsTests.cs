@@ -407,6 +407,11 @@ public sealed class PlatformCredentialsTests
         Assert.Contains("the UserId of Authenticated.User", findings[1].Message, StringComparison.Ordinal);
         Assert.Contains("the UserPartyId of Authenticated.User", findings[1].Message, StringComparison.Ordinal);
         Assert.Contains("the Name of Authenticated.ServiceOwner", findings[1].Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "references the JWTCookieAuthentication package 4.x",
+            findings[1].Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

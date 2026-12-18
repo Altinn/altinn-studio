@@ -135,7 +135,9 @@ internal static class RemovedPlatformCredentialApis
             + "Authenticated.User, the user's own party (its SelectedPartyId is the party the user acts for). For Org: "
             + "the Name of Authenticated.ServiceOwner. For OrgNumber: the OrgNo of Authenticated.Org or "
             + "Authenticated.ServiceOwner. For UserName: the Username of Authenticated.User. For AuthenticationLevel "
-            + "and AuthenticateMethod: the AuthenticationLevel and AuthenticationMethod of each case. Found at:",
+            + "and AuthenticateMethod: the AuthenticationLevel and AuthenticationMethod of each case. A test project "
+            + "that builds principals with these claims references the JWTCookieAuthentication package 4.x, where "
+            + "AltinnCoreClaimTypes keeps its namespace. Found at:",
         file =>
         {
             if (!CSharpFileIndex.Of(file.Root).HasIdentifier(ClaimTypesName))
