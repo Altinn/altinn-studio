@@ -7,12 +7,13 @@ namespace Altinn.App.Internal.Analyzers;
 /// Writes what runtime version 9's contract says about runtime configuration into the app libraries, as
 /// <c>RuntimeContract</c>: every key, when it is required, and the features. It reads <c>app-contract.json</c> and the
 /// files of <c>runtime-versions</c>, which the project adds as additional files, with the domain model from src/common,
-/// so the libraries' startup check and the contract cannot drift apart.
+/// so the libraries' startup check and the contract cannot drift apart. The runtime version is the one the libraries
+/// declare in the MSBuild property <c>AltinnRuntimeVersion</c>, which studioctl reads for an app on their source.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class RuntimeContractGenerator : IIncrementalGenerator
 {
-    private const int RuntimeVersionNumber = 9;
+    private const string RuntimeVersionProperty = "build_property." + AppDescriptionReader.RuntimeVersionProperty;
 
     private static readonly DiagnosticDescriptor _unreadable = new(
         "ALTINNINT0005",
@@ -23,8 +24,24 @@ public sealed class RuntimeContractGenerator : IIncrementalGenerator
         isEnabledByDefault: true
     );
 
+    private static readonly DiagnosticDescriptor _noRuntimeVersion = new(
+        "ALTINNINT0006",
+        "The libraries declare no runtime version",
+        "The libraries declare no runtime version: set "
+            + AppDescriptionReader.RuntimeVersionProperty
+            + " to a runtime version, such as 9, and make it a CompilerVisibleProperty, not '{0}'",
+        "General",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        var declared = context.AnalyzerConfigOptionsProvider.Select(
+            static (options, _) =>
+                options.GlobalOptions.TryGetValue(RuntimeVersionProperty, out string? value) ? value : null
+        );
+
         var files = context
             .AdditionalTextsProvider.Where(static file => IsContractFile(file.Path))
             .Select(
@@ -38,11 +55,18 @@ public sealed class RuntimeContractGenerator : IIncrementalGenerator
             .Collect();
 
         context.RegisterSourceOutput(
-            files,
-            static (output, contractFiles) =>
+            files.Combine(declared),
+            static (output, input) =>
             {
+                var (contractFiles, declaredVersion) = input;
                 if (contractFiles.IsEmpty)
                 {
+                    return;
+                }
+
+                if (!RuntimeVersion.TryParse(declaredVersion?.Trim(), out RuntimeVersion runtimeVersion))
+                {
+                    output.ReportDiagnostic(Diagnostic.Create(_noRuntimeVersion, Location.None, declaredVersion ?? ""));
                     return;
                 }
 
@@ -52,9 +76,11 @@ public sealed class RuntimeContractGenerator : IIncrementalGenerator
                     .ToDictionary(static file => file.Name, static file => file.Text, StringComparer.Ordinal);
                 try
                 {
-                    var setup = AppContract
-                        .Parse(contract ?? "", runtimeVersions)
-                        .RuntimeVersions.Single(static version => version.Version.Number == RuntimeVersionNumber);
+                    var setup =
+                        AppContract.Parse(contract ?? "", runtimeVersions).Find(runtimeVersion)
+                        ?? throw new InvalidOperationException(
+                            $"it has no runtime version {runtimeVersion.Number}, which the libraries declare"
+                        );
                     output.AddSource("RuntimeContract.g.cs", Render(setup));
                 }
                 catch (Exception e) when (e is InvalidOperationException or System.IO.InvalidDataException)
@@ -74,7 +100,7 @@ public sealed class RuntimeContractGenerator : IIncrementalGenerator
         source.AppendLine();
         source.AppendLine("internal static partial class RuntimeContract");
         source.AppendLine("{");
-        source.AppendLine($"    internal const int Version = {RuntimeVersionNumber};");
+        source.AppendLine($"    internal const int Version = {setup.Version.Number};");
         source.AppendLine();
         source.AppendLine("    internal static readonly RuntimeKey[] Keys =");
         source.AppendLine("    [");

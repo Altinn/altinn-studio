@@ -11,3 +11,4 @@ ALTINNINT0003 | General | Error | Dangerous 'AppImplementationFactory' service r
 ALTINNINT0004 | General | Error | Invalid 'AppImplementationFactory' service resolution
 ALTINNINT9999 | General | Error | Unknown error
 ALTINNINT0005 | General | Error | The app contract can't be read
+ALTINNINT0006 | General | Error | The libraries declare no runtime version
