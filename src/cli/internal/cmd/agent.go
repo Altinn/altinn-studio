@@ -112,9 +112,13 @@ func (c *AgentCommand) runSkillsList(args []string) error {
 	if err != nil {
 		return fmt.Errorf("list Agent Skills: %w", err)
 	}
+	width := 0
+	for _, skill := range skills {
+		width = max(width, len(skill.Name))
+	}
 	c.out.Println("Available Agent Skills:")
 	for _, skill := range skills {
-		c.out.Printlnf("  %-20s  %s", skill.Name, skill.Description)
+		c.out.Printlnf("  %-*s  %s", width, skill.Name, skill.Description)
 	}
 	return nil
 }
@@ -226,13 +230,13 @@ func (c *AgentCommand) skillsInstallUsage() string {
 		"  -h, --help                      Show this help",
 		"",
 		"Examples:",
-		fmt.Sprintf("  %s agent skills install altinn-studio-app-development", osutil.CurrentBin()),
+		fmt.Sprintf("  %s agent skills install studioctl", osutil.CurrentBin()),
 		fmt.Sprintf(
-			"  %s agent skills install --scope repo --harness codex altinn-studio-app-development",
+			"  %s agent skills install --scope repo --harness codex studioctl",
 			osutil.CurrentBin(),
 		),
 		fmt.Sprintf(
-			"  %s agent skills install --target ./my-harness/skills altinn-studio-app-development",
+			"  %s agent skills install --target ./my-harness/skills studioctl",
 			osutil.CurrentBin(),
 		),
 	)

@@ -64,8 +64,8 @@ attention and can go stale.
   person working on the code also needs goes in a README, a doc or the code.
 - A directory with an `AGENTS.md` also has a `README.md`. Use plain Markdown links, not harness-specific imports
   such as `@README.md`. There are no `CLAUDE.md` files.
-- Skills for coding agents have one home in [agents/\_skills/](../agents/_skills). The Agent images and studioctl
-  take their copies from there. The Studio Assistant's skills are part of the product and stay with it.
+- Skills have one home in [agents/\_skills/](../agents/_skills). The Agent images, studioctl and the Studio
+  Assistant take their copies from there.
 - A skill uses the standard [Agent Skills](https://agentskills.io/specification) format and links to READMEs and docs for facts
   about the system. A skill shipped outside the team, such as the studioctl skill, links to
   [docs.altinn.studio](https://docs.altinn.studio) instead, since its readers do not have this repository.

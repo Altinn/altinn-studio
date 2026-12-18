@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
     paths:
-      - "src/AI/assistant/agents/skills/**"
+      - "agents/_skills/studio-*/**"
       - ".github/scripts/link-check.mjs"
       - ".github/workflows/assistant-skill-links.yaml"
   workflow_dispatch:
@@ -35,4 +35,4 @@ jobs:
           package-manager-cache: false
 
       - name: Check skill links
-        run: node .github/scripts/link-check.mjs src/AI/assistant/agents/skills
+        run: node .github/scripts/link-check.mjs agents/_skills/studio-*

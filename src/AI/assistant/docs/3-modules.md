@@ -13,7 +13,7 @@ The service is one Python process. It uses `asyncio`, so many runs can share the
 | `src/AI/assistant/agents/services/`   | Event bus, permission broker, git, Designer API, the request gate (a decision model), the LLM client, repo scan.               |
 | `src/AI/assistant/agents/workflows/`  | The spec pipeline. It is one model call.                                                                                       |
 | `src/AI/assistant/agents/altinn/`     | Altinn domain library: app version profiles, layout schema validation, text resource validation.                               |
-| `src/AI/assistant/agents/skills/`     | Skills with Altinn knowledge, one folder per topic in the Agent Skills format. The model loads them when it needs them.        |
+| `agents/_skills/studio-*/`            | Skills with Altinn knowledge, one folder per topic in the Agent Skills format. The model loads them when it needs them.        |
 | `src/AI/assistant/agents/prompts/`    | Prompts for spec. Langfuse can override them.                                                                                  |
 | `src/AI/assistant/services/`          | Token usage per service owner, and deletion of old traces. Both read Langfuse.                                                 |
 | `src/AI/assistant/shared/`            | Configuration, attachment models, Langfuse helpers, spotlight delimiters.                                                      |

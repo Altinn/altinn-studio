@@ -1,6 +1,6 @@
 ---
-name: altinn-studio-app-development
-description: Build, change, run, and test Altinn Studio apps. Use for app configuration, data models, layouts, texts, process flows, authorization, backend logic, and local testing with studioctl and localtest.
+name: studioctl
+description: Get, run, test and upgrade Altinn Studio apps locally with studioctl and localtest. Use to clone an app, start the local environment, run the app and read its logs, and to upgrade an app from v8 to v9.
 ---
 
 # Develop Altinn Studio apps
@@ -8,44 +8,7 @@ description: Build, change, run, and test Altinn Studio apps. Use for app config
 Use `studioctl` as the entry point for local Altinn Studio app development. The installed command's help is authoritative;
 inspect `studioctl --help` and the relevant `studioctl <command> --help` before relying on flags or behavior.
 
-## App anatomy
-
-An Altinn Studio app is a .NET ASP.NET Core application.
-Since Altinn Studio is a low-code platform, lots of features/capabilities are built around configuration.
-Most behavior lives in `App/`; the repository root holds the solution, container build, and deployment configuration:
-
-```text
-<app-root>/
-|-- App/
-|   |-- App.csproj                    Backend project and Altinn.App package versions
-|   |-- Program.cs                    Service registration and app startup
-|   |-- config/
-|   |   |-- applicationmetadata.json App identity, data types, and allowed parties
-|   |   |-- process/process.bpmn      Tasks, events, and transitions
-|   |   |-- authorization/policy.xml  Authorization rules
-|   |   `-- texts/resource.<lang>.json User-facing texts by language
-|   |-- models/                       Data-model schemas and generated C# types
-|   |-- ui/                           Layout sets, pages, components, and UI settings
-|   |-- options/                      Static option lists, when present
-|   |-- logic/, services/, Actions/   Custom backend behavior, when present
-|   `-- wwwroot/                      App-specific static assets, when present
-|-- deployment/                       Helm values and deployment configuration
-|-- Dockerfile
-`-- App.sln
-```
-
-The shape varies by app version and enabled features. Follow the identifiers that connect files:
-
-- Task IDs in `config/process/process.bpmn` select the UI for each process task. Newer apps commonly use matching
-  `ui/<task-id>/` directories; older apps map tasks through `ui/layout-sets.json`.
-- Data-type IDs in `config/applicationmetadata.json` connect tasks, models, and UI settings. Layout components bind
-  fields from the selected model.
-- `ui/<layout-set>/Settings.json` defines page order and settings. Files in `layouts/` define pages and components.
-- Text keys used by layouts, validation, or code resolve through `config/texts/resource.<lang>.json`. Keep supported
-  languages aligned when changing user-facing text.
-- `Program.cs` registers custom C# implementations. Apps usually group them under `logic/`, `services/`, or similar.
-
-Read the closest `AGENTS.md`, then inspect the relevant slice of this graph.
+The `studio-app-development` skill says how an app's files connect and which skill covers each change.
 
 ## Get an app
 
@@ -62,15 +25,6 @@ studioctl app clone <org>/<repo> [destination]
 Ask the user to log in if `auth status` reports no valid login. Search when no specific repository was given; select
 from `apps[]` using `appId` or `cloneUrl`. `--env` accepts `prod`, `dev`, `staging`, or `local` and defaults to `prod`;
 Altinn Studio platform developers may use `dev` or `staging`.
-
-## Making changes
-
-- Keep task IDs, data-type IDs, model bindings, page references, and text keys consistent across definitions and uses.
-- Use the `$schema` declared by JSON files when present. Preserve the app's existing version and conventions instead
-  of copying structures from a different template version.
-- Treat generated models and schemas as one unit. Find the repository's generation path before editing output.
-- Put backend behavior behind the Altinn.App extension points already used by the app and register implementations in
-  `Program.cs`; follow the app's existing organization.
 
 ## Upgrading an app from v8 to v9
 

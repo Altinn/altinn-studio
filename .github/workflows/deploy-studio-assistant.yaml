@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - src/AI/assistant/**
+      - agents/_skills/studio-*/**
       - src/common/ts/layout-contract/schemas/**
       - .github/workflows/deploy-studio-assistant.yaml
   workflow_dispatch:

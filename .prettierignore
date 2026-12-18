@@ -14,7 +14,7 @@ yarn.lock
 **/AnalyzerReleases.*.md
 # These files are runtime inputs covered by assistant evaluation digests.
 src/AI/assistant/agents/prompts/**/*.md
-src/AI/assistant/agents/skills/**/*.md
+agents/_skills/studio-*/**/*.md
 src/AI/assistant/benchmarks/prompts/**/*.md
 *.yaml
 eidlogger/

@@ -11,6 +11,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `studioctl agent skills` now also offers 16 skills on how Altinn Studio apps work, such as `studio-layouts`, `studio-process` and `studio-policy`. ([#21782](https://github.com/Altinn/altinn-studio/issues/21782))
 - `studioctl app upgrade v9` removes the subscription key from the app's settings and code, and lists the platform access token, `JWTCookieAuthentication` and claim type code to change, with what to write instead. ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
 - `studioctl app upgrade v9` deletes unused usings of packages v9's app libraries no longer bring, such as the Azure SDK, MSAL and `Microsoft.Azure.KeyVault`, and lists the code that still uses them, such as `ConfigurationErrorsException`, with the package to reference, unless the app references it itself. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
 - `studioctl app upgrade v9` replaces service classes that v9 makes internal, such as `DataClient` and `PdfService`, with their interface, and removes registrations like `AddTransient<IDataClient, DataClient>()` that repeat the libraries' own. It still lists uses it cannot replace, such as `new DataClient(...)`. ([#22610](https://github.com/Altinn/altinn-studio/pull/22610))
@@ -44,6 +45,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- The `altinn-studio-app-development` Agent Skill is now named `studioctl`. Install it with `studioctl agent skills install studioctl`, and delete the old `altinn-studio-app-development` folder from your coding agent's skills folder. ([#21782](https://github.com/Altinn/altinn-studio/issues/21782))
 - `studioctl app upgrade v9` upgrades apps from v8 to v9 faster. ([#22643](https://github.com/Altinn/altinn-studio/pull/22643))
 - `studioctl app upgrade v9` moves the app's Dockerfile to the forms app base images, which carry .NET's patches, time zones and globalization data. It removes a Dockerfile that then builds as Studio's default does, unless a Compose file builds with it. A stage installing other packages stays on Microsoft's image, with a warning. You move `App/Dockerfile` yourself. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
 - `studioctl app upgrade v9` awaits a synchronous `LayoutEvaluator.RemoveHiddenData` call in an async method, since v9 only has the async method. It still lists the calls it cannot await. ([#22463](https://github.com/Altinn/altinn-studio/pull/22463))

@@ -27,7 +27,26 @@ REFERENCES_DIRNAME = "references"
 # verbose description only wastes tokens on every request.
 MAX_LISTING_DESCRIPTION_CHARS = 250
 
-_DEFAULT_SKILLS_DIR = Path(__file__).parent.parent / "skills"
+# From /app in the image, which copies the skills to /agents/_skills.
+_DEFAULT_SKILLS_DIR = Path(__file__).parents[2].parent.parent.parent / "agents" / "_skills"
+ASSISTANT_SKILLS = (
+    "studio-app-development",
+    "studio-app-lib",
+    "studio-app-settings",
+    "studio-code-lists",
+    "studio-data-model",
+    "studio-docs",
+    "studio-expressions",
+    "studio-integrations",
+    "studio-layouts",
+    "studio-payment",
+    "studio-policy",
+    "studio-prefill",
+    "studio-process",
+    "studio-signing",
+    "studio-text-resources",
+    "studio-validation",
+)
 
 _FRONTMATTER_PATTERN = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
@@ -90,6 +109,8 @@ def _parse_frontmatter(raw: str) -> dict[str, object]:
 def discover_skills(skills_dir: Path | None = None) -> list[Skill]:
     """Scan the skills directory and return all valid skills, sorted by name.
 
+    Without a directory, the skills in `ASSISTANT_SKILLS` from `agents/_skills/`.
+
     A valid skill is a subdirectory containing SKILL.md whose frontmatter
     has a `name` equal to the directory name and a non-empty
     `description`.  Invalid entries are skipped — a broken
@@ -100,7 +121,8 @@ def discover_skills(skills_dir: Path | None = None) -> list[Skill]:
         return []
 
     skills: list[Skill] = []
-    for entry in sorted(root.iterdir()):
+    entries = root.iterdir() if skills_dir else (root / name for name in ASSISTANT_SKILLS)
+    for entry in sorted(entries):
         if not entry.is_dir():
             continue
         skill_file = entry / SKILL_FILENAME
