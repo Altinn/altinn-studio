@@ -481,9 +481,14 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return FileExistsByRelativePath(layoutSetJsonFilePath);
     }
 
-    /// <summary>Returns the app's Altinn.App package version, or <c>null</c> when it cannot be determined.</summary>
+    /// <summary>
+    /// Returns the app's Altinn.App package version, or <c>null</c> when it cannot be determined. The package
+    /// reference can be in a project file, or in the <c>Directory.Build.props</c> that App/App.csproj imports. MSBuild
+    /// imports the nearest one, in App or at the root of the repository.
+    /// </summary>
     public SemanticVersion GetAppLibVersion() =>
         FindFiles(["*.csproj"])
+            .Concat(FindImportedBuildProps())
             .Select(file =>
                 PackageVersionHelper.TryGetPackageVersionFromCsprojFile(
                     file,
@@ -494,6 +499,14 @@ public class AltinnAppGitRepository : AltinnGitRepository
                     : null
             )
             .FirstOrDefault(v => v is not null);
+
+    private IEnumerable<string> FindImportedBuildProps()
+    {
+        string[] candidates = DirectoryExistsByRelativePath("App")
+            ? ["App/Directory.Build.props", "Directory.Build.props"]
+            : ["Directory.Build.props"];
+        return FindFiles(candidates, recursive: false).Take(1);
+    }
 
     /// <summary>
     /// Gets all layout names for a specific layout set

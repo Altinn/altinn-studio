@@ -124,7 +124,10 @@ public class GetOptionListsReferencesTests
         };
 
         Assert.Equal(StatusCodes.Status200OK, (int)response.StatusCode);
-        Assert.Equal(["colors", "fruits"], responseList.Select(reference => reference.OptionListId).Order());
+        Assert.Equal(
+            ["colors", "countries", "fruits"],
+            responseList.Select(reference => reference.OptionListId).Order()
+        );
         Assert.Equivalent(
             expectedFruitsReference,
             responseList.Single(reference => reference.OptionListId == "fruits"),

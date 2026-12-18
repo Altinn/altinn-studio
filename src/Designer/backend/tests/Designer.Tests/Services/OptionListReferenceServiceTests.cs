@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Exceptions.Options;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
@@ -63,6 +65,21 @@ public class OptionListReferenceServiceTests
                         LayoutSetId = "Task_2",
                         TaskId = "Task_2",
                         TaskType = "signing",
+                    },
+                ],
+            },
+            new()
+            {
+                OptionListId = "countries",
+                OptionListIdSources =
+                [
+                    new OptionListIdSource
+                    {
+                        ComponentIds = ["paragraph-using-countries"],
+                        LayoutName = "Side1",
+                        LayoutSetId = "Task_1",
+                        TaskId = "Task_1",
+                        TaskType = "data",
                     },
                 ],
             },
@@ -147,6 +164,7 @@ public class OptionListReferenceServiceTests
     [InlineData("app-with-options", "options-with-null-fields", false)]
     [InlineData(V9RepoName, "fruits", true)]
     [InlineData(V9RepoName, "colors", true)]
+    [InlineData(V9RepoName, "countries", true)]
     [InlineData(V9RepoName, "unused-options", false)]
     [InlineData(V9RepoName, "not-in-the-app", false)]
     public async Task IsOptionListInUse_ShouldReturnWhetherAComponentUsesTheOptionList(
@@ -166,6 +184,81 @@ public class OptionListReferenceServiceTests
 
         // Assert
         Assert.Equal(expectedInUse, isInUse);
+    }
+
+    [Theory]
+    [InlineData("Directory.Build.props")]
+    [InlineData("App/Directory.Build.props")]
+    public async Task IsOptionListInUse_ShouldFindUsesInUiFolders_WhenTheAppVersionIsInDirectoryBuildProps(
+        string propsPath
+    )
+    {
+        // Arrange
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        string repositoryPath = await TestDataHelper.CopyRepositoryForTest(
+            OrgName,
+            V9RepoName,
+            DeveloperName,
+            targetRepository
+        );
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(repositoryPath, "App", "App.csproj"),
+                """<Project Sdk="Microsoft.NET.Sdk" />"""
+            );
+            await File.WriteAllTextAsync(
+                Path.Combine(repositoryPath, propsPath),
+                """
+                <Project>
+                  <ItemGroup><PackageReference Include="Altinn.App.Api" Version="9.0.0" /></ItemGroup>
+                </Project>
+                """
+            );
+            var optionListReferenceService = GetOptionListReferenceServiceForTest();
+
+            // Act
+            bool isInUse = await optionListReferenceService.IsOptionListInUse(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(OrgName, targetRepository, DeveloperName),
+                "fruits"
+            );
+
+            // Assert
+            Assert.True(isInUse);
+        }
+        finally
+        {
+            TestDataHelper.DeleteAppRepository(OrgName, targetRepository, DeveloperName);
+        }
+    }
+
+    [Fact]
+    public async Task GetAllOptionListReferences_ShouldThrow_WhenTheAppVersionIsUnknown()
+    {
+        // Arrange
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        string repositoryPath = await TestDataHelper.CopyRepositoryForTest(
+            OrgName,
+            V9RepoName,
+            DeveloperName,
+            targetRepository
+        );
+        try
+        {
+            TestDataHelper.WriteAppLibVersion(repositoryPath, "$(AltinnAppVersion)");
+            var optionListReferenceService = GetOptionListReferenceServiceForTest();
+
+            // Act and assert
+            await Assert.ThrowsAsync<OptionListUsageUnknownException>(() =>
+                optionListReferenceService.GetAllOptionListReferences(
+                    AltinnRepoEditingContext.FromOrgRepoDeveloper(OrgName, targetRepository, DeveloperName)
+                )
+            );
+        }
+        finally
+        {
+            TestDataHelper.DeleteAppRepository(OrgName, targetRepository, DeveloperName);
+        }
     }
 
     private static List<OptionListReference> OptionListReferenceTestData()

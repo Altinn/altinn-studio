@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Exceptions.Options;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
@@ -12,7 +14,8 @@ using Altinn.Studio.Designer.Services.Interfaces;
 namespace Altinn.Studio.Designer.Services.Implementation;
 
 /// <summary>
-/// Finds the components that use the app's code lists through <c>optionsId</c>.
+/// Finds the components that use the app's code lists, through <c>optionsId</c> or an <c>optionLabel</c>
+/// expression.
 /// </summary>
 public class OptionListReferenceService(
     IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
@@ -72,6 +75,14 @@ public class OptionListReferenceService(
         if (appVersionService.IsV9App(editingContext))
         {
             return await GetUiFolders(editingContext, repository, cancellationToken);
+        }
+
+        // An app whose version is unknown may be a v9 app, and the v8 search below would miss its UI folders.
+        if (appVersionService.GetAppLibVersion(editingContext) is null)
+        {
+            throw new OptionListUsageUnknownException(
+                "The app's Altinn.App version is unknown, so Designer cannot tell where its layouts are."
+            );
         }
 
         // The v8 code is frozen, and Designer has never searched a v8 app without layout sets.
@@ -147,15 +158,66 @@ public class OptionListReferenceService(
 
         foreach (JsonNode? component in components)
         {
-            string? optionListId = component?["optionsId"]?.ToString();
-            if (string.IsNullOrEmpty(optionListId) || !optionListIds.Contains(optionListId))
+            if (component is null)
             {
                 continue;
             }
 
-            string? componentId = component?["id"]?.ToString();
-            AddComponentReference(references, optionListId, folder, layoutName, componentId);
+            string? componentId = component["id"]?.ToString();
+            foreach (string optionListId in GetUsedOptionListIds(component).Where(optionListIds.Contains))
+            {
+                AddComponentReference(references, optionListId, folder, layoutName, componentId);
+            }
         }
+    }
+
+    /// <summary>
+    /// Returns the ids of the code lists that a component names in <c>optionsId</c> or in an <c>optionLabel</c>
+    /// expression anywhere in its settings. The app accepts only a literal id in <c>optionLabel</c>, so every such use
+    /// is found.
+    /// </summary>
+    private static List<string> GetUsedOptionListIds(JsonNode component)
+    {
+        List<string> usedIds = [];
+        if (TryGetString(component["optionsId"], out string? optionsId))
+        {
+            usedIds.Add(optionsId);
+        }
+        AddOptionLabelIds(component, usedIds);
+        return [.. usedIds.Distinct(StringComparer.Ordinal)];
+    }
+
+    private static void AddOptionLabelIds(JsonNode? node, List<string> usedIds)
+    {
+        if (node is JsonObject jsonObject)
+        {
+            foreach (KeyValuePair<string, JsonNode?> property in jsonObject)
+            {
+                AddOptionLabelIds(property.Value, usedIds);
+            }
+        }
+        else if (node is JsonArray jsonArray)
+        {
+            if (
+                jsonArray.Count > 1
+                && TryGetString(jsonArray[0], out string? functionName)
+                && functionName == "optionLabel"
+                && TryGetString(jsonArray[1], out string? optionListId)
+            )
+            {
+                usedIds.Add(optionListId);
+            }
+            foreach (JsonNode? item in jsonArray)
+            {
+                AddOptionLabelIds(item, usedIds);
+            }
+        }
+    }
+
+    private static bool TryGetString(JsonNode? node, [NotNullWhen(true)] out string? value)
+    {
+        value = null;
+        return node is JsonValue jsonValue && jsonValue.TryGetValue(out value) && !string.IsNullOrEmpty(value);
     }
 
     private static void AddComponentReference(

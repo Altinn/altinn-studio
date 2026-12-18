@@ -51,6 +51,7 @@ public class DeleteOptionsTests
     [Theory]
     [InlineData("app-with-options", "test-options")]
     [InlineData("app-with-options-v9", "fruits")]
+    [InlineData("app-with-options-v9", "countries")]
     public async Task Delete_Returns_409Conflict_When_OptionsList_Is_In_Use(string repo, string optionsListId)
     {
         // Arrange
@@ -72,6 +73,35 @@ public class DeleteOptionsTests
         JsonElement errorCode = (JsonElement)problemDetails.Extensions[ProblemDetailsExtensionsCodes.ErrorCode];
         Assert.Equal("OptionListInUse", errorCode.ToString());
         Assert.True(File.Exists(GetOptionsListPath(targetRepository, optionsListId)));
+    }
+
+    [Fact]
+    public async Task Delete_Returns_409Conflict_When_The_App_Version_Is_Unknown()
+    {
+        // Arrange
+        const string OptionsListId = "unused-options";
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest(Org, "app-with-options-v9", Developer, targetRepository);
+        TestDataHelper.WriteAppLibVersion(
+            TestDataHelper.GetTestDataRepositoryDirectory(Org, targetRepository, Developer),
+            "$(AltinnAppVersion)"
+        );
+
+        string apiUrl = $"/designer/api/{Org}/{targetRepository}/options/{OptionsListId}";
+        using HttpRequestMessage httpRequestMessage = new(HttpMethod.Delete, apiUrl);
+
+        // Act
+        using HttpResponseMessage response = await HttpClient.SendAsync(httpRequestMessage);
+        ProblemDetails problemDetails = JsonSerializer.Deserialize<ProblemDetails>(
+            await response.Content.ReadAsStringAsync()
+        );
+
+        // Assert
+        Assert.Equal(StatusCodes.Status409Conflict, (int)response.StatusCode);
+        Assert.NotNull(problemDetails);
+        JsonElement errorCode = (JsonElement)problemDetails.Extensions[ProblemDetailsExtensionsCodes.ErrorCode];
+        Assert.Equal("OptionListUsageUnknown", errorCode.ToString());
+        Assert.True(File.Exists(GetOptionsListPath(targetRepository, OptionsListId)));
     }
 
     [Fact]

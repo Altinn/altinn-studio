@@ -105,6 +105,7 @@ public class UpdateOptionListIdTests(WebApplicationFactory<Program> factory)
     [Theory]
     [InlineData("app-with-options", "test-options")]
     [InlineData("app-with-options-v9", "fruits")]
+    [InlineData("app-with-options-v9", "countries")]
     public async Task Put_Returns_409Conflict_When_Option_List_Is_In_Use(string repo, string optionsListId)
     {
         // Arrange

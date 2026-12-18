@@ -247,6 +247,7 @@
   "api_errors.InvalidOptionsFormat": "Kodelisten har ugyldig format.",
   "api_errors.ModelWithTheSameTypeNameExists": "Det er allerede et skjema som produserer modellen med navnet du har oppgitt",
   "api_errors.OptionListInUse": "Kodelisten er tatt i bruk i appen. Før du kan slette den eller endre navnet, må du fjerne den fra der den er brukt.",
+  "api_errors.OptionListUsageUnknown": "Studio finner ikke hvilken versjon av Altinn.App appen bruker, og kan derfor ikke sjekke hvor kodelistene er tatt i bruk. Oppgi en bestemt versjon av Altinn.App.Api i App/App.csproj.",
   "api_errors.ResourceNotFound": "Studio prøver å finne en fil som ikke finnes.",
   "api_errors.ResourcePublishingError": "Det oppsto en feil under publisering av metadata til Ressursregisteret.",
   "api_errors.RuntimeVersionUnclear": "Studio kan ikke avgjøre hvilken versjon av kjøremiljøet appen skal bruke.",
