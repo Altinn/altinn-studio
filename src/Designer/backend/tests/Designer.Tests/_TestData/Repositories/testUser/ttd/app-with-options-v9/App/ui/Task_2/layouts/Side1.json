@@ -1,6 +1,7 @@
 {
     "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layout.schema.v1.json",
     "data": {
+        "hidden": ["equals", ["optionLabel", "countries", ["dataModel", "country"]], "Norge"],
         "layout": [
             { "id": "dropdown-in-signing-task", "type": "Dropdown", "optionsId": "fruits" }
         ]

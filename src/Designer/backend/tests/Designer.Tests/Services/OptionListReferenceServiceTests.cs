@@ -81,6 +81,14 @@ public class OptionListReferenceServiceTests
                         TaskId = "Task_1",
                         TaskType = "data",
                     },
+                    new OptionListIdSource
+                    {
+                        ComponentIds = [],
+                        LayoutName = "Side1",
+                        LayoutSetId = "Task_2",
+                        TaskId = "Task_2",
+                        TaskType = "signing",
+                    },
                 ],
             },
             new()

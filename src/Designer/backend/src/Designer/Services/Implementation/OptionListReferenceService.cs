@@ -151,7 +151,26 @@ public class OptionListReferenceService(
         JsonNode layout
     )
     {
-        if (layout["data"]?["layout"] is not JsonArray components)
+        if (layout["data"] is not JsonObject page)
+        {
+            return;
+        }
+
+        // A page's own settings, such as its hidden expression, can name a code list too. The page is then listed
+        // without a component.
+        List<string> pageOptionListIds = [];
+        foreach (KeyValuePair<string, JsonNode?> setting in page.Where(setting => setting.Key != "layout"))
+        {
+            AddOptionLabelIds(setting.Value, pageOptionListIds);
+        }
+        foreach (
+            string optionListId in pageOptionListIds.Distinct(StringComparer.Ordinal).Where(optionListIds.Contains)
+        )
+        {
+            GetOrAddSource(references, optionListId, folder, layoutName);
+        }
+
+        if (page["layout"] is not JsonArray components)
         {
             return;
         }
@@ -166,7 +185,7 @@ public class OptionListReferenceService(
             string? componentId = component["id"]?.ToString();
             foreach (string optionListId in GetUsedOptionListIds(component).Where(optionListIds.Contains))
             {
-                AddComponentReference(references, optionListId, folder, layoutName, componentId);
+                GetOrAddSource(references, optionListId, folder, layoutName).ComponentIds.Add(componentId);
             }
         }
     }
@@ -220,12 +239,11 @@ public class OptionListReferenceService(
         return node is JsonValue jsonValue && jsonValue.TryGetValue(out value) && !string.IsNullOrEmpty(value);
     }
 
-    private static void AddComponentReference(
+    private static OptionListIdSource GetOrAddSource(
         List<OptionListReference> references,
         string optionListId,
         LayoutFolder folder,
-        string layoutName,
-        string? componentId
+        string layoutName
     )
     {
         OptionListReference? reference = references.Find(existing => existing.OptionListId == optionListId);
@@ -251,7 +269,7 @@ public class OptionListReferenceService(
             reference.OptionListIdSources.Add(source);
         }
 
-        source.ComponentIds.Add(componentId);
+        return source;
     }
 
     private sealed record LayoutFolder(string LayoutSetId, string? TaskId, string? TaskType);
