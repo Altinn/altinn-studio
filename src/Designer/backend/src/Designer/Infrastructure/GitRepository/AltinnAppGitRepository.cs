@@ -481,25 +481,44 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return FileExistsByRelativePath(layoutSetJsonFilePath);
     }
 
-    /// <summary>Returns the app's Altinn.App package version, or <c>null</c> when it cannot be determined.</summary>
+    /// <summary>
+    /// Returns the app's Altinn.App package version, or <c>null</c> when it cannot be determined. The package
+    /// reference can be in a project file, or in the <c>Directory.Build.props</c> that App/App.csproj imports. MSBuild
+    /// imports the nearest one, in App or at the root of the repository. A reference there that has a condition is
+    /// ignored, since it may not apply.
+    /// </summary>
     public SemanticVersion GetAppLibVersion() =>
         FindFiles(["*.csproj"])
-            .Select(file =>
-                PackageVersionHelper.TryGetPackageVersionFromCsprojFile(
-                    file,
-                    s_appLibPackageNames,
-                    out SemanticVersion version
-                )
-                    ? version
-                    : null
-            )
+            .Select(file => ReadAppLibVersion(file, ignoreConditionalReferences: false))
+            .Concat(FindImportedBuildProps().Select(file => ReadAppLibVersion(file, ignoreConditionalReferences: true)))
             .FirstOrDefault(v => v is not null);
+
+    private static SemanticVersion ReadAppLibVersion(string file, bool ignoreConditionalReferences) =>
+        PackageVersionHelper.TryGetPackageVersionFromCsprojFile(
+            file,
+            s_appLibPackageNames,
+            out SemanticVersion version,
+            ignoreConditionalReferences
+        )
+            ? version
+            : null;
+
+    private IEnumerable<string> FindImportedBuildProps()
+    {
+        string[] candidates = DirectoryExistsByRelativePath("App")
+            ? ["App/Directory.Build.props", "Directory.Build.props"]
+            : ["Directory.Build.props"];
+        return FindFiles(candidates, recursive: false).Take(1);
+    }
 
     /// <summary>
     /// Gets all layout names for a specific layout set
     /// </summary>
     /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <returns>An array with the name of all layout files under the specific layout set</returns>
+    /// <returns>
+    /// The names of the layout files under the specific layout set. Only a file with a name and the exact extension
+    /// <c>.json</c> is a layout. Other files there would fail to load as one.
+    /// </returns>
     /// <exception cref="FileNotFoundException">
     /// Thrown if a layout set is named and no layout set folder of exactly that name exists
     /// </exception>
@@ -515,7 +534,13 @@ public class AltinnAppGitRepository : AltinnGitRepository
         {
             return [];
         }
-        return [.. GetFilesByRelativeDirectory(layoutsFolderPath).Select(Path.GetFileNameWithoutExtension)];
+        return
+        [
+            .. GetFilesByRelativeDirectory(layoutsFolderPath, "*.json")
+                .Where(path => path.EndsWith(".json", StringComparison.Ordinal))
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(layoutName => !string.IsNullOrEmpty(layoutName)),
+        ];
     }
 
     /// <exception cref="FileNotFoundException">

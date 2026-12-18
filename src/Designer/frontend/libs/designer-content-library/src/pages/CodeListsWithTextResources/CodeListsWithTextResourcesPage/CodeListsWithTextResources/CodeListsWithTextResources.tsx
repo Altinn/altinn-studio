@@ -19,6 +19,8 @@ export type CodeListsWithTextResourcesProps = {
   codeListInEditMode: string | undefined;
   codeListNames: string[];
   codeListsUsages?: CodeListReference[];
+  codeListsUsagesUnknown?: boolean;
+  codeListsUsagesLoading?: boolean;
   textResources?: TextResource[];
 };
 
