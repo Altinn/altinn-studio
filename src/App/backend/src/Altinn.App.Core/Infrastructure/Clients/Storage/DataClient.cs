@@ -49,11 +49,10 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
         _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
         _modelSerializationService = serviceProvider.GetRequiredService<ModelSerializationService>();
-        _platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        _platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _logger = serviceProvider.GetRequiredService<ILogger<DataClient>>();
         _telemetry = serviceProvider.GetService<Telemetry>();
         httpClient.BaseAddress = new Uri(_platformSettings.ApiStorageEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, _platformSettings.SubscriptionKey);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         httpClient.Timeout = Timeout.InfiniteTimeSpan;
@@ -427,50 +426,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
     }
 
     /// <inheritdoc />
-    async Task<byte[]?> IDataClientWithStorageMetadata.GetBlobVersionBytes(
-        int instanceOwnerPartyId,
-        Guid instanceGuid,
-        Guid dataId,
-        string blobVersionId,
-        StorageAuthenticationMethod? authenticationMethod,
-        CancellationToken cancellationToken
-    )
-    {
-        using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
-        using var activity = _telemetry?.StartGetBinaryDataActivity(instanceGuid, dataId);
-        string apiUrl =
-            $"instances/{instanceOwnerPartyId}/{instanceGuid}/data/{dataId}/versions/{Uri.EscapeDataString(blobVersionId)}";
-
-        JwtToken token = await _authenticationTokenResolver.GetAccessToken(
-            authenticationMethod ?? _defaultAuthenticationMethod,
-            cancellationToken: cts.Token
-        );
-
-#pragma warning disable S7044 // URLs are constructed from platform configuration, not user input
-        using HttpRequestMessage request = new(HttpMethod.Get, apiUrl);
-#pragma warning restore S7044
-        request.Headers.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
-
-        using HttpResponseMessage response = await _client.SendAsync(
-            request,
-            HttpCompletionOption.ResponseContentRead,
-            cts.Token
-        );
-
-        if (response.IsSuccessStatusCode)
-        {
-            return await response.Content.ReadAsByteArrayAsync(cts.Token);
-        }
-
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
-
-        throw await PlatformHttpException.Create(response, cts.Token);
-    }
-
-    /// <inheritdoc />
     public async Task<List<AttachmentList>> GetBinaryDataList(
         int instanceOwnerPartyId,
         Guid instanceGuid,
@@ -613,6 +568,43 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         StorageAuthenticationMethod? authenticationMethod,
         StorageWritePreconditions? preconditions,
         CancellationToken cancellationToken
+    ) =>
+        await PostInstanceMutation(
+            instanceOwnerPartyId,
+            instanceGuid,
+            mutation,
+            contentParts,
+            authenticationMethod,
+            preconditions,
+            cancellationToken
+        ) ?? throw new JsonException("Storage answered an instance mutation with no content");
+
+    // Storage reads a mutation with no operations under an idempotency key as a lookup.
+    Task<InstanceMutationWithStorageMetadata?> IInstanceMutationClient.LookUpCommittedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageAuthenticationMethod authenticationMethod,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken
+    ) =>
+        PostInstanceMutation(
+            instanceOwnerPartyId,
+            instanceGuid,
+            new StorageInstanceMutationRequest(),
+            new Dictionary<string, StorageInstanceMutationContent>(),
+            authenticationMethod,
+            preconditions,
+            cancellationToken
+        );
+
+    private async Task<InstanceMutationWithStorageMetadata?> PostInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationRequest mutation,
+        IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+        StorageAuthenticationMethod? authenticationMethod,
+        StorageWritePreconditions? preconditions,
+        CancellationToken cancellationToken
     )
     {
         using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
@@ -625,7 +617,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
 
         using HttpContent content = CreateInstanceMutationContent(mutation, contentParts);
-        HttpResponseMessage response = await SendStorageRequest(
+        using HttpResponseMessage response = await SendStorageRequest(
             HttpMethod.Post,
             token,
             apiUrl,
@@ -633,6 +625,11 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             preconditions,
             cts.Token
         );
+
+        if (response.StatusCode == HttpStatusCode.NoContent)
+        {
+            return null;
+        }
 
         if (response.IsSuccessStatusCode)
         {
@@ -648,7 +645,8 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 instance,
                 StorageResponseMetadata.ReadVersionMetadata(response),
                 mutationResponse.CreatedDataElementIds,
-                mutationResponse.Replayed
+                mutationResponse.Replayed,
+                mutationResponse.CallerResult
             );
         }
 
@@ -822,10 +820,9 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         }
 
         _logger.LogError(
-            "Storing attachment for instance {InstanceId} failed with status code {StatusCode} - content {Content}",
+            "Storing attachment for instance {InstanceId} failed with status code {StatusCode}",
             instanceId,
-            response.StatusCode,
-            await response.Content.ReadAsStringAsync(cts.Token)
+            response.StatusCode
         );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
@@ -988,13 +985,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             instanceIdentifier,
             apiUrl
         );
-        using HttpResponseMessage response = await _client.PutAsync(
-            token,
-            apiUrl,
-            content: null,
-            platformAccessToken: null,
-            cts.Token
-        );
+        using HttpResponseMessage response = await _client.PutAsync(token, apiUrl, content: null, cts.Token);
         if (response.IsSuccessStatusCode)
         {
             // ! TODO: this null-forgiving operator should be fixed/removed for the next major release

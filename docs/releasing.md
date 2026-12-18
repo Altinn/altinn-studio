@@ -15,17 +15,39 @@ Run the commands below from `src/tools/releaser`.
 
 Tags are named `<component>/vX.Y.Z`.
 
-The studioctl release workflow runs for a merged pull request with the `release/studioctl` label. A pull request from
-a fork cannot publish a release, so after it merges, run the release workflow by hand on the branch it merged into.
-
 The app libraries, codelists and fileanalyzers publish to nuget.org through trusted publishing, which only works from
-the `libraries` environment. Pull request runs cannot use that environment, so their release workflows run on push:
+the `libraries` environment. studioctl signs its Windows files with Digdir's code-signing identity, which only works
+from the `code-signing` environment. Pull request runs cannot use these environments, so their release workflows run
+on push:
 
 - A push that changes the changelog releases its latest version, unless that version has a GitHub release, draft or
   published.
 - If a release fails, delete its draft and rerun the failed run. A new run would build the branch as it is now.
 - Finish a failed prerelease before you create its release branch. The releaser stops publishing a line's prereleases
   once the branch exists.
+- A studioctl release waits for a reviewer of the `code-signing` environment to approve its signing job. To check
+  that signing works without releasing, run the workflow by hand on `main` with dry run.
+  Only the CLI, installer script, server executable and our own assemblies go to the signing service.
+  Bundled third-party libraries keep their original signatures or remain unsigned.
+
+## Pull request builds of the app libraries
+
+The label `publish/app-experimental` on a pull request publishes the app libraries of its head commit to nuget.org as
+experimental packages, such as `Altinn.App.Api.Experimental`, so that an app can try the pull request in a real
+environment. The commit's `publish/app-experimental` status links to the packages when they are published.
+
+- An app references `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental`, and
+  `Altinn.App.Clients.Fiks.Experimental` if it uses Fiks, at that version, in place of the packages without the suffix.
+- [PackageVersioning.props](../src/App/PackageVersioning.props) names the version after the pull request and the
+  commit. Designer gives experimental packages of the v9 libraries runtime version 9, also before the first v9 release.
+- Only a person with the maintain or admin role can ask, since agents have write. That keeps out agents and labels
+  added by mistake, not a user with write access who sets the status from a workflow of their own.
+  [A workflow from `main`](../.github/workflows/app-experimental-request.yaml) records the request as a pending status
+  on the commit and removes the label, so adding it again asks again.
+- [The pull request's own run](../.github/workflows/app-experimental-packages.yaml) packs the packages, so its branch
+  needs that workflow. Its workflow files are the pull request's to change, so
+  [the publishing workflow](../.github/workflows/publish-app-experimental.yaml), from `main` in the `libraries`
+  environment, publishes only a commit with a pending request, and lets NuGet read the packages' IDs and version first.
 
 ## Prereleases
 
@@ -56,6 +78,20 @@ the `libraries` environment. Pull request runs cannot use that environment, so t
 
 `prepare` infers the next version from the released sections of the changelog, so it cannot infer the first one. Pass
 it for the first release only, such as `-version 9.0.0-preview.1`.
+
+## The app template
+
+Designer copies `src/App/template/v<major>` into every new app, so new apps start on the Altinn.App version the
+template names. When a maintainer publishes an `app/v*` release,
+[app-template-update.yaml](../.github/workflows/app-template-update.yaml) opens a draft pull request that moves the
+template of that major version to it, assigns them and asks them for review.
+
+- The workflow opens the pull request with its own token, so no checks run until you mark it ready for review.
+- If a check fails, the release needs a change in the template. Push the fix to the pull request's branch.
+- While the pull request is open, the next release adds a commit to it.
+- The template stays on a stable release rather than move to a prerelease.
+
+To catch up by hand, run the workflow with the version.
 
 ## Running it locally
 

@@ -1,3 +1,6 @@
+using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.V8ToV9;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
@@ -15,6 +18,7 @@ internal static class Endpoints
         studioctl.MapDelete("/apps", UnregisterApp);
         studioctl.MapPost("/shutdown", Shutdown);
         studioctl.MapPost("/apps/upgrades", RunUpgrade);
+        studioctl.MapPost("/apps/acceptance", AcceptLocalRun);
         return studioctl;
     }
 
@@ -102,7 +106,7 @@ internal static class Endpoints
         return Results.Accepted(value: new CommandResponse("shutdown requested"));
     }
 
-    private static async Task<IResult> RunUpgrade(
+    internal static async Task<IResult> RunUpgrade(
         AppUpgradeService upgrades,
         AppUpgradeRequest? request,
         CancellationToken cancellationToken
@@ -116,35 +120,96 @@ internal static class Endpoints
             return Results.BadRequest(new CommandResponse(result.Message));
 
         return Results.Ok(
-            new UpgradeResponse(
-                result.Message,
-                result.ExitCode,
-                result.Output,
-                result.Error,
-                [.. result.Steps.Select(ToResponse)]
-            )
+            new UpgradeResponse(result.Message, result.ExitCode, result.Error, [.. ProjectSteps(result)])
         );
     }
 
-    private static UpgradeStepResponse ToResponse(UpgradeStep step) =>
-        new(
-            step.Name,
-            [.. step.Messages.Select(message => new UpgradeMessageResponse(message.Text, ToWire(message.Status)))]
-        );
+    internal static IResult AcceptLocalRun(LocalRunAcceptance acceptance, AcceptLocalRunRequest? request)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.AppRoot))
+            return Results.BadRequest(new CommandResponse("appRoot is required"));
+        if (!Directory.Exists(request.AppRoot))
+            return Results.BadRequest(new CommandResponse($"{request.AppRoot} is not a directory"));
 
-    /// <summary>
-    /// The wire spelling of a message status. Mapped explicitly because no <c>JsonSerializerOptions</c> are
-    /// configured for this app, so a bare enum would serialize as a number.
-    /// </summary>
-    private static string ToWire(UpgradeMessageStatus status) =>
-        status switch
+        return Results.Ok(
+            acceptance.Decide(request.AppRoot, request.RuntimeVersion) switch
+            {
+                LocalRunDecision.OnRuntimeVersion on => new AcceptLocalRunResponse(
+                    "onRuntimeVersion",
+                    on.RuntimeVersion,
+                    ToResponse(on.Release),
+                    ToResponse(on.DefaultDockerfile)
+                ),
+                LocalRunDecision.WithoutRuntimeVersion without => new AcceptLocalRunResponse(
+                    "withoutRuntimeVersion",
+                    null,
+                    ToResponse(without.Release)
+                ),
+                LocalRunDecision.Refused refused => new AcceptLocalRunResponse(
+                    "refused",
+                    null,
+                    ToResponse(refused.Release)
+                ),
+                _ => throw new InvalidOperationException("A local run gets a setup or is refused."),
+            }
+        );
+    }
+
+    private static ReleaseRefusalResponse? ToResponse(ReleaseRefusal? refusal) =>
+        refusal is null ? null : new ReleaseRefusalResponse(refusal.Reason, refusal.Details);
+
+    private static DefaultDockerfileResponse? ToResponse(BaseImageLine? line)
+    {
+        if (line is null)
+            return null;
+        return StudioDockerfiles.Default(line) is { } files
+            ? new DefaultDockerfileResponse(line.Name, files.Dockerfile.Content.Value, files.Dockerignore.Content.Value)
+            : new DefaultDockerfileResponse(line.Name, null, null);
+    }
+
+    internal static IEnumerable<UpgradeStepResponse> ProjectSteps(AppUpgradeResult result)
+    {
+        if (result.Steps.Count == 0)
+            yield break;
+        foreach (var step in ProjectSteps(result.Steps))
+            yield return step;
+        if (result.StagingStep is { Findings: [{ Kind: not FindingKind.Failed }] } staging)
+            yield return ToStepResponse(staging);
+    }
+
+    internal static IEnumerable<UpgradeStepResponse> ProjectSteps(IReadOnlyList<UpgradeStep> steps)
+    {
+        foreach (var step in steps)
         {
-            UpgradeMessageStatus.Ok => "OK",
-            UpgradeMessageStatus.Info => "INFO",
-            UpgradeMessageStatus.Skip => "SKIP",
-            UpgradeMessageStatus.Warning => "WARN",
-            UpgradeMessageStatus.Todo => "TODO",
-            UpgradeMessageStatus.Failed => "FAIL",
+            if (step.Status == StepStatus.Blocked && step.Findings.Count == 0)
+                continue;
+            yield return ToStepResponse(step);
+        }
+    }
+
+    internal static UpgradeStepResponse ToStepResponse(UpgradeStep step)
+    {
+        if (step.Findings.Count > 0)
+            return new(step.Name, [.. step.Findings.Select(ToMessageResponse)]);
+
+        var message =
+            step.ChangedFiles.Count > 0
+                ? new UpgradeMessageResponse($"Updated {step.ChangedFiles.Count} file(s)", "OK")
+                : new UpgradeMessageResponse(step.CleanMessage, "SKIP");
+        return new(step.Name, [message]);
+    }
+
+    internal static UpgradeMessageResponse ToMessageResponse(Finding finding) =>
+        new(finding.Message, ToWire(finding.Kind));
+
+    private static string ToWire(FindingKind kind) =>
+        kind switch
+        {
+            FindingKind.Failed => "FAIL",
+            FindingKind.Manual => "TODO",
+            FindingKind.Warning => "WARN",
+            FindingKind.Changed or FindingKind.Checked => "OK",
+            FindingKind.Unchanged => "SKIP",
             _ => "INFO",
         };
 
@@ -187,16 +252,46 @@ internal static class Endpoints
 
     private sealed record CommandResponse(string Message);
 
+    /// <param name="AppRoot">The folder with <c>App/</c> in it.</param>
+    /// <param name="RuntimeVersion">
+    /// The runtime version of the app's library that the developer names with <c>--runtime-version</c>, or <c>null</c>.
+    /// </param>
+    internal sealed record AcceptLocalRunRequest(string AppRoot, int? RuntimeVersion = null);
+
+    /// <param name="Setup">
+    /// <c>onRuntimeVersion</c>, <c>withoutRuntimeVersion</c>, or <c>refused</c> when the app gets no setup.
+    /// </param>
+    /// <param name="RuntimeVersion">The runtime version, when the setup is <c>onRuntimeVersion</c>.</param>
+    /// <param name="Release">
+    /// What would refuse a release of the app, or <c>null</c> when nothing would. For a refused setup, it is why.
+    /// </param>
+    /// <param name="DefaultDockerfile">
+    /// Studio's default Dockerfile, which a release of the app is built with, or <c>null</c> when a release is built
+    /// with the app's own Dockerfile or is refused.
+    /// </param>
+    private sealed record AcceptLocalRunResponse(
+        string Setup,
+        int? RuntimeVersion,
+        ReleaseRefusalResponse? Release,
+        DefaultDockerfileResponse? DefaultDockerfile = null
+    );
+
+    /// <param name="Line">The line of base images, such as <c>9-11.0</c>.</param>
+    /// <param name="Dockerfile">The Dockerfile, or <c>null</c> when this studioctl is built without the line's.</param>
+    /// <param name="Dockerignore">The Dockerfile's own ignore file, or <c>null</c> as for the Dockerfile.</param>
+    private sealed record DefaultDockerfileResponse(string Line, string? Dockerfile, string? Dockerignore);
+
+    private sealed record ReleaseRefusalResponse(string Reason, IReadOnlyList<string> Details);
+
     private sealed record UpgradeResponse(
         string Message,
         int ExitCode,
-        string Output,
         string Error,
         IReadOnlyList<UpgradeStepResponse> Steps
     );
 
-    private sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
+    internal sealed record UpgradeStepResponse(string Name, IReadOnlyList<UpgradeMessageResponse> Messages);
 
     /// <summary>Status carries the wire spelling produced by <see cref="ToWire"/>.</summary>
-    private sealed record UpgradeMessageResponse(string Text, string Status);
+    internal sealed record UpgradeMessageResponse(string Text, string Status);
 }

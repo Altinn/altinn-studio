@@ -153,7 +153,6 @@ export const queryStatusIds = [
     'failed',
     'canceled',
     'dependencyfailed',
-    'abandoned',
 ];
 
 /**

@@ -14,7 +14,8 @@ Run these from `src/App/frontend`, after `yarn --immutable`. On Linux, Cypress n
    resolves.
 2. Start the frontend with `yarn start`.
 3. Start the app that the tests use, for example
-   `studioctl run --dev-frontend --detach --path ../../test/apps/frontend-test`.
+   `studioctl run --dev-frontend --detach --runtime-version 9 --path ../../test/apps/frontend-test`. The test apps
+   reference the libraries' projects, so studioctl can't tell their runtime version from their files.
 4. Run its tests with `yarn cy:run:localtest --spec 'test/e2e/integration/frontend-test/*.ts'`, or pick them in the
    Cypress runner with `yarn cy:open:localtest`.
 

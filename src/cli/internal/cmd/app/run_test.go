@@ -254,7 +254,7 @@ func TestBuildDotnetRunSpec_NamesTheProvisionedSecrets(t *testing.T) {
 		t.Fatalf("BuildDotnetRunSpec() error = %v", err)
 	}
 
-	want := filepath.Join(home, "apps", "ttd", "test-app", "secrets")
+	want := filepath.Join(home, "apps", "ttd", "test-app", "runtime", "provisioned-secrets")
 	if spec.SecretsDir != want {
 		t.Fatalf("SecretsDir = %q, want %q", spec.SecretsDir, want)
 	}
@@ -304,7 +304,7 @@ func TestBuildDotnetRunSpec_FailsWhenTheAppCodesCannotBeWritten(t *testing.T) {
 	writeAppProject(t, appPath)
 	home := t.TempDir()
 	// A directory where the app codes file belongs: nothing can replace it with a file.
-	blocked := filepath.Join(home, "apps", "ttd", "test-app", "secrets", "app-codes.json")
+	blocked := filepath.Join(home, "apps", "ttd", "test-app", "runtime", "provisioned-secrets", "app-codes.json")
 	if err := os.MkdirAll(blocked, 0o700); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
@@ -398,7 +398,7 @@ func TestBuildDockerRunSpec_MountsTheSecretsDirectoryWhereADeployedAppFindsIt(t 
 		t.Fatalf("BuildDockerRunSpec() error = %v", err)
 	}
 
-	want := filepath.Join(home, "apps", "ttd", "test-app", "secrets")
+	want := filepath.Join(home, "apps", "ttd", "test-app", "runtime", "provisioned-secrets")
 	if spec.SecretsDir != want {
 		t.Fatalf("SecretsDir = %q, want %q", spec.SecretsDir, want)
 	}
@@ -412,10 +412,18 @@ func TestBuildDockerRunSpec_MountsTheSecretsDirectoryWhereADeployedAppFindsIt(t 
 	if spec.KeysDir != wantKeys {
 		t.Fatalf("KeysDir = %q, want %q", spec.KeysDir, wantKeys)
 	}
-	if len(spec.Config.Volumes) != 2 {
-		t.Fatalf("Volumes = %+v, want the secrets and keys mounts", spec.Config.Volumes)
+	if len(spec.Config.Volumes) != 3 {
+		t.Fatalf("Volumes = %+v, want the runtime directory, secrets and keys mounts", spec.Config.Volumes)
 	}
-	secrets, keys := spec.Config.Volumes[0], spec.Config.Volumes[1]
+	runtimeDir, secrets, keys := spec.Config.Volumes[0], spec.Config.Volumes[1], spec.Config.Volumes[2]
+	if runtimeDir.HostPath != filepath.Dir(want) || runtimeDir.ContainerPath != "/mnt/altinn-runtime" ||
+		!runtimeDir.ReadOnly {
+		t.Fatalf(
+			"runtime directory mount = %+v, want %s read-only at /mnt/altinn-runtime",
+			runtimeDir,
+			filepath.Dir(want),
+		)
+	}
 	if secrets.HostPath != want || secrets.ContainerPath != "/mnt/app-secrets" || !secrets.ReadOnly {
 		t.Fatalf("secrets mount = %+v, want %s read-only at /mnt/app-secrets", secrets, want)
 	}

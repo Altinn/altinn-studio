@@ -104,7 +104,9 @@ public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, ID
         ],
     };
 
-    private readonly IOptions<GeneralSettings> _generalSettings = Options.Create(new GeneralSettings());
+    private readonly IOptions<GeneralSettings> _generalSettings = Options.Create(
+        TestRuntimeConfiguration.GeneralSettings()
+    );
 
     private static readonly UiFolderComponent _mainLayoutComponent = new(
         [
@@ -343,7 +345,9 @@ public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, ID
         _services.AddSingleton(_hostEnvironmentMock.Object);
         _services.AddSingleton(fixture.App.Services.GetRequiredService<IObjectModelValidator>());
         _services.AddSingleton(_generalSettings);
-        _services.AddSingleton(Options.Create(new AppSettings { RemoveHiddenData = false }));
+        _services.AddSingleton(
+            Options.Create(TestRuntimeConfiguration.Fill(new AppSettings { RemoveHiddenData = false }))
+        );
         _services.AddTransient<IValidationService, ValidationService>();
         _services.AddTransient<IValidatorFactory, ValidatorFactory>();
         _services.AddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
@@ -398,7 +402,7 @@ public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, ID
             { _instance.Data[3], new SubFormModel(null, null, null, null, [new("Ola", 18)], null) },
         };
 
-        var issues = await validationService.ValidateInstanceAtTask(dataAccessor, TaskId, null, null, null);
+        var issues = await validationService.ValidateInstanceAtTask(dataAccessor, TaskId, null, null);
         _output.WriteLine(JsonSerializer.Serialize(issues, _options));
 
         // Order of issues is not guaranteed, so we sort them before verification

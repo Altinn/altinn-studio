@@ -20,6 +20,8 @@ type Fixture struct {
 	// ImageLabels are the release image's labels. The renderer writes the HelmRelease of a release whose labels have a
 	// runtime version.
 	ImageLabels map[string]string `json:"imageLabels"`
+	// ServiceOwnerHostNames are the deploy's other names of each service owner, as the renderer reads them.
+	ServiceOwnerHostNames string `json:"serviceOwnerHostNames"`
 }
 
 // Fixtures reads every fixture in dir, in name order.
@@ -49,7 +51,10 @@ func Fixtures(dir string) ([]Fixture, error) {
 
 // In is the fixture deployed to an environment.
 func (f Fixture) In(environment string) App {
-	return App{Dir: f.Dir, Org: f.Org, Name: f.App, Environment: environment, ImageLabels: f.ImageLabels}
+	return App{
+		Dir: f.Dir, Org: f.Org, Name: f.App, Environment: environment, ImageLabels: f.ImageLabels,
+		ServiceOwnerHostNames: f.ServiceOwnerHostNames,
+	}
 }
 
 // WithSetupValues merges the fixture's setup values into a HelmRelease's values, as Helm merges values: a map merges

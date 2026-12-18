@@ -6,16 +6,14 @@ import { ActivityTrail } from '../ActivityTrail';
 export type AssistantLoadingBubbleProps = {
   steps: TrailStep[];
   assistantName: string;
-  assistantAvatarUrl?: string;
 };
 
 export function AssistantLoadingBubble({
   steps,
   assistantName,
-  assistantAvatarUrl,
 }: AssistantLoadingBubbleProps): ReactElement {
   return (
-    <MessageRow label={assistantName} variant='assistant' avatarSrc={assistantAvatarUrl}>
+    <MessageRow label={assistantName} variant='assistant'>
       <ActivityTrail steps={steps} />
     </MessageRow>
   );

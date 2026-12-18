@@ -13,7 +13,6 @@
  *                  and then recover on their own
  *   doomed       — webhooks that fail permanently: half on a non-retryable 422, half by exhausting
  *                  a short retry budget against a downstream that is always down
- *   reaper       — abandons a share of those failures, the way an operator writes off work
  *   deferring    — durable yield: steps that park in `Waiting` and resume, plus a slice that keeps
  *                  deferring until their wait budget expires
  *   nudger       — clears the backoff on parked workflows, the engine's push channel
@@ -149,7 +148,6 @@ if (SCHEDULE_MAX_SECONDS < SCHEDULE_MIN_SECONDS) {
     );
 }
 
-const REAPER_PERIOD = num('REAPER_PERIOD', 10);
 const NUDGE_PERIOD = num('NUDGE_PERIOD', 15);
 const DEPENDENCY_PERIOD = num('DEPENDENCY_PERIOD', 45);
 const HEALTH_PERIOD = num('HEALTH_PERIOD', 15);
@@ -171,8 +169,6 @@ const STORM_DOWN_SECONDS = num('STORM_DOWN_SECONDS', 75);
  */
 const STORM_RETRY_BUDGET = __ENV.STORM_RETRY_BUDGET || '00:06:00';
 
-/** Share of terminal failures the reaper writes off, rather than leaving them to be looked at. */
-const ABANDON_FRACTION = num('ABANDON_FRACTION', 0.5);
 /** Share of mailboxes left open on purpose, so the deadline sweep has something to close. */
 const MAILBOX_ORPHAN_FRACTION = num('MAILBOX_ORPHAN_FRACTION', 0.3);
 /** One deferring workflow in this many is given a budget it cannot possibly meet. */
@@ -232,7 +228,6 @@ if (FLAKY_RATE > 0) scenarios.flaky = arrivalRate(FLAKY_RATE, 'enqueueFlaky');
 if (DOOMED_RATE > 0) scenarios.doomed = arrivalRate(DOOMED_RATE, 'enqueueDoomed');
 if (DEFER_RATE > 0) scenarios.deferring = arrivalRate(DEFER_RATE, 'enqueueDeferring');
 if (MAILBOX_RATE > 0) scenarios.mailboxes = arrivalRate(MAILBOX_RATE, 'runMailboxExchange');
-scenarios.reaper = loop('runReaper');
 scenarios.nudger = loop('runNudger');
 scenarios.dependencies = loop('runDependencyRecovery');
 scenarios.monitor = loop('pollHealth');
@@ -461,27 +456,6 @@ export function enqueueDeferring() {
 
     const res = post(workflowsUrl(NS), body, buildRequestParams(), 'enqueue_deferring');
     check(res, { 'deferring enqueued': accepted });
-}
-
-/**
- * Writes off a share of the failures the doomed arm produces. Abandon is the caller saying "this one
- * is never going to work" — it stops the workflow condemning dependents evaluated afterwards and
- * releases its enqueue idempotency key.
- */
-export function runReaper() {
-    for (const namespace of [NS, FAIL_NS]) {
-        for (const wf of listWorkflows(namespace, 'status=Failed&pageSize=25')) {
-            // The dependency arm resumes its own upstream; writing it off first would strand the
-            // dependent in DependencyFailed forever and cost the only source of dependency_recovered.
-            if (wf.operationId?.startsWith('playground-dependency')) continue;
-            if (Math.random() >= ABANDON_FRACTION) continue;
-            const res = http.post(`${workflowsUrl(namespace)}/${wf.databaseId}/abandon`, null, {
-                tags: { name: 'abandon' },
-            });
-            trackStatus(res.status);
-        }
-    }
-    sleep(REAPER_PERIOD);
 }
 
 /**

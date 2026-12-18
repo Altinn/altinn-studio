@@ -349,7 +349,7 @@
       "id": 9,
       "type": "stat",
       "title": "Unresolved Failed",
-      "description": "Workflows that ended failed or dependency-failed and that nobody has dealt with yet, right now (at the end of the time range): the workflows in status Failed or DependencyFailed, which each engine counts per app in its database every 15 seconds. Canceled workflows are left out: a cancellation is deliberate. A workflow leaves the count when it is resumed or abandoned, when a dependency-failed workflow's dependency succeeds after all, or when retention deletes it, by default 90 days after it was last updated, so the count ignores the time range and can hold failures from long before it. An engine that does not report per-app counts yet is counted with its canceled workflows included. Added up over the selected service owners. Every engine process of a service owner reads the same count from that service owner's database, so each service owner is counted once, not once per process. It covers only the engines reporting now: the workflows of an engine that stopped reporting drop out though they are still in its database; Processes reads No data when no engine process reported in the last minute. While an engine cannot reach its database it keeps reporting the last counts it read. Unresolved Failed over Time below shows it per service owner, Workflows by App Right Now per app. Select the number to see it by service owner or by app.",
+      "description": "Workflows that ended failed or dependency-failed and that nobody has dealt with yet, right now (at the end of the time range): the workflows in status Failed or DependencyFailed, which each engine counts per app in its database every 15 seconds. Canceled workflows are left out: a cancellation is deliberate. A workflow leaves the count when it is resumed, when a dependency-failed workflow's dependency succeeds after all, or when retention deletes it, by default 90 days after it was last updated, so the count ignores the time range and can hold failures from long before it. An engine that does not report per-app counts yet is counted with its canceled workflows included. Added up over the selected service owners. Every engine process of a service owner reads the same count from that service owner's database, so each service owner is counted once, not once per process. It covers only the engines reporting now: the workflows of an engine that stopped reporting drop out though they are still in its database; Processes reads No data when no engine process reported in the last minute. While an engine cannot reach its database it keeps reporting the last counts it read. Unresolved Failed over Time below shows it per service owner, Workflows by App Right Now per app. Select the number to see it by service owner or by app.",
       "datasource": {
         "type": "prometheus",
         "uid": "altinn-studio-metrics"
@@ -2306,7 +2306,7 @@
       "id": 119,
       "type": "timeseries",
       "title": "Unresolved Failed over Time",
-      "description": "Lines: the Unresolved Failed count (see that tile) over the time range. With one service owner selected, a line per app whose count changed in the time range or that had failures in it; with more, a line per service owner that did. The grey dashed line is the total of all selected service owners. A step up is workflows ending failed or dependency-failed; a step down is workflows resumed, abandoned, recovered or deleted. A gap is a time when the engine did not report, and the total covers only the engines reporting, so it steps down when one stops. An engine that does not report per-app counts yet has no app lines and is counted with its canceled workflows; once it starts reporting them, its line steps down by those once. Bars (right axis): workflow failures in each interval from the failure counter, all selected service owners together. A failure and a resume in the same interval cancel out in the line but still show as a bar.",
+      "description": "Lines: the Unresolved Failed count (see that tile) over the time range. With one service owner selected, a line per app whose count changed in the time range or that had failures in it; with more, a line per service owner that did. The grey dashed line is the total of all selected service owners. A step up is workflows ending failed or dependency-failed; a step down is workflows resumed, recovered or deleted. A gap is a time when the engine did not report, and the total covers only the engines reporting, so it steps down when one stops. An engine that does not report per-app counts yet has no app lines and is counted with its canceled workflows; once it starts reporting them, its line steps down by those once. Bars (right axis): workflow failures in each interval from the failure counter, all selected service owners together. A failure and a resume in the same interval cancel out in the line but still show as a bar.",
       "datasource": {
         "type": "prometheus",
         "uid": "altinn-studio-metrics"
@@ -3796,7 +3796,7 @@
         "type": "prometheus",
         "uid": "altinn-studio-metrics"
       },
-      "description": "Current workflow counts by state (gauge values over time). Unresolved failed = the Unresolved Failed tile's count; Finished = all retained terminal ones but the abandoned: successful, failed, dependency-failed and canceled. Every replica reports the same database-wide counts, so replicas are combined with max() and only separate engines, each with its own database, are added up: one per service owner and service.",
+      "description": "Current workflow counts by state (gauge values over time). Unresolved failed = the Unresolved Failed tile's count; Finished = all retained terminal ones: successful, failed, dependency-failed and canceled. Every replica reports the same database-wide counts, so replicas are combined with max() and only separate engines, each with its own database, are added up: one per service owner and service.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -8460,7 +8460,7 @@
             "type": "prometheus",
             "uid": "altinn-studio-metrics"
           },
-          "description": "Rate of claimed workflows abandoned because the stale sweep reclaimed their lease: at write-back, when the row's lease token no longer matches (downstream side effects may have been duplicated), or at fetch, when the row was reclaimed before the engine loaded it (nothing ran). Non-zero indicates heartbeat lag or aggressive maintenance reclaim — workflows self-heal via reclaim. Reads 0 rather than No data while the engine reports and this has not happened.",
+          "description": "Rate of claimed workflows abandoned because the host no longer held their lease: at a heartbeat or a write-back, when the row's lease token no longer matches (downstream side effects may have been duplicated), or at fetch, when the row was reclaimed before the engine loaded it (nothing ran). Non-zero indicates heartbeat lag or aggressive maintenance reclaim — workflows self-heal via reclaim. Reads 0 rather than No data while the engine reports and this has not happened.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -8658,7 +8658,7 @@
             "type": "prometheus",
             "uid": "altinn-studio-metrics"
           },
-          "description": "Operator actions on workflows the engine had already placed, in the last 5 minutes. Discrete and rare, so a count over the window rather than a per-second rate. Nudged cleared a parked workflow's backoff so it runs on the next fetch cycle instead of when its timer elapses — the engine's push channel, an acceleration that is never load-bearing for correctness. Abandoned wrote off an unsuccessful terminal workflow, which stops it condemning dependents evaluated afterwards and atomically releases its enqueue idempotency key, so replaying the same fingerprint creates a fresh workflow instead of deduplicating onto the write-off. Nothing counted is a line at 0 where the engines report but have counted nothing here yet.",
+          "description": "Operator actions on workflows the engine had already placed, in the last 5 minutes. Discrete and rare, so a count over the window rather than a per-second rate. Nudged cleared a parked workflow's backoff so it runs on the next fetch cycle instead of when its timer elapses — the engine's push channel, an acceleration that is never load-bearing for correctness. Nothing counted is a line at 0 where the engines report but have counted nothing here yet.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -8709,21 +8709,6 @@
                     "id": "color",
                     "value": {
                       "fixedColor": "blue",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Abandoned"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "purple",
                       "mode": "fixed"
                     }
                   }
@@ -8783,16 +8768,7 @@
                 "type": "prometheus",
                 "uid": "altinn-studio-metrics"
               },
-              "expr": "sum(increase_pure({\"altinn.workflow_engine.workflow.execution.abandoned\", \"deployment.environment.name\"=~\"$env\", \"service.name\"=~\"$service\", \"altinn.service_owner\"=~\"$service_owner\"}[5m]))",
-              "legendFormat": "Abandoned",
-              "refId": "B"
-            },
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "altinn-studio-metrics"
-              },
-              "expr": "0 * max({\"altinn.workflow_engine.health.status\", \"deployment.environment.name\"=~\"$env\", \"service.name\"=~\"$service\", \"altinn.service_owner\"=~\"$service_owner\"}) unless on () (count({\"altinn.workflow_engine.workflow.execution.abandoned\", \"deployment.environment.name\"=~\"$env\", \"service.name\"=~\"$service\", \"altinn.service_owner\"=~\"$service_owner\"}) or count({\"altinn.workflow_engine.workflow.execution.nudged\", \"deployment.environment.name\"=~\"$env\", \"service.name\"=~\"$service\", \"altinn.service_owner\"=~\"$service_owner\"}))",
+              "expr": "0 * max({\"altinn.workflow_engine.health.status\", \"deployment.environment.name\"=~\"$env\", \"service.name\"=~\"$service\", \"altinn.service_owner\"=~\"$service_owner\"}) unless on () count({\"altinn.workflow_engine.workflow.execution.nudged\", \"deployment.environment.name\"=~\"$env\", \"service.name\"=~\"$service\", \"altinn.service_owner\"=~\"$service_owner\"})",
               "refId": "Z0",
               "legendFormat": "Nothing counted",
               "range": true
@@ -8806,7 +8782,7 @@
             "type": "prometheus",
             "uid": "altinn-studio-metrics"
           },
-          "description": "DependencyFailed workflows re-enqueued in the last 5 minutes because their dependencies have all completed since — the engine healing itself, and the only counter on this row nobody triggered by hand. The maintenance sweep that does it runs once a minute, so this lags its cause. On its own panel rather than beside the interventions because abandonments outrun recoveries by two orders of magnitude and would flatten this to the baseline. Nothing counted is a line at 0 where the engines report but have counted nothing here yet.",
+          "description": "DependencyFailed workflows re-enqueued in the last 5 minutes because their dependencies have all completed since — the engine healing itself, and the only counter on this row nobody triggered by hand. The maintenance sweep that does it runs once a minute, so this lags its cause. Nothing counted is a line at 0 where the engines report but have counted nothing here yet.",
           "fieldConfig": {
             "defaults": {
               "color": {

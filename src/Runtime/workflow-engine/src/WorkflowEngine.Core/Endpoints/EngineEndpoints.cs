@@ -97,7 +97,7 @@ internal static class EngineEndpoints
                 message is the same once UUIDs, trace ids, timestamps, long hex strings and numbers of four digits or
                 more are replaced by an asterisk. More than one variant can mean more than one cause.
 
-                Canceled, DependencyFailed and Abandoned workflows are not counted. Optionally limited to the
+                Canceled and DependencyFailed workflows are not counted. Optionally limited to the
                 workflows that failed from failedFrom (inclusive) to failedBefore (exclusive).
 
                 The response's evaluatedAt is the instant the groups count up to, the engine's clock or failedBefore
@@ -140,35 +140,12 @@ internal static class EngineEndpoints
             .WithSummary("Resume workflow")
             .WithDescription(
                 """
-                Resumes a terminal workflow (Failed, Canceled, DependencyFailed, Abandoned) back to Enqueued
+                Resumes a terminal workflow (Failed, Canceled, DependencyFailed) back to Enqueued
                 for re-processing. Pass cascade=true to also resume workflows left in DependencyFailed by this one.
                 Also clears any throttled_until stamp: an explicit resume wins over the namespace circuit breaker.
 
                 202 Accepted when the workflow was resumed (the processor picks it up on its next cycle).
                 409 Conflict when the workflow is not in a resumable state, 404 Not Found when it does not exist.
-                """
-            );
-
-        workflowGroup
-            .MapPost("/{workflowId:guid}/abandon", EngineRequestHandlers.AbandonWorkflow)
-            .WithName("AbandonWorkflow")
-            .WithSummary("Abandon workflow")
-            .WithDescription(
-                """
-                Marks an unsuccessful terminal workflow (Failed, Canceled, DependencyFailed) as Abandoned,
-                writing off its failure: it no longer condemns dependents evaluated after the marking, so new
-                workflows may depend on it and run. Dependents already in DependencyFailed stay put as
-                historical record. An abandoned workflow can still be resumed.
-
-                Abandoning also releases the idempotency key of the enqueue request that created the workflow:
-                the action may be retried, so replaying the same fingerprint (even with an identical body)
-                creates and runs a fresh workflow instead of deduplicating onto the write-off. For batch
-                enqueues the key covers the whole batch — abandoning any member releases it for all.
-
-                The transition is a compare-and-set: 202 Accepted when this call wrote off the workflow, 409 Conflict
-                when the workflow is in any other state — including when a concurrent resume revived it first — and
-                404 Not Found when it does not exist. Abandoning an already-abandoned workflow is an idempotent 200
-                that reports the original abandonedAt.
                 """
             );
 
@@ -314,8 +291,7 @@ internal static class EngineEndpoints
                   holds. The response also reports unmatchedKeys — requested keys with no collection row,
                   which must not be read as healthy (the collection may have been purged by retention).
                 - discover (failures=Any|Primary|Auxiliary): only collections containing at least one
-                  failed workflow (Failed, Canceled, DependencyFailed — Abandoned is a written-off
-                  failure and never matches), optionally restricted to one role.
+                  failed workflow (Failed, Canceled, DependencyFailed), optionally restricted to one role.
 
                 Returns 400 Bad Request when key is combined with cursor or failures, when more keys are
                 supplied than the maximum page size (the request is rejected rather than truncated), or
@@ -349,8 +325,8 @@ internal static class EngineEndpoints
                 Streams a workflow collection as Server-Sent Events. Each event's data is the body Get collection
                 returns: a full snapshot, never a delta. The first event follows as soon as the engine has read the
                 collection after the request arrived. A later one follows when a workflow in the collection leaves
-                Processing (it settles, parks, is requeued or is canceled) or is resumed, failed, abandoned or
-                released by a mailbox. Changes close together can share one event, so the stream shows the latest
+                Processing (it settles, parks, is requeued or is canceled) or is resumed, failed or released by a
+                mailbox. Changes close together can share one event, so the stream shows the latest
                 state, not every change. The engine also rereads the collection at an interval and sends the result,
                 which keeps the stream alive. Step progress within a running workflow shows only with the next of
                 those events. An event shows the collection's heads; a client that needs more lists the collection's
@@ -838,42 +814,6 @@ internal static class EngineRequestHandlers
             default:
                 throw new UnreachableException();
         }
-    }
-
-    public static async Task<
-        Results<Accepted<AbandonWorkflowResponse>, Ok<AbandonWorkflowResponse>, NotFound, Conflict<ProblemDetails>>
-    > AbandonWorkflow(
-        [FromRoute] string @namespace,
-        [FromRoute] Guid workflowId,
-        [FromServices] IEngine engine,
-        CancellationToken cancellationToken
-    )
-    {
-        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "abandon"));
-
-        var ns = NormalizeNamespace(@namespace);
-        var result = await engine.AbandonWorkflow(workflowId, ns, cancellationToken);
-
-        return result switch
-        {
-            AbandonWorkflowResult.Abandoned r => TypedResults.Accepted(
-                (string?)null,
-                new AbandonWorkflowResponse(r.WorkflowId, r.AbandonedAt)
-            ),
-            AbandonWorkflowResult.AlreadyAbandoned r => TypedResults.Ok(
-                new AbandonWorkflowResponse(r.WorkflowId, r.AbandonedAt)
-            ),
-            AbandonWorkflowResult.NotFound => TypedResults.NotFound(),
-            AbandonWorkflowResult.NotAbandonable r => TypedResults.Conflict(
-                new ProblemDetails
-                {
-                    Title = "Workflow cannot be abandoned",
-                    Detail = $"Workflow {workflowId} is in {r.CurrentStatus} state and cannot be abandoned.",
-                    Status = StatusCodes.Status409Conflict,
-                }
-            ),
-            _ => throw new UnreachableException(),
-        };
     }
 
     public static async Task<

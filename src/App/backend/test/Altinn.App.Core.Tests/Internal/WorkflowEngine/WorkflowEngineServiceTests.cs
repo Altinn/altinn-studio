@@ -6,6 +6,7 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -23,6 +24,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -228,12 +230,9 @@ public partial class WorkflowEngineServiceTests
     [InlineData("wrong-source-flow")]
     [InlineData("missing-source-flow")]
     [InlineData("auxiliary")]
-    [InlineData("abandoned")]
     [InlineData("ambiguous")]
     [InlineData("missing")]
     [InlineData("detail-missing")]
-    [InlineData("detail-abandoned")]
-    [InlineData("detail-source-flow-changed")]
     public async Task EnqueueDependentProcessNext_ConflictRecoversOnlyItsUnambiguousAcceptedContinuation(
         string scenario
     )
@@ -289,23 +288,12 @@ public partial class WorkflowEngineServiceTests
                 Labels = new() { [ProcessNextRequestFactory.ProcessNextSourceTaskLabel] = "Task_1" },
             },
             "auxiliary" => accepted with { Role = WorkflowRole.Auxiliary },
-            "abandoned" => accepted with { OverallStatus = PersistentItemStatus.Abandoned },
             _ => accepted,
         };
         IReadOnlyList<WorkflowStatusResponse> candidates = scenario switch
         {
             "missing" => [],
             "ambiguous" => [candidate, candidate with { DatabaseId = Guid.NewGuid() }],
-            // Abandoned rows retain their old keys after those keys become reusable.
-            "matching" =>
-            [
-                candidate,
-                candidate with
-                {
-                    DatabaseId = Guid.NewGuid(),
-                    OverallStatus = PersistentItemStatus.Abandoned,
-                },
-            ],
             _ => [candidate],
         };
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
@@ -327,21 +315,7 @@ public partial class WorkflowEngineServiceTests
             .ReturnsAsync(candidates.Select(w => w with { Dependencies = null }).ToArray());
         client
             .Setup(c => c.GetWorkflow(Namespace, candidate.DatabaseId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                scenario switch
-                {
-                    "detail-missing" => null,
-                    "detail-abandoned" => candidate with { OverallStatus = PersistentItemStatus.Abandoned },
-                    "detail-source-flow-changed" => candidate with
-                    {
-                        Labels = new(candidate.Labels ?? [])
-                        {
-                            [ProcessNextRequestFactory.ProcessNextSourceFlowLabel] = "99",
-                        },
-                    },
-                    _ => candidate,
-                }
-            );
+            .ReturnsAsync(scenario == "detail-missing" ? null : candidate);
         var service = CreateService(client, Mock.Of<IInstanceClientWithStorageMetadata>());
         Task<Guid> Enqueue() =>
             service.EnqueueDependentProcessNext(
@@ -460,17 +434,6 @@ public partial class WorkflowEngineServiceTests
         Assert.NotEqual(firstVersion, otherInstance);
     }
 
-    [Fact]
-    public void CreateDependentWorkflowIdempotencyKey_RemainsWorkflowBased()
-    {
-        Guid workflowId = Guid.NewGuid();
-
-        Assert.Equal(
-            $"process-next-dependent-{workflowId:N}",
-            WorkflowEngineService.CreateDependentWorkflowIdempotencyKey(workflowId)
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -567,15 +530,17 @@ public partial class WorkflowEngineServiceTests
         await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
             firstActorService.EnqueueAndWaitForInitialProcessState(instance, versions, firstTransition)
         );
+        int secondActorsFirstRequest = requests.Count;
         await Assert.ThrowsAsync<WorkflowSubmissionFailedException>(() =>
             secondActorService.EnqueueAndWaitForInitialProcessState(instance, versions, secondTransition)
         );
 
-        Assert.Equal(2, keys.Count);
-        Assert.Equal(keys[0], keys[1]);
+        WorkflowEnqueueRequest first = requests[0];
+        WorkflowEnqueueRequest second = requests[secondActorsFirstRequest];
+        Assert.Single(keys.Distinct(StringComparer.Ordinal));
         Assert.Equal($"process-next-operation-{new InstanceIdentifier(instance).InstanceGuid:N}-9", keys[0]);
-        Assert.NotEqual(JsonSerializer.Serialize(requests[0]), JsonSerializer.Serialize(requests[1]));
-        Assert.NotEqual(TokenActor(requests[0]).UserId, TokenActor(requests[1]).UserId);
+        Assert.NotEqual(JsonSerializer.Serialize(first), JsonSerializer.Serialize(second));
+        Assert.NotEqual(TokenActor(first).UserId, TokenActor(second).UserId);
     }
 
     [Theory]
@@ -1359,37 +1324,6 @@ public partial class WorkflowEngineServiceTests
     }
 
     [Fact]
-    public void BuildWorkflowFailure_ReportsFailureWhenTheNewestWorkflowIsAbandoned()
-    {
-        // A wait that ends on an abandoned workflow must never look like success: the abandoned
-        // workflow was written off without a superseding workflow, so the action never ran.
-        var olderCompleted = CreateWorkflowStatus(createdAt: DateTimeOffset.UtcNow.AddMinutes(-5));
-        var abandoned = CreateWorkflowStatus(createdAt: DateTimeOffset.UtcNow, status: PersistentItemStatus.Abandoned);
-
-        WorkflowFailure? failure = WorkflowEngineService.BuildWorkflowFailure([olderCompleted, abandoned]);
-
-        Assert.NotNull(failure);
-        Assert.Equal(WorkflowFailureKind.EngineFault, failure.Kind);
-        Assert.Equal(abandoned.DatabaseId, failure.WorkflowId);
-        Assert.NotNull(failure.LastError);
-        Assert.Contains("abandoned", failure.LastError.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void BuildWorkflowFailure_IgnoresAbandonedWorkflowsSupersededByANewerOne()
-    {
-        // An abandoned workflow with a newer (superseding) workflow on top of it is background
-        // noise - the newer workflow's outcome is what counts.
-        var abandoned = CreateWorkflowStatus(
-            createdAt: DateTimeOffset.UtcNow.AddMinutes(-5),
-            status: PersistentItemStatus.Abandoned
-        );
-        var newerCompleted = CreateWorkflowStatus(createdAt: DateTimeOffset.UtcNow);
-
-        Assert.Null(WorkflowEngineService.BuildWorkflowFailure([abandoned, newerCompleted]));
-    }
-
-    [Fact]
     public async Task ResolveWorkflowTaskStatus_WhenCurrentTaskIsNull_ReturnsIdleWithoutQueryingEngine()
     {
         // Not started / ended: there is nothing transitioning, so the engine must not be queried.
@@ -1932,10 +1866,158 @@ public partial class WorkflowEngineServiceTests
         client.VerifyNoOtherCalls(); // crucially, ListWorkflows was NOT called for the settled case
     }
 
+    // A newer engine can send a status this version does not know. A workflow with it counts as still running, and
+    // neither a workflow nor a step with it counts as failed or completed.
+
+    [Fact]
+    public async Task ResolveWorkflowTaskStatus_WhenHeadStatusIsUnknown_ReturnsProcessing()
+    {
+        Guid instanceGuid = Guid.NewGuid();
+        string collectionKey = instanceGuid.ToString();
+        var instance = CreateInstanceOnTask("Task_1", instanceGuid);
+
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateCollection(collectionKey, Guid.NewGuid(), PersistentItemStatus.Unknown));
+
+        var service = new WorkflowEngineService(
+            CreateRequestFactory(),
+            client.Object,
+            Mock.Of<IInstanceClientWithStorageMetadata>(),
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance
+        );
+
+        WorkflowTaskStatus result = await service.ResolveWorkflowTaskStatus(instance, CancellationToken.None);
+
+        Assert.Equal(WorkflowActivityStatus.Processing, result.Status);
+        Assert.False(result.Retrying);
+        Assert.Null(result.Failure);
+        client.Verify(c => c.GetCollection(Namespace, collectionKey, It.IsAny<CancellationToken>()), Times.Once);
+        client.VerifyNoOtherCalls(); // not read as failed, which would list the workflows for the failure detail
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_UnknownWorkflowInTheChain_KeepsTheChainUnsettled()
+    {
+        // No head is active, so only the newer workflow's own status keeps the wait going until it times out.
+        Guid workflowId = Guid.NewGuid();
+
+        ProcessNextWorkflowResult result = await ResumeAndWaitWithShortTimeout(
+            workflowId,
+            PersistentItemStatus.Failed,
+            [
+                CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow.AddSeconds(-1),
+                    status: PersistentItemStatus.Completed,
+                    databaseId: workflowId,
+                    steps: [CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed)]
+                ),
+                CreateWorkflowStatus(DateTimeOffset.UtcNow, status: PersistentItemStatus.Unknown),
+            ]
+        );
+
+        Assert.NotNull(result.Failure);
+        Assert.Equal(WorkflowFailureKind.Timeout, result.Failure.WorkflowFailure.Kind);
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_UnknownHead_IsNotReleasedAsParked()
+    {
+        // Waiting and Held release a committed chain early. A status the app cannot read keeps it waiting instead.
+        Guid workflowId = Guid.NewGuid();
+
+        ProcessNextWorkflowResult result = await ResumeAndWaitWithShortTimeout(
+            workflowId,
+            PersistentItemStatus.Unknown,
+            [
+                CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow,
+                    status: PersistentItemStatus.Unknown,
+                    databaseId: workflowId,
+                    steps: [CreateStep(CommitProcessState.Key, PersistentItemStatus.Completed)]
+                ),
+            ]
+        );
+
+        Assert.NotNull(result.Failure);
+        Assert.Equal(WorkflowFailureKind.Timeout, result.Failure.WorkflowFailure.Kind);
+        Assert.False(result.Parked);
+    }
+
+    [Fact]
+    public async Task ResumeAndWaitForWorkflow_CommitStepWithUnknownStatus_DoesNotCountAsCommitted()
+    {
+        Guid workflowId = Guid.NewGuid();
+
+        ProcessNextWorkflowResult result = await ResumeAndWaitWithShortTimeout(
+            workflowId,
+            PersistentItemStatus.Waiting,
+            [
+                CreateWorkflowStatus(
+                    DateTimeOffset.UtcNow,
+                    status: PersistentItemStatus.Waiting,
+                    databaseId: workflowId,
+                    steps:
+                    [
+                        CreateStep(CommitProcessState.Key, PersistentItemStatus.Unknown),
+                        CreateStep(ExecuteServiceTask.Key, PersistentItemStatus.Waiting),
+                    ]
+                ),
+            ]
+        );
+
+        Assert.NotNull(result.Failure);
+        Assert.Equal(WorkflowFailureKind.Timeout, result.Failure.WorkflowFailure.Kind);
+        Assert.False(result.Failure.ProcessStateCommitted);
+        Assert.False(result.Parked);
+    }
+
+    [Fact]
+    public void BuildWorkflowFailure_WorkflowWithUnknownStatus_IsNoFailure()
+    {
+        var workflow = CreateWorkflowStatus(
+            DateTimeOffset.UtcNow,
+            status: PersistentItemStatus.Unknown,
+            steps: [CreateStep("SomeStep", PersistentItemStatus.Failed)]
+        );
+
+        Assert.Null(WorkflowEngineService.BuildWorkflowFailure([workflow]));
+    }
+
+    [Fact]
+    public void BuildWorkflowFailure_StepWithUnknownStatus_IsNotReportedAsTheFailedStep()
+    {
+        var workflow = CreateWorkflowStatus(
+            DateTimeOffset.UtcNow,
+            status: PersistentItemStatus.Failed,
+            steps: [CreateStep("SomeStep", PersistentItemStatus.Unknown)]
+        );
+
+        WorkflowFailure? failure = WorkflowEngineService.BuildWorkflowFailure([workflow]);
+
+        Assert.NotNull(failure);
+        Assert.Equal(WorkflowFailureKind.EngineFault, failure.Kind);
+        Assert.Null(failure.StepOperationId);
+    }
+
+    [Fact]
+    public void ScopeToCurrentChain_KeepsAWorkflowWithAnUnknownRole()
+    {
+        // Read as auxiliary, the workflow could still be running when the transition reports that it settled.
+        var workflow = CreateWorkflowStatus(DateTimeOffset.UtcNow, role: WorkflowRole.Unknown);
+
+        Assert.False(WorkflowEngineService.IsAuxiliaryWorkflow(workflow));
+        Assert.Equal(
+            [workflow.DatabaseId],
+            WorkflowEngineService.ScopeToCurrentChain([workflow], sinceWorkflowId: null).Select(w => w.DatabaseId)
+        );
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("Completed")]
-    [InlineData("Abandoned")]
     public async Task ResolveWorkflowTaskStatus_IdleInAServiceTaskNoWorkflowRuns_ReportsTheTaskAsFailed(
         string? settledHead
     )
@@ -2058,6 +2140,66 @@ public partial class WorkflowEngineServiceTests
 
         public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
             pipeline.Stage(_ => Task.FromResult(ServiceTaskResult.Completed()));
+    }
+
+    /// <summary>
+    /// Resumes <paramref name="workflowId"/> against an engine whose event stream reports one collection head with
+    /// <paramref name="headStatus"/> and which lists <paramref name="workflows"/>, and waits half a second at most.
+    /// </summary>
+    private static Task<ProcessNextWorkflowResult> ResumeAndWaitWithShortTimeout(
+        Guid workflowId,
+        PersistentItemStatus headStatus,
+        IReadOnlyList<WorkflowStatusResponse> workflows
+    )
+    {
+        var instance = CreateInstance(Guid.NewGuid());
+        string collectionKey = new InstanceIdentifier(instance).InstanceGuid.ToString();
+
+        var time = new FakeTimeProvider();
+        var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
+        client
+            .Setup(c => c.ResumeWorkflow(Namespace, workflowId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResumeWorkflowResponse(workflowId, DateTimeOffset.UtcNow, []));
+        ServeEventStream(client, collectionKey, () => CreateCollection(collectionKey, workflowId, headStatus), time);
+        client
+            .Setup(c =>
+                c.ListWorkflows(
+                    Namespace,
+                    collectionKey,
+                    It.IsAny<Dictionary<string, string>?>(),
+                    It.IsAny<IReadOnlyList<PersistentItemStatus>?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(workflows);
+
+        var instanceClient = new Mock<IInstanceClientWithStorageMetadata>(MockBehavior.Strict);
+        instanceClient
+            .Setup(c =>
+                c.GetInstanceWithStorageMetadata(
+                    instance,
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new InstanceWithStorageMetadata(instance, StorageVersionMetadata.Empty));
+
+        var service = new WorkflowEngineService(
+            CreateRequestFactory(),
+            client.Object,
+            instanceClient.Object,
+            new AppIdentifier(Org, App),
+            NullLogger<WorkflowEngineService>.Instance,
+            time
+        )
+        {
+            WorkflowWaitTimeoutMs = 500,
+        };
+
+        return RunOnFakeClock(
+            time,
+            () => service.ResumeAndWaitForWorkflow(instance, workflowId, CancellationToken.None)
+        );
     }
 
     private static Instance CreateInstanceOnTask(string elementId, Guid? instanceGuid = null) =>
@@ -2204,10 +2346,11 @@ public partial class WorkflowEngineServiceTests
         IInstanceClientWithStorageMetadata instanceClient,
         Authenticated? authentication = null,
         TimeProvider? timeProvider = null,
-        IServiceTask? serviceTask = null
+        IServiceTask? serviceTask = null,
+        WorkflowDataEncryptor? encryptor = null
     ) =>
         new(
-            CreateRequestFactory(authentication, serviceTask),
+            CreateRequestFactory(authentication, serviceTask, encryptor),
             client.Object,
             instanceClient,
             new AppIdentifier(Org, App),
@@ -2274,7 +2417,8 @@ public partial class WorkflowEngineServiceTests
 
     private static ProcessNextRequestFactory CreateRequestFactory(
         Authenticated? currentAuthentication = null,
-        IServiceTask? serviceTask = null
+        IServiceTask? serviceTask = null,
+        WorkflowDataEncryptor? encryptor = null
     )
     {
         var services = new ServiceCollection();
@@ -2302,9 +2446,10 @@ public partial class WorkflowEngineServiceTests
             appImplementationFactory,
             authentication.Object,
             new AppIdentifier(Org, App),
-            Options.Create(new AppSettings()),
+            Options.Create(TestRuntimeConfiguration.AppSettings()),
             callbackTokenGenerator.Object,
             new ProcessStepOptionsResolver([]),
+            encryptor ?? TestWorkflowDataEncryptor.Create(),
             Mock.Of<IAppMetadata>(metadata => metadata.ApplicationMetadata == new ApplicationMetadata(Namespace))
         );
     }

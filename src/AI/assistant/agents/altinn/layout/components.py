@@ -6,6 +6,9 @@ from collections.abc import Iterable
 from typing import Any
 
 NAVIGATION_COMPONENT_TYPES = frozenset({"NavigationButtons", "NavigationBar"})
+CUSTOM_BUTTON_TYPE = "CustomButton"
+CLIENT_ACTION_TYPE = "ClientAction"
+PAGE_ACTION_IDS = frozenset({"nextPage", "previousPage", "navigateToPage"})
 
 
 def layout_components(parsed: Any) -> list[Any] | None:
@@ -24,4 +27,18 @@ def text_key_bindings(component: Any) -> dict[str, str]:
 
 
 def has_navigation(components: Iterable[Any]) -> bool:
-    return any(isinstance(c, dict) and c.get("type") in NAVIGATION_COMPONENT_TYPES for c in components)
+    """True when a component goes to another page: a navigation component, or a `CustomButton` with a page action."""
+    return any(_navigates(c) for c in components)
+
+
+def _navigates(component: Any) -> bool:
+    if not isinstance(component, dict):
+        return False
+    if component.get("type") in NAVIGATION_COMPONENT_TYPES:
+        return True
+    actions = component.get("actions") if component.get("type") == CUSTOM_BUTTON_TYPE else None
+    return isinstance(actions, list) and any(_is_page_action(action) for action in actions)
+
+
+def _is_page_action(action: Any) -> bool:
+    return isinstance(action, dict) and action.get("type") == CLIENT_ACTION_TYPE and action.get("id") in PAGE_ACTION_IDS

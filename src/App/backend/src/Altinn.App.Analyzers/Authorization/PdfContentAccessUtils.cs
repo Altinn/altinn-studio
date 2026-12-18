@@ -1196,7 +1196,6 @@ internal static class PdfContentAccessUtils
         private static readonly HashSet<string> _notInSummary = new(StringComparer.Ordinal)
         {
             "ActionButton",
-            "AddToList",
             "Button",
             "ButtonGroup",
             "CustomButton",

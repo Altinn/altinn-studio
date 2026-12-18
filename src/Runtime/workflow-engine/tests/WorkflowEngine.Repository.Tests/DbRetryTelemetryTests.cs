@@ -39,7 +39,7 @@ public sealed class DbRetryTelemetryTests(PostgresFixture postgres) : IAsyncLife
         using var collector = new DbTelemetryCollector();
 
         // Act — UpdateWorkflow calls ExecuteWithRetry internally
-        workflow.Status = PersistentItemStatus.Processing;
+        workflow.Status = PersistentItemStatus.Requeued;
         await repository.UpdateWorkflow(workflow, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert — 2 transient failures → 2 requeued, then 1 success
@@ -68,7 +68,7 @@ public sealed class DbRetryTelemetryTests(PostgresFixture postgres) : IAsyncLife
         using var collector = new DbTelemetryCollector();
 
         // Act & Assert — should throw immediately without retrying
-        workflow.Status = PersistentItemStatus.Processing;
+        workflow.Status = PersistentItemStatus.Requeued;
         await Assert.ThrowsAsync<ArgumentException>(() =>
             repository.UpdateWorkflow(workflow, cancellationToken: TestContext.Current.CancellationToken)
         );
@@ -94,7 +94,7 @@ public sealed class DbRetryTelemetryTests(PostgresFixture postgres) : IAsyncLife
         using var collector = new DbTelemetryCollector();
 
         // Act & Assert — should throw after exhausting retries
-        workflow.Status = PersistentItemStatus.Processing;
+        workflow.Status = PersistentItemStatus.Requeued;
         await Assert.ThrowsAsync<SocketException>(() =>
             repository.UpdateWorkflow(workflow, cancellationToken: TestContext.Current.CancellationToken)
         );

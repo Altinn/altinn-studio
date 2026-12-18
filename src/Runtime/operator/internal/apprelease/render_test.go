@@ -162,9 +162,16 @@ func TestRenderAgainFromAnnotation(t *testing.T) {
 		for _, in := range []string{"tt02", "production", "at22"} {
 			for packaging, packaged := range map[string]*app.DefaultPackaging{"": nil, "/default": defaultPackaging} {
 				t.Run(name+"/"+in+packaging, func(t *testing.T) {
-					renderAgainFromAnnotation(t, c, labels, in, packaged)
+					deployed := deployment(in)
+					deployed.Image.DefaultPackaging = packaged
+					renderAgainFromAnnotation(t, c, labels, deployed)
 				})
 			}
+			t.Run(name+"/"+in+"/names", func(t *testing.T) {
+				deployed := deployment(in)
+				deployed.ServiceOwnerHostNames = []string{"example-owner", "example-other"}
+				renderAgainFromAnnotation(t, c, labels, deployed)
+			})
 		}
 	}
 }
@@ -173,12 +180,10 @@ func renderAgainFromAnnotation(
 	t *testing.T,
 	c app.Contract,
 	labels map[string]string,
-	in string,
-	packaging *app.DefaultPackaging,
+	deployed Deployment,
 ) {
 	t.Helper()
-	deployed := deployment(in)
-	deployed.Image.DefaultPackaging = packaging
+	in := deployed.Environment.String()
 	first, err := Render(releaseFromLabels(t, labels), deployed, "key")
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +250,7 @@ func TestRenderGivesTheDefaultPackagingOfTheImage(t *testing.T) {
 }
 
 // isForEnvironment fails the test unless the app gets the environment's name, and the gateway routes the app's path
-// on the environment's host to it.
+// on the environment's host to it, before any route the app spec adds.
 func isForEnvironment(t *testing.T, helmRelease *helmv2.HelmRelease, in string) {
 	t.Helper()
 	var values struct {
@@ -268,8 +273,8 @@ func isForEnvironment(t *testing.T, helmRelease *helmv2.HelmRelease, in string) 
 	want := fmt.Sprintf(
 		"Host(`ttd.apps.%s`)&&PathPrefix(`/ttd/some-app/`)||Host(`ttd.apps.%[1]s`)&&Path(`/ttd/some-app`)", host,
 	)
-	if values.IngressRoute.Routes[0].Match != want {
-		t.Errorf("the route is %s", values.IngressRoute.Routes[0].Match)
+	if match := values.IngressRoute.Routes[0].Match; match != want && !strings.HasPrefix(match, want+"||") {
+		t.Errorf("the route is %s", match)
 	}
 }
 
@@ -410,37 +415,24 @@ func TestRenderHorizontalScaling(t *testing.T) {
 	}
 }
 
-// The app spec's requests and limits reach the chart as they are. A limit without a request removes the chart's default
-// request, so Kubernetes takes the limit as the request instead of a default that could be above it.
+// The amounts each replica is guaranteed reach the chart as its requests. An amount the spec leaves out keeps the
+// chart's default, and the chart has no limits.
 func TestRenderVerticalScaling(t *testing.T) {
 	cases := map[string]struct {
 		want  map[string]any
 		fixed string
 	}{
-		"requests and limits": {
-			fixed: `{"requests":{"cpu":"250m","memory":"384Mi"},"limits":{"cpu":"1","memory":"1Gi"}}`,
-			want: map[string]any{
-				"requests": map[string]any{"cpu": "250m", "memory": "384Mi"},
-				"limits":   map[string]any{"cpu": "1", "memory": "1Gi"},
-			},
+		"cpu and memory": {
+			fixed: `{"cpu":"250m","memory":"384Mi"}`,
+			want:  map[string]any{"requests": map[string]any{"cpu": "250m", "memory": "384Mi"}},
 		},
-		"a limit without a request": {
-			fixed: `{"limits":{"memory":"128Mi"}}`,
-			want: map[string]any{
-				"requests": map[string]any{"memory": nil},
-				"limits":   map[string]any{"memory": "128Mi"},
-			},
+		"cpu only": {
+			fixed: `{"cpu":"0.5"}`,
+			want:  map[string]any{"requests": map[string]any{"cpu": "0.5"}},
 		},
-		"a request for another resource": {
-			fixed: `{"requests":{"memory":"64Mi"},"limits":{"cpu":"500m"}}`,
-			want: map[string]any{
-				"requests": map[string]any{"memory": "64Mi", "cpu": nil},
-				"limits":   map[string]any{"cpu": "500m"},
-			},
-		},
-		"requests only": {
-			fixed: `{"requests":{"cpu":"100m"}}`,
-			want:  map[string]any{"requests": map[string]any{"cpu": "100m"}},
+		"memory only": {
+			fixed: `{"memory":"1Gi"}`,
+			want:  map[string]any{"requests": map[string]any{"memory": "1Gi"}},
 		},
 	}
 	for name, test := range cases {
@@ -459,6 +451,111 @@ func TestRenderVerticalScaling(t *testing.T) {
 			}
 			if !reflect.DeepEqual(values.Resources, test.want) {
 				t.Errorf("resources %v, want %v", values.Resources, test.want)
+			}
+		})
+	}
+}
+
+// renderedValues renders the release with the app spec record in tt02, and returns the chart's values.
+func renderedValues(t *testing.T, spec string) map[string]any {
+	t.Helper()
+	return renderedValuesOf(t, spec, deployment("tt02"))
+}
+
+func renderedValuesOf(t *testing.T, spec string, deployed Deployment) map[string]any {
+	t.Helper()
+	helmRelease, err := Render(release(t, spec), deployed, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values map[string]any
+	if err := json.Unmarshal(helmRelease.Spec.Values.Raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	return values
+}
+
+// The app's own route comes first, then the paths the spec adds on the service owner's host. On each of the service
+// owner's other names, the app answers on its own path only.
+func TestRenderRoutes(t *testing.T) {
+	deployed := deployment("tt02")
+	deployed.ServiceOwnerHostNames = []string{"example-owner"}
+	values := renderedValuesOf(t, `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"routes":`+
+		`{"paths":["/api/"]}}}`, deployed)
+
+	routes, _ := values["ingressRoute"].(map[string]any)["routes"].([]any)
+	got := routes[0].(map[string]any)["match"]
+	want := "Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/some-app/`)||" +
+		"Host(`ttd.apps.tt02.altinn.no`)&&Path(`/ttd/some-app`)||" +
+		"Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/api/`)||" +
+		"Host(`ttd.apps.tt02.altinn.no`)&&Path(`/api`)||" +
+		"Host(`example-owner.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/some-app/`)||" +
+		"Host(`example-owner.apps.tt02.altinn.no`)&&Path(`/ttd/some-app`)"
+	if got != want {
+		t.Errorf("the route is %s", got)
+	}
+	if len(routes) != 1 {
+		t.Errorf("%d routes, want the one with every rule", len(routes))
+	}
+}
+
+// A name of the service owner is a DNS label other than its code, so it cannot end the rule's quotes or repeat the
+// service owner's own host.
+func TestRenderRefusesAServiceOwnerHostNameThatIsNotOne(t *testing.T) {
+	for _, name := range []string{"ttd", "Example", "example-owner.apps", "-example", "example`)||Host(`x", ""} {
+		deployed := deployment("tt02")
+		deployed.ServiceOwnerHostNames = []string{name}
+		if _, err := Render(release(t, emptySpec), deployed, ""); err == nil {
+			t.Errorf("rendered with the name %q", name)
+		}
+	}
+}
+
+// Each runtime setting of the app spec sets the chart's values for it, and an app spec without them sets none of
+// them.
+func TestRenderRuntimeSettings(t *testing.T) {
+	keys := []string{"serviceAccount", "podLabels", "probes", "terminationGracePeriodSeconds"}
+	cases := map[string]struct {
+		want     map[string]any
+		settings string
+	}{
+		"none": {settings: `{}`, want: map[string]any{}},
+		"identity": {
+			settings: `{"identity":{"azure":{"clientId":"0f8fad5b-d9cb-469f-a165-70867728950e"}}}`,
+			want: map[string]any{
+				"serviceAccount": map[string]any{"annotations": map[string]any{
+					"azure.workload.identity/client-id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+				}},
+				"podLabels": map[string]any{"azure.workload.identity/use": "true"},
+			},
+		},
+		"health checks": {
+			settings: `{"health":{"startup":{"intervalSeconds":10,"timeoutSeconds":5,"failures":30},` +
+				`"liveness":{"failures":6}}}`,
+			want: map[string]any{"probes": map[string]any{
+				"startup": map[string]any{
+					"periodSeconds": float64(10), "timeoutSeconds": float64(5), "failureThreshold": float64(30),
+				},
+				"liveness": map[string]any{"failureThreshold": float64(6)},
+			}},
+		},
+		// The pod's time is the app's and the network proxy's after it.
+		"shutdown": {
+			settings: `{"shutdown":{"timeoutSeconds":290}}`,
+			want:     map[string]any{"terminationGracePeriodSeconds": float64(300)},
+		},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			values := renderedValues(t, `{"apiVersion":"altinn.studio/v1","kind":"App","spec":`+test.settings+`}`)
+			got := map[string]any{}
+			for _, key := range keys {
+				if value, ok := values[key]; ok {
+					got[key] = value
+				}
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("values %v, want %v", got, test.want)
 			}
 		})
 	}

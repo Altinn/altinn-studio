@@ -76,8 +76,15 @@ func (c *cluster) renderedWithImage(t *testing.T, app deploy.App, ref string) *u
 	return &unstructured.Unstructured{Object: object}
 }
 
-// runtimeVersion9 gives the release what the runtime operator writes for version 9's setup: the app's secrets and
-// app codes. The cluster has the rest (devenv's IncludeApps).
+// provisionedServices stand for the settings of services the platform provisions for an app, which the operator writes
+// into the app's Secret beside the app codes. Their content is made up.
+var provisionedServices = map[string]string{
+	"postgresql.json":    `{"PostgreSQL":{"ConnectionString":"Host=made-up"}}`,
+	"made-up-cache.json": `{"MadeUpCache":{"Endpoint":"made-up-cache:6379"}}`,
+}
+
+// runtimeVersion9 gives the release what the runtime operator writes for version 9's setup: the app's secrets, the app
+// codes and the settings of provisioned services. The cluster has the rest (devenv's IncludeApps).
 func (c *cluster) runtimeVersion9(t *testing.T, release string) {
 	t.Helper()
 	appSecrets := &unstructured.Unstructured{Object: map[string]any{
@@ -87,7 +94,13 @@ func (c *cluster) runtimeVersion9(t *testing.T, release string) {
 	}}
 	c.apply(t, secrets, appSecrets)
 	// The chart writes the Secret, so a release that is installing may not have it yet.
-	patch := `{"stringData":{"app-codes.json":"{\"AppCodes\":{}}"}}`
+	files := map[string]string{"app-codes.json": `{"AppCodes":{}}`}
+	maps.Copy(files, provisionedServices)
+	body, err := json.Marshal(map[string]any{"stringData": files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(body)
 	c.waitFor(t, "the app codes to be written", func() (bool, error) {
 		_, err := c.client.Resource(secrets).Namespace(namespace).Patch(context.Background(),
 			release+"-deployment-secrets", types.MergePatchType, []byte(patch), metav1.PatchOptions{})
@@ -353,8 +366,9 @@ func TestZeroReplicas(t *testing.T) {
 // Both kinds of image an app on runtime version 9 has start on version 9's setup, as a non-root user with a read-only
 // root file system and no capabilities: Microsoft's Alpine image with the user dotnet, which the v9 previews have, and
 // Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key. The app spec
-// gives limits, which the kernel enforces on the container.
+// gives the amounts each replica is guaranteed, and the container has no limits.
 func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"alpine", "chiseled"} {
 		t.Run(kind, func(t *testing.T) {
 			c, chart := alongside(t, kind)
@@ -362,7 +376,7 @@ func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
 			app := c.fixtures["runtime-version-9"].In("at22")
 			app.ImageLabels = maps.Clone(app.ImageLabels)
 			app.ImageLabels["studio.altinn.app.spec"] = `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":` +
-				`{"vertical":{"fixed":{"requests":{"cpu":"100m"},"limits":{"cpu":"500m","memory":"512Mi"}}}}}}`
+				`{"vertical":{"fixed":{"cpu":"100m","memory":"512Mi"}}}}}`
 			helmRelease := c.renderedWithImage(t, app, c.dotnetImages[kind])
 			c.apply(t, helmReleases, helmRelease)
 			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
@@ -399,8 +413,9 @@ type standInReport struct {
 		Files []struct {
 			Path string `json:"path"`
 		} `json:"files"`
-		AppSecrets []string `json:"appSecrets"`
-		Errors     []string `json:"errors"`
+		AppSecrets         []string            `json:"appSecrets"`
+		ProvisionedSecrets map[string][]string `json:"provisionedSecrets"`
+		Errors             []string            `json:"errors"`
 	} `json:"runtimeDirectory"`
 	Identity struct {
 		UID        string `json:"uid"`
@@ -466,9 +481,19 @@ func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
 		"runtime-config/20-environment.json",
 		"app-secrets/secrets.json",
 		"provisioned-secrets/app-codes.json",
+		"provisioned-secrets/postgresql.json",
+		"provisioned-secrets/made-up-cache.json",
 	} {
 		if !slices.Contains(files, want) {
 			t.Errorf("the runtime directory lacks %s, and has %v", want, files)
+		}
+	}
+	for file, want := range map[string][]string{
+		"provisioned-secrets/postgresql.json":    {"PostgreSQL:ConnectionString"},
+		"provisioned-secrets/made-up-cache.json": {"MadeUpCache:Endpoint"},
+	} {
+		if got := report.RuntimeDirectory.ProvisionedSecrets[file]; !slices.Equal(got, want) {
+			t.Errorf("%s has the keys %v, not %v", file, got, want)
 		}
 	}
 	if !slices.Equal(report.RuntimeDirectory.AppSecrets, []string{appSecret}) {
@@ -489,10 +514,9 @@ func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
 		}
 	}
 
-	// Half a CPU in each 100 ms period, and 512 MiB. .NET rounds the half up to one processor.
+	// The requests set no limit in the container's cgroup.
 	resources := report.Resources
-	if resources.CPUMax != "50000 100000" || resources.MemoryMax != "536870912" || resources.ProcessorCount != 1 {
-		t.Errorf("the app has cpu.max %q, memory.max %q and %d processors, not the limits of half a CPU and 512Mi",
-			resources.CPUMax, resources.MemoryMax, resources.ProcessorCount)
+	if resources.CPUMax != "max 100000" || resources.MemoryMax != "max" {
+		t.Errorf("the app has cpu.max %q and memory.max %q, not without limits", resources.CPUMax, resources.MemoryMax)
 	}
 }

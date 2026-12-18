@@ -7,9 +7,11 @@ using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
+[BreaksEngineInvariants("Seeds a synthetic population for the planner, with deadlines independent of the mint.")]
 [Collection(PostgresCollection.Name)]
 public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
 {
@@ -588,8 +590,9 @@ public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
             ct
         );
 
+        // Asserted, not snapshotted: whether the scan is a bitmap or an index-only one depends on whether autovacuum
+        // has run on the table yet, as with the throttle plans below.
         QueryPlanHelper.AssertUsesIndex(plan, "mailboxes", "ix_mailboxes_deadline_open");
-        await VerifyJson(plan.GetRawText());
     }
 
     // The two throttle plans below assert their index and deliberately do not snapshot: the counts
@@ -622,7 +625,7 @@ public sealed class QueryPlanTests(PostgresFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task IncompleteAndFailedWorkflowCounts_ReadOnlyTheRowsTheyCount_WhateverTheVisibilityMap()
     {
-        // Runs every few seconds, and the completed and abandoned workflows are most of a 90-day table. Every index
+        // Runs every few seconds, and the completed workflows are most of a 90-day table. Every index
         // read has to be confined to the counted statuses, by the index's own filter or by a condition on
         // ix_workflows_status, whichever scan the visibility map makes the planner pick. Checked against the
         // indexes as the database has them, not their names.

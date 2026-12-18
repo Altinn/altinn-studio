@@ -98,8 +98,7 @@ public class ValidateController : ControllerBase
                 dataAccessor,
                 taskId,
                 ignoredSources,
-                onlyIncrementalValidators,
-                language
+                onlyIncrementalValidators
             );
             return Ok(messages);
         }

@@ -91,7 +91,7 @@ public class WorkflowCollectionResponseTests
         );
 
         Assert.DoesNotContain("latestFailure", healthy, StringComparison.Ordinal);
-        var failure = JsonDocument.Parse(failing).RootElement.GetProperty("latestFailure");
+        var failure = JsonElement.Parse(failing).GetProperty("latestFailure");
         Assert.Equal("SavePdf", failure.GetProperty("stepOperationId").GetString());
         Assert.Equal(503, failure.GetProperty("httpStatusCode").GetInt32());
         Assert.Equal(JsonValueKind.Object, failure.GetProperty("stepLabels").ValueKind);

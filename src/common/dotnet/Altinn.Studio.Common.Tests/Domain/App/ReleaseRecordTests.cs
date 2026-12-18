@@ -33,7 +33,7 @@ public sealed class ReleaseRecordTests
         var reader = new AppDescriptionReader();
         foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
         {
-            AppFilePath path = TestAppSource.Path(Path.GetRelativePath(folder, file).Replace('\\', '/'));
+            AppPath path = AppPath.Parse(Path.GetRelativePath(folder, file).Replace('\\', '/'));
             if (reader.Needs(path))
             {
                 reader.Read(path, File.ReadAllBytes(file));
@@ -44,7 +44,7 @@ public sealed class ReleaseRecordTests
         )!;
 
         AcceptedRelease release = Assert
-            .IsType<ReleaseDecision.Accepted>(reader.Build().AcceptRelease(TestContract.Value))
+            .IsType<ReleaseDecision.Accepted>(reader.Build().AcceptRelease(TestContract.Value, TestContract.Owner))
             .Release;
 
         Assert.Equal(

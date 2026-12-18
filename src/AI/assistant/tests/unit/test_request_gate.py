@@ -21,6 +21,7 @@ from agents.graph.runner import (
     WorkflowCancelled,
     _gate_goal,
     _run_steps,
+    run_in_background,
 )
 from agents.graph.state import AgentState, ConversationMessage, FormSpec
 from agents.services.decisions.gates import CONCERNS
@@ -125,6 +126,36 @@ class TestEachJudgment:
         assert sent[1].data["success"] is True
         history = event_sink.get_conversation_history("sess-1")
         assert [entry["content"] for entry in history] == [decline]
+
+
+async def _run_turn(state: AgentState, event_sink: EventSink, result) -> None:
+    """Run one turn as the API starts it, with Langfuse off."""
+    with (
+        _judged(result),
+        patch("agents.graph.runner.init_langfuse"),
+        patch("agents.graph.runner.is_langfuse_enabled", return_value=False),
+    ):
+        await run_in_background(state, event_sink)
+
+
+class TestTheRejectionInTheHistory:
+    @pytest.mark.parametrize(
+        ("result", "message"),
+        [
+            (UNSAFE, _UNSAFE_GOAL_MESSAGE),
+            (NOT_RELEVANT, _DECLINE_MESSAGE),
+            (FAILED, _GATE_UNAVAILABLE_MESSAGE),
+        ],
+    )
+    async def test_a_rejection_goes_to_the_history(self, result, message):
+        event_sink = _real_event_sink()
+
+        await _run_turn(_state(allow_app_changes=True), event_sink, result)
+
+        rejections = [event for event in _delivered(event_sink) if event.type == "error"]
+        assert [(event.data["status"], event.data["message"]) for event in rejections] == [("rejected", message)]
+        history = event_sink.get_conversation_history("sess-1")
+        assert [(entry["role"], entry["content"]) for entry in history] == [("assistant", message)]
 
 
 class TestWhatTheGateReads:

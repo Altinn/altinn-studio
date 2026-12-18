@@ -17,7 +17,7 @@ internal static class TestMailboxDeliveryEnvelope
 
     /// <summary>An envelope signing and verifying with a single non-expired code — the ordinary case.</summary>
     internal static MailboxDeliveryEnvelope Create(string secretId = DefaultSecretId, string code = DefaultCode) =>
-        new(CreateSigner(secretId, code));
+        new(CreateSigner(secretId, code), TestWorkflowDataEncryptor.Create(secretId: secretId, code: code));
 
     /// <summary>
     /// An envelope whose app-code is unavailable — the mounting/rotation gap in which the app can sign nothing.
@@ -29,7 +29,10 @@ internal static class TestMailboxDeliveryEnvelope
             .Setup(x => x.GetSigningSecret())
             .Throws(new WorkflowCallbackSecretNotFoundException("AppCodes:WorkflowEngineCallback is not configured."));
 
-        return new MailboxDeliveryEnvelope(new WorkflowStateSigner(secretProvider.Object));
+        return new MailboxDeliveryEnvelope(
+            new WorkflowStateSigner(secretProvider.Object),
+            TestWorkflowDataEncryptor.Create()
+        );
     }
 
     /// <summary>

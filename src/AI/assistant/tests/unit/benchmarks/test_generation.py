@@ -241,7 +241,7 @@ class TestTheToolCatalog:
         assert {"read_file", "edit_file", "commit_session_branch"} <= names
 
     def test_the_skill_tool_lists_the_skills(self):
-        """The catalog once offered a skill tool with no skills, which is not the schema the tools digest records."""
+        """The catalog once offered a skill tool with no skills, which is not the schema the tools hash records."""
         skill_tool = next(schema for schema in tool_catalog() if schema["name"] == "skill")
 
         assert "studio-policy" in skill_tool["description"]

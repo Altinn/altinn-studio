@@ -36,6 +36,15 @@ reload_nginx_on_certificate_change() {
   done
 }
 
+# Use the container's first IPv4 nameserver in both Kubernetes and Compose.
+# Resolving the DNS server by name can use up the startup delay before nginx looks up any backends.
+RESOLVER="$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2; exit }' /etc/resolv.conf)"
+if [ -z "$RESOLVER" ]; then
+  echo "No IPv4 nameserver found in /etc/resolv.conf" >&2
+  exit 1
+fi
+export RESOLVER
+
 # Preview's servers, only where the environment has a preview host name, since only there is its certificate.
 if [ -n "${PREVIEW_SERVER_NAME:-}" ]; then
   for tpl in /etc/nginx/preview-servers/*.conf.template /etc/nginx/preview-servers-k8s/*.conf.template; do

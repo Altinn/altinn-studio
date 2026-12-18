@@ -38,28 +38,48 @@ type BuildSpec struct {
 	Build               types.BuildOptions
 }
 
-// BuildSpecForApp builds image build configuration for an app container.
-func BuildSpecForApp(result repocontext.Detection, imageTag string) (BuildSpec, error) {
+// DefaultDockerfile is Studio's default Dockerfile for the app's line of base images, which a release of an app
+// without a Dockerfile is built with. studioctl-server gives it, from the files of the app.
+type DefaultDockerfile struct {
+	// Line is the line of base images, such as 9-11.0.
+	Line string
+	// Dockerfile is the Dockerfile, empty when studioctl-server has none for the line.
+	Dockerfile string
+	// Dockerignore is the Dockerfile's own ignore file.
+	Dockerignore string
+}
+
+// HasDockerfile reports whether the app has a Dockerfile of its own at its root, which studioctl builds it with.
+func HasDockerfile(appRoot string) bool {
+	return fileExists(filepath.Join(appRoot, "Dockerfile"))
+}
+
+// BuildSpecForApp builds image build configuration for an app container. studioDefault is Studio's default
+// Dockerfile, which builds an app without a Dockerfile of its own, or nil.
+func BuildSpecForApp(
+	result repocontext.Detection,
+	imageTag string,
+	studioDefault *DefaultDockerfile,
+) (BuildSpec, error) {
 	runRepo, err := newRepoContext(result)
 	if err != nil {
 		return BuildSpec{}, err
 	}
-	contextPath, dockerfile, dockerfileContent, err := dockerBuildInputs(runRepo)
+	dockerfile, err := readAppDockerfile(runRepo.AppRoot, studioDefault)
+	if err != nil {
+		return BuildSpec{}, err
+	}
+	inputs, err := dockerBuildInputs(runRepo, dockerfile)
 	if err != nil {
 		return BuildSpec{}, err
 	}
 	var buildOptions types.BuildOptions
-	var dockerignoreContent string
 	if runRepo.UseGeneratedDockerfile {
 		buildCacheRef, err := generatedAppBuildCacheRef(runRepo)
 		if err != nil {
 			return BuildSpec{}, err
 		}
 		buildOptions = buildCacheOptions(buildCacheRef)
-		dockerignoreContent, err = generateDockerignore(runRepo)
-		if err != nil {
-			return BuildSpec{}, err
-		}
 	}
 
 	if imageTag == "" {
@@ -67,10 +87,10 @@ func BuildSpecForApp(result repocontext.Detection, imageTag string) (BuildSpec, 
 	}
 
 	return BuildSpec{
-		ContextPath:         contextPath,
-		Dockerfile:          dockerfile,
-		DockerfileContent:   dockerfileContent,
-		DockerignoreContent: dockerignoreContent,
+		ContextPath:         inputs.ContextPath,
+		Dockerfile:          inputs.Dockerfile,
+		DockerfileContent:   inputs.DockerfileContent,
+		DockerignoreContent: inputs.DockerignoreContent,
 		ImageTag:            imageTag,
 		Build:               buildOptions,
 	}, nil
@@ -105,23 +125,60 @@ func MaterializeDockerfile(spec *BuildSpec) (func() error, error) {
 	return cleanup, nil
 }
 
-func dockerBuildInputs(runRepo repoContext) (string, string, string, error) {
-	if !runRepo.UseGeneratedDockerfile {
-		content, ok, err := appDockerfileWithConfigCopy(runRepo)
+type buildInputs struct {
+	ContextPath         string
+	Dockerfile          string
+	DockerfileContent   string
+	DockerignoreContent string
+}
+
+func dockerBuildInputs(runRepo repoContext, dockerfile appDockerfile) (buildInputs, error) {
+	if runRepo.UseGeneratedDockerfile {
+		content, err := generateDockerfile(runRepo, dockerfile)
 		if err != nil {
-			return "", "", "", err
+			return buildInputs{}, err
 		}
-		if ok {
-			return runRepo.BuildRoot, "", content, nil
+		dockerignore, err := generateDockerignore(runRepo)
+		if err != nil {
+			return buildInputs{}, err
 		}
-		return runRepo.BuildRoot, filepath.Join(runRepo.AppRoot, "Dockerfile"), "", nil
+		return buildInputs{
+			ContextPath:         runRepo.BuildRoot,
+			Dockerfile:          "",
+			DockerfileContent:   content,
+			DockerignoreContent: dockerignore,
+		}, nil
 	}
 
-	content, err := generateDockerfile(runRepo)
+	content, ok, err := appDockerfileWithConfigCopy(runRepo, dockerfile)
 	if err != nil {
-		return "", "", "", err
+		return buildInputs{}, err
 	}
-	return runRepo.BuildRoot, "", content, nil
+	if dockerfile.IsDefault() {
+		if !ok {
+			content = string(dockerfile.Content)
+		}
+		return buildInputs{
+			ContextPath:         runRepo.BuildRoot,
+			Dockerfile:          "",
+			DockerfileContent:   content,
+			DockerignoreContent: dockerfile.Dockerignore,
+		}, nil
+	}
+	if ok {
+		return buildInputs{
+			ContextPath:         runRepo.BuildRoot,
+			Dockerfile:          "",
+			DockerfileContent:   content,
+			DockerignoreContent: "",
+		}, nil
+	}
+	return buildInputs{
+		ContextPath:         runRepo.BuildRoot,
+		Dockerfile:          dockerfile.Path,
+		DockerfileContent:   "",
+		DockerignoreContent: "",
+	}, nil
 }
 
 func generatedAppBuildCacheRef(runRepo repoContext) (string, error) {

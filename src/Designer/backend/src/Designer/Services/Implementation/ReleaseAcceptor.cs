@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Filters.Deployments;
@@ -70,7 +70,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         try
         {
             AppDescription description = await Read(org, app, commit, deadline.Token);
-            return new AcceptedCommit(commit, Decide(description));
+            return new AcceptedCommit(commit, Decide(description, org));
         }
         catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
         {
@@ -122,7 +122,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 }
 
                 hasRepository = true;
-                if (!GiteaAppSource.TryPath(relativePath, out AppFilePath? path) || !reader.Needs(path))
+                if (!AppPath.TryParse(relativePath, out AppPath? path) || !reader.Needs(path))
                 {
                     continue;
                 }
@@ -171,8 +171,12 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         return reader.Build();
     }
 
-    private AcceptedRelease Decide(AppDescription description) =>
-        description.AcceptRelease(_contract) switch
+    // An owner without the form of a service owner's code has no host on which its apps answer under /<org>/.
+    private AcceptedRelease Decide(AppDescription description, string org) =>
+        description.AcceptRelease(
+            _contract,
+            ServiceOwnerCode.TryParse(org, out ServiceOwnerCode code) ? code : null
+        ) switch
         {
             ReleaseDecision.Accepted accepted => accepted.Release,
             ReleaseDecision.RefusedExportAttributes refused => throw Refused([
@@ -182,7 +186,15 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
                 ReleaseErrorCodes.AppSpecInvalid,
                 [.. refused.Problems.Select(ReleaseProblem.Of)]
             ),
+            ReleaseDecision.RefusedRoutePaths refused => throw new ReleaseRefusedException(
+                ReleaseErrorCodes.AppSpecInvalid,
+                [.. refused.Paths.Select(path => ReleaseProblem.RoutePathOfApps(path, refused.AppsPath))]
+            ),
             ReleaseDecision.RefusedRuntimeVersion refused => throw Refused([ReleaseProblem.Of(refused.Refusal)]),
+            ReleaseDecision.RefusedDockerfile refused => throw new ReleaseRefusedException(
+                ReleaseErrorCodes.DockerfileMissing,
+                [ReleaseProblem.Of(refused.Refusal)]
+            ),
             _ => throw new InvalidOperationException("A release is accepted or refused."),
         };
 
@@ -190,7 +202,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         new(ReleaseErrorCodes.RuntimeVersionUnclear, problems);
 
     // A file that cannot be read leaves unclear what the file decides: the app spec, or the runtime version.
-    private static string CodeFor(AppFilePath path) =>
+    private static string CodeFor(AppPath path) =>
         string.Equals(path.Value, AppSpec.FilePath, StringComparison.Ordinal)
             ? ReleaseErrorCodes.AppSpecInvalid
             : ReleaseErrorCodes.RuntimeVersionUnclear;
@@ -214,12 +226,6 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         }
 
         return content;
-    }
-
-    private sealed class GiteaAppSource : AppSource
-    {
-        public static bool TryPath(string? relativePath, [NotNullWhen(true)] out AppFilePath? path) =>
-            TryCreatePath(relativePath, out path);
     }
 
     // The decompressed archive, which counts what is read and stops past the most it reads, so that one large header

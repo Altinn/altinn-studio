@@ -31,6 +31,9 @@ import { AppErrorMetric } from './AppErrorMetric';
 import { isHttpError } from 'app-shared/utils/networking';
 import { useCurrentOrg } from 'admin/contexts/OrgContext';
 import { useRequiredRoutePathsParams } from 'admin/hooks/useRequiredRoutePathsParams';
+import { useAppMetadataQuery } from 'admin/features/apps/hooks/queries/useAppMetadataQuery';
+import { isAtLeastV9 } from 'admin/features/apps/utils/appLibVersion';
+import { altinnDocsUrl } from 'app-shared/ext-urls';
 
 ChartJS.register(LinearScale, BarElement, ArcElement, Title, Tooltip, Filler, TimeScale);
 
@@ -76,6 +79,15 @@ export const AppMetrics = ({ range, setRange }: AppMetricsProps) => {
     isError: appMetricsIsError,
   } = useAppMetricsQuery(org, environment, app, range!, {
     hideDefaultError: true,
+  });
+
+  const { data: appMetadata } = useAppMetadataQuery(org, environment, app);
+  const appLibVersion = appMetadata?.altinnNugetVersion;
+  const isV9 = !!appLibVersion && isAtLeastV9(appLibVersion);
+  const monitoringDocsUrl = altinnDocsUrl({
+    relativeUrl: isV9
+      ? 'altinn-studio/v9/manage-a-service/monitor-and-instrument/'
+      : 'altinn-studio/v8/guides/administration/monitor-and-instrument/',
   });
 
   const renderAppHealthMetrics = () => {
@@ -154,7 +166,12 @@ export const AppMetrics = ({ range, setRange }: AppMetricsProps) => {
     const hasData = appMetrics?.some((metric) => metric.counts.length > 0);
     if (!hasData) {
       return appMetrics?.map((metric) => (
-        <AppMetricPlaceholder key={metric.name} metric={metric} range={range} />
+        <AppMetricPlaceholder
+          key={metric.name}
+          metric={metric}
+          range={range}
+          monitoringDocsUrl={monitoringDocsUrl}
+        />
       ));
     }
 

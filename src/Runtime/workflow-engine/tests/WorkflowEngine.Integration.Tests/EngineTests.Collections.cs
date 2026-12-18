@@ -244,17 +244,16 @@ public partial class EngineTests
     }
 
     [Fact]
-    public async Task ListCollections_Rollup_CountsBucketsByRoleWithAbandonedExclusion()
+    public async Task ListCollections_Rollup_CountsBucketsByRole()
     {
         // Arrange — one collection exercising every rollup bucket:
         //   ok             → Completed                       (remainder)
         //   fail-primary   → Failed, default directive       (primary.failed)
         //   dep-failed     → DependencyFailed via fail-primary (primary.failed)
         //   fail-auxiliary → Failed, IsHead=false            (auxiliary.failed)
-        //   fail-abandon   → Failed then abandoned           (excluded from failed buckets, in total)
         //   scheduled      → Enqueued with future StartAt    (primary.active)
         //   held-receiver  → Held on an open mailbox         (primary.active — parked is not settled)
-        fixture.FailPaths("/fail-primary", "/fail-auxiliary", "/fail-abandon");
+        fixture.FailPaths("/fail-primary", "/fail-auxiliary");
 
         // A receiver on an open mailbox is born Held, which the rollup must read as active: the
         // status is non-terminal (PersistentItemStatusMap.Incomplete), so it consumes admission
@@ -274,7 +273,6 @@ public partial class EngineTests
                 [_testHelpers.CreateWebhookStep("/fail-auxiliary")],
                 isHead: false
             ),
-            _testHelpers.CreateWorkflow("fail-abandon", [_testHelpers.CreateWebhookStep("/fail-abandon")]),
             _testHelpers.CreateWorkflow(
                 "scheduled",
                 [_testHelpers.CreateWebhookStep("/hook")],
@@ -292,8 +290,6 @@ public partial class EngineTests
         await _client.WaitForWorkflowStatus(byRef["fail-primary"], PersistentItemStatus.Failed);
         await _client.WaitForWorkflowStatus(byRef["dep-failed"], PersistentItemStatus.DependencyFailed);
         await _client.WaitForWorkflowStatus(byRef["fail-auxiliary"], PersistentItemStatus.Failed);
-        await _client.WaitForWorkflowStatus(byRef["fail-abandon"], PersistentItemStatus.Failed);
-        await _client.AbandonWorkflow(byRef["fail-abandon"]);
         await _client.WaitForWorkflowStatus(byRef["held-receiver"], PersistentItemStatus.Held);
 
         // Act
@@ -304,9 +300,9 @@ public partial class EngineTests
         Assert.Equal("rollup-col", collection.Key);
         var counts = collection.WorkflowCounts;
         Assert.NotNull(counts);
-        Assert.Equal(7, counts.Total);
+        Assert.Equal(6, counts.Total);
         Assert.Equal(2, counts.Primary.Active); // scheduled + held-receiver
-        Assert.Equal(2, counts.Primary.Failed); // fail-primary + dep-failed; fail-abandon written off
+        Assert.Equal(2, counts.Primary.Failed); // fail-primary + dep-failed
         Assert.Equal(1, counts.Primary.Held); // held-receiver
         Assert.Equal(0, counts.Auxiliary.Active);
         Assert.Equal(1, counts.Auxiliary.Failed); // fail-auxiliary

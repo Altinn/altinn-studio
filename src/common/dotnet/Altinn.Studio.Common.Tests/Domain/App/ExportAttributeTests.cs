@@ -72,7 +72,9 @@ public sealed class ExportAttributeTests
             : [(".gitattributes", "* export-ignore"), (AppSpec.FilePath, spec)];
         AppDescription app = TestAppSource.Describe(files);
 
-        var refused = Assert.IsType<ReleaseDecision.RefusedExportAttributes>(app.AcceptRelease(TestContract.Value));
+        var refused = Assert.IsType<ReleaseDecision.RefusedExportAttributes>(
+            app.AcceptRelease(TestContract.Value, TestContract.Owner)
+        );
 
         Assert.Equal(ExportAttributeKind.ExportIgnore, Assert.Single(refused.Uses).Attribute);
     }
