@@ -236,21 +236,6 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         return list;
     }
 
-    [Obsolete("Use the GetFormData method with Instance parameter instead")]
-    public Task<object> GetFormData(
-        Guid instanceGuid,
-        Type type,
-        string org,
-        string app,
-        int instanceOwnerPartyId,
-        Guid dataId,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        return Task.FromException<object>(new NotImplementedException());
-    }
-
     public async Task<object> GetFormData(
         Instance instance,
         DataElement dataElement,
@@ -280,23 +265,6 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         var formData = _modelSerialization.DeserializeFromStorage(dataBytes, dataType, dataElement);
 
         return formData ?? throw new Exception("Unable to deserialize form data");
-    }
-
-    [Obsolete("Use the InsertFormData method with Instance parameter instead")]
-    public Task<DataElement> InsertFormData<T>(
-        T dataToSerialize,
-        Guid instanceGuid,
-        Type type,
-        string org,
-        string app,
-        int instanceOwnerPartyId,
-        string dataType,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
-    )
-        where T : notnull
-    {
-        return Task.FromException<DataElement>(new NotImplementedException());
     }
 
     public async Task<DataElement> InsertFormData(
@@ -347,23 +315,6 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         return dataElement;
     }
 
-    [Obsolete("Use the UpdateFormData method with Instance parameter instead")]
-    public Task<DataElement> UpdateData<T>(
-        T dataToSerialize,
-        Guid instanceGuid,
-        Type type,
-        string org,
-        string app,
-        int instanceOwnerPartyId,
-        Guid dataId,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
-    )
-        where T : notnull
-    {
-        throw new NotImplementedException();
-    }
-
     public async Task<DataElement> UpdateFormData(
         Instance instance,
         object dataToSerialize,
@@ -410,21 +361,6 @@ internal sealed class DataClientMock : IDataClient, IDataClientWithStorageMetada
         _storageMetadata.BumpDataElement(instanceIdentifier, Guid.Parse(dataElement.Id));
 
         return dataElement;
-    }
-
-    [Obsolete("The overload that takes a HttpRequest is deprecated, use the overload that takes a Stream instead")]
-    public Task<DataElement> InsertBinaryData(
-        string org,
-        string app,
-        int instanceOwnerPartyId,
-        Guid instanceGuid,
-        string dataType,
-        HttpRequest request,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        return Task.FromException<DataElement>(new NotImplementedException());
     }
 
     public async Task<DataElement> UpdateBinaryData(

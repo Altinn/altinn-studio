@@ -82,7 +82,7 @@ internal static class GitOperations
             return Finding.Unchanged("git.noRepository", "Not a git repository - leaving changes unstaged");
         }
 
-        var staged = new HashSet<string>(StringComparer.Ordinal);
+        var staged = new Dictionary<string, Evidence>(StringComparer.Ordinal);
         foreach (var change in applied)
         {
             token.ThrowIfCancellationRequested();
@@ -100,7 +100,7 @@ internal static class GitOperations
                 repo.Index.Remove(path);
             else
                 repo.Index.Add(path);
-            staged.Add(path);
+            staged.Add(path, new Evidence(change.Path));
         }
 
         token.ThrowIfCancellationRequested();
@@ -109,10 +109,15 @@ internal static class GitOperations
 
         // Git can report a delete plus an addition as one rename.
         using var diff = repo.Diff.Compare<TreeChanges>(repo.Head.Tip?.Tree, DiffTargets.Index);
-        var count = diff.Count(change => staged.Contains(change.Path) || staged.Contains(change.OldPath));
+        var indexChanges = diff.Where(change => staged.ContainsKey(change.Path) || staged.ContainsKey(change.OldPath))
+            .ToArray();
+        var paths = indexChanges
+            .SelectMany(change => new[] { change.Path, change.OldPath })
+            .ToHashSet(StringComparer.Ordinal);
         return Finding.Checked(
             "git.staged",
-            $"Staged the {count} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them"
+            $"Staged the {indexChanges.Length} updated file(s) - run 'git status' for overview and 'git diff --cached' to review them",
+            [.. staged.Where(entry => paths.Contains(entry.Key)).Select(entry => entry.Value)]
         );
     }
 

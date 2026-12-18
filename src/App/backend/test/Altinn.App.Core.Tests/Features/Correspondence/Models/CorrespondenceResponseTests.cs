@@ -298,26 +298,7 @@ public class CorrespondenceResponseTests
                         Description = "Order processing is completed. All notifications have been generated.",
                         LastUpdate = DateTimeOffset.Parse("2024-11-14T11:05:57.054356Z"),
                     },
-                    NotificationStatusDetails = new CorrespondenceNotificationSummaryResponse
-                    {
-                        Email = new CorrespondenceNotificationStatusDetailsResponse
-                        {
-                            Id = Guid.Parse("0dabcc5c-c3de-4636-922c-e7b351cdbbfa"),
-                            Succeeded = true,
-                            Recipient = new CorrespondenceNotificationRecipientResponse
-                            {
-                                EmailAddress = "someone@digdir.no",
-                                OrganizationNumber = "213872702",
-                            },
-                            SendStatus = new CorrespondenceNotificationStatusSummaryResponse
-                            {
-                                Status = "Succeeded",
-                                Description =
-                                    "The email has been accepted by the third party email service and will be sent shortly.",
-                                LastUpdate = DateTime.Parse("2024-11-14T11:10:12.693438Z").ToUniversalTime(),
-                            },
-                        },
-                    },
+                    NotificationStatusDetails = new CorrespondenceNotificationSummaryResponse(),
                 }
             );
         parsedResponse.Recipient.Should().Be("urn:altinn:person:identifier-no:13896396174");
@@ -506,12 +487,6 @@ public class CorrespondenceResponseTests
         Assert.NotNull(parsedResponse);
         var statusDetails = parsedResponse.Notifications!.Single().NotificationStatusDetails;
         Assert.NotNull(statusDetails);
-
-        // Singular "email" with a null id must parse (regression: was a non-nullable Guid).
-        statusDetails.Email!.Id.Should().BeNull();
-        statusDetails.Email.Recipient!.EmailAddress.Should().Be("tai.tien.huynh@digdir.no");
-        statusDetails.Sms!.Id.Should().Be(Guid.Empty);
-        statusDetails.Sms.Recipient!.MobileNumber.Should().Be("+4793477179");
 
         // Plural "emails"/"smses" lists are now exposed for multi-recipient notifications.
         statusDetails.Emails.Should().ContainSingle();

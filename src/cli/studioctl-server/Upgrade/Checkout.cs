@@ -62,13 +62,12 @@ internal sealed class Checkout
         {
             EnsureUnchanged(write, file);
             if (write.After is null)
-            {
                 File.Delete(file);
-                DeleteEmptied(Path.GetDirectoryName(file));
-            }
             else
                 Write(file, write.After.Bytes.Span, replaces: write.Before is not null);
             applied?.Invoke(write.Path);
+            if (write.After is null)
+                DeleteEmptied(Path.GetDirectoryName(file));
         }
     }
 

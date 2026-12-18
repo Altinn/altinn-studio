@@ -219,22 +219,6 @@ public class ActionsController : ControllerBase
             );
         }
 
-#pragma warning disable CS0618 // Type or member is obsolete
-
-        // Replace the forms returned in the deprecated UpdatedDataModels, so that they are saved to storage
-        // and the diff against the previous binary data reaches validation and the frontend
-        if (result.UpdatedDataModels is { Count: > 0 })
-        {
-            await Task.WhenAll(
-                result.UpdatedDataModels.Select(async row =>
-                    (await dataMutator.GetFormDataWrapper(new DataElementIdentifier(row.Key))).ReplaceBackingData(
-                        row.Value
-                    )
-                )
-            );
-        }
-#pragma warning restore CS0618 // Type or member is obsolete
-
         var changes = dataMutator.GetDataElementChanges(initializeAltinnRowId: true);
 
         await dataMutator.SaveChanges(changes);

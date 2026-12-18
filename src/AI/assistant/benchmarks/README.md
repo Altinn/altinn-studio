@@ -4,8 +4,9 @@ This is the only eval that builds a real app. For each app template, `Benchmarks
 
 1. The runner makes a new app from the template in [src/App/template](../../../App/template) and pushes it to the
    local Gitea.
-2. The assistant builds the app that the item asks for, and pushes a session branch.
-3. The runner clones the branch and scores the committed files.
+2. The runner sends the files of the app to the assistant, which builds the app that the item asks for.
+3. The runner reads the change set from the session status, writes it into its own clone, as Designer does, and scores
+   the files. The agent keeps the change set there because a bench run has no thread in Designer.
 
 A run takes many minutes, so `check` runs it only with `--include-e2e`. [EVALS.md](EVALS.md) is the entry point to
 the benchmark.
@@ -35,8 +36,8 @@ The rubric in `expectedOutput` holds what the goal asks for: field titles, value
 by its title, so two runs can use different IDs and paths. [app_checks.py](app_checks.py) gives one score for each
 skill. A score is the share of its checks that pass, and its comment names each check that fails.
 [app_model.py](app_model.py) knows where v8 and v9 keep each part, as the skills' version files say. The structural
-scores in [evaluators.py](evaluators.py), such as the page count, come with the skill scores. A build that commits no
-app gets `bench_built` 0, with what the assistant said in its comment, and no other scores.
+scores in [evaluators.py](evaluators.py), such as the page count, come with the skill scores. A build that saves no
+changes gets `bench_built` 0, with what the assistant said in its comment, and no other scores.
 
 The checks read the files, and the [build check](#build-check) builds them. They do not run the app. A `hidden`
 expression, a gateway condition and a validation rule must read the right fields and name the right answer or limit,
@@ -75,10 +76,10 @@ python -m benchmarks.runner check --include-e2e --only Benchmarks/app-v9
 ## Build check
 
 The runner builds the app with `dotnet build` in Release, the configuration of the deploy build, and gives it
-`bench_app_builds`. The build runs in Docker, in the .NET SDK image of the build stage in the app's Dockerfile, because
-the deploy builds with that image. An app that names an image that does not exist gets 0, and so does an app without a
-build stage. The build does not run the rest of the Dockerfile, so `bench_scaffold_intact` checks that the Dockerfile is
-the template's. The app is mounted read-only, because MSBuild runs what the project file says, and the assistant can
+`bench_app_builds`. The build runs in Docker, in the .NET SDK image of the build stage in the app's Dockerfile for v8, or
+of Studio's default in [src/App/base-images](../../../App/base-images) for v9, because the deploy builds with that
+image. An app that names an image that does not exist gets 0, and so does an app without a build stage. The
+build does not run the rest of the Dockerfile, so `bench_scaffold_intact` checks that the Dockerfile is the template's. The app is mounted read-only, because MSBuild runs what the project file says, and the assistant can
 change the project file. The volume `assistant-bench-nuget` keeps the NuGet packages between builds.
 
 The analyzers of the app library run in the build. In v9 they report errors in `applicationmetadata.json`,

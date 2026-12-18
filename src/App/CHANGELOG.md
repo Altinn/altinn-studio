@@ -18,6 +18,15 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - The page of a service task no longer shows "Ukjent feil" when the task saves data while the page loads. The page and `GET .../validate` now read the data again, up to five times in all, before they answer 409. ([#22664](https://github.com/Altinn/altinn-studio/pull/22664))
 
+### Removed
+
+- Breaking: The remaining obsolete app library APIs are removed. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+  - `IAppMetadata.GetApplicationMetadata()`: the `ApplicationMetadata` property
+  - `IDataClient` overloads that take `org` and `app`: the overloads that take the `Instance`
+  - `UserActionResult.AddUpdatedDataModel`: `context.DataMutator.ReplaceFormData`
+  - `UserHelper`: `IAuthenticationContext`
+  - `ValidationIssue.CustomTextParams`: `CustomTextParameters`
+
 ## [9.0.0-preview.19] - 2026-12-18
 
 ### Added

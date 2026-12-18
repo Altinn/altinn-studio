@@ -781,7 +781,8 @@ internal sealed class SigningSetup : IMigration
                 Finding.Changed(
                     "signing.requiredSignature",
                     $"Signing task '{id}' now requires {requires} before the instance can move on: the upgrade {changes}.{gives} Change it back if an instance is meant to leave the task unsigned.",
-                    [.. where]
+                    [.. where],
+                    needsReview: true
                 )
             );
 
@@ -885,7 +886,8 @@ internal sealed class SigningSetup : IMigration
                     Finding.Changed(
                         "signing.addedOwnerGrant",
                         $"Added rule {id} to {file.Path}, which grants the service owner {org} the action(s) [{actions}] on {org}/{app} in any task. The data types a signing task keeps its signatures and signee states in require these actions, and the app reads and writes them as the service owner. Check the new rule.",
-                        [new Evidence(file.Path, 0, id)]
+                        [new Evidence(file.Path, 0, id)],
+                        needsReview: true
                     )
                 );
             }

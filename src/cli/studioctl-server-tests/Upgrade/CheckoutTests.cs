@@ -169,6 +169,31 @@ public sealed class CheckoutTests
     }
 
     [Fact]
+    public void DeletionIsReportedBeforeCleaningUpTheEmptyFolder()
+    {
+        using var app = new AppFolder(Names.App("folder/last.json"));
+        var checkout = new Checkout(app.Root);
+        var token = TestContext.Current.CancellationToken;
+        var path = AppPath.Parse("folder/last.json");
+        var file = checkout.Read(token).Find(path) ?? throw new InvalidOperationException("No file.");
+        var applied = new List<AppPath>();
+
+        checkout.Apply(
+            [new FileWrite(path, file.Content, null)],
+            deleted =>
+            {
+                Assert.False(File.Exists(app.PathOf(deleted.Value)));
+                Assert.True(Directory.Exists(app.PathOf("folder")));
+                applied.Add(deleted);
+            },
+            token
+        );
+
+        Assert.Equal([path], applied);
+        Assert.False(Directory.Exists(app.PathOf("folder")));
+    }
+
+    [Fact]
     public void AFileChangedDuringApplyingIsNotDeleted()
     {
         using var app = new AppFolder(Names.App("a.json", "b.json"));

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -30,12 +31,13 @@ import (
 const (
 	controlBaseURL = "http://studioctl-server"
 
-	healthPath   = "/api/v1/healthz"
-	statusPath   = "/api/v1/studioctl/status"
-	registerPath = "/api/v1/studioctl/apps"
-	upgradePath  = "/api/v1/studioctl/apps/upgrades"
-	acceptPath   = "/api/v1/studioctl/apps/acceptance"
-	shutdownPath = "/api/v1/studioctl/shutdown"
+	healthPath        = "/api/v1/healthz"
+	statusPath        = "/api/v1/studioctl/status"
+	registerPath      = "/api/v1/studioctl/apps"
+	upgradePath       = "/api/v1/studioctl/apps/upgrades"
+	acceptPath        = "/api/v1/studioctl/apps/acceptance"
+	upgradeStreamType = "application/x-ndjson"
+	shutdownPath      = "/api/v1/studioctl/shutdown"
 
 	studioctlServerUnixSocketEnv    = "STUDIOCTL_SERVER_UNIX_SOCKET_PATH"
 	studioctlServerHostBridgeURLEnv = "HostBridge__Url"
@@ -47,8 +49,7 @@ const (
 	studioctlServerRegisterTimeoutMargin = 2 * time.Second
 	// The v8->v9 upgrade restores and compiles the app against its current packages for exact
 	// detection (plus up to five more restores raising dependency floors), so on a cold NuGet cache
-	// the request runs for minutes, not seconds. Output is buffered server-side and only returned
-	// when the whole upgrade finishes.
+	// the request can run for minutes.
 	studioctlServerUpgradeTimeout = 10 * time.Minute
 	// Deciding a local run reads the app's project files and settings from the working copy.
 	studioctlServerAcceptTimeout = 15 * time.Second
@@ -153,11 +154,23 @@ type AppRegistration struct {
 
 // AppUpgrade describes an app upgrade request for studioctl-server.
 type AppUpgrade struct {
-	ProjectFolder            string `json:"projectFolder"`
-	StudioRoot               string `json:"studioRoot,omitempty"`
-	Kind                     string `json:"kind"`
-	ConvertPackageReferences bool   `json:"convertPackageReferences,omitempty"`
-	AllowDirty               bool   `json:"allowDirty,omitempty"`
+	// OnProgress requests live events while the server plans and applies the upgrade.
+	OnProgress               func(AppUpgradeProgress) `json:"-"`
+	ProjectFolder            string                   `json:"projectFolder"`
+	StudioRoot               string                   `json:"studioRoot,omitempty"`
+	Kind                     string                   `json:"kind,omitempty"`
+	ConvertPackageReferences bool                     `json:"convertPackageReferences,omitempty"`
+	AllowDirty               bool                     `json:"allowDirty,omitempty"`
+	IncludeReport            bool                     `json:"includeReport,omitempty"`
+	DryRun                   bool                     `json:"-"`
+}
+
+// AppUpgradeProgress reports the start or end of a stage, with findings when available.
+type AppUpgradeProgress struct {
+	Step  *AppUpgradeStep `json:"step"`
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	State string          `json:"state"`
 }
 
 // AppUpgradeStatus describes what a migration step did: "OK", "INFO", "SKIP", "WARN", "TODO" or "FAIL".
@@ -193,12 +206,45 @@ type AppUpgradeStep struct {
 	Messages []AppUpgradeMessage `json:"messages"`
 }
 
+// AppUpgradeReport describes the outcome independently of the execution log.
+type AppUpgradeReport struct {
+	Kind          string              `json:"kind"`
+	Outcome       string              `json:"outcome"`
+	SourceVersion string              `json:"sourceVersion"`
+	TargetVersion string              `json:"targetVersion"`
+	Changes       []AppUpgradeChange  `json:"changes"`
+	Findings      []AppUpgradeFinding `json:"findings"`
+	BlockedBy     []string            `json:"blockedBy"`
+	DryRun        bool                `json:"dryRun"`
+	Staged        bool                `json:"staged"`
+	Retry         bool                `json:"retry"`
+}
+
+// AppUpgradeChange combines the contributions to one file in the plan.
+type AppUpgradeChange struct {
+	Path      string   `json:"path"`
+	Operation string   `json:"operation"`
+	Steps     []string `json:"steps"`
+	Applied   bool     `json:"applied"`
+	Staged    bool     `json:"staged"`
+}
+
+// AppUpgradeFinding identifies an issue and the evidence behind it.
+type AppUpgradeFinding struct {
+	StepID   string               `json:"stepId"`
+	Code     string               `json:"code"`
+	Kind     string               `json:"kind"`
+	Message  string               `json:"message"`
+	Evidence []AppUpgradeLocation `json:"evidence"`
+}
+
 // AppUpgradeResult describes a studioctl-server upgrade result.
 type AppUpgradeResult struct {
-	Message  string           `json:"message"`
-	Error    string           `json:"error"`
-	Steps    []AppUpgradeStep `json:"steps"`
-	ExitCode int              `json:"exitCode"`
+	Report   *AppUpgradeReport `json:"report,omitempty"`
+	Message  string            `json:"message"`
+	Error    string            `json:"error"`
+	Steps    []AppUpgradeStep  `json:"steps"`
+	ExitCode int               `json:"exitCode"`
 }
 
 // The upgrade exit codes studioctl-server reports, mirroring the Exit* constants in V8Tov9Upgrade.cs.
@@ -511,16 +557,19 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 	ctx, cancel := context.WithTimeout(ctx, studioctlServerUpgradeTimeout)
 	defer cancel()
 
-	req, err := c.newRequest(
-		ctx,
-		http.MethodPost,
-		upgradePath,
-		bytes.NewReader(body),
-	)
+	// An older server must reject a preview, never ignore a new flag and apply it.
+	path := upgradePath
+	if upgrade.DryRun {
+		path += "/preview"
+	}
+	req, err := c.newRequest(ctx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {
 		return AppUpgradeResult{}, fmt.Errorf("build app upgrade request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if upgrade.OnProgress != nil {
+		req.Header.Set("Accept", upgradeStreamType)
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -536,12 +585,39 @@ func (c *Client) UpgradeApp(ctx context.Context, upgrade AppUpgrade) (AppUpgrade
 		return AppUpgradeResult{}, fmt.Errorf("%w: %s", errUnexpectedUpgradeStatus, resp.Status)
 	}
 
+	mediaType, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if mediaErr == nil && mediaType == upgradeStreamType {
+		return readUpgradeStream(resp.Body, upgrade.OnProgress)
+	}
+
 	var result AppUpgradeResult
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return AppUpgradeResult{}, fmt.Errorf("decode app upgrade response: %w", err)
 	}
 
 	return result, nil
+}
+
+func readUpgradeStream(body io.Reader, progress func(AppUpgradeProgress)) (AppUpgradeResult, error) {
+	decoder := json.NewDecoder(body)
+	for {
+		var event struct {
+			Progress *AppUpgradeProgress `json:"progress"`
+			Result   *AppUpgradeResult   `json:"result"`
+			Error    string              `json:"error"`
+		}
+		if err := decoder.Decode(&event); err != nil {
+			return AppUpgradeResult{}, fmt.Errorf("read app upgrade stream before final result: %w", err)
+		}
+		switch {
+		case event.Error != "":
+			return AppUpgradeResult{}, fmt.Errorf("%w: %s", errUnexpectedUpgradeStatus, event.Error)
+		case event.Result != nil:
+			return *event.Result, nil
+		case event.Progress != nil && progress != nil:
+			progress(*event.Progress)
+		}
+	}
 }
 
 // LocalRun is the app whose local run studioctl-server decides the setup of.
