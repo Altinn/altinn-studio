@@ -2,6 +2,7 @@ package studioctlserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -21,6 +22,26 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func TestAppUpgradeMessagePreservesLocationsInJSON(t *testing.T) {
+	t.Parallel()
+
+	const withSites = `{"text":"Found at:","status":"TODO","evidence":[{"path":"App/Program.cs","symbol":"Configure","line":12},{"path":"App/App.csproj"}]}`
+	const withoutSites = `{"text":"No changes","status":"SKIP"}`
+	for _, input := range []string{withSites, withoutSites} {
+		var message AppUpgradeMessage
+		if err := json.Unmarshal([]byte(input), &message); err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != input {
+			t.Errorf("round trip = %s, want %s", got, input)
+		}
+	}
 }
 
 func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {

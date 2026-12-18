@@ -30,30 +30,22 @@ public class AssistantServiceClient : IAssistantServiceClient
         _httpClient.Timeout = TimeSpan.FromSeconds(_assistantSettings.TimeoutSeconds);
     }
 
-    public async Task SendFeedbackAsync(
-        string developer,
-        string traceId,
-        bool thumbsUp,
-        string? comment,
-        CancellationToken cancellationToken
-    )
+    public async Task SendFeedback(string traceId, bool thumbsUp, string? comment, CancellationToken cancellationToken)
     {
         using var httpRequest = new HttpRequestMessage(HttpMethod.Put, ServiceUri($"{TracesPath}/{traceId}/feedback"))
         {
             Content = JsonContent.Create(new { thumbs_up = thumbsUp, comment }),
         };
-        httpRequest.Headers.Add(DeveloperHeader, developer);
 
         await Send(httpRequest, cancellationToken);
     }
 
-    public async Task ClearFeedbackAsync(string developer, string traceId, CancellationToken cancellationToken)
+    public async Task ClearFeedback(string traceId, CancellationToken cancellationToken)
     {
         using var httpRequest = new HttpRequestMessage(
             HttpMethod.Delete,
             ServiceUri($"{TracesPath}/{traceId}/feedback")
         );
-        httpRequest.Headers.Add(DeveloperHeader, developer);
 
         await Send(httpRequest, cancellationToken);
     }

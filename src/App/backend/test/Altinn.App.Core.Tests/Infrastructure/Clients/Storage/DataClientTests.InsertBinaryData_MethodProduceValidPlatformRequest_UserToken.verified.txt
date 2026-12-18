@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: DataClient.InsertBinaryData,
+      Name: data.insert_binary,
       IdFormat: W3C,
       Tags: [
         {

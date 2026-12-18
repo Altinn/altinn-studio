@@ -7,7 +7,7 @@ partial class Telemetry
 {
     internal Activity? StartGeneratePdfActivity(Instance? instance, string? taskId)
     {
-        var activity = LibraryActivitySource.StartActivity("PdfService.GeneratePdf");
+        var activity = LibraryActivitySource.StartActivity("pdf.generate");
         activity?.SetInstanceId(instance);
         activity?.SetTaskId(taskId);
         return activity;

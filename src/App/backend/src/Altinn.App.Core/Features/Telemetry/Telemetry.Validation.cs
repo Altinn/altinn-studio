@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Altinn.App.Core.Models;
-using static Altinn.App.Core.Features.Telemetry.Validation;
 
 namespace Altinn.App.Core.Features;
 
@@ -15,7 +14,7 @@ partial class Telemetry
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(taskId);
 
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.ValidateInstanceAtTask");
+        var activity = LibraryActivitySource.StartActivity("validation.validate_instance_at_task");
         activity?.SetTaskId(taskId);
         return activity;
     }
@@ -25,7 +24,7 @@ partial class Telemetry
         ArgumentException.ThrowIfNullOrWhiteSpace(taskId);
         ArgumentNullException.ThrowIfNull(changes);
 
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.ValidateIncremental");
+        var activity = LibraryActivitySource.StartActivity("validation.validate_incremental");
         activity?.SetTaskId(taskId);
         // Log the IDs of the elements that have changed together with their data type
         var changesPrefix = "ChangedDataElements";
@@ -45,13 +44,8 @@ partial class Telemetry
 
     internal Activity? StartRunValidatorActivity(IValidator validator) =>
         ActivitySource
-            .StartActivity($"{Prefix}.RunValidator")
+            .StartActivity("validation.run_validator")
             ?.SetTag(InternalLabels.ValidatorType, validator.GetType().Name)
             .SetTag(InternalLabels.ValidatorSource, validator.ValidationSource)
             .SetTag(InternalLabels.ValidatorRemoveHiddenData, validator.ShouldRunAfterRemovingHiddenData);
-
-    internal static class Validation
-    {
-        internal const string Prefix = "Validation";
-    }
 }

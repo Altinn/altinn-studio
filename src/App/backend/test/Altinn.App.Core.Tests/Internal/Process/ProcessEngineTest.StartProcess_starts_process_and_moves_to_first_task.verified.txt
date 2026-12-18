@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      ActivityName: Process.HandleEvents,
+      ActivityName: process.handle_events,
       Tags: [
         {
           instance.guid: Guid_1
@@ -10,7 +10,7 @@
       IdFormat: W3C
     },
     {
-      ActivityName: Process.Start,
+      ActivityName: process.start,
       Tags: [
         {
           instance.guid: Guid_1
@@ -41,7 +41,7 @@
       ]
     },
     {
-      ActivityName: Process.StoreEvents,
+      ActivityName: process.store_events,
       Tags: [
         {
           instance.guid: Guid_1

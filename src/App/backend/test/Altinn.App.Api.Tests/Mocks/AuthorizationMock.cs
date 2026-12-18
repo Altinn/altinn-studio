@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Auth;
+using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
@@ -28,7 +29,9 @@ public class AuthorizationMock : IAuthorizationClient
     }
 
     /// <summary>
-    /// Mock method that returns false for actions ending with _unauthorized, and true for all other actions.
+    /// Mock method that returns false for actions ending with _unauthorized, and true for all other actions. Like the
+    /// real decision point, it refuses the app itself in a workflow engine callback, whose principal has no user or
+    /// org claims for a policy to match.
     /// </summary>
     /// <param name="appIdentifier"></param>
     /// <param name="instanceIdentifier"></param>
@@ -47,7 +50,7 @@ public class AuthorizationMock : IAuthorizationClient
     )
     {
         await Task.CompletedTask;
-        if (action.EndsWith("_unauthorized"))
+        if (WorkflowCallbackAuthentication.IsCallback(user) || action.EndsWith("_unauthorized"))
         {
             return false;
         }
@@ -66,7 +69,7 @@ public class AuthorizationMock : IAuthorizationClient
         Dictionary<string, bool> authorizedActions = new Dictionary<string, bool>();
         foreach (var action in actions)
         {
-            if (action.EndsWith("_unauthorized"))
+            if (WorkflowCallbackAuthentication.IsCallback(user) || action.EndsWith("_unauthorized"))
             {
                 authorizedActions.Add(action, false);
             }

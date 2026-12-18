@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Validation.ValidateInstanceAtTask,
+      Name: validation.validate_instance_at_task,
       IdFormat: W3C,
       Tags: [
         {

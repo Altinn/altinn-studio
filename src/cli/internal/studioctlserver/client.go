@@ -176,10 +176,18 @@ const (
 	AppUpgradeStatusFail AppUpgradeStatus = "FAIL" // A step that tried and failed.
 )
 
-// AppUpgradeMessage is the text and status of one message a migration step reported.
+// AppUpgradeLocation identifies a file or a particular use within it.
+type AppUpgradeLocation struct {
+	Path   string `json:"path"`
+	Symbol string `json:"symbol,omitempty"`
+	Line   int    `json:"line,omitempty"`
+}
+
+// AppUpgradeMessage is one finding and the places it refers to.
 type AppUpgradeMessage struct {
-	Text   string           `json:"text"`
-	Status AppUpgradeStatus `json:"status"`
+	Text     string               `json:"text"`
+	Status   AppUpgradeStatus     `json:"status"`
+	Evidence []AppUpgradeLocation `json:"evidence,omitempty"`
 }
 
 // AppUpgradeStep groups everything one migration step reported.
