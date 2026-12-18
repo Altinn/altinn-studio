@@ -35,5 +35,9 @@ func (r *Runner) RegisteredMigrations() []Migration {
 			ID: "008-remove-image-config-file",
 			Up: imageConfigFile,
 		},
+		{
+			ID: "009-remove-renamed-agent-skill",
+			Up: r.renamedAgentSkill,
+		},
 	}
 }

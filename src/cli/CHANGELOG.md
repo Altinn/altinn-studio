@@ -45,7 +45,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- The `altinn-studio-app-development` Agent Skill is now named `studioctl`. Install it with `studioctl agent skills install studioctl`, and delete the old `altinn-studio-app-development` folder from your coding agent's skills folder. ([#21782](https://github.com/Altinn/altinn-studio/issues/21782))
+- The `altinn-studio-app-development` Agent Skill is now named `studioctl`. `studioctl self update` removes the old skill from the skill folders of your coding agents in your home directory. Install the new one with `studioctl agent skills install studioctl`. ([#21782](https://github.com/Altinn/altinn-studio/issues/21782))
 - `studioctl app upgrade v9` upgrades apps from v8 to v9 faster. ([#22643](https://github.com/Altinn/altinn-studio/pull/22643))
 - `studioctl app upgrade v9` moves the app's Dockerfile to the forms app base images, which carry .NET's patches, time zones and globalization data. It removes a Dockerfile that then builds as Studio's default does, unless a Compose file builds with it. A stage installing other packages stays on Microsoft's image, with a warning. You move `App/Dockerfile` yourself. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
 - `studioctl app upgrade v9` awaits a synchronous `LayoutEvaluator.RemoveHiddenData` call in an async method, since v9 only has the async method. It still lists the calls it cannot await. ([#22463](https://github.com/Altinn/altinn-studio/pull/22463))

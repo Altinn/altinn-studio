@@ -107,15 +107,7 @@ def _parse_frontmatter(raw: str) -> dict[str, object]:
 
 
 def discover_skills(skills_dir: Path | None = None) -> list[Skill]:
-    """Scan the skills directory and return all valid skills, sorted by name.
-
-    Without a directory, the skills in `ASSISTANT_SKILLS` from `agents/_skills/`.
-
-    A valid skill is a subdirectory containing SKILL.md whose frontmatter
-    has a `name` equal to the directory name and a non-empty
-    `description`.  Invalid entries are skipped — a broken
-    skill must not take down the loop.
-    """
+    """Return the valid skills in `skills_dir`, or the `ASSISTANT_SKILLS` without it, sorted by name."""
     root = skills_dir or _DEFAULT_SKILLS_DIR
     if not root.is_dir():
         return []

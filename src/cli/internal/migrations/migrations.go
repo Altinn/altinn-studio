@@ -39,6 +39,7 @@ type stateFile struct {
 // Runner applies migrations with injectable process dependencies.
 type Runner struct {
 	containerClient func(context.Context) (container.ContainerClient, error)
+	homeDir         func() (string, error)
 	stderr          io.Writer
 	stdout          io.Writer
 }
@@ -65,6 +66,7 @@ func Baseline(cfg *config.Config) error {
 func NewRunner(opts ...RunnerOption) *Runner {
 	runner := &Runner{
 		containerClient: container.Detect,
+		homeDir:         os.UserHomeDir,
 		stderr:          io.Discard,
 		stdout:          io.Discard,
 	}
@@ -78,6 +80,13 @@ func NewRunner(opts ...RunnerOption) *Runner {
 func WithContainerClient(client func(context.Context) (container.ContainerClient, error)) RunnerOption {
 	return func(r *Runner) {
 		r.containerClient = client
+	}
+}
+
+// WithHomeDir sets the function that returns the user's home directory.
+func WithHomeDir(homeDir func() (string, error)) RunnerOption {
+	return func(r *Runner) {
+		r.homeDir = homeDir
 	}
 }
 
