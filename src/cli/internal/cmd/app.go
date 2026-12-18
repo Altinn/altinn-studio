@@ -200,7 +200,13 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 		return fmt.Errorf("detect app: %w", err)
 	}
 
-	spec, err := appimage.BuildSpecForApp(result, flags.imageTag)
+	var studioDefault *appimage.DefaultDockerfile
+	if !appimage.HasDockerfile(result.AppRoot) {
+		if studioDefault, err = c.defaultDockerfile(ctx, result.AppRoot); err != nil {
+			return err
+		}
+	}
+	spec, err := appimage.BuildSpecForApp(result, flags.imageTag, studioDefault)
 	if err != nil {
 		return fmt.Errorf("build docker image spec: %w", err)
 	}
@@ -233,6 +239,23 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 	}
 
 	return output.PrintFinal(c.out)
+}
+
+// defaultDockerfile is Studio's default Dockerfile for an app without a Dockerfile at its root, as studioctl-server
+// gives it from the app's files.
+func (c *AppCommand) defaultDockerfile(ctx context.Context, appRoot string) (*appimage.DefaultDockerfile, error) {
+	if c.cfg == nil {
+		return nil, errStudioctlConfigRequired
+	}
+	if err := c.server.ensure(ctx); err != nil {
+		return nil, startStudioctlServerError(err)
+	}
+	dockerfile, err := appsvc.ResolveDefaultDockerfile(ctx, c.out, c.localRuns, appRoot)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // ResolveDefaultDockerfile says what is wrong, for the developer.
+	}
+	c.out.Verbosef("The app has no Dockerfile. Building it with Studio's default for %s", dockerfile.Line)
+	return dockerfile, nil
 }
 
 func (c *AppCommand) parseAppBuildFlags(args []string) (appBuildFlags, bool, error) {

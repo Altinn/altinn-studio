@@ -406,6 +406,76 @@ public sealed class FormsAppBaseImagesTests
         Assert.Empty(step.Findings);
     }
 
+    // Studio builds an app whose only Dockerfile is in App with that one, from App.
+    [Fact]
+    public async Task ADockerfileInTheAppFolderIsLeftForAPersonToMove()
+    {
+        var nested = _template
+            .Replace("COPY /App/App.csproj .", "COPY App.csproj .")
+            .Replace("COPY /App .", "COPY . .");
+        var run = await Run(TestApp.Empty().WithFile(AppPaths.Project, V9Project).WithFile("App/Dockerfile", nested));
+
+        Assert.Equal(nested, run.Text("App/Dockerfile"));
+        Assert.False(run.Has(AppPaths.Dockerfile));
+        var step = run.Step(Id);
+        Assert.Equal(StepStatus.Manual, step.Status);
+        var finding = Assert.Single(step.Findings);
+        Assert.Equal((FindingKind.Manual, "project.dockerfileInAppFolder"), (finding.Kind, finding.Code));
+        Assert.Equal(
+            "Studio builds the app with App/Dockerfile, whose images the upgrade doesn't move, and an older SDK can't "
+                + "build the app for .NET 11.0. Build on ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0 and run "
+                + "on ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0, or remove it so that Studio builds the app with "
+                + "its default.",
+            finding.Message
+        );
+    }
+
+    [Fact]
+    public async Task ADockerfileInTheAppFolderOnTheBaseImagesIsLeftAlone()
+    {
+        var nested =
+            "FROM ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0 AS build\n"
+            + "RUN dotnet publish App.csproj --output /app_output\n"
+            + "FROM ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0 AS final\n"
+            + "COPY --from=build /app_output .\n";
+        var run = await Run(TestApp.Empty().WithFile(AppPaths.Project, V9Project).WithFile("App/Dockerfile", nested));
+
+        Assert.Empty(run.Step(Id).Findings);
+    }
+
+    [Theory]
+    [InlineData("docker-compose.yml", "services:\n  app:\n    build: .\n")]
+    [InlineData("compose.yaml", "services:\n  app:\n    build:\n      context: .\n      dockerfile: Dockerfile\n")]
+    [InlineData("docker-compose.override.yml", "services:\n  app:\n    build:\n      context: ${CONTEXT}\n")]
+    public async Task TheTemplatesDockerfileIsKeptOnTheBaseImagesWhenComposeBuildsWithIt(string compose, string yaml)
+    {
+        var run = await Run(App(_template, _templateIgnore).WithFile(compose, yaml));
+
+        var dockerfile = run.Text(AppPaths.Dockerfile);
+        Assert.Contains("FROM ghcr.io/altinn/altinn-studio/forms-app-dotnet-build:9-11.0 AS build", dockerfile);
+        Assert.Contains("FROM ghcr.io/altinn/altinn-studio/forms-app-dotnet:9-11.0 AS final", dockerfile);
+        Assert.True(run.Has(AppPaths.Dockerignore));
+        var kept = Single(run, "project.dockerfileKeptForCompose");
+        Assert.Equal(
+            $"Kept the Dockerfile, since {compose} builds with it. Studio builds the app on 9-11.0 with its default all "
+                + "the same.",
+            kept.Message
+        );
+        Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
+    }
+
+    [Fact]
+    public async Task TheTemplatesDockerfileIsRemovedWhenComposeBuildsWithAnother()
+    {
+        var run = await Run(
+            App(_template, _templateIgnore)
+                .WithFile("docker-compose.yml", "services:\n  app:\n    build: App\n  db:\n    image: postgres\n")
+        );
+
+        Assert.False(run.Has(AppPaths.Dockerfile));
+        Assert.Equal(FindingKind.Changed, Single(run, "project.dockerfileRemoved").Kind);
+    }
+
     private static BaseImageLine Line() =>
         Assert.IsType<BaseImageLine>(
             Assert

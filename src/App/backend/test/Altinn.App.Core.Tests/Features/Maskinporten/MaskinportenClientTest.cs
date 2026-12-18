@@ -98,7 +98,7 @@ public class MaskinportenClientTests
         ) =>
             new(
                 options,
-                App.Services.GetRequiredService<IOptions<PlatformSettings>>(),
+                App.Services.GetRequiredService<IOptionsMonitor<PlatformSettings>>(),
                 App.Services.GetRequiredService<IHttpClientFactory>(),
                 App.Services.GetRequiredService<HybridCache>(),
                 App.Services.GetRequiredService<IAppMetadata>(),
@@ -113,7 +113,7 @@ public class MaskinportenClientTests
         public MaskinportenClient ClientWithLogCapture(List<string> sink) =>
             new(
                 App.Services.GetRequiredService<IOptionsMonitor<MaskinportenSettings>>(),
-                App.Services.GetRequiredService<IOptions<PlatformSettings>>(),
+                App.Services.GetRequiredService<IOptionsMonitor<PlatformSettings>>(),
                 App.Services.GetRequiredService<IHttpClientFactory>(),
                 App.Services.GetRequiredService<HybridCache>(),
                 App.Services.GetRequiredService<IAppMetadata>(),

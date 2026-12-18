@@ -1,4 +1,6 @@
 using Altinn.Studio.Cli.Upgrade;
+using Altinn.Studio.Cli.Upgrade.V8ToV9;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.EnvTopology;
 using Altinn.Studio.StudioctlServer.Discovery;
 using Altinn.Studio.StudioctlServer.HostBridge;
@@ -135,7 +137,8 @@ internal static class Endpoints
                 LocalRunDecision.OnRuntimeVersion on => new AcceptLocalRunResponse(
                     "onRuntimeVersion",
                     on.RuntimeVersion,
-                    ToResponse(on.Release)
+                    ToResponse(on.Release),
+                    ToResponse(on.DefaultDockerfile)
                 ),
                 LocalRunDecision.WithoutRuntimeVersion without => new AcceptLocalRunResponse(
                     "withoutRuntimeVersion",
@@ -154,6 +157,15 @@ internal static class Endpoints
 
     private static ReleaseRefusalResponse? ToResponse(ReleaseRefusal? refusal) =>
         refusal is null ? null : new ReleaseRefusalResponse(refusal.Reason, refusal.Details);
+
+    private static DefaultDockerfileResponse? ToResponse(BaseImageLine? line)
+    {
+        if (line is null)
+            return null;
+        return StudioDockerfiles.Default(line) is { } files
+            ? new DefaultDockerfileResponse(line.Name, files.Dockerfile.Content.Value, files.Dockerignore.Content.Value)
+            : new DefaultDockerfileResponse(line.Name, null, null);
+    }
 
     internal static IEnumerable<UpgradeStepResponse> ProjectSteps(AppUpgradeResult result)
     {
@@ -253,7 +265,21 @@ internal static class Endpoints
     /// <param name="Release">
     /// What would refuse a release of the app, or <c>null</c> when nothing would. For a refused setup, it is why.
     /// </param>
-    private sealed record AcceptLocalRunResponse(string Setup, int? RuntimeVersion, ReleaseRefusalResponse? Release);
+    /// <param name="DefaultDockerfile">
+    /// Studio's default Dockerfile, which a release of the app is built with, or <c>null</c> when a release is built
+    /// with the app's own Dockerfile or is refused.
+    /// </param>
+    private sealed record AcceptLocalRunResponse(
+        string Setup,
+        int? RuntimeVersion,
+        ReleaseRefusalResponse? Release,
+        DefaultDockerfileResponse? DefaultDockerfile = null
+    );
+
+    /// <param name="Line">The line of base images, such as <c>9-11.0</c>.</param>
+    /// <param name="Dockerfile">The Dockerfile, or <c>null</c> when this studioctl is built without the line's.</param>
+    /// <param name="Dockerignore">The Dockerfile's own ignore file, or <c>null</c> as for the Dockerfile.</param>
+    private sealed record DefaultDockerfileResponse(string Line, string? Dockerfile, string? Dockerignore);
 
     private sealed record ReleaseRefusalResponse(string Reason, IReadOnlyList<string> Details);
 

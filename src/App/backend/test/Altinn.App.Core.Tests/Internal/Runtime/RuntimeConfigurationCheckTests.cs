@@ -11,6 +11,7 @@ using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Runtime;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -340,9 +341,11 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
 
         var processReader = new Mock<IProcessReader>();
         processReader.Setup(reader => reader.GetProcessTasks()).Returns(tasks ?? []);
-        var services = new Mock<IServiceProvider>();
-        services.Setup(provider => provider.GetService(typeof(IProcessReader))).Returns(processReader.Object);
-        services.Setup(provider => provider.GetService(typeof(IEFormidlingService))).Returns(eFormidlingService);
+        var services = new ServiceCollection().AddSingleton(processReader.Object);
+        if (eFormidlingService is not null)
+        {
+            services.AddSingleton(eFormidlingService);
+        }
         var hostEnvironment = new Mock<IHostEnvironment>();
         hostEnvironment.Setup(host => host.EnvironmentName).Returns(Environments.Development);
 
@@ -372,7 +375,7 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
 
         var check = new RuntimeConfigurationCheck(
             configuration,
-            services.Object,
+            services.BuildServiceProvider(),
             new AppFilesAccessor(new AppFiles(ui: ui)),
             Options.Create(appSettings ?? new AppSettings()),
             hostEnvironment.Object,

@@ -38,6 +38,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - An app whose own `IAppResources` returns layouts with comments or trailing commas no longer refuses to start because of a PDF service task's `pdfLayoutName`, and its forms load. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+- An app with `AddEFormidling()` whose eFormidling task is turned off for the environment starts without `EFormidlingClientSettings:BaseUrl`, such as in a local run. An app's own scoped `IEFormidlingService` no longer stops startup. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 
 ### Removed
 
@@ -47,7 +48,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Security
 
-- The libraries' own logs no longer contain national identity numbers, the values of party URNs, platform request and response bodies, or the file names of Fiks Arkiv payloads. A failed platform call logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- The libraries' own logs no longer contain national identity numbers, usernames, email addresses, the values of party URNs, signees, sign documents, platform request and response bodies, or Fiks Arkiv archive records. A failed platform call or party lookup logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.18] - 2026-12-16
 
