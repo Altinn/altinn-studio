@@ -4,8 +4,7 @@ namespace Altinn.App.Analyzers;
 
 /// <summary>
 /// Reports code in a data processor's <c>ProcessDataRead</c> or an options provider that fails when the caller is not
-/// a user: a call to <c>UserHelper.GetUserContext</c>, which throws without a user id, or a cast to
-/// <c>Authenticated.User</c>. Both run for everyone who reads the form, and the app creates PDFs as the service owner,
+/// a user: a cast to <c>Authenticated.User</c>. It runs for everyone who reads the form, and the app creates PDFs as the service owner,
 /// so such code makes the PDF step fail. Only code written in the method itself is checked, not the methods it calls.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -27,9 +26,8 @@ public sealed class ReadHookUserAnalyzer : DiagnosticAnalyzer
                 return;
 
             var compilation = startContext.Compilation;
-            var userHelper = compilation.GetTypeByMetadataName("Altinn.App.Core.Helpers.UserHelper");
             var user = compilation.GetTypeByMetadataName("Altinn.App.Core.Features.Auth.Authenticated+User");
-            if (userHelper is null && user is null)
+            if (user is null)
                 return;
 
             var hooks = new ReadHooks(
@@ -51,50 +49,15 @@ public sealed class ReadHookUserAnalyzer : DiagnosticAnalyzer
                     ?? []
             );
 
-            if (userHelper is not null)
-            {
-                startContext.RegisterOperationAction(
-                    context => AnalyzeInvocation(context, userHelper, hooks),
-                    OperationKind.Invocation
-                );
-            }
-
-            if (user is not null)
-            {
-                startContext.RegisterOperationAction(
-                    context => AnalyzeConversion(context, user, hooks),
-                    OperationKind.Conversion
-                );
-            }
+            startContext.RegisterOperationAction(
+                context => AnalyzeConversion(context, user, hooks),
+                OperationKind.Conversion
+            );
         });
     }
 
     private static IEnumerable<IMethodSymbol> InterfaceMethods(Compilation compilation, string type, string name) =>
         compilation.GetTypeByMetadataName(type)?.GetMembers(name).OfType<IMethodSymbol>() ?? [];
-
-    private static void AnalyzeInvocation(
-        OperationAnalysisContext context,
-        INamedTypeSymbol userHelper,
-        ReadHooks hooks
-    )
-    {
-        var invocation = (IInvocationOperation)context.Operation;
-        if (
-            invocation.TargetMethod.Name != "GetUserContext"
-            || !_comparer.Equals(invocation.TargetMethod.ContainingType, userHelper)
-            || hooks.Find(context.ContainingSymbol) is not { } hook
-        )
-            return;
-
-        context.ReportDiagnostic(
-            Diagnostic.Create(
-                Diagnostics.Authorization.ReadHookRequiresUser,
-                invocation.Syntax.GetLocation(),
-                Describe(hook),
-                "calls UserHelper.GetUserContext"
-            )
-        );
-    }
 
     private static void AnalyzeConversion(OperationAnalysisContext context, INamedTypeSymbol user, ReadHooks hooks)
     {

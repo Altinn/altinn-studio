@@ -5,9 +5,8 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Altinn.App.Analyzers;
 
 /// <summary>
-/// Reports app code that reads the user from the HTTP context, such as <c>HttpContext.User</c> or
-/// <c>UserHelper.GetUserContext</c>. In callback code, which v9 runs in a workflow-engine callback whose HTTP context
-/// holds no user, the read is an error, and so is a test for a caller other than <c>Authenticated.App</c>, such as
+/// Reports app code that reads the user from the HTTP context, such as <c>HttpContext.User</c>. In callback code,
+/// which v9 runs in a workflow-engine callback whose HTTP context holds no user, the read is an error, and so is a test for a caller other than <c>Authenticated.App</c>, such as
 /// <c>Authenticated.User</c>, in a member that does not also test for <c>Authenticated.App</c>. Elsewhere the read is
 /// a warning, except in the request pipeline, such as
 /// controllers and middleware, where the HTTP context holds the request's user.
@@ -437,7 +436,6 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
                 "GetTokenAsync",
                 "calls HttpContext.GetTokenAsync"
             ),
-            ("Altinn.App.Core.Helpers.UserHelper", "GetUserContext", "calls UserHelper.GetUserContext"),
             ("Altinn.App.Core.Helpers.AuthenticationHelper", "GetUserId", "calls AuthenticationHelper.GetUserId"),
             (
                 "Altinn.App.Core.Internal.Auth.IUserTokenProvider",

@@ -1,6 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Security.Claims;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Internal.App;
@@ -40,7 +38,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
         UniqueSignatureAuthorizer authorizer = CreateUniqueSignatureAuthorizer(processTask);
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                new ClaimsPrincipal(),
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -58,7 +55,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
         UniqueSignatureAuthorizer authorizer = CreateUniqueSignatureAuthorizer(processTask);
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                new ClaimsPrincipal(),
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -77,20 +73,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             ExtensionElements = new() { TaskExtension = new() { SignatureConfiguration = null } },
         };
         UniqueSignatureAuthorizer authorizer = CreateUniqueSignatureAuthorizer(processTask);
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1000"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -106,20 +90,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
     {
         ProcessElement processTask = new ProcessTask() { ExtensionElements = new() { TaskExtension = null } };
         UniqueSignatureAuthorizer authorizer = CreateUniqueSignatureAuthorizer(processTask);
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1000"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -148,20 +120,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             },
         };
         UniqueSignatureAuthorizer authorizer = CreateUniqueSignatureAuthorizer(processTask);
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1000"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -210,20 +170,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             },
         };
         UniqueSignatureAuthorizer authorizer = CreateUniqueSignatureAuthorizer(processTask);
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1337"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -282,7 +230,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
 
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                new ClaimsPrincipal(),
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -330,20 +277,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             },
         };
         UniqueSignatureAuthorizer authorizer = CreateUniqueSignatureAuthorizer(processTask);
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1337"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 null,
                 "sign",
@@ -374,20 +309,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             processTask,
             "signing-task-process.bpmn"
         );
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1337"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -439,20 +362,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             processTask,
             "signature-missing-signee.json"
         );
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1337"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -504,20 +415,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             processTask,
             "signature-missing-signee-userid.json"
         );
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1337"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",
@@ -569,20 +468,8 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             processTask,
             "signature-signee-userid-null.json"
         );
-        var user = new ClaimsPrincipal(
-            new ClaimsIdentity(
-                new List<Claim>()
-                {
-                    new(AltinnClaimTypes.UserId, "1337"),
-                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnClaimTypes.Org, "tdd"),
-                }
-            )
-        );
-
         bool result = await authorizer.AuthorizeAction(
             new UserActionAuthorizerContext(
-                user,
                 new InstanceIdentifier("500001/abba2e90-f86f-4881-b0e8-38334408bcb4"),
                 "Task_2",
                 "sign",

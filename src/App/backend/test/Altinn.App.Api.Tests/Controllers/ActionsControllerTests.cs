@@ -457,37 +457,6 @@ public class ActionsControllerTests : ApiTestBase
             .Should()
             .Contain("Her kommer det data fra backend");
 
-        // Run buttonId "updateObsolete"
-        using var updateObsoleteContent = JsonContent.Create(new { action = "fill", buttonId = "updateObsolete" });
-        using HttpResponseMessage updateObsoleteResponse = await client.PostAsync(
-            $"/{org}/{app}/instances/{instanceOwner}/{instanceGuid}/actions",
-            updateObsoleteContent
-        );
-        var parsedUpdateObsoleteResponse = await VerifyStatusAndDeserialize<UserActionResponse>(
-            updateObsoleteResponse,
-            HttpStatusCode.OK
-        );
-        parsedUpdateObsoleteResponse.ClientActions.Should().BeEmpty();
-        parsedUpdateObsoleteResponse.Instance.Should().NotBeNull();
-        parsedUpdateObsoleteResponse.Instance.Id.Should().Be($"{instanceOwner}/{instanceGuid}");
-        var updatedObsoleteDataElement = parsedUpdateObsoleteResponse.Instance.Data.Should().ContainSingle().Which;
-        var updatedObsoleteSchemeElement = parsedUpdateObsoleteResponse
-            .UpdatedDataModels.Should()
-            .HaveCount(1)
-            .And.ContainKey(updatedObsoleteDataElement.Id)
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which;
-        var updatedObsoleteScheme =
-            updatedObsoleteSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
-            ?? throw new Exception("Failed to deserialize Scheme");
-        updatedObsoleteScheme.description.Should().Be("Obsolete data");
-
-        TestData
-            .GetDataElementBlobContnet(org, app, instanceOwner, instanceGuid, Guid.Parse(updatedDataElement.Id))
-            .Should()
-            .Contain("Obsolete data");
-
         // Run buttonId "delete"
         using var deleteContent = JsonContent.Create(new { action = "fill", buttonId = "delete" });
         using HttpResponseMessage deleteResponse = await client.PostAsync(
@@ -749,14 +718,12 @@ public class ActionsControllerTests : ApiTestBase
 public class FillAction : IUserAction
 {
     private readonly ILogger<FillAction> _logger;
-    private readonly IDataClient _dataClient;
 
     public string Id => "fill";
 
-    public FillAction(ILogger<FillAction> logger, IDataClient dataClient)
+    public FillAction(ILogger<FillAction> logger)
     {
         _logger = logger;
-        _dataClient = dataClient;
     }
 
     public async Task<UserActionResult> HandleAction(UserActionContext context)
@@ -784,13 +751,6 @@ public class FillAction : IUserAction
 
                 data.TestCustomButtonReadOnlyInput = "Her kommer det data fra backend";
                 break;
-            case "updateObsolete":
-                var dataElement = context.Instance.Data.Single();
-                var obsoleteData = await _dataClient.GetFormData<Scheme>(context.Instance, dataElement);
-                obsoleteData.description = "Obsolete data";
-                var result = UserActionResult.SuccessResult(new List<ClientAction>());
-                result.AddUpdatedDataModel(dataElement.Id, obsoleteData);
-                return result;
             case "delete":
                 var elementToDelete = context.DataMutator.GetDataElementsForType("Scheme").First();
                 context.DataMutator.RemoveDataElement(elementToDelete);
