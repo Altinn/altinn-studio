@@ -297,7 +297,7 @@ internal sealed class SignDocumentManager(
     )
     {
         _logger.LogDebug(
-            "Creating signee context from sign document {SignDocumentId} for organisation {SigneeOrganisationNumber} for task {TaskId}.",
+            "Creating signee context from sign document {SignDocumentId} for organization {SigneeOrganisationNumber} for task {TaskId}.",
             signDocument.Id,
             signDocument.SigneeInfo.OrganisationNumber,
             taskId
