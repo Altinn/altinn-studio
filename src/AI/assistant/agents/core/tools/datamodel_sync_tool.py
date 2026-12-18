@@ -27,6 +27,7 @@ SCHEMA_FILE_SUFFIX = ".schema.json"
 APPLICATION_METADATA_PATH = "App/config/applicationmetadata.json"
 STUDIO_SETTINGS_PATH = ".altinnstudio/settings.json"
 NULLABLE_REFERENCE_TYPES_SETTING = "useNullableReferenceTypes"
+REQUIRED_FOR_REFERENCE_TYPES_SETTING = "useRequiredForReferenceTypes"
 
 
 class DatamodelSyncArgs(BaseModel):
@@ -81,22 +82,21 @@ def _read_generation_request(ctx: LoopContext, schema_path: str) -> DatamodelGen
         model_name=Path(schema_path).name.removesuffix(SCHEMA_FILE_SUFFIX),
         schema=schema,
         application_metadata=application_metadata,
-        use_nullable_reference_types=_uses_nullable_reference_types(settings),
+        use_nullable_reference_types=_is_setting_on(settings, NULLABLE_REFERENCE_TYPES_SETTING),
+        use_required_for_reference_types=_is_setting_on(settings, REQUIRED_FOR_REFERENCE_TYPES_SETTING),
         is_v9_or_newer=ctx.app_version_profile.major_version >= V9_PROFILE.major_version,
     )
 
 
-def _uses_nullable_reference_types(settings: Any) -> bool:
-    """Reads the setting as Designer does.
+def _is_setting_on(settings: Any, setting: str) -> bool:
+    """Reads a boolean Studio setting as Designer does.
 
-    Designer finds the key in any case. If the app has no Studio settings file, Designer uses no nullable
-    reference types.
+    Designer finds the key in any case. If the app has no Studio settings file, or the file lacks the key, the
+    setting is off.
     """
     if not isinstance(settings, dict):
         return False
-    return any(
-        key.lower() == NULLABLE_REFERENCE_TYPES_SETTING.lower() and value is True for key, value in settings.items()
-    )
+    return any(key.lower() == setting.lower() and value is True for key, value in settings.items())
 
 
 def _read_json_file(ctx: LoopContext, rel_path: str, *, missing_ok: bool = False) -> Any:

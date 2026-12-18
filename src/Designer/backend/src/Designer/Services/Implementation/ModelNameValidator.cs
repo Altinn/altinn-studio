@@ -87,7 +87,8 @@ public class ModelNameValidator : IModelNameValidator
         _modelMetadataToCsharpConverter.CreateModelFromMetadata(
             modelMetadata,
             separateNamespaces: false,
-            altinnStudioSettings.UseNullableReferenceTypes
+            altinnStudioSettings.UseNullableReferenceTypes,
+            altinnStudioSettings.UseRequiredForReferenceTypes
         );
         return modelMetadata;
     }

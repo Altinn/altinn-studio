@@ -1,4 +1,6 @@
-﻿using System.Linq;
+﻿using System.ComponentModel.DataAnnotations;
+using System.Linq;
+using System.Reflection;
 using System.Xml.Serialization;
 using Altinn.Studio.DataModeling.Converter.Csharp;
 using DataModeling.Tests.Assertions;
@@ -36,6 +38,40 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     }
 
     // enum, max/min exclusive, fractions are ignored in c# class.
+    [Theory]
+    [InlineData("Root", "requiredString", false, false)]
+    [InlineData("Root", "requiredString", true, true)]
+    [InlineData("Root", "requiredAttribute", false, false)]
+    [InlineData("Root", "requiredAttribute", true, true)]
+    [InlineData("TextContent", "value", false, false)]
+    [InlineData("TextContent", "value", true, true)]
+    [InlineData("Root", "optionalString", true, false)]
+    [InlineData("Root", "optionalAttribute", true, false)]
+    [InlineData("Root", "requiredInt", false, true)]
+    [InlineData("Root", "requiredInt", true, true)]
+    public void Convert_RequiredProperty_HasRequiredAttributeOnReferenceTypesOnlyWhenEnabled(
+        string className,
+        string propertyName,
+        bool useRequiredForReferenceTypes,
+        bool expectRequired
+    )
+    {
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes)
+            .And.CSharpClassesCompiledToAssembly();
+
+        PropertyInfo property = CompiledAssembly
+            .GetTypes()
+            .Single(type => type.Name == className)
+            .GetProperty(propertyName);
+
+        Assert.NotNull(property);
+        Assert.Equal(expectRequired, property.GetCustomAttribute<RequiredAttribute>() is not null);
+    }
+
     [Theory]
     [ClassData(typeof(CSharpE2ERestrictionsTestData))]
     public void Convert_CSharpClass_ShouldContainRestriction(

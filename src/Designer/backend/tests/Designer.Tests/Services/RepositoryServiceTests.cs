@@ -267,6 +267,7 @@ public class RepositoryServiceTests
                 .GetAltinnStudioSettings();
             Assert.Equal(AltinnRepositoryType.App, altinnStudioSettings.RepoType);
             Assert.True(altinnStudioSettings.UseNullableReferenceTypes);
+            Assert.True(altinnStudioSettings.UseRequiredForReferenceTypes);
             appScopesServiceMock.Verify(
                 s =>
                     s.AddDefaultMaskinportenScopesAsync(

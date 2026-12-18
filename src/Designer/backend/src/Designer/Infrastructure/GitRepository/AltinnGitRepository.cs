@@ -157,6 +157,7 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
         {
             RepoType = IsDatamodelsRepo() ? AltinnRepositoryType.Datamodels : AltinnRepositoryType.App,
             UseNullableReferenceTypes = false,
+            UseRequiredForReferenceTypes = false,
         };
 
         await WriteObjectByRelativePathAsync(STUDIO_SETTINGS_FILEPATH, settings, true);

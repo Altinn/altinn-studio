@@ -30,7 +30,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     public string CreateModelFromMetadata(
         ModelMetadata serviceMetadata,
         bool separateNamespaces,
-        bool useNullableReferenceTypes
+        bool useNullableReferenceTypes,
+        bool useRequiredForReferenceTypes
     )
     {
         Dictionary<string, string> classes = new();
@@ -44,7 +45,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             rootElementType,
             serviceMetadata,
             serviceMetadata.TargetNamespace,
-            useNullableReferenceTypes
+            useNullableReferenceTypes,
+            useRequiredForReferenceTypes
         );
 
         StringBuilder writer = new StringBuilder();
@@ -87,12 +89,14 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     /// <param name="serviceMetadata">Model metadata</param>
     /// <param name="targetNamespace">Target namespace in xsd schema.</param>
     /// <param name="useNullableReferenceTypes">Toggle nullable for reference types.</param>
+    /// <param name="useRequiredForReferenceTypes">Add [Required] to required reference types, such as strings.</param>
     private void CreateModelFromMetadataRecursive(
         Dictionary<string, string> classes,
         ElementMetadata parentElement,
         ModelMetadata serviceMetadata,
         string targetNamespace,
-        bool useNullableReferenceTypes
+        bool useNullableReferenceTypes,
+        bool useRequiredForReferenceTypes
     )
     {
         List<ElementMetadata> referredTypes = new List<ElementMetadata>();
@@ -138,7 +142,14 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
             if (element.Type == ElementType.Field)
             {
-                ParseFieldProperty(element, classBuilder, ref elementOrder, required, useNullableReferenceTypes);
+                ParseFieldProperty(
+                    element,
+                    classBuilder,
+                    ref elementOrder,
+                    required,
+                    useRequiredForReferenceTypes,
+                    useNullableReferenceTypes
+                );
             }
             else if (element.Type == ElementType.Group)
             {
@@ -153,7 +164,13 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             }
             else if (element.Type == ElementType.Attribute)
             {
-                ParseAttributeProperty(element, classBuilder, required, useNullableReferenceTypes);
+                ParseAttributeProperty(
+                    element,
+                    classBuilder,
+                    required,
+                    useRequiredForReferenceTypes,
+                    useNullableReferenceTypes
+                );
             }
         }
 
@@ -171,7 +188,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
                 refType,
                 serviceMetadata,
                 targetNamespace: null,
-                useNullableReferenceTypes
+                useNullableReferenceTypes,
+                useRequiredForReferenceTypes
             );
         }
     }
@@ -181,6 +199,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         StringBuilder classBuilder,
         ref int elementOrder,
         bool required,
+        bool useRequiredForReferenceTypes,
         bool useNullableReferenceTypes
     )
     {
@@ -218,7 +237,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         else if (element.IsTagContent)
         {
             classBuilder.AppendLine(Indent(2) + "[XmlText()]");
-            if (required)
+            if (required && (isValueType || useRequiredForReferenceTypes))
             {
                 classBuilder.AppendLine(Indent(2) + "[Required]");
             }
@@ -243,7 +262,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             }
             else
             {
-                if (required)
+                if (required && (isValueType || useRequiredForReferenceTypes))
                 {
                     classBuilder.AppendLine(Indent(2) + "[Required]");
                 }
@@ -377,6 +396,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         ElementMetadata element,
         StringBuilder classBuilder,
         bool required,
+        bool useRequiredForReferenceTypes,
         bool useNullableReferenceTypes
     )
     {
@@ -416,7 +436,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         }
         else
         {
-            if (required)
+            if (required && (isValueType || useRequiredForReferenceTypes))
             {
                 classBuilder.AppendLine(Indent(2) + "[Required]");
             }

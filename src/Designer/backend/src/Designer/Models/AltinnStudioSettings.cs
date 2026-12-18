@@ -26,6 +26,14 @@ public class AltinnStudioSettings
     public bool UseNullableReferenceTypes { get; set; }
 
     /// <summary>
+    /// Add [Required] to required properties of reference types, such as strings, in generated C# models.
+    /// Value types always get it. Apps created before this setting existed get false, so that regenerating their
+    /// models doesn't add validation errors.
+    /// </summary>
+    [JsonPropertyName("useRequiredForReferenceTypes")]
+    public bool UseRequiredForReferenceTypes { get; set; }
+
+    /// <summary>
     /// The list of custom templates used to create this application.
     /// </summary>
     public List<CustomTemplateReference> Templates { get; set; } = [];
