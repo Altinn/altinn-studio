@@ -89,7 +89,8 @@ in those workflows rely on this path because the instance may have moved on or b
 A transition holds the instance in `processing` from its first save to its last.
 
 `AcquireProcessingStatus` moves the instance from `idle` to `processing` with a compare-and-set in Storage, against the
-versions the request read. The claim therefore covers exactly the data the gateways read. It runs in its own workflow
+versions the request read. If going back from a payment task changes the checkout status, the app saves that change
+against the version the gateway read and claims the resulting version. The claim runs in its own workflow
 so that a request that crashes cannot leave the instance in `processing`. It stamps the transition's event times with
 the step's execution reference time, which stays the same across retries.
 

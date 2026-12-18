@@ -46,10 +46,16 @@ export const PaymentComponent = ({ baseComponentId }: PropsFromGenericComponent<
   if (useIsSubformPage()) {
     throw new Error('Cannot use PaymentComponent in a subform');
   }
+  const canContinue = paymentInfo?.status === PaymentStatus.Paid || paymentInfo?.status === PaymentStatus.Skipped;
+  const canRetry =
+    paymentInfo?.status === PaymentStatus.Created ||
+    paymentInfo?.status === PaymentStatus.Cancelled ||
+    paymentInfo?.status === PaymentStatus.Failed ||
+    (!canContinue && !!paymentError);
   const disabled = isAnyProcessing || isConfirming || isRejecting;
   const navigateBasedOnProcess = useCallback(
     async (shouldConfirmIfNoNavigate: boolean) => {
-      if (!(paymentInfo?.status === PaymentStatus.Paid || paymentInfo?.status === PaymentStatus.Skipped)) {
+      if (!canContinue) {
         return;
       }
       const result = await reFetchProcessData();
@@ -75,7 +81,7 @@ export const PaymentComponent = ({ baseComponentId }: PropsFromGenericComponent<
     },
     [
       reFetchProcessData,
-      paymentInfo?.status,
+      canContinue,
       process?.currentTask?.elementId,
       optimisticallyUpdateProcess,
       reFetchInstanceData,
@@ -100,7 +106,7 @@ export const PaymentComponent = ({ baseComponentId }: PropsFromGenericComponent<
           help={help}
         />
         <div className={classes.alertContainer}>
-          {(paymentInfo?.status === PaymentStatus.Failed || paymentError) && (
+          {(paymentInfo?.status === PaymentStatus.Failed || (!canContinue && paymentError)) && (
             <Alert data-color='warning'>
               <Lang id='payment.alert.failed' />
             </Alert>
@@ -112,7 +118,7 @@ export const PaymentComponent = ({ baseComponentId }: PropsFromGenericComponent<
           )}
         </div>
         <div className={classes.buttonContainer}>
-          {(paymentInfo?.status === PaymentStatus.Created || paymentError) && (
+          {canRetry && (
             <>
               <Button
                 variant='secondary'
@@ -125,13 +131,14 @@ export const PaymentComponent = ({ baseComponentId }: PropsFromGenericComponent<
               </Button>
               <Button
                 color='success'
+                disabled={disabled}
                 onClick={performPayment}
               >
                 <Lang id='payment.pay' />
               </Button>
             </>
           )}
-          {(paymentInfo?.status === PaymentStatus.Paid || paymentInfo?.status === PaymentStatus.Skipped) && (
+          {canContinue && (
             <Button
               variant='secondary'
               disabled={disabled}

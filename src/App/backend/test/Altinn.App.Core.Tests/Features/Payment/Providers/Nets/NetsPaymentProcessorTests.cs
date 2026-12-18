@@ -242,8 +242,19 @@ public class NetsPaymentProcessorTests
         Assert.Equal("https://api.nets.eu/v1/payments/paymentReference/terminate", request.RequestUrl?.ToString());
     }
 
-    [Fact]
-    public async Task GetPaymentStatus_WithValidPaymentReferenceAndExpectedTotal_ReturnsPaymentStatus()
+    [Theory]
+    [InlineData(10000, 0, null, PaymentStatus.Paid)]
+    [InlineData(9999, 0, null, PaymentStatus.Created)]
+    [InlineData(0, 0, null, PaymentStatus.Created)]
+    [InlineData(0, 5000, null, PaymentStatus.Created)]
+    [InlineData(0, 10000, null, PaymentStatus.Cancelled)]
+    [InlineData(0, 0, "2026-06-10T12:30:00Z", PaymentStatus.Cancelled)]
+    public async Task GetPaymentStatus_RequiresTheFullCharge(
+        int charged,
+        int cancelled,
+        string? terminated,
+        PaymentStatus expected
+    )
     {
         // Arrange
         Instance instance = CreateInstance();
@@ -258,11 +269,8 @@ public class NetsPaymentProcessorTests
             {
                 Payment = new NetsPayment
                 {
-                    Summary = new NetsSummary
-                    {
-                        // All amounts sent to and received from Nets are in the lowest monetary unit for the given currency, without punctuation marks.
-                        ChargedAmount = expectedTotalIncVat * 100,
-                    },
+                    Summary = new NetsSummary { ChargedAmount = charged, CancelledAmount = cancelled },
+                    Terminated = terminated,
                     Checkout = new() { Url = "https://redirect-url.com", CancelUrl = "https://cancel-url.com" },
                 },
             }
@@ -279,7 +287,7 @@ public class NetsPaymentProcessorTests
         );
 
         // Assert
-        result.Should().Be(PaymentStatus.Paid);
+        result.Should().Be(expected);
         paymentDetails.RedirectUrl.Should().Contain("language=nb-NO");
         _fixture.VerifyMocks();
     }

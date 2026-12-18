@@ -443,21 +443,27 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.True(storedData[setup.DataElement.Id].AsSpan().SequenceEqual(externalBytes));
     }
 
-    [Fact]
-    public async Task SaveChanges_WhenProcessStateVersionIsStale_ThrowsInstanceDataStaleException()
+    [Theory]
+    [InlineData(1, 2, false)]
+    [InlineData(2, 1, true)]
+    public async Task SaveChanges_RefusesStaleVersions(
+        int instanceVersion,
+        int processVersion,
+        bool requireInstanceVersion
+    )
     {
         byte[] initialBytes = Encoding.UTF8.GetBytes("""{"status":"created"}""");
         byte[] newBytes = Encoding.UTF8.GetBytes("""{"status":"new"}""");
 
         await using var setup = await BinaryDataUnitOfWorkSetup.Create(
             initialBytes,
-            new StorageVersionMetadata(ProcessStateVersion: 2)
+            new StorageVersionMetadata(instanceVersion, processVersion)
         );
 
         setup.DataMutator.AddBinaryDataElement("payment", "application/json", "new-payment.json", newBytes);
         DataElementChanges changes = setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false);
         InstanceDataStaleException exception = await Assert.ThrowsAsync<InstanceDataStaleException>(() =>
-            setup.DataMutator.SaveChanges(changes)
+            setup.DataMutator.SaveChanges(changes, requireInstanceVersion)
         );
 
         var innerException = Assert.IsType<PlatformHttpException>(exception.InnerException);
