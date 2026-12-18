@@ -1,5 +1,8 @@
+using System.Text;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Authentication;
 
@@ -92,18 +95,61 @@ public class WorkflowCallbackAppCodesValidatorTests
         Assert.True(result.Succeeded);
     }
 
-    [Fact]
-    public void Validate_CodeShorterThanMinimumKeyLength_Fails()
+    /// <summary>
+    /// A code the validator accepts is one the HS256 signer the callback tokens use accepts: 31 bytes fail both, 32
+    /// pass both. The message carries no code.
+    /// </summary>
+    [Theory]
+    [InlineData(16, false)]
+    [InlineData(31, false)]
+    [InlineData(32, true)]
+    public void Validate_AcceptsWhatTheSignerAccepts(int bytes, bool accepted)
     {
+        string code = new('k', bytes);
         var settings = new AppCodesSettings
         {
-            WorkflowEngineCallback = [MakeCode(DateTimeOffset.UtcNow.AddDays(10), code: "too-short")],
+            WorkflowEngineCallback = [MakeCode(DateTimeOffset.UtcNow.AddDays(10), code)],
         };
 
         var result = new WorkflowCallbackAppCodesValidator().Validate(null, settings);
 
-        Assert.True(result.Failed);
-        Assert.Contains("128 bits", result.FailureMessage);
+        Assert.Equal(accepted, result.Succeeded);
+        Assert.Equal(accepted, Signs(code));
+        if (!accepted)
+        {
+            Assert.Contains("32 bytes", result.FailureMessage, StringComparison.Ordinal);
+            Assert.DoesNotContain(code, result.FailureMessage, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Validate_CountsUtf8Bytes()
+    {
+        // 16 characters of two bytes each.
+        string code = new('æ', 16);
+        var settings = new AppCodesSettings
+        {
+            WorkflowEngineCallback = [MakeCode(DateTimeOffset.UtcNow.AddDays(10), code)],
+        };
+
+        Assert.True(new WorkflowCallbackAppCodesValidator().Validate(null, settings).Succeeded);
+    }
+
+    private static bool Signs(string code)
+    {
+        var credentials = new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(code)),
+            SecurityAlgorithms.HmacSha256
+        );
+        try
+        {
+            _ = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor { SigningCredentials = credentials });
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
     }
 
     [Fact]
@@ -134,19 +180,6 @@ public class WorkflowCallbackAppCodesValidatorTests
                 MakeCode(DateTimeOffset.UtcNow.AddDays(10), id: "id-1"),
                 MakeCode(DateTimeOffset.UtcNow.AddDays(20), id: "id-2"),
             ],
-        };
-
-        var result = new WorkflowCallbackAppCodesValidator().Validate(null, settings);
-
-        Assert.True(result.Succeeded);
-    }
-
-    [Fact]
-    public void Validate_CodeOfExactlyMinimumKeyLength_Succeeds()
-    {
-        var settings = new AppCodesSettings
-        {
-            WorkflowEngineCallback = [MakeCode(DateTimeOffset.UtcNow.AddDays(10), code: "exactly-16-chars")],
         };
 
         var result = new WorkflowCallbackAppCodesValidator().Validate(null, settings);

@@ -103,7 +103,7 @@ public sealed class HealthPathsTests : IDisposable
             """
         );
         description = await ReadyTurnsNotReady(app, client, "app-codes.json");
-        Assert.Contains("shorter than 16 bytes", description, StringComparison.Ordinal);
+        Assert.Contains("shorter than 32 bytes", description, StringComparison.Ordinal);
         Assert.DoesNotContain(shortCode, description, StringComparison.Ordinal);
         Assert.DoesNotContain("maskinporten-settings.json", description, StringComparison.Ordinal);
 

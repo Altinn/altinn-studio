@@ -125,6 +125,62 @@ public sealed class MaskinportenSettingsProvisioningTests
     }
 
     /// <summary>
+    /// A client the app cannot sign with is refused when the credentials are read, not on the first token request:
+    /// the key has to be one the client's own conversion accepts. The message names the field, never the key.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, "has no private key")]
+    [InlineData("""{ "kty": "RSA", "kid": "half-a-key", "d": "private-part" }""", null, "Jwk is not a usable")]
+    [InlineData(null, "not-base64-private-part", "JwkBase64 is not a usable")]
+    [InlineData(null, "eyJrdHkiOiJSU0EiLCJkIjoicHJpdmF0ZS1wYXJ0In0=", "JwkBase64 is not a usable")]
+    public async Task Options_FailValidation_WhenTheClientHasNoUsableKey(string? jwk, string? jwkBase64, string failure)
+    {
+        using var tempDirectory = new TempDirectory();
+        string key =
+            (jwk is null ? "" : $", \"jwk\": {jwk}") + (jwkBase64 is null ? "" : $", \"jwkBase64\": \"{jwkBase64}\"");
+        await File.WriteAllTextAsync(
+            Path.Join(tempDirectory.Path, _fileName),
+            $$"""{ "MaskinportenSettings": { "authority": "https://test.maskinporten.no/", "clientId": "keyless-client"{{key}} } }"""
+        );
+
+        await using var serviceProvider = BuildAppProvider(_platformHostName, tempDirectory.Path);
+
+        var exception = Assert.Throws<OptionsValidationException>(() =>
+            serviceProvider.GetRequiredService<IOptions<MaskinportenSettings>>().Value
+        );
+        Assert.Contains(failure, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-part", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("keyless-client", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A client without a usable key stops a deployed app at startup, and a local run starts all the same.
+    /// </summary>
+    [Theory]
+    [InlineData(_platformHostName, false)]
+    [InlineData(_localtestHostName, true)]
+    public async Task Host_StartsOnlyLocally_WhenTheClientHasNoKey(string hostName, bool starts)
+    {
+        using var tempDirectory = new TempDirectory();
+        await File.WriteAllTextAsync(
+            Path.Join(tempDirectory.Path, _fileName),
+            """{ "MaskinportenSettings": { "authority": "https://test.maskinporten.no/", "clientId": "keyless-client" } }"""
+        );
+        using IHost host = BuildAppHost(hostName, tempDirectory.Path);
+
+        if (starts)
+        {
+            await host.StartAsync();
+            await host.StopAsync();
+        }
+        else
+        {
+            var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+            Assert.Contains("has no private key", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
     /// Operator key rotation reaches a running app: the channel polls, and the change token it publishes is
     /// what <see cref="IOptionsMonitor{TOptions}"/> rebinds on.
     /// </summary>
@@ -381,14 +437,7 @@ public sealed class MaskinportenSettingsProvisioningTests
     }
 
     private static string SettingsJson(string clientId) =>
-        $$"""
-            {
-              "MaskinportenSettings": {
-                "authority": "https://test.maskinporten.no/",
-                "clientId": "{{clientId}}"
-              }
-            }
-            """;
+        RuntimeDirectoryTestEnvironment.CreateMaskinportenSettingsJson(clientId);
 
     /// <summary>
     /// A runtime directory. <see cref="Path"/> is its provisioned secrets, where the tests write.

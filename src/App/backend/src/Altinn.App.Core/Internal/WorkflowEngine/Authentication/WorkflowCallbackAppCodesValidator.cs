@@ -16,8 +16,8 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 /// </summary>
 internal sealed class WorkflowCallbackAppCodesValidator : IValidateOptions<AppCodesSettings>
 {
-    // HS256 requires a key of at least 128 bits; shorter codes make token signing throw at enqueue time.
-    private const int MinCodeBytes = 16;
+    // The callback tokens are signed with HS256, whose signer refuses a key shorter than 256 bits.
+    private const int MinCodeBytes = 32;
 
     public ValidateOptionsResult Validate(string? name, AppCodesSettings options)
     {
@@ -35,7 +35,7 @@ internal sealed class WorkflowCallbackAppCodesValidator : IValidateOptions<AppCo
         {
             return ValidateOptionsResult.Fail(
                 $"AppCodes:WorkflowEngineCallback contains a code shorter than {MinCodeBytes} bytes. Callback "
-                    + "tokens are signed with HMAC-SHA256, which requires a key of at least 128 bits."
+                    + "tokens are signed with HMAC-SHA256, which requires a key of at least 256 bits."
             );
         }
 
