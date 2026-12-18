@@ -147,4 +147,22 @@ public sealed class RuleFilesTests
         Assert.Equal("<Project></Project>", run.Text(AppPaths.Project));
         Assert.Equal([$"layouts.ruleHandlerItemRemoved {AppPaths.Project}"], Found(run));
     }
+
+    [Fact]
+    public async Task AnItemThatIncludesADeletedHandlerIsRemoved()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Rules, "{}")
+            .WithFile(Handler, Functions)
+            .WithFile(
+                AppPaths.Project,
+                """<Project><ItemGroup><Content Include="ui\form\RuleHandler.js" /></ItemGroup></Project>"""
+            );
+
+        var run = await UpgradeRun.Of(app, new RuleFiles());
+
+        Assert.False(run.Has(Handler));
+        Assert.Equal("<Project></Project>", run.Text(AppPaths.Project));
+    }
 }

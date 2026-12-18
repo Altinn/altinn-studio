@@ -7,7 +7,7 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// Deletes the rules of a layout set when none is left in them: <c>RuleConfiguration.json</c>, and the
 /// <c>RuleHandler.js</c> with the functions they call. v9 reads neither. The migrations before this one remove each
 /// rule they convert, so a rule that is left is one a person still has to convert, and the files are kept for it.
-/// It also removes the item in the app's project that copies the handlers, even when it keeps the files, as the v9 app
+/// It also removes the items in the app's project that copy the handlers, even when it keeps the files, as the v9 app
 /// template has none.
 /// </summary>
 internal sealed class RuleFiles : IMigration
@@ -52,9 +52,16 @@ internal sealed class RuleFiles : IMigration
                 );
             }
 
-            // A handler without rules beside it has nothing that calls its functions.
-            foreach (var file in run.Open(handlers).Where(file => !kept.Contains(Folder(file.Path))))
+            List<string> items = ["**/" + HandlerName];
+            foreach (var file in run.Open(handlers))
             {
+                items.Add(AppPaths.ProjectRelative(file.Path.Value));
+                // A handler without rules beside it has nothing that calls its functions.
+                if (kept.Contains(Folder(file.Path)))
+                {
+                    continue;
+                }
+
                 run.Delete(file);
                 run.Report(
                     Finding.Changed(
@@ -65,18 +72,25 @@ internal sealed class RuleFiles : IMigration
                 );
             }
 
-            if (
-                run.Open(project) is { } projectFile
-                && new ProjectFileWriter(projectFile.Edit).RemoveFileItems("**/" + HandlerName)
-            )
+            if (run.Open(project) is { } projectFile)
             {
-                run.Report(
-                    Finding.Changed(
-                        "layouts.ruleHandlerItemRemoved",
-                        $"Removed the {HandlerName} item from {projectFile.Path}. v9 does not read the file.",
-                        [new Evidence(projectFile.Path, Symbol: HandlerName)]
-                    )
-                );
+                var writer = new ProjectFileWriter(projectFile.Edit);
+                var removed = false;
+                foreach (var item in items)
+                {
+                    removed |= writer.RemoveFileItems(item);
+                }
+
+                if (removed)
+                {
+                    run.Report(
+                        Finding.Changed(
+                            "layouts.ruleHandlerItemRemoved",
+                            $"Removed the items that copy {HandlerName} from {projectFile.Path}. v9 does not read the file.",
+                            [new Evidence(projectFile.Path, Symbol: HandlerName)]
+                        )
+                    );
+                }
             }
         });
     }
