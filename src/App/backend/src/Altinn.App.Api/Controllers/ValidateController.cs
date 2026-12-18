@@ -76,7 +76,7 @@ public class ValidateController : ControllerBase
                     language
                 ),
             _logger,
-            CancellationToken.None
+            HttpContext?.RequestAborted ?? CancellationToken.None
         );
 
     private async Task<IActionResult> ReadAndValidateInstance(

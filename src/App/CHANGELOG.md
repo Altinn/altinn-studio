@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- The page of a service task no longer shows "Ukjent feil" when the task saves data while the page loads. `GET .../validate` no longer answers 409 in the same situation.
+- The page of a service task no longer shows "Ukjent feil" when the task saves data while the page loads. The page and `GET .../validate` now read the data again, up to five times in all, before they answer 409.
 
 ### Removed
 

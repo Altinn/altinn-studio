@@ -134,13 +134,15 @@ internal sealed class FormBootstrapService
             language,
             cancellationToken
         );
-        await PersistProcessDataReadChanges(dataAccessor, isPdf);
 
         var initialValidations =
             isPdf || taskId == null
                 ? null
                 : await LoadAndPartitionInitialValidations(dataAccessor, taskId, cancellationToken);
         AttachInitialValidationIssues(dataModels, initialValidations?.DataModelIssues);
+
+        // Last, after every read: a read that meets a newer save makes the controller run all of this again
+        await PersistProcessDataReadChanges(dataAccessor, isPdf);
 
         return new FormBootstrapResponse
         {

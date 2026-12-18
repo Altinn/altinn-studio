@@ -6,6 +6,7 @@ using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit.Abstractions;
@@ -70,6 +71,26 @@ public class InstanceReadConflictTests : ApiTestBase
     }
 
     [Fact]
+    public async Task BootstrapForm_DataSavedBeforeValidatorReadsIt_SavesReadHookChangesOnce()
+    {
+        var validator = new AttachmentValidator(onFirstRun: () => SaveBeforeNextReadOf(_attachmentGuid));
+        var readHook = new OpenedTimeReadHook();
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton<IValidator>(validator);
+            services.AddSingleton<IDataProcessor>(readHook);
+        };
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
+
+        OutputHelper.WriteLine(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, readHook.Runs);
+        Assert.Equal(1, _storageMetadata.AggregateMutationRequestCount);
+    }
+
+    [Fact]
     public async Task Validate_DataSavedAfterInstanceWasRead_ReturnsIssues()
     {
         using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
@@ -88,6 +109,27 @@ public class InstanceReadConflictTests : ApiTestBase
             new InstanceIdentifier(InstanceOwnerPartyId, _instanceGuid),
             dataElementId
         );
+
+    private sealed class OpenedTimeReadHook : IDataProcessor
+    {
+        public int Runs { get; private set; }
+
+        public Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language)
+        {
+            Runs++;
+            instance.DataValues ??= [];
+            instance.DataValues["opened"] = $"run {Runs}";
+            return Task.CompletedTask;
+        }
+
+        public Task ProcessDataWrite(
+            Instance instance,
+            Guid? dataId,
+            object data,
+            object? previousData,
+            string? language
+        ) => Task.CompletedTask;
+    }
 
     private sealed class AttachmentValidator(Action onFirstRun) : IValidator
     {
