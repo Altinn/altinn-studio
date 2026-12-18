@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Instance.CompleteConfirmation,
+      Name: instance.complete_confirmation,
       IdFormat: W3C,
       Tags: [
         {

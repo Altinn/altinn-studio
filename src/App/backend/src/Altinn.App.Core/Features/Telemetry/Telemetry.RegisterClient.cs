@@ -6,7 +6,7 @@ partial class Telemetry
 {
     internal Activity? StartGetPartyListForPartyIds(IReadOnlyList<int> partyIds)
     {
-        var activity = LibraryActivitySource.StartActivity("RegisterClient.GetPartyListForPartyIds");
+        var activity = LibraryActivitySource.StartActivity("register.get_parties_by_id");
         if (activity is not null && partyIds is not null)
         {
             var now = DateTimeOffset.UtcNow;

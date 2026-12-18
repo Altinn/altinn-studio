@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Notifications.Condition.GenerateToken,
+      Name: notification.generate_condition_token,
       IdFormat: W3C,
       Tags: [
         {

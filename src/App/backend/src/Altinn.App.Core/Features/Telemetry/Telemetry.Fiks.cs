@@ -22,7 +22,7 @@ partial class Telemetry
         string? correlationId
     )
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.Send");
+        var activity = LibraryActivitySource.StartActivity("fiks.send");
         activity?.AddTag(Labels.FiksMessageRecipient, fiksRecipient);
         activity?.AddTag(Labels.FiksMessageType, fiksMessageType);
         activity?.AddTag(Labels.FiksSendersReference, sendersReference);
@@ -34,7 +34,7 @@ partial class Telemetry
 
     internal Activity? StartGenerateAndSendFiksActivity(string taskId, Instance instance, string fiksMessageType)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.GenerateAndSend");
+        var activity = LibraryActivitySource.StartActivity("fiks.generate_and_send");
         activity?.SetInstanceId(instance);
         activity?.AddTag(Labels.TaskId, taskId);
         activity?.AddTag(Labels.FiksMessageType, fiksMessageType);
@@ -51,7 +51,7 @@ partial class Telemetry
         string? correlationId
     )
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.Receive");
+        var activity = LibraryActivitySource.StartActivity("fiks.receive");
         activity?.AddTag(Labels.FiksMessageSender, fiksSender);
         activity?.AddTag(Labels.FiksMessageId, fiksMessageId);
         activity?.AddTag(Labels.FiksMessageType, fiksMessageType);
@@ -70,8 +70,6 @@ partial class Telemetry
 
     internal static class Fiks
     {
-        internal const string Prefix = "Fiks";
-
         internal static readonly string MetricNameMessageSent = Metrics.CreateLibName("fiks.messages.sent");
         internal static readonly string MetricNameMessageReceived = Metrics.CreateLibName("fiks.messages.received");
 

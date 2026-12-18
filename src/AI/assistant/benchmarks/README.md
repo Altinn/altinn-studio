@@ -75,10 +75,10 @@ python -m benchmarks.runner check --include-e2e --only Benchmarks/app-v9
 ## Build check
 
 The runner builds the app with `dotnet build` in Release, the configuration of the deploy build, and gives it
-`bench_app_builds`. The build runs in Docker, in the .NET SDK image of the build stage in the app's Dockerfile, because
-the deploy builds with that image. An app that names an image that does not exist gets 0, and so does an app without a
-build stage. The build does not run the rest of the Dockerfile, so `bench_scaffold_intact` checks that the Dockerfile is
-the template's. The app is mounted read-only, because MSBuild runs what the project file says, and the assistant can
+`bench_app_builds`. The build runs in Docker, in the .NET SDK image of the build stage in the app's Dockerfile for v8, or
+of Studio's default in [src/App/base-images](../../../App/base-images) for v9, because the deploy builds with that
+image. An app that names an image that does not exist gets 0, and so does an app without a build stage. The
+build does not run the rest of the Dockerfile, so `bench_scaffold_intact` checks that the Dockerfile is the template's. The app is mounted read-only, because MSBuild runs what the project file says, and the assistant can
 change the project file. The volume `assistant-bench-nuget` keeps the NuGet packages between builds.
 
 The analyzers of the app library run in the build. In v9 they report errors in `applicationmetadata.json`,

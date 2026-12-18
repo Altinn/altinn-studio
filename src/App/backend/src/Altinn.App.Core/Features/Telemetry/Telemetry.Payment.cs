@@ -7,14 +7,8 @@ partial class Telemetry
 {
     internal Activity? StartCalculateOrderDetailsActivity(IOrderDetailsCalculator calculator) =>
         ActivitySource
-            .StartActivity($"{Payment.Prefix}.CalculateOrderDetails")
+            .StartActivity("payment.calculate_order_details")
             ?.AddTag("altinn.payment.calculator.type", calculator.GetType().FullName);
 
-    internal Activity? StartPaymentServiceActivity() =>
-        LibraryActivitySource.StartActivity($"{Payment.Prefix}.StartPayment");
-
-    internal static class Payment
-    {
-        internal const string Prefix = "PaymentService";
-    }
+    internal Activity? StartPaymentServiceActivity() => LibraryActivitySource.StartActivity("payment.start");
 }

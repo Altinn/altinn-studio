@@ -7,7 +7,7 @@ partial class Telemetry
 {
     internal Activity? StartAddEventActivity(Instance instance)
     {
-        var activity = LibraryActivitySource.StartActivity("EventClient.GetAsyncWithId");
+        var activity = LibraryActivitySource.StartActivity("events.add");
         activity?.SetInstanceId(instance);
         return activity;
     }
