@@ -1053,6 +1053,7 @@ public class ProcessControllerTests : ApiTestBase
         OutputHelper.WriteLine("Data after process next:");
         OutputHelper.WriteLine(dataString);
         dataString.Should().NotContain("<SF_test>value that is in shadow field</SF_test>");
+        dataString.Should().Contain("<name>Per Olsen</name>");
 
         _dataProcessorMock.Verify();
     }
