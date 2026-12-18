@@ -1285,6 +1285,7 @@ public sealed partial class ProcessEngineTest
         Assert.Equal(versions, result.MutatedInstanceVersions);
         Assert.Same(original.Process, result.ProcessStateChange.OldProcessState);
         Assert.Same(resumed.Process, result.ProcessStateChange.NewProcessState);
+        Assert.Null(result.ProcessStateChange.Events);
         Assert.Equal(parked, result.WorkflowParked);
         workflowService.Verify(
             service => service.ResumeAndWaitForWorkflow(original, workflowId, It.IsAny<CancellationToken>()),

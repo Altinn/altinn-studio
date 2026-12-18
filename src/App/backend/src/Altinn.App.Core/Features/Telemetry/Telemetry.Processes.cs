@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Logging;
 using static Altinn.App.Core.Features.Telemetry.Processes;
 
 namespace Altinn.App.Core.Features;
@@ -35,6 +36,48 @@ partial class Telemetry
         if (state.Started is { } started)
         {
             _histograms[MetricNameProcessesDuration].Record((ended - started).TotalSeconds);
+        }
+    }
+
+    internal void SetProcessChangeResult(Activity? activity, ProcessChangeResult result)
+    {
+        if (result.Success)
+        {
+            activity?.SetStatus(ActivityStatusCode.Ok);
+        }
+        else
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, result.ErrorMessage);
+            activity?.SetTag(InternalLabels.ProcessErrorType, result.ErrorType.ToString());
+        }
+
+        if (result.ProcessStateChange is not { } change)
+            return;
+
+        var from = change.OldProcessState?.CurrentTask?.ElementId;
+        var to = change.NewProcessState?.CurrentTask?.ElementId;
+        activity?.SetTag(InternalLabels.ProcessFromTaskId, from);
+        activity?.SetTag(InternalLabels.ProcessToTaskId, to);
+
+        if (_processEvents.IsEnabled(LogLevel.Information))
+        {
+            List<KeyValuePair<string, object?>> fields =
+            [
+                new(InternalLabels.ProcessFromTaskId, from),
+                new(InternalLabels.ProcessToTaskId, to),
+                new("altinn.process.from.started", change.OldProcessState?.Started),
+                new("altinn.process.from.ended", change.OldProcessState?.Ended),
+                new("altinn.process.to.started", change.NewProcessState?.Started),
+            ];
+            if (change.Events is { } events)
+            {
+                fields.Add(new(Labels.InstanceEventsCount, events.Count));
+                fields.Add(new("altinn.process.event.types", events.Select(e => e.EventType).ToArray()));
+                fields.Add(
+                    new("altinn.process.event.data_ids", events.Select(e => e.DataId ?? string.Empty).ToArray())
+                );
+            }
+            LogEvent(_processEvents, 1, "altinn.process.change", "Process state changed", fields);
         }
     }
 

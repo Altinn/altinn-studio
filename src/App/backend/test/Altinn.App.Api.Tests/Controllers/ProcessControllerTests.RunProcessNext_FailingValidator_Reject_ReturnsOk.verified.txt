@@ -202,25 +202,9 @@
         },
         {
           altinn.process.action: reject
-        }
-      ],
-      Events: [
+        },
         {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {},
-            {
-              from.started: DateTime_1
-            },
-            {},
-            {
-              from.task.name: Utfylling
-            },
-            {
-              to.started: DateTime_1
-            }
-          ]
+          altinn.process.from.task.id: Task_1
         }
       ],
       HasParent: true

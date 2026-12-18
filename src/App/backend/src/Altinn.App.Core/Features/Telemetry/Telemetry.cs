@@ -306,6 +306,13 @@ public sealed partial class Telemetry : IDisposable
         /// Whether a Maskinporten token came from the app's cache.
         /// </summary>
         internal const string MaskinportenTokenCached = "altinn.maskinporten.token.cached";
+        internal const string ProcessFromTaskId = "altinn.process.from.task.id";
+        internal const string ProcessToTaskId = "altinn.process.to.task.id";
+        internal const string ChangedDataElementsCount = "altinn.instance.changed_data_elements.count";
+        internal const string CorrespondenceCount = "altinn.correspondence.count";
+        internal const string AttachmentCount = "altinn.correspondence.attachments.count";
+        internal const string ActionCount = "altinn.authorization.actions.count";
+        internal const string PartyIdCount = "altinn.register.party_ids.count";
         internal const string AuthorizationAction = "altinn.authorization.action";
 
         /// <summary>
