@@ -27,6 +27,55 @@ public sealed class AuthenticationPackageDependencyUsingsTests
                 namespace Microsoft.Rest { public class ServiceClientCredentials { } }
                 namespace Microsoft.Rest.Serialization { public static class SafeJsonConvert { } }
                 """
+            ),
+            (
+                "Microsoft.Azure.Services.AppAuthentication",
+                """
+                namespace Microsoft.Azure.Services.AppAuthentication { public class AzureServiceTokenProvider { } }
+                """
+            ),
+            ("Microsoft.Identity.Client", "namespace Microsoft.Identity.Client.RP { public class Telemetry { } }"),
+            (
+                "Azure.Core",
+                """
+                namespace Azure { public class Response { } }
+                namespace Azure.Core { public abstract class TokenCredential { } }
+                """
+            ),
+            (
+                "Azure.Identity",
+                "namespace Azure.Identity { public class DefaultAzureCredential : Azure.Core.TokenCredential { } }"
+            ),
+            (
+                "Azure.Security.KeyVault.Secrets",
+                """
+                namespace Microsoft.Extensions.Azure
+                {
+                    public static class SecretClientBuilderExtensions
+                    {
+                        public static void AddSecretClient(this System.IServiceProvider builder, string uri) { }
+                    }
+                }
+                """
+            ),
+            (
+                "System.Configuration.ConfigurationManager",
+                """
+                namespace System.Configuration
+                {
+                    public class ConfigurationErrorsException : System.Exception
+                    {
+                        public ConfigurationErrorsException(string message) : base(message) { }
+                    }
+                }
+                """
+            ),
+            (
+                "System.Drawing.Common",
+                """
+                namespace System.Drawing { public class Bitmap { } }
+                namespace System.Drawing.Imaging { public class ImageFormat { } }
+                """
             )
         )
     );
@@ -112,7 +161,7 @@ public sealed class AuthenticationPackageDependencyUsingsTests
         Assert.Equal([At(2, "using Microsoft.Rest")], Assert.Single(run.Step(Id).Findings).Evidence);
         var reported = Assert.Single(run.Step("csharp.removedApis").Findings);
         Assert.Equal(("v9.api.authenticationPackageDependencies", FindingKind.Manual), (reported.Code, reported.Kind));
-        Assert.Equal([At(1, "using Microsoft.Azure.KeyVault.Models")], reported.Evidence);
+        Assert.Equal([At(1, "using Microsoft.Azure.KeyVault.Models (Microsoft.Azure.KeyVault)")], reported.Evidence);
     }
 
     [Theory]
@@ -127,7 +176,7 @@ public sealed class AuthenticationPackageDependencyUsingsTests
         Assert.Equal(source, run.Text(Path));
         Assert.Empty(run.Step(Id).Findings);
         Assert.Equal(
-            [At(1, "using Microsoft.Azure.KeyVault.Models")],
+            [At(1, "using Microsoft.Azure.KeyVault.Models (Microsoft.Azure.KeyVault)")],
             Assert.Single(run.Step("csharp.removedApis").Findings).Evidence
         );
     }
@@ -141,7 +190,10 @@ public sealed class AuthenticationPackageDependencyUsingsTests
 
         Assert.Equal(code, run.Text(Path));
         Assert.Empty(run.Step(Id).Findings);
-        Assert.Equal([At(1, "using Microsoft.Rest")], Assert.Single(run.Step("csharp.removedApis").Findings).Evidence);
+        Assert.Equal(
+            [At(1, "using Microsoft.Rest (Microsoft.Rest.ClientRuntime)")],
+            Assert.Single(run.Step("csharp.removedApis").Findings).Evidence
+        );
     }
 
     [Fact]
@@ -159,7 +211,10 @@ public sealed class AuthenticationPackageDependencyUsingsTests
 
         Assert.Empty(run.Step(Id).Findings);
         Assert.Equal(
-            [At(1, "using Microsoft.Rest.ServiceClientCredentials"), At(3, "Microsoft.Azure.KeyVault.KeyVaultClient")],
+            [
+                At(1, "using Microsoft.Rest.ServiceClientCredentials (Microsoft.Rest.ClientRuntime)"),
+                At(3, "Microsoft.Azure.KeyVault.KeyVaultClient (Microsoft.Azure.KeyVault)"),
+            ],
             Assert.Single(run.Step("csharp.removedApis").Findings).Evidence
         );
     }
@@ -193,5 +248,218 @@ public sealed class AuthenticationPackageDependencyUsingsTests
         );
         Assert.Equal([At(1, "using Microsoft.Azure.KeyVault.Models")], Assert.Single(run.Step(Id).Findings).Evidence);
         Assert.Empty(run.Step("csharp.removedApis").Findings);
+    }
+
+    [Fact]
+    public async Task RemovesTheUnusedDirectivesOfTheAzureSdkAndOfAuthenticationLibraries()
+    {
+        var run = await Run(
+            App(
+                """
+                using System;
+                using Azure;
+                using Azure.Identity;
+                using Microsoft.Azure.Services.AppAuthentication;
+                using Microsoft.Identity.Client.RP;
+                using System.Drawing.Imaging;
+
+                public class C { }
+                """
+            )
+        );
+
+        Assert.Equal(
+            """
+            using System;
+
+            public class C { }
+            """,
+            run.Text(Path)
+        );
+        Assert.Equal(
+            [
+                At(2, "using Azure"),
+                At(3, "using Azure.Identity"),
+                At(4, "using Microsoft.Azure.Services.AppAuthentication"),
+                At(5, "using Microsoft.Identity.Client.RP"),
+                At(6, "using System.Drawing.Imaging"),
+            ],
+            Assert.Single(run.Step(Id).Findings).Evidence
+        );
+        Assert.Empty(run.Step("csharp.removedApis").Findings);
+    }
+
+    [Fact]
+    public async Task KeepsAndReportsTheDirectivesOfTheAzureSdkTheFileUses()
+    {
+        var run = await Run(
+            App(
+                """
+                using Azure;
+                using Azure.Core;
+                using Azure.Identity;
+                using Azure.Extensions.AspNetCore.Configuration.Secrets;
+
+                public class C { Response? response; TokenCredential credential = new DefaultAzureCredential(); }
+                """
+            )
+        );
+
+        Assert.Empty(run.Step(Id).Findings);
+        Assert.Equal(
+            [
+                At(1, "using Azure (Azure.Core)"),
+                At(2, "using Azure.Core (Azure.Core)"),
+                At(3, "using Azure.Identity (Azure.Identity)"),
+            ],
+            Assert.Single(run.Step("csharp.removedApis").Findings).Evidence
+        );
+    }
+
+    [Fact]
+    public async Task ReportsTheTypesOfAPackageInANamespaceThatDotnetHasToo()
+    {
+        var run = await Run(
+            App(
+                """
+                using System.Configuration;
+                using System.Drawing;
+
+                public class C
+                {
+                    Bitmap? image;
+                    System.Drawing.Imaging.ImageFormat? format;
+                    void Check() => throw new ConfigurationErrorsException("Missing key");
+                }
+                """
+            )
+        );
+
+        Assert.Equal(
+            """
+            using System.Configuration;
+            using System.Drawing;
+
+            public class C
+            {
+                Bitmap? image;
+                System.Drawing.Imaging.ImageFormat? format;
+                void Check() => throw new ConfigurationErrorsException("Missing key");
+            }
+            """,
+            run.Text(Path)
+        );
+        Assert.Empty(run.Step(Id).Findings);
+        Assert.Equal(
+            [
+                At(6, "Bitmap (System.Drawing.Common)"),
+                At(7, "System.Drawing.Imaging.ImageFormat (System.Drawing.Common)"),
+                At(8, "ConfigurationErrorsException (System.Configuration.ConfigurationManager)"),
+            ],
+            Assert.Single(run.Step("csharp.removedApis").Findings).Evidence
+        );
+    }
+
+    [Fact]
+    public async Task ReportsAnExtensionMethodOfAPackage()
+    {
+        var run = await Run(
+            App(
+                """
+                using Microsoft.Extensions.Azure;
+
+                public class C { void Add(System.IServiceProvider services) => services.AddSecretClient("https://vault"); }
+                """
+            )
+        );
+
+        Assert.Empty(run.Step(Id).Findings);
+        Assert.Equal(
+            [At(3, "AddSecretClient (Azure.Security.KeyVault.Secrets)")],
+            Assert.Single(run.Step("csharp.removedApis").Findings).Evidence
+        );
+    }
+
+    [Fact]
+    public async Task WithoutTheProjectReportsTheDirectivesOfTheAzureSdkAndMsal()
+    {
+        const string code = """
+            using Azure;
+            using Azure.Monitor.OpenTelemetry.Exporter;
+            using Microsoft.Identity.Client.RP;
+
+            public class C { Azure.Identity.DefaultAzureCredential? credential; }
+            """;
+
+        var run = await Run(App(code), compiled: false);
+
+        Assert.Equal(code, run.Text(Path));
+        Assert.Empty(run.Step(Id).Findings);
+        Assert.Equal(
+            [
+                At(1, "using Azure (Azure.Core)"),
+                At(3, "using Microsoft.Identity.Client.RP (Microsoft.Identity.Client)"),
+                At(5, "Azure.Identity.DefaultAzureCredential (Azure.Identity)"),
+            ],
+            Assert.Single(run.Step("csharp.removedApis").Findings).Evidence
+        );
+    }
+
+    [Fact]
+    public async Task LeavesWhatAPackageTheAppReferencesBrings()
+    {
+        const string code = """
+            using Azure;
+            using Azure.Identity;
+            using Microsoft.Azure.Services.AppAuthentication;
+            using Microsoft.Identity.Client.RP;
+
+            public class C { Response? response; }
+            """;
+        var project = """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Azure.Storage.Blobs" Version="12.24.0" />
+                <PackageReference Include="Microsoft.Extensions.Configuration.AzureKeyVault" Version="3.1.24" />
+              </ItemGroup>
+            </Project>
+            """;
+
+        var run = await Run(App(code, project));
+
+        Assert.Equal(
+            """
+            using Azure;
+            using Microsoft.Azure.Services.AppAuthentication;
+
+            public class C { Response? response; }
+            """,
+            run.Text(Path)
+        );
+        Assert.Equal(
+            [At(2, "using Azure.Identity"), At(4, "using Microsoft.Identity.Client.RP")],
+            Assert.Single(run.Step(Id).Findings).Evidence
+        );
+        Assert.Empty(run.Step("csharp.removedApis").Findings);
+    }
+
+    [Fact]
+    public async Task ASecondRunChangesNothing()
+    {
+        var first = await Run(
+            App(
+                """
+                using Azure.Identity;
+                using System.Configuration;
+
+                public class C { void Check() => throw new ConfigurationErrorsException("Missing key"); }
+                """
+            )
+        );
+
+        var second = await Run(App(first.Text(Path)));
+
+        Assert.Equal(first.Text(Path), second.Text(Path));
+        Assert.Empty(second.Step(Id).Findings);
     }
 }

@@ -117,22 +117,25 @@ internal static class RemovedPlatformCredentialApis
     );
 
     /// <summary>
-    /// What the app uses of <c>Microsoft.Azure.KeyVault</c> and <c>Microsoft.Rest</c>, whose packages v8 brought to
-    /// the app with <c>JWTCookieAuthentication</c> and the app libraries, and v9 does not, unless the app's project
-    /// references them itself. <see cref="AuthenticationPackageDependencyUsings"/> removes the using directives that
-    /// nothing uses, and this finds the rest.
+    /// What the app uses of <see cref="AuthenticationPackageDependencyUsings.Packages"/>, packages that v8 brought to
+    /// the app and v9 does not, unless the app's project references them itself. Each use names its package.
+    /// <see cref="AuthenticationPackageDependencyUsings"/> removes the using directives that nothing uses, and this
+    /// finds the rest: the using directives and qualified names of their namespaces, and, as the compiler says, the
+    /// types and extension methods of their assemblies that the code names in a namespace that .NET has too, such as
+    /// <c>ConfigurationErrorsException</c> in <c>System.Configuration</c>.
     /// </summary>
     public static readonly RemovedApi AuthenticationPackageDependencies = new(
         "v9.api.authenticationPackageDependencies",
-        "v9 app libraries do not bring the packages of the namespaces Microsoft.Azure.KeyVault (Microsoft.Azure.KeyVault) "
-            + "and Microsoft.Rest (Microsoft.Rest.ClientRuntime), which v8 brought with JWTCookieAuthentication. Where "
-            + "the code uses them, add a package reference to the package to the app's project. Otherwise remove the "
-            + "using directive or the code. Found at:",
-        file =>
-            AuthenticationPackageDependencyUsings
-                .Namespaces.Where(item => !AuthenticationPackageDependencyUsings.Provided(file.Project, item.Namespace))
-                .SelectMany(item => Usings(file.Root, item.Namespace).Concat(Qualified(file.Root, item.Namespace)))
-    );
+        "v9 app libraries do not bring some packages that v8 brought with them, such as the Azure SDK, MSAL, ADAL, "
+            + "Microsoft.Azure.KeyVault, Microsoft.Rest, System.Configuration.ConfigurationManager, "
+            + "System.Runtime.Caching and System.Drawing.Common. Each place below names the package of what it uses. "
+            + "Where the code uses it, add a package reference to that package to the app's project, or stop using "
+            + "it. Remove a using directive that nothing uses. Found at:",
+        DependencyUses
+    )
+    {
+        ByMeaning = true,
+    };
 
     /// <summary>
     /// The claim types of <c>JWTCookieAuthentication</c>, which v9 apps do not have: the libraries have no claim type
@@ -177,6 +180,126 @@ internal static class RemovedPlatformCredentialApis
             return members.Concat(others);
         }
     );
+
+    // The uses of the packages the app does not keep. The using directives and qualified names are found in the code
+    // as the migrations left it. With the compiler, the types and extension methods are found in the code before the
+    // upgrade, where they still compile, and only while the code as it was left still names them.
+    private static IEnumerable<ApiUse> DependencyUses(ApiFile file)
+    {
+        var lost = AuthenticationPackageDependencyUsings.Lost(file.Project).ToList();
+        var left = file.Semantics is null ? file.Root : file.Left;
+        if (lost.Count == 0 || left is null)
+            return [];
+
+        var namespaces = lost.SelectMany(package => package.Namespaces.Select(@namespace => (package, @namespace)))
+            .ToList();
+        var usings =
+            from directive in left.DescendantNodes().OfType<UsingDirectiveSyntax>()
+            let imported = AuthenticationPackageDependencyUsings.Imported(
+                directive,
+                namespaces.Select(item => item.@namespace)
+            )
+            where imported is not null
+            let package = namespaces.First(item => item.@namespace == imported).package
+            select new ApiUse(directive, $"using {directive.Name} ({package.Name})");
+        if (file.Semantics is not { } semantics)
+            return usings.Concat(
+                from item in namespaces
+                where item.@namespace.Nested
+                from use in Qualified(left, item.@namespace.Name)
+                select use with
+                {
+                    Symbol = $"{use.Symbol} ({item.package.Name})",
+                }
+            );
+        return usings.Concat(AssemblyUses(file.Root, semantics, left, lost));
+    }
+
+    // The types and extension methods of the packages' assemblies that the code names, as the compiler says. A name
+    // written without its namespace, in one of the packages' namespaces, is left to the using directive that imports
+    // it. A name written with its namespace is found as the whole name.
+    private static IEnumerable<ApiUse> AssemblyUses(
+        CompilationUnitSyntax root,
+        SemanticModel semantics,
+        CompilationUnitSyntax left,
+        IReadOnlyList<DependencyPackage> lost
+    )
+    {
+        var byAssembly = lost.SelectMany(package => package.Assemblies.Select(assembly => (assembly, package)))
+            .ToDictionary(item => item.assembly, item => item.package, StringComparer.Ordinal);
+        if (!semantics.Compilation.ReferencedAssemblyNames.Any(assembly => byAssembly.ContainsKey(assembly.Name)))
+            yield break;
+        var leftNames = CSharpFileIndex.Of(left);
+        foreach (var name in root.DescendantNodes(node => node is not UsingDirectiveSyntax).OfType<SimpleNameSyntax>())
+        {
+            if (!leftNames.HasIdentifier(name.Identifier.ValueText))
+                continue;
+            var info = semantics.GetSymbolInfo(name);
+            var symbol = Declared(info.Symbol ?? info.CandidateSymbols.FirstOrDefault());
+            if (
+                symbol?.ContainingAssembly?.Name is not { } assembly
+                || !byAssembly.TryGetValue(assembly, out var package)
+            )
+                continue;
+            var whole = Whole(name, semantics);
+            var @namespace = symbol.ContainingNamespace?.ToDisplayString() ?? "";
+            if (
+                !WrittenWithNamespace(whole, semantics)
+                && lost.Any(item => item.Namespaces.Any(declared => declared.Declares(@namespace)))
+            )
+                continue;
+            var written = string.Concat(whole.WithoutTrivia().ToString().Where(c => !char.IsWhiteSpace(c)));
+            yield return new ApiUse(whole, $"{written} ({package.Name})");
+        }
+    }
+
+    // A type, or an extension method as declared: what a name of a package refers to that a using directive or a
+    // reference brings in. A constructor is its type. Other members come with a type the code names.
+    private static ISymbol? Declared(ISymbol? symbol) =>
+        symbol switch
+        {
+            IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => constructor.ContainingType,
+            IMethodSymbol { ReducedFrom: { } extension } => extension,
+            IMethodSymbol { IsExtensionMethod: true } method => method.OriginalDefinition,
+            INamedTypeSymbol type => type.OriginalDefinition,
+            _ => null,
+        };
+
+    // The name with the namespaces and types written in front of it.
+    private static SyntaxNode Whole(SimpleNameSyntax name, SemanticModel semantics)
+    {
+        SyntaxNode node = name;
+        while (
+            node.Parent is QualifiedNameSyntax qualified && qualified.Right == node
+            || node.Parent is AliasQualifiedNameSyntax alias && alias.Name == node
+            || node.Parent is MemberAccessExpressionSyntax access
+                && access.Name == node
+                && semantics.GetSymbolInfo(access.Expression).Symbol is INamespaceOrTypeSymbol
+        )
+            node = node.Parent;
+        return node;
+    }
+
+    // Whether a whole name starts with a namespace, and so does not need a using directive of it.
+    private static bool WrittenWithNamespace(SyntaxNode whole, SemanticModel semantics)
+    {
+        var first = whole;
+        while (true)
+        {
+            switch (first)
+            {
+                case AliasQualifiedNameSyntax:
+                    return true;
+                case QualifiedNameSyntax qualified:
+                    first = qualified.Left;
+                    continue;
+                case MemberAccessExpressionSyntax access:
+                    first = access.Expression;
+                    continue;
+            }
+            return first != whole && semantics.GetSymbolInfo(first).Symbol is INamespaceSymbol;
+        }
+    }
 
     // The header name PlatformAccessToken, as a string, where the code adds or removes a header.
     private static IEnumerable<ApiUse> HeaderNames(CompilationUnitSyntax root) =>
