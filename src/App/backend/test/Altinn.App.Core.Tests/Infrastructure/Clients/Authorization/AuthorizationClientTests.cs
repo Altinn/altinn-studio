@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -110,6 +111,138 @@ public class AuthorizationClientTests
         var actions = new List<string>() { "read", "write", "complete", "lookup" };
         var actual = await client.AuthorizeActions(instance, claimsPrincipal, actions);
         actual.Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
+    public async Task AuthorizeAction_logs_identifiers_and_no_claims_when_pdp_gives_no_decision()
+    {
+        var logger = new FakeLogger<AuthorizationClient>();
+        Mock<IPDP> pdpMock = new();
+        pdpMock
+            .Setup(s => s.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new XacmlJsonResponse());
+        using var httpClient = new HttpClient(new DelegatingHandlerStub());
+        AuthorizationClient client = CreateClient(
+            pdpMock.Object,
+            new HttpContextAccessor(),
+            httpClient,
+            logger: logger
+        );
+        var instanceGuid = Guid.Parse("1dd16477-187b-463c-8adf-592c7fa78459");
+
+        bool authorized = await client.AuthorizeAction(
+            new AppIdentifier("tdd", "test-app"),
+            new InstanceIdentifier(1337, instanceGuid),
+            GetClaimsWithPersonalData(),
+            "write",
+            "Task_1"
+        );
+
+        Assert.False(authorized);
+        FakeLogRecord record = Assert.Single(logger.Collector.GetSnapshot());
+        Assert.Equal(LogLevel.Warning, record.Level);
+        Assert.Equal("write", record.GetStructuredStateValue("Action"));
+        Assert.Equal("1337", record.GetStructuredStateValue("PartyId"));
+        Assert.Equal(instanceGuid.ToString(), record.GetStructuredStateValue("InstanceGuid"));
+        Assert.Equal("Task_1", record.GetStructuredStateValue("TaskId"));
+        AssertNoClaimValues(record);
+    }
+
+    [Fact]
+    public async Task AuthorizeAction_logs_no_instance_when_authorizing_instantiation_without_decision()
+    {
+        var logger = new FakeLogger<AuthorizationClient>();
+        Mock<IPDP> pdpMock = new();
+        pdpMock
+            .Setup(s => s.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new XacmlJsonResponse());
+        using var httpClient = new HttpClient(new DelegatingHandlerStub());
+        AuthorizationClient client = CreateClient(
+            pdpMock.Object,
+            new HttpContextAccessor(),
+            httpClient,
+            logger: logger
+        );
+
+        await client.AuthorizeAction(
+            new AppIdentifier("tdd", "test-app"),
+            InstanceIdentifier.NoInstance,
+            GetClaimsWithPersonalData(),
+            "instantiate"
+        );
+
+        FakeLogRecord record = Assert.Single(logger.Collector.GetSnapshot());
+        Assert.Equal("instantiate", record.GetStructuredStateValue("Action"));
+        Assert.Null(record.GetStructuredStateValue("PartyId"));
+        Assert.Null(record.GetStructuredStateValue("InstanceGuid"));
+        Assert.Null(record.GetStructuredStateValue("TaskId"));
+        AssertNoClaimValues(record);
+    }
+
+    [Fact]
+    public async Task AuthorizeActions_logs_identifiers_and_no_claims_when_pdp_gives_no_decision()
+    {
+        var logger = new FakeLogger<AuthorizationClient>();
+        Mock<IPDP> pdpMock = new();
+        pdpMock
+            .Setup(s => s.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((XacmlJsonResponse)null!);
+        using var httpClient = new HttpClient(new DelegatingHandlerStub());
+        AuthorizationClient client = CreateClient(
+            pdpMock.Object,
+            new HttpContextAccessor(),
+            httpClient,
+            logger: logger
+        );
+        var instance = new Instance()
+        {
+            Id = "1337/1dd16477-187b-463c-8adf-592c7fa78459",
+            Org = "tdd",
+            InstanceOwner = new InstanceOwner() { PartyId = "1337" },
+            AppId = "tdd/test-app",
+            Process = new ProcessState() { CurrentTask = new ProcessElementInfo() { ElementId = "Task_1" } },
+        };
+
+        var result = await client.AuthorizeActions(instance, GetClaimsWithPersonalData(), ["read", "write"]);
+
+        Assert.Empty(result);
+        FakeLogRecord record = Assert.Single(logger.Collector.GetSnapshot());
+        Assert.Equal(LogLevel.Warning, record.Level);
+        Assert.Equal("read, write", record.GetStructuredStateValue("Actions"));
+        Assert.Equal("1337", record.GetStructuredStateValue("PartyId"));
+        Assert.Equal("1dd16477-187b-463c-8adf-592c7fa78459", record.GetStructuredStateValue("InstanceGuid"));
+        Assert.Equal("Task_1", record.GetStructuredStateValue("TaskId"));
+        AssertNoClaimValues(record);
+    }
+
+    // Claim values the PDP request carries in its subject; none of them may reach the log.
+    private static readonly string[] _claimValues = ["50012345", "example-username", "session-4711", "BankID"];
+
+    private static ClaimsPrincipal GetClaimsWithPersonalData() =>
+        new(
+            new ClaimsIdentity(
+                [
+                    new Claim(AltinnUrns.UserId, "50012345", "#integer"),
+                    new Claim(AltinnUrns.UserName, "example-username"),
+                    new Claim(AltinnUrns.PartyId, "50012345", "#integer"),
+                    new Claim(AltinnUrns.AuthenticationLevel, "3", "#integer"),
+                    new Claim(AltinnUrns.AuthenticationMethod, "BankID"),
+                    new Claim("jti", "session-4711"),
+                ],
+                "test"
+            )
+        );
+
+    private static void AssertNoClaimValues(FakeLogRecord record)
+    {
+        foreach (string value in _claimValues)
+        {
+            Assert.DoesNotContain(value, record.Message, StringComparison.Ordinal);
+            foreach (KeyValuePair<string, string?> pair in record.StructuredState ?? [])
+            {
+                Assert.DoesNotContain(value, pair.Value ?? "", StringComparison.Ordinal);
+            }
+        }
     }
 
     [Fact]
@@ -359,7 +492,8 @@ public class AuthorizationClientTests
         IPDP pdp,
         IHttpContextAccessor httpContextAccessor,
         HttpClient httpClient,
-        Telemetry? telemetry = null
+        Telemetry? telemetry = null,
+        ILogger<AuthorizationClient>? logger = null
     )
     {
         // Valid JWT format required by JwtToken.Parse
@@ -374,7 +508,7 @@ public class AuthorizationClientTests
         services.AddSingleton(httpContextAccessor);
         services.AddSingleton(authTokenResolver.Object);
         services.AddSingleton(pdp);
-        services.AddSingleton<ILogger<AuthorizationClient>>(NullLogger<AuthorizationClient>.Instance);
+        services.AddSingleton(logger ?? NullLogger<AuthorizationClient>.Instance);
         services.AddSingleton(Options.Create(new PlatformSettings()));
         if (telemetry != null)
             services.AddSingleton(telemetry);
