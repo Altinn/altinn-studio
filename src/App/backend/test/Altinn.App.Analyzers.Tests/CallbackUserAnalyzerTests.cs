@@ -319,6 +319,10 @@ public class CallbackUserAnalyzerTests
                 "context.Request.Cookies[\"AltinnStudioRuntime\"]"
             },
             {
+                "_ = context.Request.Cookies.TryGetValue(\"altinnstudioruntime\", out var cookie);",
+                "context.Request.Cookies.TryGetValue(\"altinnstudioruntime\", out var cookie)"
+            },
+            {
                 "_ = context.Request.Cookies.TryGetValue(General.RuntimeCookieName, out var cookie);",
                 "context.Request.Cookies.TryGetValue(General.RuntimeCookieName, out var cookie)"
             },
@@ -347,7 +351,6 @@ public class CallbackUserAnalyzerTests
                 _ = context.Request.Headers.TryGetValue("Accept", out var accept);
                 _ = context.Request.Headers.Accept;
                 _ = context.Request.Cookies["AltinnPartyId"];
-                _ = context.Request.Cookies.TryGetValue("altinnstudioruntime", out var other);
                 context.User = new ClaimsPrincipal();
                 (context.User, var count) = (new ClaimsPrincipal(), 1);
                 _ = new ClaimsPrincipal().GetUserIdAsInt();

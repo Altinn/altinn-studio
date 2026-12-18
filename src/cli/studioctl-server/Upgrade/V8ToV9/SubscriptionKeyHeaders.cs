@@ -55,7 +55,7 @@ internal sealed class SubscriptionKeyHeaders : IMigration
                     )
                 );
                 file.Replace(
-                    file.Root.RemoveNodes(statements, SyntaxRemoveOptions.KeepNoTrivia)
+                    file.Root.RemoveNodes(statements, SyntaxRemoveOptions.KeepUnbalancedDirectives)
                         ?? throw new InvalidOperationException("The file has nothing left.")
                 );
             }

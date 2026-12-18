@@ -257,6 +257,37 @@ public sealed class PlatformCredentialsTests
     }
 
     [Fact]
+    public async Task ARemovedHeaderLeavesTheDirectivesAroundItBalanced()
+    {
+        const string code = """
+            using System.Net.Http;
+            using Altinn.App.Core.Configuration;
+            using Altinn.App.Core.Constants;
+
+            public class Client
+            {
+                public Client(HttpClient client, PlatformSettings settings)
+                {
+            #if true
+                    client.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, settings.SubscriptionKey);
+                    client.Timeout = System.TimeSpan.FromSeconds(5);
+            #endif
+                }
+            }
+            """;
+
+        var run = await UpgradeRun.Of(
+            V8App.Snapshot(Code(code), compiled: true, () => _v8.Value),
+            new SubscriptionKeyHeaders()
+        );
+
+        string text = run.Text(Path);
+        Assert.DoesNotContain("SubscriptionKey", text, StringComparison.Ordinal);
+        Assert.Contains("#if true", text, StringComparison.Ordinal);
+        Assert.Contains("#endif", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task WithoutTheProjectNoHeaderIsRemoved()
     {
         var run = await UpgradeRun.Of(

@@ -622,7 +622,7 @@ public sealed class CallbackUserAnalyzer : DiagnosticAnalyzer
             }
 
             if (value.ConstantValue is { HasValue: true, Value: string name })
-                return string.Equals(name, RuntimeCookie, StringComparison.Ordinal);
+                return string.Equals(name, RuntimeCookie, StringComparison.OrdinalIgnoreCase);
 
             return value is IPropertyReferenceOperation property
                 && _runtimeCookieName is not null
