@@ -263,7 +263,7 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
         return [.. prefixes.OrderBy(p => p.Item1, StringComparer.Ordinal).ThenBy(p => p.Item2, StringComparer.Ordinal)];
     }
 
-    // Reads a rule of Host, PathPrefix and Path, with && and || and parentheses, as the terms of an or of ands.
+    // Reads a rule of Host, PathPrefix and Path, with &&, || and parentheses, as alternatives of terms that all match.
     private sealed class RuleParser(string rule)
     {
         private int _at;
@@ -293,7 +293,7 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
             return terms;
         }
 
-        // An and of factors, as an or of ands.
+        // Factors joined by &&, as alternatives of terms that all match.
         private List<List<(string, string)>>? Term()
         {
             List<List<(string, string)>> terms =

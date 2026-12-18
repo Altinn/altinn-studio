@@ -271,7 +271,7 @@
   "api_errors.problems.NoBaseImageLine": "Studio finner ikke hvilken .NET-versjon appen bruker. Uten Dockerfile bygger Studio appen fra {{project}}, og der må TargetFramework være satt til én versjon, for eksempel net11.0. Du kan også legge til en Dockerfile i appen.",
   "api_errors.problems.NoneSet": "Legg til minst ett av feltene {{fields}}.",
   "api_errors.problems.NotABoolean": "Verdien må være true eller false, ikke {{value}}.",
-  "api_errors.problems.NotAClientId": "{{value}} er ikke en klient-ID. Skriv klient-ID-en til identiteten i Microsoft Entra ID med små bokstaver, for eksempel 0f8fad5b-d9cb-469f-a165-70867728950e.",
+  "api_errors.problems.NotAClientId": "{{value}} er ikke en klient-ID. Skriv klient-ID-en til identiteten i Microsoft Entra ID med små bokstaver, for eksempel 12345678-1234-1234-1234-123456789012.",
   "api_errors.problems.NotACpuQuantity": "{{value}} er ikke en mengde CPU. Skriv millikjerner, for eksempel 250m, eller kjerner, for eksempel 1 eller 0.5.",
   "api_errors.problems.NotAFile": "{{file}} er en lenke, ikke en fil, så Studio kan ikke lese den. Erstatt lenken med selve filen.",
   "api_errors.problems.NotAList": "Her må det stå en liste.",
