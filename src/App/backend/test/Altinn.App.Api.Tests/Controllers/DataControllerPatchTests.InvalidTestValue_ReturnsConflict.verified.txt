@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Data.Patch,
+      Name: data.patch,
       IdFormat: W3C,
       Tags: [
         {
@@ -88,7 +88,7 @@
       HasParent: false
     },
     {
-      Name: SerializationService.DeserializeXml,
+      Name: serialization.deserialize_xml,
       IdFormat: W3C,
       Tags: [
         {

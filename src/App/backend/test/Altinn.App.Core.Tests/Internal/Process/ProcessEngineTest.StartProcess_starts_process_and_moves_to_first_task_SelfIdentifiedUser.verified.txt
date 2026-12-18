@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Process.GenerateChangeEvent,
+      Name: process.generate_change_event,
       IdFormat: W3C,
       Tags: [
         {
@@ -14,7 +14,7 @@
       HasParent: true
     },
     {
-      Name: Process.GenerateChangeEvent,
+      Name: process.generate_change_event,
       IdFormat: W3C,
       Tags: [
         {
@@ -27,7 +27,7 @@
       HasParent: true
     },
     {
-      Name: Process.HandleEvents,
+      Name: process.handle_events,
       IdFormat: W3C,
       Tags: [
         {
@@ -37,7 +37,7 @@
       HasParent: false
     },
     {
-      Name: Process.LoadAuthDetails,
+      Name: process.load_auth_details,
       IdFormat: W3C,
       Tags: [
         {
@@ -47,7 +47,7 @@
       HasParent: true
     },
     {
-      Name: Process.LoadAuthDetails,
+      Name: process.load_auth_details,
       IdFormat: W3C,
       Tags: [
         {
@@ -57,7 +57,7 @@
       HasParent: true
     },
     {
-      Name: Process.Start,
+      Name: process.start,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
@@ -88,7 +88,7 @@
       HasParent: false
     },
     {
-      Name: Process.StoreEvents,
+      Name: process.store_events,
       IdFormat: W3C,
       Tags: [
         {

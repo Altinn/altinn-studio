@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Process.End,
+      Name: process.end,
       IdFormat: W3C,
       Tags: [
         {
@@ -11,7 +11,7 @@
       HasParent: true
     },
     {
-      Name: Process.GenerateChangeEvent,
+      Name: process.generate_change_event,
       IdFormat: W3C,
       Tags: [
         {
@@ -24,7 +24,7 @@
       HasParent: true
     },
     {
-      Name: Process.MoveToNext,
+      Name: process.move_to_next,
       IdFormat: W3C,
       Tags: [
         {
@@ -34,7 +34,7 @@
       HasParent: true
     },
     {
-      Name: Process.Next,
+      Name: process.next,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
@@ -58,7 +58,7 @@
       HasParent: false
     },
     {
-      Name: Process.Next,
+      Name: process.next,
       IdFormat: W3C,
       Status: Ok,
       Tags: [

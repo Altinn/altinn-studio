@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Authorization.Service.AuthorizeAction,
+      Name: authorization.authorize_action,
       IdFormat: W3C,
       Tags: [
         {
@@ -20,7 +20,7 @@
       HasParent: true
     },
     {
-      Name: InstanceDataAccessor.RemoveHiddenDataForValidation,
+      Name: data.remove_hidden_for_validation,
       IdFormat: W3C,
       HasParent: true
     },
@@ -96,7 +96,37 @@
       HasParent: false
     },
     {
-      Name: Process.Next,
+      Name: process.get_altinn_task_extension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_altinn_task_extension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_altinn_task_extension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_flow_element,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_flow_element,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.get_flow_element,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: process.next,
       IdFormat: W3C,
       Status: Error,
       Tags: [
@@ -110,7 +140,7 @@
       HasParent: true
     },
     {
-      Name: Process.Next,
+      Name: process.next,
       IdFormat: W3C,
       Status: Error,
       Tags: [
@@ -124,37 +154,7 @@
       HasParent: true
     },
     {
-      Name: ProcessReader.GetAltinnTaskExtension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAltinnTaskExtension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAltinnTaskExtension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetFlowElement,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetFlowElement,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetFlowElement,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeXml,
+      Name: serialization.deserialize_xml,
       IdFormat: W3C,
       Tags: [
         {
@@ -164,7 +164,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -183,7 +183,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -202,7 +202,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -221,7 +221,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -240,7 +240,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -259,7 +259,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -278,7 +278,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -297,7 +297,7 @@
       HasParent: true
     },
     {
-      Name: Validation.ValidateInstanceAtTask,
+      Name: validation.validate_instance_at_task,
       IdFormat: W3C,
       Tags: [
         {
