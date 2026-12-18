@@ -26,6 +26,12 @@ public enum ValidationIssueSeverity
     Informational = 3,
 
     /// <summary>
+    /// The issue has been corrected.
+    /// </summary>
+    [Obsolete("We run all validations from frontend version 4, so we don't need info about fixed issues")]
+    Fixed = 4,
+
+    /// <summary>
     /// This validation indicates a success. Used for informational purposes.
     /// </summary>
     Success = 5,

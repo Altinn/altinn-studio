@@ -1,11 +1,14 @@
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Features.Validation.Wrappers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.Validation;
 
@@ -25,6 +28,7 @@ public interface IValidatorFactory
 /// </summary>
 internal sealed class ValidatorFactory : IValidatorFactory
 {
+    private readonly IOptions<GeneralSettings> _generalSettings;
     private readonly IAppMetadata _appMetadata;
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
@@ -34,11 +38,13 @@ internal sealed class ValidatorFactory : IValidatorFactory
     /// Initializes a new instance of the <see cref="ValidatorFactory"/> class.
     /// </summary>
     public ValidatorFactory(
+        IOptions<GeneralSettings> generalSettings,
         IAppMetadata appMetadata,
         IServiceProvider serviceProvider,
         IHostEnvironment hostEnvironment
     )
     {
+        _generalSettings = generalSettings;
         _appMetadata = appMetadata;
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
@@ -130,6 +136,16 @@ internal sealed class ValidatorFactory : IValidatorFactory
             GetFormDataValidators(taskId, dataTypes)
                 .Select(fdv => new FormDataValidatorWrapper(fdv, taskId, _dataElementAccessChecker))
         );
+
+        // add legacy instance validators wrapped in IValidator wrappers
+#pragma warning disable CS0618 // Type or member is obsolete
+        var instanceValidators = _appImplementationFactory.GetAll<IInstanceValidator>();
+#pragma warning restore CS0618 // Type or member is obsolete
+        foreach (var instanceValidator in instanceValidators)
+        {
+            validators.Add(new LegacyIInstanceValidatorTaskValidator(_generalSettings, instanceValidator));
+            validators.Add(new LegacyIInstanceValidatorFormDataValidator(_generalSettings, instanceValidator));
+        }
 
         ThrowIfDuplicateValidators(validators, taskId);
 

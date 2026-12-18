@@ -84,6 +84,56 @@ public class ValidateControllerValidateInstanceTests : ApiTestBase
     }
 
     [Fact]
+    public async Task ValidateInstance_WithLegacyFormDataValidator()
+    {
+        var oldTaskValidatorMock = new Mock<IInstanceValidator>(MockBehavior.Strict);
+
+        oldTaskValidatorMock
+            .Setup(v => v.ValidateTask(It.IsAny<Instance>(), "Task_1", It.IsAny<ModelStateDictionary>()))
+            .Returns(
+                (Instance instance, string task, ModelStateDictionary issues) =>
+                {
+                    issues.AddModelError("**SHOULD_BE_IGNORED**", "TaskErrorText");
+                    return Task.CompletedTask;
+                }
+            )
+            .Verifiable(Times.Once);
+        oldTaskValidatorMock
+            .Setup(v => v.ValidateData(It.IsAny<object>(), It.IsAny<ModelStateDictionary>()))
+            .Returns(
+                (object data, ModelStateDictionary issues) =>
+                {
+                    issues.AddModelError((Skjema s) => s.Melding!.NestedList, "*FIXED*CustomErrorText");
+                    return Task.CompletedTask;
+                }
+            )
+            .Verifiable(Times.Once);
+
+        OverrideServicesForThisTest = (services) =>
+        {
+            services.AddSingleton(oldTaskValidatorMock.Object);
+        };
+        var response = await CallValidateInstanceApi();
+        var responseString = await LogResponse(response);
+
+        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        var parsedResponse = ParseResponse<List<ValidationIssue>>(responseString);
+        parsedResponse.Should().HaveCount(2);
+        var taskIssue = parsedResponse.Should().ContainSingle(i => i.DataElementId == null).Which;
+        taskIssue.Field.Should().BeNull();
+        taskIssue.Description.Should().Be("TaskErrorText");
+        taskIssue.Severity.Should().Be(ValidationIssueSeverity.Error);
+
+        var dataIssue = parsedResponse.Should().ContainSingle(i => i.DataElementId != null).Which;
+        dataIssue.Field.Should().Be("melding.nested_list");
+        dataIssue.Description.Should().Be("CustomErrorText");
+        dataIssue.Severity.Should().Be(ValidationIssueSeverity.Fixed);
+
+        _dataProcessorMock.Verify();
+        oldTaskValidatorMock.Verify();
+    }
+
+    [Fact]
     public async Task ValidateInstance_WithXsdValidator()
     {
         OverrideServicesForThisTest = (services) =>

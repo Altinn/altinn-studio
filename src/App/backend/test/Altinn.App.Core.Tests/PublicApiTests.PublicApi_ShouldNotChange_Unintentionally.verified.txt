@@ -41,6 +41,7 @@ namespace Altinn.App.Core.Configuration
         public string AltinnPartyCookieName { get; set; }
         public bool DisableLocaltestValidation { get; set; }
         public string ExternalAppBaseUrl { get; set; }
+        public string FixedValidationPrefix { get; set; }
         public string GetAltinnPartyCookieName { get; }
         public string HostName { get; set; }
         public string InfoValidationPrefix { get; set; }
@@ -945,6 +946,12 @@ namespace Altinn.App.Core.Features
     public static class IInstanceDataMutatorExtensions
     {
         public static System.Threading.Tasks.Task ReplaceFormData(this Altinn.App.Core.Features.IInstanceDataMutator dataMutator, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, object model) { }
+    }
+    [System.Obsolete("Use ITaskValidator, IDataElementValidator or IFormDataValidator instead")]
+    public interface IInstanceValidator
+    {
+        System.Threading.Tasks.Task ValidateData(object data, Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary validationResults);
+        System.Threading.Tasks.Task ValidateTask(Altinn.Platform.Storage.Interface.Models.Instance instance, string taskId, Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary validationResults);
     }
     public interface IInstantiationProcessor
     {
@@ -2498,6 +2505,26 @@ namespace Altinn.App.Core.Features.Signing
         public string Reference { get; set; }
     }
 }
+namespace Altinn.App.Core.Features.Validation.Default
+{
+    public class LegacyIInstanceValidatorFormDataValidator : Altinn.App.Core.Features.IValidator
+    {
+        public LegacyIInstanceValidatorFormDataValidator(Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.GeneralSettings> generalSettings, Altinn.App.Core.Features.IInstanceValidator instanceValidator) { }
+        public string TaskId { get; }
+        public string ValidationSource { get; }
+        public System.Threading.Tasks.Task<bool> HasRelevantChanges(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, Altinn.App.Core.Models.DataElementChanges changes) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> Validate(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, string? language) { }
+    }
+    public class LegacyIInstanceValidatorTaskValidator : Altinn.App.Core.Features.IValidator
+    {
+        public LegacyIInstanceValidatorTaskValidator(Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.GeneralSettings> generalSettings, Altinn.App.Core.Features.IInstanceValidator instanceValidator) { }
+        public bool NoIncrementalValidation { get; }
+        public string TaskId { get; }
+        public string ValidationSource { get; }
+        public System.Threading.Tasks.Task<bool> HasRelevantChanges(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, Altinn.App.Core.Models.DataElementChanges changes) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> Validate(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, string taskId, string? language) { }
+    }
+}
 namespace Altinn.App.Core.Features.Validation
 {
     public abstract class GenericFormDataValidator<TModel> : Altinn.App.Core.Features.IFormDataValidator
@@ -2527,6 +2554,7 @@ namespace Altinn.App.Core.Features.Validation.Helpers
 {
     public static class ModelStateHelpers
     {
+        public static System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue> MapModelStateToIssueList(Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary modelState, Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.App.Core.Configuration.GeneralSettings generalSettings) { }
         public static string? ModelKeyToField(string? modelKey, System.Type data) { }
         public static System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue> ModelStateToIssueList(Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary modelState, Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.Platform.Storage.Interface.Models.DataElement dataElement, Altinn.App.Core.Configuration.GeneralSettings generalSettings, System.Type objectType) { }
     }
@@ -5187,6 +5215,9 @@ namespace Altinn.App.Core.Models.Validation
         Error = 1,
         Warning = 2,
         Informational = 3,
+        [System.Obsolete("We run all validations from frontend version 4, so we don\'t need info about fixed" +
+            " issues")]
+        Fixed = 4,
         Success = 5,
     }
     public static class ValidationIssueSources

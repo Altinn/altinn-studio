@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -18,7 +19,7 @@ public static class ModelStateHelpers
     /// <param name="modelState"></param>
     /// <param name="instance">The instance used for populating issue.InstanceId</param>
     /// <param name="dataElement">Data element for populating issue.DataElementId</param>
-    /// <param name="generalSettings">General settings to get the severity prefixes</param>
+    /// <param name="generalSettings">General settings to get *Fixed* prefixes</param>
     /// <param name="objectType">Type of the object to map ModelStateDictionary key to the json path field (might be different)</param>
     /// <returns>A list of the issues as our standard ValidationIssue</returns>
     public static List<ValidationIssue> ModelStateToIssueList(
@@ -70,6 +71,16 @@ public static class ModelStateHelpers
                 originalMessage.Remove(0, generalSettings.SoftValidationPrefix.Length)
             );
         }
+
+#pragma warning disable CS0618 // Type or member is obsolete
+        if (originalMessage.StartsWith(generalSettings.FixedValidationPrefix, StringComparison.Ordinal))
+        {
+            return (
+                ValidationIssueSeverity.Fixed,
+                originalMessage.Remove(0, generalSettings.FixedValidationPrefix.Length)
+            );
+        }
+#pragma warning restore CS0618 // Type or member is obsolete
 
         if (originalMessage.StartsWith(generalSettings.InfoValidationPrefix, StringComparison.Ordinal))
         {
@@ -146,5 +157,42 @@ public static class ModelStateHelpers
         }
 
         return $"{jsonPropertyName}.{ModelKeyToField(rest, childType)}";
+    }
+
+    /// <summary>
+    /// Same as <see cref="ModelStateToIssueList"/>, but without information about a specific field
+    /// used by <see cref="LegacyIInstanceValidatorTaskValidator"/>
+    /// </summary>
+    public static List<ValidationIssue> MapModelStateToIssueList(
+        ModelStateDictionary modelState,
+        Instance instance,
+        GeneralSettings generalSettings
+    )
+    {
+        var validationIssues = new List<ValidationIssue>();
+
+        foreach (var modelKey in modelState.Keys)
+        {
+            modelState.TryGetValue(modelKey, out var entry);
+
+            if (entry != null && entry.ValidationState == ModelValidationState.Invalid)
+            {
+                foreach (var error in entry.Errors)
+                {
+                    var severityAndMessage = GetSeverityFromMessage(error.ErrorMessage, generalSettings);
+                    validationIssues.Add(
+                        new ValidationIssue
+                        {
+                            Code = severityAndMessage.Message,
+                            Severity = severityAndMessage.Severity,
+                            Description = severityAndMessage.Message,
+                            CustomTextKey = severityAndMessage.Message,
+                        }
+                    );
+                }
+            }
+        }
+
+        return validationIssues;
     }
 }

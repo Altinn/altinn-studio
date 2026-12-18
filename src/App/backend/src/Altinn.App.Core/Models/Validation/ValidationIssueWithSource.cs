@@ -38,6 +38,7 @@ public class ValidationIssueWithSource
     /// 1: Error (something needs to be fixed)
     /// 2: Warning (does not prevent submission)
     /// 3: Information (hint shown to the user)
+    /// 4: Fixed (obsolete, only used for v3 of frontend)
     /// 5: Success (Inform the user that something was completed with success)
     /// </remarks>
     [JsonPropertyName("severity")]

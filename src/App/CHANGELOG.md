@@ -19,7 +19,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The remaining obsolete app library APIs are removed. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
   - `IAppMetadata.GetApplicationMetadata()`: the `ApplicationMetadata` property
   - `IDataClient` overloads that take `org` and `app`: the overloads that take the `Instance`
-  - `IInstanceValidator`: `ITaskValidator`, `IFormDataValidator` or `IDataElementValidator`
+  - `UserActionResult.AddUpdatedDataModel`: `context.DataMutator.ReplaceFormData`
   - `UserHelper`: `IAuthenticationContext`
   - `ValidationIssue.CustomTextParams`: `CustomTextParameters`
 
