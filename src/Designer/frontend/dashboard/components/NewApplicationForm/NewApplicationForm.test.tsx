@@ -126,7 +126,7 @@ describe('NewApplicationForm', () => {
     expect(screen.getByRole('button', { name: mockSubmitbuttonText })).toBeEnabled();
   });
 
-  it('should show app template selector', () => {
+  it('should show app template selector with the v9 template', () => {
     const queryClient = createQueryClientMock();
     queryClient.setQueryData([QueryKey.AppTemplates], mockAppTemplates);
 
@@ -137,6 +137,7 @@ describe('NewApplicationForm', () => {
         name: textMock('dashboard.new_application_form.select_app_template'),
       }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Altinn App v9 (preview)' })).toBeInTheDocument();
   });
 
   it('should not show app template selector when shouldUseAppTemplate is false', () => {

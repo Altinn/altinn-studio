@@ -35,6 +35,9 @@ var errEmptyOperatorServiceOwnerScope = errors.New("operator service owner scope
 var errAppDeploymentNotFound = errors.New("app Deployment not found")
 var errUnexpectedAppDeploymentCount = errors.New("unexpected number of app Deployments")
 
+// rotationRolloutProcessor restarts an app's Deployment, once a night, after its Maskinporten credentials
+// changed. Apps on app-lib before v8.12.5 don't notice when the mounted secret changes, so they keep the
+// credentials they read at startup until they restart. Newer apps reload the secret by themselves.
 type rotationRolloutProcessor struct {
 	reconciler *MaskinportenClientReconciler
 }
@@ -416,7 +419,9 @@ func (r *MaskinportenClientReconciler) markRotationRestarted(
 			Message:            "App Deployment rollout was triggered for Maskinporten secret rotation compatibility",
 		})
 
-		err := r.Status().Patch(ctx, current, client.MergeFrom(before))
+		// Optimistic locking makes a concurrent status write a conflict. A merge patch replaces the whole
+		// conditions list, so without it the patch would drop the other write's conditions.
+		err := r.Status().Patch(ctx, current, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
 		if err == nil {
 			return nil
 		}

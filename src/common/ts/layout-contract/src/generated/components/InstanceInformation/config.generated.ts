@@ -3,8 +3,8 @@ import {
   ISummaryOverridesCommon,
   LabeledComponentProps,
   TRBLabel,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory } from '@app/layout-contract';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompInstanceInformationExternal extends ComponentBase, LabeledComponentProps {
   type: 'InstanceInformation';
@@ -50,4 +50,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: InstanceInformationSummaryOverridesWithRef;
 };
 
-// Source hash: 3d2c36f728837730316ed378afeb8eac58592e0c01731b5b48112e9008716a59
+// Source hash: d7387ba5e46359698910571ce5150315bc2cfc9542f000725b476a589070e7ce

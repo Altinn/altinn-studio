@@ -1,15 +1,15 @@
-import React from 'react';
-
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import { getFormBootstrapMock } from 'src/__mocks__/getFormBootstrapMock';
 import { defaultMockDataElementId, getInstanceDataMock } from 'src/__mocks__/getInstanceDataMock';
 import { defaultDataTypeMock } from 'src/__mocks__/getUiConfigMock';
+import { createHttpErrorMock } from 'src/__mocks__/httpErrorMock';
 import { Form } from 'src/components/form/Form';
+import { useRefetchInitialValidations } from 'src/core/queries/backendValidation';
 import { type BackendValidationIssue, BackendValidationSeverity } from 'src/features/validation';
 import { useUpdateIncrementalValidations } from 'src/features/validation/backendValidation/useUpdateIncrementalValidations';
-import { httpResponse, renderWithInstanceAndLayout } from 'src/test/renderWithProviders';
+import { httpResponse, queryPromiseMock, renderWithInstanceAndLayout } from 'src/test/renderWithProviders';
 import type { IDataModelMultiPatchResponse } from 'src/features/formData/types';
 
 function makeIssue(field: string, text: string, source: string): BackendValidationIssue {
@@ -22,6 +22,8 @@ function makeIssue(field: string, text: string, source: string): BackendValidati
   };
 }
 
+const doProcessNext = queryPromiseMock('doProcessNext').mock;
+
 function makeSaveResponse(
   data: object,
   validationIssues: IDataModelMultiPatchResponse['validationIssues'],
@@ -31,6 +33,12 @@ function makeSaveResponse(
     validationIssues,
     instance: getInstanceDataMock(),
   };
+}
+
+function rejectProcessNext(validationIssues: BackendValidationIssue[]) {
+  vi.mocked(doProcessNext).mockImplementationOnce(async () => {
+    throw createHttpErrorMock(409, { validationIssues });
+  });
 }
 
 // Saving attachment tags updates the validations from the validators that ran on that save
@@ -49,6 +57,12 @@ function SaveAttachmentTags() {
   );
 }
 
+// Entering or leaving a subform fetches the validations again, without the validators that do not run on save
+function RefetchValidations() {
+  const refetchInitialValidations = useRefetchInitialValidations();
+  return <button onClick={() => refetchInitialValidations()}>Refetch validations</button>;
+}
+
 describe('BackendValidation', () => {
   const render = async (initialIssues: BackendValidationIssue[] = []) =>
     await renderWithInstanceAndLayout({
@@ -56,6 +70,7 @@ describe('BackendValidation', () => {
         <>
           <Form />
           <SaveAttachmentTags />
+          <RefetchValidations />
         </>
       ),
       queries: {
@@ -78,12 +93,18 @@ describe('BackendValidation', () => {
                       textResourceBindings: { title: 'Email' },
                       dataModelBindings: { simpleBinding: { dataType: defaultDataTypeMock, field: 'Email' } },
                     },
+                    {
+                      id: 'submit',
+                      type: 'Button',
+                      textResourceBindings: { title: 'Submit' },
+                    },
                   ],
                 },
               },
             };
           }),
       },
+      mutations: { doProcessNext },
     });
 
   it('keeps bootstrap field and component issues through unrelated saves and clears them when their validator runs', async () => {
@@ -209,5 +230,118 @@ describe('BackendValidation', () => {
 
     await waitFor(() => expect(screen.queryByText('Invalid phone number')).not.toBeInTheDocument());
     expect(screen.getByRole('textbox', { name: 'Phone number' })).toBeValid();
+  });
+
+  describe('after a rejected submit', () => {
+    const defaultHeading = 'Du må rette disse feilene før du kan gå videre';
+    const foundOnSubmitHeading = 'Disse feilene ble funnet da du sendte inn';
+    const submitAgainMark = '(Sjekkes på nytt når du sender inn)';
+    const markedInErrorReport = () => within(screen.getByTestId('ErrorReport')).queryAllByText(submitAgainMark);
+    const slowIssues: BackendValidationIssue[] = [
+      { ...makeIssue('PhoneNumber', 'Slow field error', 'SlowValidator'), noIncrementalUpdates: true },
+      { ...makeIssue('PhoneNumber', 'Slow task error', 'SlowValidator'), field: undefined, noIncrementalUpdates: true },
+      {
+        ...makeIssue('PhoneNumber', 'Slow component error', 'SlowValidator'),
+        field: undefined,
+        componentId: 'phoneNumber',
+        noIncrementalUpdates: true,
+      },
+    ];
+    const fastTaskIssue: BackendValidationIssue = {
+      ...makeIssue('PhoneNumber', 'Fast task error', 'FastValidator'),
+      field: undefined,
+    };
+
+    async function renderAndSubmit(rejectedIssues: BackendValidationIssue[]) {
+      const user = userEvent.setup();
+      const rendered = await render();
+      rejectProcessNext(rejectedIssues);
+      await user.click(screen.getByRole('button', { name: 'Submit' }));
+      await screen.findAllByText(rejectedIssues[0].customTextKey!);
+      return { user, ...rendered };
+    }
+
+    it('marks each error from a validator that does not run on save', async () => {
+      await renderAndSubmit([...slowIssues, fastTaskIssue]);
+
+      // The fast error needs fixing, so the usual heading stays
+      expect(screen.getByText(defaultHeading)).toBeInTheDocument();
+      expect(markedInErrorReport()).toHaveLength(3);
+      // Also on the field error and the component error, which both show on the phone number field
+      expect(screen.getAllByText(submitAgainMark)).toHaveLength(5);
+    });
+
+    it('shows the found-on-submit heading when all errors come from validators that do not run on save', async () => {
+      await renderAndSubmit(slowIssues);
+
+      // The default heading would tell the user to correct errors they may already have corrected
+      expect(screen.getByText(foundOnSubmitHeading)).toBeInTheDocument();
+      expect(screen.queryByText(defaultHeading)).not.toBeInTheDocument();
+      expect(markedInErrorReport()).toHaveLength(3);
+    });
+
+    it('keeps errors from validators that do not run on save when the validations are fetched again', async () => {
+      const { user, queries } = await renderAndSubmit([...slowIssues, fastTaskIssue]);
+      vi.mocked(queries.fetchBackendValidations).mockImplementation(async () => [
+        makeIssue('Email', 'Refetched error', 'EmailValidator'),
+      ]);
+
+      await user.click(screen.getByRole('button', { name: 'Refetch validations' }));
+
+      await screen.findAllByText('Refetched error');
+      expect(screen.getAllByText('Slow field error').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Slow task error').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Fast task error')).not.toBeInTheDocument();
+    });
+
+    it('keeps an error from a validator that does not run on save when the user changes its field', async () => {
+      const { user, mutations } = await renderAndSubmit([...slowIssues, fastTaskIssue]);
+
+      await user.type(screen.getByRole('textbox', { name: 'Phone number' }), '1');
+      await user.tab();
+      await waitFor(() => expect(mutations.doPatchMultipleFormData.mock).toHaveBeenCalledTimes(1));
+      mutations.doPatchMultipleFormData.resolve(
+        httpResponse(makeSaveResponse({ PhoneNumber: '1' }, [{ source: 'FastValidator', issues: [] }])),
+      );
+      // The save is applied when the fast error is gone
+      await waitFor(() => expect(screen.queryByText('Fast task error')).not.toBeInTheDocument());
+
+      // The change may have fixed it, but only the next submit checks it again
+      expect(screen.getAllByText('Slow field error').length).toBeGreaterThan(0);
+    });
+
+    it('replaces the task errors from the validators that ran on a save', async () => {
+      const { user, mutations } = await renderAndSubmit([fastTaskIssue]);
+
+      await user.type(screen.getByRole('textbox', { name: 'Email' }), 'ola');
+      await user.tab();
+      await waitFor(() => expect(mutations.doPatchMultipleFormData.mock).toHaveBeenCalledTimes(1));
+      mutations.doPatchMultipleFormData.resolve(
+        httpResponse(
+          makeSaveResponse({ Email: 'ola' }, [
+            {
+              source: 'EmailValidator',
+              issues: [{ ...makeIssue('Email', 'New task error', 'EmailValidator'), field: undefined }],
+            },
+            { source: 'FastValidator', issues: [] },
+          ]),
+        ),
+      );
+
+      await screen.findAllByText('New task error');
+      expect(screen.queryByText('Fast task error')).not.toBeInTheDocument();
+    });
+
+    it('removes the errors that the next submit no longer reports', async () => {
+      const { user } = await renderAndSubmit([...slowIssues, fastTaskIssue]);
+
+      rejectProcessNext([fastTaskIssue]);
+      await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+      await waitFor(() => expect(screen.queryByText('Slow field error')).not.toBeInTheDocument());
+      expect(screen.queryByText('Slow task error')).not.toBeInTheDocument();
+      expect(screen.queryByText(submitAgainMark)).not.toBeInTheDocument();
+      expect(screen.getAllByText('Fast task error').length).toBeGreaterThan(0);
+    });
   });
 });

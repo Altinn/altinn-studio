@@ -1,5 +1,7 @@
 #nullable disable
 using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models;
@@ -119,6 +121,45 @@ public interface IGiteaClient
         string app,
         string filePath,
         string reference,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Opens the archive of a repository at a commit, as gzipped tar, to be read as Gitea sends it. The caller disposes
+    /// the stream.
+    /// </summary>
+    /// <param name="org">The repository's owner.</param>
+    /// <param name="repository">The repository.</param>
+    /// <param name="commit">The commit's SHA.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="HttpRequestException">Gitea did not send the archive.</exception>
+    Task<Stream> GetArchiveAsync(
+        string org,
+        string repository,
+        string commit,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Replaces the content of an existing file by committing to the given branch.
+    /// </summary>
+    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
+    /// <param name="app">The name of repository</param>
+    /// <param name="filePath">Path to the file</param>
+    /// <param name="content">The new content of the file</param>
+    /// <param name="sha">The blob sha of the file being replaced, which Gitea uses to reject concurrent changes</param>
+    /// <param name="branch">The branch to commit to</param>
+    /// <param name="message">The commit message</param>
+    /// <param name="cancellationToken">The cancellation token</param>
+    /// <returns>The sha of the created commit</returns>
+    Task<string> UpdateFileAsync(
+        string org,
+        string app,
+        string filePath,
+        string content,
+        string sha,
+        string branch,
+        string message,
         CancellationToken cancellationToken = default
     );
 

@@ -1,10 +1,10 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   ISelectionComponent,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 
 export type CompOptionSerialized = {
   type: 'Option';
@@ -17,4 +17,4 @@ export type CompOptionSerialized = {
 } & ComponentBase &
   ISelectionComponent;
 
-// Source hash: 32602f8804935d5c4b919581eb8c4283c0f9ca826b3ec4a95f3b846c3d2425ec
+// Source hash: 78420485daefe9b98450cea9826f70b3f958a20fcfbbfa54686eff131d8be873

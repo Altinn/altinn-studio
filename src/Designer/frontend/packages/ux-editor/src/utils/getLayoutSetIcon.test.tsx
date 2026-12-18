@@ -58,6 +58,16 @@ describe('getLayoutSetIcon', () => {
     expect(result.iconColor).toBeTruthy();
   });
 
+  it('should return icon and iconColor for pdf tasks', () => {
+    const layoutSet = constructLayoutSetModel({
+      taskType: 'pdf',
+    });
+    const result = getLayoutSetIcon(layoutSet);
+    expect(result.icon).toBeTruthy();
+    expect(result.icon.type).not.toBe((<QuestionmarkIcon />).type);
+    expect(result.iconColor).toBeTruthy();
+  });
+
   it('should return icon and iconColor for user controlled signing tasks', () => {
     const layoutSet = constructLayoutSetModel({
       taskType: 'userControlledSigning',

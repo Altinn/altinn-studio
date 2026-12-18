@@ -1,4 +1,3 @@
-import React from 'react';
 import type { PropsWithChildren } from 'react';
 
 import layoutSchema from '@app/layout-contract/schemas/json/layout/layout.schema.v1.json';
@@ -89,13 +88,10 @@ const consoleLoggers = ['error', 'warn', 'log'];
 
 describe('All known UI folders should render successfully', () => {
   let pathnameWas: string;
-  let featureTogglesWere: typeof window.featureToggles;
   let forceLayoutPropertiesValidationWas: typeof window.forceLayoutPropertiesValidation;
   beforeAll(() => {
     forceLayoutPropertiesValidationWas = window.forceLayoutPropertiesValidation;
     window.forceLayoutPropertiesValidation = 'on';
-    featureTogglesWere = window.featureToggles;
-    window.featureToggles = { ...window.featureToggles, simpleTableEnabled: true };
     pathnameWas = window.location.pathname.toString();
     for (const func of windowLoggers) {
       vi
@@ -119,7 +115,6 @@ describe('All known UI folders should render successfully', () => {
 
   afterAll(() => {
     window.forceLayoutPropertiesValidation = forceLayoutPropertiesValidationWas;
-    window.featureToggles = featureTogglesWere;
     window.history.replaceState({}, '', pathnameWas);
     vi.restoreAllMocks();
   });

@@ -47,6 +47,7 @@ internal sealed class ProcessingStatusAcquirer
     public async Task<ProcessingStatusAcquisition> Acquire(
         InstanceIdentifier instanceId,
         AppCallbackPayload payload,
+        Actor actor,
         string state,
         string? collectionKey,
         CancellationToken cancellationToken
@@ -77,7 +78,7 @@ internal sealed class ProcessingStatusAcquirer
         ProcessStateChange? transition = acquirePayload?.ProcessStateChange;
         if (transition is not null)
         {
-            ProcessEngine.ApplyExecutionContext(transition, payload.Actor, payload.ExecutionReferenceTime);
+            ProcessEngine.ApplyExecutionContext(transition, actor, payload.ExecutionReferenceTime);
         }
 
         // Storage replaces the whole process; version fences protect this snapshot copy.
@@ -162,7 +163,8 @@ internal sealed class ProcessingStatusAcquirer
                 collectionKey
                     ?? throw new InvalidOperationException("A process-next continuation requires a collection key."),
                 acquiredState,
-                payload.Actor,
+                actor,
+                payload.StepId.ToString(),
                 cancellationToken: cancellationToken
             );
         }
@@ -185,7 +187,10 @@ internal sealed class ProcessingStatusAcquirer
         }
         catch (Exception exception) when (exception is JsonException or NotSupportedException)
         {
-            return false;
+            throw new WorkflowCallbackUnreadableException(
+                $"This pod cannot read the {Key} payload: {exception.Message}",
+                exception
+            );
         }
 
         return acquirePayload?.ProcessStateChange

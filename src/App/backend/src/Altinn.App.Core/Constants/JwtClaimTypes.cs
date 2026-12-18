@@ -45,9 +45,9 @@ internal static class JwtClaimTypes
     public static class WorkflowCallback
     {
         /// <summary>
-        /// A hash of the identity of the actor the token was minted for.
+        /// The actor the token was minted for, as JSON.
         /// </summary>
-        public const string ActorHash = "actor_sha256";
+        public const string Actor = "actor";
 
         /// <summary>
         /// The app command keys the token may call back for, as a JSON array.

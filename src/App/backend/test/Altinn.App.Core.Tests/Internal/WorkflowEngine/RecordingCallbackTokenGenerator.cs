@@ -26,16 +26,16 @@ internal sealed class RecordingCallbackTokenGenerator : IWorkflowCallbackTokenGe
     }
 
     /// <summary>
-    /// Asserts that <paramref name="request"/>'s context carries a token minted for exactly its workflows and
-    /// for the actor and instance the context names.
+    /// Asserts that <paramref name="request"/>'s context carries a token minted for exactly its workflows, for
+    /// <paramref name="actor"/> and for the instance the context names.
     /// </summary>
-    public void AssertMintedFor(WorkflowEnqueueRequest request)
+    public void AssertMintedFor(WorkflowEnqueueRequest request, Actor actor)
     {
         AppWorkflowContext? context = request.Context?.Deserialize<AppWorkflowContext>();
         Assert.NotNull(context);
         var mint = Assert.Single(Mints, m => m.Token == context.CallbackToken);
         Assert.Equal(context.InstanceGuid, mint.InstanceGuid);
-        Assert.Equal(context.Actor, mint.Actor);
+        Assert.Equal(actor, mint.Actor);
         Assert.Equal(request.Workflows, mint.Workflows);
     }
 }

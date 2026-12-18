@@ -12,6 +12,7 @@ import (
 	doctorsvc "altinn.studio/studioctl/internal/cmd/doctor"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
 )
@@ -23,13 +24,14 @@ const (
 
 // DoctorCommand implements the 'doctor' subcommand.
 type DoctorCommand struct {
-	cfg *config.Config
-	out *ui.Output
+	cfg             *config.Config
+	out             *ui.Output
+	containerClient containerclient.Connect
 }
 
 // NewDoctorCommand creates a new doctor command.
-func NewDoctorCommand(cfg *config.Config, out *ui.Output) *DoctorCommand {
-	return &DoctorCommand{cfg: cfg, out: out}
+func NewDoctorCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *DoctorCommand {
+	return &DoctorCommand{cfg: cfg, out: out, containerClient: containerClient}
 }
 
 // Name returns the command name.
@@ -65,7 +67,7 @@ func (c *DoctorCommand) Run(ctx context.Context, args []string) error {
 		return fmt.Errorf("parsing flags: %w", err)
 	}
 
-	service := doctorsvc.New(c.cfg, c.out.Verbosef)
+	service := doctorsvc.New(c.cfg, c.out.Verbosef, c.containerClient)
 	report := service.BuildReport(ctx)
 	issues := service.HasIssues(report)
 

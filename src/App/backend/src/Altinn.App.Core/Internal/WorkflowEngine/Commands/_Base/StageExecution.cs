@@ -25,7 +25,7 @@ internal static class StageExecution
     /// version ran the whole lifecycle as one step, so the step is run that way here, as a payload with no stage
     /// index. A payload of another type is invalid, as for any command.
     /// </summary>
-    public static ProcessTaskStagePayload? ResolvePayload(WorkflowEngineCommandContext context) =>
+    public static ProcessTaskStagePayload? ResolvePayload(UnitOfWorkCommandContext context) =>
         context.Payload.Payload is null
             ? new ProcessTaskStagePayload(StageIndex: null)
             : CommandPayloadSerializer.Deserialize<CommandRequestPayload>(context.Payload.Payload)
@@ -48,12 +48,12 @@ internal static class StageExecution
     public static async Task<WorkflowEngineCommandResult> Run(
         ProcessTaskPipeline pipeline,
         ProcessTaskStagePayload payload,
-        WorkflowEngineCommandContext context,
+        UnitOfWorkCommandContext context,
         LifecyclePhase phase,
         string? altinnTaskType
     )
     {
-        IReadOnlyList<PipelineStage.Plain> stages = pipeline.Stages;
+        IReadOnlyList<LifecycleStage> stages = pipeline.Stages;
         StageContext stageContext = CreateContext(context);
 
         if (payload.StageIndex is not { } stageIndex)
@@ -98,7 +98,7 @@ internal static class StageExecution
         }
         return await RunStage(stage, stageIndex, stageContext);
 
-        async Task<WorkflowEngineCommandResult> RunStage(PipelineStage.Plain stage, int index, StageContext context) =>
+        async Task<WorkflowEngineCommandResult> RunStage(LifecycleStage stage, int index, StageContext context) =>
             MapResult(
                 await stage.Work(context),
                 message => $"Task type '{altinnTaskType}' {phase.Name()} stage {index} failed: {message}",
@@ -130,7 +130,7 @@ internal static class StageExecution
     /// The context for a stage run by this step: the instance data, the step's identity, and the engine's record of
     /// how many times the step has been attempted and how long it has waited.
     /// </summary>
-    public static StageContext CreateContext(WorkflowEngineCommandContext context) =>
+    public static StageContext CreateContext(UnitOfWorkCommandContext context) =>
         new()
         {
             InstanceDataMutator = context.InstanceDataMutator,

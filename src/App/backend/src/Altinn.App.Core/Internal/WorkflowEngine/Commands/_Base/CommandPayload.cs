@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
+using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
 
@@ -15,7 +17,6 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 [JsonDerivedType(typeof(ExecuteServiceTaskPayload), typeDiscriminator: "executeServiceTask")]
 [JsonDerivedType(typeof(ProcessStateChangePayload), typeDiscriminator: "processStateChange")]
 [JsonDerivedType(typeof(CommonTaskInitializationPayload), typeDiscriminator: "commonTaskInitialization")]
-[JsonDerivedType(typeof(TaskDataLockPayload), typeDiscriminator: "taskDataLock")]
 [JsonDerivedType(
     typeof(NotifyInstanceOwnerOnInstantiationPayload),
     typeDiscriminator: "notifyInstanceOwnerOnInstantiation"
@@ -25,30 +26,32 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 [JsonDerivedType(typeof(ProcessTaskStagePayload), typeDiscriminator: "processTaskStage")]
 internal abstract record CommandRequestPayload;
 
-internal sealed record TaskDataLockPayload(string TaskId) : CommandRequestPayload;
-
 /// <summary>
 /// Selects the one stage of a process task's lifecycle pipeline a <c>StartTask</c>, <c>EndTask</c> or
 /// <c>AbandonTask</c> step runs. Absent when the step runs the whole pipeline.
 /// </summary>
-internal sealed record ProcessTaskStagePayload(int? StageIndex) : CommandRequestPayload;
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ProcessTaskStagePayload(int? StageIndex = null) : CommandRequestPayload;
 
 /// <summary>
 /// Process/next's prepared transition; instantiation carries no payload.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record AcquireProcessingStatusPayload(ProcessStateChange ProcessStateChange) : CommandRequestPayload;
 
 /// <summary>
 /// Source-generated JSON serialization context for command payloads.
 /// Provides AOT-compatible, high-performance serialization.
 /// </summary>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    RespectRequiredConstructorParameters = true
+)]
 [JsonSerializable(typeof(CommandRequestPayload))]
 [JsonSerializable(typeof(AcquireProcessingStatusPayload))]
 [JsonSerializable(typeof(ExecuteServiceTaskPayload))]
 [JsonSerializable(typeof(ProcessStateChangePayload))]
 [JsonSerializable(typeof(CommonTaskInitializationPayload))]
-[JsonSerializable(typeof(TaskDataLockPayload))]
 [JsonSerializable(typeof(NotifyInstanceOwnerOnInstantiationPayload))]
 [JsonSerializable(typeof(EnqueueAuxiliaryWorkflowsPayload))]
 [JsonSerializable(typeof(MintMailboxPayload))]
@@ -66,6 +69,21 @@ internal partial class CommandPayloadJsonContext : JsonSerializerContext { }
 /// </summary>
 internal static class CommandPayloadSerializer
 {
+    /// <summary>
+    /// Reads <see cref="RetryStrategy"/> strictly too, as the payload types are. It has no attribute for that because
+    /// the app also reads it from the engine's step status responses, which a newer engine may add fields to.
+    /// </summary>
+    private static readonly JsonSerializerOptions _readOptions = new(CommandPayloadJsonContext.Default.Options)
+    {
+        TypeInfoResolver = CommandPayloadJsonContext.Default.WithAddedModifier(typeInfo =>
+        {
+            if (typeInfo.Type == typeof(RetryStrategy))
+            {
+                typeInfo.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+            }
+        }),
+    };
+
     public static string? Serialize<T>(T? payload)
         where T : CommandRequestPayload
     {
@@ -74,11 +92,15 @@ internal static class CommandPayloadSerializer
             : JsonSerializer.Serialize<CommandRequestPayload>(payload, CommandPayloadJsonContext.Default.Options);
     }
 
+    /// <summary>
+    /// Reads a payload as <see cref="Serialize{T}"/> writes it, through <see cref="CommandRequestPayload"/>, so its
+    /// type discriminator is read as such and not as an unknown field. <c>null</c> for a payload of another type.
+    /// </summary>
     public static T? Deserialize<T>(string? json)
         where T : CommandRequestPayload
     {
         return string.IsNullOrWhiteSpace(json)
             ? null
-            : JsonSerializer.Deserialize<T>(json, CommandPayloadJsonContext.Default.Options);
+            : JsonSerializer.Deserialize<CommandRequestPayload>(json, _readOptions) as T;
     }
 }

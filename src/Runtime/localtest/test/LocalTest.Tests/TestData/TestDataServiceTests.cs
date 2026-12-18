@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LocalTest.Clients.CdnAltinnOrgs;
 using LocalTest.Configuration;
 using LocalTest.Services.LocalApp.Implementation;
 using LocalTest.Services.LocalApp.Interface;
@@ -48,8 +49,68 @@ public sealed class TestDataServiceTests : IDisposable
         Assert.Contains("1337", testData.Profile.User.Keys);
     }
 
-    private TestDataService CreateService(ILocalApp localApp)
+    [Fact]
+    public async Task GetTestData_AppsHaveOwnTestData_HasAPartyForEveryServiceOwner()
     {
+        var service = CreateService(AppWithTestData("""{ "persons": [], "orgs": [], "systems": [] }"""));
+
+        var testData = await service.GetTestData();
+
+        var digdir = Assert.Single(testData.Register.Party.Values, party => party.OrgNumber == "991825827");
+        Assert.Equal(991825827, digdir.PartyId);
+        Assert.Equal("Digitaliseringsdirektoratet", digdir.Name);
+        Assert.Contains(testData.Register.Party.Values, party => party.OrgNumber == "974761076");
+        Assert.Equal("Skatteetaten", testData.Register.Org["974761076"].Name);
+    }
+
+    [Fact]
+    public async Task GetTestData_TestDataHasTheServiceOwner_KeepsItsParty()
+    {
+        var service = CreateService(
+            AppWithTestData(
+                """
+                {
+                  "persons": [],
+                  "orgs": [{ "partyId": 512345, "orgNumber": "974761076", "name": "Skatt i test" }],
+                  "systems": []
+                }
+                """
+            )
+        );
+
+        var testData = await service.GetTestData();
+
+        var skd = Assert.Single(testData.Register.Party.Values, party => party.OrgNumber == "974761076");
+        Assert.Equal(512345, skd.PartyId);
+        Assert.Equal("Skatt i test", skd.Name);
+    }
+
+    [Fact]
+    public async Task GetTestData_CdnUnreachable_UsesTheTestDataAsItIs()
+    {
+        var service = CreateService(
+            AppWithTestData("""{ "persons": [], "orgs": [], "systems": [] }"""),
+            FakeAltinnOrgs.Client(json: null)
+        );
+
+        var testData = await service.GetTestData();
+
+        Assert.Empty(testData.Register.Party);
+    }
+
+    private static ILocalApp AppWithTestData(string json)
+    {
+        var appData = JsonSerializer.Deserialize<AppTestDataModel>(json, LocalAppHttp.JSON_OPTIONS);
+        var localApp = new Mock<ILocalApp>();
+        localApp
+            .Setup(app => app.GetTestDataWithMetadata(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ILocalApp.TestDataResult(appData, AllAppsHaveData: true));
+        return localApp.Object;
+    }
+
+    private TestDataService CreateService(ILocalApp localApp, AltinnOrgsClient? orgsClient = null)
+    {
+        orgsClient ??= FakeAltinnOrgs.Client();
         // The built-in test data, empty
         string staticTestData = Path.Join(_root, "testdata");
         foreach (
@@ -81,6 +142,7 @@ public sealed class TestDataServiceTests : IDisposable
             new TenorDataRepository(settings),
             settings,
             new MemoryCache(new MemoryCacheOptions()),
+            orgsClient,
             NullLogger<TestDataService>.Instance
         );
     }

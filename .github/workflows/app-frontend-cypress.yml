@@ -33,7 +33,6 @@ on:
       - 'src/common/ts/language/package.json'
       - '.github/actions/**'
       - '.github/scripts/*cypress*'
-      - '.yarn/patches/@percy-cli-exec-*.patch'
       - '.github/workflows/app-frontend-cypress.yml'
       - '!**/AGENTS.md'
       - '!**/README.md'

@@ -1,0 +1,39 @@
+{
+  "apiVersion": "altinn.studio/v1",
+  "kind": "App",
+  "spec": {
+    "scaling": {
+      "horizontal": {
+        "autoscaling": {
+          "min": 2,
+          "max": 10
+        }
+      },
+      "vertical": {
+        "fixed": {
+          "requests": {
+            "cpu": "250m"
+          }
+        }
+      }
+    },
+    "secrets": {
+      "names": [
+        "Shared-ApiKey"
+      ]
+    },
+    "environments": {
+      "tt02": {
+        "scaling": {
+          "vertical": {
+            "fixed": {
+              "limits": {
+                "memory": "2Gi"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -9,8 +9,9 @@ from typing import cast
 
 import httpx
 
+from agents.core.llm_adapter import LOOP_GENERATION
 from benchmarks import remote, status
-from benchmarks.harvest import LOOP_CALL_NAME, TraceReader, read_trace
+from benchmarks.harvest import TraceReader, read_trace
 from benchmarks.lf_api import LangfuseApi
 
 ASSISTANT_ROOT = Path(__file__).resolve().parents[3]
@@ -68,7 +69,7 @@ class TestHarvest:
                 "id": "llm",
                 "parentObservationId": "root",
                 "startTime": "2026-11-11T10:00:01Z",
-                "name": LOOP_CALL_NAME,
+                "name": LOOP_GENERATION.name,
                 "input": json.dumps({"available_tools": ["read_file"], "system_prompt": "be good"}),
                 "output": json.dumps({"text": "", "tool_calls": [{"name": "read_file", "input": {"path": "a"}}]}),
             },

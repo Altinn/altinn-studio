@@ -23,6 +23,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 	commontelemetry "altinn.studio/common/telemetry"
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/auth"
@@ -67,7 +68,7 @@ type relay struct {
 	// shuttingDown tells whether the relay is shutting down, which also cancels its requests.
 	shuttingDown func() bool
 	upstream     string
-	serviceOwner string
+	serviceOwner sharedserviceowner.Code
 	timeout      time.Duration
 }
 
@@ -77,7 +78,7 @@ func newRelay(
 	logger *slog.Logger,
 	baseURL string,
 	keys *auth.KeyFile,
-	serviceOwner string,
+	serviceOwner sharedserviceowner.Code,
 	shuttingDown func() bool,
 ) *relay {
 	transport := &http.Transport{
@@ -413,7 +414,7 @@ func (rl *relay) send(ctx context.Context, body []byte, contentType string) (*ht
 		}))
 		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("Authorization", "Bearer "+rl.keys.First())
-		req.Header.Set(serviceowner.Header, rl.serviceOwner)
+		req.Header.Set(serviceowner.Header, rl.serviceOwner.String())
 		req.Header.Set(idempotencyKeyHeader, idempotencyKey)
 
 		resp, err := rl.client.Do(req)

@@ -163,6 +163,14 @@ describe('DeployMoreOptionsMenu', () => {
     expect(queryRestartButton()).not.toBeInTheDocument();
   });
 
+  it('offers to undeploy, but not to restart, an app that does not run', async () => {
+    renderMenu({ runningApp: null, permissions: [environment] });
+    await openMenu();
+
+    expect(getMenuUndeployButton()).toBeInTheDocument();
+    expect(queryRestartButton()).not.toBeInTheDocument();
+  });
+
   it('does not offer a restart when the user may not deploy to the environment', async () => {
     renderMenu({ runningApp: restartableApp, permissions: ['production'] });
     await openMenu();
@@ -172,7 +180,8 @@ describe('DeployMoreOptionsMenu', () => {
 });
 
 type RenderMenuOptions = {
-  runningApp?: RunningApp;
+  /** Null for an app that does not run. */
+  runningApp?: RunningApp | null;
   permissions?: string[];
 };
 
@@ -187,7 +196,7 @@ function renderMenu({
       linkToEnv={linkToEnv}
       environment={environment}
       envTitle='TT02'
-      runningApp={runningApp}
+      runningApp={runningApp ?? undefined}
     />,
     { queryClient, startUrl: `${APP_DEVELOPMENT_BASENAME}/${org}/${app}/deploy` },
   );

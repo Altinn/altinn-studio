@@ -9,7 +9,7 @@ import { LoadingTabData } from '../../LoadingTabData';
 import { TabDataError } from '../../TabDataError';
 import { StudioLink, StudioParagraph, StudioValidationMessage } from '@designer/components';
 import { SelectAllowedPartyTypes } from './SelectAllowedPartyTypes';
-import { altinnDocsUrl } from 'app-shared/ext-urls';
+import { useAppDocsUrl } from 'app-development/hooks/useAppDocsUrl';
 
 export function AccessControlTab(): ReactElement {
   const { t } = useTranslation();
@@ -55,17 +55,17 @@ function AccessControlTabContent(): ReactElement {
 
 function AccessControlDocumentation(): ReactElement {
   const { t } = useTranslation();
+  const docsUrl = useAppDocsUrl({
+    v8: 'altinn-studio/v8/reference/logic/instantiation/',
+    v9: 'altinn-studio/v9/develop-a-service/reference/configuration/instantiation-validation/',
+  });
 
   return (
     <div>
       <StudioParagraph className={classes.docsLinkText}>
         {t('app_settings.access_control_tab_option_access_control_docs_link_text')}
       </StudioParagraph>
-      <StudioLink
-        href={altinnDocsUrl({ relativeUrl: 'altinn-studio/v8/reference/logic/instantiation' })}
-        target='_blank'
-        rel='noopener noreferrer'
-      >
+      <StudioLink href={docsUrl} target='_blank' rel='noopener noreferrer'>
         {t('app_settings.access_control_tab_option_access_control_docs_link')}
       </StudioLink>
     </div>

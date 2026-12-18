@@ -92,7 +92,7 @@ func Discover(
 	for _, context := range contexts {
 		_, _, matches := matchScope(context.Name)
 		if matches &&
-			strings.HasPrefix(context.User, "clusterUser_altinnapps") &&
+			isRuntimeClusterUser(context.User, context.Name) &&
 			!clusterNames[context.Name] && !clusterNames[context.Cluster] {
 			result.StaleContexts = append(result.StaleContexts, context)
 		}
@@ -110,14 +110,13 @@ func ListFromContext(environments []string, serviceowner string) ([]kubernetes.K
 	}
 
 	// Build concrete runtimes first
-	userPrefix := "clusterUser_altinnapps"
 	concreteRuntimes := make([]*DisContainerRuntime, 0, len(contexts))
 	runtimeContexts := make([]kubernetes.ContextInfo, 0, len(contexts))
 
 	for _, context := range contexts {
 		contextServiceOwner, contextEnv, parsedOk := parseAndFilter(context.Name, environments, serviceowner)
 
-		if parsedOk && strings.HasPrefix(context.User, userPrefix) {
+		if parsedOk && isRuntimeClusterUser(context.User, context.Name) {
 			concreteRuntimes = append(concreteRuntimes, &DisContainerRuntime{
 				ClusterName:  context.Name,
 				Environment:  contextEnv,
@@ -149,6 +148,14 @@ func ListFromContext(environments []string, serviceowner string) ([]kubernetes.K
 	}
 
 	return runtimes, nil
+}
+
+// isRuntimeClusterUser states whether user is the one `az aks get-credentials` writes for the runtime cluster, which
+// tells its context from one of our own making with the same name. az names the user after the cluster's resource
+// group: altinnapps-<serviceowner>-<env>-rg, or <cluster>-rg for a cluster that has moved to swedencentral.
+func isRuntimeClusterUser(user, clusterName string) bool {
+	return strings.HasPrefix(user, "clusterUser_altinnapps") ||
+		strings.HasPrefix(user, "clusterUser_"+clusterName+"-rg_")
 }
 
 // parseAndFilter parses and states whether the passed in name matches based on the filter arguments (envs and serviceowner)

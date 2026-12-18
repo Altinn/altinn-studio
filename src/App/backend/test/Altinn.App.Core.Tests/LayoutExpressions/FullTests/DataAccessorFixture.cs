@@ -121,6 +121,18 @@ public sealed class DataAccessorFixture
                             ],
                         },
                         new() { Id = "subPage", Value = "Underside" },
+                        new()
+                        {
+                            Id = "validation.rowName",
+                            Value = "Navnet {0} er ugyldig",
+                            Variables = [new() { Key = "MainComponentGroup.Name", DataSource = "dataModel.default" }],
+                        },
+                        new()
+                        {
+                            Id = "validation.subRowName",
+                            Value = "Underskjemaet {0} er ugyldig",
+                            Variables = [new() { Key = "SubComponentGroup.Name", DataSource = "dataModel.default" }],
+                        },
                     ],
                 }
             );
@@ -138,7 +150,8 @@ public sealed class DataAccessorFixture
         return fixture;
     }
 
-    public record LayoutSetSpec(string LayoutSetName, Type ModelType, int MaxCount);
+    // DataTypeId: the data type of the folder, when it shares the data type of an earlier spec
+    public record LayoutSetSpec(string LayoutSetName, Type ModelType, int MaxCount, string? DataTypeId = null);
 
     /// <summary>
     /// The first spec is the default layout set. The remaining can be referenced as subforms
@@ -173,14 +186,18 @@ public sealed class DataAccessorFixture
                 })
             );
 
-            var dataType = new DataType()
+            var dataType = ApplicationMetadata.DataTypes.Find(d => d.Id == spec.DataTypeId);
+            if (dataType is null)
             {
-                Id = spec.LayoutSetName + "_dataType",
-                TaskIds = [TaskId],
-                AppLogic = new() { ClassRef = spec.ModelType.FullName },
-                MaxCount = spec.MaxCount,
-            };
-            ApplicationMetadata.DataTypes.Add(dataType);
+                dataType = new DataType()
+                {
+                    Id = spec.LayoutSetName + "_dataType",
+                    TaskIds = [TaskId],
+                    AppLogic = new() { ClassRef = spec.ModelType.FullName },
+                    MaxCount = spec.MaxCount,
+                };
+                ApplicationMetadata.DataTypes.Add(dataType);
+            }
 
             AppModelMock.Setup(am => am.GetModelType(spec.ModelType.FullName!)).Returns(spec.ModelType);
             AppModelMock

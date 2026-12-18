@@ -1,5 +1,6 @@
-import { useTranslation } from '@app/form-component/LanguageTranslatorProvider';
-import { IndicatorTag } from '@app/form-component/layout-components/common/IndicatorTag';
+import { useTranslation } from '../../../LanguageTranslatorProvider';
+import { IndicatorTag } from '../IndicatorTag';
+import { useRequiredIndicatorStyle } from './RequiredIndicatorStyle';
 
 export interface IRequiredIndicatorProps {
   required?: boolean;
@@ -8,13 +9,22 @@ export interface IRequiredIndicatorProps {
 
 export const RequiredIndicator = ({ required, readOnly }: IRequiredIndicatorProps) => {
   const { langAsNonProcessedString } = useTranslation();
+  const style = useRequiredIndicatorStyle();
   if (!required || readOnly) {
     return null;
   }
 
-  return (
-    <IndicatorTag color='warning'>
-      {langAsNonProcessedString('form_filler.required_label')}
-    </IndicatorTag>
-  );
+  const label = langAsNonProcessedString('form_filler.required_label');
+  if (style === 'asterisk') {
+    // The asterisk is not a text resource, because the banner text names it. Screen readers read the tag text
+    // instead, so a field reads the same in both styles.
+    return (
+      <span data-indicator='required'>
+        <span aria-hidden='true'> *</span>
+        <span className='sr-only'>{label}</span>
+      </span>
+    );
+  }
+
+  return <IndicatorTag kind='required'>{label}</IndicatorTag>;
 };

@@ -46,11 +46,10 @@ public class ExpressionValueTests(ITestOutputHelper outputHelper)
     {
         var stringValue = "test";
         ExpressionValue value = stringValue;
-        Assert.Equal(stringValue, value.ToObject());
         Assert.Equal(stringValue, value.String);
 
         value = ExpressionValue.FromObject(stringValue);
-        Assert.Equal(stringValue, value.ToObject());
+        Assert.Equal(stringValue, value.String);
 
         Assert.Equal('"' + stringValue + '"', value.ToString());
         Assert.Throws<NotImplementedException>(() => value.GetHashCode());
@@ -62,11 +61,10 @@ public class ExpressionValueTests(ITestOutputHelper outputHelper)
     {
         double doubleValue = 123.456;
         ExpressionValue value = doubleValue;
-        Assert.Equal(doubleValue, value.ToObject());
         Assert.Equal(doubleValue, value.Number);
 
         value = ExpressionValue.FromObject(doubleValue);
-        Assert.Equal(doubleValue, value.ToObject());
+        Assert.Equal(doubleValue, value.Number);
 
         Assert.Equal(doubleValue.ToString(CultureInfo.InvariantCulture), value.ToString());
         Assert.Throws<NotImplementedException>(() => value.GetHashCode());
@@ -79,11 +77,11 @@ public class ExpressionValueTests(ITestOutputHelper outputHelper)
     public void TestBool(bool boolValue)
     {
         ExpressionValue valueCast = boolValue;
-        Assert.Equal(boolValue, valueCast.ToObject());
+        Assert.Equal(boolValue, valueCast.Bool);
         var factoryValue = boolValue ? ExpressionValue.True : ExpressionValue.False;
 
         var valueFromObject = ExpressionValue.FromObject(boolValue);
-        Assert.Equal(boolValue, valueFromObject.ToObject());
+        Assert.Equal(boolValue, valueFromObject.Bool);
         Assert.Equal(boolValue, valueCast.Bool);
 
         Assert.Equal(boolValue ? "true" : "false", valueFromObject.ToString());
@@ -184,7 +182,6 @@ public class ExpressionValueTests(ITestOutputHelper outputHelper)
         ExpressionValue undefinedValue = default;
         Assert.Equal(JsonValueKind.Undefined, undefinedValue.ValueKind);
         Assert.Equal("undefined", undefinedValue.ToString());
-        Assert.Throws<InvalidOperationException>(() => undefinedValue.ToObject());
         Assert.Throws<InvalidCastException>(() => undefinedValue.Bool);
         Assert.Throws<InvalidCastException>(() => undefinedValue.Number);
         Assert.Throws<InvalidCastException>(() => undefinedValue.String);
@@ -282,6 +279,24 @@ public class ExpressionValueTests(ITestOutputHelper outputHelper)
         var biggestLongRepresentableAsDouble = long.MaxValue - 1023;
         TestTryDeserialize(biggestLongRepresentableAsDouble, biggestLongRepresentableAsDouble, true);
         TestTryDeserialize(long.MinValue, long.MinValue, true);
+    }
+
+    [Theory]
+    [InlineData("0.38")]
+    [InlineData("2.35")]
+    [InlineData("-0.7331")]
+    [InlineData("1e-8")]
+    [InlineData("1234567890.1234567")]
+    public void TryDeserialize_DecimalMatchesJsonNumber(string json)
+    {
+        var expected = JsonSerializer.Deserialize<decimal>(json);
+        ExpressionValue number = ExpressionValue.FromJsonString(json);
+        ExpressionValue text = json;
+
+        Assert.True(number.TryDeserialize<decimal>(out var result));
+        Assert.Equal(expected, result);
+        Assert.True(text.TryDeserialize<decimal?>(out var nullableResult));
+        Assert.Equal(expected, nullableResult);
     }
 
     private void TestTryDeserialize<T>(ExpressionValue value, T? expected, bool success)
@@ -578,14 +593,6 @@ public class ExpressionValueTests(ITestOutputHelper outputHelper)
         // a target type with no supported converter (System.Type) surfaces a NotSupportedException
         // that is caught and reported as failure
         Assert.False(((ExpressionValue)"hello").TryDeserialize<Type>(out _));
-    }
-
-    [Fact]
-    public void ToObject_NullReturnsNull()
-    {
-#pragma warning disable CS0618 // ToObject is obsolete
-        Assert.Null(ExpressionValue.Null.ToObject());
-#pragma warning restore CS0618
     }
 
     [Fact]

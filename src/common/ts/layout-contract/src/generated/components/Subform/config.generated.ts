@@ -1,11 +1,12 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
   ISummaryOverridesCommon,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompSubformExternal extends ComponentBase, FormComponentProps {
   type: 'Subform';
@@ -69,4 +70,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: SubformSummaryOverridesWithRef;
 };
 
-// Source hash: 4b20ee2151136223627e5e33f83fb52904d87358b750087e791b6a0b9a53281a
+// Source hash: c1454c0e6c8c95af508489fa66036867a4d4d45855232be33301428c08908947

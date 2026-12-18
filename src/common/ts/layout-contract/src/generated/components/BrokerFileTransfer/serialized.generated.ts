@@ -1,4 +1,4 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -7,7 +7,7 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 
 export type CompBrokerFileTransferSerialized = {
   type: 'BrokerFileTransfer';
@@ -40,4 +40,4 @@ export type CompBrokerFileTransferSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: 7c3f6d90801ae2c8d672a21d12cdd90e654921fa4a408b05efe5f0fb6a8506ae
+// Source hash: 05b702ceccf320362d6775ce1514ac7500cdc6936416a9799720308b9ed173a9

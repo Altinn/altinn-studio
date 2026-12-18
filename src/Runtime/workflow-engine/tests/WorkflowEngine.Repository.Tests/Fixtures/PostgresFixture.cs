@@ -10,10 +10,11 @@ using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Data.Services;
 using WorkflowEngine.Models;
 using WorkflowEngine.Resilience;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests.Fixtures;
 
-public sealed class PostgresFixture : IAsyncLifetime
+public sealed class PostgresFixture : IAsyncLifetime, IEngineDatabaseFixture
 {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18").Build();
     private readonly ConcurrencyLimiter _limiter = new(50, 50, 5);
@@ -46,6 +47,8 @@ public sealed class PostgresFixture : IAsyncLifetime
     );
 
     public string ConnectionString => _container.GetConnectionString();
+
+    public string EngineConnectionString => ConnectionString;
 
     internal EngineSettings Settings => _settings.Value;
 
@@ -91,6 +94,28 @@ public sealed class PostgresFixture : IAsyncLifetime
         await _container.DisposeAsync();
     }
 
+    /// <summary>Waits until <paramref name="waiter"/> waits on a lock that the backend <paramref name="pid"/> holds.</summary>
+    internal async Task WaitUntilBlockedBy(int pid, Task waiter, CancellationToken ct)
+    {
+        await using var conn = await DataSource.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE @pid = ANY(pg_blocking_pids(pid))",
+            conn
+        );
+        cmd.Parameters.AddWithValue("pid", pid);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while ((long)(await cmd.ExecuteScalarAsync(ct))! == 0)
+        {
+            if (waiter.IsCompleted)
+            {
+                await waiter;
+                Assert.Fail("The task finished without waiting on the other connection's lock");
+            }
+            Assert.True(DateTimeOffset.UtcNow < deadline, "The task never waited on the other connection's lock");
+            await Task.Delay(20, ct);
+        }
+    }
+
     internal EngineDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<EngineDbContext>().UseNpgsql(ConnectionString).Options;
@@ -122,6 +147,27 @@ public sealed class PostgresFixture : IAsyncLifetime
             _limiter,
             sqlBulkInserter,
             TimeProvider.System,
+            NullLogger<EngineRepository>.Instance
+        );
+    }
+
+    /// <summary>A repository on connections of the caller's own, such as ones with different session settings.</summary>
+    internal static EngineRepository CreateRepository(
+        NpgsqlDataSource dataSource,
+        IConcurrencyLimiter limiter,
+        IOptions<EngineSettings> settings,
+        TimeProvider? timeProvider = null
+    )
+    {
+        var options = new DbContextOptionsBuilder<EngineDbContext>().UseNpgsql(dataSource).Options;
+        var factory = new PooledDbContextFactory<EngineDbContext>(options);
+        return new EngineRepository(
+            dataSource,
+            factory,
+            settings,
+            limiter,
+            new SqlBulkInserter(factory),
+            timeProvider ?? TimeProvider.System,
             NullLogger<EngineRepository>.Instance
         );
     }

@@ -13,11 +13,49 @@ from pathlib import Path
 
 ASSISTANT_ROOT = Path(__file__).resolve().parents[1]
 
+AXIS_WORDS: dict[str, str] = {
+    "code": "assistant code",
+    "environment": "environment",
+    "models": "models",
+    "sampling": "sampling",
+    "prompts": "Langfuse prompts",
+    "system_prompt": "system prompt",
+    "tools": "tools",
+    "dataset": "test data",
+    "evaluators": "scoring code",
+    "judge": "judge model",
+}
+
+# Runs in Langfuse and local runs from before the rename use the old names.
+OLD_NAMES = {
+    "actor_prompt": "system_prompt",
+    "check_id": "run_id",
+    "check_label": "run_label",
+    "under_test": "changed_axes",
+}
+
+NOT_RECORDED = "not recorded"
+
+
+def renamed(values: dict) -> dict:
+    """Give the keys of older data their current names."""
+    return {OLD_NAMES.get(key, key): value for key, value in values.items()}
+
+
+def axis_text(value: object) -> str:
+    """Write an axis as one line of text."""
+    if value is None:
+        return NOT_RECORDED
+    if isinstance(value, dict):
+        return ", ".join(f"{k} {v}" for k, v in sorted(value.items())) or NOT_RECORDED
+    return str(value)
+
+
 # code is deliberately not blocking.
 BLOCKING_AXES = (
     "environment",
     "prompts",
-    "actor_prompt",
+    "system_prompt",
     "tools",
     "dataset",
     "evaluators",
@@ -26,10 +64,10 @@ BLOCKING_AXES = (
 
 ENVIRONMENTS = ("local", "dev", "prod", "ci")
 
-# The actor_prompt digest uses this session date. With the real date, the digest changes every day.
-DIGEST_SESSION_DATE = date(2000, 1, 1)
+# The system_prompt hash uses this session date. With the real date, the hash changes every day.
+HASH_SESSION_DATE = date(2000, 1, 1)
 
-LIVE_ROLES = ("actor", "planner", "default", "decision")
+LIVE_ROLES = ("actor", "planner", "decision")
 
 
 def _git(*args: str) -> str | None:
@@ -69,7 +107,7 @@ class Provenance:
     models: dict[str, str]
     sampling: dict[str, str]
     prompts: dict[str, int]
-    actor_prompt: str | None
+    system_prompt: str | None
     tools: str | None
     dataset: str | None
     evaluators: dict[str, int]
@@ -88,7 +126,7 @@ class Provenance:
             "models": self.models,
             "sampling": self.sampling,
             "prompts": self.prompts,
-            "actor_prompt": self.actor_prompt,
+            "system_prompt": self.system_prompt,
             "tools": self.tools,
             "dataset": self.dataset,
             "evaluators": self.evaluators,
@@ -113,7 +151,7 @@ class Provenance:
 
     @classmethod
     def from_dict(cls, data: dict) -> Provenance:
-        payload = dict(data)
+        payload = renamed(data)
         payload["code"] = Code(**payload["code"])
         payload["notes"] = tuple(payload.get("notes") or ())
         return cls(**payload)
@@ -123,7 +161,7 @@ class Provenance:
         flat: dict[str, str] = {
             "environment": self.environment,
             "code": str(self.code),
-            "actor_prompt": self.actor_prompt or "unknown",
+            "system_prompt": self.system_prompt or "unknown",
             "tools": self.tools or "unknown",
             "dataset": self.dataset or "unknown",
             "judge": self.judge or "none",
@@ -149,8 +187,6 @@ def _models_and_sampling() -> tuple[dict[str, str], dict[str, str]]:
     models = {role: resolved[role] for role in LIVE_ROLES if role in resolved}
     config = base_config.BaseConfig
     sampling = {
-        "temperature": _sampling_value(config.LLM_TEMPERATURE),
-        "temperature_planner": _sampling_value(config.LLM_TEMPERATURE_PLANNER),
         # The live knob for the gpt reasoning models, which the gates run on.
         "reasoning_effort": _sampling_value(config.LLM_REASONING_EFFORT),
     }
@@ -162,7 +198,7 @@ def _sampling_value(value: object) -> str:
     return "model default" if value is None else str(value)
 
 
-def _hash_actor_prompt() -> str:
+def _hash_system_prompt() -> str:
     """Hash the system prompt of the actor, for each app version and each session mode.
 
     The hash uses the output of `build_system_prompt`, so each section and template counts.
@@ -176,12 +212,13 @@ def _hash_actor_prompt() -> str:
     prompts = [
         build_system_prompt(
             SessionContext(
+                # If these values change, the hash changes and no longer matches BASELINE.json.
                 session_id="digest-session",
                 repo_path="digest-repo",
                 user_goal="digest-goal",
                 allow_app_changes=allow_app_changes,
                 form_spec_summary="digest-form-spec",
-                today=DIGEST_SESSION_DATE,
+                today=HASH_SESSION_DATE,
                 app_version_profile=profile,
             ),
             skill_listing=skill_listing,
@@ -194,29 +231,25 @@ def _hash_actor_prompt() -> str:
 
 
 def _hash_tools() -> str:
-    """Hash each tool schema that the actor gets, and every file that the skill tool can return."""
+    """Hash each tool schema that the actor gets."""
     from agents.core.skills import discover_skills
     from agents.graph.nodes.agentic_loop_node import _build_registry
 
-    skills = discover_skills()
-    schema = _build_registry(skills).to_schema()
-    skill_files = {
-        skill.name: {path: skill.load_file(path) for path in ("SKILL.md", *skill.linked_files())} for skill in skills
-    }
-    payload = json.dumps({"schema": schema, "skills": skill_files}, sort_keys=True).encode()
+    schema = _build_registry(discover_skills()).to_schema()
+    payload = json.dumps(schema, sort_keys=True).encode()
     return hashlib.sha256(payload).hexdigest()[:12]
 
 
-DIGEST_HASHERS: dict[str, Callable[[], str]] = {
-    "actor_prompt": _hash_actor_prompt,
+HASHERS: dict[str, Callable[[], str]] = {
+    "system_prompt": _hash_system_prompt,
     "tools": _hash_tools,
 }
 
 
-def digests(*, on_failure: Callable[[str, Exception], None] | None = None) -> dict[str, str | None]:
-    """Hash the axes that do not need a run. A None value means that the digest failed."""
+def hashes(*, on_failure: Callable[[str, Exception], None] | None = None) -> dict[str, str | None]:
+    """Hash the axes that do not need a run. A None value means that the hash failed."""
     measured: dict[str, str | None] = {}
-    for axis, hash_axis in DIGEST_HASHERS.items():
+    for axis, hash_axis in HASHERS.items():
         try:
             measured[axis] = hash_axis()
         except Exception as error:
@@ -249,7 +282,7 @@ def collect(
     agent_roles = tuple(sorted(r for r in agent_models if r in LIVE_ROLES))
     if agent_roles:
         models = {**models, **{r: agent_models[r] for r in agent_roles}}
-    measured = digests()
+    measured = hashes()
     provenance = Provenance(
         recorded_at=datetime.now(UTC).isoformat(timespec="seconds"),
         environment=_environment(),
@@ -257,7 +290,7 @@ def collect(
         models=models,
         sampling=sampling,
         prompts=prompts or {},
-        actor_prompt=measured["actor_prompt"],
+        system_prompt=measured["system_prompt"],
         tools=measured["tools"],
         dataset=dataset,
         evaluators=evaluators or {},
@@ -282,13 +315,13 @@ def collect(
     return provenance
 
 
-MEASUREMENT_AXES = ("prompts", "actor_prompt", "tools", "dataset", "evaluators")
+NEW_BASELINE_AXES = ("prompts", "system_prompt", "tools", "dataset", "evaluators")
 
 
-def blocking_differences(left: Provenance, right: Provenance, under_test: tuple[str, ...]) -> tuple[str, ...]:
+def blocking_differences(left: Provenance, right: Provenance, changed_axes: tuple[str, ...]) -> tuple[str, ...]:
     """Axes that differ, or that neither run recorded, and were not declared as the change."""
     suspect = set(left.differs_from(right)) | set(unverifiable(left, right))
-    return tuple(a for a in BLOCKING_AXES if a in suspect and a not in under_test)
+    return tuple(a for a in BLOCKING_AXES if a in suspect and a not in changed_axes)
 
 
 def unverifiable(left: Provenance, right: Provenance) -> tuple[str, ...]:
@@ -297,36 +330,34 @@ def unverifiable(left: Provenance, right: Provenance) -> tuple[str, ...]:
     return tuple(a for a in BLOCKING_AXES if a in blind)
 
 
-def remedy(refused: tuple[str, ...]) -> tuple[str, ...]:
-    """What to do about a refused comparison, by what kind of axis moved."""
+def remedy(blocking: tuple[str, ...], unrecorded: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """What to do when axes block a comparison. `unrecorded` are the ones that a run did not record."""
+    different = [s for s in blocking if s not in unrecorded]
+    missing = [s for s in blocking if s in unrecorded]
     lines: list[str] = []
-    measurement = [a for a in refused if a in MEASUREMENT_AXES]
-    if measurement:
+    if different:
+        lines.append("Different in the two runs: " + ", ".join(AXIS_WORDS[s] for s in different) + ".")
+    if missing:
+        lines.append("Not recorded by one of the runs: " + ", ".join(AXIS_WORDS[s] for s in missing) + ".")
+    if any(s in NEW_BASELINE_AXES for s in blocking):
+        lines.append("The scores of the two runs do not compare.")
+        if "dataset" in different:
+            lines.append(
+                "If a run left out evals, such as the end-to-end evals, compare two runs made with `--include-e2e`."
+            )
         lines.append(
-            "The baseline predates a change to what is measured ("
-            + ", ".join(measurement)
-            + "). Its scores are not comparable to today's, whatever the agent does."
+            "If your change or a change on main changed these axes, record a new baseline in your pull request."
         )
+        lines.append("`python -m benchmarks.runner impact` shows the steps.")
+    if "environment" in different:
+        lines.append("The two runs are from different environments. Run both in the same environment.")
+    if "judge" in different:
         lines.append(
-            "Fix: run a full check on main, adopt it as the baseline, and commit the "
-            "pointer. Then re-run your candidate against it."
-        )
-        lines.append(
-            "Better: whoever changes a dataset, a prompt or an evaluator re-baselines in "
-            "the same pull request, so the yardstick and the reference move together."
-        )
-    if "environment" in refused:
-        lines.append(
-            "The two runs are from different environments, so the difference includes the "
-            "deployment. Run both in the same place."
-        )
-    if "judge" in refused:
-        lines.append(
-            "The judge model changed, so scores it produced are on a different scale. "
-            "Re-run the baseline with today's judge."
+            "The judge model is different, so its scores do not compare. Run the baseline again with the new judge model."
         )
     lines.append(
-        "If you changed one of these on purpose and want it compared anyway, declare it: "
-        "--under-test " + " --under-test ".join(refused) + "."
+        "If you changed an axis on purpose and want to compare anyway, add `"
+        + " ".join(f"--changed {s}" for s in blocking)
+        + "`."
     )
     return tuple(lines)

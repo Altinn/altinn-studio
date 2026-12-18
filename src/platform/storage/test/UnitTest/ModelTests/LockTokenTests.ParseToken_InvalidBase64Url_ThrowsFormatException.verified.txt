@@ -1,0 +1,7 @@
+﻿{
+  Exception: {
+    $type: FormatException,
+    Type: FormatException,
+    Message: Invalid Base64Url character in string.
+  }
+}

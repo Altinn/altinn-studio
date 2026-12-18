@@ -11,6 +11,7 @@ using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -31,6 +32,7 @@ using AltinnCore.Authentication.Constants;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -367,7 +369,7 @@ public sealed partial class ProcessEngineTest
                     capturedState = state;
                 }
             )
-            .ReturnsAsync(new ProcessNextWorkflowResult(CreateEndedInstance(), _storageVersions, null, true));
+            .ReturnsAsync(new ProcessNextWorkflowResult(CreateEndedInstance(), _storageVersions, null));
 
         Instance instance = CreateTask2Instance();
         instance.Data = [dataElement];
@@ -422,12 +424,11 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<IInstanceDataAccessor>(),
                     It.IsAny<string>(),
                     It.IsAny<List<string>>(),
-                    null,
                     null
                 )
             )
-            .Callback<IInstanceDataAccessor, string, List<string>?, bool?, string?>(
-                (dataAccessor, _, _, _, _) => dataAccessor.Instance.Should().BeSameAs(postActionInstance)
+            .Callback<IInstanceDataAccessor, string, List<string>?, bool?>(
+                (dataAccessor, _, _, _) => dataAccessor.Instance.Should().BeSameAs(postActionInstance)
             )
             .ReturnsAsync([]);
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
@@ -535,8 +536,7 @@ public sealed partial class ProcessEngineTest
                 new ProcessNextWorkflowResult(
                     CreateEndedInstance(),
                     new StorageVersionMetadata(InstanceVersion: 22, ProcessStateVersion: 14),
-                    WorkflowFailure: null,
-                    ProcessStateCommitted: true
+                    Failure: null
                 )
             );
 
@@ -551,12 +551,11 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<IInstanceDataAccessor>(),
                     It.IsAny<string>(),
                     It.IsAny<List<string>>(),
-                    null,
-                    It.IsAny<string?>()
+                    null
                 )
             )
-            .Callback<IInstanceDataAccessor, string, List<string>?, bool?, string?>(
-                (dataAccessor, _, _, _, _) =>
+            .Callback<IInstanceDataAccessor, string, List<string>?, bool?>(
+                (dataAccessor, _, _, _) =>
                 {
                     handlerRan.Should().BeTrue();
                     dataAccessor.Instance.Should().BeSameAs(authoritativePostSignInstance);
@@ -850,7 +849,7 @@ public sealed partial class ProcessEngineTest
             .Callback<Instance, StorageVersionMetadata, string, ProcessStateChange, string?, CancellationToken>(
                 (_, _, state, _, _, _) => capturedState = state
             )
-            .ReturnsAsync(new ProcessNextWorkflowResult(CreateTask2Instance(), _storageVersions, null, true));
+            .ReturnsAsync(new ProcessNextWorkflowResult(CreateTask2Instance(), _storageVersions, null));
 
         ProcessChangeResult result = await fixture.ProcessEngine.Next(
             new ProcessNextRequest
@@ -1145,13 +1144,15 @@ public sealed partial class ProcessEngineTest
     }
 
     [Theory]
-    [InlineData(false, ProcessNextState.Retrying)]
-    [InlineData(true, ProcessNextState.ResumeRequired)]
+    [InlineData(false, nameof(ProcessNextState.Retrying))]
+    [InlineData(true, nameof(ProcessNextState.ResumeRequired))]
     public async Task Next_on_processing_instance_answers_with_the_current_task_workflow_state(
         bool workflowFailed,
-        ProcessNextState expectedState
+        string expectedStateName
     )
     {
+        // A public test method cannot take the internal enum, so the cases name its values.
+        ProcessNextState expectedState = Enum.Parse<ProcessNextState>(expectedStateName);
         await using var fixture = Fixture.Create();
         fixture
             .Mock<IWorkflowEngineService>()
@@ -1214,8 +1215,7 @@ public sealed partial class ProcessEngineTest
                 new ProcessNextWorkflowResult(
                     instance,
                     StorageVersionMetadata.Empty,
-                    workflowFailure,
-                    ProcessStateCommitted: true
+                    new ProcessNextWorkflowFailure(workflowFailure, ProcessStateCommitted: true)
                 )
             );
 
@@ -1269,7 +1269,7 @@ public sealed partial class ProcessEngineTest
             );
         workflowService
             .Setup(service => service.ResumeAndWaitForWorkflow(original, workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProcessNextWorkflowResult(resumed, versions, null, true, parked));
+            .ReturnsAsync(new ProcessNextWorkflowResult(resumed, versions, null, parked));
 
         ProcessChangeResult result = await fixture.ProcessEngine.ResumeCurrentTask(
             new ProcessNextRequest
@@ -1400,13 +1400,7 @@ public sealed partial class ProcessEngineTest
         fixture
             .Mock<IValidationService>()
             .Setup(v =>
-                v.ValidateInstanceAtTask(
-                    It.IsAny<IInstanceDataAccessor>(),
-                    "Task_1",
-                    It.IsAny<List<string>>(),
-                    null,
-                    language
-                )
+                v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", It.IsAny<List<string>>(), null)
             )
             .ReturnsAsync([]);
 
@@ -1492,8 +1486,7 @@ public sealed partial class ProcessEngineTest
                 new ProcessNextWorkflowResult(
                     instance,
                     versions ?? _storageVersions,
-                    failure,
-                    processStateCommitted,
+                    failure is null ? null : new ProcessNextWorkflowFailure(failure, processStateCommitted),
                     parked
                 )
             );
@@ -1525,7 +1518,7 @@ public sealed partial class ProcessEngineTest
                     Assert.Equal("Task_2", transition.NewProcessState?.CurrentTask?.ElementId);
                 }
             )
-            .ReturnsAsync(new ProcessNextWorkflowResult(CreateTask2Instance(), _storageVersions, null, true));
+            .ReturnsAsync(new ProcessNextWorkflowResult(CreateTask2Instance(), _storageVersions, null));
         var services = new ServiceCollection();
         services.AddSingleton(workflowService.Object);
         await using var fixture = Fixture.Create(services);
@@ -1603,7 +1596,7 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(new ProcessNextWorkflowResult(CreateTask2Instance(), _storageVersions, null, true));
+            .ReturnsAsync(new ProcessNextWorkflowResult(CreateTask2Instance(), _storageVersions, null));
         var services = new ServiceCollection();
         services.AddSingleton(workflowService.Object);
         var appMetadata = new ApplicationMetadata("org/app") { DataTypes = [dataType] };
@@ -1727,6 +1720,7 @@ public sealed partial class ProcessEngineTest
 
             services.TryAddTransient<IProcessEngine, LegacyProcessEngine>();
             services.TryAddTransient<UserActionService>();
+            services.TryAddSingleton(Moq.Mock.Of<IHostEnvironment>(e => e.EnvironmentName == Environments.Development));
 
             Mock<IProcessReader> processReaderMock = new();
             processReaderMock.Setup(r => r.GetStartEventIds()).Returns(new List<string>() { "StartEvent_1" });
@@ -1857,7 +1851,6 @@ public sealed partial class ProcessEngineTest
                         It.IsAny<IInstanceDataAccessor>(),
                         It.IsAny<string>(),
                         It.IsAny<List<string>>(),
-                        null,
                         null
                     )
                 )
@@ -1882,6 +1875,13 @@ public sealed partial class ProcessEngineTest
             services.TryAddTransient<IAppResources>(_ => appResourcesMock.Object);
             services.TryAddTransient<ITranslationService>(_ => translationServiceMock.Object);
             services.TryAddTransient<InstanceDataUnitOfWorkInitializer>();
+            services.TryAddTransient<TaskFormDataCleaner>();
+            services.TryAddTransient<ILayoutEvaluatorStateInitializer>(_ =>
+                Moq.Mock.Of<ILayoutEvaluatorStateInitializer>(MockBehavior.Strict)
+            );
+            services.TryAddTransient<IDataElementAccessChecker>(_ =>
+                Moq.Mock.Of<IDataElementAccessChecker>(MockBehavior.Strict)
+            );
             services.TryAddTransient<IValidationService>(_ => validationServiceMock.Object);
             var workflowServiceMock = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
             workflowServiceMock
@@ -1903,7 +1903,7 @@ public sealed partial class ProcessEngineTest
                         ProcessStateChange _,
                         string? _,
                         CancellationToken _
-                    ) => new ProcessNextWorkflowResult(instance, versions, null, false)
+                    ) => new ProcessNextWorkflowResult(instance, versions, null)
                 );
             workflowServiceMock
                 .Setup(service =>
@@ -1933,6 +1933,7 @@ public sealed partial class ProcessEngineTest
             services.TryAddSingleton<IWorkflowCallbackSecretProvider>(_ => secretProviderMock.Object);
 
             services.TryAddTransient<WorkflowStateSigner>();
+            services.TryAddSingleton<WorkflowDataEncryptor>();
             services.TryAddTransient<WorkflowCallbackStateService>();
 
             services.TryAddTransient<ModelSerializationService>();

@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, TRBSummarizable } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, TRBSummarizable } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CardConfig {
   media?: string;
@@ -54,4 +55,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 29bae1866a45c0da9c5bc1396fa4f0fb57ab263e479232bf9f6622e11260c008
+// Source hash: c446bec9dfec11aec78eb2e19c3ccb24aa59c6f3b892363d153ee1530dc85b3d

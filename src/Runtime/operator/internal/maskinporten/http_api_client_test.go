@@ -8,16 +8,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	. "github.com/onsi/gomega"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"altinn.studio/operator/internal/caching"
 	opclock "altinn.studio/operator/internal/clock"
 	"altinn.studio/operator/internal/config"
+	"altinn.studio/operator/internal/crypto"
 	"altinn.studio/operator/internal/operatorcontext"
+	"altinn.studio/operator/internal/testutils"
 )
 
 //nolint:govet // fieldalignment is not worth churning test fixture literals.
@@ -233,6 +238,47 @@ func TestFetchAccessToken(t *testing.T) {
 	token, err := apiClient.accessTokenFetcher(ctx)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(token.AccessToken).To(Equal(accessToken))
+}
+
+func TestFetchAccessTokenSendsTheAssertionInTheBody(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+
+	var cfg *config.Config
+	var query, contentType, grantType, assertion string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			_, err := w.Write([]byte(okWellKnownHandler(g, cfg).responseBody))
+			g.Expect(err).NotTo(HaveOccurred())
+		case "/token":
+			query = r.URL.RawQuery
+			contentType = r.Header.Get("Content-Type")
+			grantType = r.PostFormValue("grant_type")
+			assertion = r.PostFormValue("assertion")
+			_, err := w.Write([]byte(`{"access_token":"token","token_type":"Bearer","expires_in":3600}`))
+			g.Expect(err).NotTo(HaveOccurred())
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	unused, configMonitor, opCtx := getMaskinportenApiFixture(g, func(*config.Config) []testApi { return nil })
+	unused.Close()
+	configValue := *configMonitor.Get()
+	configValue.MaskinportenApi.AuthorityUrl = server.URL
+	cfg = &configValue
+
+	apiClient, err := NewHttpApiClient(config.NewConfigMonitorForTesting(cfg), opCtx, opclock.NewFakeClock())
+	g.Expect(err).NotTo(HaveOccurred())
+	_, err = apiClient.accessTokenFetcher(ctx)
+
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(query).To(BeEmpty())
+	g.Expect(contentType).To(Equal("application/x-www-form-urlencoded"))
+	g.Expect(grantType).To(Equal("urn:ietf:params:oauth:grant-type:jwt-bearer"))
+	_, err = crypto.ParseJWT(assertion)
+	g.Expect(err).NotTo(HaveOccurred())
 }
 
 func TestFetchAccessTokenReal(t *testing.T) {
@@ -637,4 +683,129 @@ func TestRetryableHTTPDoPreservesBodyOnRetry(t *testing.T) {
 	g.Expect(bodiesReceived).To(HaveLen(2))
 	g.Expect(bodiesReceived[0]).To(Equal(expectedBody), "First attempt should have body")
 	g.Expect(bodiesReceived[1]).To(Equal(expectedBody), "Retry attempt should have body")
+}
+
+func TestCreateClientDoesNotRetry(t *testing.T) {
+	g := NewWithT(t)
+	ctx := context.Background()
+
+	authority, configMonitor, opCtx := getMaskinportenApiClientsFixture(g, "ttd", "at22", "[]")
+	defer authority.Close()
+
+	attempts := 0
+	selfService := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer selfService.Close()
+
+	cfg := *configMonitor.Get()
+	cfg.MaskinportenApi.SelfServiceUrl = selfService.URL
+	clock := opclock.NewFakeClock()
+	apiClient, err := NewHttpApiClient(config.NewConfigMonitorForTesting(&cfg), opCtx, clock)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	cryptoService := crypto.NewDefaultService(clock, testutils.NewDeterministicRand())
+	jwks, err := cryptoService.CreateJwks(testCertSubj, clock.Now().Add(time.Hour))
+	g.Expect(err).NotTo(HaveOccurred())
+	publicJwks, err := jwks.ToPublic()
+	g.Expect(err).NotTo(HaveOccurred())
+
+	name := GetFullClientName(opCtx, "app1")
+	_, err = apiClient.CreateClient(ctx, &AddClientRequest{ClientName: &name}, publicJwks)
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(attempts).To(Equal(1), "a lost response must not lead to a second create")
+}
+
+func TestHandleErrorResponse(t *testing.T) {
+	const npdBody = `{"status":400,"timestamp":"2026-12-02T00:01:01.850046396Z",` +
+		`"correlation_id":"b0a119ddd8b44d9fa371ca8e01483487","errors":[{"errorMessage":` +
+		`"Utløpstid på nøkkel må være mellom nå og 1826 dager inn i fremtiden","isFieldError":true,` +
+		`"objectName":"Client","fieldIdentifier":"jwk.exp"}],"error":", Utløpstid på nøkkel må være ` +
+		`mellom nå og 1826 dager inn i fremtiden","error_description":", Utløpstid på nøkkel må være ` +
+		`mellom nå og 1826 dager inn i fremtiden"}`
+	longDescription := strings.Repeat("x", 40000)
+	cases := []struct {
+		name          string
+		path          string
+		body          string
+		want          string
+		correlationId string
+		status        int
+	}{
+		{
+			name:   "field errors",
+			status: http.StatusBadRequest,
+			body:   npdBody,
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 400: jwk.exp: Utløpstid på nøkkel må være mellom nå og 1826 dager inn i fremtiden",
+			correlationId: "b0a119ddd8b44d9fa371ca8e01483487",
+		},
+		{
+			name:   "token error with a trace ID",
+			path:   "/token",
+			status: http.StatusBadRequest,
+			body: `{"error":"invalid_grant","error_description":"Invalid assertion. Client authentication failed. ` +
+				`Invalid JWT claim aud. (trace_id: 5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d)"}`,
+			want: "unexpected HTTP response from Maskinporten API: POST /token: HTTP 400: " +
+				"Invalid assertion. Client authentication failed. Invalid JWT claim aud.",
+			correlationId: "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+		},
+		{
+			name:   "timestamp in another format",
+			status: http.StatusBadRequest,
+			body:   `{"timestamp":"yesterday","correlation_id":"c2","error_description":"Bad request"}`,
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 400: Bad request",
+			correlationId: "c2",
+		},
+		{
+			name:   "field error without a message",
+			status: http.StatusBadRequest,
+			body:   `{"errors":[{"fieldIdentifier":"scopes"}],"error":"invalid_request"}`,
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 400: invalid_request",
+		},
+		{
+			name:   "long description",
+			status: http.StatusBadRequest,
+			body:   `{"error_description":"` + longDescription + `"}`,
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 400: " + longDescription[:maxErrorDetailRunes] + "…",
+		},
+		{
+			name:   "body that isn't the API's JSON",
+			status: http.StatusBadGateway,
+			body:   "<html><body>502 Bad Gateway</body></html>",
+			want: "unexpected HTTP response from Maskinporten API: POST /api/v1/altinn/admin/clients/c1/jwks: " +
+				"HTTP 502",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+			recorder := tracetest.NewSpanRecorder()
+			ctx, span := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)).
+				Tracer("test").Start(context.Background(), "request")
+			path := tc.path
+			if path == "" {
+				path = "/api/v1/altinn/admin/clients/c1/jwks"
+			}
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, nil)
+			resp := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}
+
+			err := (&HttpApiClient{}).handleErrorResponse(req, resp)
+			span.End()
+
+			g.Expect(err).To(MatchError(errUnexpectedAPIStatus))
+			g.Expect(err.Error()).To(Equal(tc.want))
+			var correlationId string
+			for _, attr := range recorder.Ended()[0].Attributes() {
+				if attr.Key == "altinn.operator.maskinporten.correlation_id" {
+					correlationId = attr.Value.AsString()
+				}
+			}
+			g.Expect(correlationId).To(Equal(tc.correlationId))
+		})
+	}
 }

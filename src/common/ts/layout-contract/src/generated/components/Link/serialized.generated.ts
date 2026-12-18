@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, IButtonProps } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, IButtonProps } from '../../common.generated';
 
 export type LinkStyle = 'primary' | 'secondary' | 'link';
 
@@ -16,4 +16,4 @@ export type CompLinkSerialized = {
 } & ComponentBase &
   IButtonProps;
 
-// Source hash: 907f41f88dda77bfb27948d457bf1850e4cd009d440da9ff22458694373856d6
+// Source hash: fd5a3cb03bb048a0440af6a1ae5846393f387e4eb46a929bc40c89988c3ec4cb

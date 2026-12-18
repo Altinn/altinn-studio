@@ -22,6 +22,9 @@ ignore = [
   # The fixed libsqlite3-sys is 0.39, and sqlx-sqlite 0.9.0, its latest release, allows only versions below 0.38.
   # Remove this entry when Microsandbox can move to a sqlx release that allows it.
   { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys fix needs a sqlx release that Microsandbox can use" },
+  # chrono is unmaintained and its maintainer recommends jiff. Microsandbox and oci-client use it for timestamps; the
+  # advisory reports no vulnerability. digdir/digdir-agents#541 tracks moving them off it.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono used by Microsandbox and oci-client; no known vulnerability or safe upgrade" },
 ]
 
 [sources]

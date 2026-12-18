@@ -1,0 +1,4 @@
+# values.tt02.yaml applies only to tt02.
+org: ttd
+app: environment-values
+environments: [tt02, production]

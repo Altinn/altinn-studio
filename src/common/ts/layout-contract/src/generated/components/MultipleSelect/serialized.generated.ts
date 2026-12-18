@@ -7,9 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { IDataModelBindingsOptionsSimple } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { IDataModelBindingsOptionsSimple } from '../../serialized-common.generated';
 
 export interface IDataModelBindingsForGroupMultiselect extends IDataModelBindingsOptionsSimple {
   group?: IRawDataModelBinding;
@@ -32,4 +32,4 @@ export type CompMultipleSelectSerialized = {
   ISelectionComponentFull &
   LabeledComponentProps;
 
-// Source hash: 3ea09831fe2f268db4af4db14a118fec9dc724c7b84c7f8a8b2338f792066c61
+// Source hash: 6f2193f51dee08c6d114ef8dabd308fbec31c6affd0e4f243fffcfa34edfd2fc

@@ -37,6 +37,7 @@ from pydantic import BaseModel, ConfigDict
 
 from agents.altinn.findings import Finding, split_new_and_old
 from agents.altinn.layout import get_layout_schema, get_referenced_schemas
+from agents.altinn.layout.components import has_navigation, layout_components, text_key_bindings
 from agents.altinn.layout.schema_validator import validate_layout_json
 from agents.altinn.resources.validator import ResourceValidator, text_resource_ids, text_resource_warnings
 from agents.core.tool import LoopContext, ToolResult, WriteTool
@@ -72,7 +73,7 @@ class VerifyChangesTool(WriteTool[VerifyChangesArgs]):
         "validator based on its path: layout JSON, text resource JSON, "
         "or basic JSON parse for everything else.  Returns "
         "`{passed, checked_files, notes, old_errors}` where notes list "
-        "per-file outcomes and the errors to fix.\n\n"
+        "per-file outcomes, warnings and the errors to fix.\n\n"
         "`old_errors` lists errors in text resources and text keys that the "
         "app already had when this session started.  They don't block the "
         "commit, and you don't fix them unless the user asks: name them in "
@@ -241,41 +242,29 @@ def _is_text_resource(file_path: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-_NAVIGATION_COMPONENT_TYPES = {"NavigationButtons", "NavigationBar"}
-
-
 def _check_page_navigation(ctx: LoopContext, changed: list[str]) -> _Result:
-    """In a multi-page layout set, every changed page must carry a
-    navigation component.
-
-    `pages.order` in Settings.json controls the page sequence, but without
-    a `NavigationButtons` (or `NavigationBar`) component on the page the
-    user has nothing to click to move between pages — a schema-valid
-    layout that is unusable in the runtime.  Only pages the session
-    actually touched are checked, so pre-existing pages with bespoke
-    navigation never block a commit.
-    """
+    """Give a warning for each page of a multi-page task that the session added and that has no navigation."""
     repo = Path(ctx.repo_path)
-    candidates = (_describe_missing_navigation(repo, f) for f in changed if _is_layout_file(f))
-    notes = [note for note in candidates if note]
-    return _Result(not notes, notes)
+    start = CommitFiles(repo, ctx.start_commit) if ctx.start_commit else None
+    candidates = (_describe_missing_navigation(repo, start, f) for f in changed if _is_layout_file(f))
+    return _Result(True, [note for note in candidates if note])
 
 
-def _describe_missing_navigation(repo: Path, file_path: str) -> str | None:
+def _describe_missing_navigation(repo: Path, start: AppFiles | None, file_path: str) -> str | None:
     layouts_dir = Path(file_path).parent
     order = _read_page_order(repo / layouts_dir.parent / "Settings.json")
     if order is None or len(order) < 2:
         return None  # single-page set (or unreadable settings) — nothing to navigate
     if Path(file_path).stem not in order:
         return None  # not part of the ordered page flow
-    if _has_navigation_component(repo, file_path):
+    if _page_navigates(repo, file_path):
+        return None
+    if start is not None and start.read_text(file_path) is not None:
         return None
     return (
-        f"{file_path}: page is in a multi-page flow ({len(order)} pages in "
-        "`pages.order`) but has no `NavigationButtons` component — users "
-        "cannot move between pages.  Add a `NavigationButtons` component "
-        "to the layout (check `altinn_layout_props(component_type="
-        "'NavigationButtons')` for its schema)."
+        f"{file_path}: warning: the page is one of {len(order)} pages in `pages.order` but has no component that "
+        "goes to another page.  Unless the user asked for other navigation or for none, name the page in your "
+        "answer and offer to add `NavigationButtons`."
     )
 
 
@@ -354,16 +343,11 @@ class _TextKeyBinding:
 def _text_key_bindings(parsed_layout: Any) -> list[_TextKeyBinding]:
     found: list[_TextKeyBinding] = []
     # An unreadable layout has no keys here: the schema validator owns unreadable layouts.
-    for component in _layout_components(parsed_layout) or []:
-        bindings = component.get("textResourceBindings") if isinstance(component, dict) else None
-        if not isinstance(bindings, dict):
+    for component in layout_components(parsed_layout) or []:
+        if not isinstance(component, dict):
             continue
         component_id = component.get("id") if isinstance(component.get("id"), str) else None
-        found.extend(
-            _TextKeyBinding(component_id, name, key)
-            for name, key in bindings.items()
-            if isinstance(key, str) and key.strip()
-        )
+        found.extend(_TextKeyBinding(component_id, name, key) for name, key in text_key_bindings(component).items())
     return found
 
 
@@ -379,19 +363,12 @@ def _read_page_order(settings_path: Path) -> list[str] | None:
     return None
 
 
-def _has_navigation_component(repo: Path, file_path: str) -> bool:
-    """Does the layout contain a NavigationButtons/NavigationBar component?"""
-    components = _layout_components(_parse_json(WorkingTreeFiles(repo).read_text(file_path)))
+def _page_navigates(repo: Path, file_path: str) -> bool:
+    """Does the page have a component that goes to another page?"""
+    components = layout_components(_parse_json(WorkingTreeFiles(repo).read_text(file_path)))
     if components is None:
         return True  # unreadable/invalid JSON is the schema validator's problem
-    return any(isinstance(c, dict) and c.get("type") in _NAVIGATION_COMPONENT_TYPES for c in components)
-
-
-def _layout_components(parsed: Any) -> list[Any] | None:
-    """Return `data.layout`, or None when the layout is unreadable or has no layout list."""
-    data = parsed.get("data") if isinstance(parsed, dict) else None
-    layout = data.get("layout") if isinstance(data, dict) else None
-    return layout if isinstance(layout, list) else None
+    return has_navigation(components)
 
 
 def _parse_json(text: str | None) -> Any:
@@ -415,12 +392,11 @@ def _check_forbidden_new_files(ctx: LoopContext, changed: list[str]) -> _Result:
     An unfinished v9 upgrade keeps `layout-sets.json` and the rule files, and
     those must still be editable and deletable.
     """
-    forbidden_patterns = ctx.app_version_profile.forbidden_new_file_patterns
     notes = [
         f"{file_path}: {replacement}"
         for file_path in changed
-        for pattern, replacement in forbidden_patterns.items()
-        if PurePosixPath(file_path).match(pattern) and not git_ops.exists_in_head(ctx.repo_path, file_path)
+        if (replacement := ctx.app_version_profile.forbidden_file(file_path))
+        and not git_ops.exists_in_head(ctx.repo_path, file_path)
     ]
     return _Result(not notes, notes)
 

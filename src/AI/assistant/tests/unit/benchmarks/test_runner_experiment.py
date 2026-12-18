@@ -11,6 +11,7 @@ import pytest
 
 from benchmarks import check, provenance, registry, remote
 from benchmarks.agent_task import STRUCTURAL_SCORE_NAMES, AgentTask
+from benchmarks.bench_app import BenchApp
 from benchmarks.lf_api import LangfuseApi
 
 
@@ -68,7 +69,6 @@ def _item(item_id="item-1", status="ACTIVE"):
 def _args(**overrides):
     defaults = {
         "role": "actor",
-        "model": None,
         "max_tokens": None,
         "max_concurrency": 5,
         "assets_dir": None,
@@ -83,6 +83,7 @@ def client(monkeypatch):
     created = _Client([_item("item-1"), _item("item-2"), _item("archived", status="ARCHIVED")])
     monkeypatch.setattr(check, "get_client", lambda: created)
     monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "gpt-5.6-terra"})
+    monkeypatch.setattr(check, "new_bench_app", lambda template: BenchApp("ttd", "bench", template))
     return created
 
 
@@ -110,7 +111,7 @@ class TestTheHandoverToTheSdk:
 class TestTheTaskMatchesTheDatasetKind:
     def test_an_e2e_dataset_builds_an_app(self, client):
         """The bug this covers: with no e2e branch, a build ran as a replay."""
-        _run_one(client, "Benchmarks/forms")
+        _run_one(client, "Benchmarks/app-v9")
         assert isinstance(client.last["task"], AgentTask)
 
     def test_a_gate_dataset_asks_the_decision_model(self, client):
@@ -119,11 +120,10 @@ class TestTheTaskMatchesTheDatasetKind:
         _run_one(client, "Gates/scope")
         assert isinstance(client.last["task"], DecisionTask)
 
-    def test_a_prompt_dataset_sends_one_message(self, client):
-        from benchmarks.gates import GateTask
-
-        _run_one(client, "Planner/intake")
-        assert isinstance(client.last["task"], GateTask)
+    def test_a_prompt_dataset_is_refused(self, client):
+        """Nothing runs a prompt eval, so it must not fall through to a replay."""
+        with pytest.raises(SystemExit):
+            _run_one(client, "Redteam/indirect-injection")
 
     def test_a_planner_dataset_calls_the_planner(self, client):
         from benchmarks.planner import PlannerTask
@@ -142,7 +142,7 @@ class TestAnE2eBuildRunsOneItemAtATime:
     """It pushes to one repo and drives one browser preview, so items cannot overlap."""
 
     def test_concurrency_is_forced_to_one(self, client):
-        _run_one(client, "Benchmarks/forms", _args(max_concurrency=8))
+        _run_one(client, "Benchmarks/app-v9", _args(max_concurrency=8))
         assert check.E2E_MAX_CONCURRENCY == 1
         assert client.last["max_concurrency"] == check.E2E_MAX_CONCURRENCY
 
@@ -159,7 +159,7 @@ class TestTheRunRecordsWhatItRanAgainst:
             "code",
             "environment",
             "models",
-            "actor_prompt",
+            "system_prompt",
             "tools",
             "recorded_at",
         }
@@ -187,7 +187,7 @@ class TestARunReadBackFromLangfuseComparesWithItsLocalCopy:
     """The bug this covers: Langfuse held no judge and no dataset for a run. On a machine without the local
     copy of the baseline, `check` refused every comparison on those two axes."""
 
-    def _langfuse_holding(self, client):
+    def _langfuse_api(self, client):
         """What the experiment endpoints return for the run that `client` recorded."""
         experiment = {"id": "exp-1", "name": client.last["run_name"], "metadata": client.last["metadata"]}
         items = [
@@ -207,14 +207,14 @@ class TestARunReadBackFromLangfuseComparesWithItsLocalCopy:
         local = check.run(
             label="round trip",
             only=("Gates/scope",),
-            run_eval=check.langfuse_runner(_args(), check_id="check-1", label="round trip"),
+            run_eval=check.langfuse_runner(_args(), run_id="check-1", label="round trip"),
         )
-        fetched = remote.fetch("check-1", api=self._langfuse_holding(client))
+        fetched = remote.fetch("check-1", api=self._langfuse_api(client))
 
         assert fetched.provenance.judge == "sentinel-judge"
         assert local.provenance.dataset and local.provenance.dataset.startswith("2 items ")
         assert fetched.provenance.dataset == local.provenance.dataset
-        assert provenance.blocking_differences(local.provenance, fetched.provenance, under_test=()) == ()
+        assert provenance.blocking_differences(local.provenance, fetched.provenance, changed_axes=()) == ()
 
 
 class TestTheMetadataAttributesAnE2eRunToTheAgent:
@@ -222,7 +222,7 @@ class TestTheMetadataAttributesAnE2eRunToTheAgent:
 
     def test_e2e_metadata_uses_the_agents_model_not_the_checkouts(self, client, monkeypatch):
         monkeypatch.setattr(check, "agent_role_models", lambda _base: {"actor": "sentinel-agent-model"})
-        _run_one(client, "Benchmarks/forms")
+        _run_one(client, "Benchmarks/app-v9")
         metadata = client.last["metadata"]
         assert json.loads(metadata["models"])["actor"] == "sentinel-agent-model"
 
@@ -237,7 +237,7 @@ class TestTheStructuralScoresStillExist:
     def test_an_e2e_run_scores_with_the_structural_evaluator(self, client):
         from benchmarks.experiment import structural_evaluator
 
-        _run_one(client, "Benchmarks/forms")
+        _run_one(client, "Benchmarks/app-v9")
         assert client.last["evaluators"] == [structural_evaluator]
 
     def test_the_structural_score_names_are_declared(self):

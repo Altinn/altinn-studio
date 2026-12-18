@@ -6,7 +6,12 @@ namespace Altinn.Studio.Common.Telemetry;
 /// The shared Altinn vocabulary of the observability standard: one attribute name per concept, the same in every
 /// service and every signal. Values are the identifiers Altinn already uses, in lowercase. A service's own attributes are under <c>altinn.&lt;service&gt;.</c> instead.
 /// </summary>
-public static class AltinnAttributes
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class AltinnAttributes
 {
     private const string AlwaysSampleValue = "always";
 

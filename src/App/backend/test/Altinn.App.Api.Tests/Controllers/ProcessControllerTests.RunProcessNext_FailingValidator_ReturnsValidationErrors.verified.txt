@@ -131,6 +131,16 @@
       HasParent: true
     },
     {
+      Name: ProcessReader.GetAltinnTaskExtension,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
+      Name: ProcessReader.GetFlowElement,
+      IdFormat: W3C,
+      HasParent: true
+    },
+    {
       Name: ProcessReader.GetFlowElement,
       IdFormat: W3C,
       HasParent: true
@@ -177,7 +187,7 @@
           validation.issue_count: 0
         },
         {
-          validator.remove_hidden_data: false
+          validator.remove_hidden_data: true
         },
         {
           validator.source: Expression

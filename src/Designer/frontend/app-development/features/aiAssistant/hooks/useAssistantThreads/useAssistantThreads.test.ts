@@ -156,7 +156,7 @@ describe('useAssistantThreads', () => {
       content: 'Reply',
       createdAt: '2025-01-01T00:00:00Z',
       filesChanged: ['src/a.ts'],
-      sources: [{ tool: 'search', title: 'Doc' }],
+      sources: [{ title: 'Doc' }],
     };
 
     const { result } = renderUseAssistantThreads();
@@ -173,7 +173,7 @@ describe('useAssistantThreads', () => {
         allowAppChanges: undefined,
         attachmentFileNames: undefined,
         filesChanged: ['src/a.ts'],
-        sources: [{ tool: 'search', title: 'Doc' }],
+        sources: [{ title: 'Doc' }],
       },
     });
   });

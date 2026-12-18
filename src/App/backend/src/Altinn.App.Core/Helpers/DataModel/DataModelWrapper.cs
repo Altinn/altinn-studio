@@ -7,8 +7,7 @@ namespace Altinn.App.Core.Helpers.DataModel;
 /// <summary>
 /// Get data fields from a model, using string keys (like "Bedrifter[1].Ansatte[1].Alder")
 /// </summary>
-[Obsolete("Will be removed in v9 use Altinn.App.Core.Helpers.DataModel.FormDataWrapperFactory instead")]
-public class DataModelWrapper
+internal class DataModelWrapper
 {
     private readonly object _dataModel;
 
@@ -409,7 +408,7 @@ public class DataModelWrapper
     /// <summary>
     /// Set the value of a field in the model to default (null)
     /// </summary>
-    public void RemoveField(string field, RowRemovalOption rowRemovalOption)
+    public void RemoveField(string field)
     {
         var fieldSplit = field.Split('.');
         var keys = fieldSplit[0..^1];
@@ -444,19 +443,7 @@ public class DataModelWrapper
                 );
             }
 
-            switch (rowRemovalOption)
-            {
-                case RowRemovalOption.DeleteRow:
-                    listValue.RemoveAt(lastGroupIndex.Value);
-                    break;
-                case RowRemovalOption.SetToNull:
-                    var genericType = listValue.GetType().GetGenericArguments().FirstOrDefault();
-                    var nullValue = genericType?.IsValueType == true ? Activator.CreateInstance(genericType) : null;
-                    listValue[lastGroupIndex.Value] = nullValue;
-                    break;
-                case RowRemovalOption.Ignore:
-                    return;
-            }
+            listValue.RemoveAt(lastGroupIndex.Value);
         }
         else
         {

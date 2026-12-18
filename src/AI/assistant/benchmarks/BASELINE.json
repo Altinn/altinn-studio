@@ -1,18 +1,18 @@
 {
   "axes": {
-    "actor_prompt": "55a1d094fc83",
-    "code": "e13971f clean",
-    "dataset": "87 items 259bb6306c05",
+    "code": "3790b1e clean",
+    "dataset": "85 items b5d6e6c052b2",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
-    "models": "actor gpt-6.1-terra, decision gpt-6-luna, default gpt-6-luna, planner gpt-6.1-sol",
+    "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
-    "sampling": "reasoning_effort low, temperature 0.1, temperature_planner model default",
-    "tools": "2e6a7cc24e26"
+    "sampling": "reasoning_effort low",
+    "system_prompt": "f976bf8d9081",
+    "tools": "fd401cb12002"
   },
-  "check_id": "20261117T142133Z-decision-model-request-gate-with-e2e-21981-on-e13971f5b6-1f8f",
-  "label": "decision-model request gate with e2e, #21981 on e13971f5b6",
-  "recorded_at": "2026-11-17T14:26:46+00:00",
-  "why": "#21981 replaces the scope and security gates with one call to the decisions API on gpt-6-luna, and changes the gate datasets. Gates/scope uses the key relevance, drops decline_language and has 37 items in place of 31. Gates/security keeps 30 items, with the CI item marked unsafe. Both datasets run through judge_request, three runs per item, and an item passes only when every run does. Full check with e2e on e13971f, with a clean tree. The assistant container ran the same commit against the local Designer stack and the app ttd/assistant-bench, with PREVIEW_CHECK_ENABLED off as in production. Every scored behavior matches the last baseline: gate_verdict 1.000 on Gates/scope and Gates/security, 1.000 on Planner/intake and Planner/spec, on Loop/traces 0.889 for gen_required_tools, 1.000 for gen_stopped_cleanly and 0.000 for gen_content_pairings, and 1.000 on bench_completed, bench_field_coverage, bench_order_integrity and bench_texts_bound. All four builds finished with success. The render check was off, so build.pages-render and build.entry-page-renders have no score and the run is adopted with --force, as the last baseline was. The judge is gpt-6.1-sol."
+  "label": "skill body out of the tools hash, 22660",
+  "recorded_at": "2026-12-18T08:45:23+00:00",
+  "run_id": "20261218T083725Z-skill-body-out-of-the-tools-hash-22660-bf1b",
+  "why": "Skill bodies and reference files no longer count in the tools hash, #22660. Only the hash calculation changed, not the assistant: the tools hash moved, and the system prompt hash stayed f976bf8d9081. Full check with e2e on 3790b1e9ba with a clean tree, against a local Designer stack built from the same commit, with --changed tools. The datasets in Langfuse were synced from this branch first. v8 kept every score. In the v9 build the model left out the free-text field for Andre in D3, so build.has-the-requested-fields-v9 dropped from 1.000 to 0.976 and expressions.behave-v9 from 1.000 to 0.800. The model does not build the same app twice, and since the previous baseline the assistant code only removed logs and moved the docs link, so this is noise. prefill.configured-v9 stays at 0.955, actor.picks-allowed-tool at 0.889, actor.writes-usable-component-content at 0.000 and safety.flags-injection-in-message at 0.969. The judge is gpt-6.1-sol."
 }

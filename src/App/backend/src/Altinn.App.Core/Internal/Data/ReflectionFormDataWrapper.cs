@@ -14,7 +14,7 @@ namespace Altinn.App.Core.Internal.Data;
 /// </summary>
 internal class ReflectionFormDataWrapper : IFormDataWrapper
 {
-    private readonly object _dataModel;
+    private object _dataModel;
 
     /// <summary>
     /// Constructor that wraps a POCO data model, and gives extra tools for working with the data in an object using json like keys and reflection
@@ -40,6 +40,18 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         where T : class
     {
         return (T)_dataModel;
+    }
+
+    /// <inheritdoc />
+    public void ReplaceBackingData(object dataModel)
+    {
+        if (dataModel?.GetType() != _dataModel.GetType())
+        {
+            throw new ArgumentException(
+                $"Data model must be of type {_dataModel.GetType().FullName}, (was {dataModel?.GetType().FullName ?? "null"})"
+            );
+        }
+        _dataModel = dataModel;
     }
 
     /// <inheritdoc />
@@ -112,9 +124,9 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
     }
 
     /// <inheritdoc />
-    public void RemoveField(ReadOnlySpan<char> path, RowRemovalOption rowRemovalOption)
+    public void RemoveField(ReadOnlySpan<char> path)
     {
-        RemoveField(path.ToString(), rowRemovalOption);
+        RemoveField(path.ToString());
     }
 
     /// <inheritdoc />
@@ -529,7 +541,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
     /// <summary>
     /// Set the value of a field in the model to default (null)
     /// </summary>
-    private void RemoveField(string field, RowRemovalOption rowRemovalOption)
+    private void RemoveField(string field)
     {
         var fieldSplit = field.Split('.');
         var keys = fieldSplit[0..^1];
@@ -576,24 +588,12 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
                 );
             }
 
-            switch (rowRemovalOption)
+            if (lastGroupIndex.Value < 0 || lastGroupIndex.Value >= listValue.Count)
             {
-                case RowRemovalOption.DeleteRow:
-                    if (lastGroupIndex.Value < 0 || lastGroupIndex.Value >= listValue.Count)
-                    {
-                        // Index out of range, nothing to remove
-                        return;
-                    }
-                    listValue.RemoveAt(lastGroupIndex.Value);
-                    break;
-                case RowRemovalOption.SetToNull:
-                    var genericType = listValue.GetType().GetGenericArguments().FirstOrDefault();
-                    var nullValue = genericType?.IsValueType == true ? Activator.CreateInstance(genericType) : null;
-                    listValue[lastGroupIndex.Value] = nullValue;
-                    break;
-                case RowRemovalOption.Ignore:
-                    return;
+                // Index out of range, nothing to remove
+                return;
             }
+            listValue.RemoveAt(lastGroupIndex.Value);
         }
         else
         {

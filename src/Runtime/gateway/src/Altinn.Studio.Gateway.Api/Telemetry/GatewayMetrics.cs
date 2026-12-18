@@ -6,7 +6,9 @@ namespace Altinn.Studio.Gateway.Api.Telemetry;
 /// <summary>
 /// Counts the gateway's units of work that the HTTP metrics don't show: the Flux webhook and the metrics endpoints
 /// answer 200 even when the work behind them failed. Spans record the same outcomes, but counts come from metrics.
-/// A failure carries <c>error.type</c>.
+/// A failure carries <c>error.type</c>, a deploy event the gateway chose not to pass on carries
+/// <c>altinn.gateway.deploy_event.skipped</c>, and a failed install that Flux will try again carries
+/// <c>altinn.gateway.deploy_event.will_retry</c>.
 /// </summary>
 internal sealed class GatewayMetrics
 {
@@ -24,7 +26,7 @@ internal sealed class GatewayMetrics
         _deployEvents = meter.CreateCounter<long>(
             DeployEventsMetricName,
             unit: "{event}",
-            description: "Flux install, upgrade and uninstall events for an app, passed on to Designer."
+            description: "Flux install, upgrade and uninstall events for an app, and whether Designer got them."
         );
         _azureMonitorQueryDuration = meter.CreateHistogram(
             AzureMonitorQueryDurationMetricName,
@@ -41,8 +43,16 @@ internal sealed class GatewayMetrics
 
     /// <param name="fluxReason">The Flux event's reason, one of the install, upgrade and uninstall outcomes.</param>
     /// <param name="originEnvironment">The Studio environment the app was deployed from, when the event names it.</param>
-    /// <param name="errorType">Why the event wasn't passed on, or null when Designer got it.</param>
-    public void RecordDeployEvent(string fluxReason, string? originEnvironment, string? errorType)
+    /// <param name="errorType">Why passing the event on failed, or null when it didn't fail.</param>
+    /// <param name="skipped">Why the gateway chose not to pass the event on, or null when it passed it on.</param>
+    /// <param name="willRetry">Whether the event is a failed install that Flux will try again.</param>
+    public void RecordDeployEvent(
+        string fluxReason,
+        string? originEnvironment,
+        string? errorType,
+        string? skipped,
+        bool willRetry = false
+    )
     {
         TagList tags = new() { { ServiceTelemetry.Attributes.FluxReason, fluxReason } };
         if (originEnvironment is not null)
@@ -52,6 +62,14 @@ internal sealed class GatewayMetrics
         if (errorType is not null)
         {
             tags.Add(ServiceTelemetry.Attributes.ErrorType, errorType);
+        }
+        if (skipped is not null)
+        {
+            tags.Add(ServiceTelemetry.Attributes.DeployEventSkipped, skipped);
+        }
+        if (willRetry)
+        {
+            tags.Add(ServiceTelemetry.Attributes.DeployEventWillRetry, true);
         }
         _deployEvents.Add(1, tags);
     }

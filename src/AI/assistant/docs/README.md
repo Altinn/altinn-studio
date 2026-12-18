@@ -1,6 +1,6 @@
 # Studio Assistant architecture
 
-Studio Assistant reads an Altinn app repository, calls a language model in a loop, and lets the model use tools. The tools read files, change files, validate them, and commit the result to a separate branch. A benchmark workbench in the same folder measures the agent before a change goes to production.
+Studio Assistant reads an Altinn app repository, calls a language model in a loop, and lets the model use tools. The tools read files, change files, validate them, and commit the result to a separate branch. A benchmark in the same folder measures the agent before a change goes to production.
 
 These pages explain the service at four levels. Each level goes one step deeper.
 
@@ -14,7 +14,7 @@ These pages explain the service at four levels. Each level goes one step deeper.
 Each module page starts with the code paths it describes, so update the page when you change that code.
 
 - [API layer](modules/api.md)
-- [Graph: request gate, intake, spec and the loop node](modules/graph.md)
+- [Runner: request gate, spec and the loop](modules/graph.md)
 - [Core loop and model adapters](modules/core-loop.md)
 - [Tools](modules/tools.md)
 - [Prompt and skills](modules/prompt-and-skills.md)
@@ -25,4 +25,5 @@ Each module page starts with the code paths it describes, so update the page whe
 - [Traces and usage](modules/observability.md)
 - [Benchmarks](modules/benchmarks.md)
 
-[AGENTS.md](AGENTS.md) has the rules for writing these pages.
+[AGENTS.md](AGENTS.md) has the rules for writing these pages. [coding-standards.md](coding-standards.md) has the rules
+for the assistant's code.

@@ -10,7 +10,9 @@ using Altinn.Studio.Designer.Models.App;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.Validation;
 using Microsoft.AspNetCore.Mvc;
+using AppKeyword = Altinn.Platform.Storage.Interface.Models.Keyword;
 using ResourceType = Altinn.Studio.Designer.Enums.ResourceType;
+using ServiceKeyword = Altinn.Studio.Designer.Models.Keyword;
 
 namespace Altinn.Studio.Designer.Services.Implementation.Validation;
 
@@ -156,12 +158,15 @@ public static class AltinnAppServiceResourceValidator
 
 public static class ApplicationMetadataMapper
 {
+    public static string ToServiceResourceIdentifier(string? applicationId) =>
+        "app_" + applicationId?.Replace('/', '_');
+
     public static ServiceResource ToServiceResource(this ApplicationMetadata applicationmetadata)
     {
         return new ServiceResource
         {
             ResourceType = ResourceType.AltinnApp,
-            Identifier = "app_" + applicationmetadata?.Id?.Replace('/', '_'),
+            Identifier = ToServiceResourceIdentifier(applicationmetadata?.Id),
             ResourceReferences = new()
             {
                 new()
@@ -177,6 +182,7 @@ public static class ApplicationMetadataMapper
             RightDescription = applicationmetadata?.Access?.RightDescription?.ToDictionary(),
             Delegable = applicationmetadata?.Access?.Delegable,
             Visible = applicationmetadata?.Access?.Visible,
+            Keywords = applicationmetadata?.Keywords?.ToServiceKeywords(),
         };
     }
 
@@ -248,6 +254,16 @@ public static class ApplicationMetadataMapper
         }
 
         return dict;
+    }
+
+    public static List<ServiceKeyword> ToServiceKeywords(this List<AppKeyword> keywords)
+    {
+        return
+        [
+            .. keywords
+                .Where(keyword => !string.IsNullOrWhiteSpace(keyword?.Word))
+                .Select(keyword => new ServiceKeyword { Word = keyword.Word, Language = keyword.Language }),
+        ];
     }
 
     public static List<ContactPoint> ToServiceContactPoints(this List<AppMetadataContactPoint> contactPoints)

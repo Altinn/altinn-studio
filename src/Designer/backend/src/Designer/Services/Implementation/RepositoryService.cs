@@ -144,10 +144,16 @@ public class RepositoryService : IRepository
             appTemplate.AppPath,
             _settings.GetAppFolderName()
         );
-        CopyFileToApp(serviceMetadata.Org, serviceMetadata.RepositoryName, appTemplate, _settings.DockerfileFileName);
         CopyFileToApp(serviceMetadata.Org, serviceMetadata.RepositoryName, appTemplate, _settings.AppSlnFileName);
         CopyFileToApp(serviceMetadata.Org, serviceMetadata.RepositoryName, appTemplate, _settings.GitIgnoreFileName);
-        CopyFileToApp(serviceMetadata.Org, serviceMetadata.RepositoryName, appTemplate, _settings.DockerIgnoreFileName);
+        // A template without a Dockerfile gives apps that the build builds with Studio's default one.
+        foreach (string fileName in new[] { _settings.DockerfileFileName, _settings.DockerIgnoreFileName })
+        {
+            if (File.Exists(Path.Combine(appTemplate.RootPath, fileName)))
+            {
+                CopyFileToApp(serviceMetadata.Org, serviceMetadata.RepositoryName, appTemplate, fileName);
+            }
+        }
         CopyFileToApp(serviceMetadata.Org, serviceMetadata.RepositoryName, appTemplate, _settings.EditorConfigFileName);
         CopyFileToApp(
             serviceMetadata.Org,
@@ -1109,9 +1115,9 @@ public class RepositoryService : IRepository
 
                 directory.Delete(true);
             }
-            catch
+            catch (Exception exception)
             {
-                _logger.LogWarning("Failed to delete repository {Repo} for org {Org}.", repo, org);
+                _logger.LogWarning(exception, "Failed to delete repository {Repo} for org {Org}.", repo, org);
             }
         });
     }

@@ -13,7 +13,12 @@ namespace Altinn.Studio.Common.Domain;
 /// display names, an organization number, a homepage, a logo and contact details. A service owner can have several
 /// codes, and this is what the registry has for one of them.
 /// </remarks>
-public sealed class ServiceOwner
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed class ServiceOwner
 {
     private readonly HashSet<RuntimeEnvironment> _environments;
 

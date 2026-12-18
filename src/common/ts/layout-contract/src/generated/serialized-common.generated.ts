@@ -1,4 +1,4 @@
-import { IRawDataModelBinding } from '@app/layout-contract/generated/common.generated';
+import { IRawDataModelBinding } from './common.generated';
 
 export interface IDataModelBindingsLikert {
   answer: IRawDataModelBinding;
@@ -19,4 +19,4 @@ export interface IDataModelBindingsSimple {
   simpleBinding: IRawDataModelBinding;
 }
 
-// Source hash: a7dd79c4b2745286c4e450c472de0793838cecd38fc4e677aac7d9b85398a191
+// Source hash: c6d365fb2a15418d46e5c45bb7d4104a1d5ee34c02a1f367d8586a4003108922

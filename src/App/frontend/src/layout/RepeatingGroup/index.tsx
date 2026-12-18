@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import { forwardRef } from 'react';
 import type { JSX } from 'react';
 
 import type {
@@ -61,6 +61,14 @@ export class RepeatingGroup extends RepeatingGroupDef implements ValidateCompone
   }
 
   useIsRequired(config: CompExternal<'RepeatingGroup'>): boolean {
+    return this.isRequired(config);
+  }
+
+  canBeRequired(config: CompExternal<'RepeatingGroup'>): boolean {
+    return this.isRequired(config);
+  }
+
+  private isRequired(config: CompExternal<'RepeatingGroup'>): boolean {
     return config.minCount !== undefined && config.minCount > 0;
   }
 

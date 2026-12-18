@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompIFrameExternal extends ComponentBase {
   type: 'IFrame';
@@ -48,4 +46,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: IFrameSummaryOverridesWithRef;
 };
 
-// Source hash: f1b624d84645693cb2bbae5117e4d8b0594b3d2d166724eae6252b0b5adfb0d7
+// Source hash: 8721fa28bfb8e886985c2278e7ed235d24a1e8560b71d6b3ec61ee138c48703f

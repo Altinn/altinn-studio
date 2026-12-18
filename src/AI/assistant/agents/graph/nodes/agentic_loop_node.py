@@ -1,4 +1,4 @@
-"""Agentic-loop graph node: builds the prompt and tool registry, runs the loop,
+"""The agentic loop step: builds the prompt and tool registry, runs the loop,
 bridges its events to the EventSink, and reflects the outcome onto AgentState.
 
 `state.allow_app_changes` gates the write tools, so a read-only run can still
@@ -25,7 +25,7 @@ from agents.core import (
     LayoutPropsTool,
     LoopContext,
     LoopResult,
-    PreviewRenderCheckTool,
+    PolicySubjectsTool,
     ReadFileTool,
     ScanRepoTool,
     SessionContext,
@@ -48,7 +48,7 @@ from agents.core import (
 from agents.graph.state import AgentState
 from agents.services.events import AgentEvent, permission_broker, sink
 from agents.services.git import git_ops, repo_manager
-from shared.config.base_config import get_config
+from shared.telemetry import ERROR_TYPE, error_type
 from shared.utils.langfuse_utils import get_current_trace_id
 from shared.utils.logging_utils import get_logger
 from shared.utils.recent_turns import HISTORY_MAX_TURNS, truncate_to_history_limit
@@ -70,6 +70,7 @@ _TOOL_STATUS_MESSAGES = {
 
 _ALTINN_TOOL_LABELS = {
     "altinn_layout_props": "Slår opp komponent",
+    "altinn_policy_subjects": "Slår opp tilgangspakker og roller",
     "altinn_datamodel_sync": "Synkroniserer datamodell",
 }
 
@@ -132,6 +133,7 @@ _TOOL_PHASES: dict[str, str] = {
     "skill": _PHASE_READING,
     "web_fetch": _PHASE_READING,
     "altinn_layout_props": _PHASE_READING,
+    "altinn_policy_subjects": _PHASE_READING,
     "edit_file": _PHASE_WRITING,
     "write_file": _PHASE_WRITING,
     "discard_file_changes": _PHASE_WRITING,
@@ -194,10 +196,7 @@ def _framed_turn(state: AgentState, message: str) -> tuple[str, list]:
 
 
 async def handle(state: AgentState) -> AgentState:
-    log.info("🤖 Agentic loop node executing")
-
     app_version_profile = detect_app_version_profile(state.repo_path)
-    log.info("App version for session %s: v%s", state.session_id, app_version_profile.major_version)
 
     session = SessionContext(
         session_id=state.session_id,
@@ -212,11 +211,6 @@ async def handle(state: AgentState) -> AgentState:
     system_prompt = build_system_prompt(session, skill_listing=format_skill_listing(skills))
 
     registry = _build_registry(skills)
-    log.info(
-        "🧰 Loop registry has %d tools: %s",
-        len(registry),
-        ", ".join(registry.names()),
-    )
 
     ctx = LoopContext(
         session_id=state.session_id,
@@ -251,16 +245,6 @@ async def handle(state: AgentState) -> AgentState:
     )
 
     _apply_result_to_state(state, result, ctx)
-    if state.allow_app_changes:
-        result = await _repair_render_failures(
-            state,
-            result,
-            ctx,
-            registry=registry,
-            adapter=adapter,
-            system_prompt=system_prompt,
-            on_event=on_event,
-        )
     _record_response(state, result, ctx)
     if result.reason is TerminationReason.CANCELLED:
         return state
@@ -271,10 +255,7 @@ async def handle(state: AgentState) -> AgentState:
 
 
 def _record_response(state: AgentState, result: LoopResult, ctx: LoopContext) -> None:
-    """Record the response for the trace output.
-
-    Call this function after the repair round, because the model can commit in that round.
-    """
+    """Record the response for the trace output."""
     state.assistant_response = {
         "text": result.final_text,
         "sources": ctx.extras.get("sources", []),
@@ -310,78 +291,10 @@ def _unsaved_files(ctx: LoopContext) -> list[str]:
     try:
         return sorted({*git_ops.uncommitted_files(ctx.repo_path), *git_ops.unpushed_files(ctx.repo_path)})
     except (OSError, subprocess.SubprocessError) as exc:
-        log.warning("Cannot read the clone of session %s. The node uses the edit list: %s", ctx.session_id, exc)
-        return sorted(ctx.extras.get("changed_files") or set())
-
-
-MAX_RENDER_REPAIR_ROUNDS = 1
-
-
-async def _repair_render_failures(
-    state: AgentState,
-    result: LoopResult,
-    ctx: LoopContext,
-    *,
-    registry,
-    adapter,
-    system_prompt: str,
-    on_event,
-) -> LoopResult:
-    """Do a render check of the pushed app, and send failures to the model.
-
-    The prompt tells the model to do the check. But a check that the model did
-    not do looks the same as a check that passed. The check renders the remote
-    session branch, thus it runs only if that branch has all edits. Return the
-    last loop result.
-    """
-    if _PREVIEW_CHECK_TOOL not in registry:
-        return result
-    if result.reason is TerminationReason.CANCELLED or not ctx.extras.get("session_pushed") or _unsaved_files(ctx):
-        return result
-
-    check = PreviewRenderCheckTool()
-    args = check.input_schema.model_validate({})
-    for attempt in range(MAX_RENDER_REPAIR_ROUNDS + 1):
-        try:
-            outcome = await check.run(args, ctx)
-        except Exception:
-            log.exception("Render check raised for session %s", state.session_id)
-            return result
-        if outcome.metadata.get("unavailable") or not outcome.is_error:
-            return result
-        if sink.is_cancelled(state.session_id):
-            return result
-        if attempt == MAX_RENDER_REPAIR_ROUNDS:
-            log.warning(
-                "Render check still failing for session %s after %s repair round(s)",
-                state.session_id,
-                MAX_RENDER_REPAIR_ROUNDS,
-            )
-            state.tests_passed = False
-            state.verify_notes = [f"A page still fails to render after {MAX_RENDER_REPAIR_ROUNDS} repair round(s)."]
-            if _unsaved_files(ctx):
-                state.verify_notes.append(
-                    "A repair round was never committed, so the last check ran against the previous commit."
-                )
-            return result
-
-        log.info("Render check failed for session %s; asking the model to fix", state.session_id)
-        repair_message, history = _framed_turn(state, outcome.content)
-        result = await run_loop(
-            user_message=repair_message,
-            system_prompt=system_prompt,
-            registry=registry,
-            adapter=adapter,
-            ctx=ctx,
-            max_turns=_DEFAULT_MAX_TURNS,
-            is_cancelled=lambda: sink.is_cancelled(state.session_id),
-            on_event=on_event,
-            history=history,
+        log.warning(
+            "Git could not read the clone, so the tools' list of edits is used", extra={ERROR_TYPE: error_type(exc)}
         )
-        _apply_result_to_state(state, result, ctx)
-        if result.reason is TerminationReason.CANCELLED:
-            return result
-    return result
+        return sorted(ctx.extras.get("changed_files") or set())
 
 
 def _augment_goal_for_missing_spec(state: AgentState) -> str:
@@ -391,11 +304,6 @@ def _augment_goal_for_missing_spec(state: AgentState) -> str:
     goal = state.user_goal or ""
     if state.form_spec is not None or not state.attachments:
         return goal
-    log.warning(
-        "Loop starting without a form_spec despite %d attachment(s); "
-        "asking the model to stop and request the field list.",
-        len(state.attachments),
-    )
     notice = (
         "⚠️ Spec extraction did not produce a form spec for the attached "
         "file(s).  You do NOT have the field list.  Do not invent fields "
@@ -406,22 +314,15 @@ def _augment_goal_for_missing_spec(state: AgentState) -> str:
     return f"{notice}\n\n---\n\n{goal}"
 
 
-_PREVIEW_CHECK_TOOL = "preview_render_check"
-
-
 def _build_registry(skills: list[Skill]) -> ToolRegistry:
     """Register every tool available in workflow mode, all in-process."""
-    # The render check works only with the local Designer stack.
-    preview_check = get_config().PREVIEW_CHECK_ENABLED
     registry = ToolRegistry()
     for tool in _internal_tools(skills):
-        if tool.name != _PREVIEW_CHECK_TOOL or preview_check:
-            registry.register(tool)
+        registry.register(tool)
     return registry
 
 
 def _internal_tools(skills: list[Skill]) -> list[Tool]:
-    """Every tool that exists.  `_build_registry` decides which ones the model gets."""
     return [
         ScanRepoTool(),
         ReadFileTool(),
@@ -430,9 +331,9 @@ def _internal_tools(skills: list[Skill]) -> list[Tool]:
         DiscardFileChangesTool(),
         VerifyChangesTool(),
         CommitSessionBranchTool(),
-        PreviewRenderCheckTool(),
         SkillTool(skills),
         LayoutPropsTool(),
+        PolicySubjectsTool(),
         DatamodelSyncTool(),
         WebFetchTool(),
     ]
@@ -541,18 +442,6 @@ def _make_event_bridge(session_id: str) -> EventCallback:
             delta_state["pending_text"] = ""
         elif event == "terminated":
             _flush_pending_delta()
-            log.info(
-                "🛑 Loop terminated for session %s: reason=%s",
-                session_id,
-                payload.get("reason"),
-            )
-        elif event == "compacted":
-            log.info(
-                "📦 Loop compacted history for session %s: %d → %d",
-                session_id,
-                payload.get("from", 0),
-                payload.get("to", 0),
-            )
 
     return on_event
 
@@ -589,22 +478,13 @@ def _emit_workflow_completion(
         "sources": _sources_the_user_can_open(ctx),
     }
     if security_notice:
-        log.warning(
-            "Prompt injection reported by the model for session %s: %s",
-            state.session_id,
-            security_notice,
-        )
+        log.warning("The model reported an instruction in content the user supplied")
         # The alert tells the user a document they uploaded carried the
         # instruction, so it must not fire when there was no document.
         if _turn_carried_attachment_content(state):
             # Only the flag crosses into Designer; attacker-influenced prose is
             # never rendered to the user.
             message_data["attachmentInstructionFlagged"] = True
-        else:
-            log.warning(
-                "Ignoring the report for session %s: the turn had no attachment content",
-                state.session_id,
-            )
     # A cancelled turn sends no final message. Thus the repo manager keeps the
     # push, and the final message of the next turn gives the branch.
     pushed_branch = repo_manager.get_repo_manager().take_unreported_push(state.session_id)
@@ -626,7 +506,7 @@ def _emit_workflow_completion(
         history_text = f"{summary}\n\n[{SECURITY_NOTICE_HISTORY_MARKER}]" if security_notice else summary
         sink.add_to_conversation_history(state.session_id, "assistant", history_text)
     except Exception:
-        log.exception("Failed to store assistant message in conversation history")
+        log.warning("Could not store the message in conversation history", exc_info=True)
 
     sink.send(
         AgentEvent(
@@ -727,8 +607,7 @@ def _final_summary_text(result: LoopResult, *, changes: str) -> str:
     if result.reason is TerminationReason.CANCELLED:
         return "Forespørselen ble avbrutt."
     if result.reason is TerminationReason.ERROR:
-        # The provider's own text names keys, endpoints and regions: log it, don't ship it.
-        log.error("Loop failed: %s", result.error or "unknown")
+        # The provider's own text names keys, endpoints and regions: don't ship it.
         return f"Noe gikk galt hos meg underveis, så jeg stoppet.  {changes}  Prøv igjen om litt."
     return "Ferdig."
 

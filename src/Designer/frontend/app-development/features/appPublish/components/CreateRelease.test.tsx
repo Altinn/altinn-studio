@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { CreateRelease } from './CreateRelease';
 import { textMock } from '@designer/testing/mocks/i18nMock';
-import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
+import { createQueryClientMock, queryClientConfigMock } from 'app-shared/mocks/queryClientMock';
 import {
   type ServicesContextProps,
   ServicesContextProvider,
@@ -14,6 +14,8 @@ import { BuildResult } from 'app-shared/types/Build';
 import { TestAppRouter } from '@designer/testing/testRoutingUtils';
 import { FeatureFlagsContextProvider } from '@designer/feature-flags';
 import type { OrgList } from 'app-shared/types/OrgList';
+import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
+import type { ApiProblem } from 'app-shared/types/api/ApiError';
 
 const orgListWithTestOrg: OrgList = {
   orgs: {
@@ -29,7 +31,52 @@ const orgListWithTestOrg: OrgList = {
 
 const branchName = 'feature/new-page';
 
-const renderCreateRelease = (queries?: Partial<ServicesContextProps>) => {
+const problemText = (kind: string, values: Record<string, unknown>): string =>
+  String(
+    textMock(`api_errors.problems.${kind}`, {
+      ...values,
+      interpolation: { escapeValue: false },
+    } as never),
+  );
+
+const versionField = () =>
+  screen.getByLabelText(textMock('app_create_release.release_version_number'));
+const descriptionField = () =>
+  screen.getByLabelText(textMock('app_create_release.release_description'));
+const buildButton = () =>
+  screen.getByRole('button', { name: textMock('app_create_release.build_version') });
+
+const refusal = () =>
+  createApiErrorMock(400, 'AppSpecInvalid', undefined, [
+    { kind: 'Empty', path: '/spec', values: {} },
+  ]);
+
+// A release that Studio is still creating, until the test settles it.
+const pendingRelease = () => {
+  const release = Promise.withResolvers<void>();
+  const createRelease = vi.fn().mockReturnValueOnce(release.promise);
+  return { release, createRelease };
+};
+
+const buildVersion = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(
+    screen.getByLabelText(textMock('app_create_release.release_version_number')),
+    'v1',
+  );
+  await user.type(
+    screen.getByLabelText(textMock('app_create_release.release_description')),
+    'Ny versjon',
+  );
+  await user.click(
+    screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
+  );
+};
+
+// Only a client the provider makes itself shows the toasts of failed requests.
+const renderCreateRelease = (
+  queries?: Partial<ServicesContextProps>,
+  { withToasts = false }: { withToasts?: boolean } = {},
+) => {
   const allQueries: ServicesContextProps = {
     ...queriesMock,
     ...queries,
@@ -38,7 +85,11 @@ const renderCreateRelease = (queries?: Partial<ServicesContextProps>) => {
   render(
     <FeatureFlagsContextProvider value={{ flags: [] }}>
       <TestAppRouter>
-        <ServicesContextProvider {...allQueries} client={createQueryClientMock()}>
+        <ServicesContextProvider
+          {...allQueries}
+          client={withToasts ? undefined : createQueryClientMock()}
+          clientConfig={queryClientConfigMock}
+        >
           <CreateRelease branchName={branchName} />
         </ServicesContextProvider>
       </TestAppRouter>
@@ -196,8 +247,11 @@ describe('CreateRelease', () => {
         body: newVersionDescription,
         targetCommitish: mockCommitId,
         branch: branchName,
+        appStatus: 'UnderDevelopment',
       });
     });
+    await waitFor(() => expect(inputVersionNumber).toHaveValue(''));
+    expect(descriptionInput).toHaveValue('');
   });
 
   it('does not create a release when the latest commit on the branch cannot be fetched', async () => {
@@ -212,12 +266,88 @@ describe('CreateRelease', () => {
       textMock('app_create_release.release_version_number'),
     );
     await user.type(inputVersionNumber, 'v1');
+
     await user.click(
       screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
     );
 
     expect(mockCreateRelease).not.toHaveBeenCalled();
     expect(inputVersionNumber).toHaveValue('v1');
+  });
+
+  it('selects under development when the app has no status', async () => {
+    renderCreateRelease();
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', {
+          name: textMock('app_create_release.app_status_under_development'),
+        }),
+      ).toBeChecked(),
+    );
+    expect(
+      screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
+    ).not.toBeChecked();
+  });
+
+  it('disables the status and the build button until the app metadata has loaded', async () => {
+    const user = userEvent.setup();
+    renderCreateRelease({ getAppMetadata: () => new Promise(() => {}) });
+
+    await user.type(
+      screen.getByLabelText(textMock('app_create_release.release_version_number')),
+      'v2',
+    );
+
+    const statusRadios = screen.getAllByRole('radio');
+    statusRadios.forEach((radio) => {
+      expect(radio).toBeDisabled();
+      expect(radio).not.toBeChecked();
+    });
+    expect(
+      screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
+    ).toBeDisabled();
+  });
+
+  it('selects the status the app already has', async () => {
+    renderCreateRelease({
+      getAppMetadata: () => Promise.resolve({ id: `${org}/${app}`, org, status: 'Completed' }),
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
+      ).toBeChecked(),
+    );
+  });
+
+  it('sends the selected status when building', async () => {
+    const user = userEvent.setup();
+    const mockCommitId = '123';
+    const mockCreateRelease = vi.fn();
+    renderCreateRelease({
+      getBranchStatus: () => Promise.resolve({ commit: { id: mockCommitId } } as never),
+      createRelease: mockCreateRelease,
+    });
+
+    await user.type(
+      screen.getByLabelText(textMock('app_create_release.release_version_number')),
+      'v2',
+    );
+    await user.click(
+      screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
+    );
+
+    await waitFor(() =>
+      expect(mockCreateRelease).toHaveBeenCalledWith(
+        org,
+        app,
+        expect.objectContaining({ tagName: 'v2', appStatus: 'Completed' }),
+      ),
+    );
   });
 
   it('disables build version button when tag name is invalid', async () => {
@@ -295,5 +425,208 @@ describe('CreateRelease', () => {
         screen.getByText(textMock('app_create_release.validation_warning_message')),
       ).toBeInTheDocument();
     });
+  });
+  it('shows why Studio refuses a release in the form, without a toast, and keeps what was written', async () => {
+    const user = userEvent.setup();
+    const problems: ApiProblem[] = [
+      {
+        kind: 'MinAboveMax',
+        path: '/spec/scaling/horizontal/autoscaling',
+        range: { start: { line: 7, column: 9 }, end: { line: 8, column: 15 } },
+        values: { min: 5, max: 3 },
+      },
+      { kind: 'NotOneOf', path: '/spec/scaling', values: { choices: ['fixed', 'autoscaling'] } },
+      {
+        kind: 'UnknownField',
+        path: '/spec/scaling/single/replicas',
+        values: { name: 'replicas', known: [] },
+      },
+      { kind: 'NotYaml', path: '/', values: { reason: 'TabIndentation' } },
+    ];
+    renderCreateRelease(
+      {
+        getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+        createRelease: () =>
+          Promise.reject(createApiErrorMock(400, 'AppSpecInvalid', undefined, problems)),
+      },
+      { withToasts: true },
+    );
+
+    await buildVersion(user);
+
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.AppSpecInvalid') }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(textMock('api_errors.AppSpecInvalid'))).toHaveLength(1);
+    expect(screen.getByText('/spec/scaling/horizontal/autoscaling')).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('app_create_release.problem_line', { line: 7 }), { exact: false }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/app_create_release\.problem_line/)).toHaveLength(1);
+    expect(
+      screen.getByText(problemText('MinAboveMax', { min: 5, max: 3 }), { exact: false }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(problemText('NotOneOf', { choices: 'fixed, autoscaling' }), {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        problemText('UnknownField', { name: 'replicas', known: '', context: 'empty' }),
+        {
+          exact: false,
+        },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        problemText('NotYaml', { reason: 'TabIndentation', context: 'TabIndentation' }),
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(textMock('app_create_release.release_version_number')),
+    ).toHaveValue('v1');
+    expect(screen.getByLabelText(textMock('app_create_release.release_description'))).toHaveValue(
+      'Ny versjon',
+    );
+  });
+
+  it('builds one version at a time', async () => {
+    const user = userEvent.setup();
+    const { createRelease } = pendingRelease();
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease,
+    });
+
+    await buildVersion(user);
+    await waitFor(() => expect(createRelease).toHaveBeenCalledTimes(1));
+    await user.clear(versionField());
+    await user.type(versionField(), 'v2');
+
+    expect(buildButton()).toBeDisabled();
+  });
+
+  it('keeps what was written while Studio creates the release, and after it refuses it', async () => {
+    const user = userEvent.setup();
+    const { release, createRelease } = pendingRelease();
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease,
+    });
+
+    await buildVersion(user);
+    await waitFor(() => expect(createRelease).toHaveBeenCalledTimes(1));
+    expect(versionField()).toHaveValue('v1');
+    expect(descriptionField()).toHaveValue('Ny versjon');
+
+    release.reject(refusal());
+
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.AppSpecInvalid') }),
+    ).toBeInTheDocument();
+    expect(versionField()).toHaveValue('v1');
+    expect(descriptionField()).toHaveValue('Ny versjon');
+  });
+
+  it('keeps what was typed while Studio creates the release when it refuses it', async () => {
+    const user = userEvent.setup();
+    const { release, createRelease } = pendingRelease();
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease,
+    });
+
+    await buildVersion(user);
+    await waitFor(() => expect(createRelease).toHaveBeenCalledTimes(1));
+    await user.clear(versionField());
+    await user.type(versionField(), 'v2');
+    await user.type(descriptionField(), ' med rettelser');
+    release.reject(refusal());
+
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.AppSpecInvalid') }),
+    ).toBeInTheDocument();
+    expect(versionField()).toHaveValue('v2');
+    expect(descriptionField()).toHaveValue('Ny versjon med rettelser');
+    expect(buildButton()).toBeEnabled();
+  });
+
+  it('shows why an app without a Dockerfile is refused', async () => {
+    const user = userEvent.setup();
+    const problem: ApiProblem = { kind: 'NoBaseImageLine', values: { project: 'App/App.csproj' } };
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease: vi
+        .fn()
+        .mockRejectedValue(createApiErrorMock(400, 'DockerfileMissing', undefined, [problem])),
+    });
+
+    await buildVersion(user);
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.DockerfileMissing') }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(problemText('NoBaseImageLine', { project: 'App/App.csproj' })),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a refused runtime version until the next attempt', async () => {
+    const user = userEvent.setup();
+    const problem: ApiProblem = {
+      kind: 'ExportAttribute',
+      values: { file: '.gitattributes', attribute: 'export-ignore' },
+    };
+    const createRelease = vi
+      .fn()
+      .mockRejectedValueOnce(createApiErrorMock(400, 'RuntimeVersionUnclear', undefined, [problem]))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    renderCreateRelease(
+      {
+        getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+        createRelease,
+      },
+      { withToasts: true },
+    );
+
+    await buildVersion(user);
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.RuntimeVersionUnclear') }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(textMock('api_errors.RuntimeVersionUnclear'))).toHaveLength(1);
+    expect(
+      screen.getByText(
+        problemText('ExportAttribute', { file: '.gitattributes', attribute: 'export-ignore' }),
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
+    );
+    await waitFor(() => expect(createRelease).toHaveBeenCalledTimes(2));
+    expect(
+      screen.queryByText(textMock('api_errors.RuntimeVersionUnclear')),
+    ).not.toBeInTheDocument();
+  });
+
+  it('leaves any other failure to the toast, and empties the form', async () => {
+    const user = userEvent.setup();
+    renderCreateRelease(
+      {
+        getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+        createRelease: () => Promise.reject(createApiErrorMock(500)),
+      },
+      { withToasts: true },
+    );
+
+    await buildVersion(user);
+
+    expect(await screen.findByText(textMock('general.error_message'))).toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText(textMock('app_create_release.release_version_number')),
+    ).toHaveValue('');
   });
 });

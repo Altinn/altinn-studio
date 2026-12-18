@@ -6,10 +6,13 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Features.Signing.Helpers;
 using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Process.Elements.Base;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
@@ -46,6 +49,8 @@ internal class ProcessEngine : IProcessEngine
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
     private readonly IWorkflowEngineService _workflowEngineService;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
+    private readonly IAppMetadata _appMetadata;
+    private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessEngine"/> class.
@@ -76,6 +81,8 @@ internal class ProcessEngine : IProcessEngine
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _instanceClient = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
+        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
+        _taskFormDataCleaner = serviceProvider.GetRequiredService<TaskFormDataCleaner>();
     }
 
     /// <inheritdoc/>
@@ -203,16 +210,18 @@ internal class ProcessEngine : IProcessEngine
             language: language,
             cancellationToken: cancellationToken
         );
-        if (result.WorkflowFailure is null)
+        if (result.Failure is not { } failure)
         {
             return result.Instance;
         }
 
         throw new WorkflowExecutionFailedException(
             result.Instance,
-            result.WorkflowFailure,
-            result.ProcessStateCommitted,
-            CreateWorkflowFailureMessage(result.WorkflowFailure)
+            failure.WorkflowFailure,
+            failure.ProcessStateCommitted,
+            CreateWorkflowFailureMessage(failure.WorkflowFailure),
+            result.EnqueuedWorkflowId,
+            result.InstanceVersions
         );
     }
 
@@ -295,6 +304,14 @@ internal class ProcessEngine : IProcessEngine
             return retryingResult;
         }
 
+        // No workflow to resume: process/next starts the task again.
+        if (workflowStatus.ServiceTaskWithoutWorkflow)
+        {
+            ProcessChangeResult nextResult = await ProcessNext(request with { Action = null }, cancellationToken);
+            activity?.SetProcessChangeResult(nextResult);
+            return nextResult;
+        }
+
         if (
             workflowStatus.Status != WorkflowActivityStatus.Failed
             || (workflowStatus.Failure?.RetryTargetWorkflowId ?? workflowStatus.Failure?.WorkflowId)
@@ -318,16 +335,16 @@ internal class ProcessEngine : IProcessEngine
             cancellationToken
         );
 
-        if (workflowResult.WorkflowFailure is not null)
+        if (workflowResult.Failure is { } failure)
         {
             var failureResult = new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
             {
                 Success = false,
                 ErrorType = ProcessErrorType.Internal,
                 ErrorTitle = "Something went wrong while resuming the current task.",
-                ErrorMessage = CreateWorkflowFailureMessage(workflowResult.WorkflowFailure),
-                WorkflowFailure = workflowResult.WorkflowFailure,
-                ProcessStateOnFailure = workflowResult.ProcessStateCommitted ? workflowResult.Instance.Process : null,
+                ErrorMessage = CreateWorkflowFailureMessage(failure.WorkflowFailure),
+                WorkflowFailure = failure.WorkflowFailure,
+                ProcessStateOnFailure = failure.ProcessStateCommitted ? workflowResult.Instance.Process : null,
             };
             activity?.SetProcessChangeResult(failureResult);
             return failureResult;
@@ -421,12 +438,24 @@ internal class ProcessEngine : IProcessEngine
             return blockedResult;
         }
 
-        if (request.Action is not "reject")
+        // An idle instance in a service task has no workflow for it. Unless a reject abandons the task, process/next
+        // starts the task again. See WorkflowTaskStatus.ServiceTaskWithoutWorkflow.
+        bool restartServiceTask = isServiceTask && !rejectAllowedForTask;
+        if (
+            restartServiceTask
+            && await CheckServiceTaskRestart(instance, altinnTaskType, request.Action, cancellationToken) is { } refused
+        )
+        {
+            activity?.SetProcessChangeResult(refused);
+            return refused;
+        }
+
+        if (request.Action is not "reject" && !restartServiceTask)
         {
             if (request.Action is not null)
             {
                 (UserActionResult userActionResult, InstanceWithStorageMetadata? refreshedInstance) =
-                    await HandleUserAction(instance, request, versions, cancellationToken);
+                    await HandleUserAction(instance, currentTaskId, request, versions, cancellationToken);
 
                 if (userActionResult.ResultType is ResultType.Failure)
                 {
@@ -492,7 +521,9 @@ internal class ProcessEngine : IProcessEngine
         ProcessStateChange processStateChange;
         try
         {
-            processStateChange = await ComputeNextTransition(transitionData, processNextAction);
+            processStateChange = restartServiceTask
+                ? CreateTaskRestart(instance)
+                : await ComputeNextTransition(transitionData, processNextAction);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -521,23 +552,23 @@ internal class ProcessEngine : IProcessEngine
             cancellationToken
         );
 
-        if (workflowResult.WorkflowFailure?.Kind == WorkflowFailureKind.DependencyFailed)
+        if (workflowResult.Failure?.WorkflowFailure.Kind == WorkflowFailureKind.DependencyFailed)
         {
             ProcessChangeResult blockedResult = CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.ResumeRequired);
             activity?.SetProcessChangeResult(blockedResult);
             return blockedResult;
         }
 
-        if (workflowResult.WorkflowFailure is not null)
+        if (workflowResult.Failure is { } failure)
         {
             var failureResult = new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
             {
                 Success = false,
                 ErrorType = ProcessErrorType.Internal,
                 ErrorTitle = "Something went wrong while moving to the next task.",
-                ErrorMessage = CreateWorkflowFailureMessage(workflowResult.WorkflowFailure),
-                WorkflowFailure = workflowResult.WorkflowFailure,
-                ProcessStateOnFailure = workflowResult.ProcessStateCommitted ? workflowResult.Instance.Process : null,
+                ErrorMessage = CreateWorkflowFailureMessage(failure.WorkflowFailure),
+                WorkflowFailure = failure.WorkflowFailure,
+                ProcessStateOnFailure = failure.ProcessStateCommitted ? workflowResult.Instance.Process : null,
             };
             activity?.SetProcessChangeResult(failureResult);
             return failureResult;
@@ -578,6 +609,93 @@ internal class ProcessEngine : IProcessEngine
         return changeResult;
     }
 
+    /// <summary>
+    /// Why process/next does not start a service task without workflow again, or null when it does: an action the
+    /// task does not take, refused as v8 refused it, a task the process no longer declares as a service task, or a
+    /// workflow that still runs or must be resumed.
+    /// </summary>
+    private async Task<ProcessChangeResult?> CheckServiceTaskRestart(
+        Instance instance,
+        string altinnTaskType,
+        string? action,
+        CancellationToken cancellationToken
+    )
+    {
+        if (action is not (null or "write") && action != altinnTaskType)
+        {
+            return new ProcessChangeResult
+            {
+                Success = false,
+                ErrorType = ProcessErrorType.Conflict,
+                ErrorTitle = "User action not supported.",
+                ErrorMessage =
+                    $"Service tasks do not support running user actions. Received action {LogSanitizer.Sanitize(action)}.",
+            };
+        }
+
+        // The restart runs the task type stored on the instance. A deploy that removed the task, or made it another
+        // kind of element, would have it run for an element the process cannot move on from.
+        string? taskId = instance.Process?.CurrentTask?.ElementId;
+        if (_processReader.GetFlowElement(taskId) is not ServiceTask)
+        {
+            return new ProcessChangeResult
+            {
+                Success = false,
+                ErrorType = ProcessErrorType.Conflict,
+                ErrorTitle = "Service task not in the process.",
+                ErrorMessage =
+                    $"The process no longer declares {LogSanitizer.Sanitize(taskId)} as a service task, so it cannot "
+                    + "run again.",
+            };
+        }
+
+        WorkflowTaskStatus workflowStatus = await _workflowEngineService.ResolveWorkflowTaskStatus(
+            instance,
+            cancellationToken
+        );
+        if (workflowStatus.ServiceTaskWithoutWorkflow)
+        {
+            return null;
+        }
+
+        // An idle instance in a service task never reads as idle: without a workflow it is ServiceTaskWithoutWorkflow.
+        return CreateWorkflowBlockedResult(workflowStatus)
+            ?? throw new UnreachableException("An idle instance in a service task read as idle.");
+    }
+
+    /// <summary>
+    /// A transition from the current task to a new visit of it, which starts the task again without ending it.
+    /// </summary>
+    private static ProcessStateChange CreateTaskRestart(Instance instance)
+    {
+        ProcessState process = instance.Process ?? throw new ProcessException("Process is null");
+        ProcessElementInfo task = process.CurrentTask ?? throw new ProcessException("Current task is null");
+        ProcessState newProcessState = new()
+        {
+            Started = process.Started,
+            StartEvent = process.StartEvent,
+            CurrentTask = new ProcessElementInfo
+            {
+                Flow = (task.Flow ?? 0) + 1,
+                ElementId = task.ElementId,
+                Name = task.Name,
+                AltinnTaskType = task.AltinnTaskType,
+                FlowType = task.FlowType,
+            },
+        };
+        return new ProcessStateChange
+        {
+            OldProcessState = new ProcessState
+            {
+                Started = process.Started,
+                CurrentTask = task,
+                StartEvent = process.StartEvent,
+            },
+            NewProcessState = newProcessState,
+            Events = [CreateInstanceEvent(InstanceEventType.process_StartTask.ToString(), instance, newProcessState)],
+        };
+    }
+
     // Flow distinguishes a new visit when a gateway returns to the same task.
     private static bool HasAdvanced(ProcessState? oldProcessState, ProcessState? newProcessState)
     {
@@ -607,8 +725,7 @@ internal class ProcessEngine : IProcessEngine
             dataAccessor,
             currentTaskId,
             ignoredValidators: null,
-            onlyIncrementalValidators: null,
-            language: language
+            onlyIncrementalValidators: null
         );
 
         int errorCount = validationIssues.Count(v => v.Severity == ValidationIssueSeverity.Error);
@@ -629,6 +746,7 @@ internal class ProcessEngine : IProcessEngine
 
     private async Task<(UserActionResult Result, InstanceWithStorageMetadata? RefreshedInstance)> HandleUserAction(
         Instance instance,
+        string currentTaskId,
         ProcessNextRequest request,
         StorageVersionMetadata versions,
         CancellationToken cancellationToken
@@ -649,6 +767,26 @@ internal class ProcessEngine : IProcessEngine
             request.Language
         );
 
+        AltinnSignatureConfiguration? signatureConfiguration = _processReader
+            .GetAltinnTaskExtension(currentTaskId)
+            ?.SignatureConfiguration;
+        if (
+            actionHandler is SigningUserAction
+            && SignatureConfigurationHelper.SignsOwnFormData(
+                signatureConfiguration,
+                _appMetadata.ApplicationMetadata,
+                currentTaskId
+            )
+        )
+        {
+            cachedDataMutator = await CleanFormDataBeforeSign(
+                cachedDataMutator,
+                currentTaskId,
+                signatureConfiguration,
+                request.Language
+            );
+        }
+
         int? userId = currentAuth switch
         {
             Authenticated.User auth => auth.UserId,
@@ -664,6 +802,9 @@ internal class ProcessEngine : IProcessEngine
                 onBehalfOf: request.ActionOnBehalfOf,
                 cancellationToken: cancellationToken
             )
+            {
+                RunsInProcessNext = true,
+            }
         );
 
         if (actionResult.ResultType == ResultType.Failure)
@@ -687,6 +828,43 @@ internal class ProcessEngine : IProcessEngine
         );
 
         return (actionResult, refreshedInstance);
+    }
+
+    /// <summary>
+    /// Storage hashes form data as it holds it when the user signs, and the end of the task leaves signed data alone.
+    /// So this cleans the task's own form data that the sign covers as the end of the task would, and saves it, before
+    /// the sign. The end of the task still cleans the rest. It returns a new unit of work for the sign, so the action's
+    /// save does not write the cleanup again.
+    /// </summary>
+    private async Task<InstanceDataUnitOfWork> CleanFormDataBeforeSign(
+        InstanceDataUnitOfWork dataMutator,
+        string taskId,
+        AltinnSignatureConfiguration? signatureConfiguration,
+        string? language
+    )
+    {
+        HashSet<string> signedDataTypes =
+        [
+            .. _appMetadata
+                .ApplicationMetadata.DataTypes.Where(dataType =>
+                    SignatureConfigurationHelper.IsSignedOwnFormData(signatureConfiguration, dataType, taskId)
+                )
+                .Select(dataType => dataType.Id),
+        ];
+        HashSet<DataElementIdentifier> notSigned =
+        [
+            .. dataMutator
+                .Instance.Data.Where(dataElement => !signedDataTypes.Contains(dataElement.DataType))
+                .Select(dataElement => (DataElementIdentifier)dataElement),
+        ];
+        await _taskFormDataCleaner.Clean(dataMutator, taskId, leaveUnchanged: notSigned, language);
+        await dataMutator.SaveChanges(dataMutator.GetDataElementChanges(initializeAltinnRowId: false));
+        return await _instanceDataUnitOfWorkInitializer.Init(
+            dataMutator.Instance,
+            dataMutator.StorageVersions,
+            taskId: null,
+            language
+        );
     }
 
     /// <summary>
@@ -978,8 +1156,8 @@ internal class ProcessEngine : IProcessEngine
         string collectionKey,
         string state,
         DateTimeOffset executionReferenceTime,
-        string? action = null,
-        string? idempotencyKey = null,
+        string? action,
+        string idempotencyKey,
         CancellationToken cancellationToken = default
     )
     {
@@ -1120,6 +1298,18 @@ internal class ProcessEngine : IProcessEngine
             _ => throw new ArgumentOutOfRangeException(nameof(blockedState), blockedState, null),
         };
 
+    /// <summary>
+    /// The answer to a request the current task's workflow blocks: retry while it runs, resume once it has failed. Null
+    /// when the status is idle.
+    /// </summary>
+    private static ProcessChangeResult? CreateWorkflowBlockedResult(WorkflowTaskStatus workflowStatus) =>
+        workflowStatus.Status switch
+        {
+            WorkflowActivityStatus.Processing => CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.Retrying),
+            WorkflowActivityStatus.Failed => CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.ResumeRequired),
+            _ => null,
+        };
+
     private async Task<ProcessChangeResult> CreateProcessStatusBlockedResult(
         Instance instance,
         ProcessStatus currentStatus,
@@ -1130,14 +1320,9 @@ internal class ProcessEngine : IProcessEngine
             instance,
             cancellationToken
         );
-        if (workflowStatus.Status == WorkflowActivityStatus.Processing)
+        if (CreateWorkflowBlockedResult(workflowStatus) is { } blockedResult)
         {
-            return CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.Retrying);
-        }
-
-        if (workflowStatus.Status == WorkflowActivityStatus.Failed)
-        {
-            return CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.ResumeRequired);
+            return blockedResult;
         }
 
         // Idle: the transition finished after the read, or nothing owns the instance; only the status is certain.

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Extensions;
@@ -10,11 +11,12 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
-using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -24,11 +26,18 @@ using KeyValueEntry = Altinn.Platform.Storage.Interface.Models.KeyValueEntry;
 
 namespace Altinn.App.Core.Internal.Data;
 
-internal enum WorkflowAggregateSaveOutcome
+internal sealed record DataElementReadFailure(DataElementIdentifier Element, HttpStatusCode StatusCode);
+
+internal enum WorkflowAggregateSaveKind
 {
     Saved,
     NothingToSave,
+
+    // A replay discards all changes staged by this attempt.
+    Replayed,
 }
+
+internal sealed record WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind Kind, string? CallerResult);
 
 /// <summary>
 /// Class that caches form data to avoid multiple calls to the data service for a single validation
@@ -50,7 +59,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     // Services from DI
     private readonly IDataClientWithStorageMetadata _dataClient;
     private readonly IInstanceMutationClient _mutationClient;
-    private readonly IInstanceClientWithStorageMetadata _instanceClient;
     private readonly Instance _instance;
     private readonly IReadOnlyCollection<DataType> _dataTypes;
     private readonly string? _taskId;
@@ -58,16 +66,23 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private readonly ApplicationMetadata _appMetadata;
     private readonly ModelSerializationService _modelSerializationService;
 
-    private readonly IAppResources _appResources;
     private readonly IOptions<FrontEndSettings> _frontEndSettings;
     private readonly ITranslationService _translationService;
     private readonly Telemetry? _telemetry;
 
-    // Cache for the most up-to-date form data (can be mutated or replaced with SetFormData(dataElementId, data))
+    // Cache for the most up-to-date form data (can be mutated, or replaced with IFormDataWrapper.ReplaceBackingData)
     private readonly DataElementCache<IFormDataWrapper> _formDataCache = new();
 
     // Cache for the binary content of the file as currently in storage before changes in this unit of work.
     private readonly DataElementCache<ReadOnlyMemory<byte>> _binaryCache = new();
+
+    // True for the unit of work of a workflow callback. A data model read from Storage is then held as the app
+    // serializes it; see NormalizeFormDataBytes.
+    private readonly bool _isWorkflowCallback;
+
+    // The model each normalized data model's bytes were serialized from, for the first read of the data model. Reading
+    // it from the bytes again could give another model, since not every model survives a round trip unchanged.
+    private readonly ConcurrentDictionary<DataElementIdentifier, object> _normalizedFormModels = new();
 
     // Data elements to delete (eg RemoveDataElement(dataElementId)), but not yet deleted from instance or storage
     private readonly ConcurrentBag<DataElementChange> _changesForDeletion = [];
@@ -80,12 +95,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     // Previous binary state retained for the unit-of-work lifetime, independently of pending mutation state.
     private readonly ConcurrentDictionary<DataElementIdentifier, PreviousBinaryState> _previousBinaryUpdates = [];
-
-    // Pending lock status changes, collapsed to the last requested value for each data element.
-    private readonly ConcurrentDictionary<DataElementIdentifier, bool> _pendingDataElementLockStatuses = [];
-
-    // Pending lock status changes by data type, used for creates staged after the data type was locked or unlocked.
-    private readonly ConcurrentDictionary<string, bool> _pendingDataTypeLockStatuses = new(StringComparer.Ordinal);
 
     private ProcessStateChange? _stagedProcessStateChange;
     private bool _stagedProcessingRelease;
@@ -108,7 +117,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         StorageVersionMetadata storageVersionMetadata,
         IDataClientWithStorageMetadata dataClient,
         IInstanceMutationClient mutationClient,
-        IInstanceClientWithStorageMetadata instanceClient,
         ApplicationMetadata appMetadata,
         ITranslationService translationService,
         ModelSerializationService modelSerializationService,
@@ -116,7 +124,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         IOptions<FrontEndSettings> frontEndSettings,
         string? taskId,
         string? language,
-        Telemetry? telemetry = null
+        Telemetry? telemetry = null,
+        bool isWorkflowCallback = false
     )
     {
         if (instance.Id is not null)
@@ -126,6 +135,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             _instanceGuid = Guid.Parse(splitId[1]);
         }
 
+        RemoveDeletedDataElements(instance);
         _instance = instance;
         _instanceSnapshot = JsonSerializer.SerializeToUtf8Bytes(instance);
         _storageVersions = storageVersionMetadata;
@@ -138,9 +148,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _taskId = taskId;
         _language = language;
         _frontEndSettings = frontEndSettings;
-        _appResources = appResources;
-        _instanceClient = instanceClient;
         _telemetry = telemetry;
+        _isWorkflowCallback = isWorkflowCallback;
+        _layout = new Lazy<LayoutModel?>(() => taskId is null ? null : appResources.GetLayoutModelForFolder(taskId));
     }
 
     public Instance Instance => _instance;
@@ -148,6 +158,20 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     public IReadOnlyCollection<DataType> DataTypes => _dataTypes;
 
     public string? TaskId => _taskId;
+
+    /// <summary>
+    /// The layouts of the app with the task's folder as the default, loaded once
+    /// </summary>
+    private readonly Lazy<LayoutModel?> _layout;
+
+    /// <inheritdoc />
+    public Task<string?> TranslateTextKey(
+        string key,
+        ComponentContext? context = null,
+        Dictionary<string, string>? customTextParameters = null
+    ) => _translationService.TranslateTextKey(key, this, context, customTextParameters);
+
+    LayoutModel? IInstanceDataAccessor.Layout => _layout.Value;
 
     public string? Language => _language;
 
@@ -190,27 +214,20 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 }
                 var binaryData = await GetBinaryData(dataElementIdentifier);
                 var dataElement = GetDataElement(dataElementIdentifier);
-
-                return FormDataWrapperFactory.Create(
-                    _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement),
-                    dataType,
-                    dataElement
-                );
+                object model =
+                    !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier)
+                    && _normalizedFormModels.TryRemove(dataElementIdentifier, out object? normalizedModel)
+                        ? normalizedModel
+                        : _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement);
+                return FormDataWrapperFactory.Create(model, dataType, dataElement);
             }
         );
     }
 
     /// <inheritdoc />
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
+    public ICleanInstanceDataAccessor GetCleanAccessor()
     {
-        return new CleanInstanceDataAccessor(
-            this,
-            _appResources,
-            _translationService,
-            _frontEndSettings.Value,
-            rowRemovalOption,
-            _telemetry
-        );
+        return new CleanInstanceDataAccessor(this, _translationService, _frontEndSettings.Value, _telemetry);
     }
 
     // Non thread safe cache, because the previous data is always the same.
@@ -230,7 +247,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         _previousDataAccessorCache = new PreviousDataAccessor(
             this,
-            _appResources,
             _translationService,
             _modelSerializationService,
             _frontEndSettings.Value,
@@ -249,11 +265,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
 
         // Could use a double lock here, but a deadlock is more problematic than creating the state twice
-        var layouts = TaskId is null ? null : _appResources.GetLayoutModelForFolder(TaskId);
-
         _layoutEvaluatorStateCache = new LayoutEvaluatorState(
             this,
-            layouts,
+            _layout.Value,
             _translationService,
             _frontEndSettings.Value,
             gatewayAction: null,
@@ -461,7 +475,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         if (dataType.AppLogic?.ClassRef is null)
         {
             _changesForBinaryUpdate.TryRemove(dataElementIdentifier, out _);
-            _pendingDataElementLockStatuses.TryRemove(dataElementIdentifier, out _);
             _changesForDeletion.Add(
                 new BinaryDataChange(
                     type: ChangeType.Deleted,
@@ -475,7 +488,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
         else
         {
-            _pendingDataElementLockStatuses.TryRemove(dataElementIdentifier, out _);
             _changesForDeletion.Add(
                 new FormDataChange(
                     type: ChangeType.Deleted,
@@ -500,45 +512,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                         : null
                 )
             );
-        }
-    }
-
-    /// <summary>
-    /// Lock all current and pending data elements for a data type.
-    ///
-    /// Data-type lock mutation is owned by the workflow/process lifecycle and is deliberately not app-facing.
-    /// Actual update in storage is not done until the instance is saved.
-    /// </summary>
-    public void LockDataElementsForDataType(string dataTypeId) => SetDataTypeLockStatus(dataTypeId, locked: true);
-
-    /// <summary>
-    /// Unlock all current and pending data elements for a data type.
-    ///
-    /// Data-type lock mutation is owned by the workflow/process lifecycle and is deliberately not app-facing.
-    /// Actual update in storage is not done until the instance is saved.
-    /// </summary>
-    public void UnlockDataElementsForDataType(string dataTypeId) => SetDataTypeLockStatus(dataTypeId, locked: false);
-
-    private void SetDataTypeLockStatus(string dataTypeId, bool locked)
-    {
-        DataType dataType = GetDataTypeByString(dataTypeId);
-        HashSet<DataElementIdentifier> deletedDataElementIdentifiers = _changesForDeletion
-            .Select(change => change.DataElementIdentifier)
-            .ToHashSet();
-
-        _pendingDataTypeLockStatuses[dataType.Id] = locked;
-
-        foreach (DataElement dataElement in Instance.Data.Where(dataElement => dataElement.DataType == dataType.Id))
-        {
-            if (!deletedDataElementIdentifiers.Contains(dataElement))
-            {
-                _pendingDataElementLockStatuses[dataElement] = locked;
-            }
-        }
-
-        foreach (DataElementChange change in _changesForCreation.Where(change => change.DataType.Id == dataType.Id))
-        {
-            _pendingDataElementLockStatuses[change.DataElementIdentifier] = locked;
         }
     }
 
@@ -573,12 +546,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     {
         _binaryCache.Set(id, data);
     }
-
-    /// <summary>
-    /// The element's bytes if they are already cached, matching its current blob version, without reading Storage.
-    /// </summary>
-    internal bool TryGetCachedBinaryData(DataElementIdentifier id, out ReadOnlyMemory<byte> data) =>
-        _binaryCache.TryGetCachedValue(id, out data);
 
     internal void UpdateProcessState(ProcessStateChange processStateChange)
     {
@@ -640,13 +607,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     internal bool StagedCompleteConfirmation => _stagedCompleteConfirmation;
 
-    /// <summary>
-    /// Captures all form data from the cache for state transport.
-    /// Iterates Instance.Data, finds form data elements (via DataTypes where AppLogic.ClassRef is set),
-    /// ensures each is loaded, and serializes to JSON.
-    /// </summary>
     internal async Task<List<(string Id, string DataType, System.Text.Json.JsonElement Data)>> CaptureFormData(
-        ModelSerializationService modelSerializationService
+        ModelSerializationService modelSerializationService,
+        Func<DataElement, bool>? include = null
     )
     {
         var result = new List<(string Id, string DataType, System.Text.Json.JsonElement Data)>();
@@ -656,8 +619,18 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             var dataType = DataTypes.FirstOrDefault(dt => dt.Id == dataElement.DataType);
             if (dataType?.AppLogic?.ClassRef is null)
                 continue;
+            if (include is not null && !include(dataElement))
+                continue;
 
             DataElementIdentifier identifier = dataElement;
+            // Later steps can read versioned forms on demand. After release no step needs form data.
+            if (
+                _isWorkflowCallback
+                && (Instance.Process?.Status == ProcessStatus.Idle || !string.IsNullOrEmpty(dataElement.BlobVersionId))
+                && !_formDataCache.TryGetCachedValue(identifier, out _)
+            )
+                continue;
+
             var wrapper = await GetFormDataWrapper(identifier);
             var jsonBytes = modelSerializationService.SerializeToJson(wrapper.BackingData<object>());
             var jsonElement = System.Text.Json.JsonDocument.Parse(jsonBytes).RootElement.Clone();
@@ -668,6 +641,10 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     }
 
     private readonly List<ValidationIssue> _abandonIssues = [];
+
+    private DataElementReadFailure? _readFailure;
+
+    internal DataElementReadFailure? ReadFailure => _readFailure;
 
     internal IReadOnlyList<ValidationIssue> AbandonIssues
     {
@@ -820,13 +797,16 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             _defaultAuthenticationMethod,
             GetTaskBoundWritePreconditions(),
             expectedProcessStatus: null,
+            callerResult: null,
             CancellationToken.None
         );
     }
 
+    // A verdict alone must reach Storage even when the handler changed no data.
     internal async Task<WorkflowAggregateSaveOutcome> SaveWorkflowOwnedAggregate(
         DataElementChanges changes,
         string idempotencyKey,
+        string? callerResult,
         CancellationToken cancellationToken
     )
     {
@@ -841,10 +821,11 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             StorageAuthenticationMethod.ServiceOwner(),
             GetWorkflowOwnedWritePreconditions(_storageVersions, idempotencyKey),
             expectedProcessStatus: ProcessStatus.Processing,
+            callerResult,
             cancellationToken
         );
 
-        if (outcome == WorkflowAggregateSaveOutcome.Saved)
+        if (outcome.Kind == WorkflowAggregateSaveKind.Saved)
         {
             // The cache still holds an updated binary element's previous bytes, kept for post-save validation of
             // user saves. Once the change is committed and cleared, the cache must hold what was written, since
@@ -863,12 +844,45 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         return outcome;
     }
 
+    internal async Task<WorkflowAggregateSaveOutcome?> LookUpCommittedWorkflowOwnedAggregate(
+        string idempotencyKey,
+        CancellationToken cancellationToken
+    )
+    {
+        InstanceMutationWithStorageMetadata? committed;
+        try
+        {
+            committed = await _mutationClient.LookUpCommittedInstanceMutation(
+                _instanceOwnerPartyId,
+                _instanceGuid,
+                StorageAuthenticationMethod.ServiceOwner(),
+                GetWorkflowOwnedWritePreconditions(_storageVersions, idempotencyKey),
+                cancellationToken
+            );
+        }
+        // A read-only step can still finish. Storage checks versions again on any write.
+        catch (PlatformHttpException exception)
+            when (exception.Response.StatusCode == HttpStatusCode.PreconditionFailed)
+        {
+            return null;
+        }
+
+        if (committed is null)
+        {
+            return null;
+        }
+
+        ApplyReplay(committed);
+        return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, committed.CallerResult);
+    }
+
     private async Task<WorkflowAggregateSaveOutcome> SaveAggregate(
         DataElementChanges changes,
         bool workflowOwned,
         StorageAuthenticationMethod defaultAuthenticationMethod,
         StorageWritePreconditions preconditions,
         ProcessStatus? expectedProcessStatus,
+        string? callerResult,
         CancellationToken cancellationToken
     )
     {
@@ -876,6 +890,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         var mutationPlan = BuildAggregateMutationPlan(changes);
         mutationPlan.Request.ExpectedProcessStatus = expectedProcessStatus;
+        mutationPlan.Request.CallerResult = callerResult;
         ApplyStagedProcessState(mutationPlan.Request);
         ApplyStagedInstanceDeletion(mutationPlan.Request);
         ApplyStagedCompleteConfirmation(mutationPlan.Request);
@@ -883,7 +898,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         ApplyStagedInstanceDataValues(mutationPlan.Request);
         if (!mutationPlan.HasMutations)
         {
-            return WorkflowAggregateSaveOutcome.NothingToSave;
+            return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.NothingToSave, CallerResult: null);
         }
 
         if (preconditions.IdempotencyKey is not null && preconditions.InstanceVersion is null)
@@ -924,23 +939,31 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
         }
         catch (PlatformHttpException exception)
-            when (exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed)
+            when (exception.Response.StatusCode == HttpStatusCode.PreconditionFailed)
         {
             throw new InstanceDataStaleException(exception);
+        }
+        // AuthenticationTokenResolver uses the service owner for callbacks authenticated as the current user.
+        catch (PlatformHttpException exception)
+            when (exception.Response.StatusCode == HttpStatusCode.Forbidden
+                && callerResult is not null
+                && authenticationMethod.Request
+                    is not (AuthenticationMethod.AltinnToken or AuthenticationMethod.UserToken)
+            )
+        {
+            throw new InstanceMutationCallerResultForbiddenException(authenticationMethod, exception);
         }
 
         // Replay can only occur for preconditions carrying an idempotency key (workflow-owned saves).
         if (result.Replayed)
         {
-            await RebuildFromStorageAfterReplay(cancellationToken);
-            throw new InstanceMutationReplayedException(
-                "Storage replayed the workflow-owned instance mutation. The unit of work has been rebuilt from Storage state."
-            );
+            ApplyReplay(result);
+            return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, result.CallerResult);
         }
 
         ApplyAggregateMutationResult(changes, mutationPlan, result);
         ClearStagedInstanceMutations();
-        return WorkflowAggregateSaveOutcome.Saved;
+        return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Saved, result.CallerResult);
     }
 
     private void ValidateCanSaveChangesOrThrow(bool workflowOwned)
@@ -981,14 +1004,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         var request = new StorageInstanceMutationRequest();
         var contentParts = new Dictionary<string, StorageInstanceMutationContent>(StringComparer.Ordinal);
         var createdChanges = new List<DataElementChange>();
-        var pendingLockStatuses = _pendingDataElementLockStatuses.ToDictionary();
-        var pendingDataTypeLockStatuses = new Dictionary<string, bool>(
-            _pendingDataTypeLockStatuses,
-            StringComparer.Ordinal
-        );
-        var plannedDataElementIdentifiers = new HashSet<DataElementIdentifier>();
-        var lockStatusDataElementIdentifiers = new HashSet<DataElementIdentifier>();
-        var lockStatusDataTypeIds = new HashSet<string>(StringComparer.Ordinal);
         var authenticationMethods = new List<StorageAuthenticationMethod>();
 
         foreach (var change in changes.AllChanges)
@@ -1000,18 +1015,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                     string contentPartName = $"create-{createdChanges.Count}";
                     createdChanges.Add(change);
                     AddContentPart(contentParts, contentPartName, change);
-                    bool hasLocked = TryGetPendingLockStatus(
-                        change,
-                        pendingLockStatuses,
-                        pendingDataTypeLockStatuses,
-                        out bool locked
-                    );
-                    if (hasLocked)
-                    {
-                        lockStatusDataElementIdentifiers.Add(change.DataElementIdentifier);
-                        lockStatusDataTypeIds.Add(change.DataType.Id);
-                    }
-                    plannedDataElementIdentifiers.Add(change.DataElementIdentifier);
 
                     request.CreateDataElements.Add(
                         new StorageInstanceMutationCreateDataElement
@@ -1022,7 +1025,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                             Filename = (change as BinaryDataChange)?.FileName,
                             GeneratedFromTask = (change as BinaryDataChange)?.GeneratedFromTask,
                             Metadata = (change as BinaryDataChange)?.Metadata,
-                            Locked = hasLocked ? locked : null,
                         }
                     );
                     authenticationMethods.Add(GetAuthenticationMethod(change.DataType));
@@ -1039,18 +1041,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
                     string contentPartName = $"update-{change.DataElementIdentifier.Guid:N}";
                     AddContentPart(contentParts, contentPartName, change);
-                    bool hasLocked = TryGetPendingLockStatus(
-                        change,
-                        pendingLockStatuses,
-                        pendingDataTypeLockStatuses,
-                        out bool locked
-                    );
-                    if (hasLocked)
-                    {
-                        lockStatusDataElementIdentifiers.Add(change.DataElementIdentifier);
-                        lockStatusDataTypeIds.Add(change.DataType.Id);
-                    }
-                    plannedDataElementIdentifiers.Add(change.DataElementIdentifier);
 
                     request.UpdateDataElements.Add(
                         new StorageInstanceMutationUpdateDataElement
@@ -1076,28 +1066,18 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                                     "ChangeType.Updated must be a form or binary data change"
                                 ),
                             },
-                            Locked = hasLocked ? locked : null,
                         }
                     );
                     authenticationMethods.Add(GetAuthenticationMethod(change.DataType));
                     break;
                 }
                 case ChangeType.Deleted:
-                    bool ignoreLock =
-                        TryGetPendingLockStatus(
-                            change,
-                            pendingLockStatuses,
-                            pendingDataTypeLockStatuses,
-                            out bool deletedElementPendingLocked
-                        ) && !deletedElementPendingLocked;
                     request.DeleteDataElements.Add(
                         new StorageInstanceMutationDeleteDataElement
                         {
                             DataElementId = change.DataElementIdentifier.Guid,
-                            IgnoreLock = ignoreLock,
                         }
                     );
-                    plannedDataElementIdentifiers.Add(change.DataElementIdentifier);
                     authenticationMethods.Add(GetAuthenticationMethod(change.DataType));
                     break;
                 default:
@@ -1105,42 +1085,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             }
         }
 
-        foreach (var (dataElementIdentifier, locked) in pendingLockStatuses)
-        {
-            if (plannedDataElementIdentifiers.Contains(dataElementIdentifier))
-            {
-                continue;
-            }
-
-            plannedDataElementIdentifiers.Add(dataElementIdentifier);
-            lockStatusDataElementIdentifiers.Add(dataElementIdentifier);
-            lockStatusDataTypeIds.Add(this.GetDataType(dataElementIdentifier).Id);
-
-            if (GetDataElement(dataElementIdentifier).Locked == locked)
-            {
-                continue;
-            }
-
-            request.UpdateDataElements.Add(
-                new StorageInstanceMutationUpdateDataElement
-                {
-                    DataElementId = dataElementIdentifier.Guid,
-                    Locked = locked,
-                }
-            );
-            authenticationMethods.Add(GetAuthenticationMethod(dataElementIdentifier));
-        }
-
         AddDerivedInstanceFieldUpdates(request, changes, authenticationMethods);
 
-        return new AggregateMutationPlan(
-            request,
-            contentParts,
-            createdChanges,
-            lockStatusDataElementIdentifiers,
-            lockStatusDataTypeIds,
-            authenticationMethods
-        );
+        return new AggregateMutationPlan(request, contentParts, createdChanges, authenticationMethods);
     }
 
     private void ApplyStagedProcessState(StorageInstanceMutationRequest request)
@@ -1285,27 +1232,11 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
     }
 
-    private async Task RebuildFromStorageAfterReplay(CancellationToken cancellationToken)
+    private void ApplyReplay(InstanceMutationWithStorageMetadata replay)
     {
-        var appIdentifier = GetAppIdentifierForStorageLookup();
-        InstanceWithStorageMetadata freshInstance = await _instanceClient.GetInstanceWithStorageMetadata(
-            appIdentifier.App,
-            appIdentifier.Org,
-            _instanceOwnerPartyId,
-            _instanceGuid,
-            StorageAuthenticationMethod.ServiceOwner(),
-            cancellationToken
-        );
-
-        ApplyInstanceSnapshot(freshInstance.Instance);
-        _storageVersions = freshInstance.Metadata;
+        ApplyInstanceSnapshot(replay.Instance);
+        _storageVersions = replay.Metadata;
         ClearAttemptLocalState();
-    }
-
-    private AppIdentifier GetAppIdentifierForStorageLookup()
-    {
-        string appId = !string.IsNullOrWhiteSpace(_instance.AppId) ? _instance.AppId : _appMetadata.Id;
-        return new AppIdentifier(appId);
     }
 
     private void ClearStagedInstanceMutations()
@@ -1327,6 +1258,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     {
         _formDataCache.Clear();
         _binaryCache.Clear();
+        _normalizedFormModels.Clear();
         ClearCommittedAggregateState();
     }
 
@@ -1335,23 +1267,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _changesForCreation.Clear();
         _changesForDeletion.Clear();
         _changesForBinaryUpdate.Clear();
-        _pendingDataElementLockStatuses.Clear();
-        _pendingDataTypeLockStatuses.Clear();
-    }
-
-    private static bool TryGetPendingLockStatus(
-        DataElementChange change,
-        IReadOnlyDictionary<DataElementIdentifier, bool> pendingLockStatuses,
-        IReadOnlyDictionary<string, bool> pendingDataTypeLockStatuses,
-        out bool locked
-    )
-    {
-        if (pendingLockStatuses.TryGetValue(change.DataElementIdentifier, out locked))
-        {
-            return true;
-        }
-
-        return pendingDataTypeLockStatuses.TryGetValue(change.DataType.Id, out locked);
     }
 
     private static void AddContentPart(
@@ -1407,9 +1322,14 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         foreach (var formDataChange in changes.FormDataChanges)
         {
+            // A deleted data model that was never read has only an empty stand-in model, which would clear every
+            // field it feeds.
             if (
-                formDataChange.DataElement is not null
-                && processedFormDataElements.Contains(formDataChange.DataElementIdentifier)
+                formDataChange.Type == ChangeType.Deleted
+                || (
+                    formDataChange.DataElement is not null
+                    && processedFormDataElements.Contains(formDataChange.DataElementIdentifier)
+                )
             )
             {
                 continue;
@@ -1502,11 +1422,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             dataElement => dataElement.BlobVersionId
         );
         var contentWrittenDataElementIds = result.CreatedDataElementIds.ToHashSet();
-        foreach (
-            StorageInstanceMutationUpdateDataElement update in mutationPlan.Request.UpdateDataElements.Where(update =>
-                update.ContentPartName is not null
-            )
-        )
+        foreach (StorageInstanceMutationUpdateDataElement update in mutationPlan.Request.UpdateDataElements)
         {
             contentWrittenDataElementIds.Add(update.DataElementId);
         }
@@ -1561,6 +1477,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             {
                 _formDataCache.Remove(dataElementIdentifier);
                 _binaryCache.Remove(dataElementIdentifier);
+                _normalizedFormModels.TryRemove(dataElementIdentifier, out _);
             }
         }
 
@@ -1569,16 +1486,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             var dataElementIdentifier = new DataElementIdentifier(dataElementId);
             _formDataCache.Remove(dataElementIdentifier);
             _binaryCache.Remove(dataElementIdentifier);
-        }
-
-        foreach (DataElementIdentifier dataElementIdentifier in mutationPlan.LockStatusDataElementIdentifiers)
-        {
-            _pendingDataElementLockStatuses.TryRemove(dataElementIdentifier, out _);
-        }
-
-        foreach (string dataTypeId in mutationPlan.LockStatusDataTypeIds)
-        {
-            _pendingDataTypeLockStatuses.TryRemove(dataTypeId, out _);
+            _normalizedFormModels.TryRemove(dataElementIdentifier, out _);
         }
 
         _storageVersions = result.Metadata;
@@ -1610,8 +1518,16 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             }
         }
 
+        RemoveDeletedDataElements(Instance);
         _instanceSnapshot = JsonSerializer.SerializeToUtf8Bytes(Instance);
     }
+
+    /// <summary>
+    /// Storage keeps data elements marked for delayed deletion for some days, and returns them to the service owner
+    /// but not to end users. The app must treat them as gone whichever identity read the instance.
+    /// </summary>
+    private static void RemoveDeletedDataElements(Instance instance) =>
+        instance.Data?.RemoveAll(dataElement => dataElement.DeleteStatus?.IsHardDeleted is true);
 
     private static StorageAuthenticationMethod ResolveAggregateAuthenticationMethod(
         IReadOnlyCollection<StorageAuthenticationMethod> methods,
@@ -1711,8 +1627,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         StorageInstanceMutationRequest Request,
         IReadOnlyDictionary<string, StorageInstanceMutationContent> ContentParts,
         IReadOnlyList<DataElementChange> CreatedChanges,
-        IReadOnlySet<DataElementIdentifier> LockStatusDataElementIdentifiers,
-        IReadOnlySet<string> LockStatusDataTypeIds,
         IReadOnlyList<StorageAuthenticationMethod> AuthenticationMethods
     )
     {
@@ -1725,7 +1639,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             || Request.DataValues.Count > 0
             || Request.PresentationTexts.Count > 0
             || Request.ProcessState?.State is not null
-            || Request.ProcessState?.Events?.Count > 0;
+            || Request.ProcessState?.Events?.Count > 0
+            || Request.CallerResult is not null;
     }
 
     internal async Task<ReadOnlyMemory<byte>> GetPersistedBinaryData(DataElementIdentifier dataElementIdentifier)
@@ -1735,8 +1650,32 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         return await _binaryCache.GetOrCreate(
             dataElementIdentifier,
-            async () => await GetDataBytes(dataElementIdentifier)
+            async () => NormalizeFormDataBytes(dataElementIdentifier, await GetDataBytes(dataElementIdentifier))
         );
+    }
+
+    /// <summary>
+    /// In a workflow callback, a data model read from Storage is held as the app serializes it, as one restored from
+    /// the callback state is. Reading it then does not count as an edit, and its bytes are the same whether the
+    /// callback reads them before or after the data model.
+    /// </summary>
+    private ReadOnlyMemory<byte> NormalizeFormDataBytes(DataElementIdentifier dataElementIdentifier, byte[] bytes)
+    {
+        DataType dataType = this.GetDataType(dataElementIdentifier);
+        if (!_isWorkflowCallback || dataType.AppLogic?.ClassRef is null)
+        {
+            return bytes;
+        }
+
+        DataElement dataElement = GetDataElement(dataElementIdentifier);
+        object model = _modelSerializationService.DeserializeFromStorage(bytes, dataType, dataElement);
+        (ReadOnlyMemory<byte> normalized, _) = _modelSerializationService.SerializeToStorage(
+            model,
+            dataType,
+            dataElement
+        );
+        _normalizedFormModels[dataElementIdentifier] = model;
+        return normalized;
     }
 
     internal async Task<ReadOnlyMemory<byte>> GetPreviousBinaryData(DataElementIdentifier dataElementIdentifier)
@@ -1773,11 +1712,18 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 expectedBlobVersionId: expectedBlobVersionId
             );
         }
+        // A handler can catch the exception. A missing blob may recover, but a version mismatch cannot.
+        catch (PlatformHttpException exception) when (exception.Response.StatusCode == HttpStatusCode.NotFound)
+        {
+            Interlocked.CompareExchange(ref _readFailure, new(dataElementIdentifier, HttpStatusCode.NotFound), null);
+            throw;
+        }
         catch (PlatformHttpException exception)
-            when (!string.IsNullOrEmpty(expectedBlobVersionId)
-                && exception.Response.StatusCode == System.Net.HttpStatusCode.PreconditionFailed
+            when (expectedBlobVersionId is not null
+                && exception.Response.StatusCode == HttpStatusCode.PreconditionFailed
             )
         {
+            _readFailure = new(dataElementIdentifier, HttpStatusCode.PreconditionFailed);
             throw new DataElementContentConflictException(Instance.Id, dataElementIdentifier.Guid, exception);
         }
     }
@@ -1797,26 +1743,6 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             InstanceVersion: storageVersions.InstanceVersion,
             IdempotencyKey: idempotencyKey
         );
-
-    /// <summary>
-    /// Add or replace existing data element data in the cache
-    /// </summary>
-    internal void SetFormData(DataElementIdentifier dataElementIdentifier, IFormDataWrapper formDataWrapper)
-    {
-        ArgumentNullException.ThrowIfNull(formDataWrapper);
-        var dataType = this.GetDataType(dataElementIdentifier);
-        if (dataType.AppLogic?.ClassRef is not { } classRef)
-        {
-            throw new InvalidOperationException($"Data element {dataElementIdentifier.Id} don't have app logic");
-        }
-        if (formDataWrapper.BackingDataType.FullName != classRef)
-        {
-            throw new InvalidOperationException(
-                $"Data object registered for {dataElementIdentifier.Id} is not of type {classRef} as specified in application metadata for data type {dataType.Id}, but {formDataWrapper.BackingDataType.FullName}"
-            );
-        }
-        _formDataCache.Set(dataElementIdentifier, formDataWrapper);
-    }
 
     private DataType GetDataTypeByString(string dataTypeString)
     {

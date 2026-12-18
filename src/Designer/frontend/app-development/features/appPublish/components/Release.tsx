@@ -9,6 +9,7 @@ import { BuildResult, BuildStatus } from 'app-shared/types/Build';
 import type { AppRelease } from 'app-shared/types/AppRelease';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { CheckmarkCircleIcon, ExclamationmarkTriangleIcon } from '@designer/icons';
+import { appStatusTextKeys } from './utils';
 
 interface IReleaseComponent {
   release: AppRelease;
@@ -62,6 +63,14 @@ export function Release(props: IReleaseComponent) {
           {t('app_release.release_branch')} {release.branch}
         </div>
       )}
+      <div className={classes.releaseRow}>
+        {t('app_release.release_app_status')}{' '}
+        {t(
+          release.appStatus
+            ? appStatusTextKeys[release.appStatus]
+            : 'app_release.release_app_status_not_set',
+        )}
+      </div>
       <div className={classes.releaseRow}>
         <div>
           {renderStatusIcon(release.build)}

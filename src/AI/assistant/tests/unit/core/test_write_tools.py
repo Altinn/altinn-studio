@@ -26,7 +26,6 @@ from agents.core import (
     DiscardFileChangesTool,
     EditFileTool,
     LoopContext,
-    PreviewRenderCheckTool,
     VerifyChangesTool,
     WriteFileTool,
 )
@@ -64,6 +63,22 @@ def permissive_schema(monkeypatch):
     monkeypatch.setattr("agents.core.tools.verify_changes_tool.get_layout_schema", lambda url: {})
 
 
+_SECOND_PAGE = "App/ui/form/layouts/Side2.json"
+
+
+async def _verify_second_of_two_pages(
+    tmp_path: Path, components: list[dict[str, Any]], *, existed_at_start: bool = False
+):
+    start_files = {"App/ui/form/Settings.json": json.dumps({"pages": {"order": ["Side1", "Side2"]}})}
+    if existed_at_start:
+        start_files[_SECOND_PAGE] = json.dumps({"data": {"layout": []}})
+    start_commit = _start_session(tmp_path, start_files)
+    write_files(tmp_path, {_SECOND_PAGE: json.dumps({"data": {"layout": components}})})
+    ctx = _write_ctx(repo_path=str(tmp_path), changed={_SECOND_PAGE})
+    ctx.start_commit = start_commit
+    return await VerifyChangesTool().run(VerifyChangesTool.input_schema(), ctx), ctx
+
+
 # ---------------------------------------------------------------------------
 # Permission gating (every tool that needs write mode must respect the flag)
 # ---------------------------------------------------------------------------
@@ -78,7 +93,6 @@ class TestPermission:
             (DiscardFileChangesTool, {"path": "f.txt"}),
             (VerifyChangesTool, {}),
             (CommitSessionBranchTool, {"message": "msg"}),
-            (PreviewRenderCheckTool, {}),
             (DatamodelSyncTool, {"schema_path": "App/models/model.schema.json"}),
         ],
     )
@@ -222,48 +236,50 @@ class TestVerifyChanges:
         body = json.loads(result.content)
         assert any("no automated validator" in note for note in body["notes"])
 
-    async def test_multipage_layout_without_navigation_fails(self, tmp_path: Path, permissive_schema):
-        layouts_dir = tmp_path / "App" / "ui" / "form" / "layouts"
-        layouts_dir.mkdir(parents=True)
-        settings = {"pages": {"order": ["Side1", "Side2"]}}
-        (layouts_dir.parent / "Settings.json").write_text(json.dumps(settings), encoding="utf-8")
-        page = {"data": {"layout": [{"id": "name-input", "type": "Input"}]}}
-        (layouts_dir / "Side2.json").write_text(json.dumps(page), encoding="utf-8")
-
-        ctx = _write_ctx(
-            repo_path=str(tmp_path),
-            changed={"App/ui/form/layouts/Side2.json"},
-        )
-        result = await VerifyChangesTool().run(VerifyChangesTool.input_schema(), ctx)
-
-        assert result.is_error
-        body = json.loads(result.content)
-        assert not body["passed"]
-        assert any("NavigationButtons" in note for note in body["notes"])
-        assert "verified_files" not in ctx.extras or not ctx.extras["verified_files"]
-
-    async def test_multipage_layout_with_navigation_passes(self, tmp_path: Path, permissive_schema):
-        layouts_dir = tmp_path / "App" / "ui" / "form" / "layouts"
-        layouts_dir.mkdir(parents=True)
-        settings = {"pages": {"order": ["Side1", "Side2"]}}
-        (layouts_dir.parent / "Settings.json").write_text(json.dumps(settings), encoding="utf-8")
-        page = {
-            "data": {
-                "layout": [
-                    {"id": "name-input", "type": "Input"},
-                    {"id": "nav-buttons", "type": "NavigationButtons"},
-                ]
-            }
-        }
-        (layouts_dir / "Side2.json").write_text(json.dumps(page), encoding="utf-8")
-
-        ctx = _write_ctx(
-            repo_path=str(tmp_path),
-            changed={"App/ui/form/layouts/Side2.json"},
-        )
-        result = await VerifyChangesTool().run(VerifyChangesTool.input_schema(), ctx)
+    async def test_a_new_page_without_navigation_passes_with_a_warning(self, tmp_path: Path, permissive_schema):
+        result, ctx = await _verify_second_of_two_pages(tmp_path, [{"id": "name-input", "type": "Input"}])
 
         assert not result.is_error
+        assert any("warning" in note and "NavigationButtons" in note for note in json.loads(result.content)["notes"])
+        assert ctx.extras["verified_files"] == {_SECOND_PAGE}
+
+    async def test_a_page_from_before_the_session_gets_no_warning(self, tmp_path: Path, permissive_schema):
+        input_field = {"id": "name-input", "type": "Input"}
+        result, _ = await _verify_second_of_two_pages(tmp_path, [input_field], existed_at_start=True)
+
+        assert not result.is_error
+        assert not any("warning" in note for note in json.loads(result.content)["notes"])
+
+    @pytest.mark.parametrize("action_id", ["send", "nextPage"])
+    async def test_a_custom_button_with_a_server_action_gets_the_warning(
+        self, tmp_path: Path, permissive_schema, action_id: str
+    ):
+        button = {"id": "send", "type": "CustomButton", "actions": [{"id": action_id, "type": "ServerAction"}]}
+        result, _ = await _verify_second_of_two_pages(tmp_path, [button])
+
+        assert not result.is_error
+        assert any("warning" in note for note in json.loads(result.content)["notes"])
+
+    @pytest.mark.parametrize(
+        "component",
+        [
+            {"id": "nav-buttons", "type": "NavigationButtons"},
+            {"id": "nav-bar", "type": "NavigationBar"},
+            {"id": "next", "type": "CustomButton", "actions": [{"id": "nextPage", "type": "ClientAction"}]},
+            {"id": "back", "type": "CustomButton", "actions": [{"id": "previousPage", "type": "ClientAction"}]},
+            {
+                "id": "to-start",
+                "type": "CustomButton",
+                "actions": [{"id": "navigateToPage", "type": "ClientAction", "metadata": {"page": "Side1"}}],
+            },
+        ],
+        ids=["NavigationButtons", "NavigationBar", "nextPage", "previousPage", "navigateToPage"],
+    )
+    async def test_a_page_with_navigation_gets_no_warning(self, tmp_path: Path, permissive_schema, component: dict):
+        result, _ = await _verify_second_of_two_pages(tmp_path, [component])
+
+        assert not result.is_error
+        assert not any("warning" in note for note in json.loads(result.content)["notes"])
 
     async def test_single_page_layout_needs_no_navigation(self, tmp_path: Path, permissive_schema):
         layouts_dir = tmp_path / "App" / "ui" / "form" / "layouts"
@@ -280,6 +296,7 @@ class TestVerifyChanges:
         result = await VerifyChangesTool().run(VerifyChangesTool.input_schema(), ctx)
 
         assert not result.is_error
+        assert not any("warning" in note for note in json.loads(result.content)["notes"])
 
     async def test_page_outside_order_array_needs_no_navigation(self, tmp_path: Path, permissive_schema):
         layouts_dir = tmp_path / "App" / "ui" / "form" / "layouts"
@@ -296,6 +313,7 @@ class TestVerifyChanges:
         result = await VerifyChangesTool().run(VerifyChangesTool.input_schema(), ctx)
 
         assert not result.is_error
+        assert not any("warning" in note for note in json.loads(result.content)["notes"])
 
     async def test_layout_validation_failure_marks_is_error(self, tmp_path: Path, monkeypatch):
         layout_path = tmp_path / "App" / "ui" / "layouts" / "P.json"
@@ -561,7 +579,7 @@ class TestCommitSessionBranch:
         assert not result.is_error
         # Cached branch name persists across the session.
         assert ctx.extras["session_branch"].startswith("assistant_")
-        # The render check runs only after a push that succeeded.
+        # The final message calls the changes saved only after a push that succeeded.
         assert ctx.extras.get("session_pushed") is True
 
         # Second commit should reuse the cached branch.

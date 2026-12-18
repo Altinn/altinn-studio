@@ -136,6 +136,27 @@ class TestSourceCollection:
 
         assert len(ctx.extras["sources"]) == 1
 
+    async def test_a_page_under_two_titles_is_one_source(self, ctx):
+        class OnePageTool(SourcedTool):
+            async def run(self, args, ctx):
+                result = await super().run(args, ctx)
+                result.metadata["source"]["url"] = "https://docs.altinn.studio/nb/partytype/"
+                return result
+
+        registry = ToolRegistry()
+        registry.register(OnePageTool())
+        adapter = FakeAdapter(
+            [
+                AssistantMessage(content=[tool_use("sourced", text="partytype")], stop_reason="tool_use"),
+                AssistantMessage(content=[tool_use("sourced", text="Aktørtyper")], stop_reason="tool_use"),
+                AssistantMessage(content=[TextBlock(text="done")], stop_reason="end_turn"),
+            ]
+        )
+
+        await run_loop(user_message="aktørtyper?", system_prompt="sys", registry=registry, adapter=adapter, ctx=ctx)
+
+        assert [source["title"] for source in ctx.extras["sources"]] == ["partytype"]
+
     async def test_failed_lookup_records_no_source(self, ctx):
         adapter = FakeAdapter(
             [
@@ -352,7 +373,7 @@ class TestTruncation:
         recovery = second_call_messages[-1]
         assert "cut off at the output-token limit" in str(recovery.content)
 
-    async def test_repeated_truncation_terminates_with_error(self, ctx):
+    async def test_repeated_truncation_terminates_with_error(self, ctx, caplog):
         adapter = FakeAdapter(
             [
                 AssistantMessage(content=[TextBlock(text="…")], stop_reason="max_tokens"),
@@ -369,6 +390,7 @@ class TestTruncation:
         )
         assert result.reason is TerminationReason.ERROR
         assert "max_tokens" in (result.error or "")
+        assert [record.levelname for record in caplog.records] == ["ERROR"]
 
     async def test_truncated_turn_with_surviving_tools_gets_partial_notice(self, ctx):
         registry = ToolRegistry()

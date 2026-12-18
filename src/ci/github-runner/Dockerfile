@@ -1,20 +1,31 @@
-FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
+FROM ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
 
 ARG GO_VERSION=1.27.3
-ARG KUBECTL_VERSION=1.35.7
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
+ARG KUBECTL_VERSION=1.35.9
+# renovate: datasource=github-releases depName=kubernetes-sigs/kind
+ARG KIND_VERSION=0.33.0
+# renovate: datasource=github-releases depName=helm/helm
+ARG HELM_VERSION=3.22.1
+# Keep YQ_SHA256 in sync with YQ_VERSION.
+ARG YQ_VERSION=4.54.1
+ARG YQ_SHA256=8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f
 ARG NODE_CHANNEL=22
 ARG YARN_CHANNEL=stable
-ARG RUST_VERSION=1.97.1
-ARG RUSTUP_VERSION=1.29.0
+ARG RUST_VERSION=1.99.1
+ARG RUSTUP_VERSION=1.29.3
 ARG DOTNET_CHANNEL=10.0
 ARG DOTNET_11_VERSION=11.0.100
-# Pin Chrome 157 while evaluating its rendering scheduler correction for Cypress stalls.
-ARG CHROME_FOR_TESTING_VERSION=157.0.8103.6
+# Pin an exact Stable build so the browser changes only on purpose. It lacks the fix for the
+# Cypress renderer stalls; see .github/scripts/run-cypress-with-diagnostics.mjs.
+# Before moving the pin, check that the Cypress version in src/App/frontend/package.json supports
+# the new Chrome. A pull request's Cypress runs use the deployed image, so they cannot catch it.
+ARG CHROME_FOR_TESTING_VERSION=158.0.8127.107
 ARG DOTNET_INSTALL_SCRIPT_COMMIT=6f559c420847ded38591392dafe785ad511f39f5
 ARG DOTNET_INSTALL_SCRIPT_SHA256=082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e
 # Kept in sync with src/App/frontend/package.json by deploy-github-runners.yaml;
 # jobs fall back to `npx cypress install` when the versions drift.
-ARG CYPRESS_VERSION=15.20.0
+ARG CYPRESS_VERSION=15.20.1
 ARG CARGO_MACHETE_VERSION=0.9.2
 
 USER root
@@ -168,7 +179,29 @@ RUN KUBECTL_SHA256="$(curl -fsSL \
       -o /tmp/kubectl \
     && echo "${KUBECTL_SHA256}  /tmp/kubectl" | sha256sum -c - \
     && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
-    && rm -f /tmp/kubectl \
+    && KIND_SHA256="$(curl -fsSL \
+      "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-amd64.sha256sum" \
+      | awk '{ print $1 }')" \
+    && curl -fsSL \
+      "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-amd64" \
+      -o /tmp/kind \
+    && echo "${KIND_SHA256}  /tmp/kind" | sha256sum -c - \
+    && install -m 0755 /tmp/kind /usr/local/bin/kind \
+    && HELM_ARCHIVE="helm-v${HELM_VERSION}-linux-amd64.tar.gz" \
+    && HELM_SHA256="$(curl -fsSL \
+      "https://get.helm.sh/${HELM_ARCHIVE}.sha256sum" \
+      | awk '{ print $1 }')" \
+    && curl -fsSL "https://get.helm.sh/${HELM_ARCHIVE}" \
+      -o /tmp/helm.tar.gz \
+    && echo "${HELM_SHA256}  /tmp/helm.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/helm.tar.gz -C /tmp \
+    && install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm \
+    && curl -fsSL \
+      "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64" \
+      -o /tmp/yq \
+    && echo "${YQ_SHA256}  /tmp/yq" | sha256sum -c - \
+    && install -m 0755 /tmp/yq /usr/local/bin/yq \
+    && rm -rf /tmp/kubectl /tmp/kind /tmp/helm.tar.gz /tmp/linux-amd64 /tmp/yq \
     && chmod 0755 /usr/local/bin/altinn-github-runner
 
 ENV CGO_ENABLED=1

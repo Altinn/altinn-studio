@@ -273,6 +273,52 @@ public sealed class RuntimeHealthTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, HealthStatus.Healthy)]
+    // A proxy pod answered that it can't sign tokens, or that the platform didn't answer it.
+    [InlineData(HttpStatusCode.ServiceUnavailable, HealthStatus.Unhealthy)]
+    // What Linkerd answers when the platform proxy has no ready pods.
+    [InlineData(HttpStatusCode.GatewayTimeout, HealthStatus.Unhealthy)]
+    public async Task PlatformAccessCheck_CallsThePlatformProxysHealthPort(HttpStatusCode answer, HealthStatus expected)
+    {
+        using var proxy = new FakeWorkflowEngineHandler { ResponseFactory = _ => new HttpResponseMessage(answer) };
+
+        var result = await RunPlatformAccessCheck(proxy);
+
+        Assert.Equal(expected, result.Status);
+        var request = Assert.Single(proxy.Requests);
+        Assert.Equal(
+            new Uri("http://platform-proxy.runtime-platform-proxy.svc.cluster.local:5041/health/platform"),
+            request.Uri
+        );
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("false", false)]
+    public void PlatformAccessCheck_IsARuntimeCheckUnlessTurnedOff(string? checkPlatformAccess, bool registered)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?> { ["RuntimeHealth:CheckPlatformAccess"] = checkPlatformAccess }
+            )
+            .Build();
+        var services = new ServiceCollection();
+
+        services.AddRuntimeHealth(configuration);
+        using var provider = services.BuildServiceProvider();
+        var registrations = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
+
+        var platformAccess = registrations.SingleOrDefault(registration =>
+            registration.Name == PlatformAccessHealthCheck.Name
+        );
+        Assert.Equal(registered, platformAccess is not null);
+        if (platformAccess is not null)
+        {
+            Assert.Contains(RuntimeHealthRegistration.RuntimeTag, platformAccess.Tags);
+        }
+    }
+
     private Task Publish(HealthStatus status, HealthReportEntry? pdf3 = null) =>
         _factory
             .Services.GetRequiredService<RuntimeHealthReport>()
@@ -299,6 +345,21 @@ public sealed class RuntimeHealthTests : IDisposable
         var check = new Pdf3HealthCheck(
             provider.GetRequiredService<IHttpClientFactory>(),
             new AppsConfigClient(kubernetes)
+        );
+
+        return await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<HealthCheckResult> RunPlatformAccessCheck(HttpMessageHandler proxy)
+    {
+        var services = new ServiceCollection();
+        services
+            .AddHttpClient(PlatformAccessHealthCheck.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => proxy);
+        using var provider = services.BuildServiceProvider();
+        var check = new PlatformAccessHealthCheck(
+            provider.GetRequiredService<IHttpClientFactory>(),
+            Options.Create(new RuntimeHealthSettings())
         );
 
         return await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);

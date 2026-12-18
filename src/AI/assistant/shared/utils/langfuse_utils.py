@@ -1,14 +1,16 @@
 """Langfuse tracking utilities"""
 
 from contextlib import contextmanager
-from typing import Literal
+from typing import Any, Literal
 
 from langfuse import Langfuse, get_client
 from opentelemetry import context as otel_context
 from opentelemetry.sdk.trace import SpanProcessor
 
 from shared.config.base_config import get_config
+from shared.telemetry import ERROR_TYPE, error_type
 from shared.utils.logging_utils import get_logger
+from shared.utils.pii_masking import current_masker, map_strings
 
 log = get_logger(__name__)
 config = get_config()
@@ -47,16 +49,19 @@ def propagate_span_attributes(attributes: dict[str, str]):
         otel_context.detach(token)
 
 
+def mask_personal_data(*, data: Any, **kwargs: Any) -> Any:
+    """Mask the identifiers in `data` with the placeholders that the model calls of the session use."""
+    return map_strings(data, current_masker().mask)
+
+
 def init_langfuse():
     """Initialize Langfuse with proper configuration"""
     global _client, _initialized
 
     if _initialized:
-        log.debug("Langfuse already initialized")
         return _client
 
     if not config.LANGFUSE_ENABLED:
-        log.info("Langfuse tracking is disabled")
         return None
 
     try:
@@ -75,6 +80,7 @@ def init_langfuse():
             release=config.LANGFUSE_RELEASE,
             environment=config.LANGFUSE_ENVIRONMENT,
             tracer_provider=langfuse_provider,
+            mask=mask_personal_data,
         )
 
         # Reset the global OTel provider to a bare no-op (no exporters/processors).
@@ -84,15 +90,10 @@ def init_langfuse():
         _otel_trace.set_tracer_provider(_OtelTracerProvider())
 
         _initialized = True
-        log.info(
-            f"Langfuse initialized successfully (host: {config.LANGFUSE_HOST}, release: {config.LANGFUSE_RELEASE}, env: {config.LANGFUSE_ENVIRONMENT})"
-        )
-
         return _client
 
     except Exception as e:
-        log.error(f"Failed to initialize Langfuse: {e}")
-        log.warning("Langfuse tracking will be disabled")
+        log.warning("Langfuse could not start, so the service sends it nothing", extra={ERROR_TYPE: error_type(e)})
         return None
 
 
@@ -115,15 +116,14 @@ def get_raw_langfuse_prompt(prompt_name: str, **kwargs):
     """Return the raw Langfuse prompt object (not compiled) for linking to generation spans.
 
     Returns None if Langfuse is disabled, unavailable, or the prompt is not found.
-    Pass the returned object to call_sync/call_async via the langfuse_prompt parameter.
+    Pass the returned object as the `prompt` of the model call's `Generation`.
     """
     client = get_langfuse_client()
     if not client:
         return None
     try:
         return client.get_prompt(prompt_name, type="text", **kwargs)
-    except Exception as e:
-        log.debug("Could not fetch raw prompt '%s': %s", prompt_name, e)
+    except Exception:
         return None
 
 
@@ -132,9 +132,8 @@ def flush_langfuse():
     if _client and is_langfuse_enabled():
         try:
             _client.flush()
-            log.debug("Langfuse events flushed")
         except Exception as e:
-            log.debug(f"Failed to flush Langfuse: {e}")
+            log.warning("Could not send the buffered events to Langfuse", extra={ERROR_TYPE: error_type(e)})
 
 
 def score_validation(
@@ -171,9 +170,8 @@ def score_validation(
         if score_id:
             kwargs["score_id"] = score_id
         client.create_score(**kwargs)
-        log.debug("Langfuse score '%s' = %s written to trace %s", name, passed, trace_id)
     except Exception as e:
-        log.debug("Failed to create Langfuse score '%s': %s", name, e)
+        log.warning("Could not save a score in Langfuse", extra={ERROR_TYPE: error_type(e)})
 
 
 class _NoopSpan:
@@ -198,9 +196,8 @@ def delete_score(score_id: str) -> None:
         return
     try:
         client.api.scores.delete(score_id)
-        log.debug("Langfuse score %s deleted", score_id)
     except Exception as e:
-        log.warning("Failed to delete Langfuse score '%s': %s", score_id, e)
+        log.warning("Could not delete a score in Langfuse", extra={ERROR_TYPE: error_type(e)})
 
 
 def get_trace_developer(trace_id: str) -> str | None:
@@ -216,7 +213,7 @@ def get_trace_developer(trace_id: str) -> str | None:
             limit=1,
         ).data
     except Exception as exc:
-        log.debug("Langfuse trace lookup failed for %s: %s", trace_id, exc)
+        log.warning("Could not look up the trace in Langfuse", extra={ERROR_TYPE: error_type(exc)})
         return None
 
     if not root_observations:
@@ -231,8 +228,8 @@ def get_current_trace_id() -> str | None:
         return None
     try:
         return get_client().get_current_trace_id()
-    except Exception:
-        log.exception("Failed to get current Langfuse trace ID")
+    except Exception as exc:
+        log.warning("Could not read the current Langfuse trace ID", extra={ERROR_TYPE: error_type(exc)})
         return None
 
 

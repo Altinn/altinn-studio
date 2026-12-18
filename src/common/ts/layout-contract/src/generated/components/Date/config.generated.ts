@@ -1,10 +1,11 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   ISummaryOverridesCommon,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompDateExternal extends ComponentBase {
   type: 'Date';
@@ -49,4 +50,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: DateSummaryOverridesWithRef;
 };
 
-// Source hash: 11fdf3fcb0d1ba07c87f14003e66e91cbb9c56974f83b39202cc1c9b62a7ee4f
+// Source hash: 6216bb6bba30aa5c1552298ff3b54a21711a353d96d2bf7afdaac5846b03da1f

@@ -1,13 +1,15 @@
 // Package updatecheck implements a passive, cached check that notifies the user
-// when a newer studioctl release is available. It queries the release registry
-// at most once per interval and persists the result so ordinary invocations do
-// not pay any network cost.
+// when a newer studioctl release is available. A command only reads the cache:
+// when the cached result is stale, it starts the lookup in a detached studioctl
+// process and returns without waiting, so the result shows from the next command.
 package updatecheck
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -22,6 +24,10 @@ const (
 	// EnvDisable disables the passive update check when set to a truthy value.
 	EnvDisable = "STUDIOCTL_NO_UPDATE_CHECK"
 
+	// RefreshCommand is the hidden command that looks up the newest release and
+	// records it in the cache. A command starts it in the background.
+	RefreshCommand = "__refresh-update-check"
+
 	// defaultInterval is how long a cached result is trusted before the registry
 	// is queried again. It governs how quickly a new release is noticed, not how
 	// often the notice is shown (that happens on every command while a newer
@@ -29,9 +35,9 @@ const (
 	// staying far below GitHub's unauthenticated rate limit.
 	defaultInterval = 3 * time.Hour
 
-	// defaultTimeout bounds the registry lookup so a slow or unreachable network
-	// never noticeably delays the command that triggered the check.
-	defaultTimeout = 3 * time.Second
+	// defaultTimeout bounds the registry lookup. No command waits for it, so it
+	// only keeps a hung lookup from lingering in the background.
+	defaultTimeout = 30 * time.Second
 
 	// defaultMaxPages keeps the release scan lightweight; the newest studioctl
 	// release is effectively always within the most recent releases page.
@@ -56,11 +62,13 @@ type Checker struct {
 	resolver   versionResolver
 	now        func() time.Time
 	isTerminal func() bool
-	cachePath  string
-	current    string
-	interval   time.Duration
-	timeout    time.Duration
-	maxPages   int
+	// startRefresh starts the refresh command in a process that outlives this one.
+	startRefresh func() error
+	cachePath    string
+	current      string
+	interval     time.Duration
+	timeout      time.Duration
+	maxPages     int
 }
 
 // New builds a Checker from the resolved config and output writer.
@@ -71,22 +79,23 @@ func New(cfg *config.Config, out *ui.Output) *Checker {
 	}
 
 	return &Checker{
-		out:        out,
-		resolver:   install.NewService(cfg),
-		now:        time.Now,
-		isTerminal: out.IsTerminal,
-		cachePath:  cachePath,
-		current:    cfg.Version.String(),
-		interval:   defaultInterval,
-		timeout:    defaultTimeout,
-		maxPages:   defaultMaxPages,
+		out:          out,
+		resolver:     install.NewService(cfg),
+		now:          time.Now,
+		isTerminal:   out.IsTerminal,
+		startRefresh: func() error { return startDetachedRefresh(cfg.Home) },
+		cachePath:    cachePath,
+		current:      cfg.Version.String(),
+		interval:     defaultInterval,
+		timeout:      defaultTimeout,
+		maxPages:     defaultMaxPages,
 	}
 }
 
-// Run performs the check and prints a notice when a newer release is available.
-// It is best-effort: any failure to reach the registry or persist the cache is
-// silent (surfaced only under verbose output) so it never disrupts the command
-// that triggered it.
+// Run prints a notice when the cache records a newer release, and starts a
+// refresh in the background when the cached result is stale. It never waits on
+// the network. It is best-effort: any failure is silent (surfaced only under
+// verbose output) so it never disrupts the command that triggered it.
 func (c *Checker) Run(ctx context.Context) {
 	if !c.enabled() || ctx.Err() != nil {
 		return
@@ -101,10 +110,40 @@ func (c *Checker) Run(ctx context.Context) {
 	}
 
 	if c.due(current.LastCheck) {
-		current = c.refresh(ctx, current)
+		c.refreshInBackground(current)
 	}
 
 	c.notify(current.LatestVersion)
+}
+
+// Refresh looks up the newest release and records it in the cache. The hidden
+// refresh command runs it. A failed lookup keeps the previously known version.
+func (c *Checker) Refresh(ctx context.Context) error {
+	if c.cachePath == "" || !install.IsReleaseVersion(c.current) {
+		return nil
+	}
+	prior, err := c.load()
+	if err != nil {
+		// An unreadable cache is replaced by this lookup's result.
+		c.out.Verbosef("update check: %v", err)
+	}
+
+	fetchCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	latest, err := c.resolver.LatestStudioctlVersion(fetchCtx, install.LatestReleaseOptions{
+		Timeout:  c.timeout,
+		MaxPages: c.maxPages,
+	})
+	if err != nil {
+		err = fmt.Errorf("resolve latest version: %w", err)
+	}
+
+	updated := prior
+	updated.LastCheck = c.now()
+	if err == nil && latest != "" {
+		updated.LatestVersion = latest
+	}
+	return errors.Join(err, c.save(updated))
 }
 
 // enabled reports whether the check should run in the current environment.
@@ -127,35 +166,44 @@ func (c *Checker) enabled() bool {
 	}
 }
 
-// due reports whether the cached result is stale and should be refreshed.
+// due reports whether the cached result is stale and should be refreshed. A
+// time in the future, as after a clock change, counts as stale.
 func (c *Checker) due(lastCheck time.Time) bool {
-	return c.now().Sub(lastCheck) >= c.interval
+	age := c.now().Sub(lastCheck)
+	return age < 0 || age >= c.interval
 }
 
-// refresh queries the registry and persists the result. On failure it still
-// records the attempt time (keeping the previously known version) so the check
-// does not query the registry again until the next interval.
-func (c *Checker) refresh(ctx context.Context, prior cache) cache {
-	fetchCtx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
+// refreshInBackground records the attempt time first, so that commands running
+// at the same time, and those after, do not start another refresh within the
+// interval. It then starts the refresh and returns without waiting for it.
+func (c *Checker) refreshInBackground(prior cache) {
+	claimed := prior
+	claimed.LastCheck = c.now()
+	if err := c.save(claimed); err != nil {
+		c.out.Verbosef("update check: %v", err)
+		return
+	}
+	if err := c.startRefresh(); err != nil {
+		c.out.Verbosef("update check: start refresh: %v", err)
+	}
+}
 
-	latest, err := c.resolver.LatestStudioctlVersion(fetchCtx, install.LatestReleaseOptions{
-		Timeout:  c.timeout,
-		MaxPages: c.maxPages,
-	})
-
-	updated := prior
-	updated.LastCheck = c.now()
+// startDetachedRefresh starts the refresh command for home in a process of its
+// own, detached from this command's terminal, and does not wait for it.
+func startDetachedRefresh(home string) error {
+	executable, err := os.Executable()
 	if err != nil {
-		c.out.Verbosef("update check: resolve latest version: %v", err)
-	} else if latest != "" {
-		updated.LatestVersion = latest
+		return fmt.Errorf("resolve studioctl executable: %w", err)
 	}
-
-	if saveErr := c.save(updated); saveErr != nil {
-		c.out.Verbosef("update check: %v", saveErr)
+	cmd := exec.Command(executable, "--home", home, RefreshCommand) //nolint:gosec,noctx // Outlives this command.
+	osutil.ApplyDetachedAttrs(cmd)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start %s: %w", RefreshCommand, err)
 	}
-	return updated
+	if err := cmd.Process.Release(); err != nil {
+		return fmt.Errorf("release %s: %w", RefreshCommand, err)
+	}
+	return nil
 }
 
 // notify prints the update notice when latest is a strictly newer release.
@@ -187,13 +235,17 @@ func (c *Checker) load() (cache, error) {
 	return cached, nil
 }
 
-// save writes the cache file.
+// save replaces the cache file in one step, so that a command reading it while
+// the background refresh writes it sees either the previous record or the new one.
 func (c *Checker) save(cached cache) error {
 	data, err := yaml.Marshal(cached)
 	if err != nil {
 		return fmt.Errorf("marshal update check cache: %w", err)
 	}
-	if err := os.WriteFile(c.cachePath, data, osutil.FilePermDefault); err != nil {
+	if err := osutil.WriteFileAtomic(c.cachePath, data, osutil.AtomicWriteOptions{
+		Perm:      osutil.FilePermDefault,
+		OwnerOnly: false,
+	}); err != nil {
 		return fmt.Errorf("write update check cache: %w", err)
 	}
 	return nil

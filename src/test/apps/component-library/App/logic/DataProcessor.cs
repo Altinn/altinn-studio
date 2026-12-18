@@ -89,11 +89,7 @@ public class DataProcessor : IDataWriteProcessor
                 language: "nb",
                 timeZone: TimeZoneInfo.Local
             );
-            List<Expression> args = new List<Expression>
-            {
-                new(dateAsString),
-                new("dd.MM.yyyy HH:mm:ss")
-            };
+            Expression[] args = [new(dateAsString), new("dd.MM.yyyy HH:mm:ss")];
             Expression expr = new Expression(ExpressionFunction.formatDate, args);
             ComponentContext context = new ComponentContext(
                 dataAccessor: mutator,

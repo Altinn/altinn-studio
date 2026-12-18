@@ -46,6 +46,12 @@ public class GlobalPageSettings
     public bool HideOptionalIndicator { get; set; } = false;
 
     /// <summary>
+    /// How required fields are marked. A task's own setting overrides it, and components cannot.
+    /// </summary>
+    [JsonPropertyName("requiredIndicatorStyle")]
+    public RequiredIndicatorStyle RequiredIndicatorStyle { get; set; } = RequiredIndicatorStyle.Tag;
+
+    /// <summary>
     /// An attribute specifying when the application will save form data.
     /// onChangeFormData saves on every interaction with form elements.
     /// onChangePage saves on every page change.
@@ -102,6 +108,25 @@ public enum AutoSaveBehavior
     /// </summary>
     [JsonStringEnumMemberName("onChangePage")]
     OnChangePage,
+}
+
+/// <summary>
+/// How required fields are marked.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RequiredIndicatorStyle>))]
+public enum RequiredIndicatorStyle
+{
+    /// <summary>
+    /// A "Må fylles ut" tag after the label.
+    /// </summary>
+    [JsonStringEnumMemberName("tag")]
+    Tag,
+
+    /// <summary>
+    /// <c>*</c> after the label, and a banner explaining it at the top of pages with required fields.
+    /// </summary>
+    [JsonStringEnumMemberName("asterisk")]
+    Asterisk,
 }
 
 /// <summary>

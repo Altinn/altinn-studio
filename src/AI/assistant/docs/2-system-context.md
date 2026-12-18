@@ -18,7 +18,7 @@ flowchart LR
   B["Browser: Designer frontend"] -->|HTTP and SignalR| D["Designer backend"]
   D -->|HTTP and WebSocket| A["Assistant service"]
   A -->|git clone and push| G["Gitea"]
-  A -->|generate data model files| D
+  A -->|data model files, access packages and roles| D
   A -->|model calls| L["Azure AI models"]
 ```
 
@@ -28,7 +28,6 @@ _The main path. Gitea holds the app repositories. Azure OpenAI and Azure AI Foun
 flowchart LR
   A["Assistant service"] -->|traces, prompts, scores| F["Langfuse"]
   A -->|web_fetch| W["docs.altinn.studio"]
-  A -->|render check, local stack only| P["Studio app preview"]
   Q["Designer scheduler"] -->|nightly trace cleanup| A
 ```
 
@@ -138,7 +137,7 @@ flowchart LR
 
 _The deploy path. A change to the code goes to production in a few minutes._
 
-## The benchmark workbench
+## The benchmark
 
 The benchmark runner is a local command line tool. It does not run in production. Most evals call the models directly with the production prompts, without the assistant service. Only the end to end eval starts real runs on a local assistant service, through the same `/api/agent/start` route that Designer uses.
 

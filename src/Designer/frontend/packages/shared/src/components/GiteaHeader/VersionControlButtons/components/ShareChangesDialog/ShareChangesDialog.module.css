@@ -1,0 +1,9 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-4);
+}
+
+.shareButton {
+  align-self: flex-start;
+}

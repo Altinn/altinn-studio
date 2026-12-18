@@ -1,6 +1,7 @@
 export enum FeatureFlag {
   AddComponentModal = 'addComponentModal',
   AiAssistant = 'aiAssistant',
+  AppBuilder = 'appBuilder',
   BrokerFileTransfer = 'brokerFileTransfer',
   ComponentConfigBeta = 'componentConfigBeta',
   CustomTemplates = 'customTemplates',
@@ -9,3 +10,8 @@ export enum FeatureFlag {
   EnableAltinn2RolesPolicyEditor = 'enableAltinn2RolesPolicyEditor',
   ShouldOverrideAppLibCheck = 'shouldOverrideAppLibCheck',
 }
+
+export const experimentalFeatureFlags: readonly FeatureFlag[] = [
+  FeatureFlag.AddComponentModal,
+  FeatureFlag.NewCodeLists,
+];

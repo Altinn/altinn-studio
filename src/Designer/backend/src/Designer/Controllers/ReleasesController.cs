@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Interface.Enums;
+using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Infrastructure.ApiKeyAuth;
 using Altinn.Studio.Designer.ModelBinding.Constants;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Altinn.Studio.Designer.ViewModels.Response;
@@ -87,6 +91,16 @@ public class ReleasesController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        return Created(string.Empty, await _releaseService.CreateAsync(release));
+        try
+        {
+            return Created(string.Empty, await _releaseService.CreateAsync(release, createRelease.AppStatus));
+        }
+        catch (ReleaseRefusedException ex)
+        {
+            // Without the exception's message, since the frontend words each problem itself.
+            ProblemDetails details = ProblemDetailsUtils.GenerateProblemDetails(ex.Code, HttpStatusCode.BadRequest);
+            details.Extensions.Add("problems", ex.Problems);
+            return BadRequest(details);
+        }
     }
 }

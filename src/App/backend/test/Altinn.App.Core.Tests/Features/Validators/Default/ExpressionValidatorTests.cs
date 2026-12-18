@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
@@ -117,18 +118,27 @@ public class ExpressionValidatorTests
                     : new TextResource { Language = "nb", Resources = testCase.TextResources }
             );
 
+        // The validator runs on the data without hidden data, as ValidationService runs it, which then moves the
+        // fields of its issues to the rows the user sees
+        var cleanAccessor = dataAccessor.GetCleanAccessor();
         var validationIssues = await _validator.ValidateFormData(
             dataElement,
-            dataAccessor,
+            cleanAccessor,
             JsonSerializer.Serialize(testCase.ValidationConfig)
         );
 
-        var result = validationIssues.Select(i => new
+        var result = new List<object>();
+        foreach (var issue in validationIssues)
         {
-            Message = i.CustomTextKey,
-            Severity = i.Severity,
-            Field = i.Field,
-        });
+            result.Add(
+                new
+                {
+                    Message = issue.CustomTextKey,
+                    Severity = issue.Severity,
+                    Field = issue.Field is null ? null : await cleanAccessor.ToOriginalField(dataElement, issue.Field),
+                }
+            );
+        }
 
         var expected = testCase.Expects.Select(e => new
         {

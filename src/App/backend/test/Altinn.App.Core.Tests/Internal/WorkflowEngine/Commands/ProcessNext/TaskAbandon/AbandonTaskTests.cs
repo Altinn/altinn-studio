@@ -15,22 +15,22 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.Tas
 
 public class AbandonTaskTests
 {
-    private static WorkflowEngineCommandContext CreateContext(Instance instance)
+    private static UnitOfWorkCommandContext CreateContext(Instance instance)
     {
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = new CancellationToken(canceled: true),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = AbandonTask.Key,
-                Actor = new Actor { UserId = 1337 },
                 State = "{}",
                 WorkflowId = Guid.Empty,
                 StepId = Guid.NewGuid(),
@@ -53,7 +53,7 @@ public class AbandonTaskTests
         };
     }
 
-    private static IWorkflowEngineCommand CreateCommand(IProcessTask processTask)
+    private static IUnitOfWorkCommand CreateCommand(IProcessTask processTask)
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();
@@ -67,22 +67,19 @@ public class AbandonTaskTests
     {
         public string Type => "data";
 
-        public ProcessTaskPipeline DefineAbandon(PipelineBuilder pipeline) =>
-            pipeline
-                .Stage(context =>
-                {
-                    seen.Add(context);
-                    return Task.FromResult(StageResult.Completed());
-                })
-                .Build();
+        public void DefineAbandon(PipelineBuilder.Lifecycle pipeline) =>
+            pipeline.Stage(context =>
+            {
+                seen.Add(context);
+                return Task.FromResult(StageResult.Completed());
+            });
     }
 
     private sealed class ThrowingTask(Exception exception) : IProcessTask
     {
         public string Type => "data";
 
-        public ProcessTaskPipeline DefineAbandon(PipelineBuilder pipeline) =>
-            pipeline.Stage(_ => throw exception).Build();
+        public void DefineAbandon(PipelineBuilder.Lifecycle pipeline) => pipeline.Stage(_ => throw exception);
     }
 
     [Fact]
