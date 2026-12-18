@@ -2,11 +2,24 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { ProblemStatusIndicator, type ProblemStatusIndicatorProps } from './ProblemStatusIndicator';
 import { renderWithProviders } from '../../../../test/mocks';
+import { textMock } from '@designer/testing/mocks/i18nMock';
+import userEvent from '@testing-library/user-event';
 
 describe('ProblemStatusIndicator', () => {
   it('should show loading spinner when validation is pending', () => {
     renderProblemStatusIndicator({ validationPending: true });
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+  });
+
+  it('should show a retry button when validation failed before it had a result', async () => {
+    const refetchValidation = vi.fn();
+    renderProblemStatusIndicator({ refetchValidation });
+    const retryButton = screen.getByRole('button', { name: textMock('app_validation.failed') });
+    expect(screen.queryByText(textMock('app_validation.heading'))).not.toBeInTheDocument();
+
+    await userEvent.setup().click(retryButton);
+
+    expect(refetchValidation).toHaveBeenCalledTimes(1);
   });
 
   it('should show checkmark icon when there are no validation errors', () => {
@@ -43,6 +56,26 @@ describe('ProblemStatusIndicator', () => {
     };
     renderProblemStatusIndicator({ validationResult });
     expect(screen.getByTestId('error-icon')).toBeInTheDocument();
+  });
+
+  it('should keep the validation dialog while revalidating', () => {
+    const validationResult = {
+      errors: { 'title.nb': ['error1'] },
+      isValid: false,
+    };
+    renderProblemStatusIndicator({ validationResult, validationPending: true });
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText(textMock('app_validation.heading'))).toBeInTheDocument();
+  });
+
+  it('should show loading on the checkmark button while revalidating', () => {
+    renderProblemStatusIndicator({
+      validationResult: { errors: undefined, isValid: true },
+      validationPending: true,
+    });
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(screen.getByRole('button')).toHaveAttribute('aria-busy', 'true');
   });
 });
 
