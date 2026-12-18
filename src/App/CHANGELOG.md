@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Use the span name mapping to update queries, dashboards and alerts. Keep both names for queries that include v8 apps. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.19] - 2026-12-18
 
