@@ -135,68 +135,6 @@ public sealed class LocalRunAcceptanceTests : IDisposable
     }
 
     [Fact]
-    public void An_app_on_the_libraries_source_gets_the_runtime_version_the_source_declares()
-    {
-        using var checkout = new LibrarySourceCheckout();
-
-        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(new LocalRunAcceptance().Decide(checkout.App));
-
-        Assert.Equal(9, decision.RuntimeVersion);
-        Assert.NotNull(decision.Release);
-        Assert.Contains("only with the Altinn.App packages", decision.Release.Reason, StringComparison.Ordinal);
-        Assert.Equal(
-            [
-                "The app references ../../../App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj.",
-                "The app references ../../../App/backend/src/Altinn.App.Core/Altinn.App.Core.csproj.",
-            ],
-            decision.Release.Details
-        );
-        Assert.IsType<LocalRunDecision.OnRuntimeVersion>(new LocalRunAcceptance().Decide(checkout.App, declared: 9));
-    }
-
-    [Fact]
-    public void An_app_on_the_libraries_source_with_a_spec_file_is_a_forms_app()
-    {
-        using var checkout = new LibrarySourceCheckout();
-        checkout.Write(
-            LibrarySourceCheckout.AppFolder + "/deployment/app.yaml",
-            "apiVersion: altinn.studio/v1\nkind: App\n"
-        );
-
-        var decision = Assert.IsType<LocalRunDecision.OnRuntimeVersion>(new LocalRunAcceptance().Decide(checkout.App));
-
-        Assert.Equal(9, decision.RuntimeVersion);
-    }
-
-    [Fact]
-    public void A_runtime_version_the_libraries_source_does_not_declare_is_refused()
-    {
-        using var checkout = new LibrarySourceCheckout(runtimeVersion: "10");
-
-        var named = Assert.IsType<LocalRunDecision.Refused>(new LocalRunAcceptance().Decide(checkout.App, declared: 9));
-        var unknown = Assert.IsType<LocalRunDecision.Refused>(new LocalRunAcceptance().Decide(checkout.App));
-
-        Assert.Equal(
-            "--runtime-version 9 doesn't match the Altinn.App libraries' source the app builds, which declares "
-                + "runtime version 10. Leave out --runtime-version.",
-            named.Release.Reason
-        );
-        Assert.Contains(
-            "declares runtime version 10, which this studioctl",
-            unknown.Release.Reason,
-            StringComparison.Ordinal
-        );
-    }
-
-    [Fact]
-    public void An_app_outside_a_repository_reads_only_its_own_files()
-    {
-        using var checkout = new LibrarySourceCheckout(repository: false);
-
-        Assert.IsType<LocalRunDecision.WithoutRuntimeVersion>(new LocalRunAcceptance().Decide(checkout.App));
-    }
-
-    [Fact]
     public void A_file_git_ignores_is_not_read()
     {
         Library("9.0.0");

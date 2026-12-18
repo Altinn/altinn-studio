@@ -31,7 +31,6 @@ public class ReleaseProblemTests
             nameof(ReleaseProblem.TooManyFilesInRepository),
             nameof(ReleaseProblem.RepositoryTooLarge),
             nameof(ReleaseProblem.ExportAttribute),
-            nameof(ReleaseProblem.LibrarySource),
         ];
 
         Assert.Equal(kinds.Length, kinds.Distinct(StringComparer.Ordinal).Count());
@@ -92,7 +91,6 @@ public class ReleaseProblemTests
             ReleaseProblem.TooManyFilesInRepository(50_000),
             ReleaseProblem.RepositoryTooLarge(1024),
             ReleaseProblem.ExportAttribute(".gitattributes", "export-ignore"),
-            ReleaseProblem.LibrarySource(["../Altinn.App.Api/Altinn.App.Api.csproj"]),
         ];
 
         // The domain model makes these problems itself, so the test makes one of each kind as the model would.
@@ -146,14 +144,9 @@ public class ReleaseProblemTests
     }
 
     // The runtime version refusals a release can meet. Designer decides without a declared runtime version, which only a
-    // local run has, and refuses an app on the libraries' source before its runtime version.
+    // local run has.
     private static IEnumerable<Type> ReleaseRefusalKinds() =>
-        typeof(RuntimeVersionRefusal)
-            .GetNestedTypes()
-            .Where(t =>
-                t != typeof(RuntimeVersionRefusal.OfDeclaredVersion)
-                && t != typeof(RuntimeVersionRefusal.OfLibraryProject)
-            );
+        typeof(RuntimeVersionRefusal).GetNestedTypes().Where(t => t != typeof(RuntimeVersionRefusal.OfDeclaredVersion));
 
     private static object Value(Type type) =>
         type == typeof(string) ? "value"
