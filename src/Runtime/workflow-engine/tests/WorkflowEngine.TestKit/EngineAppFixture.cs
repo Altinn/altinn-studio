@@ -51,8 +51,8 @@ public abstract class EngineAppFixture : IAsyncLifetime, IEngineDatabaseFixture
 
     /// <summary>
     /// The live WireMock server, used to register stubs and inspect calls.
-    /// WireMock allows one-sided log entries for WebSocket messages. These tests use only HTTP,
-    /// so each entry has both a request and a response.
+    /// WireMock logs WebSocket messages one side at a time. This fixture handles only HTTP
+    /// callbacks, so every log entry has both a request and a response.
     /// </summary>
     public WireMockServer WireMock { get; private set; } = null!;
 

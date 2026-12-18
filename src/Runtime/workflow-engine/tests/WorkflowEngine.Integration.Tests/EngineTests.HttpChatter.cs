@@ -105,15 +105,15 @@ public partial class EngineTests
         Assert.Equal(2, logs.Count);
 
         // Step 1: POST with payload
-        var step1Request = logs[0].RequestMessage!;
-        Assert.Equal("POST", step1Request.Method, ignoreCase: true);
-        Assert.Contains("/step-1", step1Request.AbsolutePath, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("step-1-data", step1Request.Body);
+        var step1Callback = logs[0].RequestMessage!;
+        Assert.Equal("POST", step1Callback.Method, ignoreCase: true);
+        Assert.Contains("/step-1", step1Callback.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("step-1-data", step1Callback.Body);
 
         // Step 2: GET without payload
-        var step2Request = logs[1].RequestMessage!;
-        Assert.Equal("GET", step2Request.Method, ignoreCase: true);
-        Assert.Contains("/step-2", step2Request.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        var step2Callback = logs[1].RequestMessage!;
+        Assert.Equal("GET", step2Callback.Method, ignoreCase: true);
+        Assert.Contains("/step-2", step2Callback.AbsolutePath, StringComparison.OrdinalIgnoreCase);
 
         // Assert metadata headers on each outbound request
         for (int i = 0; i < logs.Count; i++)

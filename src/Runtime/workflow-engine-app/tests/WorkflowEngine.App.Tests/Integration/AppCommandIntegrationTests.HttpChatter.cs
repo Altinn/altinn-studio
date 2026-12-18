@@ -79,13 +79,12 @@ public sealed partial class AppCommandIntegrationTests
         var status = await client.WaitForWorkflowStatus(workflowId, PersistentItemStatus.Completed);
 
         // Capture outbound requests (from WireMock) and inbound exchanges (from recorder)
-        var logs = (
-            from log in fixture.WireMock.LogEntries
-            let callback = log.RequestMessage!
-            where callback.AbsolutePath.Contains("chatter-step", StringComparison.OrdinalIgnoreCase)
-            orderby callback.DateTime
-            select log
-        ).ToList();
+        var logs = fixture
+            .WireMock.LogEntries.Where(log =>
+                log.RequestMessage?.AbsolutePath.Contains("chatter-step", StringComparison.OrdinalIgnoreCase) is true
+            )
+            .OrderBy(log => log.RequestMessage?.DateTime)
+            .ToList();
         var enqueueExchange = recorder.Exchanges.First(e => e.Request.Method == HttpMethod.Post);
         var getExchange = recorder.Exchanges.Last(e =>
             e.Request.Method == HttpMethod.Get
@@ -144,6 +143,7 @@ public sealed partial class AppCommandIntegrationTests
         Assert.Equal(2, status.Steps.Count);
         Assert.All(status.Steps, s => Assert.Equal(PersistentItemStatus.Completed, s.Status));
         Assert.Equal(2, logs.Count);
+        Assert.All(logs, log => Assert.Equal("POST", log.RequestMessage?.Method, ignoreCase: true));
 
         // Verify AppCallbackPayload bodies
         var step1Body = JsonSerializer.Deserialize<AppCallbackPayload>(logs[0].RequestMessage!.Body!);
@@ -160,10 +160,7 @@ public sealed partial class AppCommandIntegrationTests
 
         foreach (var log in logs)
         {
-            var callback = log.RequestMessage!;
-            Assert.Equal("POST", callback.Method, ignoreCase: true);
-
-            var headers = callback.Headers;
+            var headers = log.RequestMessage!.Headers;
             Assert.NotNull(headers);
 
             var workflowIdHeader = HttpChatterHelpers.GetHeader(headers, WorkflowMetadataConstants.Headers.WorkflowId);
