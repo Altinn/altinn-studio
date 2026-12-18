@@ -37,6 +37,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` reads secrets from `IConfiguration` instead of `ISecretsClient`, which v9 removes: `await secrets.GetSecretAsync("Section--Key")` becomes `secrets["Section:Key"]`. It lists the calls whose secret name it cannot tell, and an app's own Key Vault configuration provider. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 - `studioctl app upgrade v9` removes `AddAzureKeyVaultAsConfigProvider()`, since the runtime puts the app's secrets into its configuration, and the `if` that leaves empty. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 - `studioctl app build` and `studioctl app run --mode container` build an app without a Dockerfile with Studio's default for its line of base images, as a deploy does. ([#22379](https://github.com/Altinn/altinn-studio/pull/22379))
+- `studioctl app upgrade v9` turns the eFormidling service task it adds off for Development with `<altinn:disabled env="development">`, since a local run has no eFormidling and v9 does not start locally with the task on. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 
 ### Changed
 
